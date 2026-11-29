@@ -33,8 +33,9 @@ table app_open_popup_sets
   index uniq_app_open_popup_set_market CREATE UNIQUE INDEX uniq_app_open_popup_set_market ON <schema>.app_open_popup_sets USING btree (market) WHERE (market IS NOT NULL)
 table categories
   column id text COLLATE "C" NOT NULL
-  column name text COLLATE "C" NOT NULL
+  column name text COLLATE "C"
   column name_normalized text COLLATE "C"
+  column name_normalized_kind text COLLATE "C"
   column icon_key text COLLATE "C"
   column icon_key_kind text COLLATE "C"
   column lifecycle_status text COLLATE "C" DEFAULT 'active'::text
@@ -45,6 +46,7 @@ table categories
   column retired_at timestamp with time zone
   column retired_at_kind text COLLATE "C"
   column purge_after timestamp with time zone
+  column purge_after_text text COLLATE "C"
   column purge_after_kind text COLLATE "C"
   column image jsonb
   column banner jsonb
@@ -58,19 +60,19 @@ table categories
   constraint categories_banner CHECK (banner IS NULL OR (jsonb_typeof(banner) = ANY (ARRAY['string'::text, 'number'::text, 'null'::text])))
   constraint categories_banner_asset CHECK (banner_asset IS NULL OR jsonb_typeof(banner_asset) = 'object'::text)
   constraint categories_extra CHECK (extra IS NULL OR jsonb_typeof(extra) = 'object'::text)
-  constraint categories_icon_key CHECK (icon_key_kind IS NULL AND icon_key IS NULL OR icon_key_kind = 'enum'::text AND (icon_key = ANY (ARRAY['shopping'::text, 'travel'::text, 'food'::text, 'finance'::text, 'entertainment'::text, 'electronics'::text, 'fashion'::text, 'beauty'::text, 'health'::text, 'home'::text, 'education'::text, 'gift'::text, 'sports'::text, 'pets'::text, 'baby'::text, 'auto'::text, 'services'::text, 'default'::text])) OR icon_key_kind = 'raw'::text AND icon_key IS NOT NULL AND (icon_key <> ALL (ARRAY['shopping'::text, 'travel'::text, 'food'::text, 'finance'::text, 'entertainment'::text, 'electronics'::text, 'fashion'::text, 'beauty'::text, 'health'::text, 'home'::text, 'education'::text, 'gift'::text, 'sports'::text, 'pets'::text, 'baby'::text, 'auto'::text, 'services'::text, 'default'::text])))
+  constraint categories_icon_key CHECK (COALESCE(icon_key_kind IS NULL AND icon_key IS NULL OR icon_key_kind = 'enum'::text AND (icon_key = ANY (ARRAY['shopping'::text, 'travel'::text, 'food'::text, 'finance'::text, 'entertainment'::text, 'electronics'::text, 'fashion'::text, 'beauty'::text, 'health'::text, 'home'::text, 'education'::text, 'gift'::text, 'sports'::text, 'pets'::text, 'baby'::text, 'auto'::text, 'services'::text, 'default'::text])) OR icon_key_kind = 'raw'::text AND icon_key IS NOT NULL AND (icon_key <> ALL (ARRAY['shopping'::text, 'travel'::text, 'food'::text, 'finance'::text, 'entertainment'::text, 'electronics'::text, 'fashion'::text, 'beauty'::text, 'health'::text, 'home'::text, 'education'::text, 'gift'::text, 'sports'::text, 'pets'::text, 'baby'::text, 'auto'::text, 'services'::text, 'default'::text])), false))
   constraint categories_id_not_null NOT NULL id
   constraint categories_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
   constraint categories_image CHECK (image IS NULL OR (jsonb_typeof(image) = ANY (ARRAY['string'::text, 'number'::text, 'null'::text])))
   constraint categories_image_asset CHECK (image_asset IS NULL OR jsonb_typeof(image_asset) = 'object'::text)
-  constraint categories_lifecycle_status CHECK (lifecycle_status_kind IS NULL AND lifecycle_status IS NULL OR lifecycle_status_kind = 'null'::text AND lifecycle_status IS NULL OR lifecycle_status_kind = 'enum'::text AND (lifecycle_status = ANY (ARRAY['active'::text, 'retired'::text, 'purging'::text])) OR lifecycle_status_kind = 'raw'::text AND lifecycle_status IS NOT NULL AND (lifecycle_status <> ALL (ARRAY['active'::text, 'retired'::text, 'purging'::text])))
-  constraint categories_name_not_null NOT NULL name
+  constraint categories_lifecycle_status CHECK (COALESCE(lifecycle_status_kind IS NULL AND lifecycle_status IS NULL OR lifecycle_status_kind = 'null'::text AND lifecycle_status IS NULL OR lifecycle_status_kind = 'enum'::text AND (lifecycle_status = ANY (ARRAY['active'::text, 'retired'::text, 'purging'::text])) OR lifecycle_status_kind = 'raw'::text AND lifecycle_status IS NOT NULL AND (lifecycle_status <> ALL (ARRAY['active'::text, 'retired'::text, 'purging'::text])), false))
+  constraint categories_name_normalized CHECK (COALESCE(name_normalized_kind IS NULL AND name_normalized IS NULL OR name_normalized_kind = 'null'::text AND name_normalized IS NULL OR name_normalized_kind = 'string'::text AND name_normalized IS NOT NULL, false))
   constraint categories_name_present CHECK (name <> ''::text)
   constraint categories_pkey PRIMARY KEY (id)
-  constraint categories_purge_after CHECK (purge_after_kind IS NULL AND purge_after IS NULL OR purge_after_kind = 'null'::text AND purge_after IS NULL OR purge_after_kind = 'date'::text AND purge_after IS NOT NULL)
-  constraint categories_retired_at CHECK (retired_at_kind IS NULL AND retired_at IS NULL OR retired_at_kind = 'null'::text AND retired_at IS NULL OR retired_at_kind = 'date'::text AND retired_at IS NOT NULL)
-  constraint categories_revision CHECK (revision_kind IS NULL AND revision IS NULL AND revision_text IS NULL OR revision_kind = 'number'::text AND revision IS NOT NULL AND revision >= 1::double precision AND revision <> 'NaN'::double precision AND revision_text IS NULL OR revision_kind = 'string'::text AND revision IS NULL AND revision_text IS NOT NULL OR revision_kind = 'raw'::text AND revision IS NOT NULL AND revision <> 'NaN'::double precision AND NOT revision >= 1::double precision AND revision_text IS NULL)
-  constraint categories_sort_order CHECK (sort_order_kind IS NULL AND sort_order IS NULL OR sort_order_kind = 'null'::text AND sort_order IS NULL OR sort_order_kind = 'number'::text AND sort_order IS NOT NULL AND sort_order <> 'NaN'::double precision)
+  constraint categories_purge_after CHECK (COALESCE(purge_after_kind IS NULL AND purge_after IS NULL AND purge_after_text IS NULL OR purge_after_kind = 'null'::text AND purge_after IS NULL AND purge_after_text IS NULL OR purge_after_kind = 'date'::text AND purge_after IS NOT NULL AND purge_after_text IS NULL OR purge_after_kind = 'text'::text AND purge_after IS NULL AND purge_after_text IS NOT NULL, false))
+  constraint categories_retired_at CHECK (COALESCE(retired_at_kind IS NULL AND retired_at IS NULL OR retired_at_kind = 'null'::text AND retired_at IS NULL OR retired_at_kind = 'date'::text AND retired_at IS NOT NULL, false))
+  constraint categories_revision CHECK (COALESCE(revision_kind IS NULL AND revision IS NULL AND revision_text IS NULL OR revision_kind = 'number'::text AND revision IS NOT NULL AND revision >= 1::double precision AND revision <> 'NaN'::double precision AND revision_text IS NULL OR revision_kind = 'string'::text AND revision IS NULL AND revision_text IS NOT NULL OR revision_kind = 'raw'::text AND revision IS NOT NULL AND revision <> 'NaN'::double precision AND NOT revision >= 1::double precision AND revision_text IS NULL, false))
+  constraint categories_sort_order CHECK (COALESCE(sort_order_kind IS NULL AND sort_order IS NULL OR sort_order_kind = 'null'::text AND sort_order IS NULL OR sort_order_kind = 'number'::text AND sort_order IS NOT NULL AND sort_order <> 'NaN'::double precision, false))
   index categories_pkey CREATE UNIQUE INDEX categories_pkey ON <schema>.categories USING btree (id)
   index lifecycle_status_1 CREATE INDEX lifecycle_status_1 ON <schema>.categories USING btree (lifecycle_status)
   index name_1 CREATE UNIQUE INDEX name_1 ON <schema>.categories USING btree (name) NULLS NOT DISTINCT

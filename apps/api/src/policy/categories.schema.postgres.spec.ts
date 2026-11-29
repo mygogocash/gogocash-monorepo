@@ -79,6 +79,7 @@ const EXACT_TEXT = [
   'id',
   'name',
   'name_normalized',
+  'name_normalized_kind',
   'icon_key',
   'icon_key_kind',
   'lifecycle_status',
@@ -86,6 +87,7 @@ const EXACT_TEXT = [
   'revision_text',
   'revision_kind',
   'retired_at_kind',
+  'purge_after_text',
   'purge_after_kind',
   'sort_order_kind',
 ] as const;
@@ -209,6 +211,9 @@ describeLive('categories on PostgreSQL (#6411 Part 6a)', () => {
     expect(byName.get('policy_category_name_normalized_v2')).toContain(
       'WHERE (name_normalized IS NOT NULL)',
     );
+    expect(byName.get('lifecycle_status_1')).toMatch(
+      /USING btree \(lifecycle_status\)$/,
+    );
     expect(byName.get('lifecycle_status_1')).not.toContain('UNIQUE');
   });
 
@@ -236,7 +241,7 @@ describeLive('categories on PostgreSQL (#6411 Part 6a)', () => {
     ]);
   });
 
-  it('refuses an empty name and a row with no name, and leaves the count', async () => {
+  it('stores one nameless category, refuses a second on name_1, and refuses an empty name', async () => {
     expect(await insert({ id: idOf(5), name: 'Kept' })).toBeUndefined();
     expect(await rowCount()).toBe(1);
     await expectRefused(
@@ -245,24 +250,19 @@ describeLive('categories on PostgreSQL (#6411 Part 6a)', () => {
       'categories_name_present',
       1,
     );
-    // PostgreSQL reports 23502 without the constraint field the pool keeps.
-    // The name is pinned from the catalog, and the refusal by the rows.
-    const notNull = await pool.query<{ conname: string }>(
-      `SELECT con.conname
-         FROM pg_constraint con
-         JOIN pg_class rel ON rel.oid = con.conrelid
-         JOIN pg_namespace nsp ON nsp.oid = rel.relnamespace
-        WHERE nsp.nspname = $1
-          AND rel.relname = $2
-          AND con.contype = 'n'`,
-      [schema, TABLE],
+    expect(await insert({ id: idOf(7), name: null })).toBeUndefined();
+    expect(await rowCount()).toBe(2);
+    const stored = await pool.query<{ name: string | null }>(
+      `SELECT name FROM "${schema}".${TABLE} WHERE id = $1`,
+      [idOf(7)],
     );
-    expect(notNull.rows.map((row) => row.conname)).toContain(
-      'categories_name_not_null',
+    expect(stored.rows).toEqual([{ name: null }]);
+    await expectRefused(
+      await insert({ id: idOf(14), name: null }),
+      '23505',
+      'name_1',
+      2,
     );
-    const missingName = await insert({ id: idOf(7), name: null });
-    expect(sqlStateOf(missingName)).toBe('23502');
-    expect(await rowCount()).toBe(1);
   });
 
   it('keeps two legacy rows with no name_normalized and refuses a second empty one', async () => {
@@ -275,6 +275,7 @@ describeLive('categories on PostgreSQL (#6411 Part 6a)', () => {
         id: idOf(10),
         name: 'Blank One',
         name_normalized: '',
+        name_normalized_kind: 'string',
       }),
     ).toBeUndefined();
     expect(await rowCount()).toBe(3);
@@ -283,6 +284,7 @@ describeLive('categories on PostgreSQL (#6411 Part 6a)', () => {
         id: idOf(11),
         name: 'Blank Two',
         name_normalized: '',
+        name_normalized_kind: 'string',
       }),
       '23505',
       'policy_category_name_normalized_v2',
@@ -293,6 +295,7 @@ describeLive('categories on PostgreSQL (#6411 Part 6a)', () => {
         id: idOf(12),
         name: 'Food Normalized',
         name_normalized: 'food',
+        name_normalized_kind: 'string',
       }),
     ).toBeUndefined();
     expect(await rowCount()).toBe(4);
@@ -301,6 +304,7 @@ describeLive('categories on PostgreSQL (#6411 Part 6a)', () => {
         id: idOf(13),
         name: 'Food Again',
         name_normalized: 'food',
+        name_normalized_kind: 'string',
       }),
       '23505',
       'policy_category_name_normalized_v2',
@@ -668,6 +672,7 @@ describeLive('categories on PostgreSQL (#6411 Part 6a)', () => {
           id: idOf(100),
           name: 'Distinguished',
           name_normalized: 'distinguished-name',
+          name_normalized_kind: 'string',
           icon_key: 'pets',
           icon_key_kind: 'enum',
           lifecycle_status: 'retired',
@@ -704,11 +709,11 @@ describeLive('categories on PostgreSQL (#6411 Part 6a)', () => {
         .map((key) => `${column}->>'${key}' AS ${column}_${key}`)
         .join(', ');
     const stored = await pool.query(
-      `SELECT name, name_normalized, icon_key, icon_key_kind,
+      `SELECT name, name_normalized, name_normalized_kind, icon_key, icon_key_kind,
               lifecycle_status, lifecycle_status_kind,
               revision, revision_text, revision_kind,
               ${timeSelect('retired_at')}, retired_at_kind,
-              ${timeSelect('purge_after')}, purge_after_kind,
+              ${timeSelect('purge_after')}, purge_after_text, purge_after_kind,
               CASE
                 WHEN image IS NULL THEN 'missing'
                 ELSE jsonb_typeof(image) || ':' || (image #>> '{}')
@@ -741,6 +746,7 @@ describeLive('categories on PostgreSQL (#6411 Part 6a)', () => {
       {
         name: 'Distinguished',
         name_normalized: 'distinguished-name',
+        name_normalized_kind: 'string',
         icon_key: 'pets',
         icon_key_kind: 'enum',
         lifecycle_status: 'retired',
@@ -751,6 +757,7 @@ describeLive('categories on PostgreSQL (#6411 Part 6a)', () => {
         retired_at: RETIRED_AT,
         retired_at_kind: 'date',
         purge_after: PURGE_AFTER,
+        purge_after_text: null,
         purge_after_kind: 'date',
         image: 'string:https://media.example.invalid/categories/image-only.png',
         banner: 'number:8',
@@ -767,6 +774,7 @@ describeLive('categories on PostgreSQL (#6411 Part 6a)', () => {
     await pool.query(
       `UPDATE "${schema}".${TABLE}
           SET name_normalized = NULL,
+              name_normalized_kind = NULL,
               icon_key = NULL,
               icon_key_kind = NULL,
               lifecycle_status = NULL,
@@ -777,6 +785,7 @@ describeLive('categories on PostgreSQL (#6411 Part 6a)', () => {
               retired_at = NULL,
               retired_at_kind = NULL,
               purge_after = NULL,
+              purge_after_text = NULL,
               purge_after_kind = NULL,
               image = NULL,
               banner = NULL,
@@ -792,10 +801,11 @@ describeLive('categories on PostgreSQL (#6411 Part 6a)', () => {
     );
     expect(await rowCount()).toBe(1);
     const cleared = await pool.query(
-      `SELECT name, name_normalized, icon_key, icon_key_kind,
+      `SELECT name, name_normalized, name_normalized_kind, icon_key, icon_key_kind,
               lifecycle_status, lifecycle_status_kind,
               revision, revision_text, revision_kind,
-              retired_at, retired_at_kind, purge_after, purge_after_kind,
+              retired_at, retired_at_kind,
+              purge_after, purge_after_text, purge_after_kind,
               image, banner, image_asset, banner_asset,
               sort_order, sort_order_kind, extra, created_at, updated_at
          FROM "${schema}".${TABLE}
@@ -806,6 +816,7 @@ describeLive('categories on PostgreSQL (#6411 Part 6a)', () => {
       {
         name: 'Distinguished',
         name_normalized: null,
+        name_normalized_kind: null,
         icon_key: null,
         icon_key_kind: null,
         lifecycle_status: null,
@@ -816,6 +827,7 @@ describeLive('categories on PostgreSQL (#6411 Part 6a)', () => {
         retired_at: null,
         retired_at_kind: null,
         purge_after: null,
+        purge_after_text: null,
         purge_after_kind: null,
         image: null,
         banner: null,
@@ -950,6 +962,359 @@ describeLive('categories on PostgreSQL (#6411 Part 6a)', () => {
         purge_after_kind: 'null',
       },
     ]);
+  });
+
+  it('keeps a stored null name_normalized apart from a missing one', async () => {
+    expect(
+      await insert({ id: idOf(140), name: 'Missing Norm' }),
+    ).toBeUndefined();
+    expect(await rowCount()).toBe(1);
+    expect(
+      await insert({
+        id: idOf(141),
+        name: 'Null Norm',
+        name_normalized: null,
+        name_normalized_kind: 'null',
+      }),
+    ).toBeUndefined();
+    expect(await rowCount()).toBe(2);
+    const stored = await pool.query<{
+      name: string;
+      name_normalized: string | null;
+      name_normalized_kind: string | null;
+    }>(
+      `SELECT name, name_normalized, name_normalized_kind
+         FROM "${schema}".${TABLE}
+        ORDER BY name`,
+    );
+    expect(stored.rows).toEqual([
+      {
+        name: 'Missing Norm',
+        name_normalized: null,
+        name_normalized_kind: null,
+      },
+      {
+        name: 'Null Norm',
+        name_normalized: null,
+        name_normalized_kind: 'null',
+      },
+    ]);
+  });
+
+  it('refuses a value whose kind is missing and a kind whose value is missing', async () => {
+    expect(await insert({ id: idOf(142), name: 'Anchor' })).toBeUndefined();
+    expect(await rowCount()).toBe(1);
+    await expectRefused(
+      await insert({
+        id: idOf(143),
+        name: 'Icon No Kind',
+        icon_key: 'gadgets',
+      }),
+      '23514',
+      'categories_icon_key',
+      1,
+    );
+    await expectRefused(
+      await insert({
+        id: idOf(144),
+        name: 'Icon Enum Empty',
+        icon_key: null,
+        icon_key_kind: 'enum',
+      }),
+      '23514',
+      'categories_icon_key',
+      1,
+    );
+    await expectRefused(
+      await insert({
+        id: idOf(145),
+        name: 'Norm No Kind',
+        name_normalized: 'food',
+      }),
+      '23514',
+      'categories_name_normalized',
+      1,
+    );
+    await expectRefused(
+      await insert({
+        id: idOf(146),
+        name: 'Norm String Empty',
+        name_normalized: null,
+        name_normalized_kind: 'string',
+      }),
+      '23514',
+      'categories_name_normalized',
+      1,
+    );
+    await expectRefused(
+      await insert({
+        id: idOf(147),
+        name: 'Status Enum Empty',
+        lifecycle_status: null,
+        lifecycle_status_kind: 'enum',
+      }),
+      '23514',
+      'categories_lifecycle_status',
+      1,
+    );
+    await expectRefused(
+      await insert({
+        id: idOf(148),
+        name: 'Revision Number Empty',
+        revision: null,
+        revision_kind: 'number',
+      }),
+      '23514',
+      'categories_revision',
+      1,
+    );
+    await expectRefused(
+      await insert({ id: idOf(149), name: 'Order No Kind', sort_order: 3 }),
+      '23514',
+      'categories_sort_order',
+      1,
+    );
+    await expectRefused(
+      await insert({
+        id: idOf(150),
+        name: 'Order Number Empty',
+        sort_order: null,
+        sort_order_kind: 'number',
+      }),
+      '23514',
+      'categories_sort_order',
+      1,
+    );
+    await expectRefused(
+      await insert(
+        {
+          id: idOf(151),
+          name: 'Retired No Kind',
+          retired_at: RETIRED_AT,
+        },
+        { retired_at: '::timestamptz' },
+      ),
+      '23514',
+      'categories_retired_at',
+      1,
+    );
+    await expectRefused(
+      await insert(
+        {
+          id: idOf(152),
+          name: 'Purge No Kind',
+          purge_after: PURGE_AFTER,
+        },
+        { purge_after: '::timestamptz' },
+      ),
+      '23514',
+      'categories_purge_after',
+      1,
+    );
+  });
+
+  it('refuses a retired_at that is not missing, stored null, or a date', async () => {
+    expect(
+      await insert({ id: idOf(153), name: 'Retired Anchor' }),
+    ).toBeUndefined();
+    expect(await rowCount()).toBe(1);
+    await expectRefused(
+      await insert({
+        id: idOf(154),
+        name: 'Date Kind Empty',
+        retired_at: null,
+        retired_at_kind: 'date',
+      }),
+      '23514',
+      'categories_retired_at',
+      1,
+    );
+    await expectRefused(
+      await insert(
+        {
+          id: idOf(155),
+          name: 'Null Kind With Date',
+          retired_at: RETIRED_AT,
+          retired_at_kind: 'null',
+        },
+        { retired_at: '::timestamptz' },
+      ),
+      '23514',
+      'categories_retired_at',
+      1,
+    );
+    await expectRefused(
+      await insert(
+        {
+          id: idOf(156),
+          name: 'Unknown Retired Kind',
+          retired_at: RETIRED_AT,
+          retired_at_kind: 'other',
+        },
+        { retired_at: '::timestamptz' },
+      ),
+      '23514',
+      'categories_retired_at',
+      1,
+    );
+  });
+
+  it('stores a text purge_after and refuses a pair that is not one stored shape', async () => {
+    expect(
+      await insert({ id: idOf(157), name: 'Purge Anchor' }),
+    ).toBeUndefined();
+    expect(await rowCount()).toBe(1);
+    await expectRefused(
+      await insert({
+        id: idOf(158),
+        name: 'Purge Date Empty',
+        purge_after: null,
+        purge_after_kind: 'date',
+      }),
+      '23514',
+      'categories_purge_after',
+      1,
+    );
+    await expectRefused(
+      await insert(
+        {
+          id: idOf(159),
+          name: 'Purge Null Kind With Date',
+          purge_after: PURGE_AFTER,
+          purge_after_kind: 'null',
+        },
+        { purge_after: '::timestamptz' },
+      ),
+      '23514',
+      'categories_purge_after',
+      1,
+    );
+    await expectRefused(
+      await insert({
+        id: idOf(160),
+        name: 'Unknown Purge Kind',
+        purge_after_text: '2026-11-20T05:00:00.000Z',
+        purge_after_kind: 'other',
+      }),
+      '23514',
+      'categories_purge_after',
+      1,
+    );
+    expect(
+      await insert({
+        id: idOf(161),
+        name: 'Text Retention',
+        purge_after: null,
+        purge_after_text: '2026-11-20T05:00:00.000Z',
+        purge_after_kind: 'text',
+      }),
+    ).toBeUndefined();
+    expect(await rowCount()).toBe(2);
+    const stored = await pool.query<{
+      purge_after: string | null;
+      purge_after_text: string | null;
+      purge_after_kind: string;
+    }>(
+      `SELECT purge_after::text AS purge_after, purge_after_text, purge_after_kind
+         FROM "${schema}".${TABLE}
+        WHERE id = $1`,
+      [idOf(161)],
+    );
+    expect(stored.rows).toEqual([
+      {
+        purge_after: null,
+        purge_after_text: '2026-11-20T05:00:00.000Z',
+        purge_after_kind: 'text',
+      },
+    ]);
+  });
+
+  it('refuses an extra value that is not an object', async () => {
+    expect(
+      await insert({ id: idOf(162), name: 'Extra Anchor' }),
+    ).toBeUndefined();
+    expect(await rowCount()).toBe(1);
+    await expectRefused(
+      await insert(
+        {
+          id: idOf(163),
+          name: 'Extra Array',
+          extra: JSON.stringify(['kept']),
+        },
+        { extra: '::jsonb' },
+      ),
+      '23514',
+      'categories_extra',
+      1,
+    );
+  });
+
+  it('refuses a raw icon or status that is already in the enum', async () => {
+    expect(await insert({ id: idOf(164), name: 'Raw Anchor' })).toBeUndefined();
+    expect(await rowCount()).toBe(1);
+    await expectRefused(
+      await insert({
+        id: idOf(165),
+        name: 'Raw Food Icon',
+        icon_key: 'food',
+        icon_key_kind: 'raw',
+      }),
+      '23514',
+      'categories_icon_key',
+      1,
+    );
+    await expectRefused(
+      await insert({
+        id: idOf(166),
+        name: 'Raw Active Status',
+        lifecycle_status: 'active',
+        lifecycle_status_kind: 'raw',
+      }),
+      '23514',
+      'categories_lifecycle_status',
+      1,
+    );
+  });
+
+  it('refuses NaN on a number revision, a raw revision of 5, and a string revision that also has a number', async () => {
+    expect(
+      await insert({ id: idOf(167), name: 'Revision Anchor' }),
+    ).toBeUndefined();
+    expect(await rowCount()).toBe(1);
+    await expectRefused(
+      await insert({
+        id: idOf(168),
+        name: 'Revision NaN',
+        revision: Number.NaN,
+        revision_kind: 'number',
+      }),
+      '23514',
+      'categories_revision',
+      1,
+    );
+    await expectRefused(
+      await insert({
+        id: idOf(169),
+        name: 'Raw Five',
+        revision: 5,
+        revision_kind: 'raw',
+      }),
+      '23514',
+      'categories_revision',
+      1,
+    );
+    await expectRefused(
+      await insert({
+        id: idOf(170),
+        name: 'String And Number',
+        revision: 1,
+        revision_text: '1',
+        revision_kind: 'string',
+      }),
+      '23514',
+      'categories_revision',
+      1,
+    );
   });
 
   describe.each(['Asia/Bangkok', 'UTC'])(

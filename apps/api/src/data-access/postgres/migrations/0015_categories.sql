@@ -12,14 +12,18 @@
 --
 -- NULL is a field that is not stored (0005). Where a reader's contract keeps a
 -- stored null apart from a missing field, a `*_kind` column tells them apart
--- (`0003_points.sql` does this for a Mixed id). `lifecycle_status`,
--- `sort_order`, `retired_at` and `purge_after` are those fields.
+-- (`0003_points.sql` does this for a Mixed id). `name_normalized`,
+-- `lifecycle_status`, `sort_order`, `retired_at` and `purge_after` are those
+-- fields. Each kind/value CHECK is wrapped in coalesce(..., false): a bare
+-- AND of a NULL kind is NULL, and a CHECK passes on NULL.
 -- `lifecycle_status` also keeps a `raw` kind: the category-order contract
--- stores '', 'Active', 'ACTIVE' and a status with a space, which the enum
--- CHECK refuses. `icon_key` keeps a `raw` kind for the same reason (a rival
--- write stores `gadgets`). `revision` keeps a number (default 1, minimum 1),
--- a text (`revision_text`, the admin contract stores `'1'`), and a `raw`
--- number the minimum refuses (the integrity recordings store 0).
+-- stores '', 'Active', 'ACTIVE' and a status with a space. The enum set is
+-- not closed, so kind `enum` is the closed set and kind `raw` holds the rest.
+-- `icon_key` keeps a `raw` kind for the same reason (a rival write stores
+-- `gadgets`). `revision` keeps a number (default 1, minimum 1), a text
+-- (`revision_text`, the admin contract stores `'1'`), and a `raw` number the
+-- minimum refuses (the integrity recordings store 0). `purge_after_text`
+-- holds the retention end the category-integrity contract stores as text.
 --
 -- `image` and `banner` are jsonb, not text. The admin contract stores a
 -- number beside the string the schema names, and jsonb keeps 7 apart from
@@ -31,8 +35,10 @@
 --
 -- `sort_order` is double precision with no default. Missing and a stored null
 -- both mean unplaced, and the contract still returns them as different rows.
--- A present 1.5 and a present -1 are placed. `name` is NOT NULL: no reader
--- contract stores a category without one.
+-- A present 1.5 and a present -1 are placed. `name` is nullable: the lifecycle
+-- recording seeds one row with neither name. `name_1` is NULLS NOT DISTINCT,
+-- so a second nameless row collides, as MongoDB's unique `name_1` does.
+-- An empty name is still refused.
 
 SET LOCAL lock_timeout = '4s';
 SET LOCAL statement_timeout = '4s';
@@ -40,10 +46,11 @@ SET LOCAL statement_timeout = '4s';
 CREATE TABLE categories (
   -- The MongoDB `_id`: 24 lowercase hex characters.
   id text COLLATE "C" PRIMARY KEY,
-  -- Required, unique. `Food` and `food` are different names.
-  name text COLLATE "C" CONSTRAINT categories_name_not_null NOT NULL,
-  -- Absent on a legacy row. Present values, including '', are unique.
+  -- Unique. Nullable: one legacy row stores no name. `Food` and `food` differ.
+  name text COLLATE "C",
+  -- A string, including ''. Kind `null` is a stored null. Both null is missing.
   name_normalized text COLLATE "C",
+  name_normalized_kind text COLLATE "C",
   icon_key text COLLATE "C",
   -- 'enum' is one of CATEGORY_ICON_KEYS. 'raw' is any other stored text.
   -- Both null means the field is not stored.
@@ -60,6 +67,8 @@ CREATE TABLE categories (
   retired_at timestamptz,
   retired_at_kind text COLLATE "C",
   purge_after timestamptz,
+  -- The retention end when a contract stores it as text, not a date.
+  purge_after_text text COLLATE "C",
   purge_after_kind text COLLATE "C",
   -- A string, a number, jsonb null, or SQL NULL (missing).
   image jsonb,
@@ -75,7 +84,12 @@ CREATE TABLE categories (
   updated_at timestamptz,
   CONSTRAINT categories_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'),
   CONSTRAINT categories_name_present CHECK (name <> ''),
-  CONSTRAINT categories_icon_key CHECK (
+  CONSTRAINT categories_name_normalized CHECK (coalesce((
+    (name_normalized_kind IS NULL AND name_normalized IS NULL)
+    OR (name_normalized_kind = 'null' AND name_normalized IS NULL)
+    OR (name_normalized_kind = 'string' AND name_normalized IS NOT NULL)
+  ), false)),
+  CONSTRAINT categories_icon_key CHECK (coalesce((
     (icon_key_kind IS NULL AND icon_key IS NULL)
     OR (
       icon_key_kind = 'enum'
@@ -124,8 +138,8 @@ CREATE TABLE categories (
         'default'
       )
     )
-  ),
-  CONSTRAINT categories_lifecycle_status CHECK (
+  ), false)),
+  CONSTRAINT categories_lifecycle_status CHECK (coalesce((
     (lifecycle_status_kind IS NULL AND lifecycle_status IS NULL)
     OR (lifecycle_status_kind = 'null' AND lifecycle_status IS NULL)
     OR (
@@ -137,8 +151,8 @@ CREATE TABLE categories (
       AND lifecycle_status IS NOT NULL
       AND lifecycle_status NOT IN ('active', 'retired', 'purging')
     )
-  ),
-  CONSTRAINT categories_revision CHECK (
+  ), false)),
+  CONSTRAINT categories_revision CHECK (coalesce((
     (
       revision_kind IS NULL
       AND revision IS NULL
@@ -163,17 +177,34 @@ CREATE TABLE categories (
       AND NOT (revision >= 1)
       AND revision_text IS NULL
     )
-  ),
-  CONSTRAINT categories_retired_at CHECK (
+  ), false)),
+  CONSTRAINT categories_retired_at CHECK (coalesce((
     (retired_at_kind IS NULL AND retired_at IS NULL)
     OR (retired_at_kind = 'null' AND retired_at IS NULL)
     OR (retired_at_kind = 'date' AND retired_at IS NOT NULL)
-  ),
-  CONSTRAINT categories_purge_after CHECK (
-    (purge_after_kind IS NULL AND purge_after IS NULL)
-    OR (purge_after_kind = 'null' AND purge_after IS NULL)
-    OR (purge_after_kind = 'date' AND purge_after IS NOT NULL)
-  ),
+  ), false)),
+  CONSTRAINT categories_purge_after CHECK (coalesce((
+    (
+      purge_after_kind IS NULL
+      AND purge_after IS NULL
+      AND purge_after_text IS NULL
+    )
+    OR (
+      purge_after_kind = 'null'
+      AND purge_after IS NULL
+      AND purge_after_text IS NULL
+    )
+    OR (
+      purge_after_kind = 'date'
+      AND purge_after IS NOT NULL
+      AND purge_after_text IS NULL
+    )
+    OR (
+      purge_after_kind = 'text'
+      AND purge_after IS NULL
+      AND purge_after_text IS NOT NULL
+    )
+  ), false)),
   CONSTRAINT categories_image CHECK (
     image IS NULL OR jsonb_typeof(image) IN ('string', 'number', 'null')
   ),
@@ -186,7 +217,7 @@ CREATE TABLE categories (
   CONSTRAINT categories_banner_asset CHECK (
     banner_asset IS NULL OR jsonb_typeof(banner_asset) = 'object'
   ),
-  CONSTRAINT categories_sort_order CHECK (
+  CONSTRAINT categories_sort_order CHECK (coalesce((
     (sort_order_kind IS NULL AND sort_order IS NULL)
     OR (sort_order_kind = 'null' AND sort_order IS NULL)
     OR (
@@ -194,7 +225,7 @@ CREATE TABLE categories (
       AND sort_order IS NOT NULL
       AND sort_order <> 'NaN'
     )
-  ),
+  ), false)),
   CONSTRAINT categories_extra CHECK (
     extra IS NULL OR jsonb_typeof(extra) = 'object'
   )
