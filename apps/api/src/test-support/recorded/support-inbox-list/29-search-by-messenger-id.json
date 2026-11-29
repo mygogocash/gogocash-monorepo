@@ -70,7 +70,10 @@
             "result_count": 1,
             "query_kind": "text",
             "query_len": 6,
-            "subject_ids": []
+            "subject_ids": [],
+            "thread_ids": [
+              "64f100000000000000000003"
+            ]
           },
           "access_kind": "read",
           "expire_at": {

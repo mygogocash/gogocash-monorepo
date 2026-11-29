@@ -13,7 +13,7 @@
       "path": "apps/api/src/offer/offer.service.ts",
       "domains": ["Offer"],
       "classification": "registry-transaction-fenced",
-      "evidence": ["policyMediaWrite.execute", "touchAttachInSession"]
+      "evidence": ["policyMediaWrite.execute", "touchAttach("]
     },
     {
       "id": "brand-crud-media",

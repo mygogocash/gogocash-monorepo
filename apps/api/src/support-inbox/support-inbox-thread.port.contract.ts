@@ -36,6 +36,10 @@ import type {
  *   missing link (a linked chat), with a link both never stored and null;
  * - `openMemberThread` and `findMemberThread`: each column of the key (another
  *   member's in-app chat; a LINE chat under this member's id);
+ * - `findNewestLineChat`: the member (another member's LINE chat), the channel
+ *   (the member's Messenger and in-app chats) and the link (an unlinked LINE
+ *   chat and one linked as text), the newest-first order against ids that rise
+ *   the other way, and its id tie-break;
  * - `closeThread`: the chat and the status (a chat closed already);
  * - `insertClosedLine`: each column of the key (the same id under another
  *   channel; another id under this channel);
@@ -934,6 +938,106 @@ export function describeSupportInboxThreadPortContract(
       });
     });
 
+    describe('findNewestLineChat', () => {
+      it('answers the member newest LINE chat, never another member chat, another channel or an unlinked chat', async () => {
+        await h.storeThread(
+          thread(THREAD(1), {
+            gogocash_user_id: MEMBER(1),
+            channel_user_id: 'U-other-member',
+            last_inbound_at: at(-1),
+          }),
+        );
+        await h.storeThread(
+          thread(THREAD(2), {
+            channel: 'messenger',
+            gogocash_user_id: MEMBER(5),
+            channel_user_id: 'PSID-contract-5',
+            last_inbound_at: at(-1),
+          }),
+        );
+        await h.storeThread(inApp(THREAD(3), MEMBER(5)));
+        await h.storeThread(
+          thread(THREAD(4), {
+            gogocash_user_id: null,
+            channel_user_id: 'U-unlinked',
+            last_inbound_at: at(-1),
+          }),
+        );
+        await h.storeThread(
+          thread(THREAD(5), {
+            gogocash_user_id: { text: MEMBER(5) },
+            channel_user_id: 'U-text-link',
+            last_inbound_at: at(-1),
+          }),
+        );
+        await h.storeThread(
+          thread(THREAD(6), {
+            gogocash_user_id: MEMBER(5),
+            channel_user_id: 'U-wanted',
+            last_inbound_at: at(-30),
+          }),
+        );
+        const before = await h.storedThreads();
+
+        const found = await h.port().findNewestLineChat(MEMBER(5));
+
+        expectExactPortRow(found, ['_id', 'channel_user_id']);
+        expect(found).toStrictEqual({
+          _id: THREAD(6),
+          channel_user_id: 'U-wanted',
+        });
+        expect(await h.storedThreads()).toEqual(before);
+      });
+
+      it('answers the chat with the latest inbound time, whatever the order of ids, and the larger id on a tie', async () => {
+        await h.storeThread(
+          thread(THREAD(1), {
+            gogocash_user_id: MEMBER(5),
+            channel_user_id: 'U-newest',
+            last_inbound_at: at(-10),
+          }),
+        );
+        await h.storeThread(
+          thread(THREAD(2), {
+            gogocash_user_id: MEMBER(5),
+            channel_user_id: 'U-older',
+            last_inbound_at: at(-90),
+          }),
+        );
+        await h.storeThread(
+          thread(THREAD(3), {
+            gogocash_user_id: MEMBER(5),
+            channel_user_id: 'U-oldest',
+            last_inbound_at: at(-600),
+          }),
+        );
+        await expect(
+          h.port().findNewestLineChat(MEMBER(5)),
+        ).resolves.toStrictEqual({
+          _id: THREAD(1),
+          channel_user_id: 'U-newest',
+        });
+
+        await h.storeThread(
+          thread(THREAD(4), {
+            gogocash_user_id: MEMBER(5),
+            channel_user_id: 'U-tie',
+            last_inbound_at: at(-10),
+          }),
+        );
+        await expect(
+          h.port().findNewestLineChat(MEMBER(5)),
+        ).resolves.toStrictEqual({ _id: THREAD(4), channel_user_id: 'U-tie' });
+      });
+
+      it('answers null when the member has no LINE chat', async () => {
+        await h.storeThread(inApp(THREAD(1), MEMBER(5)));
+        await expect(
+          h.port().findNewestLineChat(MEMBER(5)),
+        ).resolves.toBeNull();
+      });
+    });
+
     describe('closeThread', () => {
       const close = (threadId: string, stampLastMessage: boolean) =>
         h.port().closeThread({
@@ -1516,6 +1620,7 @@ export function describeSupportInboxThreadPortContract(
               }),
           ],
           ['findMemberThread', () => port.findMemberThread(MEMBER(1))],
+          ['findNewestLineChat', () => port.findNewestLineChat(MEMBER(1))],
           [
             'closeThread',
             () =>
@@ -1611,6 +1716,7 @@ export function describeSupportInboxThreadPortContract(
             retainUntil: RETAIN,
           });
           await port.findMemberThread(MEMBER(1));
+          await port.findNewestLineChat(MEMBER(1));
           await port.setBlock({
             threadId: THREAD(1),
             block: {
