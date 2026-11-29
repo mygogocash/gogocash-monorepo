@@ -10,7 +10,10 @@ import {
   type SpecPrismaClient,
 } from 'src/test-support/prisma-on-pool';
 
-import { PostgresSchedulerHealthAdapter } from './scheduler-health.postgres.adapter';
+import {
+  PostgresSchedulerHealthAdapter,
+  type SchedulerHealthPrisma,
+} from './scheduler-health.postgres.adapter';
 import type { FlowHealthStamp, HeartbeatBeat } from './scheduler-health.port';
 import { describeSchedulerHealthPortContract } from './scheduler-health.port.contract';
 import type { ScheduledFlowKey } from './schemas/scheduled-flow-health.schema';
@@ -254,6 +257,36 @@ describePostgres('PostgresSchedulerHealthAdapter on PostgreSQL (#6416)', () => {
         definition: 'UNIQUE (id)',
       },
     ]);
+  });
+
+  describe('a rewritten row stays in the order it was first stored', () => {
+    const port = () => new PostgresSchedulerHealthAdapter(prisma, schema);
+
+    beforeEach(async () => {
+      await pool.query(`TRUNCATE "${schema}".${HEARTBEATS}`);
+      await pool.query(`TRUNCATE "${schema}".${FLOWS}`);
+    });
+
+    it('lists a rewritten heartbeat where it was first stored, with the new token', async () => {
+      await port().recordBeat(beat({ _id: 'a-first', owner_token: 't1' }));
+      await port().recordBeat(beat({ _id: 'b-second', owner_token: 't2' }));
+      await port().recordBeat(beat({ _id: 'a-first', owner_token: 't3' }));
+      const rows = await port().listHeartbeats();
+      expect(rows.map((row) => row._id)).toEqual(['a-first', 'b-second']);
+      expect(rows[0].owner_token).toBe('t3');
+    });
+
+    it('lists a rewritten flow where it was first stored, with the new outcome', async () => {
+      await port().stampFlow('daily_points', OK);
+      await port().stampFlow('purchase_pull', OK);
+      await port().stampFlow('daily_points', failed());
+      const rows = await port().listFlows();
+      expect(rows.map((row) => row._id)).toEqual([
+        'daily_points',
+        'purchase_pull',
+      ]);
+      expect(rows[0].last_outcome).toBe('failed');
+    });
   });
 
   describe('missing-field and scope-widening', () => {
@@ -643,5 +676,50 @@ describePostgres('PostgresSchedulerHealthAdapter on PostgreSQL (#6416)', () => {
         }),
       );
     });
+  });
+});
+
+/**
+ * The duplicate-key branch cannot be reached through `ON CONFLICT (id)` on a
+ * table this adapter filled itself. A client that rejects is enough: a unique
+ * violation is `'duplicate'`, and every other store error still throws.
+ */
+describe('PostgresSchedulerHealthAdapter unique-violation mapping', () => {
+  const storedBeat: HeartbeatBeat = {
+    _id: 'gogocash-worker',
+    owner_token: 'token-1',
+    beat_at: new Date('2026-11-16T05:00:00.000Z'),
+    boot_at: new Date('2026-11-16T04:00:00.000Z'),
+  };
+
+  function rawUniqueViolation(): Error {
+    const driver = new Error('driver');
+    (driver as { cause?: unknown }).cause = {
+      originalCode: '23505',
+      kind: 'postgres',
+    };
+    return Object.assign(new Error('Raw query failed'), {
+      code: 'P2010',
+      meta: { driverAdapterError: driver },
+    });
+  }
+
+  it('answers duplicate for a unique violation and throws any other store error', async () => {
+    const execute = jest
+      .fn()
+      .mockRejectedValueOnce(rawUniqueViolation())
+      .mockRejectedValueOnce(
+        Object.assign(new Error('check failed'), { code: '23514' }),
+      )
+      .mockRejectedValueOnce(new Error('postgres down'));
+    const port = new PostgresSchedulerHealthAdapter({
+      $executeRaw: execute,
+      $queryRaw: jest.fn(),
+    } as SchedulerHealthPrisma);
+
+    await expect(port.recordBeat(storedBeat)).resolves.toBe('duplicate');
+    await expect(port.recordBeat(storedBeat)).rejects.toThrow('check failed');
+    await expect(port.recordBeat(storedBeat)).rejects.toThrow('postgres down');
+    expect(execute).toHaveBeenCalledTimes(3);
   });
 });
