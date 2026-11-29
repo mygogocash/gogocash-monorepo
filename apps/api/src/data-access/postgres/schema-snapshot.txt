@@ -1306,6 +1306,92 @@ table ops_alert_deliveries
   index ops_alert_deliveries_pkey CREATE UNIQUE INDEX ops_alert_deliveries_pkey ON <schema>.ops_alert_deliveries USING btree (id)
   index ops_alert_deliveries_provider_message_id_idx CREATE INDEX ops_alert_deliveries_provider_message_id_idx ON <schema>.ops_alert_deliveries USING btree (provider_message_id)
   index uniq_ops_alert_delivery_idempotency_key CREATE UNIQUE INDEX uniq_ops_alert_delivery_idempotency_key ON <schema>.ops_alert_deliveries USING btree (idempotency_key) WHERE ((idempotency_key IS NOT NULL) AND (idempotency_key <> ''::text))
+table partner_feed_baselines
+  column id text COLLATE "C" NOT NULL
+  column last_good_count double precision
+  column last_good_at timestamp with time zone
+  column last_refused_count double precision
+  column last_refused_at timestamp with time zone
+  column last_refused_why text COLLATE "C"
+  column accepted_count double precision
+  column accepted_previous_count double precision
+  column accepted_refused_at timestamp with time zone
+  column accepted_at timestamp with time zone
+  column accepted_by_id text
+  column accepted_by_label text
+  column accepted_reason text
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  column version integer
+  column raw_fields jsonb
+  constraint partner_feed_baselines_id_not_null NOT NULL id
+  constraint partner_feed_baselines_pkey PRIMARY KEY (id)
+  constraint pfb_accepted_by_id_length CHECK (char_length(accepted_by_id) <= 128)
+  constraint pfb_accepted_by_label_length CHECK (char_length(accepted_by_label) <= 320)
+  constraint pfb_accepted_reason_length CHECK (char_length(accepted_reason) <= 500)
+  constraint pfb_raw_fields_overlap CHECK ((raw_fields IS NULL OR NOT raw_fields ?| array_remove(ARRAY[
+CASE
+    WHEN last_good_count IS NOT NULL THEN 'last_good_count'::text
+    ELSE NULL::text
+END,
+CASE
+    WHEN last_good_at IS NOT NULL THEN 'last_good_at'::text
+    ELSE NULL::text
+END,
+CASE
+    WHEN last_refused_count IS NOT NULL THEN 'last_refused_count'::text
+    ELSE NULL::text
+END,
+CASE
+    WHEN last_refused_at IS NOT NULL THEN 'last_refused_at'::text
+    ELSE NULL::text
+END,
+CASE
+    WHEN last_refused_why IS NOT NULL THEN 'last_refused_why'::text
+    ELSE NULL::text
+END,
+CASE
+    WHEN accepted_count IS NOT NULL THEN 'accepted_count'::text
+    ELSE NULL::text
+END,
+CASE
+    WHEN accepted_previous_count IS NOT NULL THEN 'accepted_previous_count'::text
+    ELSE NULL::text
+END,
+CASE
+    WHEN accepted_refused_at IS NOT NULL THEN 'accepted_refused_at'::text
+    ELSE NULL::text
+END,
+CASE
+    WHEN accepted_at IS NOT NULL THEN 'accepted_at'::text
+    ELSE NULL::text
+END,
+CASE
+    WHEN accepted_by_id IS NOT NULL THEN 'accepted_by_id'::text
+    ELSE NULL::text
+END,
+CASE
+    WHEN accepted_by_label IS NOT NULL THEN 'accepted_by_label'::text
+    ELSE NULL::text
+END,
+CASE
+    WHEN accepted_reason IS NOT NULL THEN 'accepted_reason'::text
+    ELSE NULL::text
+END,
+CASE
+    WHEN created_at IS NOT NULL THEN 'createdAt'::text
+    ELSE NULL::text
+END,
+CASE
+    WHEN updated_at IS NOT NULL THEN 'updatedAt'::text
+    ELSE NULL::text
+END,
+CASE
+    WHEN version IS NOT NULL THEN '__v'::text
+    ELSE NULL::text
+END], NULL::text)) IS TRUE)
+  constraint pfb_raw_fields_shape CHECK ((raw_fields IS NULL OR jsonb_typeof(raw_fields) = 'object'::text AND NOT raw_fields ? '_id'::text AND jsonb_typeof(raw_fields -> 'accepted_by_id'::text) IS DISTINCT FROM 'string'::text AND jsonb_typeof(raw_fields -> 'accepted_by_label'::text) IS DISTINCT FROM 'string'::text AND jsonb_typeof(raw_fields -> 'accepted_reason'::text) IS DISTINCT FROM 'string'::text) IS TRUE)
+  index partner_feed_baselines_pkey CREATE UNIQUE INDEX partner_feed_baselines_pkey ON <schema>.partner_feed_baselines USING btree (id)
 table partner_order_notices
   column id bigint NOT NULL GENERATED ALWAYS AS IDENTITY
   column received_at timestamp with time zone NOT NULL

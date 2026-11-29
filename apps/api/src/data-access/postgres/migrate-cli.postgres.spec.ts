@@ -113,6 +113,8 @@ const REAL_TABLES = [
   'brand_routes',
   // 0033 (#6412 Part 5a): the offer catalogue. Three unique keys, no other index.
   'offers',
+  // 0034 (#6413 Part 4a): the partner feed baseline per network. DDL only.
+  'partner_feed_baselines',
   'daily_checkins',
   'points',
   'daily_checkin_first_claim_fences',
