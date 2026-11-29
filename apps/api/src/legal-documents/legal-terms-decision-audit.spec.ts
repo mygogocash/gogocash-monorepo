@@ -1,6 +1,8 @@
 import { Types } from 'mongoose';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 import type { UserReadPort } from 'src/user/user-read.port';
 import { LegalDocumentService } from './legal-document.service';
+import { MongoLegalDocumentsAdapter } from './legal-documents.mongo.adapter';
 
 const userId = '507f1f77bcf86cd799439011';
 const current = {
@@ -23,15 +25,21 @@ function serviceHarness() {
   const userModel = {
     findByIdAndUpdate: jest.fn().mockResolvedValue({ _id: userId }),
   };
+  // The stand-ins sit behind the real adapter and transaction port (#6396
+  // Part 8), so the calls asserted below are the ones the adapter sends.
   const service = new LegalDocumentService(
     {} as never,
-    {} as never,
-    acceptanceModel as never,
-    decisionModel as never,
-    userModel as never,
-    { startSession: jest.fn().mockResolvedValue(session) } as never,
-    {} as never,
     { existsById } as unknown as UserReadPort,
+    new MongoLegalDocumentsAdapter(
+      {} as never,
+      {} as never,
+      userModel as never,
+      acceptanceModel as never,
+      decisionModel as never,
+    ),
+    new MongoTransactionAdapter({
+      startSession: jest.fn().mockResolvedValue(session),
+    } as never),
   );
   jest.spyOn(service, 'currentTermsTarget').mockResolvedValue(current);
   jest.spyOn(service, 'acceptanceStatus').mockResolvedValue({
@@ -44,7 +52,14 @@ function serviceHarness() {
       acceptedAt: '2026-08-03T00:00:00.000Z',
     },
   });
-  return { acceptanceModel, decisionModel, existsById, service, session };
+  return {
+    acceptanceModel,
+    decisionModel,
+    existsById,
+    service,
+    session,
+    userModel,
+  };
 }
 
 describe('Terms decision audit timeline', () => {
@@ -70,6 +85,59 @@ describe('Terms decision audit timeline', () => {
       ],
       { session },
     );
+  });
+
+  it('sends the member update and the acceptance upsert of before the move, in the run session, at one instant (#6396 Part 8)', async () => {
+    const { acceptanceModel, decisionModel, service, session, userModel } =
+      serviceHarness();
+
+    await service.acceptTerms(userId, current);
+
+    expect(userModel.findByIdAndUpdate).toHaveBeenCalledWith(
+      userId,
+      {
+        $set: {
+          terms_version_accepted: current.version,
+          terms_content_sha256_accepted: current.contentSha256,
+          terms_accepted_at: expect.any(Date),
+        },
+      },
+      { returnDocument: 'after', session, runValidators: true },
+    );
+    expect(acceptanceModel.updateOne).toHaveBeenCalledWith(
+      {
+        user_id: new Types.ObjectId(userId),
+        version: current.version,
+        content_sha256: current.contentSha256,
+      },
+      {
+        $setOnInsert: {
+          accepted_at: expect.any(Date),
+          source: 'reauthenticated_acceptance',
+        },
+      },
+      { upsert: true, session },
+    );
+    const at = userModel.findByIdAndUpdate.mock.calls[0][1].$set
+      .terms_accepted_at as Date;
+    expect(
+      acceptanceModel.updateOne.mock.calls[0][1].$setOnInsert.accepted_at,
+    ).toEqual(at);
+    expect(decisionModel.create.mock.calls[0][0][0].decided_at).toEqual(at);
+  });
+
+  it('refuses a missing member before any acceptance evidence or decision is written (#6396 Part 8)', async () => {
+    const { acceptanceModel, decisionModel, service, session, userModel } =
+      serviceHarness();
+    userModel.findByIdAndUpdate.mockResolvedValueOnce(null);
+
+    await expect(service.acceptTerms(userId, current)).rejects.toMatchObject({
+      status: 404,
+    });
+    expect(userModel.findByIdAndUpdate).toHaveBeenCalledTimes(1);
+    expect(acceptanceModel.updateOne).not.toHaveBeenCalled();
+    expect(decisionModel.create).not.toHaveBeenCalled();
+    expect(session.endSession).toHaveBeenCalledTimes(1);
   });
 
   it('appends every Not now decision without creating acceptance evidence', async () => {
