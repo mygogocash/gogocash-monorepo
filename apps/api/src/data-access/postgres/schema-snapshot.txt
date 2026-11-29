@@ -6,6 +6,7 @@ domain exact_decimal numeric
   constraint exact_decimal_finite CHECK (VALUE > '-Infinity'::numeric AND VALUE < 'Infinity'::numeric)
 relation app_open_popup_sets_id_seq kind S
 relation discover_sections_seq_seq kind S
+relation legal_document_revisions_write_order_seq kind S
 relation market_app_chrome_id_seq kind S
 relation market_home_layout_id_seq kind S
 relation ops_alert_deliveries_id_seq kind S
@@ -898,6 +899,97 @@ table landing_rail_configs
   constraint uniq_railid_market UNIQUE NULLS NOT DISTINCT (rail_id, market)
   index landing_rail_configs_pkey CREATE UNIQUE INDEX landing_rail_configs_pkey ON <schema>.landing_rail_configs USING btree (id)
   index uniq_railid_market CREATE UNIQUE INDEX uniq_railid_market ON <schema>.landing_rail_configs USING btree (rail_id, market) NULLS NOT DISTINCT
+table legal_document_revisions
+  column id text COLLATE "C" NOT NULL
+  column slug text COLLATE "C" NOT NULL
+  column type text COLLATE "C" NOT NULL
+  column title text
+  column title_kind text COLLATE "C" NOT NULL
+  column title_number jsonb
+  column version text COLLATE "C" NOT NULL
+  column effective_at timestamp with time zone
+  column effective_at_kind text COLLATE "C" NOT NULL
+  column effective_at_text text
+  column markdown text NOT NULL
+  column content_sha256 text COLLATE "C" NOT NULL
+  column publication_status text COLLATE "C" NOT NULL
+  column revision integer NOT NULL
+  column navigation jsonb NOT NULL
+  column created_by text
+  column updated_by text
+  column published_at timestamp with time zone
+  column published_by text
+  column publish_request_key text COLLATE "C"
+  column publish_payload_hash text COLLATE "C"
+  column cancelled_at timestamp with time zone
+  column cancelled_by text
+  column cancellation_reason text
+  column mongo_version integer
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  column write_order bigint NOT NULL GENERATED ALWAYS AS IDENTITY
+  constraint legal_document_revisions_cancellation_reason_max CHECK (char_length(cancellation_reason) <= 500)
+  constraint legal_document_revisions_content_sha256_not_null NOT NULL content_sha256
+  constraint legal_document_revisions_content_sha256_shape CHECK (content_sha256 ~ '^[a-f0-9]{64}$'::text)
+  constraint legal_document_revisions_effective_at_kind_not_null NOT NULL effective_at_kind
+  constraint legal_document_revisions_effective_at_shape CHECK (
+CASE effective_at_kind
+    WHEN 'date'::text THEN effective_at IS NOT NULL AND effective_at_text IS NULL
+    WHEN 'string'::text THEN effective_at IS NULL AND effective_at_text IS NOT NULL
+    ELSE false
+END IS TRUE)
+  constraint legal_document_revisions_id_not_null NOT NULL id
+  constraint legal_document_revisions_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint legal_document_revisions_markdown_not_null NOT NULL markdown
+  constraint legal_document_revisions_navigation_not_null NOT NULL navigation
+  constraint legal_document_revisions_pkey PRIMARY KEY (id)
+  constraint legal_document_revisions_publication_status_not_null NOT NULL publication_status
+  constraint legal_document_revisions_publish_payload_hash_shape CHECK (publish_payload_hash ~ '^[a-f0-9]{64}$'::text)
+  constraint legal_document_revisions_revision_not_null NOT NULL revision
+  constraint legal_document_revisions_slug_not_null NOT NULL slug
+  constraint legal_document_revisions_status_known CHECK (publication_status = ANY (ARRAY['draft'::text, 'scheduled'::text, 'published'::text, 'cancelled'::text]))
+  constraint legal_document_revisions_title_kind_not_null NOT NULL title_kind
+  constraint legal_document_revisions_title_shape CHECK (
+CASE title_kind
+    WHEN 'string'::text THEN title IS NOT NULL AND title_number IS NULL
+    WHEN 'number'::text THEN title IS NULL AND jsonb_typeof(title_number) = 'number'::text
+    ELSE false
+END IS TRUE)
+  constraint legal_document_revisions_type_known CHECK (type = ANY (ARRAY['general'::text, 'terms_of_service'::text, 'privacy_notice'::text]))
+  constraint legal_document_revisions_type_not_null NOT NULL type
+  constraint legal_document_revisions_version_not_null NOT NULL version
+  constraint legal_document_revisions_write_order_not_null NOT NULL write_order
+  index legal_document_revisions_pkey CREATE UNIQUE INDEX legal_document_revisions_pkey ON <schema>.legal_document_revisions USING btree (id)
+  index slug_1 CREATE INDEX slug_1 ON <schema>.legal_document_revisions USING btree (slug)
+  index slug_1_publication_status_1_effective_at_-1__id_-1 CREATE INDEX "slug_1_publication_status_1_effective_at_-1__id_-1" ON <schema>.legal_document_revisions USING btree (slug, publication_status, effective_at DESC, id DESC)
+  index type_1_publication_status_1_effective_at_-1__id_-1 CREATE INDEX "type_1_publication_status_1_effective_at_-1__id_-1" ON <schema>.legal_document_revisions USING btree (type, publication_status, effective_at DESC, id DESC)
+  index uniq_editable_legal_draft_per_slug CREATE UNIQUE INDEX uniq_editable_legal_draft_per_slug ON <schema>.legal_document_revisions USING btree (slug) NULLS NOT DISTINCT WHERE (publication_status = 'draft'::text)
+  index uniq_legal_document_version CREATE UNIQUE INDEX uniq_legal_document_version ON <schema>.legal_document_revisions USING btree (slug, version) NULLS NOT DISTINCT
+  index uniq_legal_publish_request_key CREATE UNIQUE INDEX uniq_legal_publish_request_key ON <schema>.legal_document_revisions USING btree (publish_request_key) NULLS NOT DISTINCT WHERE (publish_request_key IS NOT NULL)
+table legal_documents
+  column id text COLLATE "C" NOT NULL
+  column slug text COLLATE "C" NOT NULL
+  column type text COLLATE "C" NOT NULL
+  column singleton_key text COLLATE "C"
+  column market text COLLATE "C"
+  column revision integer NOT NULL
+  column archived_at timestamp with time zone
+  column archived_at_is_null boolean
+  column archived_by text
+  column mongo_version integer
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint legal_documents_archived_at_shape CHECK (archived_at_is_null IS NULL OR archived_at_is_null IS TRUE AND archived_at IS NULL)
+  constraint legal_documents_id_not_null NOT NULL id
+  constraint legal_documents_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint legal_documents_pkey PRIMARY KEY (id)
+  constraint legal_documents_revision_not_null NOT NULL revision
+  constraint legal_documents_slug_not_null NOT NULL slug
+  constraint legal_documents_type_known CHECK (type = ANY (ARRAY['general'::text, 'terms_of_service'::text, 'privacy_notice'::text]))
+  constraint legal_documents_type_not_null NOT NULL type
+  index legal_documents_pkey CREATE UNIQUE INDEX legal_documents_pkey ON <schema>.legal_documents USING btree (id)
+  index uniq_legal_document_singleton_market CREATE UNIQUE INDEX uniq_legal_document_singleton_market ON <schema>.legal_documents USING btree (singleton_key, market) NULLS NOT DISTINCT WHERE (singleton_key IS NOT NULL)
+  index uniq_legal_document_slug CREATE UNIQUE INDEX uniq_legal_document_slug ON <schema>.legal_documents USING btree (slug) NULLS NOT DISTINCT
 table market_app_chrome
   column id bigint NOT NULL GENERATED ALWAYS AS IDENTITY
   column market text NOT NULL
