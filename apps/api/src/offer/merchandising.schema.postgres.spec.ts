@@ -83,6 +83,9 @@ const BANNER_COLUMNS = [
   'end_date_5',
   'market',
   'market_kind',
+  'null_fields',
+  'extra',
+  'version',
   'created_at',
   'updated_at',
 ] as const;
@@ -99,12 +102,17 @@ const RAIL_COLUMNS = [
   'link',
   'card_variant',
   'position',
+  'position_text',
+  'position_kind',
   'enabled',
   'enabled_text',
   'enabled_kind',
   'brands',
   'brands_desktop',
   'brands_mobile',
+  'null_fields',
+  'extra',
+  'version',
   'created_at',
   'updated_at',
 ] as const;
@@ -116,7 +124,8 @@ const COLUMNS: Record<Table, readonly string[]> = {
   landing_rail_configs: RAIL_COLUMNS,
 };
 
-const JSONB = new Set(['brands', 'brands_desktop', 'brands_mobile']);
+const JSONB = new Set(['brands', 'brands_desktop', 'brands_mobile', 'extra']);
+const TEXT_ARRAYS = new Set(['null_fields']);
 const TIMESTAMPS = new Set(['created_at', 'updated_at']);
 
 const CREATED_AT = '2026-10-01T01:02:03.004Z';
@@ -150,6 +159,8 @@ function fullBanner(table: Table, n: number, market: string): Row {
     end_date: `end-${n}`,
     created_at: CREATED_AT,
     updated_at: UPDATED_AT,
+    version: n,
+    extra: { legacy_note: `note-${n}` },
   };
   for (let slot = 1; slot <= 5; slot += 1) {
     row[`link_${slot}`] = `link-${slot}-of-${n}`;
@@ -201,6 +212,7 @@ describeLive(
             values[index] = JSON.stringify(values[index]);
           return `$${index + 1}::jsonb`;
         }
+        if (TEXT_ARRAYS.has(column)) return `$${index + 1}::text[]`;
         return `$${index + 1}`;
       });
       await pool.query(
@@ -355,6 +367,21 @@ describeLive(
           [row(decoy)],
         );
       });
+
+      it.each([1, 2, 3, 4, 5])(
+        'refuses link_kind_%s outside the enum',
+        async (slot) => {
+          const decoy = home(1, 'MY');
+          await insert(table, decoy);
+          await expectRefusal(
+            table,
+            { ...home(2, 'TH'), [`link_kind_${slot}`]: 'nope' },
+            '23514',
+            `${table}_link_kind_${slot}`,
+            [row(decoy)],
+          );
+        },
+      );
 
       it('refuses an id that is not 24 lowercase hex, and keeps the decoy', async () => {
         const decoy = home(1, 'MY');
@@ -520,6 +547,21 @@ describeLive(
         );
       });
 
+      it.each([1, 2, 3, 4, 5])(
+        'refuses link_kind_%s outside the enum',
+        async (slot) => {
+          const decoy = page(1, 'all-shops', 'TH');
+          await insert(table, decoy);
+          await expectRefusal(
+            table,
+            { ...page(2, 'all-brands', 'VN'), [`link_kind_${slot}`]: 'nope' },
+            '23514',
+            `specific_page_banners_link_kind_${slot}`,
+            [row(decoy)],
+          );
+        },
+      );
+
       it('refuses a missing target', async () => {
         const decoy = page(1, 'all-shops', 'TH');
         await insert(table, decoy);
@@ -662,19 +704,27 @@ describeLive(
           enabled_kind: 'string',
           enabled_text: 'false',
         };
+        const word = {
+          ...rail(5, 'word', 'TH'),
+          enabled_kind: 'string',
+          enabled_text: 'no',
+        };
         await insert(table, off);
         await insert(table, explicit);
         await insert(table, absent);
         await insert(table, text);
+        await insert(table, word);
         await expectKept(table, [
           row(off),
           row(explicit),
           row(absent),
           row(text),
+          row(word),
         ]);
         const rows = await stored(table);
         expect(rows.map((item) => item.enabled)).toEqual([
           false,
+          null,
           null,
           null,
           null,
@@ -684,12 +734,14 @@ describeLive(
           'null',
           null,
           'string',
+          'string',
         ]);
         expect(rows.map((item) => item.enabled_text)).toEqual([
           null,
           null,
           null,
           'false',
+          'no',
         ]);
       });
 
@@ -754,8 +806,11 @@ describeLive(
           link: 'https://example.test/rail-8',
           card_variant: 'variant-only-8',
           position: 17,
+          position_kind: 'number',
           enabled: true,
           enabled_kind: 'boolean',
+          version: 8,
+          extra: { legacy_note: 'note-only-8' },
           brands: [{ offerId: OFFER_C, cashback: 'list-only-8' }],
           brands_desktop: [{ offerId: OFFER_A, cashback: 'desk-only-8' }],
           brands_mobile: [{ offerId: OFFER_B, cashback: 'mobile-only-8' }],
@@ -805,6 +860,387 @@ describeLive(
       });
     });
 
+    const anchored = [
+      { table: 'banners' as Table, extra: {} },
+      { table: 'all_brand_banners' as Table, extra: {} },
+      {
+        table: 'specific_page_banners' as Table,
+        extra: { target: 'all-shops' },
+      },
+      {
+        table: 'landing_rail_configs' as Table,
+        extra: { rail_id: 'trending' },
+      },
+    ];
+
+    describe.each(anchored)('$table markers and ids', ({ table, extra }) => {
+      const kept = (partial: Row) => filled(table, partial);
+      const valid = (n: number): Row => ({
+        id: id(n),
+        ...extra,
+        ...marketOf('MY'),
+      });
+
+      it('refuses a set market whose kind is null', async () => {
+        const decoy = valid(1);
+        await insert(table, decoy);
+        await expectRefusal(
+          table,
+          { id: id(2), ...extra, market: 'TH', market_kind: null },
+          '23514',
+          `${table}_market_kind`,
+          [kept(decoy)],
+        );
+      });
+
+      it('refuses a missing market whose kind says string', async () => {
+        const decoy = valid(1);
+        await insert(table, decoy);
+        await expectRefusal(
+          table,
+          { id: id(2), ...extra, market: null, market_kind: 'string' },
+          '23514',
+          `${table}_market_kind`,
+          [kept(decoy)],
+        );
+      });
+
+      it('refuses a set market whose kind says null', async () => {
+        const decoy = valid(1);
+        await insert(table, decoy);
+        await expectRefusal(
+          table,
+          { id: id(2), ...extra, market: 'TH', market_kind: 'null' },
+          '23514',
+          `${table}_market_kind`,
+          [kept(decoy)],
+        );
+      });
+
+      it('refuses a second row with the same id', async () => {
+        const first = valid(1);
+        await insert(table, first);
+        await expectRefusal(
+          table,
+          { ...valid(1), ...marketOf('TH') },
+          '23505',
+          `${table}_pkey`,
+          [kept(first)],
+        );
+      });
+
+      it('refuses an uppercase id and a 25 character id', async () => {
+        const decoy = valid(1);
+        await insert(table, decoy);
+        await expectRefusal(
+          table,
+          { id: 'A'.repeat(24), ...extra, ...marketOf('TH') },
+          '23514',
+          `${table}_id_objectid`,
+          [kept(decoy)],
+        );
+        await expectRefusal(
+          table,
+          { id: 'a'.repeat(25), ...extra, ...marketOf('VN') },
+          '23514',
+          `${table}_id_objectid`,
+          [kept(decoy)],
+        );
+      });
+    });
+
+    it('refuses a set enabled whose kind is null, a boolean kind on a null, and a null kind on text', async () => {
+      const table: Table = 'landing_rail_configs';
+      const decoy = {
+        id: id(1),
+        rail_id: 'kept',
+        ...marketOf('MY'),
+        enabled: false,
+        enabled_kind: 'boolean',
+      };
+      await insert(table, decoy);
+      await expectRefusal(
+        table,
+        {
+          id: id(2),
+          rail_id: 'set',
+          ...marketOf('TH'),
+          enabled: true,
+          enabled_kind: null,
+        },
+        '23514',
+        'landing_rail_configs_enabled_kind',
+        [filled(table, decoy)],
+      );
+      await expectRefusal(
+        table,
+        {
+          id: id(3),
+          rail_id: 'bool',
+          ...marketOf('TH'),
+          enabled: null,
+          enabled_kind: 'boolean',
+        },
+        '23514',
+        'landing_rail_configs_enabled_kind',
+        [filled(table, decoy)],
+      );
+      await expectRefusal(
+        table,
+        {
+          id: id(4),
+          rail_id: 'text',
+          ...marketOf('TH'),
+          enabled_text: 'false',
+          enabled_kind: null,
+        },
+        '23514',
+        'landing_rail_configs_enabled_kind',
+        [filled(table, decoy)],
+      );
+    });
+
+    it('stores 1.5 and 3000000000 as doubles and the string x beside them', async () => {
+      const table: Table = 'landing_rail_configs';
+      const fraction = {
+        id: id(1),
+        rail_id: 'fraction',
+        ...marketOf('TH'),
+        position: 1.5,
+        position_kind: 'number',
+      };
+      const large = {
+        id: id(2),
+        rail_id: 'large',
+        ...marketOf('VN'),
+        position: 3000000000,
+        position_kind: 'number',
+      };
+      const text = {
+        id: id(3),
+        rail_id: 'text',
+        ...marketOf('MY'),
+        position_text: 'x',
+        position_kind: 'string',
+      };
+      await insert(table, fraction);
+      await insert(table, large);
+      await insert(table, text);
+      await expectKept(table, [
+        filled(table, fraction),
+        filled(table, large),
+        filled(table, text),
+      ]);
+    });
+
+    it('refuses a set position whose kind is null, a number kind on a null, and a null kind on text', async () => {
+      const table: Table = 'landing_rail_configs';
+      const decoy = {
+        id: id(1),
+        rail_id: 'kept',
+        ...marketOf('MY'),
+        position: 1.5,
+        position_kind: 'number',
+      };
+      await insert(table, decoy);
+      await expectRefusal(
+        table,
+        {
+          id: id(2),
+          rail_id: 'set',
+          ...marketOf('TH'),
+          position: 2,
+          position_kind: null,
+        },
+        '23514',
+        'landing_rail_configs_position_kind',
+        [filled(table, decoy)],
+      );
+      await expectRefusal(
+        table,
+        {
+          id: id(3),
+          rail_id: 'number',
+          ...marketOf('TH'),
+          position: null,
+          position_kind: 'number',
+        },
+        '23514',
+        'landing_rail_configs_position_kind',
+        [filled(table, decoy)],
+      );
+      await expectRefusal(
+        table,
+        {
+          id: id(4),
+          rail_id: 'text',
+          ...marketOf('TH'),
+          position_text: 'x',
+          position_kind: null,
+        },
+        '23514',
+        'landing_rail_configs_position_kind',
+        [filled(table, decoy)],
+      );
+    });
+
+    it('keeps a missing image apart from an image written as null', async () => {
+      const table: Table = 'banners';
+      const missing = { id: id(1), ...marketOf('TH') };
+      const cleared = {
+        id: id(2),
+        ...marketOf('VN'),
+        null_fields: ['image_1'],
+      };
+      await insert(table, missing);
+      await insert(table, cleared);
+      await expectKept(table, [filled(table, missing), filled(table, cleared)]);
+      const rows = await stored(table);
+      expect(rows[0].image_1).toBeNull();
+      expect(rows[0].null_fields).toBeNull();
+      expect(rows[1].image_1).toBeNull();
+      expect(rows[1].null_fields).toEqual(['image_1']);
+    });
+
+    it('refuses a null_fields name that is not a slot, and a named slot that still holds a value', async () => {
+      const table: Table = 'banners';
+      const decoy = { id: id(1), ...marketOf('MY') };
+      await insert(table, decoy);
+      await expectRefusal(
+        table,
+        { id: id(2), ...marketOf('TH'), null_fields: ['not-a-column'] },
+        '23514',
+        'banners_null_fields',
+        [filled(table, decoy)],
+      );
+      await expectRefusal(
+        table,
+        {
+          id: id(3),
+          ...marketOf('VN'),
+          image_1: 'still.png',
+          null_fields: ['image_1'],
+        },
+        '23514',
+        'banners_null_fields',
+        [filled(table, decoy)],
+      );
+    });
+
+    it('stores an undeclared target and note on an all-brand banner, and a version', async () => {
+      const table: Table = 'all_brand_banners';
+      const row = {
+        id: id(1),
+        ...marketOf('TH'),
+        version: 3,
+        extra: { target: 'all-brands', legacy_note: 'synthetic' },
+      };
+      await insert(table, row);
+      await expectKept(table, [filled(table, row)]);
+    });
+
+    describe.each(anchored)(
+      '$table null_fields and extra',
+      ({ table, extra }) => {
+        const valid = (n: number): Row => ({
+          id: id(n),
+          ...extra,
+          ...marketOf('MY'),
+        });
+
+        it('refuses a null_fields name that is not a column of this table', async () => {
+          const decoy = valid(1);
+          await insert(table, decoy);
+          await expectRefusal(
+            table,
+            { ...valid(2), ...marketOf('TH'), null_fields: ['not-a-column'] },
+            '23514',
+            `${table}_null_fields`,
+            [filled(table, decoy)],
+          );
+        });
+
+        it('refuses an extra value that is not an object', async () => {
+          const decoy = valid(1);
+          await insert(table, decoy);
+          await expectRefusal(
+            table,
+            { ...valid(2), ...marketOf('TH'), extra: ['synthetic'] },
+            '23514',
+            `${table}_extra_object`,
+            [filled(table, decoy)],
+          );
+        });
+      },
+    );
+
+    it('names every column, with its type and whether it is required', async () => {
+      const types: Record<string, string> = {
+        id: 'text',
+        target: 'text',
+        rail_id: 'text',
+        start_date: 'text',
+        end_date: 'text',
+        market: 'text',
+        market_kind: 'text',
+        null_fields: 'text[]',
+        extra: 'jsonb',
+        version: 'integer',
+        created_at: 'timestamp with time zone',
+        updated_at: 'timestamp with time zone',
+        title: 'text',
+        emoji: 'text',
+        link: 'text',
+        card_variant: 'text',
+        position: 'double precision',
+        position_text: 'text',
+        position_kind: 'text',
+        enabled: 'boolean',
+        enabled_text: 'text',
+        enabled_kind: 'text',
+        brands: 'jsonb',
+        brands_desktop: 'jsonb',
+        brands_mobile: 'jsonb',
+      };
+      for (let slot = 1; slot <= 5; slot += 1) {
+        types[`link_${slot}`] = 'text';
+        types[`link_kind_${slot}`] = 'text';
+        types[`image_${slot}`] = 'text';
+        types[`enabled_${slot}`] = 'boolean';
+        types[`start_date_${slot}`] = 'text';
+        types[`end_date_${slot}`] = 'text';
+      }
+      const required = new Set([
+        'banners.id',
+        'all_brand_banners.id',
+        'specific_page_banners.id',
+        'specific_page_banners.target',
+        'landing_rail_configs.id',
+        'landing_rail_configs.rail_id',
+      ]);
+      for (const table of TABLES) {
+        const result = await pool.query(
+          `SELECT a.attname AS column,
+                  format_type(a.atttypid, a.atttypmod) AS type,
+                  a.attnotnull AS notnull
+             FROM pg_attribute a
+             JOIN pg_class c ON c.oid = a.attrelid
+             JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE n.nspname = $1 AND c.relname = $2
+              AND a.attnum > 0 AND NOT a.attisdropped
+            ORDER BY a.attnum`,
+          [schema, table],
+        );
+        expect(result.rows).toEqual(
+          COLUMNS[table].map((column) => ({
+            column,
+            type: types[column],
+            notnull: required.has(`${table}.${column}`),
+          })),
+        );
+      }
+    });
+
     it('gives no merchandising column a SQL default', async () => {
       const result = await pool.query(
         `SELECT c.relname AS table, a.attname AS column
@@ -851,6 +1287,8 @@ describeLive(
             column === 'rail_id' ||
             column === 'enabled_text' ||
             column === 'enabled_kind' ||
+            column === 'position_text' ||
+            column === 'position_kind' ||
             column.startsWith('link_kind_')
           ) {
             expected.push({ table, column, collname: 'C' });
