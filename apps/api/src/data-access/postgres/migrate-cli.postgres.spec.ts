@@ -61,7 +61,14 @@ const REAL_TABLES = [
   'scheduled_flow_health',
   // 0014 (#6416 Part 1d): one shop-orders watch run per Bangkok day.
   'shop_orders_watch_runs',
-  // 0015 (#6418 Part 6a): the five quest provisional-score tables.
+  // 0015 (#6416 Part 1e): the untagged-order alert singleton.
+  'untagged_order_alert_settings',
+  // 0016 (#6417 Part 1a): one discover section per type.
+  'discover_sections',
+  // 0017 (#6417 Part 4b): featured terms, and the case-sensitive blacklist.
+  'featured_search_terms',
+  'search_blacklists',
+  // 0018 (#6418 Part 6a): the five quest provisional-score tables.
   'quest_conversion_score_events',
   'quest_conversion_score_states',
   'quest_provisional_score_jobs',

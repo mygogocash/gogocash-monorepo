@@ -5,6 +5,7 @@
 domain exact_decimal numeric
   constraint exact_decimal_finite CHECK (VALUE > '-Infinity'::numeric AND VALUE < 'Infinity'::numeric)
 relation app_open_popup_sets_id_seq kind S
+relation discover_sections_seq_seq kind S
 relation market_app_chrome_id_seq kind S
 relation market_home_layout_id_seq kind S
 relation ops_alert_deliveries_id_seq kind S
@@ -12,6 +13,7 @@ relation partner_order_notices_id_seq kind S
 relation scheduled_flow_health_seq_seq kind S
 relation scheduler_heartbeats_seq_seq kind S
 relation shop_orders_watch_runs_id_seq kind S
+relation untagged_order_alert_settings_row_id_seq kind S
 table app_open_popup_sets
   column id bigint NOT NULL GENERATED ALWAYS AS IDENTITY
   column key text COLLATE "C" NOT NULL
@@ -222,6 +224,50 @@ table daily_checkins
   constraint uniq_daily_checkin_user_day UNIQUE (user_id, day_key)
   index daily_checkins_pkey CREATE UNIQUE INDEX daily_checkins_pkey ON <schema>.daily_checkins USING btree (id)
   index uniq_daily_checkin_user_day CREATE UNIQUE INDEX uniq_daily_checkin_user_day ON <schema>.daily_checkins USING btree (user_id, day_key)
+table discover_sections
+  column seq bigint NOT NULL GENERATED ALWAYS AS IDENTITY
+  column id text COLLATE "C" NOT NULL
+  column type text COLLATE "C" NOT NULL
+  column title text COLLATE "C" NOT NULL
+  column sort_order integer NOT NULL
+  column is_active boolean NOT NULL
+  column items json NOT NULL
+  column version integer
+  column created_at timestamp with time zone NOT NULL
+  column updated_at timestamp with time zone NOT NULL
+  constraint discover_sections_created_at_not_null NOT NULL created_at
+  constraint discover_sections_id_not_null NOT NULL id
+  constraint discover_sections_id_present CHECK (id <> ''::text)
+  constraint discover_sections_is_active_not_null NOT NULL is_active
+  constraint discover_sections_items_array CHECK (json_typeof(items) = 'array'::text)
+  constraint discover_sections_items_not_null NOT NULL items
+  constraint discover_sections_pkey PRIMARY KEY (id)
+  constraint discover_sections_seq_key UNIQUE (seq)
+  constraint discover_sections_seq_not_null NOT NULL seq
+  constraint discover_sections_sort_order_not_null NOT NULL sort_order
+  constraint discover_sections_title_not_null NOT NULL title
+  constraint discover_sections_title_present CHECK (title <> ''::text)
+  constraint discover_sections_type_not_null NOT NULL type
+  constraint discover_sections_type_present CHECK (type <> ''::text)
+  constraint discover_sections_updated_at_not_null NOT NULL updated_at
+  constraint discover_sections_version_nonneg CHECK (version IS NULL OR version >= 0)
+  constraint uniq_discover_sections_type UNIQUE (type)
+  index discover_sections_pkey CREATE UNIQUE INDEX discover_sections_pkey ON <schema>.discover_sections USING btree (id)
+  index discover_sections_seq_key CREATE UNIQUE INDEX discover_sections_seq_key ON <schema>.discover_sections USING btree (seq)
+  index uniq_discover_sections_type CREATE UNIQUE INDEX uniq_discover_sections_type ON <schema>.discover_sections USING btree (type)
+table featured_search_terms
+  column id text COLLATE "C" NOT NULL
+  column term text COLLATE "C"
+  column sort_order double precision
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  column doc json NOT NULL
+  constraint featured_search_terms_doc_not_null NOT NULL doc
+  constraint featured_search_terms_doc_object CHECK (json_typeof(doc) = 'object'::text)
+  constraint featured_search_terms_id_hex CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint featured_search_terms_id_not_null NOT NULL id
+  constraint featured_search_terms_pkey PRIMARY KEY (id)
+  index featured_search_terms_pkey CREATE UNIQUE INDEX featured_search_terms_pkey ON <schema>.featured_search_terms USING btree (id)
 table gogopass_benefit_redemptions
   column id text COLLATE "C" NOT NULL
   column user_id text COLLATE "C" NOT NULL
@@ -767,6 +813,20 @@ table schema_migrations
   constraint schema_migrations_pkey PRIMARY KEY (name)
   constraint schema_migrations_sha256_not_null NOT NULL sha256
   index schema_migrations_pkey CREATE UNIQUE INDEX schema_migrations_pkey ON <schema>.schema_migrations USING btree (name)
+table search_blacklists
+  column id text COLLATE "C" NOT NULL
+  column term text COLLATE "C"
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  column doc json NOT NULL
+  constraint search_blacklists_doc_not_null NOT NULL doc
+  constraint search_blacklists_doc_object CHECK (json_typeof(doc) = 'object'::text)
+  constraint search_blacklists_id_hex CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint search_blacklists_id_not_null NOT NULL id
+  constraint search_blacklists_pkey PRIMARY KEY (id)
+  constraint uniq_search_blacklists_term UNIQUE (term)
+  index search_blacklists_pkey CREATE UNIQUE INDEX search_blacklists_pkey ON <schema>.search_blacklists USING btree (id)
+  index uniq_search_blacklists_term CREATE UNIQUE INDEX uniq_search_blacklists_term ON <schema>.search_blacklists USING btree (term)
 table shop_orders_watch_runs
   column id bigint NOT NULL GENERATED ALWAYS AS IDENTITY
   column day text COLLATE "C" NOT NULL
@@ -842,6 +902,27 @@ table tracking_test_orders
   constraint tracking_test_orders_shop_name_not_null NOT NULL shop_name
   constraint tracking_test_orders_tested_at_not_null NOT NULL tested_at
   index tracking_test_orders_pkey CREATE UNIQUE INDEX tracking_test_orders_pkey ON <schema>.tracking_test_orders USING btree (id)
+table untagged_order_alert_settings
+  column row_id bigint NOT NULL GENERATED ALWAYS AS IDENTITY
+  column id text COLLATE "C" NOT NULL
+  column weekly_threshold double precision NOT NULL
+  column alert_enabled boolean NOT NULL
+  column updated_by text COLLATE "C"
+  column created_at timestamp with time zone NOT NULL
+  column updated_at timestamp with time zone NOT NULL
+  column extra jsonb NOT NULL DEFAULT '{}'::jsonb
+  constraint uniq_untagged_order_alert_settings_id UNIQUE (id)
+  constraint untagged_order_alert_settings_alert_enabled_not_null NOT NULL alert_enabled
+  constraint untagged_order_alert_settings_created_at_not_null NOT NULL created_at
+  constraint untagged_order_alert_settings_extra_not_null NOT NULL extra
+  constraint untagged_order_alert_settings_id_not_null NOT NULL id
+  constraint untagged_order_alert_settings_pkey PRIMARY KEY (row_id)
+  constraint untagged_order_alert_settings_row_id_not_null NOT NULL row_id
+  constraint untagged_order_alert_settings_singleton CHECK (id = 'singleton'::text)
+  constraint untagged_order_alert_settings_updated_at_not_null NOT NULL updated_at
+  constraint untagged_order_alert_settings_weekly_threshold_not_null NOT NULL weekly_threshold
+  index uniq_untagged_order_alert_settings_id CREATE UNIQUE INDEX uniq_untagged_order_alert_settings_id ON <schema>.untagged_order_alert_settings USING btree (id)
+  index untagged_order_alert_settings_pkey CREATE UNIQUE INDEX untagged_order_alert_settings_pkey ON <schema>.untagged_order_alert_settings USING btree (row_id)
 table user_mycashback_links
   column user_id text COLLATE "C" NOT NULL
   column array_index integer NOT NULL
