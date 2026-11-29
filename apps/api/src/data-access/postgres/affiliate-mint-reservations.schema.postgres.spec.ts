@@ -105,7 +105,7 @@ const CATALOG: CatalogColumn[] = [
   jsonb('user_id_raw'),
   {
     name: 'offer_id',
-    type: 'bigint',
+    type: 'exact_decimal',
     collation: null,
     notNull: false,
   },
@@ -113,7 +113,7 @@ const CATALOG: CatalogColumn[] = [
   jsonb('offer_id_raw'),
   {
     name: 'merchant_id',
-    type: 'bigint',
+    type: 'exact_decimal',
     collation: null,
     notNull: false,
   },
@@ -194,7 +194,7 @@ const SAMPLES: Record<PresenceField, string | number> = {
 type Row = Record<string, string | number | null>;
 
 const SELECT_LIST = CATALOG.map((column) => {
-  if (column.type === 'bigint') {
+  if (column.type === 'bigint' || column.type === 'exact_decimal') {
     return `${column.name}::text AS ${column.name}`;
   }
   if (column.type === 'timestamp with time zone') {
@@ -265,7 +265,7 @@ describeLive(
         if (column.endsWith('_raw')) return `${token}::jsonb`;
         if (TIME_COLUMNS.has(column)) return `${token}::timestamptz`;
         if (column === 'offer_id' || column === 'merchant_id') {
-          return `${token}::bigint`;
+          return `${token}::"${schema}".exact_decimal`;
         }
         return token;
       });
@@ -573,6 +573,96 @@ describeLive(
       expect(await count()).toBe(0);
     });
 
+    it('refuses a NULL kind and every other broken presence triple', async () => {
+      const shapes: Array<{
+        label: string;
+        row: (field: PresenceField) => Row;
+      }> = [
+        {
+          label: 'typed value with a NULL kind',
+          row: (field) => ({
+            [field]: SAMPLES[field],
+            [`${field}_kind`]: null,
+            [`${field}_raw`]: null,
+          }),
+        },
+        {
+          label: 'NULL kind beside a raw JSON null',
+          row: (field) => ({
+            [field]: null,
+            [`${field}_kind`]: null,
+            [`${field}_raw`]: 'null',
+          }),
+        },
+        {
+          label: 'null kind beside a SQL NULL raw',
+          row: (field) => ({
+            [field]: null,
+            [`${field}_kind`]: 'null',
+            [`${field}_raw`]: null,
+          }),
+        },
+        {
+          label: 'value kind beside a NULL column',
+          row: (field) => ({
+            [field]: null,
+            [`${field}_kind`]: 'value',
+            [`${field}_raw`]: null,
+          }),
+        },
+        {
+          label: 'value kind beside a raw JSON null',
+          row: (field) => ({
+            [field]: SAMPLES[field],
+            [`${field}_kind`]: 'value',
+            [`${field}_raw`]: 'null',
+          }),
+        },
+        {
+          label: 'kind set',
+          row: (field) => ({
+            [field]: SAMPLES[field],
+            [`${field}_kind`]: 'set',
+            [`${field}_raw`]: null,
+          }),
+        },
+      ];
+      const outcomes: Array<{
+        field: string;
+        label: string;
+        code: string | null;
+        constraint: string | null;
+      }> = [];
+      for (const field of PRESENCE) {
+        for (const shape of shapes) {
+          const error = await insert({
+            id: `bad-${field}-${shape.label}`,
+            ...shape.row(field),
+          }).then(
+            () => null,
+            (caught: { code?: string; constraint?: string }) => caught,
+          );
+          outcomes.push({
+            field,
+            label: shape.label,
+            code: error?.code ?? null,
+            constraint: error?.constraint ?? null,
+          });
+        }
+      }
+      expect(outcomes).toEqual(
+        PRESENCE.flatMap((field) =>
+          shapes.map((shape) => ({
+            field,
+            label: shape.label,
+            code: '23514',
+            constraint: presenceName(field),
+          })),
+        ),
+      );
+      expect(await count()).toBe(0);
+    });
+
     it('stores an empty id and an empty destination_url', async () => {
       await insert({ id: '', destination_url: '' });
       expect(await count()).toBe(1);
@@ -580,6 +670,58 @@ describeLive(
       expect(row.id).toBe('');
       expect(row.destination_url).toBe('');
       expect(row.destination_url_kind).toBe('value');
+    });
+
+    it('stores the fractional and out-of-range ids the AI mint route can send', async () => {
+      await insert({
+        id: 'ai-fraction',
+        offer_id: '7001.5',
+        merchant_id: '1e20',
+      });
+      expect(await count()).toBe(1);
+      const compared = await pool.query<{
+        offer_id: string;
+        merchant_id: string;
+        offer_same: boolean;
+        merchant_same: boolean;
+      }>(
+        `SELECT offer_id::text AS offer_id,
+                merchant_id::text AS merchant_id,
+                offer_id = '7001.5'::"${schema}".exact_decimal AS offer_same,
+                merchant_id = '1e20'::"${schema}".exact_decimal AS merchant_same
+           FROM "${schema}".${TABLE}
+          WHERE id = 'ai-fraction'`,
+      );
+      expect(compared.rows).toEqual([
+        {
+          offer_id: '7001.5',
+          merchant_id: '100000000000000000000',
+          offer_same: true,
+          merchant_same: true,
+        },
+      ]);
+    });
+
+    it('refuses a null id', async () => {
+      const error = await insert({ id: null }).then(
+        () => null,
+        (caught: { code?: string }) => caught,
+      );
+      expect(error?.code).toBe('23502');
+      expect(await count()).toBe(0);
+      const named = await pool.query<{ conname: string }>(
+        `SELECT c.conname
+           FROM pg_constraint c
+           JOIN pg_class t ON t.oid = c.conrelid
+           JOIN pg_namespace n ON n.oid = t.relnamespace
+          WHERE n.nspname = $1
+            AND t.relname = $2
+            AND c.conname = 'affiliate_mint_reservations_id_not_null'`,
+        [schema, TABLE],
+      );
+      expect(named.rows).toEqual([
+        { conname: 'affiliate_mint_reservations_id_not_null' },
+      ]);
     });
 
     it('refuses a duplicate id and keeps the first owner', async () => {
@@ -766,7 +908,8 @@ describeLive(
         column_default: string | null;
       }>(
         `SELECT a.attname AS name,
-              format_type(a.atttypid, a.atttypmod) AS type,
+              CASE WHEN ty.typtype = 'd' THEN ty.typname::text
+                   ELSE format_type(a.atttypid, a.atttypmod) END AS type,
               CASE WHEN a.attcollation <> 0 AND a.attcollation <> ty.typcollation
                    THEN co.collname END AS collation,
               a.attnotnull AS not_null,

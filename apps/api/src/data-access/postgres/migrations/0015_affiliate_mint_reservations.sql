@@ -25,7 +25,15 @@
 --   typed value:  kind 'value',  typed set,  raw SQL null
 -- The ten are user_id, source, offer_id, merchant_id, destination_hash,
 -- destination_url, lease_expires_at, provider_started_at,
--- provider_status_code and tracked_deeplink.
+-- provider_status_code and tracked_deeplink. Each presence CHECK is
+-- written `(...) IS TRUE`, so a NULL kind cannot slip through.
+--
+-- `offer_id` and `merchant_id` are exact_decimal. CreateAffiliateAiDto
+-- marks both `@IsNumber()` with no integer bound, and
+-- createAffiliateForUser stores that number on the reservation. A fraction
+-- and a whole number above 2^63-1 must survive. `provider_status_code`
+-- stays integer: its writer passes an HTTP status. exact_decimal refuses
+-- NaN and the infinities; that DTO's `@IsNumber()` does not admit them.
 --
 -- `source` is unconstrained text. The same contract seeds
 -- `involve_xtra_click`, so the enum is not a closed set. `status` and
@@ -50,10 +58,10 @@ CREATE TABLE affiliate_mint_reservations (
   user_id text COLLATE "C",
   user_id_kind text COLLATE "C",
   user_id_raw jsonb,
-  offer_id bigint,
+  offer_id exact_decimal,
   offer_id_kind text COLLATE "C",
   offer_id_raw jsonb,
-  merchant_id bigint,
+  merchant_id exact_decimal,
   merchant_id_kind text COLLATE "C",
   merchant_id_raw jsonb,
   destination_hash text COLLATE "C",
@@ -111,7 +119,7 @@ CREATE TABLE affiliate_mint_reservations (
       'provider_untrusted_tracking_url'
     )
   ),
-  CONSTRAINT affiliate_mint_reservations_source_presence CHECK (
+  CONSTRAINT affiliate_mint_reservations_source_presence CHECK ((
     (
       source_kind IS NULL
       AND source IS NULL
@@ -127,8 +135,8 @@ CREATE TABLE affiliate_mint_reservations (
       AND source IS NOT NULL
       AND source_raw IS NULL
     )
-  ),
-  CONSTRAINT affiliate_mint_reservations_user_id_presence CHECK (
+  ) IS TRUE),
+  CONSTRAINT affiliate_mint_reservations_user_id_presence CHECK ((
     (
       user_id_kind IS NULL
       AND user_id IS NULL
@@ -144,8 +152,8 @@ CREATE TABLE affiliate_mint_reservations (
       AND user_id IS NOT NULL
       AND user_id_raw IS NULL
     )
-  ),
-  CONSTRAINT affiliate_mint_reservations_offer_id_presence CHECK (
+  ) IS TRUE),
+  CONSTRAINT affiliate_mint_reservations_offer_id_presence CHECK ((
     (
       offer_id_kind IS NULL
       AND offer_id IS NULL
@@ -161,8 +169,8 @@ CREATE TABLE affiliate_mint_reservations (
       AND offer_id IS NOT NULL
       AND offer_id_raw IS NULL
     )
-  ),
-  CONSTRAINT affiliate_mint_reservations_merchant_id_presence CHECK (
+  ) IS TRUE),
+  CONSTRAINT affiliate_mint_reservations_merchant_id_presence CHECK ((
     (
       merchant_id_kind IS NULL
       AND merchant_id IS NULL
@@ -178,8 +186,8 @@ CREATE TABLE affiliate_mint_reservations (
       AND merchant_id IS NOT NULL
       AND merchant_id_raw IS NULL
     )
-  ),
-  CONSTRAINT affiliate_mint_reservations_destination_hash_presence CHECK (
+  ) IS TRUE),
+  CONSTRAINT affiliate_mint_reservations_destination_hash_presence CHECK ((
     (
       destination_hash_kind IS NULL
       AND destination_hash IS NULL
@@ -195,8 +203,8 @@ CREATE TABLE affiliate_mint_reservations (
       AND destination_hash IS NOT NULL
       AND destination_hash_raw IS NULL
     )
-  ),
-  CONSTRAINT affiliate_mint_reservations_destination_url_presence CHECK (
+  ) IS TRUE),
+  CONSTRAINT affiliate_mint_reservations_destination_url_presence CHECK ((
     (
       destination_url_kind IS NULL
       AND destination_url IS NULL
@@ -212,8 +220,8 @@ CREATE TABLE affiliate_mint_reservations (
       AND destination_url IS NOT NULL
       AND destination_url_raw IS NULL
     )
-  ),
-  CONSTRAINT affiliate_mint_reservations_lease_expires_at_presence CHECK (
+  ) IS TRUE),
+  CONSTRAINT affiliate_mint_reservations_lease_expires_at_presence CHECK ((
     (
       lease_expires_at_kind IS NULL
       AND lease_expires_at IS NULL
@@ -229,8 +237,8 @@ CREATE TABLE affiliate_mint_reservations (
       AND lease_expires_at IS NOT NULL
       AND lease_expires_at_raw IS NULL
     )
-  ),
-  CONSTRAINT affiliate_mint_reservations_provider_started_at_presence CHECK (
+  ) IS TRUE),
+  CONSTRAINT affiliate_mint_reservations_provider_started_at_presence CHECK ((
     (
       provider_started_at_kind IS NULL
       AND provider_started_at IS NULL
@@ -246,8 +254,8 @@ CREATE TABLE affiliate_mint_reservations (
       AND provider_started_at IS NOT NULL
       AND provider_started_at_raw IS NULL
     )
-  ),
-  CONSTRAINT affiliate_mint_reservations_provider_status_code_presence CHECK (
+  ) IS TRUE),
+  CONSTRAINT affiliate_mint_reservations_provider_status_code_presence CHECK ((
     (
       provider_status_code_kind IS NULL
       AND provider_status_code IS NULL
@@ -263,8 +271,8 @@ CREATE TABLE affiliate_mint_reservations (
       AND provider_status_code IS NOT NULL
       AND provider_status_code_raw IS NULL
     )
-  ),
-  CONSTRAINT affiliate_mint_reservations_tracked_deeplink_presence CHECK (
+  ) IS TRUE),
+  CONSTRAINT affiliate_mint_reservations_tracked_deeplink_presence CHECK ((
     (
       tracked_deeplink_kind IS NULL
       AND tracked_deeplink IS NULL
@@ -280,7 +288,7 @@ CREATE TABLE affiliate_mint_reservations (
       AND tracked_deeplink IS NOT NULL
       AND tracked_deeplink_raw IS NULL
     )
-  )
+  ) IS TRUE)
 );
 
 -- The TTL index's predicate, without expireAfterSeconds. The four statuses
