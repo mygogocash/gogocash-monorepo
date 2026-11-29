@@ -94,6 +94,7 @@ pdpa/schemas/data-export-request.schema.ts::DataExportRequest.userId | keep | Th
 pdpa/schemas/pdpa-consent.schema.ts::PdpaConsent.userId | move:C | Consent and account-link rows move (AC 14); account-link ids are re-keyed.
 play-integrity/schemas/play-integrity-challenge.schema.ts::PlayIntegrityChallenge.user_id | keep | Short-lived device challenge.
 play-integrity/schemas/play-integrity-verdict.schema.ts::PlayIntegrityVerdict.user_id | keep | Device attestation history.
+point/schemas/admin-point-grant.schema.ts::AdminPointGrant.user_id | keep | A grant stays on the account it was asked for. When it falls due on a merged account it ends could_not_give with account_merged (#6151); nothing is moved or redirected.
 point/schemas/point.schema.ts::Point.referral_id | keep | Which friend earned an inviter a point, as it happened; the friend's own points move by user_id.
 point/schemas/point.schema.ts::Point.user_id | move:B2 | This Bangkok month's quest points move; earlier months stay (AC 9).
 point/schemas/referral-payout.schema.ts::ReferralPayout.referee_id | keep | Referral payout records stay as paid (spec).

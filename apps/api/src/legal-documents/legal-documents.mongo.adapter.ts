@@ -77,6 +77,26 @@ export class MongoLegalDocumentsAdapter extends LegalDocumentsPort {
       .lean() as any;
   }
 
+  async findCurrentPublicRevision(
+    slug: string,
+    now: Date,
+  ): Promise<Record<string, unknown> | null> {
+    return this.revisions
+      .findOne({
+        slug,
+        publication_status: { $in: PUBLIC_STATUSES },
+        effective_at: { $lte: now },
+      })
+      .sort({ effective_at: -1, _id: -1 })
+      .lean() as any;
+  }
+
+  async findActiveDefinition(
+    slug: string,
+  ): Promise<Record<string, unknown> | null> {
+    return this.documents.findOne({ slug, archived_at: null }).lean() as any;
+  }
+
   async insertDefinition(
     doc: LegalDefinitionInsert,
     tx: TransactionToken,

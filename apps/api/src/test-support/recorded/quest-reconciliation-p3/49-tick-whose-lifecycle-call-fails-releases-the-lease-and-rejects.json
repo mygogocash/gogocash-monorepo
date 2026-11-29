@@ -1,0 +1,193 @@
+{
+  "call": {
+    "method": "scheduledReconcile"
+  },
+  "output": {
+    "threw": {
+      "name": "Error",
+      "code": null,
+      "codeName": null,
+      "message": "lifecycle stand-in: the notice write failed"
+    }
+  },
+  "effects": {
+    "readiness": [
+      [
+        "assertReady"
+      ],
+      [
+        "assertReady"
+      ]
+    ],
+    "lifecycle": [
+      [
+        {
+          "payload": {
+            "conversion_id": "order-1",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-1",
+            "source": "involve"
+          },
+          "options": {
+            "adapter": "reconciliation",
+            "authoritative": true,
+            "occurred_at": {
+              "$date": "2026-07-16T02:00:00.000Z"
+            }
+          },
+          "answered": {
+            "threw": "lifecycle stand-in: the notice write failed"
+          }
+        }
+      ]
+    ],
+    "logs": [],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "quest_reconciliation_cursors",
+        "filter": {
+          "_id": "quest-task-v2:outbox-reconciliation:v1",
+          "$or": [
+            {
+              "lease_expires_at": {
+                "$lte": {
+                  "$date": "2026-07-17T05:49:00.000Z"
+                }
+              }
+            },
+            {
+              "lease_expires_at": {
+                "$exists": false
+              }
+            }
+          ]
+        },
+        "update": {
+          "$set": {
+            "owner_token": "00000000-0000-4000-8000-000000000001",
+            "lease_expires_at": {
+              "$date": "2026-07-17T05:54:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "new": true,
+        "sort": null,
+        "fields": null,
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "quest_account_transitions",
+        "filter": {
+          "_id": {
+            "$lt": {
+              "$oid": "6a59c1d40000000000000000"
+            }
+          }
+        },
+        "limit": 100,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null,
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "quest_conversion_transitions",
+        "filter": {
+          "quarantined": {
+            "$ne": true
+          },
+          "_id": {
+            "$lt": {
+              "$oid": "6a59c1d40000000000000000"
+            }
+          }
+        },
+        "limit": 100,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null,
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "quest_conversion_quarantine",
+        "filter": {
+          "status": "pending",
+          "authoritative_payload": {
+            "$type": "object"
+          },
+          "authoritative_verified_at": {
+            "$type": "date"
+          }
+        },
+        "limit": 25,
+        "sort": {
+          "createdAt": 1
+        },
+        "projection": null,
+        "inTransaction": false
+      },
+      {
+        "op": "insert",
+        "collection": "lifecycle_stand_in_marks",
+        "document": {
+          "ingested": 1,
+          "provider_conversion_id": "order-1"
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "update",
+        "collection": "quest_reconciliation_cursors",
+        "filter": {
+          "_id": "quest-task-v2:outbox-reconciliation:v1",
+          "owner_token": "00000000-0000-4000-8000-000000000001"
+        },
+        "update": {
+          "$set": {
+            "lease_expires_at": {
+              "$date": "2026-07-17T05:49:00.000Z"
+            }
+          },
+          "$unset": {
+            "owner_token": 1
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": false
+      }
+    ],
+    "rows": {
+      "quest_reconciliation_cursors": [
+        {
+          "_id": "quest-task-v2:outbox-reconciliation:v1",
+          "lease_expires_at": {
+            "$date": "2026-07-17T05:49:00.000Z"
+          }
+        }
+      ],
+      "lifecycle_stand_in_marks": [
+        {
+          "_id": {
+            "$oid": "6a59c24c0102030405000001"
+          },
+          "ingested": 1,
+          "provider_conversion_id": "order-1"
+        }
+      ]
+    }
+  }
+}

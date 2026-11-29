@@ -1,0 +1,5 @@
+# Fold a winner read into a named duplicate only when both legs fail alike
+
+- Lesson: Before a port answers `{ outcome: 'duplicate', winner }` (the [#6468 Part 4 shape](./2026-11-17-a-named-duplicate-can-carry-its-winner-and-keep-the-raw-refusal.md)), read how main handles a failure of each leg. When main maps the insert's failure (a 503) but reads the winner inside the insert's `catch`, a failed read escapes as the store's own error, and one port method that throws both unchanged leaves the service unable to tell them apart. Then keep two methods: the insert answering `'inserted'` or `'duplicate'`, and a read by id that the caller sends itself, outside the insert's mapping.
+- Why: `InvolveService.acquireMintReservation` turns a refused insert into "Affiliate mint reservation is temporarily unavailable" (`involve.service.ts:1711-1714`), while its winner `findOne` (`:1716`) sits in the same `catch` and escapes raw. A combined `acquire` would have made Part 8 map the read's failure to the 503 too. The read by id is also the poll read (`:2663`), the same command, so the split adds no method.
+- Source: #6465 Part 7a

@@ -3,6 +3,8 @@ import { AdminActivityModule } from '../admin/activity/admin-activity.module';
 import { PointService } from './point.service';
 import { PointController } from './point.controller';
 import { TasksService } from './tasksService';
+import { AdminPointGrantController } from './admin-point-grant.controller';
+import { AdminPointGrantScheduleCron } from './admin-point-grant-schedule.cron';
 import { QuestAutoCloseCron } from './quest-auto-close.cron';
 import { MongooseModule } from '@nestjs/mongoose';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
@@ -141,7 +143,11 @@ import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
       },
     ]),
   ],
-  controllers: [PointController, QuestTaskInsightsController],
+  controllers: [
+    PointController,
+    QuestTaskInsightsController,
+    AdminPointGrantController,
+  ],
   // InvolveService removed: the point cron's only reference to it was
   // fully commented-out dead code, so the provider (and its injection into
   // TasksService) was vestigial.
@@ -149,6 +155,7 @@ import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
     PointService,
     TasksService,
     QuestAutoCloseCron,
+    AdminPointGrantScheduleCron,
     JwtService,
     QuestMediaWriteService,
     QuestMediaCleanupService,

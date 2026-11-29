@@ -1,0 +1,5 @@
+# Give a scheduler's re-entry flag a tick after a finished tick and after a rejected tick
+
+- Lesson: A recorded tick that runs once on a fresh service, or twice at once, never reads the re-entry flag after a tick has ended, so the `finally` that clears it is pinned by nothing. Record two ticks in turn on one service with a due row added between them, and a tick whose drain rejects followed by a tick that drains the next row. Then a mutant that never clears the flag and one that clears it only after a clean loop each die on rows, not on command text.
+- Why: In #6403 Part 3 slice C, `scheduledDrain` in `quest-outbox-consumer.service.ts` survived both mutants across all 49 recorded steps and 26 unit tests: steps 70 and 71 ticked once on a fresh service and step 72 ticked twice at once. Either mutant leaves `draining` set after one tick, so every later tick returns at once and no quest points are awarded until a restart, with no error logged. Steps 73 and 74 kill both on rows.
+- Source: #7201 (#6403 Part 3, slice C, fix round 1, `quest-outbox-consumer-p3.recorded.mongo.spec.ts` steps 73 and 74)

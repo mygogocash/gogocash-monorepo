@@ -1,22 +1,23 @@
 "use client";
 
-import type { ChangeEvent } from "react";
+import type { ChangeEvent, ReactNode } from "react";
 
 import Button from "../ui/Button";
 import Dialog from "../ui/Dialog";
 import FormField, { type FormFieldOption } from "../ui/FormField";
-import KeepFocus from "../ui/KeepFocus";
+import ErrorLine from "../ui/ErrorLine";
 import KeyValueList from "../ui/KeyValueList";
 import type { RoleChangeWords } from "./adminUsersModel";
 
 /**
  * The role catalog the "New role" list is built from (#5705 review L3).
- * `onRetry` only when retrying can help: a refusal has none (checklist 11).
+ * The error kit shows Try again only when retrying can help: a refusal has
+ * none (checklist 11).
  */
 export type RoleCatalogState =
   | { state: "ready" }
   | { state: "loading" }
-  | { state: "error"; reason: string; onRetry?: () => void };
+  | { state: "error"; error: unknown; onRetry: () => void };
 
 export type ChangeRoleDialogProps = {
   /** "Change role for mali.t", or "Change your own role". */
@@ -40,8 +41,8 @@ export type ChangeRoleDialogProps = {
   busy: boolean;
   /** Save role is on: a different role is picked and nothing is running. */
   canSave: boolean;
-  /** The server's refusal, or the no-clear-answer words. */
-  error: string | null;
+  /** The failure line, mounted for the dialog's life (`FailureLine`). */
+  failure: ReactNode;
   onPick: (roleId: string) => void;
   onSave: () => void;
   /** Cancel or Escape. */
@@ -70,7 +71,7 @@ export default function ChangeRoleDialog({
   catalog,
   busy,
   canSave,
-  error,
+  failure,
   onPick,
   onSave,
   onCancel,
@@ -153,27 +154,14 @@ export default function ChangeRoleDialog({
       <div aria-live="polite" className="flex flex-col gap-1">
         {line}
       </div>
-      {/* Try again leaves with the failure: focus then stays in the dialog. */}
-      <KeepFocus className="contents">
-        {catalog.state === "error" ? (
-          <div className="flex flex-col items-start gap-2">
-            <p role="alert" className="text-ggc-body text-ggc-danger m-0">
-              Could not load the roles, so there is nothing to pick.{" "}
-              {catalog.reason}
-            </p>
-            {catalog.onRetry ? (
-              <Button variant="secondary" onClick={catalog.onRetry}>
-                Try again
-              </Button>
-            ) : null}
-          </div>
-        ) : null}
-      </KeepFocus>
-      {error ? (
-        <p role="alert" className="text-ggc-body text-ggc-danger m-0">
-          {error}
-        </p>
-      ) : null}
+      {/* Stays mounted: Try again leaves with the failure and focus stays in the dialog. */}
+      <ErrorLine
+        error={catalog.state === "error" ? catalog.error : null}
+        op="read"
+        about="Could not load the roles, so there is nothing to pick."
+        onRetry={catalog.state === "error" ? catalog.onRetry : undefined}
+      />
+      {failure}
     </Dialog>
   );
 }

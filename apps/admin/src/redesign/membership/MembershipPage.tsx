@@ -62,14 +62,21 @@ import {
   tierChanges,
   tierDraftFrom,
   tierUnchangedWords,
-  type MemberStatusFilter,
   type TierDraft,
   type TierDraftField,
   type TierRow,
 } from "./membershipModel";
 import TierDialog from "./TierDialog";
 import TiersTable from "./TiersTable";
-import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
+import { useAddressView } from "../ui/useAddressView";
+import {
+  membersPagePatch,
+  membersSizePatch,
+  membersStatusPatch,
+  membersViewCorrection,
+  parseMembersPageSize,
+  parseMembersStatus,
+} from "./membershipAddress";
 
 const SUBTITLE =
   "Paid membership tiers, what each one gives, and who is on them.";
@@ -137,20 +144,43 @@ export default function MembershipPage() {
     staleTime: 0,
   });
 
-  // Search, status, page and the open member stay in this component, never
-  // in the URL: the list shows usernames.
+  // The search stays in this component, never in the URL: the list shows
+  // usernames. Status, page, Show and the open member's id are in the address
+  // (#5707 S13, 1B and the founder's ruling of 28 Nov 2026): fixed words,
+  // numbers and an id, never a name or an email.
+  const address = useAddressView();
+  const { replace, openRecord, closeRecord, dropRecord } = address;
+  const status = parseMembersStatus(address.params);
+  const pageSize = parseMembersPageSize(address.params);
   const [searchInput, setSearchInput] = useState("");
   const [search, settleSearch] = useDebouncedState(searchInput.trim());
-  const [status, setStatus] = useState<MemberStatusFilter>("");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
-  // Any new search or status starts at page 1 (render-time adjust, no effect).
-  const filterKey = `${status}|${search}`;
-  const [pagedFor, setPagedFor] = useState(filterKey);
-  if (pagedFor !== filterKey) {
-    setPagedFor(filterKey);
-    setPage(1);
+  // The address page was chosen under one search. The render after a new
+  // search still has the old address page, so it reads page 1 (a flag set
+  // during that render never reaches the committed one). The old page stays
+  // ignored until the address page changes. A deep link's page stays.
+  const [pageSearch, setPageSearch] = useState(search);
+  const [seenPage, setSeenPage] = useState(address.page);
+  if (address.page !== seenPage) {
+    setSeenPage(address.page);
+    setPageSearch(search);
   }
+  const page = pageSearch === search ? address.page : 1;
+
+  useEffect(() => {
+    const patch = membersViewCorrection(address.params);
+    if (Object.keys(patch).length > 0) replace(patch);
+  }, [address.params, replace]);
+
+  // The first run is the address the page opened on. A later search only
+  // drops the page. The typed words are not written.
+  const searchSeen = useRef<string | null>(null);
+  useEffect(() => {
+    if (searchSeen.current === search) return;
+    const first = searchSeen.current === null;
+    searchSeen.current = search;
+    if (first) return;
+    replace(membersPagePatch(1));
+  }, [search, replace]);
 
   const listQuery = membersQuery({ search, status, page, pageSize });
   const membersQ = useQuery({
@@ -158,6 +188,16 @@ export default function MembershipPage() {
     queryFn: () => getMembershipUsers(listQuery),
     placeholderData: keepPreviousData,
   });
+  // A deep link or Back to a page the list no longer fills steps back to
+  // page 1 once the read has settled.
+  const stalePage =
+    membersQ.isSuccess &&
+    !membersQ.isPlaceholderData &&
+    page > 1 &&
+    membersQ.data.data.length === 0;
+  useEffect(() => {
+    if (stalePage) replace(membersPagePatch(1));
+  }, [stalePage, replace]);
   const countsQuery = summaryQuery({ search, status });
   const summaryQ = useQuery({
     queryKey: [...ROOT, "v2", "summary", countsQuery],
@@ -165,7 +205,36 @@ export default function MembershipPage() {
     placeholderData: keepPreviousData,
   });
 
-  const [openMember, setOpenMember] = useState<UserMembership | null>(null);
+  // The member the panel shows. The address names the member; this row is
+  // the one the admin opened or changed, so a re-read that no longer lists
+  // them (a new filter, a tier move, a cancel) cannot close the panel under
+  // the admin.
+  const [heldMember, setHeldMember] = useState<UserMembership | null>(null);
+  const openId = address.openId;
+  const listed =
+    openId === null
+      ? null
+      : (membersQ.data?.data.find((row) => row.userId === openId) ?? null);
+  const [seenOpenId, setSeenOpenId] = useState(openId);
+  if (seenOpenId !== openId) {
+    setSeenOpenId(openId);
+    if (openId === null) setHeldMember(null);
+  }
+  if (listed !== null && heldMember?.userId !== openId) {
+    setHeldMember(listed);
+  }
+  const openMember =
+    openId === null
+      ? null
+      : heldMember?.userId === openId
+        ? heldMember
+        : listed;
+  const answered = membersQ.isSuccess && !membersQ.isPlaceholderData;
+  const missingOpen =
+    answered && openId !== null && openMember === null ? openId : null;
+  useEffect(() => {
+    if (missingOpen !== null) dropRecord(missingOpen);
+  }, [missingOpen, dropRecord]);
   const [tierEdit, setTierEdit] = useState<TierEdit | null>(null);
   const pendingEdit = useRef<TierEdit | null>(null);
   const [deleting, setDeleting] = useState<TierRow | null>(null);
@@ -312,14 +381,14 @@ export default function MembershipPage() {
   function onMemberChanged(change: MemberChange) {
     const name = memberName(change.member) ?? change.member.userId;
     if (change.kind === "tier") {
-      setOpenMember({
+      setHeldMember({
         ...change.member,
         tierId: change.tier.id,
         tierName: change.tier.name,
       });
       say(`You moved ${name} to ${change.tier.name}.`, { focus: false });
     } else {
-      setOpenMember({
+      setHeldMember({
         ...change.member,
         status: "cancelled",
         autoRenew: false,
@@ -406,7 +475,8 @@ export default function MembershipPage() {
                 label: "Status",
                 value: status,
                 options: MEMBER_STATUS_OPTIONS,
-                onChange: (value) => setStatus(parseMemberStatus(value)),
+                onChange: (value) =>
+                  replace(membersStatusPatch(parseMemberStatus(value))),
               },
             ]}
           />
@@ -439,7 +509,7 @@ export default function MembershipPage() {
                   onClearFilters={() => {
                     setSearchInput("");
                     settleSearch("");
-                    setStatus("");
+                    replace(membersStatusPatch(""));
                   }}
                 />
               ) : (
@@ -453,16 +523,18 @@ export default function MembershipPage() {
               <MembersTable
                 rows={membersQ.data.data}
                 selectedId={openMember?.userId ?? null}
-                onView={setOpenMember}
+                onView={(row) => {
+                  setHeldMember(row);
+                  openRecord(row.userId);
+                }}
                 pager={{
                   page,
                   pageSize: pageSize,
                   total: membersQ.data.total,
-                  onPageChange: setPage,
-                  onPageSizeChange: (size: number) => {
-                    setPageSize(size);
-                    setPage(1);
-                  },
+                  onPageChange: (next: number) =>
+                    replace(membersPagePatch(next)),
+                  onPageSizeChange: (size: number) =>
+                    replace(membersSizePatch(size)),
                 }}
               />
             )}
@@ -492,7 +564,7 @@ export default function MembershipPage() {
           member={openMember}
           tiers={tiers}
           canChange={canChange}
-          onClose={() => setOpenMember(null)}
+          onClose={() => closeRecord()}
           onChanged={onMemberChanged}
         />
       </DetailPanelDock>

@@ -1,0 +1,296 @@
+{
+  "call": {
+    "method": "drainOne",
+    "outcome": "lease-lost"
+  },
+  "output": {
+    "answered": true
+  },
+  "effects": {
+    "commands": [
+      {
+        "collection": "quest_provisional_score_jobs",
+        "command": {
+          "findAndModify": "quest_provisional_score_jobs",
+          "query": {
+            "$or": [
+              {
+                "status": "pending",
+                "$or": [
+                  {
+                    "available_at": {
+                      "$lte": {
+                        "$date": "2026-11-15T05:00:00.000Z"
+                      }
+                    }
+                  },
+                  {
+                    "available_at": {
+                      "$exists": false
+                    }
+                  }
+                ]
+              },
+              {
+                "status": "retryable",
+                "$or": [
+                  {
+                    "available_at": {
+                      "$lte": {
+                        "$date": "2026-11-15T05:00:00.000Z"
+                      }
+                    }
+                  },
+                  {
+                    "available_at": {
+                      "$exists": false
+                    }
+                  }
+                ]
+              },
+              {
+                "status": "leased",
+                "lease_expires_at": {
+                  "$lte": {
+                    "$date": "2026-11-15T05:00:00.000Z"
+                  }
+                }
+              }
+            ]
+          },
+          "remove": false,
+          "new": true,
+          "upsert": false,
+          "sort": [
+            [
+              "createdAt",
+              1
+            ],
+            [
+              "_id",
+              1
+            ]
+          ],
+          "update": {
+            "$unset": {
+              "last_error_code": 1
+            },
+            "$inc": {
+              "attempts": 1
+            },
+            "$set": {
+              "status": "leased",
+              "lease_token": "00000000-0000-4000-8000-000000000001",
+              "lease_expires_at": {
+                "$date": "2026-11-15T05:00:30.000Z"
+              },
+              "updatedAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              }
+            }
+          }
+        }
+      },
+      {
+        "collection": "quests",
+        "command": {
+          "find": "quests",
+          "filter": {
+            "_id": {
+              "$oid": "6403a5010000000000000001"
+            }
+          },
+          "limit": 1,
+          "singleBatch": true
+        }
+      },
+      {
+        "collection": "conversions",
+        "command": {
+          "find": "conversions",
+          "filter": {
+            "_id": {
+              "$oid": "6403a5030000000000000001"
+            }
+          },
+          "limit": 1,
+          "singleBatch": true
+        }
+      },
+      {
+        "collection": "quest_conversion_score_states",
+        "command": {
+          "find": "quest_conversion_score_states",
+          "filter": {
+            "quest_id": {
+              "$oid": "6403a5010000000000000001"
+            },
+            "conversion_id": {
+              "$oid": "6403a5030000000000000001"
+            },
+            "projection_version": 2
+          },
+          "limit": 1,
+          "singleBatch": true
+        }
+      },
+      {
+        "collection": "users",
+        "command": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "6403a5020000000000000001"
+            }
+          },
+          "projection": {
+            "_id": 1
+          },
+          "limit": 1,
+          "singleBatch": true
+        }
+      },
+      {
+        "collection": "points",
+        "command": {
+          "find": "points",
+          "filter": {
+            "conversion_id": 9001,
+            "action": "purchase",
+            "type": "add"
+          },
+          "projection": {
+            "point": 1,
+            "user_id": 1
+          },
+          "limit": 2
+        }
+      },
+      {
+        "collection": "quest_provisional_score_jobs",
+        "command": {
+          "update": "quest_provisional_score_jobs",
+          "updates": [
+            {
+              "q": {
+                "_id": {
+                  "$oid": "6403a5050000000000000001"
+                }
+              },
+              "u": {
+                "$set": {
+                  "lease_token": "taken-by-a-rival"
+                }
+              }
+            }
+          ],
+          "ordered": true
+        }
+      },
+      {
+        "collection": "quest_provisional_score_jobs",
+        "command": {
+          "find": "quest_provisional_score_jobs",
+          "filter": {
+            "_id": {
+              "$oid": "6403a5050000000000000001"
+            },
+            "status": "leased",
+            "lease_token": "00000000-0000-4000-8000-000000000001"
+          },
+          "limit": 1,
+          "singleBatch": true,
+          "autocommit": false,
+          "startTransaction": true
+        }
+      },
+      {
+        "collection": "$transaction",
+        "command": {
+          "abortTransaction": 1,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "quest_provisional_score_jobs",
+        "command": {
+          "update": "quest_provisional_score_jobs",
+          "updates": [
+            {
+              "q": {
+                "_id": {
+                  "$oid": "6403a5050000000000000001"
+                },
+                "status": "leased",
+                "lease_token": "00000000-0000-4000-8000-000000000001"
+              },
+              "u": {
+                "$unset": {
+                  "lease_token": 1,
+                  "lease_expires_at": 1
+                },
+                "$set": {
+                  "status": "retryable",
+                  "available_at": {
+                    "$date": "2026-11-15T05:00:01.000Z"
+                  },
+                  "last_error_code": "internal_processing_error",
+                  "updatedAt": {
+                    "$date": "2026-11-15T05:00:00.000Z"
+                  }
+                }
+              }
+            }
+          ],
+          "ordered": true
+        }
+      }
+    ],
+    "logs": [
+      {
+        "level": "error",
+        "text": "quest_provisional_score_job_retryable code=internal_processing_error"
+      }
+    ],
+    "jobs": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "6403a5050000000000000001"
+          },
+          "job_key": "job-1",
+          "quest_id": {
+            "$oid": "6403a5010000000000000001"
+          },
+          "conversion_id": {
+            "$oid": "6403a5030000000000000001"
+          },
+          "source_payload_hash": "<sha256 275f2e75>",
+          "observed_at": {
+            "$date": "2026-11-10T05:00:00.000Z"
+          },
+          "source_authoritative": false,
+          "status": "leased",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-11-10T05:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-10T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "lease_expires_at": {
+            "$date": "2026-11-15T05:00:30.000Z"
+          },
+          "lease_token": "taken-by-a-rival"
+        }
+      }
+    ],
+    "states": [],
+    "events": [],
+    "projections": []
+  }
+}

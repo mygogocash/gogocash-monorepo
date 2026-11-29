@@ -112,6 +112,31 @@ export class LegalDocumentsFakeStore extends LegalDocumentsPort {
     return rows[0] ?? null;
   }
 
+  async findCurrentPublicRevision(
+    slug: string,
+    now: Date,
+  ): Promise<Row | null> {
+    this.refuse();
+    const rows = this.revisions
+      .filter(
+        (row) =>
+          row.slug === slug &&
+          PUBLIC.has(String(row.publication_status)) &&
+          new Date(String(row.effective_at)).getTime() <= now.getTime(),
+      )
+      .sort(byEffectiveThenId);
+    return rows[0] ?? null;
+  }
+
+  async findActiveDefinition(slug: string): Promise<Row | null> {
+    this.refuse();
+    return (
+      this.documents.find(
+        (row) => row.slug === slug && row.archived_at === null,
+      ) ?? null
+    );
+  }
+
   async insertDefinition(
     doc: LegalDefinitionInsert,
     _tx: TransactionToken,

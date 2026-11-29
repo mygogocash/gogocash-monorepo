@@ -1,0 +1,935 @@
+{
+  "call": {
+    "method": "drainOne",
+    "award": "the real QuestTaskProgressService"
+  },
+  "output": {
+    "ok": true
+  },
+  "effects": {
+    "timeline": [
+      {
+        "gate": "enabled",
+        "answer": true
+      },
+      {
+        "gate": "assertReady",
+        "answer": "ready"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_outbox",
+        "filter": {
+          "$or": [
+            {
+              "status": "pending",
+              "$or": [
+                {
+                  "available_at": {
+                    "$lte": {
+                      "$date": "2026-07-17T06:20:00.000Z"
+                    }
+                  }
+                },
+                {
+                  "available_at": {
+                    "$exists": false
+                  }
+                }
+              ]
+            },
+            {
+              "status": "retryable",
+              "$or": [
+                {
+                  "available_at": {
+                    "$lte": {
+                      "$date": "2026-07-17T06:20:00.000Z"
+                    }
+                  }
+                },
+                {
+                  "available_at": {
+                    "$exists": false
+                  }
+                }
+              ]
+            },
+            {
+              "status": "leased",
+              "lease_expires_at": {
+                "$lte": {
+                  "$date": "2026-07-17T06:20:00.000Z"
+                }
+              }
+            }
+          ]
+        },
+        "update": {
+          "$unset": {
+            "last_error": 1
+          },
+          "$inc": {
+            "attempts": 1
+          },
+          "$set": {
+            "status": "leased",
+            "lease_token": "00000000-0000-4000-8000-000000000001",
+            "lease_expires_at": {
+              "$date": "2026-07-17T06:20:30.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "sort": [
+          [
+            "createdAt",
+            1
+          ]
+        ],
+        "fields": null,
+        "inTransaction": false
+      },
+      {
+        "call": "progress.prefetchOutboxFx",
+        "row": {
+          "_id": {
+            "$oid": "0000000000000000000000b4"
+          },
+          "aggregate_id": "000000000000000000000003",
+          "attempts": 1,
+          "createdAt": {
+            "$date": "2026-07-17T06:19:00.000Z"
+          },
+          "event_type": "account_created",
+          "lease_expires_at": {
+            "$date": "2026-07-17T06:20:30.000Z"
+          },
+          "lease_token": "00000000-0000-4000-8000-000000000001",
+          "occurred_at": {
+            "$date": "2026-07-17T06:18:00.000Z"
+          },
+          "payload": {
+            "referrer_id": "000000000000000000000001",
+            "registration_source": "line",
+            "user_id": "000000000000000000000003"
+          },
+          "source_event_id": "account:000000000000000000000003:created:v1",
+          "source_type": "account_registration",
+          "status": "leased",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "find",
+        "collection": "quest_outbox",
+        "filter": {
+          "_id": {
+            "$oid": "0000000000000000000000b4"
+          },
+          "status": "leased",
+          "lease_token": "00000000-0000-4000-8000-000000000001"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "call": "progress.applyOutboxInSession",
+        "run": 1,
+        "row": {
+          "_id": {
+            "$oid": "0000000000000000000000b4"
+          },
+          "aggregate_id": "000000000000000000000003",
+          "attempts": 1,
+          "createdAt": {
+            "$date": "2026-07-17T06:19:00.000Z"
+          },
+          "event_type": "account_created",
+          "lease_expires_at": {
+            "$date": "2026-07-17T06:20:30.000Z"
+          },
+          "lease_token": "00000000-0000-4000-8000-000000000001",
+          "occurred_at": {
+            "$date": "2026-07-17T06:18:00.000Z"
+          },
+          "payload": {
+            "referrer_id": "000000000000000000000001",
+            "registration_source": "line",
+            "user_id": "000000000000000000000003"
+          },
+          "source_event_id": "account:000000000000000000000003:created:v1",
+          "source_type": "account_registration",
+          "status": "leased",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          }
+        },
+        "session": "in its transaction",
+        "eventFx": "the prefetched quotes"
+      },
+      {
+        "op": "find",
+        "collection": "quest_event_ingestions",
+        "filter": {
+          "source_type": "account_registration",
+          "source_event_id": "account:000000000000000000000003:created:v1"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "insert",
+        "collection": "quest_event_ingestions",
+        "document": {
+          "source_type": "account_registration",
+          "source_event_id": "account:000000000000000000000003:created:v1",
+          "status": "processing",
+          "createdAt": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          },
+          "__v": 0
+        },
+        "inTransaction": true
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "$or": [
+            {
+              "start_date": {
+                "$lte": {
+                  "$date": "2026-07-17T06:18:00.000Z"
+                }
+              },
+              "end_date": {
+                "$gte": {
+                  "$date": "2026-07-17T06:18:00.000Z"
+                }
+              }
+            }
+          ],
+          "reward_model": "task_v2",
+          "publication_status": {
+            "$ne": "draft"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "update",
+        "collection": "quests",
+        "filter": {
+          "$or": [
+            {
+              "task_v2_state_frozen_at": {
+                "$exists": false
+              }
+            },
+            {
+              "task_v2_state_frozen_at": null
+            },
+            {
+              "task_v2_state_frozen_revision": 1
+            }
+          ],
+          "_id": {
+            "$oid": "000000000000000000000004"
+          },
+          "reward_model": "task_v2",
+          "publication_status": {
+            "$ne": "draft"
+          },
+          "config_revision": 1
+        },
+        "update": {
+          "$set": {
+            "task_v2_state_frozen_at": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            },
+            "task_v2_state_frozen_revision": 1,
+            "task_v2_state_frozen_reason": "outbox",
+            "updatedAt": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": true
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "000000000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "merged_into_user_id": 1,
+          "merged_account_ids": 1
+        },
+        "inTransaction": true
+      },
+      {
+        "op": "find",
+        "collection": "quest_task_progress",
+        "filter": {
+          "$or": [
+            {
+              "active_award": true
+            },
+            {
+              "completed": true
+            },
+            {
+              "award_epoch": {
+                "$gt": 0
+              }
+            }
+          ],
+          "progress_scope_key": "referrer:000000000000000000000001:referee:000000000000000000000003:stage:joined",
+          "quest_id": {
+            "$ne": {
+              "$oid": "000000000000000000000004"
+            }
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "find",
+        "collection": "quest_task_progress",
+        "filter": {
+          "quest_id": {
+            "$oid": "000000000000000000000004"
+          },
+          "task_key": "task_friend_referral_001",
+          "progress_scope_key": "referrer:000000000000000000000001:referee:000000000000000000000003:stage:joined"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "insert",
+        "collection": "quest_task_contributions",
+        "document": {
+          "quest_id": {
+            "$oid": "000000000000000000000004"
+          },
+          "task_key": "task_friend_referral_001",
+          "progress_scope_key": "referrer:000000000000000000000001:referee:000000000000000000000003:stage:joined",
+          "source_type": "account_registration",
+          "source_aggregate_id": "000000000000000000000003",
+          "source_transition_version": 1,
+          "source_event_id": "account:000000000000000000000003:created:v1",
+          "delta_value": 1,
+          "snapshot": {
+            "account_created": true
+          },
+          "createdAt": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          },
+          "__v": 0
+        },
+        "inTransaction": true
+      },
+      {
+        "op": "update",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "000000000000000000000001"
+          },
+          "merged_into_user_id": null
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            }
+          },
+          "$inc": {
+            "quest_task_award_lock_seq": 1
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": true
+      },
+      {
+        "op": "distinct",
+        "collection": "quest_task_progress",
+        "key": "referee_user_id",
+        "filter": {
+          "$or": [
+            {
+              "active_award": true
+            },
+            {
+              "completed": true
+            },
+            {
+              "award_epoch": {
+                "$gt": 0
+              }
+            }
+          ],
+          "beneficiary_user_id": {
+            "$oid": "000000000000000000000001"
+          },
+          "quest_id": {
+            "$oid": "000000000000000000000004"
+          },
+          "referee_user_id": {
+            "$exists": true
+          },
+          "task_type": "friend_referral"
+        },
+        "inTransaction": true
+      },
+      {
+        "op": "update",
+        "collection": "points",
+        "filter": {
+          "idempotency_key": "quest:000000000000000000000004:task:task_friend_referral_001:referrer:000000000000000000000001:referee:000000000000000000000003:epoch:0"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "user_id": {
+              "$oid": "000000000000000000000001"
+            },
+            "referral_id": {
+              "$oid": "000000000000000000000003"
+            },
+            "conversion_id": 0,
+            "point": 100,
+            "type": "add",
+            "action": "quest_task_v2",
+            "idempotency_key": "quest:000000000000000000000004:task:task_friend_referral_001:referrer:000000000000000000000001:referee:000000000000000000000003:epoch:0",
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false,
+        "inTransaction": true
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "idempotency_key": "quest:000000000000000000000004:task:task_friend_referral_001:referrer:000000000000000000000001:referee:000000000000000000000003:epoch:0"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "find",
+        "collection": "memberships",
+        "filter": {
+          "user_id": {
+            "$oid": "000000000000000000000001"
+          },
+          "_id": {
+            "$exists": false
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "update",
+        "collection": "quest_task_progress",
+        "filter": {
+          "quest_id": {
+            "$oid": "000000000000000000000004"
+          },
+          "task_key": "task_friend_referral_001",
+          "progress_scope_key": "referrer:000000000000000000000001:referee:000000000000000000000003:stage:joined"
+        },
+        "update": {
+          "$setOnInsert": {
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            },
+            "quest_id": {
+              "$oid": "000000000000000000000004"
+            },
+            "task_key": "task_friend_referral_001",
+            "progress_scope_key": "referrer:000000000000000000000001:referee:000000000000000000000003:stage:joined",
+            "beneficiary_user_id": {
+              "$oid": "000000000000000000000001"
+            },
+            "referee_user_id": {
+              "$oid": "000000000000000000000003"
+            },
+            "task_type": "friend_referral",
+            "config_revision": 1
+          },
+          "$set": {
+            "current_value": 1,
+            "target_value": 1,
+            "completed": true,
+            "active_award": true,
+            "award_epoch": 0,
+            "active_awarded_points": 100,
+            "active_gogopass_bonus_points": 0,
+            "cap_reached": false,
+            "cap_reason": null,
+            "completed_at": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false,
+        "inTransaction": true
+      },
+      {
+        "op": "update",
+        "collection": "quest_event_ingestions",
+        "filter": {
+          "source_type": "account_registration",
+          "source_event_id": "account:000000000000000000000003:created:v1"
+        },
+        "update": {
+          "$set": {
+            "status": "completed",
+            "outcome": {
+              "effects": [
+                {
+                  "quest_id": "000000000000000000000004",
+                  "task_key": "task_friend_referral_001",
+                  "scope_key": "referrer:000000000000000000000001:referee:000000000000000000000003:stage:joined",
+                  "current": 1,
+                  "completed": true,
+                  "award_epoch": 0,
+                  "ledger_key": "quest:000000000000000000000004:task:task_friend_referral_001:referrer:000000000000000000000001:referee:000000000000000000000003:epoch:0",
+                  "ledger_type": "add",
+                  "beneficiary_user_id": "000000000000000000000001",
+                  "points_awarded": 100
+                }
+              ],
+              "effect_count": 1
+            },
+            "completed_at": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": true
+      },
+      {
+        "op": "update",
+        "collection": "quest_outbox",
+        "filter": {
+          "_id": {
+            "$oid": "0000000000000000000000b4"
+          },
+          "status": "leased",
+          "lease_token": "00000000-0000-4000-8000-000000000001"
+        },
+        "update": {
+          "$unset": {
+            "lease_token": 1,
+            "lease_expires_at": 1,
+            "last_error": 1
+          },
+          "$set": {
+            "status": "completed",
+            "completed_at": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": true
+      },
+      {
+        "op": "commitTransaction",
+        "collection": "(transaction)"
+      },
+      {
+        "call": "notifications.dispatch",
+        "input": {
+          "userId": "000000000000000000000001",
+          "event": "quest.points_earned",
+          "occurrenceId": "quest:000000000000000000000004:task:task_friend_referral_001:referrer:000000000000000000000001:referee:000000000000000000000003:epoch:0",
+          "vars": {
+            "points": "100",
+            "reference": "000000000000000000000004"
+          }
+        }
+      },
+      {
+        "call": "analytics.capture",
+        "event": "quest_task_completed",
+        "identity": {
+          "userId": "000000000000000000000001",
+          "distinctId": "000000000000000000000001",
+          "platform": "api"
+        },
+        "properties": {
+          "quest_id": "000000000000000000000004",
+          "task_id": "task_friend_referral_001"
+        }
+      },
+      {
+        "call": "progress.questCompletionSnapshot",
+        "questId": "000000000000000000000004",
+        "userId": "000000000000000000000001"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "000000000000000000000004"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "quest_task_progress",
+        "filter": {
+          "quest_id": {
+            "$oid": "000000000000000000000004"
+          },
+          "beneficiary_user_id": {
+            "$oid": "000000000000000000000001"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "inTransaction": false
+      },
+      {
+        "call": "analytics.capture",
+        "event": "quest_completed",
+        "identity": {
+          "userId": "000000000000000000000001",
+          "distinctId": "000000000000000000000001",
+          "platform": "api"
+        },
+        "properties": {
+          "quest_id": "000000000000000000000004",
+          "tasks_completed": 1,
+          "points_awarded": 100
+        }
+      }
+    ],
+    "logs": [],
+    "rows": {
+      "quest_outbox": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "0000000000000000000000b4"
+            },
+            "source_type": "account_registration",
+            "source_event_id": "account:000000000000000000000003:created:v1",
+            "aggregate_id": "000000000000000000000003",
+            "event_type": "account_created",
+            "transition_version": 1,
+            "occurred_at": {
+              "$date": "2026-07-17T06:18:00.000Z"
+            },
+            "payload": {
+              "user_id": "000000000000000000000003",
+              "referrer_id": "000000000000000000000001",
+              "registration_source": "line"
+            },
+            "status": "completed",
+            "attempts": 1,
+            "createdAt": {
+              "$date": "2026-07-17T06:19:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            },
+            "completed_at": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            }
+          }
+        }
+      ],
+      "quest_event_ingestions": [
+        {
+          "op": "inserted",
+          "row": {
+            "source_type": "account_registration",
+            "source_event_id": "account:000000000000000000000003:created:v1",
+            "status": "completed",
+            "createdAt": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            },
+            "completed_at": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            },
+            "outcome": {
+              "effects": [
+                {
+                  "quest_id": "000000000000000000000004",
+                  "task_key": "task_friend_referral_001",
+                  "scope_key": "referrer:000000000000000000000001:referee:000000000000000000000003:stage:joined",
+                  "current": 1,
+                  "completed": true,
+                  "award_epoch": 0,
+                  "ledger_key": "quest:000000000000000000000004:task:task_friend_referral_001:referrer:000000000000000000000001:referee:000000000000000000000003:epoch:0",
+                  "ledger_type": "add",
+                  "beneficiary_user_id": "000000000000000000000001",
+                  "points_awarded": 100
+                }
+              ],
+              "effect_count": 1
+            }
+          }
+        }
+      ],
+      "points": [
+        {
+          "op": "inserted",
+          "row": {
+            "idempotency_key": "quest:000000000000000000000004:task:task_friend_referral_001:referrer:000000000000000000000001:referee:000000000000000000000003:epoch:0",
+            "action": "quest_task_v2",
+            "conversion_id": 0,
+            "createdAt": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            },
+            "point": 100,
+            "referral_id": {
+              "$oid": "000000000000000000000003"
+            },
+            "type": "add",
+            "updatedAt": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            },
+            "user_id": {
+              "$oid": "000000000000000000000001"
+            }
+          }
+        }
+      ],
+      "quests": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "000000000000000000000004"
+            },
+            "reward_model": "task_v2",
+            "publication_status": "published",
+            "status": "open",
+            "config_revision": 1,
+            "timezone": "Asia/Bangkok",
+            "start_date": {
+              "$date": "2026-07-01T00:00:00.000Z"
+            },
+            "end_date": {
+              "$date": "2026-07-31T16:59:59.999Z"
+            },
+            "audience": {
+              "kind": "all",
+              "tier_ids": []
+            },
+            "reward_caps": {
+              "max_awards_per_user": null,
+              "max_referrals_per_user": 20
+            },
+            "tasks": [
+              {
+                "task_key": "task_friend_referral_001",
+                "task_type": "friend_referral",
+                "completion_rule": "account_created",
+                "points": 100,
+                "sort_order": 0,
+                "enabled": true,
+                "wording_en": "Invite a friend",
+                "wording_th": "Invite a friend",
+                "notes": ""
+              }
+            ],
+            "task_v2_state_frozen_at": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            },
+            "task_v2_state_frozen_reason": "outbox",
+            "task_v2_state_frozen_revision": 1,
+            "updatedAt": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            }
+          }
+        }
+      ],
+      "users": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "000000000000000000000001"
+            },
+            "withdraw_lock_seq": 0,
+            "quest_task_award_lock_seq": 1,
+            "session_version": 0,
+            "address": "",
+            "id_crossmint": "",
+            "id_firebase": "firebase-member",
+            "email": "firebase-member@example.com",
+            "country": "TH",
+            "market": "TH",
+            "locale": "en",
+            "disabled": false,
+            "wallet_frozen": false,
+            "credit_score": 0,
+            "credit_tier": "none",
+            "email_verified": false,
+            "legal_address": "",
+            "state": "",
+            "city": "",
+            "zip": "",
+            "email_mcb": "",
+            "mycashback_linked_ids": [],
+            "avatar_url": "",
+            "deletion_requested_at": null,
+            "deletion_scheduled_for": null,
+            "anonymized_at": null,
+            "createdAt": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            }
+          }
+        }
+      ],
+      "quest_task_progress": [
+        {
+          "op": "inserted",
+          "row": {
+            "quest_id": {
+              "$oid": "000000000000000000000004"
+            },
+            "progress_scope_key": "referrer:000000000000000000000001:referee:000000000000000000000003:stage:joined",
+            "task_key": "task_friend_referral_001",
+            "active_award": true,
+            "active_awarded_points": 100,
+            "active_gogopass_bonus_points": 0,
+            "award_epoch": 0,
+            "beneficiary_user_id": {
+              "$oid": "000000000000000000000001"
+            },
+            "cap_reached": false,
+            "cap_reason": null,
+            "completed": true,
+            "completed_at": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            },
+            "config_revision": 1,
+            "createdAt": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            },
+            "current_value": 1,
+            "referee_user_id": {
+              "$oid": "000000000000000000000003"
+            },
+            "target_value": 1,
+            "task_type": "friend_referral",
+            "updatedAt": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            }
+          }
+        }
+      ],
+      "quest_task_contributions": [
+        {
+          "op": "inserted",
+          "row": {
+            "quest_id": {
+              "$oid": "000000000000000000000004"
+            },
+            "task_key": "task_friend_referral_001",
+            "progress_scope_key": "referrer:000000000000000000000001:referee:000000000000000000000003:stage:joined",
+            "source_type": "account_registration",
+            "source_aggregate_id": "000000000000000000000003",
+            "source_transition_version": 1,
+            "source_event_id": "account:000000000000000000000003:created:v1",
+            "delta_value": 1,
+            "snapshot": {
+              "account_created": true
+            },
+            "createdAt": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

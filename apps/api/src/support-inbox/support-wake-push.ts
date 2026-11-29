@@ -94,11 +94,13 @@ export class SupportWakePushService {
   ) {}
 
   async notifyStaffReply(input: {
+    // Read only as text: a stored chat's ids, or the hex text the store port
+    // answers for them (#6468 Part 9b).
     thread: {
-      _id: Types.ObjectId;
+      _id: Types.ObjectId | string;
       channel: string;
       channel_user_id: string;
-      gogocash_user_id?: Types.ObjectId | null;
+      gogocash_user_id?: Types.ObjectId | string | null;
     };
     messageId: string;
     now?: Date;

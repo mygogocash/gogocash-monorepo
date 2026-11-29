@@ -1,0 +1,80 @@
+{
+  "call": {
+    "method": "withTaskConfigEditFence",
+    "questId": "000000000000000000000004",
+    "window": {
+      "start_at": "2026-08-10T00:00:00.000Z",
+      "end_at": "2026-08-01T00:00:00.000Z"
+    }
+  },
+  "output": {
+    "threw": {
+      "name": "Error",
+      "code": null,
+      "codeName": null,
+      "message": "Quest task-v2 candidate window is invalid."
+    }
+  },
+  "effects": {
+    "readiness": [
+      [
+        "assertEnabledAndReady"
+      ]
+    ],
+    "operation": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quest_source_config_fence",
+        "filter": {
+          "_id": "task-v2-source-config-v1",
+          "fence_key": "task-v2-source-config-v1"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "update",
+        "collection": "quest_source_config_fence",
+        "filter": {
+          "_id": "task-v2-source-config-v1",
+          "fence_key": "task-v2-source-config-v1",
+          "revision": 3
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-07-17T05:59:00.000Z"
+            }
+          },
+          "$inc": {
+            "revision": 1
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": true
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "000000000000000000000004"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "abortTransaction",
+        "collection": "(transaction)"
+      }
+    ],
+    "rows": {}
+  }
+}

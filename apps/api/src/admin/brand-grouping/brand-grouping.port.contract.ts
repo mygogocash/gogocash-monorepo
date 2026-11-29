@@ -1160,6 +1160,24 @@ export function describeBrandGroupingPortContract(
         ).toBeNull();
       });
 
+      it('duplicateHeldElsewhere answers none for rows with no Involve campaign, reading nothing', async () => {
+        await harness.store(
+          'offers',
+          offer(32, { source: 'involve', offer_id: CAMPAIGN }),
+          offer(33, { offer_id: CAMPAIGN, brand_id: oid(brandId(2)) }),
+        );
+        expect(
+          await port.duplicateHeldElsewhere([], brandId(5), null),
+        ).toBeNull();
+        expect(
+          await port.duplicateHeldElsewhere(
+            [involveRow(offer(40, { source: 'accesstrade' }))],
+            brandId(5),
+            null,
+          ),
+        ).toBeNull();
+      });
+
       it('[source $in] duplicateHeldElsewhere names the synced Involve row of a legacy row with no source, found through the involve value alone', async () => {
         // The legacy row moves; its duplicate is the synced row, in brand 3.
         await harness.store(

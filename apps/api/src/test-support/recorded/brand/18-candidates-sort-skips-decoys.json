@@ -1,0 +1,54 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/brand/integration-candidates"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "722",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"2d2-TOBC4450Ocnvu+6D0CEE+jSOBa8\"",
+      "x-powered-by": "Express"
+    },
+    "body": [
+      {
+        "_id": "000000000000000000000071",
+        "offer_id": 113,
+        "merchant_id": 700113,
+        "offer_name": "100 Alpha Candidate",
+        "offer_name_display": "100 Alpha Candidate",
+        "partner_display_name": "100 Alpha Candidate",
+        "source": "involve",
+        "status": "pending_review",
+        "disabled": false,
+        "partner_availability": "available",
+        "cashback_allowed": true,
+        "countries": "Thailand",
+        "has_member_rate": false
+      },
+      {
+        "_id": "000000000000000000000070",
+        "offer_id": 112,
+        "merchant_id": 700112,
+        "offer_name": "900 Zulu Candidate",
+        "offer_name_display": "900 Zulu Candidate",
+        "partner_display_name": "900 Zulu Candidate",
+        "source": "involve",
+        "status": "pending_review",
+        "disabled": false,
+        "partner_availability": "available",
+        "cashback_allowed": true,
+        "countries": "Thailand",
+        "has_member_rate": false
+      }
+    ]
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": []
+  }
+}

@@ -46,7 +46,6 @@ import type {
 } from './dto/legal-document.dto';
 import {
   legalAvailabilityReadiness,
-  PUBLIC_STATUSES,
   type LegalAvailabilityRecord,
 } from './legal-availability-readiness';
 import { DEFAULT_MARKET, type Market } from 'src/utils/market';
@@ -935,20 +934,11 @@ export class LegalDocumentService {
   }
 
   private async findCurrentRow(slug: string, now: Date) {
-    return this.revisionModel
-      .findOne({
-        slug,
-        publication_status: { $in: PUBLIC_STATUSES },
-        effective_at: { $lte: now },
-      })
-      .sort({ effective_at: -1, _id: -1 })
-      .lean();
+    return this.legalPort().findCurrentPublicRevision(slug, now);
   }
 
   private async assertActiveDefinition(slug: string) {
-    const doc = await this.documentModel
-      .findOne({ slug, archived_at: null })
-      .lean();
+    const doc = await this.legalPort().findActiveDefinition(slug);
     if (!doc) throw new NotFoundException('Legal document not found');
     return doc;
   }

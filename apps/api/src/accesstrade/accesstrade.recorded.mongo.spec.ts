@@ -18,6 +18,7 @@ import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 
 import { MongoAccesstradeAdapter } from './accesstrade.mongo.adapter';
 import { AccesstradeService } from './accesstrade.service';
+import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
 
 /**
  * #6398 Part 4. The commands the AccessTrade service sends, recorded on the
@@ -248,6 +249,7 @@ describeLocalMongo(
         new MongoAccesstradeAdapter(
           offers as never,
           deeplinks as never,
+          new MongoAffiliateCatalogueAdapter(offers as never, {} as never),
           feeModel as never,
         ),
         wired

@@ -1,0 +1,15 @@
+{
+  "call": {
+    "method": "resolveAuthoritativeQuarantine"
+  },
+  "output": {
+    "ok": 0
+  },
+  "effects": {
+    "readiness": [],
+    "lifecycle": [],
+    "logs": [],
+    "commands": [],
+    "rows": {}
+  }
+}

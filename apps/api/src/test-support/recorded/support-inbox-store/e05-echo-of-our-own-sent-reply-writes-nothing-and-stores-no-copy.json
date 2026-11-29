@@ -1,0 +1,31 @@
+{
+  "call": {
+    "method": "ingestFacebookWebhook",
+    "events": [
+      {
+        "psid": "PSID-made-up-41",
+        "mid": "made-up-echo-own-sent",
+        "text": "made up page echo made-up-echo-own-sent",
+        "at": "2026-11-15T04:59:00.000Z",
+        "echo": true,
+        "metadata": "out:64c000000000000000000041:made-up-60"
+      }
+    ]
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "accepted": 0
+    }
+  },
+  "effects": {
+    "logs": [],
+    "threads": [],
+    "messages": [],
+    "notes": [],
+    "commands": [
+      "{\"find\":\"support_threads\",\"filter\":{\"channel\":\"messenger\",\"channel_user_id\":\"PSID-made-up-41\"},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"support_messages\",\"filter\":{\"channel\":\"messenger\",\"provider_message_id\":\"out:64c000000000000000000041:made-up-60\"},\"limit\":1,\"singleBatch\":true}"
+    ]
+  }
+}

@@ -1,0 +1,354 @@
+{
+  "call": {
+    "method": "deleteForUser",
+    "userId": "64a1000000000000000000a1"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "$undefined": true
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "log",
+        "support.member_data_deleted threads=3 messages=8 notes=1"
+      ]
+    ],
+    "threads": [
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "64c000000000000000000005"
+          },
+          "channel": "in_app",
+          "channel_user_id": "64a1000000000000000000a1",
+          "gogocash_user_id": null,
+          "linked_how": null,
+          "status": "self_serve",
+          "last_inbound_at": {
+            "$date": "2026-11-15T03:00:00.000Z"
+          },
+          "messaging_window_ends_at": null,
+          "last_message_at": {
+            "$date": "2026-11-15T03:00:00.000Z"
+          },
+          "retain_until": {
+            "$date": "2028-11-14T03:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-12T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T03:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "64c000000000000000000006"
+          },
+          "channel": "line_oa",
+          "channel_user_id": "U-made-up-member",
+          "gogocash_user_id": {
+            "$oid": "64a1000000000000000000a1"
+          },
+          "linked_how": "id_line",
+          "status": "closed",
+          "last_inbound_at": {
+            "$date": "2026-11-15T03:00:00.000Z"
+          },
+          "messaging_window_ends_at": null,
+          "last_message_at": {
+            "$date": "2026-11-15T03:00:00.000Z"
+          },
+          "retain_until": {
+            "$date": "2028-11-14T03:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-12T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T03:00:00.000Z"
+          },
+          "closed_at": {
+            "$date": "2026-11-14T05:00:00.000Z"
+          },
+          "closed_by_admin_id": "admin-made-up",
+          "resolved_via": "staff",
+          "csat": {
+            "score": "helpful",
+            "reason": null,
+            "at": {
+              "$date": "2026-11-14T09:00:00.000Z"
+            }
+          },
+          "support_blocked_until": {
+            "$date": "2026-11-20T05:00:00.000Z"
+          },
+          "support_block": {
+            "reason": "made up block reason",
+            "at": {
+              "$date": "2026-11-14T05:00:00.000Z"
+            },
+            "by_admin_id": "admin-made-up",
+            "by_label": "made-up label"
+          }
+        }
+      },
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "64c000000000000000000007"
+          },
+          "channel": "messenger",
+          "channel_user_id": "PSID-made-up-7",
+          "gogocash_user_id": {
+            "$oid": "64a1000000000000000000a1"
+          },
+          "status": "waiting_customer",
+          "last_inbound_at": {
+            "$date": "2026-11-14T23:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "messages": [
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "64d000000000000000000006"
+          },
+          "thread_id": {
+            "$oid": "64c000000000000000000099"
+          },
+          "channel": "in_app",
+          "provider_message_id": "in_app:64a1000000000000000000a1:made-up-6",
+          "direction": "inbound",
+          "body": "made up message 6",
+          "sent_by_admin_id": null,
+          "kind": "text",
+          "createdAt": {
+            "$date": "2026-11-15T03:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T03:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "64d000000000000000000011"
+          },
+          "thread_id": {
+            "$oid": "64c000000000000000000005"
+          },
+          "channel": "in_app",
+          "provider_message_id": "out:made-up-11",
+          "direction": "outbound",
+          "body": "made up message 11",
+          "sent_by_admin_id": "admin-made-up",
+          "kind": "text",
+          "createdAt": {
+            "$date": "2026-11-15T00:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T03:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "64d000000000000000000012"
+          },
+          "thread_id": {
+            "$oid": "64c000000000000000000005"
+          },
+          "channel": "in_app",
+          "provider_message_id": "out:made-up-12",
+          "direction": "outbound",
+          "body": "made up message 12",
+          "sent_by_admin_id": "admin-made-up",
+          "kind": "text",
+          "createdAt": {
+            "$date": "2026-11-15T00:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T03:00:00.000Z"
+          },
+          "delivery_kind": "in_app",
+          "delivery_state": "pending"
+        }
+      },
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "64d000000000000000000013"
+          },
+          "thread_id": {
+            "$oid": "64c000000000000000000005"
+          },
+          "channel": "in_app",
+          "provider_message_id": "in_app:64a1000000000000000000a1:made-up-13",
+          "direction": "inbound",
+          "body": "made up message 13",
+          "sent_by_admin_id": null,
+          "kind": "text",
+          "createdAt": {
+            "$date": "2026-11-15T01:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T03:00:00.000Z"
+          },
+          "delivery_state": "failed",
+          "topic": "missing_cashback"
+        }
+      },
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "64d000000000000000000014"
+          },
+          "thread_id": {
+            "$oid": "64c000000000000000000007"
+          },
+          "channel": "messenger",
+          "provider_message_id": "made-up-mid-14",
+          "direction": "outbound",
+          "body": "made up message 14",
+          "sent_by_admin_id": null,
+          "kind": "text",
+          "createdAt": {
+            "$date": "2026-11-15T04:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T03:00:00.000Z"
+          },
+          "delivery_state": "failed",
+          "attachment_ids": [
+            "made-up-a",
+            "made-up-b"
+          ],
+          "context": {
+            "type": "missing_order",
+            "ref_id": {
+              "$oid": "64f000000000000000000001"
+            },
+            "snapshot": {
+              "shop_name": "made up shop"
+            }
+          },
+          "outcome": "helped"
+        }
+      },
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "64d000000000000000000015"
+          },
+          "thread_id": {
+            "$oid": "64c000000000000000000006"
+          },
+          "channel": "line_oa",
+          "provider_message_id": "made-up-mid-15",
+          "direction": "inbound",
+          "body": "made up message 15",
+          "sent_by_admin_id": null,
+          "kind": "text",
+          "updatedAt": {
+            "$date": "2026-11-15T03:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "64d000000000000000000016"
+          },
+          "thread_id": {
+            "$oid": "64c000000000000000000005"
+          },
+          "provider_message_id": "sys:made-up-16",
+          "direction": "outbound",
+          "body": "made up message 16",
+          "sent_by_admin_id": null,
+          "kind": "system",
+          "createdAt": {
+            "$date": "2026-11-15T03:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T03:00:00.000Z"
+          },
+          "system_code": "made_up_code"
+        }
+      },
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "64d000000000000000000020"
+          },
+          "thread_id": {
+            "$oid": "64c000000000000000000006"
+          },
+          "channel": "line_oa",
+          "provider_message_id": "made-up-mid-20",
+          "direction": "inbound",
+          "body": "made up message 20",
+          "sent_by_admin_id": null,
+          "createdAt": {
+            "$date": "2026-11-15T02:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T03:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "notes": [
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "64e000000000000000000002"
+          },
+          "user_id": {
+            "$oid": "64a1000000000000000000a1"
+          },
+          "text": "made up note 2",
+          "author_id": "admin-made-up",
+          "author_label": "made-up label",
+          "createdAt": {
+            "$date": "2026-11-14T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-14T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "commands": [
+      "{\"find\":\"support_threads\",\"filter\":{\"$or\":[{\"gogocash_user_id\":{\"$oid\":\"64a1000000000000000000a1\"}},{\"channel\":\"in_app\",\"channel_user_id\":\"64a1000000000000000000a1\"}]},\"projection\":{\"_id\":1}}",
+      "{\"delete\":\"support_messages\",\"deletes\":[{\"q\":{\"thread_id\":{\"$in\":[{\"$oid\":\"64c000000000000000000005\"},{\"$oid\":\"64c000000000000000000007\"},{\"$oid\":\"64c000000000000000000006\"}]}},\"limit\":0}],\"ordered\":true}",
+      "{\"delete\":\"support_threads\",\"deletes\":[{\"q\":{\"_id\":{\"$in\":[{\"$oid\":\"64c000000000000000000005\"},{\"$oid\":\"64c000000000000000000007\"},{\"$oid\":\"64c000000000000000000006\"}]}},\"limit\":0}],\"ordered\":true}",
+      "{\"find\":\"support_threads\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"64c000000000000000000005\"},{\"$oid\":\"64c000000000000000000007\"},{\"$oid\":\"64c000000000000000000006\"}]}},\"projection\":{\"_id\":1}}",
+      "{\"delete\":\"support_messages\",\"deletes\":[{\"q\":{\"thread_id\":{\"$in\":[{\"$oid\":\"64c000000000000000000005\"},{\"$oid\":\"64c000000000000000000007\"},{\"$oid\":\"64c000000000000000000006\"}]}},\"limit\":0}],\"ordered\":true}",
+      "{\"delete\":\"support_messages\",\"deletes\":[{\"q\":{\"channel\":\"in_app\",\"provider_message_id\":{\"$regex\":\"^in_app:64a1000000000000000000a1:\"}},\"limit\":0}],\"ordered\":true}",
+      "{\"delete\":\"support_member_notes\",\"deletes\":[{\"q\":{\"user_id\":{\"$oid\":\"64a1000000000000000000a1\"}},\"limit\":0}],\"ordered\":true}"
+    ]
+  }
+}

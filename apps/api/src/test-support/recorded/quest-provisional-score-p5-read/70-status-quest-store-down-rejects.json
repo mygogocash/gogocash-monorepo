@@ -1,0 +1,35 @@
+{
+  "call": {
+    "method": "adminStatus",
+    "questId": "6403a5010000000000000001",
+    "down": "quests"
+  },
+  "output": {
+    "thrown": {
+      "name": "MongoServerError",
+      "message": "Failed to optimize pipeline :: caused by :: can't $divide by zero"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "collection": "quests",
+        "command": {
+          "find": "quests",
+          "filter": {
+            "_id": {
+              "$oid": "6403a5010000000000000001"
+            }
+          },
+          "limit": 1,
+          "singleBatch": true
+        }
+      }
+    ],
+    "logs": [],
+    "jobs": [],
+    "states": [],
+    "events": [],
+    "projections": []
+  }
+}

@@ -10,7 +10,6 @@ import { useSession } from "next-auth/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { usePermissions } from "@/hooks/usePermissions";
-import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import {
   inviteScopeFromKind,
   isHqCountrySet,
@@ -32,6 +31,7 @@ import ConfirmDialog from "../ui/ConfirmDialog";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import DateTimeCell from "../ui/DateTimeCell";
 import DetailPanelDock from "../ui/DetailPanelDock";
+import ErrorLine from "../ui/ErrorLine";
 import FilterBar from "../ui/FilterBar";
 import { type FormFieldOption } from "../ui/FormField";
 import StateBlock from "../ui/StateBlock";
@@ -52,12 +52,10 @@ import {
   changedSinceWords,
   ChangedSinceError,
   changeRoleBlockedWhy,
-  CHECK_THE_LIST,
   countriesSeenLabel,
   hiddenControlsNote,
   inviteRoleOptions,
   isOwnAdminRow,
-  noClearAnswer,
   NothingWrittenError,
   noUndoWhy,
   ownCountriesAsk,
@@ -73,6 +71,7 @@ import {
 } from "./adminUsersModel";
 import ChangeRoleDialog, { type RoleCatalogState } from "./ChangeRoleDialog";
 import CountriesPanel, { type CountriesDraft } from "./CountriesPanel";
+import { FailureLine, type PageFailure } from "./FailureLine";
 import AccessPanel from "./AccessPanel";
 import { POSITION_LABELS, accessSummary } from "./accessCatalog";
 import InviteAdminPanel, { type InviteDraft } from "./InviteAdminPanel";
@@ -171,7 +170,8 @@ async function readAdminNow(
     found = await listAdminUsers({ search: target.email, limit: 100, page: 1 });
   } catch (error) {
     throw new NothingWrittenError(
-      `Could not read this admin's current role, so ${nothing}. ${getApiErrorMessage(error, "The server did not answer.")}`,
+      `Could not read this admin's current role, so ${nothing}.`,
+      { cause: error },
     );
   }
   const current = found.data.find((user) => user._id === target.id);
@@ -265,7 +265,7 @@ export default function AdminUsersPage() {
       countrySet === "all" ? ["TH"] : [...countrySet],
     ),
   );
-  const [inviteError, setInviteError] = useState<string | null>(null);
+  const [inviteError, setInviteError] = useState<PageFailure | null>(null);
 
   const [countriesUser, setCountriesUser] = useState<DataAdminUsers | null>(
     null,
@@ -273,7 +273,9 @@ export default function AdminUsersPage() {
   const [countriesDraft, setCountriesDraft] = useState<CountriesDraft | null>(
     null,
   );
-  const [countriesError, setCountriesError] = useState<string | null>(null);
+  const [countriesError, setCountriesError] = useState<PageFailure | null>(
+    null,
+  );
 
   // What one panel held when the other panel closed it (one panel at a time,
   // #5707 S10 review L1). It comes back when that panel opens again, as it
@@ -284,7 +286,7 @@ export default function AdminUsersPage() {
   const [keptCountries, setKeptCountries] = useState<{
     userId: string;
     draft: CountriesDraft;
-    error: string | null;
+    error: PageFailure | null;
   } | null>(null);
 
   const [moreFor, setMoreFor] = useState<MoreTarget | null>(null);
@@ -307,12 +309,14 @@ export default function AdminUsersPage() {
   const [confirmKind, setConfirmKind] = useState<ConfirmKind>(null);
   const [confirmUser, setConfirmUser] = useState<DataAdminUsers | null>(null);
   const [roleAsk, setRoleAsk] = useState<RoleChangeAsk | null>(null);
-  const [confirmError, setConfirmError] = useState<string | null>(null);
+  const [confirmError, setConfirmError] = useState<PageFailure | null>(null);
 
   const [roleDialog, setRoleDialog] = useState<RoleDialogState | null>(null);
-  const [roleDialogError, setRoleDialogError] = useState<string | null>(null);
+  const [roleDialogError, setRoleDialogError] = useState<PageFailure | null>(
+    null,
+  );
   /** An Undo's refusal or unclear answer: the toast it came from has gone. */
-  const [roleError, setRoleError] = useState<string | null>(null);
+  const [roleError, setRoleError] = useState<PageFailure | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
   useEffect(() => {
@@ -422,14 +426,10 @@ export default function AdminUsersPage() {
     },
     onError: (error) => {
       // An invite adds no admin row, so there is no list to read again.
-      setInviteError(
-        refusalStatus(error) !== null
-          ? getApiErrorMessage(error, "Could not send the invite.")
-          : noClearAnswer(
-              `The invite to ${inviteDraft.email.trim()} may have been sent`,
-              "Ask them whether it arrived before you send another.",
-            ),
-      );
+      setInviteError({
+        error,
+        about: `Sending the invite to ${inviteDraft.email.trim()} failed.`,
+      });
     },
   });
 
@@ -471,25 +471,14 @@ export default function AdminUsersPage() {
       await invalidateUsers();
     },
     onError: async (error, { user }) => {
-      if (error instanceof NothingWrittenError) {
-        // guard-ok: raw-error-message NothingWrittenError carries this page's own copy
-        setCountriesError(error.message);
-        return;
-      }
-      if (refusalStatus(error) !== null) {
-        setCountriesError(
-          getApiErrorMessage(error, "Could not save the countries."),
-        );
-        return;
-      }
+      setCountriesError({
+        error,
+        about: `Saving the countries for ${adminNameOf(user)} failed.`,
+      });
+      if (error instanceof NothingWrittenError) return;
+      if (refusalStatus(error) !== null) return;
       // No clear answer: the scope may be saved. Keep the role selects and
       // the panel off until the list has been read again.
-      setCountriesError(
-        noClearAnswer(
-          `The countries for ${adminNameOf(user)} may have been saved`,
-          CHECK_THE_LIST,
-        ),
-      );
       await invalidateUsers();
     },
   });
@@ -547,39 +536,26 @@ export default function AdminUsersPage() {
       setToast(toastAfterRoleChange(change, nowLabel, result));
     },
     onError: async (error, change) => {
+      // The dialog stays open and shows its own failure. Undo's toast has
+      // gone, so the page shows that one.
+      if (change.from === "dialog") {
+        setRoleDialogError({
+          error,
+          about: `Changing the role for ${change.userName} failed.`,
+        });
+      } else {
+        setRoleError({
+          error,
+          about: `Changing the role for ${change.userName} back failed.`,
+        });
+      }
       if (error instanceof NothingWrittenError) {
-        // Nothing was sent. The dialog shows its own; Undo's toast has gone.
-        // guard-ok: raw-error-message NothingWrittenError carries this page's own copy
-        if (change.from === "dialog") setRoleDialogError(error.message);
-        // guard-ok: raw-error-message NothingWrittenError carries this page's own copy
-        else setRoleError(error.message);
-        // Changed since: read the list again, so the row and the open dialog
-        // show the role and countries the admin has now.
+        // Nothing was sent. Changed since: read the list again, so the row
+        // and the open dialog show the role and countries the admin has now.
         if (error instanceof ChangedSinceError) await invalidateUsers();
         return;
       }
       const refused = refusalStatus(error) !== null;
-      // The dialog stays open and shows its own refusal. Undo's toast has
-      // gone, so the page shows that one.
-      if (change.from === "dialog") {
-        setRoleDialogError(
-          refused
-            ? getApiErrorMessage(error, "Could not change the role.")
-            : noClearAnswer(
-                `The role for ${change.userName} may have been changed`,
-                CHECK_THE_LIST,
-              ),
-        );
-      } else {
-        setRoleError(
-          refused
-            ? `The role for ${change.userName} was not changed back. ${getApiErrorMessage(error, "Could not change the role back.")}`
-            : noClearAnswer(
-                `The role for ${change.userName} may have been changed back`,
-                CHECK_THE_LIST,
-              ),
-        );
-      }
       // No clear answer: the role may be saved. Every role control stays off
       // until the list has been read again.
       if (!refused) await invalidateUsers();
@@ -640,9 +616,12 @@ export default function AdminUsersPage() {
     // One roster write at a time (#5159 M-A). Read from the cache now: this
     // runs from a toast set several renders ago.
     if (queryClient.isMutating({ mutationKey: ROSTER_WRITE_KEY }) > 0) {
-      setRoleError(
-        `The role for ${undo.userName} was not changed back: another change was still being saved. Use Change role in their More menu.`,
-      );
+      setRoleError({
+        error: new NothingWrittenError(
+          `The role for ${undo.userName} was not changed back: another change was still being saved. Use Change role in their More menu.`,
+        ),
+        about: `Changing the role for ${undo.userName} back failed.`,
+      });
       return;
     }
     roleMutation.mutate(undo);
@@ -664,14 +643,10 @@ export default function AdminUsersPage() {
       setConfirmError(null);
     },
     onError: (error, email) => {
-      setConfirmError(
-        refusalStatus(error) !== null
-          ? getApiErrorMessage(error, "Could not send the reset email.")
-          : noClearAnswer(
-              `The reset email to ${email} may have been sent`,
-              "Ask them whether it arrived before you send another.",
-            ),
-      );
+      setConfirmError({
+        error,
+        about: `Sending the reset email to ${email} failed.`,
+      });
     },
   });
 
@@ -689,18 +664,11 @@ export default function AdminUsersPage() {
       await invalidateUsers();
     },
     onError: async (error, user) => {
-      if (refusalStatus(error) !== null) {
-        setConfirmError(
-          getApiErrorMessage(error, "Could not remove this admin."),
-        );
-        return;
-      }
-      setConfirmError(
-        noClearAnswer(
-          `${adminNameOf(user)} may have been removed`,
-          CHECK_THE_LIST,
-        ),
-      );
+      setConfirmError({
+        error,
+        about: `Removing ${adminNameOf(user)} failed.`,
+      });
+      if (refusalStatus(error) !== null) return;
       await invalidateUsers();
     },
   });
@@ -775,21 +743,15 @@ export default function AdminUsersPage() {
 
   // The role catalog feeds the dialog's list: until it has loaded, or after
   // it fails, there is nothing to pick, and the dialog says which (#5705
-  // review L3). A refusal shows the server's words with no Try again
-  // (checklist item 11).
+  // review L3). The error kit offers Try again only where retrying can help,
+  // so a refusal has none (checklist item 11).
   const roleCatalog: RoleCatalogState = rolesQuery.data
     ? { state: "ready" }
     : rolesQuery.isError
       ? {
           state: "error",
-          reason: getApiErrorMessage(
-            rolesQuery.error,
-            "The server did not answer.",
-          ),
-          onRetry:
-            refusalStatus(rolesQuery.error) === null
-              ? () => void rolesQuery.refetch()
-              : undefined,
+          error: rolesQuery.error,
+          onRetry: () => void rolesQuery.refetch(),
         }
       : { state: "loading" };
 
@@ -1108,24 +1070,15 @@ export default function AdminUsersPage() {
           : "Confirm";
 
   let body;
-  if (usersQuery.isLoading) {
+  if (usersQuery.isLoading || (usersQuery.isError && !usersQuery.data)) {
     body = (
       <StateBlock
-        variant="loading"
+        variant="read"
+        what="admin users"
         shape="rows"
         count={5}
         label="Loading admin users"
-      />
-    );
-  } else if (usersQuery.isError) {
-    body = (
-      <StateBlock
-        variant="error"
-        what="admin users"
-        reason={getApiErrorMessage(
-          usersQuery.error,
-          "the server did not answer.",
-        )}
+        error={usersQuery.isError ? usersQuery.error : null}
         onRetry={() => void usersQuery.refetch()}
       />
     );
@@ -1250,11 +1203,20 @@ export default function AdminUsersPage() {
         </p>
       ) : null}
 
-      {roleError ? (
-        <p role="alert" className="text-ggc-body text-ggc-danger m-0">
-          {roleError}
-        </p>
-      ) : null}
+      <FailureLine
+        failure={roleError}
+        onCheck={() => void invalidateUsers()}
+        onReload={() => void invalidateUsers()}
+      />
+
+      {/* A refresh that failed while the cached list stays on screen. With no
+          list to show, the block below carries the failure instead. */}
+      <ErrorLine
+        error={usersQuery.isError && usersQuery.data ? usersQuery.error : null}
+        op="read"
+        about="Could not refresh admin users."
+        onRetry={() => void usersQuery.refetch()}
+      />
 
       {body}
 
@@ -1277,7 +1239,7 @@ export default function AdminUsersPage() {
           allowedKinds={inviteAllowedKinds}
           allowedCountryCodes={inviteAllowedCountryCodes}
           busy={inviteMutation.isPending}
-          error={inviteError}
+          failure={<FailureLine failure={inviteError} />}
           onChange={setInviteDraft}
           onClose={() => {
             if (!inviteMutation.isPending) setInviteOpen(false);
@@ -1301,7 +1263,13 @@ export default function AdminUsersPage() {
             allowedKinds={inviteAllowedKinds}
             allowedCountryCodes={inviteAllowedCountryCodes}
             busy={roleOrCountriesBusy}
-            error={countriesError}
+            failure={
+              <FailureLine
+                failure={countriesError}
+                onCheck={() => void invalidateUsers()}
+                onReload={() => void invalidateUsers()}
+              />
+            }
             onChange={(draft) => setCountriesDraft(draft)}
             onClose={() => {
               if (!countriesMutation.isPending) {
@@ -1326,7 +1294,21 @@ export default function AdminUsersPage() {
         confirmLabel={confirmLabel}
         tone={confirmKind === "remove" ? "danger" : "primary"}
         busy={confirmBusy}
-        error={confirmError}
+        failure={
+          <FailureLine
+            failure={confirmError}
+            onCheck={
+              confirmKind === "remove"
+                ? () => void invalidateUsers()
+                : undefined
+            }
+            onReload={
+              confirmKind === "remove"
+                ? () => void invalidateUsers()
+                : undefined
+            }
+          />
+        }
         returnFocus={() => {
           // The target this confirm named when it opened (`ConfirmFocus`);
           // when that cannot take focus, the page's main panel.
@@ -1396,7 +1378,13 @@ export default function AdminUsersPage() {
           catalog={roleCatalog}
           busy={roleOrCountriesBusy}
           canSave={canSaveRole}
-          error={roleDialogError}
+          failure={
+            <FailureLine
+              failure={roleDialogError}
+              onCheck={() => void invalidateUsers()}
+              onReload={() => void invalidateUsers()}
+            />
+          }
           onPick={(pick) =>
             setRoleDialog((current) => (current ? { ...current, pick } : null))
           }

@@ -16,9 +16,12 @@ import { OFFER_CATALOGUE_READ_PORT_PROVIDER } from './offer-catalogue-read.mongo
 import { OFFER_CATEGORY_READ_PORT_PROVIDER } from './offer-category-read.mongo.adapter';
 import { OFFER_COUPON_READ_PORT_PROVIDER } from './offer-coupon-read.mongo.adapter';
 import { OFFER_COUPON_WRITE_PORT_PROVIDER } from './offer-coupon-write.mongo.adapter';
+import { OFFER_CREATE_PORT_PROVIDER } from './offer-create.mongo.adapter';
 import { OFFER_DELETE_PORT_PROVIDER } from './offer-delete.mongo.adapter';
 import { OFFER_PUBLIC_CMS_READ_PORT_PROVIDER } from './offer-public-cms-read.mongo.adapter';
+import { OFFER_SEARCH_CATALOGUE_READ_PORT_PROVIDER } from './offer-search-catalogue-read.mongo.adapter';
 import { BRAND_NAME_LOOKUP_PORT_PROVIDER } from './brand-name-lookup.mongo.adapter';
+import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
 import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 import {
   TransactionPort,
@@ -94,6 +97,15 @@ function makeQuery(result: unknown) {
 }
 
 /**
+ * A document as Mongoose's `create` or a hydrated read answers it, for the
+ * real create adapter over the offer stand-in (#6463 Part 16): `toObject()`
+ * is the row, a fresh copy each time.
+ */
+function createdDocument(row: Record<string, unknown>) {
+  return { toObject: jest.fn(() => ({ ...row })) };
+}
+
+/**
  * #1433 — a purchase date inside the claim window, computed rather than pinned.
  *
  * These fixtures used absolute dates ('2026-01-01'), which silently aged past
@@ -140,8 +152,8 @@ describe('OfferService', () => {
   let searchBoostModel: any;
   let searchBlacklistModel: any;
   let storedMediaService: { upload: jest.Mock; deleteStored: jest.Mock };
-  let policyMediaWrite: { execute: jest.Mock };
-  let policyMediaRegistry: { touchAttachInSession: jest.Mock };
+  let policyMediaWrite: { executeWithTx: jest.Mock };
+  let policyMediaRegistry: { touchAttach: jest.Mock };
   let policyMediaCleanup: {
     journalCommandOwnedAssets: jest.Mock;
     processRequest: jest.Mock;
@@ -152,7 +164,7 @@ describe('OfferService', () => {
     withPolicyCategoryAssignment: jest.Mock;
     withIntegrityMutation: jest.Mock;
     withIntegrityMutationWithTx: jest.Mock;
-    policyCategoryAssignmentInSession: jest.Mock;
+    policyCategoryAssignment: jest.Mock;
   };
   // #6463 Part 17: the programme delete's run takes a token. Its session is
   // the stand-in `{ id: 'integrity-session' }`: the transaction methods the
@@ -207,7 +219,13 @@ describe('OfferService', () => {
       findOneAndDelete: jest.fn().mockResolvedValue({ _id: 'deleted-offer' }),
       deleteOne: jest.fn().mockResolvedValue({ deletedCount: 1 }),
       findOne: jest.fn(),
-      create: jest.fn().mockResolvedValue([{ _id: 'created-offer' }]),
+      // #6463 Part 16: the real create adapter runs over this stand-in and
+      // answers `toObject()` of what `create` returns, a document per row.
+      create: jest.fn(async (docs: unknown) =>
+        Array.isArray(docs)
+          ? docs.map(() => createdDocument({ _id: 'created-offer' }))
+          : createdDocument({ _id: 'created-offer' }),
+      ),
       countDocuments: jest.fn().mockResolvedValue(0),
       collection: {
         indexes: jest.fn().mockResolvedValue([]),
@@ -366,17 +384,16 @@ describe('OfferService', () => {
         writer({ id: 'integrity-session' }),
       ),
       withIntegrityMutationWithTx: jest.fn(integrityRun),
-      policyCategoryAssignmentInSession: jest.fn(
-        async (policyCategoryId, rawCategory) =>
-          categoryIntegrity.withPolicyCategoryAssignment(
-            policyCategoryId,
-            rawCategory,
-            (assignment) => assignment,
-          ),
+      policyCategoryAssignment: jest.fn(async (policyCategoryId, rawCategory) =>
+        categoryIntegrity.withPolicyCategoryAssignment(
+          policyCategoryId,
+          rawCategory,
+          (assignment) => assignment,
+        ),
       ),
     };
     policyMediaRegistry = {
-      touchAttachInSession: jest.fn().mockResolvedValue({ tracked: false }),
+      touchAttach: jest.fn().mockResolvedValue({ tracked: false }),
     };
     policyMediaCleanup = {
       journalCommandOwnedAssets: jest
@@ -384,8 +401,11 @@ describe('OfferService', () => {
         .mockResolvedValue([{ _id: 'offer-cleanup' }]),
       processRequest: jest.fn().mockResolvedValue({ deleted: 1, pending: 0 }),
     };
+    // #6463 Part 16: the durable media write's token form. Its commit runs
+    // in a run of the integrity stand-in, so the commit's token names the
+    // integrity session, as each fenced run's does.
     policyMediaWrite = {
-      execute: jest.fn(async (input) => {
+      executeWithTx: jest.fn(async (input) => {
         const assets: Record<string, any> = {};
         for (const upload of input.uploads) {
           const url = await storedMediaService.upload(
@@ -394,8 +414,8 @@ describe('OfferService', () => {
           );
           assets[upload.role] = { url };
         }
-        return categoryIntegrity.withIntegrityMutation((session) =>
-          input.commit(assets, session),
+        return categoryIntegrity.withIntegrityMutationWithTx((tx) =>
+          input.commit(assets, tx),
         );
       }),
     };
@@ -415,12 +435,15 @@ describe('OfferService', () => {
         OFFER_COUPON_WRITE_PORT_PROVIDER,
         // #6463 Part 17: the programme delete over the same model stand-ins.
         OFFER_DELETE_PORT_PROVIDER,
+        // #6463 Part 16: the admin offer create over the offer stand-in.
+        OFFER_CREATE_PORT_PROVIDER,
         {
           provide: TransactionPort,
           useValue: new MongoTransactionAdapter(couponModel.db as never),
         },
         // #6463 Part 8: the public CMS reads, over the same model stand-ins.
         OFFER_PUBLIC_CMS_READ_PORT_PROVIDER,
+        OFFER_SEARCH_CATALOGUE_READ_PORT_PROVIDER,
         BRAND_NAME_LOOKUP_PORT_PROVIDER,
         { provide: UserReadPort, useValue: userRead },
         // Admin reads resolve mintability's provider half through this registry.
@@ -3368,7 +3391,9 @@ describe('OfferService', () => {
       categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
         legacy(),
       );
-      offerModel.create.mockResolvedValue({ _id: 'legacy-offer' });
+      offerModel.create.mockResolvedValue(
+        createdDocument({ _id: 'legacy-offer' }),
+      );
 
       await expect(
         service.createAdminOffer({
@@ -3385,11 +3410,17 @@ describe('OfferService', () => {
         }),
       );
       expect(Array.isArray(offerModel.create.mock.calls[0][0])).toBe(false);
+      // One document, and no options argument: no session, no token.
+      expect(offerModel.create).toHaveBeenCalledTimes(1);
+      expect(offerModel.create.mock.calls[0]).toHaveLength(1);
       expect(
         categoryIntegrity.assertPolicyCategoryAssignmentReady,
       ).not.toHaveBeenCalled();
       expect(categoryIntegrity.withIntegrityMutation).not.toHaveBeenCalled();
-      expect(policyMediaWrite.execute).not.toHaveBeenCalled();
+      expect(
+        categoryIntegrity.withIntegrityMutationWithTx,
+      ).not.toHaveBeenCalled();
+      expect(policyMediaWrite.executeWithTx).not.toHaveBeenCalled();
     });
 
     it('createAdminOffer > before activation upload failure > preserves the field-specific 500 message', async () => {
@@ -3481,7 +3512,9 @@ describe('OfferService', () => {
       categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
         legacy(),
       );
-      offerModel.create.mockResolvedValue({ _id: 'legacy-offer' });
+      offerModel.create.mockResolvedValue(
+        createdDocument({ _id: 'legacy-offer' }),
+      );
 
       await service.createAdminOffer({
         brand_name: 'Off By Default Brand',
@@ -3643,7 +3676,7 @@ describe('OfferService', () => {
 
       expect(failure).toBeInstanceOf(BadRequestException);
       expect(storedMediaService.upload).not.toHaveBeenCalled();
-      expect(policyMediaWrite.execute).not.toHaveBeenCalled();
+      expect(policyMediaWrite.executeWithTx).not.toHaveBeenCalled();
       expect(offerModel.create).not.toHaveBeenCalled();
     });
 
@@ -3839,7 +3872,7 @@ describe('OfferService', () => {
         ),
       ).rejects.toThrow('banner upload failed');
       expect(storedMediaService.deleteStored).not.toHaveBeenCalled();
-      expect(policyMediaWrite.execute).toHaveBeenCalledTimes(1);
+      expect(policyMediaWrite.executeWithTx).toHaveBeenCalledTimes(1);
       expect(offerModel.create).not.toHaveBeenCalled();
     });
 
@@ -3944,7 +3977,7 @@ describe('OfferService', () => {
         { logo_desktop: [file] },
       );
 
-      const [first, replay] = policyMediaWrite.execute.mock.calls.map(
+      const [first, replay] = policyMediaWrite.executeWithTx.mock.calls.map(
         ([input]) => input,
       );
       expect(String(replay.ownerId)).toBe(String(first.ownerId));
@@ -3956,7 +3989,7 @@ describe('OfferService', () => {
       const requestKey = 'offer-create:admin-zero-file-retry-0001';
       let committed:
         { ownerId: string; payloadHash: string; offer: unknown } | undefined;
-      policyMediaWrite.execute.mockImplementation(async (input) => {
+      policyMediaWrite.executeWithTx.mockImplementation(async (input) => {
         if (committed) {
           expect(String(input.ownerId)).toBe(committed.ownerId);
           if (input.payloadHash !== committed.payloadHash) {
@@ -3966,8 +3999,8 @@ describe('OfferService', () => {
           }
           return committed.offer;
         }
-        const offer = await categoryIntegrity.withIntegrityMutation((session) =>
-          input.commit({}, session),
+        const offer = await categoryIntegrity.withIntegrityMutationWithTx(
+          (tx: TransactionToken) => input.commit({}, tx),
         );
         committed = {
           ownerId: String(input.ownerId),
@@ -3988,8 +4021,8 @@ describe('OfferService', () => {
 
       expect(replayed).toBe(created);
       expect(offerModel.create).toHaveBeenCalledTimes(1);
-      expect(policyMediaWrite.execute).toHaveBeenCalledTimes(2);
-      const [first, replay] = policyMediaWrite.execute.mock.calls.map(
+      expect(policyMediaWrite.executeWithTx).toHaveBeenCalledTimes(2);
+      const [first, replay] = policyMediaWrite.executeWithTx.mock.calls.map(
         ([input]) => input,
       );
       expect(first.uploads).toEqual([]);
@@ -4004,14 +4037,14 @@ describe('OfferService', () => {
         }),
       ).rejects.toMatchObject({ status: 409 });
       expect(offerModel.create).toHaveBeenCalledTimes(1);
-      expect(policyMediaWrite.execute).toHaveBeenCalledTimes(3);
+      expect(policyMediaWrite.executeWithTx).toHaveBeenCalledTimes(3);
     });
 
     it('createAdminOffer > reused request key with changed terms > keeps the owner identity but conflicts on payload', async () => {
       const requestKey = 'offer-create:admin-conflict-0001';
       const file = { originalname: 'logo.png' } as Express.Multer.File;
       let firstIdentity: { ownerId: string; payloadHash: string } | undefined;
-      policyMediaWrite.execute.mockImplementation(async (input) => {
+      policyMediaWrite.executeWithTx.mockImplementation(async (input) => {
         if (!firstIdentity) {
           firstIdentity = {
             ownerId: String(input.ownerId),
@@ -4089,6 +4122,399 @@ describe('OfferService', () => {
       ).rejects.toMatchObject({ status: 400 });
 
       expect(offerModel.create).not.toHaveBeenCalled();
+    });
+
+    // #6463 Part 16: what the service hands the create port, pinned where CI
+    // runs. The real adapter runs over the offer stand-in, so the token each
+    // fenced create carries shows as the session of its `create` call: the
+    // integrity stand-in's session, which each run's token names.
+    describe('on the create port (#6463 Part 16)', () => {
+      const LOGO_URL = 'https://media.example/brands/p16-unit-logo.png';
+      const body = (extra: Record<string, unknown> = {}) => ({
+        brand_name: 'Port Brand',
+        affiliate_tracking_link: 'https://track.example/port',
+        ...extra,
+      });
+
+      it('with no upload and no request key: one run assigns the category, touches each payload URL once and creates the offer, all on its token', async () => {
+        const created = await service.createAdminOffer(
+          body({ logo: LOGO_URL }),
+        );
+
+        expect(created).toEqual({ _id: 'created-offer' });
+        expect(
+          categoryIntegrity.withIntegrityMutationWithTx,
+        ).toHaveBeenCalledTimes(1);
+        expect(policyMediaWrite.executeWithTx).not.toHaveBeenCalled();
+        expect(integrityTokens).toHaveLength(1);
+        const [tx] = integrityTokens;
+        expect(
+          categoryIntegrity.policyCategoryAssignment,
+        ).toHaveBeenCalledTimes(1);
+        const [categoryId, rawCategory, assignedIn] =
+          categoryIntegrity.policyCategoryAssignment.mock.calls[0];
+        expect([categoryId, rawCategory]).toEqual(['', 'Shopping']);
+        expect(assignedIn).toBe(tx);
+        // Four logo fields hold one URL: one touch, on the run's token.
+        expect(policyMediaRegistry.touchAttach).toHaveBeenCalledTimes(1);
+        expect(policyMediaRegistry.touchAttach.mock.calls[0][0]).toBe(LOGO_URL);
+        expect(policyMediaRegistry.touchAttach.mock.calls[0][1]).toBe(tx);
+        expect(offerModel.create).toHaveBeenCalledTimes(1);
+        const [docs, options] = offerModel.create.mock.calls[0];
+        expect(docs).toHaveLength(1);
+        expect(docs[0]).toEqual(
+          expect.objectContaining({
+            logo: LOGO_URL,
+            logo_desktop: LOGO_URL,
+            logo_mobile: LOGO_URL,
+            logo_circle: LOGO_URL,
+            banner: '',
+            categories_normalized: 'shopping',
+          }),
+        );
+        expect(Object.keys(options)).toEqual(['session']);
+        expect(options.session).toBe(integritySession);
+      });
+
+      it('with a request key and no upload: the durable media write, whose commit assigns, touches and creates on its token', async () => {
+        await service.createAdminOffer(
+          body({ request_key: 'offer-p16-unit-key', logo: LOGO_URL }),
+        );
+
+        expect(policyMediaWrite.executeWithTx).toHaveBeenCalledTimes(1);
+        const [input] = policyMediaWrite.executeWithTx.mock.calls[0];
+        expect(input).toEqual(
+          expect.objectContaining({
+            requestKey: 'offer-p16-unit-key',
+            ownerType: 'offer',
+            operation: 'offer-create',
+            uploads: [],
+          }),
+        );
+        const [tx] = integrityTokens;
+        expect(
+          categoryIntegrity.policyCategoryAssignment.mock.calls[0][2],
+        ).toBe(tx);
+        expect(policyMediaRegistry.touchAttach.mock.calls).toHaveLength(1);
+        expect(policyMediaRegistry.touchAttach.mock.calls[0][1]).toBe(tx);
+        const [docs, options] = offerModel.create.mock.calls[0];
+        expect(String(docs[0]._id)).toBe(String(input.ownerId));
+        expect(options.session).toBe(integritySession);
+      });
+
+      it.each([
+        ['blank', '   '],
+        ['not text', 7],
+      ])(
+        'a request key that is %s is no request key: the run without the media write',
+        async (_label, requestKey) => {
+          await service.createAdminOffer(body({ request_key: requestKey }));
+
+          expect(policyMediaWrite.executeWithTx).not.toHaveBeenCalled();
+          expect(
+            categoryIntegrity.withIntegrityMutationWithTx,
+          ).toHaveBeenCalledTimes(1);
+          expect(offerModel.create).toHaveBeenCalledTimes(1);
+        },
+      );
+
+      it('a blank request key with an upload takes the durable media write under a request key made for the minted owner', async () => {
+        await service.createAdminOffer(body({ request_key: '   ' }), {
+          logo_desktop: [{ originalname: 'logo.png' } as Express.Multer.File],
+        });
+
+        expect(policyMediaWrite.executeWithTx).toHaveBeenCalledTimes(1);
+        const [input] = policyMediaWrite.executeWithTx.mock.calls[0];
+        expect(input.requestKey).toMatch(
+          new RegExp(
+            `^offer-create:${String(input.ownerId)}:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`,
+          ),
+        );
+      });
+
+      it('a padded request key is used trimmed', async () => {
+        await service.createAdminOffer(
+          body({ request_key: '  offer-p16-unit-padded  ' }),
+        );
+        await service.createAdminOffer(
+          body({ request_key: 'offer-p16-unit-padded' }),
+        );
+
+        const [padded, trimmed] = policyMediaWrite.executeWithTx.mock.calls.map(
+          ([input]) => input,
+        );
+        expect(padded.requestKey).toBe('offer-p16-unit-padded');
+        expect(String(padded.ownerId)).toBe(String(trimmed.ownerId));
+        expect(padded.payloadHash).toBe(trimmed.payloadHash);
+      });
+
+      it('an upload with no request key takes the durable media write, under a request key made for the minted owner', async () => {
+        await service.createAdminOffer(body(), {
+          logo_desktop: [{ originalname: 'logo.png' } as Express.Multer.File],
+        });
+
+        expect(policyMediaWrite.executeWithTx).toHaveBeenCalledTimes(1);
+        const [input] = policyMediaWrite.executeWithTx.mock.calls[0];
+        expect(input.requestKey).toMatch(
+          new RegExp(
+            `^offer-create:${String(input.ownerId)}:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`,
+          ),
+        );
+        expect(input.uploads).toEqual([
+          expect.objectContaining({ role: 'logo' }),
+        ]);
+        expect(offerModel.create).toHaveBeenCalledTimes(1);
+      });
+
+      it('a banner upload alone fills the banner fields from its asset and keeps the logo fields from the request', async () => {
+        storedMediaService.upload.mockResolvedValueOnce('stored-banner');
+
+        await service.createAdminOffer(body({ logo: LOGO_URL }), {
+          banner: [{ originalname: 'banner.png' } as Express.Multer.File],
+        });
+
+        const [doc] = offerModel.create.mock.calls[0][0];
+        expect(doc).toEqual(
+          expect.objectContaining({
+            logo: LOGO_URL,
+            logo_desktop: LOGO_URL,
+            banner: 'stored-banner',
+            banner_mobile: 'stored-banner',
+            banner_asset: { url: 'stored-banner' },
+          }),
+        );
+        expect(doc).not.toHaveProperty('logo_asset');
+        expect(
+          policyMediaRegistry.touchAttach.mock.calls.map(([url]) => url),
+        ).toEqual([LOGO_URL, 'stored-banner']);
+      });
+
+      it('a logo upload alone fills the logo fields from its asset and stores no banner asset', async () => {
+        storedMediaService.upload.mockResolvedValueOnce('stored-logo');
+
+        await service.createAdminOffer(body(), {
+          logo_desktop: [{ originalname: 'logo.png' } as Express.Multer.File],
+        });
+
+        const [doc] = offerModel.create.mock.calls[0][0];
+        expect(doc).toEqual(
+          expect.objectContaining({
+            logo: 'stored-logo',
+            logo_desktop: 'stored-logo',
+            logo_mobile: 'stored-logo',
+            logo_circle: 'stored-logo',
+            logo_asset: { url: 'stored-logo' },
+            banner: '',
+            banner_mobile: '',
+          }),
+        );
+        expect(doc).not.toHaveProperty('banner_asset');
+        expect(
+          policyMediaRegistry.touchAttach.mock.calls.map(([url]) => url),
+        ).toEqual(['stored-logo']);
+      });
+
+      it('the owner read goes through the port: the owner id, read hydrated from the primary', async () => {
+        await service.createAdminOffer(
+          body({ request_key: 'offer-p16-unit-owner' }),
+        );
+        const [input] = policyMediaWrite.executeWithTx.mock.calls[0];
+        const read = jest.fn().mockReturnValue({
+          exec: jest
+            .fn()
+            .mockResolvedValue(
+              createdDocument({ _id: input.ownerId, offer_name: 'Owner' }),
+            ),
+        });
+        offerModel.findById.mockReturnValue({ read });
+
+        await expect(input.readCommittedOwner()).resolves.toEqual({
+          _id: input.ownerId,
+          offer_name: 'Owner',
+        });
+        expect(offerModel.findById).toHaveBeenCalledTimes(1);
+        const [id] = offerModel.findById.mock.calls[0];
+        expect(id).toBeInstanceOf(Types.ObjectId);
+        expect(String(id)).toBe(String(input.ownerId));
+        expect(read).toHaveBeenCalledWith('primary');
+      });
+
+      it('the owner read answers null when no offer has the id', async () => {
+        await service.createAdminOffer(
+          body({ request_key: 'offer-p16-unit-missing' }),
+        );
+        const [input] = policyMediaWrite.executeWithTx.mock.calls[0];
+        offerModel.findById.mockReturnValue({
+          read: () => ({ exec: jest.fn().mockResolvedValue(null) }),
+        });
+
+        await expect(input.readCommittedOwner()).resolves.toBeNull();
+      });
+
+      // The checks before any read, upload or write, each alone (#6463 Part
+      // 16's gate table): each refuses, and nothing is created or uploaded.
+      it.each([['provider_offer_id'], ['provider_merchant_id']])(
+        'a provider identity field alone (%s) is refused with 400 before any write',
+        async (field) => {
+          await expect(
+            service.createAdminOffer(body({ [field]: '4648' }), {
+              logo_desktop: [
+                { originalname: 'logo.png' } as Express.Multer.File,
+              ],
+            }),
+          ).rejects.toMatchObject({
+            status: 400,
+            message:
+              'Provider identity must be configured through the reviewed manual-offer binding command',
+          });
+          expect(storedMediaService.upload).not.toHaveBeenCalled();
+          expect(offerModel.create).not.toHaveBeenCalled();
+        },
+      );
+
+      it('a missing brand name is refused with 400 before any write', async () => {
+        await expect(
+          service.createAdminOffer({
+            affiliate_tracking_link: 'https://track.example/no-brand',
+          }),
+        ).rejects.toMatchObject({
+          status: 400,
+          message: 'brand_name is required',
+        });
+        expect(categoryIntegrity.withNormalWrite).not.toHaveBeenCalled();
+        expect(offerModel.create).not.toHaveBeenCalled();
+      });
+
+      it('a policy category the readiness check refuses stops the create before any upload or write', async () => {
+        const refused = new BadRequestException(
+          'policy_category_id is invalid',
+        );
+        categoryIntegrity.assertPolicyCategoryAssignmentReady.mockRejectedValueOnce(
+          refused,
+        );
+
+        await expect(
+          service.createAdminOffer(
+            body({
+              request_key: 'offer-p16-unit-category',
+              policy_category_id: 'not-an-object-id',
+            }),
+            {
+              logo_desktop: [
+                { originalname: 'logo.png' } as Express.Multer.File,
+              ],
+            },
+          ),
+        ).rejects.toBe(refused);
+        expect(
+          categoryIntegrity.assertPolicyCategoryAssignmentReady,
+        ).toHaveBeenCalledWith('not-an-object-id');
+        expect(storedMediaService.upload).not.toHaveBeenCalled();
+        expect(policyMediaWrite.executeWithTx).not.toHaveBeenCalled();
+        expect(offerModel.create).not.toHaveBeenCalled();
+      });
+
+      it('a missing tracking link is refused with its own message, before the link check', async () => {
+        await expect(
+          service.createAdminOffer({ brand_name: 'No Link Brand' }),
+        ).rejects.toMatchObject({
+          status: 400,
+          message: 'affiliate_tracking_link is required',
+        });
+        expect(offerModel.create).not.toHaveBeenCalled();
+      });
+
+      it('a country admin creating outside their countries is refused with 403 before any write', async () => {
+        const failure = await service
+          .createAdminOffer(
+            body({ countries: 'Vietnam' }),
+            {
+              logo_desktop: [
+                { originalname: 'logo.png' } as Express.Multer.File,
+              ],
+            },
+            {
+              scope: { kind: 'country', countryCodes: ['TH'] },
+              countrySet: ['TH'],
+            } as never,
+          )
+          .catch((error: unknown) => error);
+
+        expect(failure).toMatchObject({ status: 403 });
+        expect(storedMediaService.upload).not.toHaveBeenCalled();
+        expect(categoryIntegrity.withNormalWrite).not.toHaveBeenCalled();
+        expect(offerModel.create).not.toHaveBeenCalled();
+      });
+
+      it('the legacy create keeps the request logo text when no logo is uploaded, and uploads nothing', async () => {
+        categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+          legacy(),
+        );
+
+        await service.createAdminOffer(body({ logo: LOGO_URL }));
+
+        expect(storedMediaService.upload).not.toHaveBeenCalled();
+        expect(offerModel.create.mock.calls[0]).toEqual([
+          expect.objectContaining({
+            logo: LOGO_URL,
+            logo_desktop: '',
+            logo_mobile: '',
+            logo_circle: '',
+            banner: '',
+            banner_mobile: '',
+          }),
+        ]);
+      });
+
+      it.each([
+        ['custom', 'custom'],
+        ['an id', '507f1f77bcf86cd799439011'],
+        ['not an id', undefined],
+      ])(
+        'the legacy create stores a policy category that is %s as such',
+        async (_label, stored) => {
+          categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+            legacy(),
+          );
+
+          await service.createAdminOffer(
+            body({
+              policy_category_id:
+                stored === undefined ? 'not-an-object-id' : stored,
+            }),
+          );
+
+          const [doc] = offerModel.create.mock.calls[0];
+          expect(doc.policy_category_id).toBe(stored);
+        },
+      );
+
+      it.each([
+        ['the run without the media write', {}],
+        ['the durable media write', { request_key: 'offer-p16-unit-dup' }],
+      ])(
+        "a store duplicate that ends %s reaches the caller as the store's own error; any other error as it came",
+        async (_label, extra) => {
+          const storeError = Object.assign(
+            new Error('E11000 duplicate key error'),
+            { code: 11000 },
+          );
+          categoryIntegrity.withIntegrityMutationWithTx.mockRejectedValueOnce(
+            new DuplicateKeyError(undefined, { cause: storeError }),
+          );
+          await expect(service.createAdminOffer(body(extra))).rejects.toBe(
+            storeError,
+          );
+
+          const other = new Error('the store is down');
+          categoryIntegrity.withIntegrityMutationWithTx.mockRejectedValueOnce(
+            other,
+          );
+          await expect(service.createAdminOffer(body(extra))).rejects.toBe(
+            other,
+          );
+        },
+      );
     });
   });
 
