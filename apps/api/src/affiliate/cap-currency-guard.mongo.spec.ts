@@ -18,6 +18,16 @@ import {
   settleCapCurrency,
   withCapCurrencyPlan,
 } from './cap-currency-guard';
+import { MongoAffiliateCatalogueAdapter } from './affiliate-catalogue.mongo.adapter';
+import type { AffiliateCataloguePort } from './affiliate-catalogue.port';
+
+/**
+ * #6398 Part 7a: the helpers make their store calls through the catalogue
+ * port. This spec builds the real MongoDB adapter on its own model doubles,
+ * so every call it pins still reaches the double as before.
+ */
+const catalogueOf = (offers: unknown): AffiliateCataloguePort =>
+  new MongoAffiliateCatalogueAdapter(offers as never, {} as never);
 
 /**
  * #5438 against a REAL Mongo. The unit specs fake the store, so only this
@@ -102,7 +112,7 @@ suite('Partner currency guard on a real Mongo (#5438)', () => {
       const plan = planCapCurrencyWrite('on', before, { currency: 'VND' });
       const held: HeldCapCurrency[] = [];
 
-      await settleCapCurrency(offerModel, plan, before, held);
+      await settleCapCurrency(catalogueOf(offerModel), plan, before, held);
 
       const after = await offerModel.findOne({ offer_id: 5450 }).lean();
       expect(after?.currency).toBe(expected);
@@ -120,7 +130,7 @@ suite('Partner currency guard on a real Mongo (#5438)', () => {
     await offerModel.updateOne({ offer_id: 5451 }, { $set: { max_cap: 500 } });
     const held: HeldCapCurrency[] = [];
 
-    await settleCapCurrency(offerModel, plan, before, held);
+    await settleCapCurrency(catalogueOf(offerModel), plan, before, held);
 
     const after = await offerModel.findOne({ offer_id: 5451 }).lean();
     expect(after?.currency).toBe('THB');
@@ -134,7 +144,7 @@ suite('Partner currency guard on a real Mongo (#5438)', () => {
     const plan = planCapCurrencyWrite('dry-run', before, { currency: 'VND' });
     // The sync's own write saves the partner currency in dry-run.
     await offerModel.updateOne({ offer_id: 5458 }, { $set: plan.$set });
-    await settleCapCurrency(offerModel, plan, before, []);
+    await settleCapCurrency(catalogueOf(offerModel), plan, before, []);
 
     const moved = await offerModel.findOne({ offer_id: 5458 }).lean();
     expect(moved).toMatchObject({ currency: 'VND', cap_currency: 'THB' });
@@ -144,7 +154,7 @@ suite('Partner currency guard on a real Mongo (#5438)', () => {
     const again = moved as unknown as Record<string, unknown>;
     const next = planCapCurrencyWrite('dry-run', again, { currency: 'USD' });
     expect(next.wouldHold).toMatchObject({ capCurrency: 'THB' });
-    await settleCapCurrency(offerModel, next, again, []);
+    await settleCapCurrency(catalogueOf(offerModel), next, again, []);
     expect(
       (await offerModel.findOne({ offer_id: 5458 }).lean())?.cap_currency,
     ).toBe('THB');
@@ -153,7 +163,7 @@ suite('Partner currency guard on a real Mongo (#5438)', () => {
     // change: nothing is reported.
     const repeat: HeldCapCurrency[] = [];
     await settleCapCurrency(
-      offerModel,
+      catalogueOf(offerModel),
       planCapCurrencyWrite('dry-run', again, { currency: 'VND' }),
       again,
       repeat,
@@ -173,7 +183,7 @@ suite('Partner currency guard on a real Mongo (#5438)', () => {
     })) as unknown as Record<string, unknown>;
     const plan = planCapCurrencyWrite('on', before, { currency: 'VND' });
 
-    await settleCapCurrency(offerModel, plan, before, []);
+    await settleCapCurrency(catalogueOf(offerModel), plan, before, []);
 
     const after = await offerModel.findOne({ offer_id: 5459 }).lean();
     expect(after?.currency).toBe('VND');
@@ -214,7 +224,7 @@ suite('Partner currency guard on a real Mongo (#5438)', () => {
     const plan = planCapCurrencyWrite('on', before, { currency: 'VND' });
 
     const first: HeldCapCurrency[] = [];
-    await settleCapCurrency(offerModel, plan, before, first);
+    await settleCapCurrency(catalogueOf(offerModel), plan, before, first);
     const recorded = await offerModel.findOne({ offer_id: 5455 }).lean();
     expect(recorded?.currency).toBe('THB');
     expect(recorded?.partner_currency_held).toEqual({
@@ -229,7 +239,7 @@ suite('Partner currency guard on a real Mongo (#5438)', () => {
       actor: { type: 'system', id: 'test', label: 'test' },
       held: first,
       now: new Date(),
-      offers: offerModel,
+      catalogue: catalogueOf(offerModel),
     });
     const reported = await offerModel.findOne({ offer_id: 5455 }).lean();
     expect(reported?.partner_currency_held).toMatchObject({
@@ -239,7 +249,7 @@ suite('Partner currency guard on a real Mongo (#5438)', () => {
     const againBefore = reported as unknown as Record<string, unknown>;
     const second: HeldCapCurrency[] = [];
     await settleCapCurrency(
-      offerModel,
+      catalogueOf(offerModel),
       planCapCurrencyWrite('on', againBefore, { currency: 'VND' }),
       againBefore,
       second,
@@ -254,7 +264,7 @@ suite('Partner currency guard on a real Mongo (#5438)', () => {
     // change, so it is recorded and reported again.
     const third: HeldCapCurrency[] = [];
     await settleCapCurrency(
-      offerModel,
+      catalogueOf(offerModel),
       planCapCurrencyWrite('on', againBefore, { currency: 'USD' }),
       againBefore,
       third,
@@ -266,7 +276,7 @@ suite('Partner currency guard on a real Mongo (#5438)', () => {
       .findOne({ offer_id: 5455 })
       .lean()) as unknown as Record<string, unknown>;
     await settleCapCurrency(
-      offerModel,
+      catalogueOf(offerModel),
       planCapCurrencyWrite('on', backBefore, { currency: 'THB' }),
       backBefore,
       [],
@@ -288,7 +298,7 @@ suite('Partner currency guard on a real Mongo (#5438)', () => {
       for (let row = 0; row < 2; row += 1) {
         const before = await read();
         await settleCapCurrency(
-          offerModel,
+          catalogueOf(offerModel),
           planCapCurrencyWrite('on', before, { currency: 'VND' }),
           before,
           held,
@@ -303,7 +313,7 @@ suite('Partner currency guard on a real Mongo (#5438)', () => {
           actor: { type: 'system', id: 'test', label: 'test' },
           held,
           now: new Date(),
-          offers: offerModel,
+          catalogue: catalogueOf(offerModel),
         },
       );
       return { held, append };
@@ -346,7 +356,7 @@ suite('Partner currency guard on a real Mongo (#5438)', () => {
     );
     const held: HeldCapCurrency[] = [];
 
-    await settleCapCurrency(offerModel, plan, before, held);
+    await settleCapCurrency(catalogueOf(offerModel), plan, before, held);
 
     const after = await offerModel.findOne({ offer_id: 5456 }).lean();
     expect(after).not.toHaveProperty('partner_currency_held');
@@ -366,7 +376,7 @@ suite('Partner currency guard on a real Mongo (#5438)', () => {
     const held: HeldCapCurrency[] = [];
 
     await settleCapCurrency(
-      offerModel,
+      catalogueOf(offerModel),
       planCapCurrencyWrite('on', before, { currency: 'VND' }),
       before,
       held,
@@ -423,6 +433,7 @@ suite('Partner currency guard on a real Mongo (#5438)', () => {
         {} as never,
         {} as never,
       ),
+      new MongoAffiliateCatalogueAdapter(offerModel as never, {} as never),
       {
         dispatch: async (input: Record<string, unknown>) => {
           dispatched.push(input);
@@ -435,7 +446,6 @@ suite('Partner currency guard on a real Mongo (#5438)', () => {
           appended.push(entry);
         },
       } as never,
-      undefined,
     );
     jest.spyOn(service, 'getOfferAll').mockResolvedValue({
       data: {
@@ -540,7 +550,7 @@ suite('Partner currency guard on a real Mongo (#5438)', () => {
           .findOne({ offer_id: id })
           .lean()) as unknown as Record<string, unknown>;
         await settleCapCurrency(
-          offerModel,
+          catalogueOf(offerModel),
           planCapCurrencyWrite('on', before, { currency: 'VND' }),
           before,
           held,
@@ -551,7 +561,7 @@ suite('Partner currency guard on a real Mongo (#5438)', () => {
         actor: { type: 'system', id: 'test', label: 'test' },
         held,
         now,
-        offers: offers as never,
+        catalogue: catalogueOf(offers as never),
       });
       return held;
     }

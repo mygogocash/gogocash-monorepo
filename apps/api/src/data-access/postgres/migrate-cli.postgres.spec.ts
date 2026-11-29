@@ -113,7 +113,26 @@ const REAL_TABLES = [
   'brand_routes',
   // 0033 (#6412 Part 5a): the offer catalogue. Three unique keys, no other index.
   'offers',
-  // 0034 (#6411 Part 5a): legal document definitions and revisions.
+  // 0034 (#6420 Part 1a): the fee singleton. No unique key besides id.
+  'fee_rates',
+  // 0035 (#6412 Part 3a): sponsor billing and attribution, DDL only.
+  'sponsor_accounts',
+  'sponsor_campaigns',
+  'sponsor_invoices',
+  'sponsor_links',
+  'sponsored_missions',
+  'attribution_events',
+  // 0036 (#6413 Part 4a): the partner feed baseline per network. DDL only.
+  'partner_feed_baselines',
+  // 0037 (#6415 Part 7a): notification campaigns, with market and schedule indexes.
+  'notification_campaigns',
+  // 0038 (#6413 Part 2b): GoGoSense identities, settings, events and jobs.
+  'gogosense_merchants',
+  'gogosense_user_settings',
+  'gogosense_detection_events',
+  'gogosense_activation_events',
+  'gogosense_screenshot_jobs',
+  // 0039 (#6411 Part 5a): legal document definitions and revisions.
   'legal_documents',
   'legal_document_revisions',
   'daily_checkins',

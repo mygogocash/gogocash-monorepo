@@ -13,6 +13,9 @@ import {
 import { createFailingView } from 'src/test-support/mongo-port-contract';
 import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 
+import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
+import type { AffiliateCataloguePort } from 'src/affiliate/affiliate-catalogue.port';
+
 import { MongoOptimiseAdapter } from './optimise.mongo.adapter';
 import { describeOptimisePortContract } from './optimise.port.contract';
 
@@ -101,8 +104,23 @@ describeLocalMongo('MongoOptimiseAdapter on a real MongoDB (#6397)', () => {
     await connection?.close();
   });
 
+  /**
+   * #6398 Part 7a: the baseline, the hide sweep and the cap-currency guard
+   * reach the store through the catalogue port, built on the same models.
+   */
+  const catalogue = (
+    offerModel: Model<Offer>,
+    baselineModel: Model<PartnerFeedBaseline>,
+  ) => new MongoAffiliateCatalogueAdapter(offerModel, baselineModel);
+
   describeOptimisePortContract('MongoDB', () => ({
-    port: () => new MongoOptimiseAdapter(offers, links, baselines, fees),
+    port: () =>
+      new MongoOptimiseAdapter(
+        offers,
+        links,
+        catalogue(offers, baselines),
+        fees,
+      ),
     reset: async () => {
       await offers.deleteMany({});
       await links.deleteMany({});
@@ -127,28 +145,61 @@ describeLocalMongo('MongoOptimiseAdapter on a real MongoDB (#6397)', () => {
     broken: (fault) => {
       if (fault === 'hide-1' || fault === 'hide-2' || fault === 'hide-3') {
         const step = Number(fault.slice(-1)) as 1 | 2 | 3;
+        const failing = hideAt(offers, step);
         return new MongoOptimiseAdapter(
-          hideAt(offers, step),
+          failing,
           links,
-          baselines,
+          catalogue(failing, baselines),
           fees,
         );
       }
       if (fault === 'fee-read') {
-        return new MongoOptimiseAdapter(offers, links, baselines, brokenFees);
+        return new MongoOptimiseAdapter(
+          offers,
+          links,
+          catalogue(offers, baselines),
+          brokenFees,
+        );
       }
       if (fault === 'baseline-read' || fault === 'verdict-write') {
-        return new MongoOptimiseAdapter(offers, links, brokenBaselines, fees);
+        return new MongoOptimiseAdapter(
+          offers,
+          links,
+          catalogue(offers, brokenBaselines),
+          fees,
+        );
       }
       if (fault === 'link-read' || fault === 'link-insert' || fault === 'tap') {
-        return new MongoOptimiseAdapter(offers, brokenLinks, baselines, fees);
+        return new MongoOptimiseAdapter(
+          offers,
+          brokenLinks,
+          catalogue(offers, baselines),
+          fees,
+        );
       }
-      return new MongoOptimiseAdapter(brokenOffers, links, baselines, fees);
+      return new MongoOptimiseAdapter(
+        brokenOffers,
+        links,
+        catalogue(brokenOffers, baselines),
+        fees,
+      );
     },
     absentFeePort: () =>
-      new MongoOptimiseAdapter(offers, links, baselines, undefined),
+      new MongoOptimiseAdapter(
+        offers,
+        links,
+        catalogue(offers, baselines),
+        undefined,
+      ),
+    // No baseline store: the catalogue port left out, which the helpers
+    // read as unavailable (fail closed) and record nothing to.
     absentBaselinePort: () =>
-      new MongoOptimiseAdapter(offers, links, undefined, fees),
+      new MongoOptimiseAdapter(
+        offers,
+        links,
+        undefined as unknown as AffiliateCataloguePort,
+        fees,
+      ),
   }));
 });
 

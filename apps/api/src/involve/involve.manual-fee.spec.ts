@@ -3,6 +3,7 @@ import { MongoInvolveStorageIndexAdapter } from './involve-storage-index.mongo.a
 import { MongoInvolveClickWriteAdapter } from './involve-click-write.mongo.adapter';
 import { MongoInvolveReadAdapter } from './involve-read.mongo.adapter';
 import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
+import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
 
 /**
  * #4969 (BE-26 fee) on the Involve catalogue sync, the partner resync most
@@ -110,10 +111,10 @@ function setup(
       {} as never,
       {} as never,
     ),
+    new MongoAffiliateCatalogueAdapter(offerModel as never, {} as never),
     undefined,
     undefined,
     adminActivity as never,
-    undefined,
   );
   jest
     .spyOn(service, 'getOfferAll')

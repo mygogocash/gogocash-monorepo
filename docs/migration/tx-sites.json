@@ -8,8 +8,8 @@
   "counts": {
     "opening": 55,
     "wrapper": 47,
-    "wrapper-caller": 94,
-    "unresolved": 90
+    "wrapper-caller": 100,
+    "unresolved": 96
   },
   "wrappers": [
     {
@@ -1357,6 +1357,87 @@
         "this.adminActivity.appendRequired"
       ],
       "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "affiliate/affiliate-catalogue.port.contract.ts",
+      "enclosing": "describeAffiliateCataloguePortContract",
+      "via": "(session work) h.abortedTransaction",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "h.port().hideProgrammesMissingFromFeed"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "affiliate/affiliate-catalogue.port.contract.ts",
+      "enclosing": "describeAffiliateCataloguePortContract",
+      "via": "(session work) h.abortedTransaction",
+      "ordinal": 2,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "expect",
+        "h.patchOffer",
+        "h.port().hideProgrammesMissingFromFeed",
+        "storedOffer"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "affiliate/affiliate-catalogue.port.contract.ts",
+      "enclosing": "describeAffiliateCataloguePortContract",
+      "via": "(session work) h.abortedTransaction",
+      "ordinal": 3,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "h.port().clearPartnerCurrencyHeld"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "affiliate/affiliate-catalogue.port.contract.ts",
+      "enclosing": "describeAffiliateCataloguePortContract",
+      "via": "(session work) h.abortedTransaction",
+      "ordinal": 4,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "h.port().writeGuardedCurrency"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "affiliate/affiliate-catalogue.port.contract.ts",
+      "enclosing": "describeAffiliateCataloguePortContract",
+      "via": "(session work) h.abortedTransaction",
+      "ordinal": 5,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "h.port().recordCapCurrency"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "affiliate/affiliate-catalogue.port.contract.ts",
+      "enclosing": "describeAffiliateCataloguePortContract",
+      "via": "(session work) h.abortedTransaction",
+      "ordinal": 6,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "h.port().recordPartnerCurrencyHeld"
+      ],
+      "unresolved": true
     },
     {
       "kind": "opening",
