@@ -202,7 +202,7 @@ table coupons
   column quantity exact_decimal
   column unlimited_amount_enabled boolean
   column one_time_use_enabled boolean
-  column usage_per_user bigint
+  column usage_per_user exact_decimal
   column quantity_used integer
   column disabled boolean
   column archived_at timestamp with time zone

@@ -15,8 +15,8 @@ import { applyAllMigrations } from 'src/data-access/postgres/money-core.testing'
  * and the `C` collation are pinned by the rows PostgreSQL keeps or the
  * SQLSTATE and constraint name it returns. A read of a time uses
  * `to_char(... AT TIME ZONE 'UTC')`, never a `Date` from node-pg.
- * `quantity` and the other exact decimals are read as text. `usage_per_user`
- * is read as text so a value above 2^31-1 is the digits that were stored.
+ * `quantity`, `usage_per_user` and the other exact decimals are read as text,
+ * so a value past 2^63-1 is the digits that were stored.
  */
 const skipReason = postgresTestSkipReason();
 if (process.env.GOGOCASH_TEST_PG === '1' && skipReason !== null) {
@@ -74,8 +74,12 @@ const TIME_COLUMNS = new Set<Column>([
   'created_at',
   'updated_at',
 ]);
-const DECIMAL_COLUMNS = new Set<Column>(['discount', 'max_cap', 'quantity']);
-const BIGINT_COLUMNS = new Set<Column>(['usage_per_user']);
+const DECIMAL_COLUMNS = new Set<Column>([
+  'discount',
+  'max_cap',
+  'quantity',
+  'usage_per_user',
+]);
 const TEXT_COLUMNS = [
   'id',
   'name',
@@ -173,19 +177,13 @@ describeLive('the coupons table on PostgreSQL (#6412 Part 6a)', () => {
     const decimals = [...DECIMAL_COLUMNS]
       .map((column) => `"${column}"::text AS "${column}"`)
       .join(', ');
-    const bigints = [...BIGINT_COLUMNS]
-      .map((column) => `"${column}"::text AS "${column}"`)
-      .join(', ');
     const plain = COLUMNS.filter(
-      (column) =>
-        !TIME_COLUMNS.has(column) &&
-        !DECIMAL_COLUMNS.has(column) &&
-        !BIGINT_COLUMNS.has(column),
+      (column) => !TIME_COLUMNS.has(column) && !DECIMAL_COLUMNS.has(column),
     )
       .map((column) => `"${column}"`)
       .join(', ');
     const result = await pool.query(
-      `SELECT ${plain}, ${decimals}, ${bigints}, ${times}
+      `SELECT ${plain}, ${decimals}, ${times}
          FROM "${schema}".coupons
         ORDER BY id`,
     );
@@ -253,7 +251,7 @@ describeLive('the coupons table on PostgreSQL (#6412 Part 6a)', () => {
       { attname: 'max_cap', type: exact },
       { attname: 'quantity', type: exact },
       { attname: 'quantity_used', type: 'integer' },
-      { attname: 'usage_per_user', type: 'bigint' },
+      { attname: 'usage_per_user', type: exact },
     ].sort((left, right) => left.attname.localeCompare(right.attname));
     expect(
       types.sort((left, right) => left.attname.localeCompare(right.attname)),
@@ -374,16 +372,27 @@ describeLive('the coupons table on PostgreSQL (#6412 Part 6a)', () => {
     expect(await stored()).toEqual([fraction, above, DECOY]);
   });
 
-  it('stores a usage_per_user above 2^31-1 exactly', async () => {
+  it('stores a usage_per_user past 2^63-1 exactly', async () => {
     await seed();
-    const wide = blank({
+    const jsRounded = blank({
       id: '64b0c0ffee00000000000063',
-      usage_per_user: '3000000000',
+      usage_per_user: '10000000000000000000',
+    });
+    const pastBigint = blank({
+      id: '64b0c0ffee00000000000064',
+      usage_per_user: '9223372036854775808',
     });
 
-    await insert({ id: wide.id, usage_per_user: wide.usage_per_user });
+    await insert({
+      id: jsRounded.id,
+      usage_per_user: jsRounded.usage_per_user,
+    });
+    await insert({
+      id: pastBigint.id,
+      usage_per_user: pastBigint.usage_per_user,
+    });
 
-    expect(await stored()).toEqual([wide, DECOY]);
+    expect(await stored()).toEqual([jsRounded, pastBigint, DECOY]);
   });
 
   it('stores a case-variant code and another offer, and a repeated code', async () => {
@@ -501,21 +510,22 @@ describeLive('the coupons table on PostgreSQL (#6412 Part 6a)', () => {
       { attname: 'quantity_used', expression: null },
       { attname: 'updated_at', expression: null },
     ]);
+    const notNull = new Set(['archived_at_present', 'id', 'offer_id_present']);
     const nulls = await pool.query(
       `SELECT a.attname, a.attnotnull
          FROM pg_attribute a
          JOIN pg_class c ON c.oid = a.attrelid
          JOIN pg_namespace n ON n.oid = c.relnamespace
         WHERE n.nspname = $1 AND c.relname = 'coupons'
-          AND a.attname = ANY($2::text[])
+          AND a.attnum > 0 AND NOT a.attisdropped
         ORDER BY a.attname`,
-      [schema, ['created_at', 'name', 'updated_at']],
+      [schema],
     );
-    expect(nulls.rows).toEqual([
-      { attname: 'created_at', attnotnull: false },
-      { attname: 'name', attnotnull: false },
-      { attname: 'updated_at', attnotnull: false },
-    ]);
+    expect(nulls.rows).toEqual(
+      [...COLUMNS]
+        .map((attname) => ({ attname, attnotnull: notNull.has(attname) }))
+        .sort((left, right) => left.attname.localeCompare(right.attname)),
+    );
   });
 
   it('refuses quantity_used below 0 by coupons_quantity_used_min and keeps the decoy', async () => {

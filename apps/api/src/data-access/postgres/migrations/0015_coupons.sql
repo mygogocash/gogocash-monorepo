@@ -44,12 +44,14 @@
 -- `created_at` and `updated_at` are timestamptz. A writer binds
 -- `toISOString()::timestamptz` and reads them with `AT TIME ZONE 'UTC'`.
 --
--- `discount`, `max_cap` and `quantity` are exact_decimal. `quantity` is a
--- Mongoose Number the save path stores unrounded (`UpdateCouponDto` is
--- `@IsNumber()` with no `@IsInt` or `@Max`), so a fraction and a value above
--- 2^31-1 must come back unchanged. `usage_per_user` is bigint: the DTO is
--- `@IsInt() @Min(1)` with no `@Max`, so it accepts an integer above 2^31-1
--- and refuses a fraction. `quantity_used` stays integer: the insights
+-- `discount`, `max_cap`, `quantity` and `usage_per_user` are exact_decimal.
+-- `quantity` is a Mongoose Number the save path stores unrounded
+-- (`UpdateCouponDto` is `@IsNumber()` with no `@IsInt` or `@Max`).
+-- `usage_per_user` is `@IsInt() @Min(1)` with no `@Max`. `normalizeStrictNumber`
+-- turns a numeric string into a JavaScript number, so `"9999999999999999999"`
+-- and `"9223372036854775807"` pass `@IsInt()` and exceed bigint. exact_decimal
+-- keeps every finite value. The DTO still refuses a fraction. `quantity_used`
+-- stays integer: the insights
 -- contract reads a non-number as 0, and the min CHECK is the schema's
 -- `min: 0`. `created_at` and `updated_at` have no SQL default. Mongoose
 -- stamps them; `DEFAULT now()` would be the database clock.
@@ -84,9 +86,9 @@ CREATE TABLE coupons (
   quantity exact_decimal,
   unlimited_amount_enabled boolean,
   one_time_use_enabled boolean,
-  -- Any integer the DTO accepts, including above 2^31-1. A fraction is
-  -- refused by the DTO, not by this column.
-  usage_per_user bigint,
+  -- Every finite number the save path stores, including past 2^63-1.
+  -- A fraction is refused by the DTO, not by this column.
+  usage_per_user exact_decimal,
   -- Mongoose default 0 stays with the writer. NULL is a missing field.
   quantity_used integer,
   -- Mongoose default false stays with the writer. NULL is a missing field.
