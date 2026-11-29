@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/brand/bulk-attach-tracking/commit",
+    "body": {
+      "rows": [
+        {
+          "brand_name": "87 Bulk Shop",
+          "tracking_link": "https://shop.example/c/6999675/1/16372",
+          "campaign_id": 16372
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "content-length": "226",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e2-F5x8WawXTANRrMZuCAExJnrtcoE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 503,
+      "message": "Brand affiliate routing is not enabled. Complete the index migration and set BRAND_AFFILIATE_INDEXES_READY=true.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/brand/bulk-attach-tracking/commit"
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": []
+  }
+}

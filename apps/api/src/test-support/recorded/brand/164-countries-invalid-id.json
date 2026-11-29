@@ -1,0 +1,33 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/brand/not-an-id/countries",
+    "body": {
+      "countries": [
+        "TH"
+      ]
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "122",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7a-q5KVdNQoC9AMdKmNECTBsxMprV0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Brand not found.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/brand/not-an-id/countries"
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": []
+  }
+}

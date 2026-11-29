@@ -1,0 +1,63 @@
+{
+  "call": {
+    "method": "withTaskConfigEditFence",
+    "questId": "000000000000000000000004"
+  },
+  "output": {
+    "threw": {
+      "name": "MongoServerError",
+      "code": 121,
+      "codeName": null,
+      "message": "Plan executor error during update :: caused by :: Document failed validation"
+    }
+  },
+  "effects": {
+    "readiness": [
+      [
+        "assertEnabledAndReady"
+      ]
+    ],
+    "operation": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quest_source_config_fence",
+        "filter": {
+          "_id": "task-v2-source-config-v1",
+          "fence_key": "task-v2-source-config-v1"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "update",
+        "collection": "quest_source_config_fence",
+        "filter": {
+          "_id": "task-v2-source-config-v1",
+          "fence_key": "task-v2-source-config-v1",
+          "revision": 3
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-07-17T06:10:00.000Z"
+            }
+          },
+          "$inc": {
+            "revision": 1
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": true
+      },
+      {
+        "op": "abortTransaction",
+        "collection": "(transaction)"
+      }
+    ],
+    "rows": {}
+  }
+}

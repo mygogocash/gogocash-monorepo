@@ -3,7 +3,7 @@ import type { TransactionToken } from 'src/data-access/transaction.port';
 import type { PolicyTransactionCapability } from './policy-transaction-capability';
 
 /**
- * The policy aggregate save's port, Part A (#6462 Part 12).
+ * The policy aggregate save's port (#6462 Part 12).
  *
  * `PolicyAggregateService` asks the store whether it can run transactions,
  * reads a save command by its request key (the replay read and the claim's
@@ -14,6 +14,11 @@ import type { PolicyTransactionCapability } from './policy-transaction-capabilit
  * `MongoPolicyAggregateAdapter` is the MongoDB side: the
  * `policy_lifecycle_commands`, `categories`, `policies` and
  * `policy_category_sources` collections stay where they are.
+ *
+ * The save's commit (Part 12B) runs inside the transaction the service
+ * opened and takes its token on every call: it reads the command it owns,
+ * the category, its policy, writes the category, the policy and the source
+ * identity, and marks the command committed, all in that one transaction.
  *
  * A command's fenced writes match the attempt they act for (`request_key`,
  * `payload_hash` and `attempt_token`, all three) and the state the service
@@ -105,6 +110,40 @@ export type PolicyAggregateCompensationRenewal = {
 export type PolicyAggregateStoredRow = {
   _id?: unknown;
   [field: string]: unknown;
+};
+
+/**
+ * The media a save's command stores, as the commit's fence reads it: the
+ * object key it planned and confirmed. `null` stands for a save with no
+ * uploaded banner.
+ */
+export type PolicyAggregateCommandUpload = { object_key: string };
+
+/** A banner a save stores on its category: the url, and the asset behind it. */
+export type PolicyAggregateBanner = { url: string; asset: unknown };
+
+/** A category a save creates (its first commit, at revision 1, active). */
+export type PolicyAggregateNewCategory = {
+  /** The 24-hex text of the category's id, stored as its ObjectId. */
+  category_id: string;
+  name: string;
+  name_normalized: string;
+  icon_key: string;
+  banner: PolicyAggregateBanner | null;
+};
+
+/** What a save changes on an existing active category. */
+export type PolicyAggregateCategoryEdit = {
+  name: string;
+  name_normalized: string;
+  icon_key: string;
+  banner: PolicyAggregateBanner | null;
+};
+
+/** A policy write: the `$set` body, and the `$unset` body when there is one. */
+export type PolicyAggregatePolicyChange = {
+  $set: Record<string, unknown>;
+  $unset?: Record<string, 1>;
 };
 
 /** A legacy category as the duplicate-name check reads it: its id and name only. */
@@ -263,4 +302,91 @@ export abstract class PolicyAggregatePort {
     excludeId: string | null,
     tx: TransactionToken | null,
   ): Promise<PolicyAggregateLegacyCategoryName[]>;
+
+  /**
+   * The command of this attempt that is still `processing` and carries the
+   * media the save expects: with `upload`, one whose `upload_state` is
+   * `confirmed` and whose planned object key is the upload's; with `null`,
+   * one that carries no media at all. Answers it, or `null`. Reads inside
+   * the run.
+   */
+  abstract ownedCommand(
+    fence: PolicyAggregateAttemptFence,
+    upload: PolicyAggregateCommandUpload | null,
+    tx: TransactionToken,
+  ): Promise<PolicyAggregateCommandRow | null>;
+
+  /** `activeCategory`, read inside the run (it sees the run's own writes). */
+  abstract activeCategoryInRun(
+    categoryId: string,
+    tx: TransactionToken,
+  ): Promise<PolicyAggregateStoredRow | null>;
+
+  /** `categoryPolicy`, read inside the run (it sees the run's own writes). */
+  abstract categoryPolicyInRun(
+    categoryId: string,
+    tx: TransactionToken,
+  ): Promise<PolicyAggregateStoredRow | null>;
+
+  /**
+   * Stores the new category, active, at revision 1, with the banner when
+   * there is one, and answers it as stored. A category of the same name
+   * refuses it: the run ends with `DuplicateKeyError`.
+   */
+  abstract createCategory(
+    category: PolicyAggregateNewCategory,
+    tx: TransactionToken,
+  ): Promise<PolicyAggregateStoredRow>;
+
+  /**
+   * Edits the active category with this id: its name, normalised name and
+   * icon, active, one more revision, and the banner when there is one.
+   * Answers the category after the write, or `null` when no active category
+   * has this id. A category of the same name refuses it: the run ends with
+   * `DuplicateKeyError`.
+   */
+  abstract editCategory(
+    categoryId: string,
+    edit: PolicyAggregateCategoryEdit,
+    tx: TransactionToken,
+  ): Promise<PolicyAggregateStoredRow | null>;
+
+  /**
+   * Applies the change to the policy of the category, stored on the spot
+   * when it has none, and answers the policy after the write. A second
+   * policy for the category is refused: the run ends with `DuplicateKeyError`.
+   */
+  abstract savePolicy(
+    categoryId: string,
+    change: PolicyAggregatePolicyChange,
+    tx: TransactionToken,
+  ): Promise<PolicyAggregateStoredRow>;
+
+  /**
+   * Makes the `policy-admin` source identity under `sourceKey` active for the
+   * category, with the save's request key, stored on the spot (not
+   * tombstoned, at revision 1) when it does not exist. Another category's
+   * identity under the key refuses it: the run ends with `DuplicateKeyError`.
+   */
+  abstract saveSource(
+    categoryId: string,
+    sourceKey: string,
+    requestKey: string,
+    tx: TransactionToken,
+  ): Promise<void>;
+
+  /**
+   * The attempt's `processing` command becomes `committed` with `response`:
+   * with `upload`, only one whose `upload_state` is `confirmed` and whose
+   * planned object key is the upload's; with `null`, whatever media it
+   * carries. It loses its lease,
+   * its compensation token and claim time, and its last error. Answers the
+   * command after the write, or `null` when the attempt no longer owns it.
+   */
+  abstract commitCommand(
+    fence: PolicyAggregateAttemptFence,
+    upload: PolicyAggregateCommandUpload | null,
+    response: Record<string, unknown>,
+    tx: TransactionToken,
+  ): Promise<PolicyAggregateCommandRow | null>;
 }

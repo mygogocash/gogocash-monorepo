@@ -1,0 +1,33 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/brand/00000000000000000000000d/product-imports",
+    "body": {
+      "integration_id": "00000000000000000000006f",
+      "external_product_id": "sku-staged",
+      "partner_title": "Staged Title"
+    }
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "content-length": "239",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ef-UXq+UNWZzW2Mu6TrX/zhbVF+ulY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 503,
+      "message": "Brand affiliate routing is not enabled. Complete the index migration and set BRAND_AFFILIATE_INDEXES_READY=true.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/brand/00000000000000000000000d/product-imports"
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": []
+  }
+}

@@ -12,14 +12,14 @@ the founder confirms the retire list first.
 
 | What | Count |
 | --- | --- |
-| Files that name MongoDB | 184 (149 in `apps/api/scripts`, 35 in `scripts`) |
-| Keep and port | 184 (56 read only, 128 that write) |
+| Files that name MongoDB | 185 (150 in `apps/api/scripts`, 35 in `scripts`) |
+| Keep and port | 185 (56 read only, 129 that write) |
 | Retire (proposed) | 0 |
 | Ask | 0 |
 
 ## Size of the port
 
-**39 to 76 Parts** for the kept scripts. The assumption: one
+**40 to 77 Parts** for the kept scripts. The assumption: one
 Part ports 5 to 8 read-only scripts, or 2 to 4 scripts that write. A
 writing script also needs its dry run and its safety checks ported. The
 ask rows are not in this estimate.
@@ -42,7 +42,7 @@ ask rows are not in this estimate.
   A script marked "no" has none of the four as far as the scan reads,
   which is the script, the
   scripts it loads, and one step into the API source. So "no" is the
-  scan's reading, not a proof. For 56 of the 128 kept scripts that write, the
+  scan's reading, not a proof. For 57 of the 129 kept scripts that write, the
   reason is only in imported code or in booting the API.
 - A script is listed when its code, comments left out, uses the driver or
   its tools or boots the API. Code it loads counts, read from the syntax
@@ -129,6 +129,7 @@ ask rows are not in this estimate.
 | `apps/api/scripts/match-unattributed-clicks.ts` | keep-and-port | no | Named by: API source or test, package script. |
 | `apps/api/scripts/merchant-domain-authority-backfill.ts` | keep-and-port | yes (write method) | Named by: API source or test, package script. |
 | `apps/api/scripts/migrate-admin-notification-read-index.ts` | keep-and-port | yes (write method) | Named by: API source or test, package script. |
+| `apps/api/scripts/migrate-admin-point-grant-indexes.ts` | keep-and-port | yes (write method) | Named by: package script. |
 | `apps/api/scripts/migrate-auth-provider-availability-market-index.ts` | keep-and-port | yes (write method) | Named by: API source or test, package script. |
 | `apps/api/scripts/migrate-brand-affiliate-indexes.ts` | keep-and-port | yes (write method) | Named by: API source or test, package script. |
 | `apps/api/scripts/migrate-brands.ts` | keep-and-port | yes (write method) | Named by: API source or test, list. |
@@ -209,7 +210,7 @@ ask rows are not in this estimate.
 | `scripts/backup/local-restore-proof.sh` | keep-and-port | yes (write method) | Named by: another script, package script. |
 | `scripts/backup/mongo-r2-backup.sh` | keep-and-port | no | Named by: Dockerfile, another script, document. |
 | `scripts/backup/mongo-r2-backup.test.mjs` | keep-and-port | no | A test: it follows mongo-r2-backup.sh. |
-| `scripts/ci/mongo-specs.mjs` | keep-and-port | no | Named by: another script, workflow. |
+| `scripts/ci/mongo-specs.mjs` | keep-and-port | no | Named by: another script, document, workflow. |
 | `scripts/e2e-init-mongo-rs.sh` | keep-and-port | no | Named by: document, knowledge page, package script. |
 | `scripts/e2e-run-tests.sh` | keep-and-port | no | Named by: another script, document, list, package script, workflow. |
 | `scripts/e2e-stack.sh` | keep-and-port | no | Named by: another script, document, knowledge page, package script. |

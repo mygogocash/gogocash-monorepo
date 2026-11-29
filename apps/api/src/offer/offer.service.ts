@@ -101,6 +101,7 @@ import {
   OfferPublicCmsReadPort,
   type CuratedListRow,
 } from './offer-public-cms-read.port';
+import { OfferSearchCatalogueReadPort } from './offer-search-catalogue-read.port';
 import { OfferStoragePort } from './offer-storage.port';
 import { Coupon } from './schemas/coupon.schema';
 import { UpdateCouponDto } from './dto/update-offer.dto';
@@ -191,6 +192,7 @@ import {
   sortLandingRails,
 } from './landing-rail.contract';
 import { MISSION_ORDER_SCHEMA_VERSION } from './schemas/missing-order.schema';
+import { OfferCreatePort } from './offer-create.port';
 import { offerDeleteBlockedBody } from './offer-delete-guard';
 import { OfferDeletePort } from './offer-delete.port';
 import {
@@ -236,7 +238,6 @@ import {
 } from './customer-offer-names';
 import { BrandNameLookupPort } from './brand-name-lookup.port';
 import {
-  MARKET_DEDUPE_BRAND_SELECT,
   type MarketDedupeBrand,
   type MarketDedupeCandidate,
   selectMarketDuplicateLosers,
@@ -541,13 +542,15 @@ function invalidCouponField(field: string): never {
  * `undefined`.
  */
 /**
- * #6463 Part 15: a coupon save's run, failed. `TransactionPort.run` reports a
- * duplicate key that leaves the run as `DuplicateKeyError` (#6557); before the
- * move the store's own error reached the caller. Neither the coupons nor the
- * activity events have a unique index today, but the cause is thrown again so
- * the caller gets the very object it got before (and the exception filter
- * logs the same line), as the policy media write does (#6462 Part 6). Any
- * other error leaves as it came.
+ * #6463 Part 15: a coupon save's run, failed (Parts 16 and 17 use it too, for
+ * the admin offer create's two runs and the programme delete's).
+ * `TransactionPort.run` reports a duplicate key that leaves the run as
+ * `DuplicateKeyError` (#6557); before the move the store's own error reached
+ * the caller. Neither the coupons nor the activity events have a unique index
+ * today (the offers do: `_id`, and `source` with `offer_id`), but the cause is
+ * thrown again so the caller gets the very object it got before (and the
+ * exception filter logs the same line), as the policy media write does
+ * (#6462 Part 6). Any other error leaves as it came.
  */
 function rethrowStoreDuplicate(error: unknown): never {
   if (error instanceof DuplicateKeyError) throw error.cause ?? error;
@@ -911,6 +914,16 @@ export class OfferService implements OnApplicationBootstrap {
   private readonly offerDelete!: OfferDeletePort;
 
   /**
+   * The admin offer create (#6463 Part 16): the legacy create, the fenced
+   * create in `persist` and the owner read the durable media write sends on
+   * a replay. Property-injected for the constructor-arity reason given on
+   * `affiliateProviders`. Not @Optional(): OfferModule provides the port, so
+   * a missing one fails boot.
+   */
+  @Inject(OfferCreatePort)
+  private readonly offerCreate!: OfferCreatePort;
+
+  /**
    * Live country registry for public CMS `?country=` accept. Optional so
    * positional unit construction keeps working; missing → seed fallback.
    */
@@ -1022,6 +1035,15 @@ export class OfferService implements OnApplicationBootstrap {
    */
   @Inject(OfferPublicCmsReadPort)
   private readonly publicCms!: OfferPublicCmsReadPort;
+
+  /**
+   * The search ranking's rule reads (blacklist, boost rules, featured terms),
+   * the featured-terms list and the market dedupe's brand read (#6463).
+   * Property-injected like `categoryRead`. OfferModule provides the port, so a
+   * missing one fails boot.
+   */
+  @Inject(OfferSearchCatalogueReadPort)
+  private readonly searchCatalogue!: OfferSearchCatalogueReadPort;
 
   private async registeredCmsCodes(): Promise<readonly string[]> {
     if (!this.countries) {
@@ -1218,13 +1240,10 @@ export class OfferService implements OnApplicationBootstrap {
       ),
     ];
     const brands = brandIds.length
-      ? ((await this.brandModel
-          .find({ _id: { $in: brandIds }, disabled: { $ne: true } } as any)
-          .select(MARKET_DEDUPE_BRAND_SELECT)
-          .lean()) as unknown as Array<MarketDedupeBrand & { _id: unknown }>)
+      ? await this.searchCatalogue.findMarketDedupeBrands(brandIds)
       : [];
     const brandById = new Map<string, MarketDedupeBrand>(
-      (brands ?? []).map((brand) => [String(brand._id), brand]),
+      brands.map((brand) => [String(brand._id), brand]),
     );
     return selectMarketDuplicateLosers(rows, country, brandById);
   }
@@ -1240,14 +1259,8 @@ export class OfferService implements OnApplicationBootstrap {
       return offers;
     }
 
-    const [blacklist, boosts, featured] = await Promise.all([
-      this.searchBlacklistModel.find().lean(),
-      this.searchBoostModel.find({ is_active: { $ne: false } }).lean(),
-      this.featuredSearchModel
-        .find({ is_active: { $ne: false } })
-        .sort({ sort_order: 1 })
-        .lean(),
-    ]);
+    const { blacklist, boosts, featured } =
+      await this.searchCatalogue.findSearchRankingRules();
 
     if (
       blacklist.some((entry) =>
@@ -1371,10 +1384,7 @@ export class OfferService implements OnApplicationBootstrap {
   }
 
   async getFeaturedSearchTerms() {
-    const data = await this.featuredSearchModel
-      .find({ is_active: { $ne: false } })
-      .sort({ sort_order: 1 })
-      .lean();
+    const data = await this.searchCatalogue.findActiveFeaturedTerms();
     return { data };
   }
 
@@ -1783,7 +1793,7 @@ export class OfferService implements OnApplicationBootstrap {
         const manualId = Date.now();
         const commissionStore = parseOptionalNumber(body.commission_store);
         const maxCap = parseOptionalNumber(body.max_cap);
-        return this.offerModel.create({
+        const fields = {
           offer_id: manualId,
           merchant_id: manualId,
           offer_name: `${brandName} - CPS`,
@@ -1845,7 +1855,8 @@ export class OfferService implements OnApplicationBootstrap {
           custom_terms: customTerms,
           note_to_user: noteToUser,
           ...trackingPeriodFields,
-        });
+        };
+        return this.offerCreate.create(fields, null);
       },
       enforced: async () => {
         await this.categoryIntegrity.assertPolicyCategoryAssignmentReady(
@@ -1939,15 +1950,20 @@ export class OfferService implements OnApplicationBootstrap {
           note_to_user: noteToUser,
           ...trackingPeriodFields,
         };
+        // The fenced create, in the run whose token it is given: the
+        // category assignment, a registry touch per payload URL, then the
+        // offer (#6463 Part 16). It runs in a `withIntegrityMutationWithTx`
+        // run or in the durable media write's commit run, which may run it
+        // more than once; it never catches a store error.
         const persist = async (
           assets: PolicyMediaWriteAssets,
-          session: import('mongoose').ClientSession,
+          tx: TransactionToken,
         ) => {
           const assignment =
-            await this.categoryIntegrity.policyCategoryAssignmentInSession(
+            await this.categoryIntegrity.policyCategoryAssignment(
               policyCategoryId,
               categories,
-              session,
+              tx,
             );
           const uploadedLogo = assets.logo;
           const uploadedBanner = assets.banner;
@@ -1981,13 +1997,9 @@ export class OfferService implements OnApplicationBootstrap {
               payload.logo_circle,
             ].filter((value): value is string => Boolean(value)),
           )) {
-            await this.policyMediaRegistry.touchAttachInSession(url, session);
+            await this.policyMediaRegistry.touchAttach(url, tx);
           }
-          const created = await this.offerModel.create(
-            [payload as unknown as Offer],
-            { session },
-          );
-          return created[0]!;
+          return this.offerCreate.create(payload, tx);
         };
 
         const uploads = [
@@ -2010,12 +2022,15 @@ export class OfferService implements OnApplicationBootstrap {
               ]
             : []),
         ];
+        // Each run's rejection goes through `rethrowStoreDuplicate`: before
+        // the move a store duplicate reached the caller as the store's own
+        // error (the session bridge and `execute`), and it still does.
         if (uploads.length === 0 && !explicitRequestKey) {
-          return this.categoryIntegrity.withIntegrityMutation((session) =>
-            persist({}, session),
-          );
+          return this.categoryIntegrity
+            .withIntegrityMutationWithTx((tx) => persist({}, tx))
+            .catch(rethrowStoreDuplicate);
         }
-        return this.policyMediaWrite.execute({
+        const written = this.policyMediaWrite.executeWithTx({
           requestKey,
           payloadHash: policyMediaWritePayloadHash({
             request_key: requestKey,
@@ -2062,10 +2077,11 @@ export class OfferService implements OnApplicationBootstrap {
           ownerId: offerOwnerId,
           operation: 'offer-create',
           uploads,
-          commit: persist,
+          commit: (assets, tx) => persist(assets, tx),
           readCommittedOwner: () =>
-            this.offerModel.findById(offerOwnerId).read('primary').exec(),
+            this.offerCreate.committedOffer(offerOwnerId.toHexString()),
         });
+        return written.catch(rethrowStoreDuplicate);
       },
     });
 
@@ -2558,12 +2574,7 @@ export class OfferService implements OnApplicationBootstrap {
       ),
     ];
     const brands = brandIds.length
-      ? await this.brandModel
-          .find({ _id: { $in: brandIds }, disabled: { $ne: true } } as any)
-          .select(
-            'brand_name logo logo_asset logo_circle logo_circle_asset banner banner_asset',
-          )
-          .lean()
+      ? await this.publicCms.findCardBrands(brandIds)
       : [];
     const brandById = new Map(
       brands.map((brand) => [String((brand as { _id: unknown })._id), brand]),
@@ -2571,7 +2582,7 @@ export class OfferService implements OnApplicationBootstrap {
     return rows.map((row) => {
       const brandId = row.brand_id;
       const brand = brandId
-        ? (brandById.get(String(brandId)) as Brand | undefined)
+        ? (brandById.get(String(brandId)) as unknown as Brand | undefined)
         : undefined;
       const candidateRow =
         options.preserveAdminPartnerFallback && !brandId

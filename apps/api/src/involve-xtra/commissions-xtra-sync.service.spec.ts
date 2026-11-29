@@ -64,15 +64,39 @@ function makeService(
       }),
     }),
   };
+  const store = {
+    readSystemFeePercent: jest.fn(),
+    countShops: jest.fn(),
+    findShops: jest.fn(),
+    findShopsUnpaged: jest.fn(),
+    countCampaigns: jest.fn(),
+    findCampaigns: jest.fn(),
+    upsertShop: jest.fn(async (filter, update, upsert) => {
+      await shopModel.updateOne(filter, update, { upsert });
+    }),
+    softDeleteShops: jest.fn(async (filter, update) => {
+      const res = await shopModel.updateMany(filter, update);
+      return res.modifiedCount ?? 0;
+    }),
+    upsertCampaign: jest.fn(async (filter, update, upsert) => {
+      await campaignModel.updateOne(filter, update, { upsert });
+    }),
+    softDeleteCampaigns: jest.fn(async (filter, update) => {
+      const res = await campaignModel.updateMany(filter, update);
+      return res.modifiedCount ?? 0;
+    }),
+    resolveOfferObjectId: jest.fn(async (filter) => {
+      const row = await offerModel.findOne(filter).select('_id').lean().exec();
+      return row?._id != null ? String(row._id) : null;
+    }),
+  };
   const involve = {
     getAccessToken: jest.fn().mockResolvedValue('token-1'),
     signIn: jest.fn().mockResolvedValue({ data: { token: 'token-2' } }),
   };
   const analytics = { capture: jest.fn().mockResolvedValue(undefined) };
   const service = new CommissionsXtraSyncService(
-    shopModel as never,
-    campaignModel as never,
-    offerModel as never,
+    store as never,
     involve as never,
     analytics as never,
   );
@@ -107,14 +131,17 @@ describe('CommissionsXtraSyncService.syncShopeeXtra', () => {
 
   it('resolves offerId when a parent Offer matches', async () => {
     mockedPost.mockResolvedValue({ data: SHOPEEXTRA_FIXTURE });
+    const offerId = '65c000000000000000000099';
     const { service, shopModel, offerModel } = makeService({
-      offerFindResult: { _id: 'offer-abc' },
+      offerFindResult: { _id: offerId },
     });
 
     await service.syncShopeeXtra();
 
     expect(offerModel.findOne).toHaveBeenCalled();
-    expect(shopModel.updateOne.mock.calls[0][1].$set.offerId).toBe('offer-abc');
+    expect(String(shopModel.updateOne.mock.calls[0][1].$set.offerId)).toBe(
+      offerId,
+    );
   });
 
   it('does NOT run the soft-delete sweep on an empty feed (empty-guard REQ-SYNC-4)', async () => {

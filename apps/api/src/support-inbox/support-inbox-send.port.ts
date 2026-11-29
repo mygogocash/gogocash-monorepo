@@ -26,6 +26,8 @@ export type SupportClaimRow = {
    * none, and the service treats that as sent.
    */
   deliveryState: 'pending' | 'sent' | 'failed' | null;
+  /** How the reply was routed. Null when the stored row has no kind. */
+  deliveryKind: string | null;
 };
 
 /** One new pending staff claim. The service has already minted `retryKey`. */

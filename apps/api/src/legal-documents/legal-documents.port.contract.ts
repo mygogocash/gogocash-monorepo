@@ -311,6 +311,104 @@ export function describeLegalDocumentsPortContract(
       expect(source?.publication_status).toBe('scheduled');
     });
 
+    it('finds the current public revision and excludes each other predicate', async () => {
+      const now = new Date('2026-11-15T05:00:00.000Z');
+      // Decoys first, so a dropped predicate or sort reaches one of them before the target.
+      await h.seedRevision(
+        revision({
+          _id: id(9),
+          slug: OTHER,
+          version: '9.0',
+          effective_at: new Date('2026-11-01T05:00:00.000Z'),
+        }),
+      );
+      await h.seedRevision(
+        revision({
+          _id: id(8),
+          version: '8.0',
+          publication_status: 'draft',
+          effective_at: new Date('2026-11-01T05:00:00.000Z'),
+        }),
+      );
+      await h.seedRevision(
+        revision({
+          _id: id(7),
+          version: '7.0',
+          publication_status: 'cancelled',
+          effective_at: new Date('2026-11-01T05:00:00.000Z'),
+        }),
+      );
+      await h.seedRevision(
+        revision({
+          _id: id(6),
+          version: '6.0',
+          effective_at: new Date('2026-12-01T05:00:00.000Z'),
+        }),
+      );
+      await h.seedRevision(
+        revision({
+          _id: id(5),
+          version: '5.0',
+          effective_at: new Date('2026-08-01T05:00:00.000Z'),
+        }),
+      );
+      // The lower _id on the newer row separates effective_at:-1 from _id:-1.
+      await h.seedRevision(
+        revision({
+          _id: id(2),
+          version: '2.0',
+          publication_status: 'scheduled',
+          effective_at: new Date('2026-10-01T05:00:00.000Z'),
+        }),
+      );
+      const current = await h.port().findCurrentPublicRevision(SLUG, now);
+      expectPlainRow(current);
+      expect(current?.version).toBe('2.0');
+      expect(current?.publication_status).toBe('scheduled');
+      expect(current?.markdown).toBe('body');
+    });
+
+    it('treats a revision effective exactly at now as current and breaks a tie by _id descending', async () => {
+      const now = new Date('2026-11-15T05:00:00.000Z');
+      await h.seedRevision(
+        revision({ _id: id(2), version: '1.0', effective_at: now }),
+      );
+      await h.seedRevision(
+        revision({ _id: id(9), version: '1.1', effective_at: now }),
+      );
+      const current = await h.port().findCurrentPublicRevision(SLUG, now);
+      expectPlainRow(current);
+      expect(current?.version).toBe('1.1');
+      await expect(
+        h
+          .port()
+          .findCurrentPublicRevision(
+            SLUG,
+            new Date('2026-11-15T04:59:59.999Z'),
+          ),
+      ).resolves.toBeNull();
+    });
+
+    it('finds the active definition and skips an archived one', async () => {
+      // Seed the archived decoy of the same slug first, so a dropped archived_at hits it.
+      await h.seedDocument(
+        definition({
+          _id: id(3),
+          archived_at: new Date('2026-08-01T05:00:00.000Z'),
+        }),
+      );
+      await expect(h.port().findActiveDefinition(SLUG)).resolves.toBeNull();
+      await h.seedDocument(
+        definition({ _id: id(4), slug: OTHER, market: 'PH' }),
+      );
+      await h.seedDocument(definition({ _id: id(1), slug: 'other-ph' }));
+      const found = await h.port().findActiveDefinition(OTHER);
+      expectPlainRow(found);
+      expect(found?._id).toEqual(id(4));
+      expect(found?.market).toBe('PH');
+      await expect(h.port().findActiveDefinition(SLUG)).resolves.toBeNull();
+    });
+
     it('breaks an effective_at tie by _id descending', async () => {
       await h.seedRevision(
         revision({
@@ -1148,6 +1246,10 @@ export function describeLegalDocumentsPortContract(
       ).resolves.toBeNull();
       await expect(h.port().findLatestPublicRevision(SLUG)).resolves.toBeNull();
       await expect(
+        h.port().findCurrentPublicRevision(SLUG, now),
+      ).resolves.toBeNull();
+      await expect(h.port().findActiveDefinition(SLUG)).resolves.toBeNull();
+      await expect(
         h.port().findRevision(String(id(2)), SLUG),
       ).resolves.toBeNull();
       await expect(h.port().findCurrentTerms(now)).resolves.toBeNull();
@@ -1166,6 +1268,17 @@ export function describeLegalDocumentsPortContract(
       expect(error).not.toBeInstanceOf(DuplicateKeyError);
       await expect(
         h.brokenPort().findCurrentTerms(new Date('2026-11-15T05:00:00.000Z')),
+      ).rejects.toBeInstanceOf(Error);
+      await expect(
+        h
+          .brokenPort()
+          .findCurrentPublicRevision(
+            SLUG,
+            new Date('2026-11-15T05:00:00.000Z'),
+          ),
+      ).rejects.toBeInstanceOf(Error);
+      await expect(
+        h.brokenPort().findActiveDefinition(SLUG),
       ).rejects.toBeInstanceOf(Error);
     });
   });

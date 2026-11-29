@@ -1,0 +1,31 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/brand/000000000000000000000003/integrations/00000000000000000000038d",
+    "body": {
+      "commission_store": 4
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "181",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b5-ppYt+cG/KS19X/MZLs3YAxG9HdE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Affiliate integration not found.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/brand/000000000000000000000003/integrations/00000000000000000000038d"
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": []
+  }
+}

@@ -1,0 +1,186 @@
+{
+  "call": {
+    "method": "withTaskConfigEditFence",
+    "questId": "000000000000000000000004"
+  },
+  "output": {
+    "ok": {
+      "answer": "edited"
+    }
+  },
+  "effects": {
+    "readiness": [
+      [
+        "assertEnabledAndReady"
+      ]
+    ],
+    "operation": [
+      [
+        {
+          "has_outbox": false,
+          "has_progress": false,
+          "has_award": false
+        }
+      ]
+    ],
+    "commands": [
+      {
+        "concurrent": [
+          {
+            "op": "find",
+            "collection": "quest_source_config_fence",
+            "filter": {
+              "_id": "task-v2-source-config-v1",
+              "fence_key": "task-v2-source-config-v1"
+            },
+            "limit": 1,
+            "sort": null,
+            "projection": null,
+            "inTransaction": true
+          }
+        ]
+      },
+      {
+        "concurrent": [
+          {
+            "op": "update",
+            "collection": "quest_source_config_fence",
+            "filter": {
+              "_id": "task-v2-source-config-v1",
+              "fence_key": "task-v2-source-config-v1",
+              "revision": 3
+            },
+            "update": {
+              "$set": {
+                "updatedAt": {
+                  "$date": "2026-07-17T05:47:00.000Z"
+                }
+              },
+              "$inc": {
+                "revision": 1
+              }
+            },
+            "upsert": false,
+            "multi": false,
+            "inTransaction": true
+          }
+        ]
+      },
+      {
+        "concurrent": [
+          {
+            "op": "find",
+            "collection": "quests",
+            "filter": {
+              "_id": {
+                "$oid": "000000000000000000000004"
+              }
+            },
+            "limit": 1,
+            "sort": null,
+            "projection": null,
+            "inTransaction": true
+          }
+        ]
+      },
+      {
+        "concurrent": [
+          {
+            "op": "find",
+            "collection": "points",
+            "filter": {
+              "idempotency_key": {
+                "$regex": "^quest:000000000000000000000004:task:",
+                "$options": ""
+              }
+            },
+            "limit": 1,
+            "sort": null,
+            "projection": {
+              "_id": 1
+            },
+            "inTransaction": true
+          },
+          {
+            "op": "find",
+            "collection": "quest_account_transitions",
+            "filter": {
+              "occurred_at": {
+                "$gte": {
+                  "$date": "2026-07-01T00:00:00.000Z"
+                },
+                "$lte": {
+                  "$date": "2026-07-31T16:59:59.999Z"
+                }
+              }
+            },
+            "limit": 1,
+            "sort": null,
+            "projection": {
+              "_id": 1
+            },
+            "inTransaction": true
+          },
+          {
+            "op": "find",
+            "collection": "quest_conversion_transitions",
+            "filter": {
+              "quarantined": {
+                "$ne": true
+              },
+              "current.datetime_conversion": {
+                "$gte": {
+                  "$date": "2026-07-01T00:00:00.000Z"
+                },
+                "$lte": {
+                  "$date": "2026-07-31T16:59:59.999Z"
+                }
+              }
+            },
+            "limit": 1,
+            "sort": null,
+            "projection": {
+              "_id": 1
+            },
+            "inTransaction": true
+          },
+          {
+            "op": "find",
+            "collection": "quest_task_progress",
+            "filter": {
+              "quest_id": {
+                "$oid": "000000000000000000000004"
+              }
+            },
+            "limit": 1,
+            "sort": null,
+            "projection": {
+              "_id": 1
+            },
+            "inTransaction": true
+          }
+        ]
+      },
+      {
+        "concurrent": [
+          {
+            "op": "commitTransaction",
+            "collection": "(transaction)"
+          }
+        ]
+      }
+    ],
+    "rows": {
+      "quest_source_config_fence": [
+        {
+          "_id": "task-v2-source-config-v1",
+          "fence_key": "task-v2-source-config-v1",
+          "revision": 4,
+          "updatedAt": {
+            "$date": "2026-07-17T05:47:00.000Z"
+          }
+        }
+      ]
+    }
+  }
+}

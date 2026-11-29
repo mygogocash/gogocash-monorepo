@@ -164,6 +164,7 @@ ops-alert/taps-vs-conversions-weekly.cron.ts#run | Report only: reads taps and c
 ops-alert/untagged-orders-weekly.cron.ts#run | Alert only: reads untagged orders, sends a digest.
 ops-alert/withdraw-sla-reminder.cron.ts#run | Alert only: reads open withdrawals, sends a reminder.
 pdpa/pdpa-export-retention.cron.ts#run | Sweeps expired personal data exports; no money collection.
+point/admin-point-grant-schedule.cron.ts#run | Writes nothing in #4970 S2 and has no dependencies; the slice that credits scheduled points must move it to MONEY.
 point/quest-auto-close.cron.ts#run | Stores quest status close (revision fenced); pays nothing.
 point/quest-media-cleanup.service.ts#retryPending | Retries quest media file cleanup; media records only.
 point/quest-media-write.service.ts#recoverCommittedReplacementCleanup | Cleans up replaced quest media; media records only.

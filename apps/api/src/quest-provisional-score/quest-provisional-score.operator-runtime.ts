@@ -55,6 +55,7 @@ import { UserDataModule } from 'src/user/user-data.module';
 
 import { QuestProvisionalScoreCoordinator } from './quest-provisional-score.coordinator';
 import { QUEST_PROVISIONAL_SCORE_ENGINE_PROVIDER } from './quest-provisional-score.engine.mongo.adapter';
+import { QUEST_PROVISIONAL_SCORE_QUEUE_PROVIDER } from './quest-provisional-score.queue.mongo.adapter';
 import { canonicalQuestScoreProjectionEvidence } from './quest-provisional-score.evidence';
 import {
   QuestPointSourceRow,
@@ -2809,6 +2810,8 @@ const QUEST_PROVISIONAL_SCORE_OPERATOR_PROVIDERS: Provider[] = [
   LEASE_PORT_PROVIDER,
   TRANSACTION_PORT_PROVIDER,
   QUEST_PROVISIONAL_SCORE_ENGINE_PROVIDER,
+  // The coordinator's queue port (#6403 Part 5): it needs it to boot.
+  QUEST_PROVISIONAL_SCORE_QUEUE_PROVIDER,
   QuestProvisionalScoreCoordinator,
   QuestProvisionalScoreService,
   QuestProvisionalScoreOperatorRuntime,

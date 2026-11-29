@@ -1,0 +1,28 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/brand/000000000000000000000009?force=true"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "214",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d6-5pJ0sf8B5zLoh4mbQ3SONC4DeX4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "Only a superadmin can force-delete a brand that still has links or an active grouping.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/brand/000000000000000000000009?force=[redacted]"
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": []
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "call": {
+    "method": "ingestFacebookWebhook",
+    "events": [
+      {
+        "psid": "PSID-made-up-41",
+        "mid": "made-up-mid-again",
+        "text": "made up inbound made-up-mid-again",
+        "at": "2026-11-15T04:59:00.000Z"
+      }
+    ]
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "accepted": 0
+    }
+  },
+  "effects": {
+    "logs": [],
+    "threads": [],
+    "messages": [],
+    "notes": [],
+    "commands": [
+      "{\"find\":\"support_messages\",\"filter\":{\"channel\":\"messenger\",\"provider_message_id\":\"made-up-mid-again\"},\"limit\":1,\"singleBatch\":true}"
+    ]
+  }
+}

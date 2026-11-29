@@ -1,0 +1,29 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/brand?search=NoSuchBrand"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "56",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"38-84+JqNlXZKf8d8UDc0MtmUdQKIQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [],
+      "page": 1,
+      "limit": 20,
+      "total": 0,
+      "totalPages": 1
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": []
+  }
+}
