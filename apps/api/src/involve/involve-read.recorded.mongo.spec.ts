@@ -24,6 +24,7 @@ import { MongoInvolveClickWriteAdapter } from './involve-click-write.mongo.adapt
 import { MongoInvolveReadAdapter } from './involve-read.mongo.adapter';
 import { MongoInvolveStorageIndexAdapter } from './involve-storage-index.mongo.adapter';
 import { InvolveService } from './involve.service';
+import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
 
 /**
  * #6465 Part 4. `InvolveService.getCategoryList` answers no route (nothing
@@ -203,6 +204,7 @@ describeLocalMongo(
           {} as never,
           {} as never,
         ),
+        new MongoAffiliateCatalogueAdapter(offers as never, {} as never),
       );
     }
 

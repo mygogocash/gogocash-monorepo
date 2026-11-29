@@ -5,6 +5,9 @@ import type { Offer } from 'src/offer/schemas/offer.schema';
 import type { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import type { PartnerFeedBaseline } from 'src/affiliate/schemas/partner-feed-baseline.schema';
 
+import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
+import type { AffiliateCataloguePort } from 'src/affiliate/affiliate-catalogue.port';
+
 import { MongoOptimiseAdapter } from './optimise.mongo.adapter';
 import {
   describeOptimisePortContract,
@@ -162,10 +165,19 @@ function adapter(
   baselines: MemoryModel | undefined,
   fees: MemoryModel | undefined,
 ): MongoOptimiseAdapter {
+  // #6398 Part 7a: the baseline, the hide sweep and the cap-currency guard
+  // reach these stand-ins through the catalogue port. No baseline store is
+  // the port left out, which the helpers read as unavailable.
+  const catalogue = baselines
+    ? new MongoAffiliateCatalogueAdapter(
+        offers as unknown as Model<Offer>,
+        baselines as unknown as Model<PartnerFeedBaseline>,
+      )
+    : (undefined as unknown as AffiliateCataloguePort);
   return new MongoOptimiseAdapter(
     offers as unknown as Model<Offer>,
     links as unknown as Model<Deeplink>,
-    baselines as unknown as Model<PartnerFeedBaseline> | undefined,
+    catalogue,
     fees as unknown as Model<FeeRate> | undefined,
   );
 }

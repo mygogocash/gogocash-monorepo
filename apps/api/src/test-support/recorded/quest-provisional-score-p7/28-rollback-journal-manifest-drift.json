@@ -1,0 +1,66 @@
+{
+  "call": {
+    "action": "inspectRollback",
+    "source_run_id": "p7-source"
+  },
+  "output": {
+    "status": "rejected",
+    "name": "Error",
+    "code": null,
+    "message": "Quest score rollback journal count or manifest drifted."
+  },
+  "effects": {
+    "commands": [
+      {
+        "reads": [
+          {
+            "command": "aggregate",
+            "body": {
+              "aggregate": "quest_conversion_score_operator_rollbacks",
+              "pipeline": [
+                {
+                  "$match": {
+                    "source_run_id": "p7-source"
+                  }
+                },
+                {
+                  "$group": {
+                    "_id": 1,
+                    "n": {
+                      "$sum": 1
+                    }
+                  }
+                }
+              ],
+              "cursor": {}
+            }
+          },
+          {
+            "command": "find",
+            "body": {
+              "find": "quest_conversion_score_operator_preimages",
+              "filter": {
+                "source_run_id": "p7-source"
+              },
+              "sort": {
+                "sequence": -1
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "warnings": [],
+    "rows:quest_conversion_score_operator_cursors": [],
+    "rows:quest_conversion_score_operator_preimages": [],
+    "rows:quest_conversion_score_operator_rollbacks": [],
+    "rows:quest_conversion_score_events": [],
+    "rows:quest_conversion_score_states": [],
+    "rows:quest_user_score_projections": [],
+    "rows:users": [],
+    "rows:conversions": [],
+    "rows:points": [],
+    "rows:withdraws": [],
+    "rows:usermycashbacks": []
+  }
+}

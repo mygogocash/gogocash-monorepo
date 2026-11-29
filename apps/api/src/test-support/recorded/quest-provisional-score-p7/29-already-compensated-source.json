@@ -1,0 +1,120 @@
+{
+  "call": {
+    "action": "rollbackBatch",
+    "source_run_id": "p7-source"
+  },
+  "output": {
+    "status": "resolved",
+    "value": {
+      "counts": {
+        "eligible": 0,
+        "excluded": 0,
+        "ambiguous": 0,
+        "quarantined": 0,
+        "events": 0,
+        "states": 0
+      },
+      "classification_hash": "b7894990c972278698762a6f64f10688edc9067543c4accf574fe25ca14535cb",
+      "complete": true,
+      "pointer_lag": 0
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "reads": [
+          {
+            "command": "aggregate",
+            "body": {
+              "aggregate": "quest_conversion_score_operator_rollbacks",
+              "pipeline": [
+                {
+                  "$match": {
+                    "source_run_id": "p7-source"
+                  }
+                },
+                {
+                  "$group": {
+                    "_id": 1,
+                    "n": {
+                      "$sum": 1
+                    }
+                  }
+                }
+              ],
+              "cursor": {},
+              "autocommit": false
+            }
+          },
+          {
+            "command": "aggregate",
+            "body": {
+              "aggregate": "quest_conversion_score_operator_rollbacks",
+              "pipeline": [
+                {
+                  "$match": {
+                    "source_run_id": "p7-source"
+                  }
+                },
+                {
+                  "$group": {
+                    "_id": 1,
+                    "n": {
+                      "$sum": 1
+                    }
+                  }
+                }
+              ],
+              "cursor": {}
+            }
+          },
+          {
+            "command": "find",
+            "body": {
+              "find": "quest_conversion_score_operator_preimages",
+              "filter": {
+                "source_run_id": "p7-source"
+              },
+              "sort": {
+                "sequence": -1
+              },
+              "autocommit": false,
+              "startTransaction": true
+            }
+          },
+          {
+            "command": "find",
+            "body": {
+              "find": "quest_conversion_score_operator_preimages",
+              "filter": {
+                "source_run_id": "p7-source"
+              },
+              "sort": {
+                "sequence": -1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "command": "commitTransaction",
+        "body": {
+          "commitTransaction": 1,
+          "autocommit": false
+        }
+      }
+    ],
+    "warnings": [],
+    "rows:quest_conversion_score_operator_cursors": [],
+    "rows:quest_conversion_score_operator_preimages": [],
+    "rows:quest_conversion_score_operator_rollbacks": [],
+    "rows:quest_conversion_score_events": [],
+    "rows:quest_conversion_score_states": [],
+    "rows:quest_user_score_projections": [],
+    "rows:users": [],
+    "rows:conversions": [],
+    "rows:points": [],
+    "rows:withdraws": [],
+    "rows:usermycashbacks": []
+  }
+}

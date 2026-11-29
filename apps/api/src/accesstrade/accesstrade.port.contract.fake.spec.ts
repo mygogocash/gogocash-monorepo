@@ -4,6 +4,9 @@ import type { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import type { Offer } from 'src/offer/schemas/offer.schema';
 import type { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 
+import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
+import type { PartnerFeedBaseline } from 'src/affiliate/schemas/partner-feed-baseline.schema';
+
 import { MongoAccesstradeAdapter } from './accesstrade.mongo.adapter';
 import {
   describeAccesstradePortContract,
@@ -197,9 +200,15 @@ function adapter(
   links: MemoryModel,
   fees: MemoryModel | undefined,
 ): MongoAccesstradeAdapter {
+  // #6398 Part 7a: the hide sweep and the cap-currency guard reach these
+  // stand-ins through the catalogue port. AccessTrade reads no baseline.
   return new MongoAccesstradeAdapter(
     offers as unknown as Model<Offer>,
     links as unknown as Model<Deeplink>,
+    new MongoAffiliateCatalogueAdapter(
+      offers as unknown as Model<Offer>,
+      {} as Model<PartnerFeedBaseline>,
+    ),
     fees as unknown as Model<FeeRate> | undefined,
   );
 }

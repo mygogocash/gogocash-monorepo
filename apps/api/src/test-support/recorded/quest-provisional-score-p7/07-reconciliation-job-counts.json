@@ -1,0 +1,513 @@
+{
+  "call": {
+    "action": "reconcile"
+  },
+  "output": {
+    "status": "resolved",
+    "value": {
+      "counts": {
+        "eligible": 0,
+        "excluded": 0,
+        "ambiguous": 0,
+        "quarantined": 1,
+        "events": 0,
+        "states": 0
+      },
+      "classification_hash": "92d901e62cc6cf7382c7815c653bd2bc61b7487ecd8714c425a25e648da8aff4",
+      "source_manifest_hash": "00c81735c9e5c99c854ae801794b45827c58ffb181387f5dfeffde813ca6a192",
+      "money_boundary_hash": "8e0ea05b267169eb0c406430d150eac5023c472b832fe870af5e659edd5b3f9f",
+      "projection_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "ranked_leaderboard_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "ranked_rows": [],
+      "ranked_rows_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "tie_cohorts": [],
+      "tie_cohorts_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "complete": false,
+      "pointer_lag": 3,
+      "failed_jobs": 1,
+      "unexplained_quarantine": 1,
+      "projected_through": "2026-11-14T05:00:00.000Z",
+      "authoritative_reconciliation_completed_at": "2026-11-14T05:00:00.000Z"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "reads": [
+          {
+            "command": "aggregate",
+            "body": {
+              "aggregate": "quest_conversion_score_events",
+              "pipeline": [
+                {
+                  "$match": {
+                    "quest_id": {
+                      "$oid": "640307000000000000000001"
+                    },
+                    "projection_version": 1
+                  }
+                },
+                {
+                  "$group": {
+                    "_id": 1,
+                    "n": {
+                      "$sum": 1
+                    }
+                  }
+                }
+              ],
+              "cursor": {}
+            }
+          },
+          {
+            "command": "aggregate",
+            "body": {
+              "aggregate": "quest_conversion_score_states",
+              "pipeline": [
+                {
+                  "$match": {
+                    "quest_id": {
+                      "$oid": "640307000000000000000001"
+                    },
+                    "projection_version": 1
+                  }
+                },
+                {
+                  "$group": {
+                    "_id": 1,
+                    "n": {
+                      "$sum": 1
+                    }
+                  }
+                }
+              ],
+              "cursor": {}
+            }
+          },
+          {
+            "command": "aggregate",
+            "body": {
+              "aggregate": "quest_provisional_score_jobs",
+              "pipeline": [
+                {
+                  "$match": {
+                    "quest_id": {
+                      "$oid": "640307000000000000000001"
+                    },
+                    "status": "quarantined"
+                  }
+                },
+                {
+                  "$group": {
+                    "_id": 1,
+                    "n": {
+                      "$sum": 1
+                    }
+                  }
+                }
+              ],
+              "cursor": {}
+            }
+          },
+          {
+            "command": "aggregate",
+            "body": {
+              "aggregate": "quest_provisional_score_jobs",
+              "pipeline": [
+                {
+                  "$match": {
+                    "quest_id": {
+                      "$oid": "640307000000000000000001"
+                    },
+                    "status": "retryable"
+                  }
+                },
+                {
+                  "$group": {
+                    "_id": 1,
+                    "n": {
+                      "$sum": 1
+                    }
+                  }
+                }
+              ],
+              "cursor": {}
+            }
+          },
+          {
+            "command": "aggregate",
+            "body": {
+              "aggregate": "quest_provisional_score_jobs",
+              "pipeline": [
+                {
+                  "$match": {
+                    "quest_id": {
+                      "$oid": "640307000000000000000001"
+                    },
+                    "status": {
+                      "$in": [
+                        "pending",
+                        "leased",
+                        "retryable"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "$group": {
+                    "_id": 1,
+                    "n": {
+                      "$sum": 1
+                    }
+                  }
+                }
+              ],
+              "cursor": {}
+            }
+          },
+          {
+            "command": "aggregate",
+            "body": {
+              "aggregate": "quest_user_score_projections",
+              "pipeline": [
+                {
+                  "$match": {
+                    "quest_id": {
+                      "$oid": "640307000000000000000001"
+                    },
+                    "projection_version": 1,
+                    "score": {
+                      "$gt": 0
+                    }
+                  }
+                },
+                {
+                  "$lookup": {
+                    "from": "users",
+                    "localField": "user_id",
+                    "foreignField": "_id",
+                    "as": "_operator_user"
+                  }
+                },
+                {
+                  "$match": {
+                    "_operator_user.0": {
+                      "$exists": true
+                    }
+                  }
+                },
+                {
+                  "$sort": {
+                    "score": -1,
+                    "user_id": 1
+                  }
+                },
+                {
+                  "$unset": "_operator_user"
+                }
+              ],
+              "cursor": {}
+            }
+          },
+          {
+            "command": "find",
+            "body": {
+              "find": "conversions",
+              "filter": {
+                "_id": {
+                  "$in": []
+                }
+              },
+              "sort": {
+                "_id": 1
+              },
+              "projection": {
+                "_id": 1,
+                "user_id": 1,
+                "conversion_id": 1,
+                "conversion_status": 1,
+                "currency": 1,
+                "sale_amount": 1,
+                "payout": 1,
+                "add_point": 1,
+                "legacy_point_amount": 1,
+                "legacy_point_reconciliation_status": 1,
+                "legacy_point_payout_key": 1,
+                "legacy_point_reversal_key": 1,
+                "updatedAt": 1
+              }
+            }
+          },
+          {
+            "command": "find",
+            "body": {
+              "find": "conversions",
+              "filter": {
+                "datetime_conversion": {
+                  "$gte": {
+                    "$date": "2026-10-31T17:00:00Z"
+                  },
+                  "$lt": {
+                    "$date": "2026-11-30T17:00:00Z"
+                  }
+                }
+              },
+              "sort": {
+                "datetime_conversion": 1,
+                "_id": 1
+              },
+              "projection": {
+                "_id": 1,
+                "conversion_id": 1,
+                "provider_conversion_id": 1,
+                "provider_account": 1,
+                "source": 1,
+                "network_account": 1,
+                "user_id": 1,
+                "conversion_status": 1,
+                "datetime_conversion": 1,
+                "currency": 1,
+                "sale_amount": 1,
+                "payout": 1,
+                "merchant_id": 1,
+                "flagged": 1,
+                "flag_reason": 1,
+                "quest_synthetic_reward": 1,
+                "lifecycle_transition_version": 1,
+                "updatedAt": 1
+              }
+            }
+          },
+          {
+            "command": "find",
+            "body": {
+              "find": "offers",
+              "filter": {
+                "extra_point": {
+                  "$gt": 1
+                },
+                "disabled": {
+                  "$ne": true
+                },
+                "status": {
+                  "$nin": [
+                    "pending_review",
+                    "rejected"
+                  ]
+                }
+              },
+              "projection": {
+                "_id": 1,
+                "merchant_id": 1,
+                "extra_point": 1,
+                "disabled": 1,
+                "status": 1
+              }
+            }
+          },
+          {
+            "command": "find",
+            "body": {
+              "find": "points",
+              "filter": {
+                "type": "add",
+                "user_id": {
+                  "$type": "objectId"
+                },
+                "$or": [
+                  {
+                    "action": "referral",
+                    "createdAt": {
+                      "$gte": {
+                        "$date": "2026-10-31T17:00:00Z"
+                      },
+                      "$lt": {
+                        "$date": "2026-11-30T17:00:00Z"
+                      }
+                    }
+                  },
+                  {
+                    "action": {
+                      "$regex": "^reward_quest_social"
+                    },
+                    "updatedAt": {
+                      "$gte": {
+                        "$date": "2026-10-31T17:00:00Z"
+                      },
+                      "$lt": {
+                        "$date": "2026-11-30T17:00:00Z"
+                      }
+                    }
+                  }
+                ]
+              },
+              "sort": {
+                "user_id": 1,
+                "_id": 1
+              },
+              "projection": {
+                "_id": 1,
+                "user_id": 1,
+                "point": 1,
+                "type": 1,
+                "action": 1,
+                "createdAt": 1,
+                "updatedAt": 1,
+                "idempotency_key": 1
+              }
+            }
+          },
+          {
+            "command": "find",
+            "body": {
+              "find": "points",
+              "filter": {
+                "user_id": {
+                  "$in": []
+                }
+              },
+              "sort": {
+                "_id": 1
+              },
+              "projection": {
+                "_id": 1,
+                "user_id": 1,
+                "conversion_id": 1,
+                "point": 1,
+                "type": 1,
+                "action": 1,
+                "idempotency_key": 1,
+                "createdAt": 1,
+                "updatedAt": 1
+              }
+            }
+          },
+          {
+            "command": "find",
+            "body": {
+              "find": "quest_conversion_score_operations",
+              "filter": {
+                "action": "reconcile",
+                "status": "completed",
+                "authoritative_reconciliation_completed_at": {
+                  "$date": "2026-11-14T05:00:00Z"
+                }
+              },
+              "limit": 1,
+              "singleBatch": true
+            }
+          },
+          {
+            "command": "find",
+            "body": {
+              "find": "quest_conversion_score_states",
+              "filter": {
+                "quest_id": {
+                  "$oid": "640307000000000000000001"
+                },
+                "projection_version": 1
+              },
+              "projection": {
+                "conversion_id": 1,
+                "source_payload_hash": 1
+              }
+            }
+          },
+          {
+            "command": "find",
+            "body": {
+              "find": "quest_provisional_score_leases",
+              "filter": {
+                "lease_key": "quest-provisional-score:authoritative-reconciliation:v1"
+              },
+              "projection": {
+                "owner_token": 0
+              },
+              "limit": 1,
+              "singleBatch": true
+            }
+          },
+          {
+            "command": "find",
+            "body": {
+              "find": "usermycashbacks",
+              "filter": {
+                "_id": {
+                  "$in": []
+                }
+              },
+              "sort": {
+                "_id": 1
+              },
+              "projection": {
+                "_id": 1,
+                "balance": 1,
+                "binded": 1,
+                "updatedAt": 1
+              }
+            }
+          },
+          {
+            "command": "find",
+            "body": {
+              "find": "users",
+              "filter": {
+                "_id": {
+                  "$in": []
+                }
+              },
+              "sort": {
+                "_id": 1
+              },
+              "projection": {
+                "_id": 1,
+                "wallet_frozen": 1,
+                "wallet_frozen_at": 1,
+                "withdraw_lock_seq": 1,
+                "mycashback_linked_ids": 1
+              }
+            }
+          },
+          {
+            "command": "find",
+            "body": {
+              "find": "withdraws",
+              "filter": {
+                "user_id": {
+                  "$in": []
+                }
+              },
+              "sort": {
+                "_id": 1
+              },
+              "projection": {
+                "_id": 1,
+                "user_id": 1,
+                "amount_total": 1,
+                "amount_net": 1,
+                "status": 1,
+                "currency": 1,
+                "conversion_id": 1,
+                "mycashback_id": 1,
+                "mycashback_voided_at": 1,
+                "updatedAt": 1
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "warnings": [],
+    "rows:quest_conversion_score_operator_cursors": [],
+    "rows:quest_conversion_score_operator_preimages": [],
+    "rows:quest_conversion_score_operator_rollbacks": [],
+    "rows:quest_conversion_score_events": [],
+    "rows:quest_conversion_score_states": [],
+    "rows:quest_user_score_projections": [],
+    "rows:users": [],
+    "rows:conversions": [],
+    "rows:points": [],
+    "rows:withdraws": [],
+    "rows:usermycashbacks": []
+  }
+}
