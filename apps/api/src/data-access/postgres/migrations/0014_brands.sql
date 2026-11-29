@@ -29,9 +29,11 @@
 -- - `switched_off` is unconstrained jsonb. Contracts store an object, a
 --   boolean, a string or null (brand-join, brand-match). A CHECK that
 --   required the schema's object would refuse those seeds.
--- - `main_links` and `program_orders` are arrays of objects. The offer
---   search catalogue seeds `{url, region}` and `{country, order}` beside
---   the schema's shape, so the CHECK requires an array of objects and a
+-- - `main_links` and `program_orders` are arrays. A null entry is kept:
+--   brand-pages stores one and the service writes it back
+--   (`brand-pages.service.ts`, "#6002 review L1"). The offer search
+--   catalogue also seeds `{url, region}` and `{country, order}` beside the
+--   schema's shape, so the CHECK allows an object or JSON null, and a
 --   24-hex id only where an offer id key is present.
 -- - `logo`, `logo_circle` and `banner` stay text, the schema's String.
 --   admin-top-brands seeds `logo: 7` (a number) as a passthrough probe.
@@ -69,7 +71,7 @@ AS $$
     ELSE NOT EXISTS (
       SELECT 1
         FROM jsonb_array_elements(doc) AS elem
-       WHERE jsonb_typeof(elem) <> 'object'
+       WHERE jsonb_typeof(elem) NOT IN ('object', 'null')
           OR (
             elem ? 'offer_id'
             AND (
@@ -95,7 +97,7 @@ AS $$
     ELSE NOT EXISTS (
       SELECT 1
         FROM jsonb_array_elements(doc) AS elem
-       WHERE jsonb_typeof(elem) <> 'object'
+       WHERE jsonb_typeof(elem) NOT IN ('object', 'null')
           OR (
             elem ? 'offer_ids'
             AND (
@@ -193,7 +195,12 @@ CREATE TABLE brand_routes (
   brand_id text COLLATE "C" NOT NULL,
   integration_id text COLLATE "C" NOT NULL,
   country text COLLATE "C" NOT NULL,
+  -- Mongoose default 100, minimum 0. `integer` refuses a value above
+  -- 2147483647 with SQLSTATE 22003. The route DTO is `@IsInt()` `@Min(0)`
+  -- with no upper bound, so the service can send one.
   priority integer NOT NULL DEFAULT 100,
+  -- Mongoose does not mark `enabled` required. NOT NULL departs from the
+  -- 0005 rule. The service sends `dto.enabled ?? true`.
   enabled boolean NOT NULL DEFAULT true,
   created_at timestamptz,
   updated_at timestamptz,

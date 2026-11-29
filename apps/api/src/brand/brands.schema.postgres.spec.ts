@@ -307,7 +307,7 @@ describeLive('brands and brand_routes on PostgreSQL (#6412 Part 4a)', () => {
     expect(
       await caught(() => insert('brands', { id: hex(3), brand_slug: '' })),
     ).toEqual({ code: '23505', constraint: 'brand_slug_1' });
-    expect(await count('brands')).toBe(1);
+    expect(await counts()).toEqual({ brands: 1, brand_routes: 0 });
   });
 
   it('keeps Shop and shop as two slugs under collation C', async () => {
@@ -649,7 +649,7 @@ describeLive('brands and brand_routes on PostgreSQL (#6412 Part 4a)', () => {
       disabled: null,
       route_mode: null,
     });
-    expect(await count('brands')).toBe(1);
+    expect(await counts()).toEqual({ brands: 1, brand_routes: 0 });
     expect((await brands())[0]).toMatchObject({
       is_global: null,
       categories: null,
@@ -709,6 +709,48 @@ describeLive('brands and brand_routes on PostgreSQL (#6412 Part 4a)', () => {
           program_orders: [{ country: 'TH', offer_ids: ['offer-1'] }],
         }),
       { code: '23514', constraint: 'brands_program_orders_shape' },
+    ],
+    [
+      'a program_orders value that is not an array',
+      () =>
+        insert('brands', {
+          id: hex(2),
+          program_orders: { country: 'TH' },
+        }),
+      { code: '23514', constraint: 'brands_program_orders_shape' },
+    ],
+    [
+      'a non-hex in_use_offer_id',
+      () =>
+        insert('brands', {
+          id: hex(2),
+          program_orders: [{ country: 'TH', in_use_offer_id: 'offer-1' }],
+        }),
+      { code: '23514', constraint: 'brands_program_orders_shape' },
+    ],
+    [
+      'a main_links entry that is not an object',
+      () =>
+        insert('brands', {
+          id: hex(2),
+          main_links: ['not-a-link'],
+        }),
+      { code: '23514', constraint: 'brands_main_links_shape' },
+    ],
+    [
+      'a logo_asset that is not an object',
+      () => insert('brands', { id: hex(2), logo_asset: 'not-an-asset' }),
+      { code: '23514', constraint: 'brands_logo_asset_object' },
+    ],
+    [
+      'a logo_circle_asset that is not an object',
+      () => insert('brands', { id: hex(2), logo_circle_asset: 'not-an-asset' }),
+      { code: '23514', constraint: 'brands_logo_circle_asset_object' },
+    ],
+    [
+      'a banner_asset that is not an object',
+      () => insert('brands', { id: hex(2), banner_asset: 'not-an-asset' }),
+      { code: '23514', constraint: 'brands_banner_asset_object' },
     ],
     [
       'a route id that is not 24 lowercase hex',
@@ -799,6 +841,106 @@ describeLive('brands and brand_routes on PostgreSQL (#6412 Part 4a)', () => {
     expect((await brands())[0]?.id).toBe(decoy.id);
   });
 
+  it('keeps a null main_links entry, a null program order, and a null in_use_offer_id', async () => {
+    const link = { country: 'TH', offer_id: hex(311) };
+    const order = {
+      country: 'TH',
+      offer_ids: [hex(312)],
+      in_use_offer_id: null,
+    };
+    await kept(() =>
+      insert('brands', {
+        id: hex(2),
+        main_links: [link, null],
+        program_orders: [null, order],
+      }),
+    );
+    expect(await counts()).toEqual({ brands: 1, brand_routes: 0 });
+    expect((await brands())[0]).toMatchObject({
+      main_links: [link, null],
+      program_orders: [null, order],
+    });
+  });
+
+  it("keeps shop_status 'archived'", async () => {
+    await kept(() => insert('brands', { id: hex(2), shop_status: 'archived' }));
+    expect(await counts()).toEqual({ brands: 1, brand_routes: 0 });
+    expect((await brands())[0]).toMatchObject({ shop_status: 'archived' });
+  });
+
+  it("records each column's type, null rule and default", async () => {
+    const result = await pool.query(
+      `SELECT t.relname AS table, a.attname AS column,
+              format_type(a.atttypid, a.atttypmod) AS type,
+              a.attnotnull AS not_null,
+              pg_get_expr(d.adbin, d.adrelid) AS "default"
+         FROM pg_attribute a
+         JOIN pg_class t ON t.oid = a.attrelid
+         JOIN pg_namespace n ON n.oid = t.relnamespace
+         LEFT JOIN pg_attrdef d
+           ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+        WHERE n.nspname = $1
+          AND t.relname = ANY($2::text[])
+          AND a.attnum > 0
+          AND NOT a.attisdropped
+        ORDER BY t.relname, a.attnum`,
+      [schema, ['brands', 'brand_routes']],
+    );
+    const column = (
+      table: string,
+      name: string,
+      type: string,
+      notNull: boolean,
+      fallback: string | null = null,
+    ) => ({
+      table,
+      column: name,
+      type,
+      not_null: notNull,
+      default: fallback,
+    });
+    expect(result.rows).toEqual([
+      column('brand_routes', 'id', 'text', true),
+      column('brand_routes', 'brand_id', 'text', true),
+      column('brand_routes', 'integration_id', 'text', true),
+      column('brand_routes', 'country', 'text', true),
+      column('brand_routes', 'priority', 'integer', true, '100'),
+      column('brand_routes', 'enabled', 'boolean', true, 'true'),
+      column('brand_routes', 'created_at', 'timestamp with time zone', false),
+      column('brand_routes', 'updated_at', 'timestamp with time zone', false),
+      column('brands', 'id', 'text', true),
+      column('brands', 'brand_name', 'text', false),
+      column('brands', 'brand_slug', 'text', false),
+      column('brands', 'former_slugs', 'text[]', false),
+      column('brands', 'default_country', 'text', false),
+      column('brands', 'is_global', 'boolean', false, 'false'),
+      column('brands', 'countries', 'text[]', false),
+      column('brands', 'logo', 'text', false),
+      column('brands', 'logo_asset', 'jsonb', false),
+      column('brands', 'logo_circle', 'text', false),
+      column('brands', 'logo_circle_asset', 'jsonb', false),
+      column('brands', 'banner', 'text', false),
+      column('brands', 'banner_asset', 'jsonb', false),
+      column('brands', 'description', 'text', false),
+      column('brands', 'categories', 'text[]', false, "'{}'::text[]"),
+      column('brands', 'shop_slug', 'text', false),
+      column('brands', 'shop_status', 'text', false, "'draft'::text"),
+      column('brands', 'shop_visible', 'boolean', false, 'false'),
+      column('brands', 'fulfillment_owner', 'text', false, "'gogocash'::text"),
+      column('brands', 'support_email', 'text', false),
+      column('brands', 'support_url', 'text', false),
+      column('brands', 'return_policy', 'text', false),
+      column('brands', 'shipping_policy', 'text', false),
+      column('brands', 'disabled', 'boolean', false, 'false'),
+      column('brands', 'route_mode', 'text', false, "'legacy'::text"),
+      column('brands', 'main_links', 'jsonb', false),
+      column('brands', 'program_orders', 'jsonb', false),
+      column('brands', 'switched_off', 'jsonb', false),
+      column('brands', 'created_at', 'timestamp with time zone', false),
+      column('brands', 'updated_at', 'timestamp with time zone', false),
+    ]);
+  });
+
   it('keeps a country of 120 characters and a priority of 0', async () => {
     const country = 'y'.repeat(120);
     await insert('brand_routes', {
@@ -809,7 +951,7 @@ describeLive('brands and brand_routes on PostgreSQL (#6412 Part 4a)', () => {
       priority: 0,
       enabled: false,
     });
-    expect(await count('brand_routes')).toBe(1);
+    expect(await counts()).toEqual({ brands: 0, brand_routes: 1 });
     expect((await routes())[0]).toMatchObject({
       country,
       priority: 0,
@@ -912,16 +1054,18 @@ describeLive('brands and brand_routes on PostgreSQL (#6412 Part 4a)', () => {
     );
     const routeCreated = '2026-05-06T07:08:09.011Z';
     const routeUpdated = '2026-06-07T08:09:10.012Z';
-    await insert('brand_routes', {
-      id: hex(101),
-      brand_id: hex(201),
-      integration_id: hex(301),
-      country: 'country-only-route',
-      priority: 7,
-      enabled: false,
-      created_at: routeCreated,
-      updated_at: routeUpdated,
-    });
+    await kept(() =>
+      insert('brand_routes', {
+        id: hex(101),
+        brand_id: hex(201),
+        integration_id: hex(301),
+        country: 'country-only-route',
+        priority: 7,
+        enabled: false,
+        created_at: routeCreated,
+        updated_at: routeUpdated,
+      }),
+    );
     expect(await counts()).toEqual({ brands: 1, brand_routes: 1 });
     expect((await brands())[0]).toEqual({
       id: hex(2),
@@ -1026,7 +1170,7 @@ describeLive('brands and brand_routes on PostgreSQL (#6412 Part 4a)', () => {
       logo_asset: { url: 'https://cdn.example/clear-me' },
       description: 'clear-me',
     });
-    expect(await count('brands')).toBe(2);
+    expect(await counts()).toEqual({ brands: 2, brand_routes: 0 });
     await pool.query(
       `UPDATE ${quoteIdent(schema)}.brands
           SET shop_slug = NULL, former_slugs = NULL, logo_asset = NULL,
@@ -1127,7 +1271,7 @@ describeLive('brands and brand_routes on PostgreSQL (#6412 Part 4a)', () => {
       brand_name: 'text-off',
       switched_off: 'synthetic text',
     });
-    expect(await count('brands')).toBe(2);
+    expect(await counts()).toEqual({ brands: 2, brand_routes: 0 });
     const rows = await brands();
     expect(rows.find((row) => row.id === hex(2))).toMatchObject({
       switched_off: false,
