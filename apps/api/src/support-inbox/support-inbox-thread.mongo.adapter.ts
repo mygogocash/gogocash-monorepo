@@ -19,6 +19,7 @@ import {
 } from './schemas/support-thread.schema';
 import {
   SupportInboxThreadPort,
+  type SupportInboxLineChat,
   type SupportInboxMemberThread,
   type SupportInboxTeamFlag,
   type SupportInboxThreadBlock,
@@ -261,6 +262,22 @@ export class MongoSupportInboxThreadAdapter extends SupportInboxThreadPort {
       channel_user_id: memberId,
     });
     return thread ? memberThread(thread) : null;
+  }
+
+  async findNewestLineChat(
+    memberId: string,
+  ): Promise<SupportInboxLineChat | null> {
+    const [row] = await this.threads
+      .find({
+        channel: 'line_oa' as const,
+        gogocash_user_id: new Types.ObjectId(memberId),
+      })
+      .sort({ last_inbound_at: -1, _id: -1 })
+      .limit(1)
+      .lean();
+    return row
+      ? { _id: String(row._id), channel_user_id: row.channel_user_id }
+      : null;
   }
 
   async closeThread(query: {

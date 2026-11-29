@@ -264,9 +264,11 @@ export class AdminSupportInboxController {
     @Req() req: Request,
   ) {
     const actor = requireAdminActor(req);
-    await this.inbox.assertThreadInScope(threadId, await this.access(req));
+    const access = await this.access(req);
+    await this.inbox.assertThreadInScope(threadId, access);
     const result = await this.inbox.sendReply(threadId, body.body, actor, {
       clientRequestId: body.client_request_id,
+      access,
     });
     await this.activity.append({
       actor_type: 'admin',
@@ -281,6 +283,7 @@ export class AdminSupportInboxController {
         body_length: body.body.length,
         duplicate: result.duplicate,
         delivery_state: result.deliveryState,
+        ...(result.deliveredVia ? { delivered_via: result.deliveredVia } : {}),
       },
     });
     return result;
@@ -562,6 +565,10 @@ export class AdminSupportInboxController {
    * (`query_kind`, `query_len`), never its words, and that kind and length
    * join the coalescing key, so a targeted lookup is logged at once even
    * when browsing just logged the same members.
+   *
+   * #4273 call 5A: a chat that is not linked to a member has no subject, so
+   * a search that finds one logs the chat's id (`thread_ids`), never the LINE
+   * or Messenger id or the words searched for. The ids join the coalescing key.
    */
   private async auditRead(
     req: Request,
@@ -569,7 +576,7 @@ export class AdminSupportInboxController {
       action: AdminReadAction;
       summary: string;
       threadId?: string;
-      threads: ReadonlyArray<{ gogocashUserId: string | null }>;
+      threads: ReadonlyArray<{ id?: string; gogocashUserId: string | null }>;
       search?: string;
     },
   ): Promise<void> {
@@ -579,12 +586,19 @@ export class AdminSupportInboxController {
     }));
     const subjects = subjectIdsFrom(members, 'user_id');
     const query = classifyAdminSearch(input.search);
+    const unlinkedThreadIds =
+      query.query_kind === 'empty'
+        ? undefined
+        : input.threads.flatMap((thread) =>
+            thread.gogocashUserId === null && thread.id ? [thread.id] : [],
+          );
     const key = [
       actor.id,
       input.action,
       input.threadId ?? '',
       `${query.query_kind}:${query.query_len}`,
       [...subjects].sort().join(','),
+      [...(unlinkedThreadIds ?? [])].sort().join(','),
     ].join('|');
     const now = Date.now();
     if (!this.readAudit.isDue(key, now)) return;
@@ -596,6 +610,7 @@ export class AdminSupportInboxController {
       search: input.search,
       result: members,
       subjectField: 'user_id',
+      threadIds: unlinkedThreadIds,
     });
     this.readAudit.remember(key, now);
   }
