@@ -211,6 +211,16 @@ function row(table: Table, n: number, overrides: Row = {}): Row {
   return { id: id(n), ...required[table], ...overrides };
 }
 
+/**
+ * A unique key no other row of the table holds, so a refused row is refused
+ * only for the property under test, never by `merchant_id_1` or `user_id_1`.
+ */
+function freshKey(table: Table, n: number): Row {
+  if (table === MERCHANTS) return { merchant_id: `merchant-fresh-${n}` };
+  if (table === SETTINGS) return { user_id: `member-fresh-${n}` };
+  return {};
+}
+
 const pdpaExtra = {
   label: 'synthetic PDPA row',
   at: { $date: { $numberLong: String(created.getTime()) } },
@@ -690,7 +700,7 @@ describeLive('the five GoGoSense tables on PostgreSQL (#6413 Part 2b)', () => {
           if (definition.not_null && definition.identity === '') {
             await refused(
               table,
-              row(table, 25, { [name]: null }),
+              row(table, 25, { ...freshKey(table, 25), [name]: null }),
               undefined,
               '23502',
             );
@@ -707,11 +717,16 @@ describeLive('the five GoGoSense tables on PostgreSQL (#6413 Part 2b)', () => {
         for (const invalid of badIds) {
           await refused(
             table,
-            { ...valid, id: invalid },
+            { ...valid, ...freshKey(table, 32), id: invalid },
             `${table}_id_objectid`,
           );
         }
-        await refused(table, valid, `${table}_pkey`, '23505');
+        await refused(
+          table,
+          { ...valid, ...freshKey(table, 33) },
+          `${table}_pkey`,
+          '23505',
+        );
       },
     );
 
@@ -1044,7 +1059,10 @@ describeLive('the five GoGoSense tables on PostgreSQL (#6413 Part 2b)', () => {
       for (const key of keys) {
         await refused(
           ACTIVATIONS,
+          // Its own owner: the stored row 133 holds the same detection id.
           row(ACTIVATIONS, 134, {
+            user_id: 'owner-of-the-refused-row',
+            user_id_kind: 'string',
             [key]: values[key],
             null_fields: [key],
           }),
@@ -1183,6 +1201,7 @@ describeLive('the five GoGoSense tables on PostgreSQL (#6413 Part 2b)', () => {
             row(table, 142, {
               user_id: member,
               user_id_kind: 'string',
+              ...freshKey(table, 142),
               extra: invalid,
             }),
             constraint,
