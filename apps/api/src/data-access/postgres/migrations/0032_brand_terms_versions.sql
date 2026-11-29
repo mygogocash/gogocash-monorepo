@@ -14,10 +14,11 @@
 -- departure named where it is made:
 -- - Null is a field that is not stored, and no column has a default: the
 --   Mongoose defaults (`actor_id`, `actor_label`, `actor_role` null) and the
---   `recorded_at` stamp stay the API's. Departure: `scope`,
---   `effective_from`, `before` and `after` are nullable although Mongoose
---   says `required`, because the conversion-ingest contract and recorded
---   specs store versions without them.
+--   `recorded_at` stamp stay the API's. Departure: `scope`, `before` and
+--   `after` are nullable although Mongoose says `required`, because the
+--   conversion-ingest contract and recorded specs store versions without
+--   them; `effective_from` is nullable because a text, a number or a stored
+--   null sits beside it (below).
 -- - Departure: `scope` has no CHECK. Its enum is not a closed set: the admin
 --   offer review contract stores `scope: 'offers'`.
 -- - Departure: `effective_from` (a Date path) also keeps the number and the
@@ -136,8 +137,8 @@ CREATE TABLE brand_terms_versions (
 -- default name). Each key is ascending and says NULLS FIRST, as MongoDB sorts
 -- a missing value lowest (0023). The offer stamp uses all four keys (a range
 -- on the last); the fee stamp uses the `scope` prefix; the history uses the
--- first three, and its `offer_ref` filter and the id tie-breaks are outside
--- the index.
+-- first three (two when it also takes no partner id), and its `offer_ref`
+-- filter and the id tie-breaks are outside the index.
 CREATE INDEX scope_1_offer_source_1_offer_id_1_effective_from_1
   ON brand_terms_versions (
     scope NULLS FIRST,
