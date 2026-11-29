@@ -330,6 +330,43 @@ export function fakeSupportInboxThreadStore(
           : null;
       });
     },
+    find(filter: Row) {
+      const call: FakeThreadStoreCall = {
+        model: 'threads',
+        op: 'find',
+        filter,
+        lean: false,
+      };
+      calls.push(call);
+      const run = () => {
+        failIfDown();
+        let rows = threadRows().filter((row) => matches(row, filter));
+        if (call.sort) rows = sortRows(rows, call.sort);
+        if (call.limit !== undefined) rows = rows.slice(0, call.limit);
+        return rows.map((row) =>
+          call.lean ? (clone(row) as Row) : new FakeDocument(clone(row) as Row),
+        );
+      };
+      const query = {
+        sort(spec: Row) {
+          call.sort = spec;
+          return query;
+        },
+        limit(n: number) {
+          call.limit = n;
+          return query;
+        },
+        lean() {
+          call.lean = true;
+          return query;
+        },
+        then: (
+          onFulfilled?: (value: unknown) => unknown,
+          onRejected?: (reason: unknown) => unknown,
+        ) => deferred(run).then(onFulfilled, onRejected),
+      };
+      return query;
+    },
     findOne(filter: Row) {
       calls.push({ model: 'threads', op: 'findOne', filter, lean: false });
       return deferred(() => {

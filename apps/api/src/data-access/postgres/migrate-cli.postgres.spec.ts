@@ -61,7 +61,48 @@ const REAL_TABLES = [
   'scheduled_flow_health',
   // 0014 (#6416 Part 1d): one shop-orders watch run per Bangkok day.
   'shop_orders_watch_runs',
-  // 0015 (#6413 Part 5b): one mint reservation per service id.
+  // 0015 (#6416 Part 1e): the untagged-order alert singleton.
+  'untagged_order_alert_settings',
+  // 0016 (#6417 Part 1a): one discover section per type.
+  'discover_sections',
+  // 0017 (#6417 Part 4b): featured terms, and the case-sensitive blacklist.
+  'featured_search_terms',
+  'search_blacklists',
+  // 0018 (#6418 Part 6a): the five quest provisional-score tables.
+  'quest_conversion_score_events',
+  'quest_conversion_score_states',
+  'quest_provisional_score_jobs',
+  'quest_provisional_score_leases',
+  'quest_user_score_projections',
+  // 0019 (#6417 Part 2a): the admin accounts, DDL only.
+  'user_admins',
+  // 0020 (#6412 Part 5g): banners, page banners and landing rails.
+  'banners',
+  'all_brand_banners',
+  'specific_page_banners',
+  'landing_rail_configs',
+  // 0021 (#6417 Part 6a): one membership per member, and the tier catalogue.
+  'memberships',
+  'membership_tiers',
+  // 0022 (#6413 Part 1a): one tracking tap. No unique key besides id.
+  'tracking_taps',
+  // 0023 (#6415 Part 8a): one support thread, and its messages.
+  'support_threads',
+  'support_messages',
+  // 0024 (#6411 Part 6a): one row per offer category. DDL only.
+  'categories',
+  // 0025 (#6413 Part 2a): Involve Xtra shops and campaigns.
+  'involve_shops',
+  'involve_campaigns',
+  // 0026 (#6414 Part 4d): the legacy MyCashBack accounts, one per buyer id,
+  // and one row per element of an account's balance.
+  'user_mycashbacks',
+  'user_mycashback_balances',
+  // 0027 (#6413 Part 5a): one row per minted or legacy deeplink.
+  'deeplinks',
+  // 0028 (#6412 Part 6a): one coupon. No unique key besides id.
+  'coupons',
+  // 0029 (#6413 Part 5b): one mint reservation per service id.
   'affiliate_mint_reservations',
   'daily_checkins',
   'points',
