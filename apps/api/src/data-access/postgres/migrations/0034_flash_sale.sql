@@ -10,9 +10,9 @@
 -- interpret positions and tolerate malformed refs. The API supplies its own
 -- defaults and validates appearance. Raw SQL preserves a title as supplied.
 --
--- findEnabledOverlap uses a bare findOne and names the first clash it sees.
--- seq gives the future reader insertion order even when ids and timestamps
--- tie or sort differently. It is internal and is not a MongoDB path.
+-- With the MongoDB market-window index, findEnabledOverlap names the first
+-- clash in starts_at, ends_at, then insertion order. The internal seq column
+-- supplies the insertion-order tie-breaker for equal windows.
 
 SET LOCAL lock_timeout = '4s';
 SET LOCAL statement_timeout = '4s';

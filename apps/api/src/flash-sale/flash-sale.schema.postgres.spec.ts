@@ -265,8 +265,8 @@ describeLive('flash-sale schema on PostgreSQL (#6411 Part 4a)', () => {
     const atLimits = {
       ...campaign,
       market: 'ZZ',
-      title: 'T'.repeat(40),
-      subtitle: 's'.repeat(60),
+      title: 'ก'.repeat(40),
+      subtitle: 'ข'.repeat(60),
     };
     await seedDecoy();
     await accepted(CAMPAIGNS, atLimits, [
@@ -282,13 +282,25 @@ describeLive('flash-sale schema on PostgreSQL (#6411 Part 4a)', () => {
       subtitle: null,
       items: [null, {}, { kind: 'retired', position: '2' }],
       appearance: { preset: 'legacy' },
-      version: 0,
+      version: -1,
     };
-    const empty = { ...decoy, items: [], appearance: {} };
+    const empty = { ...decoy, items: [], appearance: {}, version: 0 };
+    const nonArray = {
+      ...campaign,
+      id: '64f000000000000000000003',
+      subtitle: '',
+      items: { legacy: true },
+      appearance: 'retired',
+    };
     await accepted(CAMPAIGNS, raw, [storedCampaign(raw, 1)]);
     await accepted(CAMPAIGNS, empty, [
       storedCampaign(raw, 1),
       storedCampaign(empty, 2),
+    ]);
+    await accepted(CAMPAIGNS, nonArray, [
+      storedCampaign(raw, 1),
+      storedCampaign(empty, 2),
+      storedCampaign(nonArray, 3),
     ]);
   });
 
@@ -361,7 +373,7 @@ describeLive('flash-sale schema on PostgreSQL (#6411 Part 4a)', () => {
   it('keeps locks keyed by exact text and refuses only the duplicate key', async () => {
     const zz = { id: 'ZZ', rev: 7 };
     const lower = { id: 'zz', rev: 0 };
-    const long = { id: 'synthetic-market', rev: 2 };
+    const long = { id: 'synthetic-market', rev: -0.5 };
     await accepted(LOCKS, zz, [], [zz]);
     await accepted(LOCKS, lower, [], [zz, lower]);
     await accepted(LOCKS, long, [], [zz, long, lower]);
