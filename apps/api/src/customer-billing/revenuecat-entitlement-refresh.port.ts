@@ -10,11 +10,13 @@ import type { RevenueCatEnvironment } from './revenuecat.types';
  * Each method is one of the refresh's two reads before the move, call for
  * call. Memberships belong to `admin/membership`; the refresh reads them
  * here as it did before the move (#6402 question 2, option A). Each answer
- * carries only the RevenueCat app user id, as stored: always text, never
- * empty, but not trimmed. The refresh starts both reads together, and what
- * it does with their answers (the overlap guard, the trimming, the
- * deduplication, the purchase-first task budget and every call to
- * RevenueCat) stays in the service.
+ * carries only the RevenueCat app user id, as stored: text that is not
+ * empty, and not trimmed. (MongoDB's `$type: 'string'` also matches an
+ * array holding text; the schemas cast every write to text, so no writer
+ * stores one, and the move keeps main's filter.) The refresh starts both
+ * reads together, and what it does with their answers (the overlap guard,
+ * the trimming, the deduplication, the purchase-first task budget and every
+ * call to RevenueCat) stays in the service.
  *
  * No method logs, and neither answers an empty list for a store that is
  * down: any failure rejects with the store's own error, unchanged.

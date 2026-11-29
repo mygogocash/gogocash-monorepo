@@ -341,6 +341,12 @@ class FakeInboxModel extends FakeModel {
   }
 
   private applyUpdate(row: Row, update: Row): void {
+    // Refuse an operator before writing anything, so a refused write changes nothing.
+    for (const operator of Object.keys(update)) {
+      if (operator !== '$set' && operator !== '$unset') {
+        throw new Error(`the fake store does not apply ${operator}`);
+      }
+    }
     for (const [operator, fields] of Object.entries(update)) {
       switch (operator) {
         case '$set':

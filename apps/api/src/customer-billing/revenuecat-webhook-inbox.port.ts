@@ -61,8 +61,9 @@ export abstract class RevenueCatWebhookInboxPort {
 
   /**
    * Stores `receipt` as the event's new row with the status `received`, and
-   * answers `'inserted'`. Answers `'duplicate'`, writing nothing, when the
-   * store's unique event id index already holds a row for the event id. Any
+   * answers `'inserted'`. Answers `'duplicate'`, writing nothing, when a
+   * unique index refuses the row; the inbox's only one is the event id's, so
+   * today that means the inbox already holds a row for the event id. Any
    * other refusal, such as a body hash the store's rules reject, rejects.
    */
   abstract insertReceived(
@@ -97,9 +98,9 @@ export abstract class RevenueCatWebhookInboxPort {
 
   /**
    * Ends the lease as a failure: the row becomes `failed` with
-   * `failureCode` (trimmed, as the store keeps it) and loses its lease
-   * fields; its other fields stay as stored. Writes nothing unless the
-   * event's row is `processing` under `leaseId`.
+   * `failureCode` and loses its lease fields; its other fields stay as
+   * stored. Writes nothing unless the event's row is `processing` under
+   * `leaseId`.
    */
   abstract settleFailed(
     lease: RevenueCatWebhookInboxLease & { failureCode: string },
