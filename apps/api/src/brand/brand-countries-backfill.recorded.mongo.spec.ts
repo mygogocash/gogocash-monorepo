@@ -25,6 +25,7 @@ const FIRST = new Types.ObjectId('646400000000000000000001');
 const WORLDWIDE = new Types.ObjectId('646400000000000000000002');
 const SKIPPED = new Types.ObjectId('646400000000000000000003');
 const ALREADY_SET = new Types.ObjectId('646400000000000000000004');
+const NULL_LIST = new Types.ObjectId('646400000000000000000005');
 const RUN = {
   id: 'brand-countries-recording',
   at: new Date('2026-11-15T05:00:00.000Z'),
@@ -105,6 +106,12 @@ describeLocalMongo(
           brand_name: 'Already set',
           brand_slug: 'already-set',
           countries: [],
+        },
+        {
+          _id: NULL_LIST,
+          brand_name: 'Null list',
+          default_country: 'TH',
+          countries: null,
         },
         {
           _id: SKIPPED,

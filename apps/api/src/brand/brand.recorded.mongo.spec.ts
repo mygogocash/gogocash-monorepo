@@ -1022,35 +1022,100 @@ describeLocalMongo(
         }
       });
 
+      async function playCountryRace(
+        name: string,
+        id: string,
+        enforced: boolean,
+        rival: () => Promise<unknown>,
+      ) {
+        if (enforced) await enableIntegrity();
+        const service = integrity();
+        const write = service.withNormalWrite.bind(service);
+        // Let the rival commit after the request reads and before it writes.
+        const race = jest
+          .spyOn(service, 'withNormalWrite')
+          .mockImplementationOnce(async (branches) => {
+            await rival();
+            return write(branches);
+          });
+        try {
+          await playCountries(name, setCountries(id, ['TH', 'VN']));
+        } finally {
+          race.mockRestore();
+        }
+      }
+
+      function rivalSave(id: string, countries: readonly string[]) {
+        return started
+          .nestApp()
+          .get(BrandCountriesService)
+          .setCountries(id, countries, HQ_ACCESS, {
+            id: 'recorded-rival',
+            label: 'Recorded rival',
+          });
+      }
+
       it.each([
         ['237-countries-enforced-rival-wins', true, ['TH', 'MY']],
         ['238-countries-legacy-same-list-retry', false, ['TH', 'VN']],
       ] as const)('%s', async (name, enforced, rivalCountries) => {
-        if (enforced) await enableIntegrity();
-        const service = integrity();
-        const write = service.withNormalWrite.bind(service);
-        const countries = started.nestApp().get(BrandCountriesService);
-        // Both saves read the old list. Let the rival commit while the
-        // request is waiting to enter its write, so the winner is repeatable.
-        const race = jest
-          .spyOn(service, 'withNormalWrite')
-          .mockImplementationOnce(async (branches) => {
-            await countries.setCountries(alpha, rivalCountries, HQ_ACCESS, {
-              id: 'recorded-rival',
-              label: 'Recorded rival',
-            });
-            return write(branches);
+        await playCountryRace(name, alpha, enforced, () =>
+          rivalSave(alpha, rivalCountries),
+        );
+        if (enforced) {
+          expect(await marker().findOne({ _id: A.absent })).toMatchObject({
+            write_epoch: 1,
           });
-        try {
-          await playCountries(name, setCountries(alpha, ['TH', 'VN']));
-          if (enforced) {
-            expect(await marker().findOne({ _id: A.absent })).toMatchObject({
-              write_epoch: 1,
-            });
-          }
-        } finally {
-          race.mockRestore();
         }
+      });
+
+      it('239-countries-enforced-rival-fills-missing-list', async () => {
+        // The rival saves MY, but its event must also name the VN program.
+        await connection()
+          .collection('offers')
+          .insertOne({
+            _id: new Types.ObjectId('646400000000000000000239'),
+            offer_id: 6464239,
+            brand_id: B.clean,
+            countries_iso: ['VN'],
+          });
+        await playCountryRace(
+          '239-countries-enforced-rival-fills-missing-list',
+          clean,
+          true,
+          () => rivalSave(clean, ['MY']),
+        );
+        expect(await marker().findOne({ _id: A.absent })).toMatchObject({
+          write_epoch: 1,
+        });
+      });
+
+      it('240-countries-exact-list-write-keeps-decoy', async () => {
+        // Alpha already has the same list and was inserted before Middle.
+        await connection()
+          .collection('brands')
+          .updateOne({ _id: B.middle }, { $set: { countries: ['TH'] } });
+        await playCountries(
+          '240-countries-exact-list-write-keeps-decoy',
+          setCountries(middle, ['TH', 'VN']),
+        );
+      });
+
+      it.each([
+        [
+          '241-countries-rival-sets-missing-list-to-null',
+          B.clean,
+          { $set: { countries: null } },
+        ],
+        [
+          '242-countries-rival-removes-existing-list',
+          B.alpha,
+          { $unset: { countries: '' } },
+        ],
+      ] as const)('%s', async (name, _id, update) => {
+        await playCountryRace(name, hex(_id), true, () =>
+          connection().collection('brands').updateOne({ _id }, update),
+        );
       });
     });
   },

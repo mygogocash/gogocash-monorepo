@@ -14,7 +14,6 @@ export function brandCountryCommands(connection: () => Connection) {
     [
       'brands',
       'offers',
-      'countries',
       'admin_activity_events',
       'policy_integrity_states',
       TRANSACTION,
@@ -23,13 +22,22 @@ export function brandCountryCommands(connection: () => Connection) {
       if (name === 'abortTransaction' || name === 'commitTransaction') {
         return [{ op: name, collection: TRANSACTION }];
       }
-      // Ignore the recorder's unprojected collection snapshots and the
-      // policy readiness reads. Both take place on the monitored connection.
-      if (
-        name === 'listIndexes' ||
-        (name === 'find' && command.projection === undefined)
-      ) {
-        return [];
+      if (name === 'listIndexes') return [];
+      if (name === 'find' && command.projection === undefined) {
+        if (command.find === 'policy_integrity_states') return [];
+        // changedRowsIn reads the entire collection in ascending ID order.
+        const sort =
+          command.sort instanceof Map
+            ? Object.fromEntries(command.sort)
+            : command.sort;
+        if (
+          command.filter &&
+          Object.keys(command.filter).length === 0 &&
+          sort &&
+          Object.keys(sort).length === 1 &&
+          (sort as { _id?: unknown })._id === 1
+        )
+          return [];
       }
       return summarizeMongoCommand(name, command).map((row) => ({
         ...(row as Record<string, unknown>),
