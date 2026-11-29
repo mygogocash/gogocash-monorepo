@@ -9,9 +9,15 @@ import { APP_INTERCEPTOR } from '@nestjs/core';
 import { Types, type Connection } from 'mongoose';
 import { map } from 'rxjs/operators';
 
+import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { CountriesService } from 'src/countries/countries.service';
 import { LegalDocumentModule } from 'src/legal-documents/legal-document.module';
+import {
+  CATEGORY_INTEGRITY_MIGRATION_VERSION,
+  CATEGORY_INTEGRITY_STATE_KEY,
+} from 'src/policy/policy-integrity-fence.service';
+import { CategoryIntegrityService } from 'src/policy/category-integrity.service';
 import { createFailingView } from 'src/test-support/mongo-port-contract';
 import { optionalLocalMongoUri } from 'src/test-support/local-mongo-uri';
 import { changedRowsIn } from 'src/test-support/recorded-rows';
@@ -20,7 +26,9 @@ import {
   type RecordedRequest,
 } from 'src/test-support/recorded-response';
 
+import { BrandCountriesService } from './brand-countries.service';
 import { BrandModule } from './brand.module';
+import { brandCountryCommands } from './testing/recorded-brand-country-commands';
 import {
   A,
   B,
@@ -31,7 +39,7 @@ import {
 } from './testing/recorded-brand-rows';
 
 /**
- * #6464 Part 1a reads and Part 1b writes, one replay of recorded/brand/.
+ * #6464 Parts 1a, 1b and 3, one replay of recorded/brand/.
  * RolesGuard runs. AuthAdminGuard is replaced: a signed admin token is a JWT,
  * and the secret scan refuses one in a recording.
  * An upsert reply lists fields in an order that changes between processes.
@@ -741,14 +749,28 @@ describeLocalMongo(
     let connection: () => Connection = () => {
       throw new Error('recorded app is not started');
     };
+    let recordCountryCommands = false;
+    const countryCaller = {
+      sub: 'recorder-admin',
+      username: 'recorded-operator',
+      role: 'superadmin',
+      scope: hqScope,
+    };
+    const commands = brandCountryCommands(() => connection());
     const started = useRecordedApp('brand', baseMongoUri!, {
       modules: [BrandRecordedModule],
       guards: [AuthAdminGuard],
-      user: caller,
+      get user() {
+        return recordCountryCommands ? countryCaller : caller;
+      },
       mongo: { monitorCommands: true },
       bootstrapWork: [[CountriesService.prototype, 'seedCompiledCountries']],
       env: { BRAND_AFFILIATE_INDEXES_READY: 'true' },
       effects: {
+        countryCommands: {
+          begin: () => (recordCountryCommands ? commands.begin() : undefined),
+          end: () => (recordCountryCommands ? commands.end() : undefined),
+        },
         brands: changedRowsIn(() => connection(), 'brands'),
         offers: changedRowsIn(() => connection(), 'offers'),
         brand_routes: changedRowsIn(() => connection(), 'brand_routes'),
@@ -908,6 +930,191 @@ describeLocalMongo(
           send('POST', '/brand/bulk-attach-tracking/commit', {
             rows: [bulkRow],
           }),
+        );
+      });
+    });
+
+    describe('brand countries writes (#6464 Part 3)', () => {
+      const setCountries = (id: string, countries: string[]) =>
+        send('PUT', `/brand/${id}/countries`, { countries });
+
+      const marker = () => connection().collection('policy_integrity_states');
+      const integrity = () => started.nestApp().get(CategoryIntegrityService);
+
+      beforeAll(async () => {
+        // The production readiness check inventories these exact indexes.
+        for (const name of [
+          'Category',
+          'Offer',
+          'Policy',
+          'PolicyCategorySource',
+          'PolicyIntegrityState',
+          'PolicyLifecycleCommand',
+          'PolicyMediaWriteCommand',
+          'PolicyMediaCleanup',
+          'PolicyMediaAssetRegistry',
+        ]) {
+          const model = connection().model(name);
+          await model.createCollection();
+          await model.createIndexes();
+        }
+      });
+
+      async function enableIntegrity() {
+        await marker().insertOne({
+          _id: A.absent,
+          key: CATEGORY_INTEGRITY_STATE_KEY,
+          status: 'ready',
+          migration_version: CATEGORY_INTEGRITY_MIGRATION_VERSION,
+          write_epoch: 0,
+        });
+        await integrity().assertReady(true);
+      }
+
+      afterEach(async () => {
+        await marker().deleteOne({ _id: A.absent });
+      });
+
+      async function playCountries(name: string, req: RecordedRequest) {
+        recordCountryCommands = true;
+        try {
+          await play(name, req);
+        } finally {
+          await commands.end();
+          recordCountryCommands = false;
+        }
+      }
+
+      it('235-countries-enforced-commits-from-missing-list', async () => {
+        await enableIntegrity();
+        await playCountries(
+          '235-countries-enforced-commits-from-missing-list',
+          setCountries(clean, ['TH', 'VN']),
+        );
+        expect(await marker().findOne({ _id: A.absent })).toMatchObject({
+          write_epoch: 1,
+        });
+      });
+
+      it('236-countries-enforced-rolls-back-both-writes', async () => {
+        await enableIntegrity();
+        const service = integrity();
+        const run = service.withIntegrityMutation.bind(service);
+        const failing = jest
+          .spyOn(service, 'withIntegrityMutation')
+          .mockImplementationOnce((write) =>
+            run(async (session) => {
+              await write(session);
+              throw new Error('recorded failure after the brand write');
+            }),
+          );
+        try {
+          await playCountries(
+            '236-countries-enforced-rolls-back-both-writes',
+            setCountries(alpha, ['TH', 'VN']),
+          );
+          expect(failing).toHaveBeenCalledTimes(1);
+          expect(await marker().findOne({ _id: A.absent })).toMatchObject({
+            write_epoch: 0,
+          });
+        } finally {
+          failing.mockRestore();
+        }
+      });
+
+      async function playCountryRace(
+        name: string,
+        id: string,
+        enforced: boolean,
+        rival: () => Promise<unknown>,
+      ) {
+        if (enforced) await enableIntegrity();
+        const service = integrity();
+        const write = service.withNormalWrite.bind(service);
+        // Let the rival commit after the request reads and before it writes.
+        const race = jest
+          .spyOn(service, 'withNormalWrite')
+          .mockImplementationOnce(async (branches) => {
+            await rival();
+            return write(branches);
+          });
+        try {
+          await playCountries(name, setCountries(id, ['TH', 'VN']));
+        } finally {
+          race.mockRestore();
+        }
+      }
+
+      function rivalSave(id: string, countries: readonly string[]) {
+        return started
+          .nestApp()
+          .get(BrandCountriesService)
+          .setCountries(id, countries, HQ_ACCESS, {
+            id: 'recorded-rival',
+            label: 'Recorded rival',
+          });
+      }
+
+      it.each([
+        ['237-countries-enforced-rival-wins', true, ['TH', 'MY']],
+        ['238-countries-legacy-same-list-retry', false, ['TH', 'VN']],
+      ] as const)('%s', async (name, enforced, rivalCountries) => {
+        await playCountryRace(name, alpha, enforced, () =>
+          rivalSave(alpha, rivalCountries),
+        );
+        if (enforced) {
+          expect(await marker().findOne({ _id: A.absent })).toMatchObject({
+            write_epoch: 1,
+          });
+        }
+      });
+
+      it('239-countries-enforced-rival-fills-missing-list', async () => {
+        // The rival saves MY, but its event must also name the VN program.
+        await connection()
+          .collection('offers')
+          .insertOne({
+            _id: new Types.ObjectId('646400000000000000000239'),
+            offer_id: 6464239,
+            brand_id: B.clean,
+            countries_iso: ['VN'],
+          });
+        await playCountryRace(
+          '239-countries-enforced-rival-fills-missing-list',
+          clean,
+          true,
+          () => rivalSave(clean, ['MY']),
+        );
+        expect(await marker().findOne({ _id: A.absent })).toMatchObject({
+          write_epoch: 1,
+        });
+      });
+
+      it('240-countries-exact-list-write-keeps-decoy', async () => {
+        // Alpha already has the same list and was inserted before Middle.
+        await connection()
+          .collection('brands')
+          .updateOne({ _id: B.middle }, { $set: { countries: ['TH'] } });
+        await playCountries(
+          '240-countries-exact-list-write-keeps-decoy',
+          setCountries(middle, ['TH', 'VN']),
+        );
+      });
+
+      it.each([
+        [
+          '241-countries-rival-sets-missing-list-to-null',
+          B.clean,
+          { $set: { countries: null } },
+        ],
+        [
+          '242-countries-rival-removes-existing-list',
+          B.alpha,
+          { $unset: { countries: '' } },
+        ],
+      ] as const)('%s', async (name, _id, update) => {
+        await playCountryRace(name, hex(_id), true, () =>
+          connection().collection('brands').updateOne({ _id }, update),
         );
       });
     });

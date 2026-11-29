@@ -9,6 +9,9 @@ import {
 import { createFailingView } from 'src/test-support/mongo-port-contract';
 import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 
+import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
+import type { PartnerFeedBaseline } from 'src/affiliate/schemas/partner-feed-baseline.schema';
+
 import { MongoAccesstradeAdapter } from './accesstrade.mongo.adapter';
 import { describeAccesstradePortContract } from './accesstrade.port.contract';
 
@@ -105,8 +108,24 @@ describeLocalMongo('MongoAccesstradeAdapter on a real MongoDB (#6398)', () => {
     );
   });
 
+  /**
+   * #6398 Part 7a: the hide sweep and the cap-currency guard reach the store
+   * through the catalogue port, built on the same Offer model. AccessTrade
+   * has no short-list guard, so its baseline model is never read.
+   */
+  const catalogue = (offerModel: Model<Offer>) =>
+    new MongoAffiliateCatalogueAdapter(
+      offerModel,
+      {} as Model<PartnerFeedBaseline>,
+    );
+
   it("raises the server's own duplicate-key error (11000) for a second receipt of one identity, unmapped (needs the unique index affiliate_destination_identity_unique_v1)", async () => {
-    const port = new MongoAccesstradeAdapter(offers, links, fees);
+    const port = new MongoAccesstradeAdapter(
+      offers,
+      links,
+      catalogue(offers),
+      fees,
+    );
     const doc = {
       userId: 'bbbbbbbbbbbbbbbbbbbbbbb1',
       offerId: 1001,
@@ -127,7 +146,8 @@ describeLocalMongo('MongoAccesstradeAdapter on a real MongoDB (#6398)', () => {
   });
 
   describeAccesstradePortContract('MongoDB', () => ({
-    port: () => new MongoAccesstradeAdapter(offers, links, fees),
+    port: () =>
+      new MongoAccesstradeAdapter(offers, links, catalogue(offers), fees),
     reset: async () => {
       await offers.deleteMany({});
       await links.deleteMany({});
@@ -147,17 +167,39 @@ describeLocalMongo('MongoAccesstradeAdapter on a real MongoDB (#6398)', () => {
     broken: (fault) => {
       if (fault === 'hide-1' || fault === 'hide-2' || fault === 'hide-3') {
         const step = Number(fault.slice(-1)) as 1 | 2 | 3;
-        return new MongoAccesstradeAdapter(hideAt(offers, step), links, fees);
+        const failing = hideAt(offers, step);
+        return new MongoAccesstradeAdapter(
+          failing,
+          links,
+          catalogue(failing),
+          fees,
+        );
       }
       if (fault === 'fee-read') {
-        return new MongoAccesstradeAdapter(offers, links, brokenFees);
+        return new MongoAccesstradeAdapter(
+          offers,
+          links,
+          catalogue(offers),
+          brokenFees,
+        );
       }
       if (fault === 'link-read' || fault === 'link-insert' || fault === 'tap') {
-        return new MongoAccesstradeAdapter(offers, brokenLinks, fees);
+        return new MongoAccesstradeAdapter(
+          offers,
+          brokenLinks,
+          catalogue(offers),
+          fees,
+        );
       }
-      return new MongoAccesstradeAdapter(brokenOffers, links, fees);
+      return new MongoAccesstradeAdapter(
+        brokenOffers,
+        links,
+        catalogue(brokenOffers),
+        fees,
+      );
     },
-    absentFeePort: () => new MongoAccesstradeAdapter(offers, links, undefined),
+    absentFeePort: () =>
+      new MongoAccesstradeAdapter(offers, links, catalogue(offers), undefined),
   }));
 });
 

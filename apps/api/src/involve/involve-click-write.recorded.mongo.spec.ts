@@ -65,6 +65,8 @@ import {
   AffiliateMintReservationSchema,
 } from './schemas/affiliate-mint-reservation.schema';
 import { Deeplink, DeeplinkSchema } from './schemas/deeplink.schema';
+import { AFFILIATE_CATALOGUE_PORT_PROVIDER } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
+import { PartnerFeedBaseline } from 'src/affiliate/schemas/partner-feed-baseline.schema';
 
 /**
  * randomUUID names a mint reservation's owner and attempt. A step numbers
@@ -851,8 +853,11 @@ describeLocalMongo(
       const moduleRef = await Test.createTestingModule({
         providers: [
           InvolveService,
+          // #6398 Part 7a: InvolveService takes the catalogue port.
+          AFFILIATE_CATALOGUE_PORT_PROVIDER,
           { provide: CACHE_MANAGER, useValue: cacheStandIn },
           { provide: getModelToken(Offer.name), useValue: offers },
+          { provide: getModelToken(PartnerFeedBaseline.name), useValue: {} },
           { provide: getModelToken(Deeplink.name), useValue: deeplinks },
           { provide: getModelToken(User.name), useValue: users },
           { provide: getModelToken(Category.name), useValue: categories },

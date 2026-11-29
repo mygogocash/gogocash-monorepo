@@ -1,0 +1,53 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/customer-billing/webhooks/revenuecat",
+    "headers": {
+      "x-recorded-credentials": "valid"
+    },
+    "body": {
+      "event": {
+        "id": "delivery"
+      }
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "138",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8a-vVhz8sW1sEPhNHqSwQYvYaxfmOo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/customer-billing/webhooks/revenuecat"
+    }
+  },
+  "effects": {
+    "commands": [
+      "{\"listIndexes\":\"users\",\"cursor\":{}}",
+      "{\"listIndexes\":\"memberships\",\"cursor\":{}}",
+      "{\"listIndexes\":\"gogopass_enrollment_permits\",\"cursor\":{}}",
+      "{\"listIndexes\":\"revenuecat_webhook_inbox\",\"cursor\":{}}",
+      "{\"listIndexes\":\"gogopass_benefit_redemptions\",\"cursor\":{}}"
+    ],
+    "logs": [
+      [
+        "Logger.prototype.error",
+        "POST /customer-billing/webhooks/revenuecat → 500: event.type must be a non-empty string up to 128 characters.",
+        "Error: event.type must be a non-empty string up to 128 characters."
+      ]
+    ],
+    "revenuecat": [],
+    "quest": [],
+    "users": [],
+    "memberships": [],
+    "gogopass_enrollment_permits": [],
+    "revenuecat_webhook_inbox": [],
+    "gogopass_billing_events": [],
+    "secondDelivery": []
+  }
+}

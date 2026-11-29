@@ -172,11 +172,11 @@
 
 {"file":"apps/api/src/ads/rewarded-ad-permit.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoRewardedAdPermitAdapter.consumeDailyBonus","count":1},{"kind":"find-and-update","enclosing":"MongoRewardedAdPermitAdapter.consumeDouble","count":1}]}
 
+{"file":"apps/api/src/affiliate/affiliate-catalogue.mongo.adapter.ts","countedUses":[{"kind":"upsert","enclosing":"MongoAffiliateCatalogueAdapter.recordFeedVerdict","count":1}]}
+
 {"file":"apps/api/src/affiliate/affiliate-commercial-sync.ts","countedUses":[{"kind":"upsert","enclosing":"buildManagedAffiliateSyncUpdate","count":1},{"kind":"upsert","enclosing":"keepStoredPayoutCap","count":1}]}
 
 {"file":"apps/api/src/affiliate/cap-currency-guard.ts","countedUses":[{"kind":"upsert","enclosing":"withCapCurrencyPlan","count":1}]}
-
-{"file":"apps/api/src/affiliate/catalogue-visibility.ts","countedUses":[{"kind":"upsert","enclosing":"recordFeedVerdict","count":1}]}
 
 {"file":"apps/api/src/affiliate/programme-intake-rules.ts","countedUses":[{"kind":"upsert","enclosing":"withIntakeAnswer","count":1}]}
 
