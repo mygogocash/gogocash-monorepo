@@ -49,6 +49,9 @@ const EARLIER = new Date('2026-11-01T00:00:00.000Z');
 
 const MEMBER = new Types.ObjectId('639906000000000000000001');
 const OTHER = new Types.ObjectId('639906000000000000000002');
+const MANUAL_MEMBER = new Types.ObjectId('639906000000000000000003');
+const STARTED_MEMBER = new Types.ObjectId('639906000000000000000004');
+const ACTIVATED_MEMBER = new Types.ObjectId('639906000000000000000005');
 const IDENTITY_ACTIVE = new Types.ObjectId('639906000000000000000011');
 const IDENTITY_RELEASED = new Types.ObjectId('639906000000000000000012');
 const IDENTITY_HEX = new Types.ObjectId('639906000000000000000013');
@@ -292,9 +295,14 @@ describeLocalMongo(
       );
       await identities.createCollection();
       await identities.createIndexes();
+      // The GoGoPass schemas' unique fences too, as production keeps them:
+      // a seed they refuse is a state production cannot reach.
       await memberships.createCollection();
+      await memberships.createIndexes();
       await permits.createCollection();
+      await permits.createIndexes();
       await billing.createCollection();
+      await billing.createIndexes();
       identity = new UserIdentityService(
         new MongoUserIdentityAdapter(identities as never),
       );
@@ -809,6 +817,12 @@ describeLocalMongo(
         () => settled(() => identityDown.purgeForUser(MEMBER)),
       ));
 
+    /**
+     * Rows production can hold under the unique fences `beforeAll` builds:
+     * one membership and one permit per member. The member holds the
+     * reserved permit; other members hold the purchase-started and the
+     * activated ones, and the free permit names nobody.
+     */
     async function seedGoGoPass(appUserId: string) {
       await memberships.collection.insertOne({
         _id: MEMBERSHIP_ID,
@@ -841,7 +855,7 @@ describeLocalMongo(
       });
       await memberships.collection.insertOne({
         _id: MEMBERSHIP_MANUAL,
-        user_id: MEMBER,
+        user_id: MANUAL_MEMBER,
         source: 'admin',
         status: 'active',
         will_renew: false,
@@ -865,8 +879,8 @@ describeLocalMongo(
           _id: PERMIT_STARTED,
           slot: 2,
           status: 'purchase_started',
-          user_id: MEMBER,
-          app_user_id: appUserId,
+          user_id: STARTED_MEMBER,
+          app_user_id: 'rc-started',
           purchase_started_at: EARLIER,
           reconciliation_history: [
             { action: 'released_after_provider_inactive', at: EARLIER },
@@ -876,8 +890,8 @@ describeLocalMongo(
           _id: PERMIT_ACTIVATED,
           slot: 3,
           status: 'activated',
-          user_id: MEMBER,
-          app_user_id: appUserId,
+          user_id: ACTIVATED_MEMBER,
+          app_user_id: 'rc-activated',
           reservation_attempt_id: 'attempt-3',
           reserved_until: LATER,
         },
@@ -892,8 +906,6 @@ describeLocalMongo(
           _id: PERMIT_FREE,
           slot: 5,
           status: 'available',
-          user_id: MEMBER,
-          app_user_id: appUserId,
         },
       ]);
       await billing.collection.insertMany([
