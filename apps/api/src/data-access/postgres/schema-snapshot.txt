@@ -296,35 +296,34 @@ table offers
   column offer_name text COLLATE "C"
   column description text
   column preview_url text
-  column merchant_domains text[] DEFAULT '{}'::text[]
+  column merchant_domains text[]
   column shop_now_url text
   column allows_deep_linking boolean
-  column is_require_approval integer DEFAULT 0
+  column is_require_approval integer
   column currency text
   column cap_currency text COLLATE "C"
   column logo text
   column logo_asset jsonb
   column lookup_value text
-  column validation_terms integer
-  column payment_terms integer
+  column validation_terms exact_decimal
+  column payment_terms exact_decimal
   column tracking_period_mode text COLLATE "C" DEFAULT 'auto'::text
   column tracking_mode text COLLATE "C"
   column confirm_mode text COLLATE "C"
-  column tracking_days integer
-  column confirm_days integer
+  column tracking_days exact_decimal
+  column confirm_days exact_decimal
   column flow_type text COLLATE "C" DEFAULT 'three_step'::text
   column tracking_subtitle text
   column confirm_subtitle text
   column datetime_updated timestamp with time zone
   column datetime_created timestamp with time zone
-  column marketplace_store_offer boolean DEFAULT false
+  column marketplace_store_offer boolean
   column categories text
   column categories_normalized text COLLATE "C"
   column countries text COLLATE "C"
-  column countries_iso jsonb DEFAULT '[]'::jsonb
-  column countries_iso_kinds jsonb DEFAULT '[]'::jsonb
-  column commissions jsonb DEFAULT '[]'::jsonb
-  column special_commissions jsonb DEFAULT '[]'::jsonb
+  column countries_iso jsonb
+  column commissions jsonb
+  column special_commissions jsonb
   column tracking_link text
   column provider_offer_id bigint
   column provider_merchant_id bigint
@@ -349,7 +348,7 @@ table offers
   column extra_store boolean
   column extra_store_sort integer
   column extra_point exact_decimal DEFAULT 1
-  column product_type jsonb DEFAULT '[]'::jsonb
+  column product_type jsonb
   column all_product_types boolean
   column upsize_start_date text
   column upsize_end_date text
@@ -422,20 +421,12 @@ table offers
   constraint offers_partner_hidden_by_id_len CHECK (partner_hidden_by_id IS NULL OR char_length(partner_hidden_by_id) <= 128)
   constraint offers_partner_hidden_by_label_len CHECK (partner_hidden_by_label IS NULL OR char_length(partner_hidden_by_label) <= 320)
   constraint offers_partner_hidden_by_type_check CHECK (partner_hidden_by_type IS NULL OR (partner_hidden_by_type = ANY (ARRAY['admin'::text, 'system'::text])))
-  constraint offers_partner_hidden_reason_check CHECK (partner_hidden_reason IS NULL OR (partner_hidden_reason = ANY (ARRAY['partner_dropped'::text, 'link_paused'::text, 'mint_failures'::text])))
   constraint offers_partner_last_sync_error_len CHECK (partner_last_sync_error IS NULL OR char_length(partner_last_sync_error) <= 1000)
-  constraint offers_partner_last_sync_state_check CHECK (partner_last_sync_state IS NULL OR (partner_last_sync_state = ANY (ARRAY['never'::text, 'succeeded'::text, 'failed'::text])))
   constraint offers_pkey PRIMARY KEY (id)
   constraint offers_sync_mode_check CHECK (sync_mode IS NULL OR (sync_mode = ANY (ARRAY['manual'::text, 'managed'::text])))
-  constraint offers_tracking_hop_class_check CHECK (tracking_hop_class IS NULL OR (tracking_hop_class = ANY (ARRAY['merchant'::text, 'paused_interstitial'::text, 'identity_remap'::text, 'unknown'::text])))
   constraint offers_tracking_hop_error_len CHECK (tracking_hop_error IS NULL OR char_length(tracking_hop_error) <= 200)
-  constraint offers_tracking_hop_host_len CHECK (tracking_hop_host IS NULL OR char_length(tracking_hop_host) <= 253)
   constraint offers_tracking_liveness_applied_by_id_len CHECK (tracking_liveness_applied_by_id IS NULL OR char_length(tracking_liveness_applied_by_id) <= 128)
-  constraint offers_tracking_liveness_applied_by_label_len CHECK (tracking_liveness_applied_by_label IS NULL OR char_length(tracking_liveness_applied_by_label) <= 320)
   constraint offers_tracking_liveness_applied_by_type_check CHECK (tracking_liveness_applied_by_type IS NULL OR (tracking_liveness_applied_by_type = ANY (ARRAY['admin'::text, 'system'::text])))
-  constraint offers_tracking_liveness_unhide_override_reason_len CHECK (tracking_liveness_unhide_override_reason IS NULL OR char_length(tracking_liveness_unhide_override_reason) <= 500)
-  constraint offers_tracking_mode_check CHECK (tracking_mode IS NULL OR (tracking_mode = ANY (ARRAY['auto'::text, 'manual'::text])))
-  constraint offers_tracking_period_mode_check CHECK (tracking_period_mode IS NULL OR (tracking_period_mode = ANY (ARRAY['auto'::text, 'manual'::text])))
   index manual_offer_provider_identity_unique_v1 CREATE UNIQUE INDEX manual_offer_provider_identity_unique_v1 ON <schema>.offers USING btree (source, provider_offer_id, provider_merchant_id) WHERE ((source = 'manual'::text) AND (provider_offer_id IS NOT NULL) AND (provider_merchant_id IS NOT NULL))
   index offer_source_provider_external_identity_unique CREATE UNIQUE INDEX offer_source_provider_external_identity_unique ON <schema>.offers USING btree (source, provider_external_id) NULLS NOT DISTINCT WHERE (provider_external_id IS NOT NULL)
   index offers_pkey CREATE UNIQUE INDEX offers_pkey ON <schema>.offers USING btree (id)

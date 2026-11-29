@@ -18,28 +18,29 @@
 -- that is not stored. An empty offer_name is stored; Mongoose's refusal of
 -- an empty required string stays in the API.
 --
--- A value Mongoose fills at write time is a SQL DEFAULT. That includes the
--- implicit `[]` on array paths (`merchant_domains`, `countries_iso`,
--- `commissions`, `special_commissions`, `product_type`, `competitor_rates`).
--- Omitting the column stores that default. An explicit NULL stays NULL.
--- `tracking_mode`, `confirm_mode` and `fee_mode` have no default on purpose.
+-- SQL DEFAULTs are only the ten the task names: source, status,
+-- partner_availability, partner_last_sync_state, flow_type,
+-- tracking_period_mode, extra_point, is_global, is_platform and
+-- competitor_rates. Every other Mongoose default stays the API's.
+-- Omitting one of those ten stores the default. An explicit NULL stays NULL.
 -- `cashback_allowed` has none: null and a missing field are both unanswered.
--- `upsize_*` defaults are null. No timestamptz column has DEFAULT now().
+-- No timestamptz column has DEFAULT now().
 --
--- Network ids are bigint. Counts and day numbers are integer. Caps, rates
--- and `extra_point` are exact_decimal: admin create stores a fraction
--- (`parseOptionalNumber`). `countries_iso` is jsonb, not text[], because a
--- reader contract stores a number in the array
--- (tracking-tap.port.contract.ts readOfferCountries). `countries_iso_kinds`
--- is the parallel kind marker (`string` or `number` per element).
+-- Network ids are bigint. Caps, rates, extra_point and the day counts
+-- (validation_terms, payment_terms, tracking_days, confirm_days) are
+-- exact_decimal: the partner sync keeps a fraction via asFiniteNumber.
+-- countries_iso is jsonb, not text[], because a reader contract stores a
+-- number in the array (tracking-tap.port.contract.ts readOfferCountries).
+-- jsonb keeps each element's type, so there is no kind column.
 --
--- A CHECK stays only where the stored set is closed and MongoDB could not
--- hold another value through a service write. `source`, `status`,
--- `fee_mode` and `cap_currency` stay unconstrained text: contracts store
--- `sponsor`, `live`, `active` and `partner`, and `cap_currency` has no
--- Mongoose enum. `partner_display_name` and `partner_description` have no
--- length CHECK: the managed sync upserts them with no validator.
--- Exact-text keys, closed enums, and the sort and scan keys are COLLATE "C".
+-- A CHECK stays only for a closed set. source, status, fee_mode,
+-- cap_currency, tracking_period_mode, tracking_mode,
+-- partner_last_sync_state, partner_hidden_reason and tracking_hop_class
+-- stay unconstrained text. partner_display_name, partner_description,
+-- tracking_hop_host, tracking_liveness_applied_by_label and
+-- tracking_liveness_unhide_override_reason have no length CHECK.
+-- Exact-text keys, the closed enums that remain, and the sort and scan
+-- keys are COLLATE "C".
 --
 -- Unique keys: the two schema indexes, plus
 -- `manual_offer_provider_identity_unique_v1` (created at boot, not in the
@@ -56,35 +57,34 @@ CREATE TABLE offers (
   offer_name text COLLATE "C",
   description text,
   preview_url text,
-  merchant_domains text[] DEFAULT '{}',
+  merchant_domains text[],
   shop_now_url text,
   allows_deep_linking boolean,
-  is_require_approval integer DEFAULT 0,
+  is_require_approval integer,
   currency text,
   cap_currency text COLLATE "C",
   logo text,
   logo_asset jsonb,
   lookup_value text,
-  validation_terms integer,
-  payment_terms integer,
+  validation_terms exact_decimal,
+  payment_terms exact_decimal,
   tracking_period_mode text COLLATE "C" DEFAULT 'auto',
   tracking_mode text COLLATE "C",
   confirm_mode text COLLATE "C",
-  tracking_days integer,
-  confirm_days integer,
+  tracking_days exact_decimal,
+  confirm_days exact_decimal,
   flow_type text COLLATE "C" DEFAULT 'three_step',
   tracking_subtitle text,
   confirm_subtitle text,
   datetime_updated timestamptz,
   datetime_created timestamptz,
-  marketplace_store_offer boolean DEFAULT false,
+  marketplace_store_offer boolean,
   categories text,
   categories_normalized text COLLATE "C",
   countries text COLLATE "C",
-  countries_iso jsonb DEFAULT '[]'::jsonb,
-  countries_iso_kinds jsonb DEFAULT '[]'::jsonb,
-  commissions jsonb DEFAULT '[]'::jsonb,
-  special_commissions jsonb DEFAULT '[]'::jsonb,
+  countries_iso jsonb,
+  commissions jsonb,
+  special_commissions jsonb,
   tracking_link text,
   provider_offer_id bigint,
   provider_merchant_id bigint,
@@ -109,7 +109,7 @@ CREATE TABLE offers (
   extra_store boolean,
   extra_store_sort integer,
   extra_point exact_decimal DEFAULT 1,
-  product_type jsonb DEFAULT '[]'::jsonb,
+  product_type jsonb,
   all_product_types boolean,
   upsize_start_date text,
   upsize_end_date text,
@@ -177,12 +177,6 @@ CREATE TABLE offers (
   CONSTRAINT offers_brand_id_objectid CHECK (
     brand_id IS NULL OR brand_id ~ '^[0-9a-f]{24}$'
   ),
-  CONSTRAINT offers_tracking_period_mode_check CHECK (
-    tracking_period_mode IS NULL OR tracking_period_mode IN ('auto', 'manual')
-  ),
-  CONSTRAINT offers_tracking_mode_check CHECK (
-    tracking_mode IS NULL OR tracking_mode IN ('auto', 'manual')
-  ),
   CONSTRAINT offers_confirm_mode_check CHECK (
     confirm_mode IS NULL OR confirm_mode IN ('auto', 'manual')
   ),
@@ -197,23 +191,8 @@ CREATE TABLE offers (
       'unknown', 'available', 'unavailable'
     )
   ),
-  CONSTRAINT offers_partner_last_sync_state_check CHECK (
-    partner_last_sync_state IS NULL OR partner_last_sync_state IN (
-      'never', 'succeeded', 'failed'
-    )
-  ),
-  CONSTRAINT offers_partner_hidden_reason_check CHECK (
-    partner_hidden_reason IS NULL OR partner_hidden_reason IN (
-      'partner_dropped', 'link_paused', 'mint_failures'
-    )
-  ),
   CONSTRAINT offers_partner_hidden_by_type_check CHECK (
     partner_hidden_by_type IS NULL OR partner_hidden_by_type IN ('admin', 'system')
-  ),
-  CONSTRAINT offers_tracking_hop_class_check CHECK (
-    tracking_hop_class IS NULL OR tracking_hop_class IN (
-      'merchant', 'paused_interstitial', 'identity_remap', 'unknown'
-    )
   ),
   CONSTRAINT offers_tracking_liveness_applied_by_type_check CHECK (
     tracking_liveness_applied_by_type IS NULL
@@ -228,23 +207,12 @@ CREATE TABLE offers (
   CONSTRAINT offers_partner_hidden_by_label_len CHECK (
     partner_hidden_by_label IS NULL OR char_length(partner_hidden_by_label) <= 320
   ),
-  CONSTRAINT offers_tracking_hop_host_len CHECK (
-    tracking_hop_host IS NULL OR char_length(tracking_hop_host) <= 253
-  ),
   CONSTRAINT offers_tracking_hop_error_len CHECK (
     tracking_hop_error IS NULL OR char_length(tracking_hop_error) <= 200
   ),
   CONSTRAINT offers_tracking_liveness_applied_by_id_len CHECK (
     tracking_liveness_applied_by_id IS NULL
     OR char_length(tracking_liveness_applied_by_id) <= 128
-  ),
-  CONSTRAINT offers_tracking_liveness_applied_by_label_len CHECK (
-    tracking_liveness_applied_by_label IS NULL
-    OR char_length(tracking_liveness_applied_by_label) <= 320
-  ),
-  CONSTRAINT offers_tracking_liveness_unhide_override_reason_len CHECK (
-    tracking_liveness_unhide_override_reason IS NULL
-    OR char_length(tracking_liveness_unhide_override_reason) <= 500
   )
 );
 

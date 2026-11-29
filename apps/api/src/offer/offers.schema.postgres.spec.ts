@@ -61,7 +61,6 @@ const COLUMNS = [
   'categories_normalized',
   'countries',
   'countries_iso',
-  'countries_iso_kinds',
   'commissions',
   'special_commissions',
   'tracking_link',
@@ -190,13 +189,16 @@ const DECIMAL_COLUMNS = new Set<Column>([
   'upsize_special_commission',
   'upsize_max_cap',
   'extra_point',
+  'validation_terms',
+  'payment_terms',
+  'tracking_days',
+  'confirm_days',
 ]);
 
 const JSONB_COLUMNS = new Set<Column>([
   'logo_asset',
   'banner_asset',
   'countries_iso',
-  'countries_iso_kinds',
   'commissions',
   'special_commissions',
   'product_type',
@@ -238,16 +240,6 @@ const ENUMS: ReadonlyArray<{
   bad: string;
 }> = [
   {
-    column: 'tracking_period_mode',
-    constraint: 'offers_tracking_period_mode_check',
-    bad: 'AUTO',
-  },
-  {
-    column: 'tracking_mode',
-    constraint: 'offers_tracking_mode_check',
-    bad: 'Auto',
-  },
-  {
     column: 'confirm_mode',
     constraint: 'offers_confirm_mode_check',
     bad: 'Auto',
@@ -264,24 +256,9 @@ const ENUMS: ReadonlyArray<{
     bad: 'Available',
   },
   {
-    column: 'partner_last_sync_state',
-    constraint: 'offers_partner_last_sync_state_check',
-    bad: 'Succeeded',
-  },
-  {
-    column: 'partner_hidden_reason',
-    constraint: 'offers_partner_hidden_reason_check',
-    bad: 'other',
-  },
-  {
     column: 'partner_hidden_by_type',
     constraint: 'offers_partner_hidden_by_type_check',
     bad: 'Admin',
-  },
-  {
-    column: 'tracking_hop_class',
-    constraint: 'offers_tracking_hop_class_check',
-    bad: 'Merchant',
   },
   {
     column: 'tracking_liveness_applied_by_type',
@@ -292,10 +269,6 @@ const ENUMS: ReadonlyArray<{
 
 /** Every value a closed CHECK allows. Dropping one fails the stored-row read. */
 const ACCEPTED: ReadonlyArray<{ column: Column; value: string }> = [
-  { column: 'tracking_period_mode', value: 'auto' },
-  { column: 'tracking_period_mode', value: 'manual' },
-  { column: 'tracking_mode', value: 'auto' },
-  { column: 'tracking_mode', value: 'manual' },
   { column: 'confirm_mode', value: 'auto' },
   { column: 'confirm_mode', value: 'manual' },
   { column: 'flow_type', value: 'three_step' },
@@ -305,18 +278,8 @@ const ACCEPTED: ReadonlyArray<{ column: Column; value: string }> = [
   { column: 'partner_availability', value: 'unknown' },
   { column: 'partner_availability', value: 'available' },
   { column: 'partner_availability', value: 'unavailable' },
-  { column: 'partner_last_sync_state', value: 'never' },
-  { column: 'partner_last_sync_state', value: 'succeeded' },
-  { column: 'partner_last_sync_state', value: 'failed' },
-  { column: 'partner_hidden_reason', value: 'partner_dropped' },
-  { column: 'partner_hidden_reason', value: 'link_paused' },
-  { column: 'partner_hidden_reason', value: 'mint_failures' },
   { column: 'partner_hidden_by_type', value: 'admin' },
   { column: 'partner_hidden_by_type', value: 'system' },
-  { column: 'tracking_hop_class', value: 'merchant' },
-  { column: 'tracking_hop_class', value: 'paused_interstitial' },
-  { column: 'tracking_hop_class', value: 'identity_remap' },
-  { column: 'tracking_hop_class', value: 'unknown' },
   { column: 'tracking_liveness_applied_by_type', value: 'admin' },
   { column: 'tracking_liveness_applied_by_type', value: 'system' },
 ];
@@ -337,13 +300,13 @@ const COLUMN_TYPES: Record<Column, string> = {
   logo: 'text',
   logo_asset: 'jsonb',
   lookup_value: 'text',
-  validation_terms: 'integer',
-  payment_terms: 'integer',
+  validation_terms: 'exact_decimal',
+  payment_terms: 'exact_decimal',
   tracking_period_mode: 'text',
   tracking_mode: 'text',
   confirm_mode: 'text',
-  tracking_days: 'integer',
-  confirm_days: 'integer',
+  tracking_days: 'exact_decimal',
+  confirm_days: 'exact_decimal',
   flow_type: 'text',
   tracking_subtitle: 'text',
   confirm_subtitle: 'text',
@@ -354,7 +317,6 @@ const COLUMN_TYPES: Record<Column, string> = {
   categories_normalized: 'text',
   countries: 'text',
   countries_iso: 'jsonb',
-  countries_iso_kinds: 'jsonb',
   commissions: 'jsonb',
   special_commissions: 'jsonb',
   tracking_link: 'text',
@@ -468,11 +430,6 @@ const LENGTHS: ReadonlyArray<{
     max: 320,
   },
   {
-    column: 'tracking_hop_host',
-    constraint: 'offers_tracking_hop_host_len',
-    max: 253,
-  },
-  {
     column: 'tracking_hop_error',
     constraint: 'offers_tracking_hop_error_len',
     max: 200,
@@ -481,16 +438,6 @@ const LENGTHS: ReadonlyArray<{
     column: 'tracking_liveness_applied_by_id',
     constraint: 'offers_tracking_liveness_applied_by_id_len',
     max: 128,
-  },
-  {
-    column: 'tracking_liveness_applied_by_label',
-    constraint: 'offers_tracking_liveness_applied_by_label_len',
-    max: 320,
-  },
-  {
-    column: 'tracking_liveness_unhide_override_reason',
-    constraint: 'offers_tracking_liveness_unhide_override_reason_len',
-    max: 500,
   },
 ];
 
@@ -505,10 +452,8 @@ function bareRow(id: string): Record<string, unknown> {
   const row: Record<string, unknown> = {};
   for (const column of COLUMNS) row[column] = null;
   row.id = id;
-  row.is_require_approval = 0;
   row.tracking_period_mode = 'auto';
   row.flow_type = 'three_step';
-  row.marketplace_store_offer = false;
   row.competitor_rates = [];
   row.extra_point = '1';
   row.source = 'involve';
@@ -517,12 +462,6 @@ function bareRow(id: string): Record<string, unknown> {
   row.status = 'approved';
   row.is_global = false;
   row.is_platform = false;
-  row.merchant_domains = [];
-  row.countries_iso = [];
-  row.countries_iso_kinds = [];
-  row.commissions = [];
-  row.special_commissions = [];
-  row.product_type = [];
   return row;
 }
 
@@ -634,7 +573,7 @@ describeLive('the offers table (#6412 Part 5a)', () => {
     ).toEqual([...COLUMNS]);
   });
 
-  it('builds the primary key and the two unique keys, and no other index', async () => {
+  it('builds the primary key and the three unique keys, and no other index', async () => {
     const result = await pool.query(
       `SELECT c.relname AS name, pg_get_indexdef(i.indexrelid) AS def
          FROM pg_index i
@@ -732,29 +671,36 @@ describeLive('the offers table (#6412 Part 5a)', () => {
     expect(defaults.rows).toEqual([]);
   });
 
-  it('pins each column type, including exact_decimal by its domain name', async () => {
+  it('pins each column name, type, nullability and collation', async () => {
     const result = await pool.query(
       `SELECT a.attname AS column,
               CASE WHEN ty.typtype = 'd' AND ty.typnamespace = n.oid
                    THEN ty.typname::text
-                   ELSE format_type(a.atttypid, a.atttypmod) END AS type
+                   ELSE format_type(a.atttypid, a.atttypmod) END AS type,
+              a.attnotnull AS notnull,
+              CASE WHEN a.attcollation <> 0 AND a.attcollation <> ty.typcollation
+                   THEN co.collname ELSE '' END AS collation
          FROM pg_attribute a
          JOIN pg_class t ON t.oid = a.attrelid
          JOIN pg_namespace n ON n.oid = t.relnamespace
          JOIN pg_type ty ON ty.oid = a.atttypid
+         LEFT JOIN pg_collation co ON co.oid = a.attcollation
         WHERE n.nspname = $1 AND t.relname = 'offers'
           AND a.attnum > 0 AND NOT a.attisdropped
         ORDER BY a.attname`,
       [schema],
     );
-    expect(
-      Object.fromEntries(
-        (result.rows as Array<{ column: string; type: string }>).map((item) => [
-          item.column,
-          item.type,
-        ]),
-      ),
-    ).toEqual(COLUMN_TYPES);
+    const explicit = new Set<string>(EXPLICIT_C);
+    expect(result.rows).toEqual(
+      [...COLUMNS]
+        .map((column) => ({
+          column,
+          type: COLUMN_TYPES[column],
+          notnull: column === 'id',
+          collation: explicit.has(column) ? 'C' : '',
+        }))
+        .sort((a, b) => a.column.localeCompare(b.column)),
+    );
   });
 
   it('stores an omitted default as the mongoose default, and an explicit null as null', async () => {
@@ -780,7 +726,6 @@ describeLive('the offers table (#6412 Part 5a)', () => {
       marketplace_store_offer: null,
       merchant_domains: null,
       countries_iso: null,
-      countries_iso_kinds: null,
       commissions: null,
       special_commissions: null,
       product_type: null,
@@ -802,7 +747,6 @@ describeLive('the offers table (#6412 Part 5a)', () => {
       marketplace_store_offer: null,
       merchant_domains: null,
       countries_iso: null,
-      countries_iso_kinds: null,
       commissions: null,
       special_commissions: null,
       product_type: null,
@@ -858,13 +802,13 @@ describeLive('the offers table (#6412 Part 5a)', () => {
       logo: 'logo-token',
       logo_asset: logoAsset,
       lookup_value: 'lookup-token',
-      validation_terms: 11,
-      payment_terms: 12,
+      validation_terms: '11',
+      payment_terms: '12',
       tracking_period_mode: 'manual',
       tracking_mode: 'manual',
       confirm_mode: 'manual',
-      tracking_days: 13,
-      confirm_days: 14,
+      tracking_days: '13',
+      confirm_days: '14',
       flow_type: 'two_step',
       tracking_subtitle: 'tracking-subtitle',
       confirm_subtitle: 'confirm-subtitle',
@@ -875,7 +819,6 @@ describeLive('the offers table (#6412 Part 5a)', () => {
       categories_normalized: 'categories-normalized-token',
       countries: 'countries-token',
       countries_iso: ['TH', 'SG'],
-      countries_iso_kinds: ['string', 'string'],
       commissions: [{ name: 'commission-row', rate: '1.5%' }],
       special_commissions: [{ kind: 'special-row' }],
       tracking_link: 'https://track.example/one',
@@ -1355,7 +1298,6 @@ describeLive('the offers table (#6412 Part 5a)', () => {
   it('stores a number inside countries_iso and the parallel kind marker', async () => {
     const kept = row({
       countries_iso: ['TH', 'vn', 7],
-      countries_iso_kinds: ['string', 'string', 'number'],
       offer_name: 'mixed-countries',
     });
     const before = await count();
@@ -1363,11 +1305,6 @@ describeLive('the offers table (#6412 Part 5a)', () => {
     expect(await count()).toBe(before + 1);
     const [storedRow] = await stored([String(kept.id)]);
     expect(storedRow.countries_iso).toEqual(['TH', 'vn', 7]);
-    expect(storedRow.countries_iso_kinds).toEqual([
-      'string',
-      'string',
-      'number',
-    ]);
   });
 
   it('refuses a second manual provider identity with manual_offer_provider_identity_unique_v1 (23505) and keeps the decoys', async () => {
@@ -1478,5 +1415,152 @@ describeLive('the offers table (#6412 Part 5a)', () => {
     expect(await count()).toBe(before + 1);
     const [kept] = await stored([String(decoy.id)]);
     expect(kept.offer_name).toBe('id-decoy');
+  });
+
+  it('refuses a null id and a duplicate id', async () => {
+    const decoy = row({ offer_name: 'id-kept', offer_id: 7401 });
+    const before = await count();
+    await insert(decoy);
+    await expect(
+      insert({ id: null, offer_name: 'no-id', offer_id: 7402 }),
+    ).rejects.toMatchObject({ code: '23502' });
+    const named = await pool.query(
+      `SELECT conname
+         FROM pg_constraint c
+         JOIN pg_class t ON t.oid = c.conrelid
+         JOIN pg_namespace n ON n.oid = t.relnamespace
+        WHERE n.nspname = $1 AND t.relname = 'offers'
+          AND c.conname = 'offers_id_not_null'`,
+      [schema],
+    );
+    expect(named.rows).toEqual([{ conname: 'offers_id_not_null' }]);
+    await expect(
+      insert({
+        id: decoy.id,
+        offer_name: 'same-id',
+        offer_id: 7403,
+        source: 'optimise',
+      }),
+    ).rejects.toMatchObject({
+      code: '23505',
+      constraint: 'offers_pkey',
+    });
+    expect(await count()).toBe(before + 1);
+    const [kept] = await stored([String(decoy.id)]);
+    expect(kept.offer_name).toBe('id-kept');
+  });
+
+  it('refuses a brand_id that wraps 24 hex characters', async () => {
+    const hex = 'c'.repeat(24);
+    const decoy = row({
+      brand_id: hex,
+      offer_name: 'brand-ok',
+      offer_id: 7501,
+    });
+    const before = await count();
+    await insert(decoy);
+    await expect(
+      insert(
+        row({ brand_id: `x${hex}`, offer_id: 7502, offer_name: 'prefixed' }),
+      ),
+    ).rejects.toMatchObject({
+      code: '23514',
+      constraint: 'offers_brand_id_objectid',
+    });
+    await expect(
+      insert(
+        row({ brand_id: `${hex}y`, offer_id: 7503, offer_name: 'suffixed' }),
+      ),
+    ).rejects.toMatchObject({
+      code: '23514',
+      constraint: 'offers_brand_id_objectid',
+    });
+    expect(await count()).toBe(before + 1);
+    const [kept] = await stored([String(decoy.id)]);
+    expect(kept.brand_id).toBe(hex);
+  });
+
+  it('stores the contract enum values the closed lists do not name', async () => {
+    const kept = row({
+      tracking_period_mode: 'custom',
+      tracking_mode: 'days',
+      partner_last_sync_state: 'ok',
+      partner_hidden_reason: 'manual',
+      tracking_hop_class: 'other_class',
+      offer_name: 'open-enums',
+      offer_id: 7601,
+    });
+    const before = await count();
+    await insert(kept);
+    expect(await count()).toBe(before + 1);
+    const [storedRow] = await stored([String(kept.id)]);
+    expect(storedRow.tracking_period_mode).toBe('custom');
+    expect(storedRow.tracking_mode).toBe('days');
+    expect(storedRow.partner_last_sync_state).toBe('ok');
+    expect(storedRow.partner_hidden_reason).toBe('manual');
+    expect(storedRow.tracking_hop_class).toBe('other_class');
+  });
+
+  it('stores a hop host, an actor label and an unhide reason past the old limits', async () => {
+    const hearts = '❤️'.repeat(300);
+    const kept = row({
+      tracking_hop_host: 'h'.repeat(254),
+      tracking_liveness_applied_by_label: 'L'.repeat(321),
+      tracking_liveness_unhide_override_reason: hearts,
+      offer_name: 'past-old-limits',
+      offer_id: 7701,
+    });
+    const before = await count();
+    await insert(kept);
+    expect(await count()).toBe(before + 1);
+    const [storedRow] = await stored([String(kept.id)]);
+    expect(storedRow.tracking_hop_host).toBe('h'.repeat(254));
+    expect(storedRow.tracking_liveness_applied_by_label).toBe('L'.repeat(321));
+    expect(storedRow.tracking_liveness_unhide_override_reason).toBe(hearts);
+  });
+
+  it('stores two manual rows that share a provider offer id and a null merchant id', async () => {
+    const first = row({
+      source: 'manual',
+      provider_offer_id: 44,
+      provider_merchant_id: null,
+      offer_id: 7801,
+      offer_name: 'null-merchant-1',
+    });
+    const second = row({
+      source: 'manual',
+      provider_offer_id: 44,
+      provider_merchant_id: null,
+      offer_id: 7802,
+      offer_name: 'null-merchant-2',
+    });
+    const before = await count();
+    await insert(first);
+    await insert(second);
+    expect(await count()).toBe(before + 2);
+    const rows = await stored([String(first.id), String(second.id)]);
+    expect(rows.map((item) => item.offer_name)).toEqual([
+      'null-merchant-1',
+      'null-merchant-2',
+    ]);
+  });
+
+  it('stores a fractional day count from the partner sync', async () => {
+    const kept = row({
+      validation_terms: '30.5',
+      payment_terms: '45.5',
+      tracking_days: '14.5',
+      confirm_days: '7.5',
+      offer_name: 'fractional-days',
+      offer_id: 7901,
+    });
+    const before = await count();
+    await insert(kept);
+    expect(await count()).toBe(before + 1);
+    const [storedRow] = await stored([String(kept.id)]);
+    expect(storedRow.validation_terms).toBe('30.5');
+    expect(storedRow.payment_terms).toBe('45.5');
+    expect(storedRow.tracking_days).toBe('14.5');
+    expect(storedRow.confirm_days).toBe('7.5');
   });
 });
