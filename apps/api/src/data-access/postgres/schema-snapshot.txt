@@ -5,7 +5,9 @@
 domain exact_decimal numeric
   constraint exact_decimal_finite CHECK (VALUE > '-Infinity'::numeric AND VALUE < 'Infinity'::numeric)
 relation app_open_popup_sets_id_seq kind S
+relation attribution_events_row_id_seq kind S
 relation discover_sections_seq_seq kind S
+relation fee_rates_row_id_seq kind S
 relation gogosense_merchants_seq_seq kind S
 relation market_app_chrome_id_seq kind S
 relation market_home_layout_id_seq kind S
@@ -14,6 +16,7 @@ relation partner_order_notices_id_seq kind S
 relation scheduled_flow_health_seq_seq kind S
 relation scheduler_heartbeats_seq_seq kind S
 relation shop_orders_watch_runs_id_seq kind S
+relation sponsor_links_row_id_seq kind S
 relation untagged_order_alert_settings_row_id_seq kind S
 table affiliate_mint_reservations
   column id text COLLATE "C" NOT NULL
@@ -150,6 +153,54 @@ table app_open_popup_sets
   index app_open_popup_sets_pkey CREATE UNIQUE INDEX app_open_popup_sets_pkey ON <schema>.app_open_popup_sets USING btree (id)
   index uniq_app_open_popup_set_key CREATE UNIQUE INDEX uniq_app_open_popup_set_key ON <schema>.app_open_popup_sets USING btree (key)
   index uniq_app_open_popup_set_market CREATE UNIQUE INDEX uniq_app_open_popup_set_market ON <schema>.app_open_popup_sets USING btree (market) WHERE (market IS NOT NULL)
+table attribution_events
+  column id text COLLATE "C" NOT NULL
+  column link_id text COLLATE "C"
+  column type text COLLATE "C"
+  column quest_id text COLLATE "C"
+  column mission_id text COLLATE "C"
+  column sponsor_campaign_id text COLLATE "C"
+  column click_id text COLLATE "C"
+  column conversion_id text COLLATE "C"
+  column gmv_satang exact_decimal
+  column gmv_satang_text text COLLATE "C"
+  column gmv_satang_kind text COLLATE "C"
+  column idempotency_key text COLLATE "C"
+  column user_id_internal text COLLATE "C"
+  column user_ref text COLLATE "C"
+  column signature_valid boolean
+  column billable boolean
+  column billable_reason text COLLATE "C"
+  column occurred_at timestamp with time zone
+  column received_at timestamp with time zone
+  column meta_json jsonb
+  column sandbox boolean
+  column row_id bigint NOT NULL GENERATED ALWAYS AS IDENTITY
+  column version integer
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint attribution_events_gmv_satang_shape CHECK (
+CASE
+    WHEN gmv_satang_kind IS NULL THEN gmv_satang IS NULL AND gmv_satang_text IS NULL
+    WHEN gmv_satang_kind = 'number'::text THEN gmv_satang::numeric = trunc(gmv_satang::numeric) AND gmv_satang_text IS NULL
+    WHEN gmv_satang_kind = 'text'::text THEN gmv_satang IS NULL AND gmv_satang_text IS NOT NULL
+    ELSE false
+END IS TRUE)
+  constraint attribution_events_id_not_null NOT NULL id
+  constraint attribution_events_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint attribution_events_link_id_objectid CHECK (link_id ~ '^[0-9a-f]{24}$'::text)
+  constraint attribution_events_mission_id_objectid CHECK (mission_id ~ '^[0-9a-f]{24}$'::text)
+  constraint attribution_events_pkey PRIMARY KEY (id)
+  constraint attribution_events_row_id_not_null NOT NULL row_id
+  constraint attribution_events_sponsor_campaign_id_objectid CHECK (sponsor_campaign_id ~ '^[0-9a-f]{24}$'::text)
+  constraint attribution_events_type_enum CHECK (type = ANY (ARRAY['click'::text, 'track'::text, 'confirm'::text, 'reject'::text, 'trial_started'::text, 'activated'::text, 'paid_converted'::text]))
+  constraint uniq_attribution_events_row_id UNIQUE (row_id)
+  index attribution_click_id_1 CREATE INDEX attribution_click_id_1 ON <schema>.attribution_events USING btree (click_id)
+  index attribution_events_pkey CREATE UNIQUE INDEX attribution_events_pkey ON <schema>.attribution_events USING btree (id)
+  index attribution_user_mission_occurred CREATE INDEX attribution_user_mission_occurred ON <schema>.attribution_events USING btree (user_id_internal, mission_id, occurred_at DESC)
+  index uniq_attribution_conversion_confirm CREATE UNIQUE INDEX uniq_attribution_conversion_confirm ON <schema>.attribution_events USING btree (conversion_id) NULLS NOT DISTINCT WHERE ((type = 'confirm'::text) AND (conversion_id IS NOT NULL))
+  index uniq_attribution_events_row_id CREATE UNIQUE INDEX uniq_attribution_events_row_id ON <schema>.attribution_events USING btree (row_id)
+  index uniq_attribution_saas_idempotency CREATE UNIQUE INDEX uniq_attribution_saas_idempotency ON <schema>.attribution_events USING btree (idempotency_key) NULLS NOT DISTINCT WHERE ((type = ANY (ARRAY['trial_started'::text, 'activated'::text, 'paid_converted'::text])) AND (idempotency_key IS NOT NULL))
 table banners
   column id text COLLATE "C" NOT NULL
   column start_date text
@@ -204,6 +255,68 @@ table banners
   constraint banners_pkey PRIMARY KEY (id)
   index banners_pkey CREATE UNIQUE INDEX banners_pkey ON <schema>.banners USING btree (id)
   index uniq_banner_home_market CREATE UNIQUE INDEX uniq_banner_home_market ON <schema>.banners USING btree (market) WHERE (market IS NOT NULL)
+table brand_routes
+  column id text COLLATE "C" NOT NULL
+  column brand_id text COLLATE "C" NOT NULL
+  column integration_id text COLLATE "C" NOT NULL
+  column country text COLLATE "C" NOT NULL
+  column priority double precision
+  column enabled boolean
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint brand_routes_brand_id_not_null NOT NULL brand_id
+  constraint brand_routes_brand_id_objectid CHECK (brand_id ~ '^[0-9a-f]{24}$'::text)
+  constraint brand_routes_country_not_null NOT NULL country
+  constraint brand_routes_id_not_null NOT NULL id
+  constraint brand_routes_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint brand_routes_integration_id_not_null NOT NULL integration_id
+  constraint brand_routes_integration_id_objectid CHECK (integration_id ~ '^[0-9a-f]{24}$'::text)
+  constraint brand_routes_pkey PRIMARY KEY (id)
+  index brand_route_country_integration_unique CREATE UNIQUE INDEX brand_route_country_integration_unique ON <schema>.brand_routes USING btree (brand_id, country, integration_id)
+  index brand_route_resolver_priority CREATE INDEX brand_route_resolver_priority ON <schema>.brand_routes USING btree (brand_id, country, enabled, priority, created_at)
+  index brand_routes_pkey CREATE UNIQUE INDEX brand_routes_pkey ON <schema>.brand_routes USING btree (id)
+table brands
+  column id text COLLATE "C" NOT NULL
+  column brand_name text COLLATE "C"
+  column brand_slug text COLLATE "C"
+  column former_slugs text[] COLLATE "C"
+  column default_country text COLLATE "C"
+  column is_global boolean
+  column countries text[] COLLATE "C"
+  column logo text COLLATE "C"
+  column logo_asset jsonb
+  column logo_circle text COLLATE "C"
+  column logo_circle_asset jsonb
+  column banner text COLLATE "C"
+  column banner_asset jsonb
+  column description text COLLATE "C"
+  column categories text[] COLLATE "C"
+  column shop_slug text COLLATE "C"
+  column shop_status text COLLATE "C"
+  column shop_visible boolean
+  column fulfillment_owner text COLLATE "C"
+  column support_email text COLLATE "C"
+  column support_url text COLLATE "C"
+  column return_policy text COLLATE "C"
+  column shipping_policy text COLLATE "C"
+  column disabled boolean
+  column route_mode text COLLATE "C"
+  column main_links jsonb
+  column program_orders jsonb
+  column switched_off jsonb
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint brands_banner_asset_object CHECK (banner_asset IS NULL OR jsonb_typeof(banner_asset) = 'object'::text)
+  constraint brands_id_not_null NOT NULL id
+  constraint brands_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint brands_logo_asset_object CHECK (logo_asset IS NULL OR jsonb_typeof(logo_asset) = 'object'::text)
+  constraint brands_logo_circle_asset_object CHECK (logo_circle_asset IS NULL OR jsonb_typeof(logo_circle_asset) = 'object'::text)
+  constraint brands_main_links_shape CHECK (brands_main_links_ok(main_links))
+  constraint brands_pkey PRIMARY KEY (id)
+  constraint brands_program_orders_shape CHECK (brands_program_orders_ok(program_orders))
+  index brand_slug_1 CREATE UNIQUE INDEX brand_slug_1 ON <schema>.brands USING btree (brand_slug) WHERE (brand_slug IS NOT NULL)
+  index brands_pkey CREATE UNIQUE INDEX brands_pkey ON <schema>.brands USING btree (id)
+  index shop_slug_1 CREATE UNIQUE INDEX shop_slug_1 ON <schema>.brands USING btree (shop_slug) WHERE (shop_slug IS NOT NULL)
 table categories
   column id text COLLATE "C" NOT NULL
   column name text COLLATE "C"
@@ -610,6 +723,171 @@ table featured_search_terms
   constraint featured_search_terms_id_not_null NOT NULL id
   constraint featured_search_terms_pkey PRIMARY KEY (id)
   index featured_search_terms_pkey CREATE UNIQUE INDEX featured_search_terms_pkey ON <schema>.featured_search_terms USING btree (id)
+table fee_rates
+  column row_id bigint NOT NULL GENERATED ALWAYS AS IDENTITY
+  column id text COLLATE "C" NOT NULL
+  column system exact_decimal
+  column system_stored boolean
+  column system_kind text
+  column system_raw text
+  column store exact_decimal
+  column store_kind text
+  column store_raw text
+  column minimum_withdraw exact_decimal
+  column minimum_withdraw_kind text
+  column minimum_withdraw_raw text
+  column minimum_withdraw_thb exact_decimal
+  column minimum_withdraw_thb_kind text
+  column minimum_withdraw_thb_raw text
+  column minimum_withdraw_usd exact_decimal
+  column minimum_withdraw_usd_kind text
+  column minimum_withdraw_usd_raw text
+  column fee_withdraw_thb exact_decimal
+  column fee_withdraw_thb_kind text
+  column fee_withdraw_thb_raw text
+  column fee_withdraw_usd exact_decimal
+  column fee_withdraw_usd_kind text
+  column fee_withdraw_usd_raw text
+  column max_cap exact_decimal
+  column max_cap_stored boolean
+  column max_cap_kind text
+  column max_cap_raw text
+  column withdraw_regions jsonb
+  column global_max_cap_mode text COLLATE "C"
+  column global_max_cap_percent exact_decimal
+  column global_max_cap_percent_kind text
+  column global_max_cap_percent_raw text
+  column global_max_cap_amount exact_decimal
+  column global_max_cap_amount_kind text
+  column global_max_cap_amount_raw text
+  column global_max_cap_currency text COLLATE "C"
+  column global_withdraw_fee exact_decimal
+  column global_withdraw_fee_kind text
+  column global_withdraw_fee_raw text
+  column global_minimum_withdraw exact_decimal
+  column global_minimum_withdraw_kind text
+  column global_minimum_withdraw_raw text
+  column global_withdraw_currency text COLLATE "C"
+  column withdraw_processing_days_min integer
+  column withdraw_processing_days_max integer
+  column referral_bonus_percent exact_decimal
+  column referral_bonus_percent_stored boolean
+  column referral_bonus_percent_kind text
+  column referral_bonus_percent_raw text
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  column extra jsonb NOT NULL DEFAULT '{}'::jsonb
+  constraint fee_rates_extra_not_null NOT NULL extra
+  constraint fee_rates_fee_withdraw_thb_text CHECK (
+CASE
+    WHEN fee_withdraw_thb_kind IS NULL THEN fee_withdraw_thb_raw IS NULL
+    WHEN fee_withdraw_thb_kind = 'number'::text THEN fee_withdraw_thb IS NOT NULL AND fee_withdraw_thb_raw IS NULL
+    WHEN fee_withdraw_thb_kind = 'null'::text THEN fee_withdraw_thb IS NULL AND fee_withdraw_thb_raw IS NULL
+    WHEN fee_withdraw_thb_kind = 'text'::text THEN fee_withdraw_thb IS NULL AND fee_withdraw_thb_raw IS NOT NULL
+    ELSE false
+END IS TRUE)
+  constraint fee_rates_fee_withdraw_usd_text CHECK (
+CASE
+    WHEN fee_withdraw_usd_kind IS NULL THEN fee_withdraw_usd_raw IS NULL
+    WHEN fee_withdraw_usd_kind = 'number'::text THEN fee_withdraw_usd IS NOT NULL AND fee_withdraw_usd_raw IS NULL
+    WHEN fee_withdraw_usd_kind = 'null'::text THEN fee_withdraw_usd IS NULL AND fee_withdraw_usd_raw IS NULL
+    WHEN fee_withdraw_usd_kind = 'text'::text THEN fee_withdraw_usd IS NULL AND fee_withdraw_usd_raw IS NOT NULL
+    ELSE false
+END IS TRUE)
+  constraint fee_rates_global_max_cap_amount_text CHECK (
+CASE
+    WHEN global_max_cap_amount_kind IS NULL THEN global_max_cap_amount_raw IS NULL
+    WHEN global_max_cap_amount_kind = 'number'::text THEN global_max_cap_amount IS NOT NULL AND global_max_cap_amount_raw IS NULL
+    WHEN global_max_cap_amount_kind = 'null'::text THEN global_max_cap_amount IS NULL AND global_max_cap_amount_raw IS NULL
+    WHEN global_max_cap_amount_kind = 'text'::text THEN global_max_cap_amount IS NULL AND global_max_cap_amount_raw IS NOT NULL
+    ELSE false
+END IS TRUE)
+  constraint fee_rates_global_max_cap_percent_text CHECK (
+CASE
+    WHEN global_max_cap_percent_kind IS NULL THEN global_max_cap_percent_raw IS NULL
+    WHEN global_max_cap_percent_kind = 'number'::text THEN global_max_cap_percent IS NOT NULL AND global_max_cap_percent_raw IS NULL
+    WHEN global_max_cap_percent_kind = 'null'::text THEN global_max_cap_percent IS NULL AND global_max_cap_percent_raw IS NULL
+    WHEN global_max_cap_percent_kind = 'text'::text THEN global_max_cap_percent IS NULL AND global_max_cap_percent_raw IS NOT NULL
+    ELSE false
+END IS TRUE)
+  constraint fee_rates_global_minimum_withdraw_text CHECK (
+CASE
+    WHEN global_minimum_withdraw_kind IS NULL THEN global_minimum_withdraw_raw IS NULL
+    WHEN global_minimum_withdraw_kind = 'number'::text THEN global_minimum_withdraw IS NOT NULL AND global_minimum_withdraw_raw IS NULL
+    WHEN global_minimum_withdraw_kind = 'null'::text THEN global_minimum_withdraw IS NULL AND global_minimum_withdraw_raw IS NULL
+    WHEN global_minimum_withdraw_kind = 'text'::text THEN global_minimum_withdraw IS NULL AND global_minimum_withdraw_raw IS NOT NULL
+    ELSE false
+END IS TRUE)
+  constraint fee_rates_global_withdraw_fee_text CHECK (
+CASE
+    WHEN global_withdraw_fee_kind IS NULL THEN global_withdraw_fee_raw IS NULL
+    WHEN global_withdraw_fee_kind = 'number'::text THEN global_withdraw_fee IS NOT NULL AND global_withdraw_fee_raw IS NULL
+    WHEN global_withdraw_fee_kind = 'null'::text THEN global_withdraw_fee IS NULL AND global_withdraw_fee_raw IS NULL
+    WHEN global_withdraw_fee_kind = 'text'::text THEN global_withdraw_fee IS NULL AND global_withdraw_fee_raw IS NOT NULL
+    ELSE false
+END IS TRUE)
+  constraint fee_rates_id_not_null NOT NULL id
+  constraint fee_rates_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint fee_rates_max_cap_stored_flag CHECK (max_cap_stored IS NOT FALSE)
+  constraint fee_rates_max_cap_stored_with_value CHECK (max_cap IS NULL OR max_cap_stored IS TRUE)
+  constraint fee_rates_max_cap_text CHECK (
+CASE
+    WHEN max_cap_kind IS NULL THEN max_cap_raw IS NULL
+    WHEN max_cap_kind = 'number'::text THEN max_cap IS NOT NULL AND max_cap_raw IS NULL AND max_cap_stored IS TRUE
+    WHEN max_cap_kind = 'null'::text THEN max_cap IS NULL AND max_cap_raw IS NULL AND max_cap_stored IS TRUE
+    WHEN max_cap_kind = 'text'::text THEN max_cap IS NULL AND max_cap_raw IS NOT NULL AND max_cap_stored IS TRUE
+    ELSE false
+END IS TRUE)
+  constraint fee_rates_minimum_withdraw_text CHECK (
+CASE
+    WHEN minimum_withdraw_kind IS NULL THEN minimum_withdraw_raw IS NULL
+    WHEN minimum_withdraw_kind = 'number'::text THEN minimum_withdraw IS NOT NULL AND minimum_withdraw_raw IS NULL
+    WHEN minimum_withdraw_kind = 'null'::text THEN minimum_withdraw IS NULL AND minimum_withdraw_raw IS NULL
+    WHEN minimum_withdraw_kind = 'text'::text THEN minimum_withdraw IS NULL AND minimum_withdraw_raw IS NOT NULL
+    ELSE false
+END IS TRUE)
+  constraint fee_rates_minimum_withdraw_thb_text CHECK (
+CASE
+    WHEN minimum_withdraw_thb_kind IS NULL THEN minimum_withdraw_thb_raw IS NULL
+    WHEN minimum_withdraw_thb_kind = 'number'::text THEN minimum_withdraw_thb IS NOT NULL AND minimum_withdraw_thb_raw IS NULL
+    WHEN minimum_withdraw_thb_kind = 'null'::text THEN minimum_withdraw_thb IS NULL AND minimum_withdraw_thb_raw IS NULL
+    WHEN minimum_withdraw_thb_kind = 'text'::text THEN minimum_withdraw_thb IS NULL AND minimum_withdraw_thb_raw IS NOT NULL
+    ELSE false
+END IS TRUE)
+  constraint fee_rates_minimum_withdraw_usd_text CHECK (
+CASE
+    WHEN minimum_withdraw_usd_kind IS NULL THEN minimum_withdraw_usd_raw IS NULL
+    WHEN minimum_withdraw_usd_kind = 'number'::text THEN minimum_withdraw_usd IS NOT NULL AND minimum_withdraw_usd_raw IS NULL
+    WHEN minimum_withdraw_usd_kind = 'null'::text THEN minimum_withdraw_usd IS NULL AND minimum_withdraw_usd_raw IS NULL
+    WHEN minimum_withdraw_usd_kind = 'text'::text THEN minimum_withdraw_usd IS NULL AND minimum_withdraw_usd_raw IS NOT NULL
+    ELSE false
+END IS TRUE)
+  constraint fee_rates_pkey PRIMARY KEY (id)
+  constraint fee_rates_referral_bonus_percent_stored_flag CHECK (referral_bonus_percent_stored IS NOT FALSE)
+  constraint fee_rates_referral_bonus_percent_stored_with_value CHECK ((referral_bonus_percent_stored IS NULL AND referral_bonus_percent_kind IS NULL AND referral_bonus_percent_raw IS NULL AND referral_bonus_percent IS NULL OR referral_bonus_percent_stored IS TRUE AND referral_bonus_percent IS NOT NULL AND referral_bonus_percent_raw IS NULL AND (referral_bonus_percent_kind IS NULL OR referral_bonus_percent_kind = 'number'::text) OR referral_bonus_percent_stored IS TRUE AND referral_bonus_percent IS NULL AND referral_bonus_percent_raw IS NULL AND (referral_bonus_percent_kind IS NULL OR referral_bonus_percent_kind = 'null'::text) OR referral_bonus_percent_stored IS TRUE AND referral_bonus_percent_kind = 'text'::text AND referral_bonus_percent IS NULL AND referral_bonus_percent_raw IS NOT NULL) IS TRUE)
+  constraint fee_rates_row_id_not_null NOT NULL row_id
+  constraint fee_rates_store_text CHECK (
+CASE
+    WHEN store_kind IS NULL THEN store_raw IS NULL
+    WHEN store_kind = 'number'::text THEN store IS NOT NULL AND store_raw IS NULL
+    WHEN store_kind = 'null'::text THEN store IS NULL AND store_raw IS NULL
+    WHEN store_kind = 'text'::text THEN store IS NULL AND store_raw IS NOT NULL
+    ELSE false
+END IS TRUE)
+  constraint fee_rates_system_stored_flag CHECK (system_stored IS NOT FALSE)
+  constraint fee_rates_system_stored_with_value CHECK (system IS NULL OR system_stored IS TRUE)
+  constraint fee_rates_system_text CHECK (
+CASE
+    WHEN system_kind IS NULL THEN system_raw IS NULL
+    WHEN system_kind = 'number'::text THEN system IS NOT NULL AND system_raw IS NULL AND system_stored IS TRUE
+    WHEN system_kind = 'null'::text THEN system IS NULL AND system_raw IS NULL AND system_stored IS TRUE
+    WHEN system_kind = 'text'::text THEN system IS NULL AND system_raw IS NOT NULL AND system_stored IS TRUE
+    ELSE false
+END IS TRUE)
+  constraint fee_rates_withdraw_regions_array CHECK (withdraw_regions IS NULL OR jsonb_typeof(withdraw_regions) = 'array'::text)
+  constraint uniq_fee_rates_row_id UNIQUE (row_id)
+  index fee_rates_pkey CREATE UNIQUE INDEX fee_rates_pkey ON <schema>.fee_rates USING btree (id)
+  index uniq_fee_rates_row_id CREATE UNIQUE INDEX uniq_fee_rates_row_id ON <schema>.fee_rates USING btree (row_id)
 table gogopass_benefit_redemptions
   column id text COLLATE "C" NOT NULL
   column user_id text COLLATE "C" NOT NULL
@@ -1268,6 +1546,215 @@ END IS TRUE)
   index missionorder_dedupe_key_unique CREATE UNIQUE INDEX missionorder_dedupe_key_unique ON <schema>.mission_orders USING btree (dedupe_key) NULLS NOT DISTINCT WHERE (dedupe_key IS NOT NULL)
   index missionorder_migration_provenance_unique CREATE UNIQUE INDEX missionorder_migration_provenance_unique ON <schema>.mission_orders USING btree (legacy_collection, legacy_id) NULLS NOT DISTINCT WHERE ((legacy_collection IS NOT NULL) AND (legacy_id IS NOT NULL))
   index missionorder_seed_record_key_unique CREATE UNIQUE INDEX missionorder_seed_record_key_unique ON <schema>.mission_orders USING btree (seed_record_key) NULLS NOT DISTINCT WHERE (seed_record_key IS NOT NULL)
+table notification_campaigns
+  column id text COLLATE "C" NOT NULL
+  column name text
+  column market text COLLATE "C"
+  column status text COLLATE "C"
+  column copy jsonb
+  column audience jsonb
+  column channels text[] COLLATE "C"
+  column path text
+  column scheduled_at timestamp with time zone
+  column scheduled_at_is_null boolean
+  column scheduled_recipient_count exact_decimal
+  column schedule_actual_recipient_count bigint
+  column schedule_review_reason text COLLATE "C"
+  column schedule_lease_token text COLLATE "C"
+  column schedule_lease_expires_at timestamp with time zone
+  column schedule_lease_expires_at_is_null boolean
+  column schedule_attempts bigint
+  column send_token text COLLATE "C"
+  column send_started_at timestamp with time zone
+  column send_started_at_is_null boolean
+  column sent_at timestamp with time zone
+  column sent_at_is_null boolean
+  column cancelled_at timestamp with time zone
+  column cancelled_at_is_null boolean
+  column recipient_count bigint
+  column dispatched_count bigint
+  column sent_by text COLLATE "C"
+  column category text COLLATE "C"
+  column expires_at timestamp with time zone
+  column retracted_at timestamp with time zone
+  column retracted_at_is_null boolean
+  column retracted_by text COLLATE "C"
+  column retract_reason text
+  column created_by text COLLATE "C"
+  column updated_by text COLLATE "C"
+  column approved_by text COLLATE "C"
+  column approved_at timestamp with time zone
+  column approved_content_hash text COLLATE "C"
+  column send_back_note text
+  column send_back_by text COLLATE "C"
+  column send_back_at timestamp with time zone
+  column approval_required boolean
+  column audience_audit jsonb
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  column version integer
+  constraint notification_campaigns_cancelled_at_null_marker CHECK (cancelled_at_is_null IS NULL OR cancelled_at_is_null IS TRUE AND cancelled_at IS NULL)
+  constraint notification_campaigns_category_valid CHECK (category = ANY (ARRAY['service'::text, 'promotional'::text]))
+  constraint notification_campaigns_channels_valid CHECK (channels <@ ARRAY['push'::text, 'email'::text, 'inbox'::text])
+  constraint notification_campaigns_dispatched_count_min CHECK (dispatched_count >= 0)
+  constraint notification_campaigns_id_not_null NOT NULL id
+  constraint notification_campaigns_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint notification_campaigns_pkey PRIMARY KEY (id)
+  constraint notification_campaigns_recipient_count_min CHECK (recipient_count >= 0)
+  constraint notification_campaigns_retracted_at_null_marker CHECK (retracted_at_is_null IS NULL OR retracted_at_is_null IS TRUE AND retracted_at IS NULL)
+  constraint notification_campaigns_schedule_actual_recipient_count_min CHECK (schedule_actual_recipient_count >= 0)
+  constraint notification_campaigns_schedule_attempts_min CHECK (schedule_attempts >= 0)
+  constraint notification_campaigns_schedule_lease_expires_at_null_marker CHECK (schedule_lease_expires_at_is_null IS NULL OR schedule_lease_expires_at_is_null IS TRUE AND schedule_lease_expires_at IS NULL)
+  constraint notification_campaigns_scheduled_at_null_marker CHECK (scheduled_at_is_null IS NULL OR scheduled_at_is_null IS TRUE AND scheduled_at IS NULL)
+  constraint notification_campaigns_scheduled_recipient_count_min CHECK (scheduled_recipient_count::numeric >= 0::numeric)
+  constraint notification_campaigns_scheduled_recipient_count_whole CHECK (scheduled_recipient_count::numeric = trunc(scheduled_recipient_count::numeric))
+  constraint notification_campaigns_send_started_at_null_marker CHECK (send_started_at_is_null IS NULL OR send_started_at_is_null IS TRUE AND send_started_at IS NULL)
+  constraint notification_campaigns_sent_at_null_marker CHECK (sent_at_is_null IS NULL OR sent_at_is_null IS TRUE AND sent_at IS NULL)
+  index notification_campaigns_market_recent CREATE INDEX notification_campaigns_market_recent ON <schema>.notification_campaigns USING btree (market, created_at DESC NULLS LAST)
+  index notification_campaigns_pkey CREATE UNIQUE INDEX notification_campaigns_pkey ON <schema>.notification_campaigns USING btree (id)
+  index notification_campaigns_schedule_due CREATE INDEX notification_campaigns_schedule_due ON <schema>.notification_campaigns USING btree (status, scheduled_at, schedule_lease_expires_at)
+table offers
+  column id text COLLATE "C" NOT NULL
+  column offer_id bigint
+  column merchant_id bigint
+  column offer_name text COLLATE "C"
+  column description text
+  column preview_url text
+  column merchant_domains text[]
+  column shop_now_url text
+  column allows_deep_linking boolean
+  column is_require_approval integer
+  column currency text
+  column cap_currency text COLLATE "C"
+  column logo text
+  column logo_asset jsonb
+  column lookup_value text
+  column validation_terms exact_decimal
+  column payment_terms exact_decimal
+  column tracking_period_mode text COLLATE "C"
+  column tracking_mode text COLLATE "C"
+  column confirm_mode text COLLATE "C"
+  column tracking_days exact_decimal
+  column confirm_days exact_decimal
+  column flow_type text COLLATE "C"
+  column tracking_subtitle text
+  column confirm_subtitle text
+  column datetime_updated timestamp with time zone
+  column datetime_created timestamp with time zone
+  column marketplace_store_offer boolean
+  column categories text
+  column categories_normalized text COLLATE "C"
+  column countries text COLLATE "C"
+  column countries_iso jsonb
+  column commissions jsonb
+  column special_commissions jsonb
+  column tracking_link text
+  column provider_offer_id bigint
+  column provider_merchant_id bigint
+  column manual_policy_reserved_by_offer_id bigint
+  column commission_tracking text
+  column tracking_type text
+  column directory_page text
+  column logo_desktop text
+  column logo_mobile text
+  column offer_name_display text COLLATE "C"
+  column brand_color text
+  column banner text
+  column banner_asset jsonb
+  column logo_circle text
+  column disabled boolean
+  column commission_store exact_decimal
+  column fee_mode text COLLATE "C"
+  column competitor_rates jsonb
+  column max_cap exact_decimal
+  column banner_mobile text
+  column type text
+  column extra_store boolean
+  column extra_store_sort integer
+  column extra_point exact_decimal
+  column product_type jsonb
+  column all_product_types boolean
+  column upsize_start_date text
+  column upsize_end_date text
+  column upsize_start_time text
+  column upsize_end_time text
+  column upsize_special_commission exact_decimal
+  column upsize_max_cap exact_decimal
+  column partner_currency_held jsonb
+  column upsize_all_product_types boolean
+  column upsize_product_types jsonb
+  column source text COLLATE "C"
+  column sync_mode text COLLATE "C"
+  column provider_external_id text COLLATE "C"
+  column partner_display_name text
+  column partner_description text
+  column partner_availability text COLLATE "C"
+  column partner_last_synced_at timestamp with time zone
+  column partner_last_sync_state text COLLATE "C"
+  column partner_last_sync_error text
+  column partner_hidden_reason text COLLATE "C"
+  column partner_hidden_at timestamp with time zone
+  column partner_hidden_by_type text COLLATE "C"
+  column partner_hidden_by_id text
+  column partner_hidden_by_label text
+  column partner_hidden_was_live boolean
+  column tracking_hop_class text COLLATE "C"
+  column tracking_hop_probed_at timestamp with time zone
+  column tracking_hop_status integer
+  column tracking_hop_host text
+  column tracking_hop_error text
+  column tracking_hop_remap_previous_offer_id bigint
+  column tracking_hop_remap_next_offer_id bigint
+  column tracking_relinked_at timestamp with time zone
+  column tracking_relink_from_offer_id bigint
+  column tracking_relink_to_offer_id bigint
+  column tracking_liveness_applied_by_type text COLLATE "C"
+  column tracking_liveness_applied_by_id text
+  column tracking_liveness_applied_by_label text
+  column tracking_liveness_applied_at timestamp with time zone
+  column tracking_liveness_unhide_override_reason text
+  column tracking_liveness_skip_auto_hide boolean
+  column cashback_allowed boolean
+  column consecutive_mint_failures integer
+  column mint_circuit_last_failure_at timestamp with time zone
+  column mint_circuit_updated_at timestamp with time zone
+  column affiliate_network_id text
+  column deeplink_store_id text
+  column status text COLLATE "C"
+  column reviewed_by text
+  column reviewed_at timestamp with time zone
+  column rejection_reason text
+  column ops_alerted_at timestamp with time zone
+  column brand_id text COLLATE "C"
+  column is_global boolean
+  column is_platform boolean
+  column default_country text
+  column policy_category_id text COLLATE "C"
+  column custom_terms text
+  column note_to_user text
+  column app_deeplink text
+  column offer_display_tags jsonb
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint offers_brand_id_objectid CHECK (brand_id IS NULL OR brand_id ~ '^[0-9a-f]{24}$'::text)
+  constraint offers_confirm_mode_check CHECK (confirm_mode IS NULL OR (confirm_mode = ANY (ARRAY['auto'::text, 'manual'::text])))
+  constraint offers_flow_type_check CHECK (flow_type IS NULL OR (flow_type = ANY (ARRAY['three_step'::text, 'two_step'::text])))
+  constraint offers_id_not_null NOT NULL id
+  constraint offers_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint offers_partner_availability_check CHECK (partner_availability IS NULL OR (partner_availability = ANY (ARRAY['unknown'::text, 'available'::text, 'unavailable'::text])))
+  constraint offers_partner_hidden_by_id_len CHECK (partner_hidden_by_id IS NULL OR char_length(partner_hidden_by_id) <= 128)
+  constraint offers_partner_hidden_by_label_len CHECK (partner_hidden_by_label IS NULL OR char_length(partner_hidden_by_label) <= 320)
+  constraint offers_partner_hidden_by_type_check CHECK (partner_hidden_by_type IS NULL OR (partner_hidden_by_type = ANY (ARRAY['admin'::text, 'system'::text])))
+  constraint offers_partner_last_sync_error_len CHECK (partner_last_sync_error IS NULL OR char_length(partner_last_sync_error) <= 1000)
+  constraint offers_pkey PRIMARY KEY (id)
+  constraint offers_sync_mode_check CHECK (sync_mode IS NULL OR (sync_mode = ANY (ARRAY['manual'::text, 'managed'::text])))
+  constraint offers_tracking_hop_error_len CHECK (tracking_hop_error IS NULL OR char_length(tracking_hop_error) <= 200)
+  constraint offers_tracking_liveness_applied_by_id_len CHECK (tracking_liveness_applied_by_id IS NULL OR char_length(tracking_liveness_applied_by_id) <= 128)
+  constraint offers_tracking_liveness_applied_by_type_check CHECK (tracking_liveness_applied_by_type IS NULL OR (tracking_liveness_applied_by_type = ANY (ARRAY['admin'::text, 'system'::text])))
+  index manual_offer_provider_identity_unique_v1 CREATE UNIQUE INDEX manual_offer_provider_identity_unique_v1 ON <schema>.offers USING btree (source, provider_offer_id, provider_merchant_id) WHERE ((source = 'manual'::text) AND (provider_offer_id IS NOT NULL) AND (provider_merchant_id IS NOT NULL))
+  index offer_source_provider_external_identity_unique CREATE UNIQUE INDEX offer_source_provider_external_identity_unique ON <schema>.offers USING btree (source, provider_external_id) NULLS NOT DISTINCT WHERE (provider_external_id IS NOT NULL)
+  index offers_pkey CREATE UNIQUE INDEX offers_pkey ON <schema>.offers USING btree (id)
+  index source_1_offer_id_1 CREATE UNIQUE INDEX source_1_offer_id_1 ON <schema>.offers USING btree (source, offer_id) NULLS NOT DISTINCT
 table ops_alert_deliveries
   column id bigint NOT NULL GENERATED ALWAYS AS IDENTITY
   column event_key text COLLATE "C" NOT NULL
@@ -1301,6 +1788,92 @@ table ops_alert_deliveries
   index ops_alert_deliveries_pkey CREATE UNIQUE INDEX ops_alert_deliveries_pkey ON <schema>.ops_alert_deliveries USING btree (id)
   index ops_alert_deliveries_provider_message_id_idx CREATE INDEX ops_alert_deliveries_provider_message_id_idx ON <schema>.ops_alert_deliveries USING btree (provider_message_id)
   index uniq_ops_alert_delivery_idempotency_key CREATE UNIQUE INDEX uniq_ops_alert_delivery_idempotency_key ON <schema>.ops_alert_deliveries USING btree (idempotency_key) WHERE ((idempotency_key IS NOT NULL) AND (idempotency_key <> ''::text))
+table partner_feed_baselines
+  column id text COLLATE "C" NOT NULL
+  column last_good_count double precision
+  column last_good_at timestamp with time zone
+  column last_refused_count double precision
+  column last_refused_at timestamp with time zone
+  column last_refused_why text COLLATE "C"
+  column accepted_count double precision
+  column accepted_previous_count double precision
+  column accepted_refused_at timestamp with time zone
+  column accepted_at timestamp with time zone
+  column accepted_by_id text
+  column accepted_by_label text
+  column accepted_reason text
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  column version integer
+  column raw_fields jsonb
+  constraint partner_feed_baselines_id_not_null NOT NULL id
+  constraint partner_feed_baselines_pkey PRIMARY KEY (id)
+  constraint pfb_accepted_by_id_length CHECK (char_length(accepted_by_id) <= 128)
+  constraint pfb_accepted_by_label_length CHECK (char_length(accepted_by_label) <= 320)
+  constraint pfb_accepted_reason_length CHECK (char_length(accepted_reason) <= 500)
+  constraint pfb_raw_fields_overlap CHECK ((raw_fields IS NULL OR NOT raw_fields ?| array_remove(ARRAY[
+CASE
+    WHEN last_good_count IS NOT NULL THEN 'last_good_count'::text
+    ELSE NULL::text
+END,
+CASE
+    WHEN last_good_at IS NOT NULL THEN 'last_good_at'::text
+    ELSE NULL::text
+END,
+CASE
+    WHEN last_refused_count IS NOT NULL THEN 'last_refused_count'::text
+    ELSE NULL::text
+END,
+CASE
+    WHEN last_refused_at IS NOT NULL THEN 'last_refused_at'::text
+    ELSE NULL::text
+END,
+CASE
+    WHEN last_refused_why IS NOT NULL THEN 'last_refused_why'::text
+    ELSE NULL::text
+END,
+CASE
+    WHEN accepted_count IS NOT NULL THEN 'accepted_count'::text
+    ELSE NULL::text
+END,
+CASE
+    WHEN accepted_previous_count IS NOT NULL THEN 'accepted_previous_count'::text
+    ELSE NULL::text
+END,
+CASE
+    WHEN accepted_refused_at IS NOT NULL THEN 'accepted_refused_at'::text
+    ELSE NULL::text
+END,
+CASE
+    WHEN accepted_at IS NOT NULL THEN 'accepted_at'::text
+    ELSE NULL::text
+END,
+CASE
+    WHEN accepted_by_id IS NOT NULL THEN 'accepted_by_id'::text
+    ELSE NULL::text
+END,
+CASE
+    WHEN accepted_by_label IS NOT NULL THEN 'accepted_by_label'::text
+    ELSE NULL::text
+END,
+CASE
+    WHEN accepted_reason IS NOT NULL THEN 'accepted_reason'::text
+    ELSE NULL::text
+END,
+CASE
+    WHEN created_at IS NOT NULL THEN 'createdAt'::text
+    ELSE NULL::text
+END,
+CASE
+    WHEN updated_at IS NOT NULL THEN 'updatedAt'::text
+    ELSE NULL::text
+END,
+CASE
+    WHEN version IS NOT NULL THEN '__v'::text
+    ELSE NULL::text
+END], NULL::text)) IS TRUE)
+  constraint pfb_raw_fields_shape CHECK ((raw_fields IS NULL OR jsonb_typeof(raw_fields) = 'object'::text AND NOT raw_fields ? '_id'::text AND jsonb_typeof(raw_fields -> 'accepted_by_id'::text) IS DISTINCT FROM 'string'::text AND jsonb_typeof(raw_fields -> 'accepted_by_label'::text) IS DISTINCT FROM 'string'::text AND jsonb_typeof(raw_fields -> 'accepted_reason'::text) IS DISTINCT FROM 'string'::text) IS TRUE)
+  index partner_feed_baselines_pkey CREATE UNIQUE INDEX partner_feed_baselines_pkey ON <schema>.partner_feed_baselines USING btree (id)
 table partner_order_notices
   column id bigint NOT NULL GENERATED ALWAYS AS IDENTITY
   column received_at timestamp with time zone NOT NULL
@@ -1950,6 +2523,138 @@ table specific_page_banners
   constraint uniq_specific_page_banner_target_market UNIQUE NULLS NOT DISTINCT (target, market)
   index specific_page_banners_pkey CREATE UNIQUE INDEX specific_page_banners_pkey ON <schema>.specific_page_banners USING btree (id)
   index uniq_specific_page_banner_target_market CREATE UNIQUE INDEX uniq_specific_page_banner_target_market ON <schema>.specific_page_banners USING btree (target, market) NULLS NOT DISTINCT
+table sponsor_accounts
+  column id text COLLATE "C" NOT NULL
+  column legal_name text COLLATE "C"
+  column legal_name_th text COLLATE "C"
+  column tax_id text COLLATE "C"
+  column billing_email text COLLATE "C"
+  column billing_phone text COLLATE "C"
+  column partner_type text COLLATE "C"
+  column status text COLLATE "C"
+  column merchant_catalog_id text COLLATE "C"
+  column saas_app_id text COLLATE "C"
+  column dpa_accepted_at timestamp with time zone
+  column version integer
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint sponsor_accounts_id_not_null NOT NULL id
+  constraint sponsor_accounts_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint sponsor_accounts_partner_type_enum CHECK (partner_type = ANY (ARRAY['ecom'::text, 'saas'::text]))
+  constraint sponsor_accounts_pkey PRIMARY KEY (id)
+  constraint sponsor_accounts_status_enum CHECK (status = ANY (ARRAY['prospect'::text, 'active'::text, 'suspended'::text, 'closed'::text]))
+  index sponsor_accounts_pkey CREATE UNIQUE INDEX sponsor_accounts_pkey ON <schema>.sponsor_accounts USING btree (id)
+table sponsor_campaigns
+  column id text COLLATE "C" NOT NULL
+  column account_id text COLLATE "C"
+  column quest_id text COLLATE "C"
+  column month text COLLATE "C"
+  column sku text COLLATE "C"
+  column slot_fee_satang exact_decimal
+  column cpa_type text COLLATE "C"
+  column cpa_value_satang exact_decimal
+  column cpa_percent_bps exact_decimal
+  column paid_converted_kicker_satang exact_decimal
+  column attr_window_days exact_decimal
+  column multiplier_cap exact_decimal
+  column activated_definition text COLLATE "C"
+  column margin_worksheet_url text COLLATE "C"
+  column status text COLLATE "C"
+  column slot_exception_unpaid_live boolean
+  column source text COLLATE "C"
+  column offer_id exact_decimal
+  column merchant_id exact_decimal
+  column deeplink text COLLATE "C"
+  column version integer
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint sponsor_campaigns_account_id_objectid CHECK (account_id ~ '^[0-9a-f]{24}$'::text)
+  constraint sponsor_campaigns_cpa_type_enum CHECK (cpa_type = ANY (ARRAY['fixed_thb'::text, 'percent_gmv'::text]))
+  constraint sponsor_campaigns_id_not_null NOT NULL id
+  constraint sponsor_campaigns_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint sponsor_campaigns_month_shape CHECK (month ~ '^[0-9]{4}-[0-9]{2}$'::text)
+  constraint sponsor_campaigns_pkey PRIMARY KEY (id)
+  constraint sponsor_campaigns_sku_enum CHECK (sku = ANY (ARRAY['spark'::text, 'launch'::text]))
+  constraint sponsor_campaigns_slot_fee_satang_whole_nonnegative CHECK (slot_fee_satang::numeric >= 0::numeric AND slot_fee_satang::numeric = trunc(slot_fee_satang::numeric))
+  constraint sponsor_campaigns_source_enum CHECK (source = ANY (ARRAY['involve'::text, 'optimise'::text, 'accesstrade'::text, 'impact'::text]))
+  constraint sponsor_campaigns_status_enum CHECK (status = ANY (ARRAY['draft'::text, 'pending_payment'::text, 'paid'::text, 'live'::text, 'closed'::text, 'reconciled'::text]))
+  index sponsor_campaigns_pkey CREATE UNIQUE INDEX sponsor_campaigns_pkey ON <schema>.sponsor_campaigns USING btree (id)
+table sponsor_invoices
+  column id text COLLATE "C" NOT NULL
+  column campaign_id text COLLATE "C"
+  column kind text COLLATE "C"
+  column amount_satang exact_decimal
+  column vat_satang exact_decimal
+  column currency text COLLATE "C"
+  column status text COLLATE "C"
+  column promptpay_ref text COLLATE "C"
+  column prepared_by text COLLATE "C"
+  column signed_off_by text COLLATE "C"
+  column signed_off_at timestamp with time zone
+  column entity_legal_name text COLLATE "C"
+  column entity_reg text COLLATE "C"
+  column csv_brand_path text COLLATE "C"
+  column csv_internal_path text COLLATE "C"
+  column due_at timestamp with time zone
+  column version integer
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint sponsor_invoices_amount_satang_whole_nonnegative CHECK (amount_satang::numeric >= 0::numeric AND amount_satang::numeric = trunc(amount_satang::numeric))
+  constraint sponsor_invoices_campaign_id_objectid CHECK (campaign_id ~ '^[0-9a-f]{24}$'::text)
+  constraint sponsor_invoices_id_not_null NOT NULL id
+  constraint sponsor_invoices_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint sponsor_invoices_kind_enum CHECK (kind = ANY (ARRAY['slot'::text, 'cpa'::text]))
+  constraint sponsor_invoices_pkey PRIMARY KEY (id)
+  constraint sponsor_invoices_status_enum CHECK (status = ANY (ARRAY['draft'::text, 'pending_signoff'::text, 'issued'::text, 'paid'::text, 'void'::text]))
+  index sponsor_invoice_campaign_kind CREATE INDEX sponsor_invoice_campaign_kind ON <schema>.sponsor_invoices USING btree (campaign_id, kind)
+  index sponsor_invoices_pkey CREATE UNIQUE INDEX sponsor_invoices_pkey ON <schema>.sponsor_invoices USING btree (id)
+table sponsor_links
+  column id text COLLATE "C" NOT NULL
+  column mission_id text COLLATE "C"
+  column code text COLLATE "C"
+  column destination_kind text COLLATE "C"
+  column affiliate_network text COLLATE "C"
+  column subid_map_json jsonb
+  column is_active boolean
+  column row_id bigint NOT NULL GENERATED ALWAYS AS IDENTITY
+  column version integer
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint sponsor_links_destination_kind_enum CHECK (destination_kind = ANY (ARRAY['affiliate_wrap'::text, 'saas_redirect'::text]))
+  constraint sponsor_links_id_not_null NOT NULL id
+  constraint sponsor_links_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint sponsor_links_mission_id_objectid CHECK (mission_id ~ '^[0-9a-f]{24}$'::text)
+  constraint sponsor_links_pkey PRIMARY KEY (id)
+  constraint sponsor_links_row_id_not_null NOT NULL row_id
+  constraint uniq_sponsor_link_code UNIQUE NULLS NOT DISTINCT (code)
+  constraint uniq_sponsor_links_row_id UNIQUE (row_id)
+  index sponsor_links_pkey CREATE UNIQUE INDEX sponsor_links_pkey ON <schema>.sponsor_links USING btree (id)
+  index uniq_sponsor_link_code CREATE UNIQUE INDEX uniq_sponsor_link_code ON <schema>.sponsor_links USING btree (code) NULLS NOT DISTINCT
+  index uniq_sponsor_links_row_id CREATE UNIQUE INDEX uniq_sponsor_links_row_id ON <schema>.sponsor_links USING btree (row_id)
+table sponsored_missions
+  column id text COLLATE "C" NOT NULL
+  column campaign_id text COLLATE "C"
+  column merchant_id text COLLATE "C"
+  column saas_app_id text COLLATE "C"
+  column title_th text COLLATE "C"
+  column title_en text COLLATE "C"
+  column description_th text COLLATE "C"
+  column cta_label_th text COLLATE "C"
+  column creative_url text COLLATE "C"
+  column destination_url text COLLATE "C"
+  column multiplier exact_decimal
+  column sponsored_badge_required boolean
+  column placement text COLLATE "C"
+  column status text COLLATE "C"
+  column version integer
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint sponsored_missions_campaign_id_objectid CHECK (campaign_id ~ '^[0-9a-f]{24}$'::text)
+  constraint sponsored_missions_id_not_null NOT NULL id
+  constraint sponsored_missions_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint sponsored_missions_pkey PRIMARY KEY (id)
+  constraint sponsored_missions_status_enum CHECK (status = ANY (ARRAY['draft'::text, 'approved'::text, 'live'::text, 'paused'::text, 'ended'::text]))
+  index sponsored_missions_pkey CREATE UNIQUE INDEX sponsored_missions_pkey ON <schema>.sponsored_missions USING btree (id)
 table support_messages
   column id text COLLATE "C" NOT NULL
   column thread_id text COLLATE "C"
@@ -2670,3 +3375,5 @@ table withdraws
   index uniq_withdraw_user_idempotency_key CREATE UNIQUE INDEX uniq_withdraw_user_idempotency_key ON <schema>.withdraws USING btree (user_id, idempotency_key) NULLS NOT DISTINCT WHERE (idempotency_key > ''::text)
   index user_id_1_withdraw_mode_1_status_1 CREATE UNIQUE INDEX user_id_1_withdraw_mode_1_status_1 ON <schema>.withdraws USING btree (user_id, withdraw_mode, status) NULLS NOT DISTINCT WHERE ((withdraw_mode = 'manual'::text) AND (status = 'pending'::text))
   index withdraws_pkey CREATE UNIQUE INDEX withdraws_pkey ON <schema>.withdraws USING btree (id)
+routine brands_main_links_ok(jsonb)
+routine brands_program_orders_ok(jsonb)

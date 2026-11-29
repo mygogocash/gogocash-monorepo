@@ -76,6 +76,8 @@ jest.mock('src/utils/helper', () => ({
   convertToTHB: jest.fn(),
 }));
 import { convertToUSD, convertToTHB } from 'src/utils/helper';
+import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
+import { AFFILIATE_CATALOGUE_PORT_PROVIDER } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
 const mockConvertToUSD = convertToUSD as jest.Mock;
 const mockConvertToTHB = convertToTHB as jest.Mock;
 
@@ -315,6 +317,8 @@ describe('InvolveService', () => {
     const moduleRef: TestingModule = await Test.createTestingModule({
       providers: [
         InvolveService,
+        // #6398 Part 7a: InvolveService takes the catalogue port.
+        AFFILIATE_CATALOGUE_PORT_PROVIDER,
         INVOLVE_STORAGE_INDEX_PORT_PROVIDER,
         INVOLVE_READ_PORT_PROVIDER,
         INVOLVE_CLICK_WRITE_PORT_PROVIDER,
@@ -380,6 +384,7 @@ describe('InvolveService', () => {
         deeplinkModel as never,
         userModel as never,
       ),
+      new MongoAffiliateCatalogueAdapter(offerModel as never, {} as never),
     );
 
   it('should be defined', () => {
@@ -964,6 +969,7 @@ describe('InvolveService', () => {
           deeplinkModel as never,
           userModel as never,
         ),
+        new MongoAffiliateCatalogueAdapter(offerModel as never, {} as never),
         undefined,
         mintQuota as never,
       );
@@ -1024,6 +1030,7 @@ describe('InvolveService', () => {
           deeplinkModel as never,
           userModel as never,
         ),
+        new MongoAffiliateCatalogueAdapter(offerModel as never, {} as never),
         undefined,
         mintQuota as never,
       );
@@ -1456,6 +1463,7 @@ describe('InvolveService', () => {
           deeplinkModel as never,
           userModel as never,
         ),
+        new MongoAffiliateCatalogueAdapter(offerModel as never, {} as never),
         undefined,
         mintQuota as never,
       );
