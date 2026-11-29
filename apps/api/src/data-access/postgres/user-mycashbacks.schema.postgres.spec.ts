@@ -21,7 +21,7 @@ import { uniqueViolationName } from './unique-violation-name';
 
 /**
  * #6414 Part 4d: the legacy MyCashBack accounts on PostgreSQL 19, DDL only.
- * `0015_user_mycashbacks.sql` builds `user_mycashbacks` (one row per
+ * `0026_user_mycashbacks.sql` builds `user_mycashbacks` (one row per
  * `usermycashbacks` document) and `user_mycashback_balances` (one row per
  * element of its `balance` array). No port or adapter is here: the readers
  * come in their own slices.
