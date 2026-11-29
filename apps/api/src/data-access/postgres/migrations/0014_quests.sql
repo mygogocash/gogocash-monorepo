@@ -69,7 +69,13 @@ CREATE TABLE quests (
   legacy_payout_resolution_command_key text COLLATE "C",
   legacy_payout_resolution_plan_checksum text COLLATE "C",
   legacy_payout_resolution_started_at timestamptz,
+  -- The tasks reader fences a paid special-point round with
+  -- `$exists: false` (tasks.mongo.adapter.ts). A stored null is not due and
+  -- is not stamped again. A missing stamp is. The marker is true only for
+  -- the stored null. Writers on main set a Date; the contract stores null
+  -- as the fail-closed case.
   legacy_special_point_completed_at timestamptz,
+  legacy_special_point_completed_at_is_null boolean,
   legacy_rank_payout_completed_at timestamptz,
   media_command_key text COLLATE "C",
   media_attempt_token text COLLATE "C",
@@ -145,6 +151,18 @@ CREATE TABLE quests (
     AND (
       provisional_scoring_window_end_exclusive_at IS NULL
       OR provisional_scoring_window_end_exclusive_at_is_null IS NULL
+    )
+  ),
+  -- Same shape as the window-end marker. A date is the timestamp alone.
+  -- A stored null is the marker alone. `false`, or both set, is neither.
+  CONSTRAINT quests_special_point_stamp_null_marker CHECK (
+    (
+      legacy_special_point_completed_at_is_null IS NULL
+      OR legacy_special_point_completed_at_is_null
+    )
+    AND (
+      legacy_special_point_completed_at IS NULL
+      OR legacy_special_point_completed_at_is_null IS NULL
     )
   )
 );

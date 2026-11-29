@@ -448,6 +448,7 @@ table quests
   column legacy_payout_resolution_plan_checksum text COLLATE "C"
   column legacy_payout_resolution_started_at timestamp with time zone
   column legacy_special_point_completed_at timestamp with time zone
+  column legacy_special_point_completed_at_is_null boolean
   column legacy_rank_payout_completed_at timestamp with time zone
   column media_command_key text COLLATE "C"
   column media_attempt_token text COLLATE "C"
@@ -495,6 +496,7 @@ table quests
   constraint quests_revision_of_objectid CHECK (revision_of IS NULL OR revision_of ~ '^[0-9a-f]{24}$'::text)
   constraint quests_revision_payload_hash_match CHECK (revision_payload_hash IS NULL OR revision_payload_hash ~ '^[a-f0-9]{64}$'::text)
   constraint quests_rewards_array CHECK (rewards IS NULL OR jsonb_typeof(rewards) = 'array'::text)
+  constraint quests_special_point_stamp_null_marker CHECK ((legacy_special_point_completed_at_is_null IS NULL OR legacy_special_point_completed_at_is_null) AND (legacy_special_point_completed_at IS NULL OR legacy_special_point_completed_at_is_null IS NULL))
   constraint quests_tasks_array CHECK (tasks IS NULL OR jsonb_typeof(tasks) = 'array'::text)
   constraint quests_window_end_null_marker CHECK ((provisional_scoring_window_end_exclusive_at_is_null IS NULL OR provisional_scoring_window_end_exclusive_at_is_null) AND (provisional_scoring_window_end_exclusive_at IS NULL OR provisional_scoring_window_end_exclusive_at_is_null IS NULL))
   index media_attempt_token_1 CREATE INDEX media_attempt_token_1 ON <schema>.quests USING btree (media_attempt_token)

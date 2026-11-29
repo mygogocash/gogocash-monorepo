@@ -72,6 +72,7 @@ const COLUMNS = [
   'legacy_payout_resolution_plan_checksum',
   'legacy_payout_resolution_started_at',
   'legacy_special_point_completed_at',
+  'legacy_special_point_completed_at_is_null',
   'legacy_rank_payout_completed_at',
   'media_command_key',
   'media_attempt_token',
@@ -159,8 +160,13 @@ const EXACT_TEXT = [
   'provisional_scoring_state',
 ] as const satisfies readonly Column[];
 
-/** Not a schema path. Null window end and a missing window end are two rows. */
+/**
+ * Not schema paths. Each is true only when that timestamp is stored null.
+ * Both the timestamp and the marker null means the field is missing.
+ */
 const WINDOW_END_MARKER = 'provisional_scoring_window_end_exclusive_at_is_null';
+const SPECIAL_POINT_STAMP_MARKER = 'legacy_special_point_completed_at_is_null';
+const MARKERS = [WINDOW_END_MARKER, SPECIAL_POINT_STAMP_MARKER] as const;
 
 const TASK_KEYS = [
   'task_key',
@@ -224,6 +230,8 @@ interface IndexFact {
   nullsNotDistinct: boolean;
   /** `pg_get_expr` of the predicate, or null when every row is indexed. */
   predicate: string | null;
+  /** `pg_get_indexdef` with the test schema name removed. */
+  definition: string;
 }
 
 const INDEXES: IndexFact[] = [
@@ -232,44 +240,95 @@ const INDEXES: IndexFact[] = [
     unique: true,
     nullsNotDistinct: true,
     predicate: '(revision_request_key IS NOT NULL)',
+    definition:
+      'CREATE UNIQUE INDEX revision_request_key_1 ON quests USING btree (revision_request_key) NULLS NOT DISTINCT WHERE (revision_request_key IS NOT NULL)',
   },
   {
     name: 'publish_request_key_1',
     unique: true,
     nullsNotDistinct: true,
     predicate: '(publish_request_key IS NOT NULL)',
+    definition:
+      'CREATE UNIQUE INDEX publish_request_key_1 ON quests USING btree (publish_request_key) NULLS NOT DISTINCT WHERE (publish_request_key IS NOT NULL)',
   },
   {
     name: 'revision_of_1_revision_number_1',
     unique: true,
     nullsNotDistinct: true,
     predicate: '((revision_of IS NOT NULL) OR (revision_number IS NOT NULL))',
+    definition:
+      'CREATE UNIQUE INDEX revision_of_1_revision_number_1 ON quests USING btree (revision_of, revision_number) NULLS NOT DISTINCT WHERE ((revision_of IS NOT NULL) OR (revision_number IS NOT NULL))',
   },
   {
     name: 'publication_status_1_start_date_1_end_date_1',
     unique: false,
     nullsNotDistinct: false,
     predicate: null,
+    definition:
+      'CREATE INDEX publication_status_1_start_date_1_end_date_1 ON quests USING btree (publication_status, start_date, end_date)',
   },
   {
     name: 'media_command_key_1',
     unique: false,
     nullsNotDistinct: false,
     predicate: null,
+    definition:
+      'CREATE INDEX media_command_key_1 ON quests USING btree (media_command_key)',
   },
   {
     name: 'media_attempt_token_1',
     unique: false,
     nullsNotDistinct: false,
     predicate: null,
+    definition:
+      'CREATE INDEX media_attempt_token_1 ON quests USING btree (media_attempt_token)',
   },
   {
     name: 'qa_marker_1',
     unique: false,
     nullsNotDistinct: false,
     predicate: null,
+    definition: 'CREATE INDEX qa_marker_1 ON quests USING btree (qa_marker)',
   },
 ];
+
+const INTEGER_COLUMNS = [
+  'revision_number',
+  'revision_source_campaign_revision',
+  'revision_source_config_revision',
+  'campaign_revision',
+  'config_revision',
+  'reward_caps_max_awards_per_user',
+  'reward_caps_max_referrals_per_user',
+  'task_v2_state_frozen_revision',
+  'legacy_payout_reconciliation_version',
+  'reward_distribution_delay_days',
+  'provisional_scoring_projection_version',
+  'provisional_scoring_economics_epoch',
+] as const satisfies readonly Column[];
+
+const TEXT_ARRAY_COLUMNS = [
+  'blocked_decisions',
+  'hidden_backup_offer_ids',
+  'audience_tier_ids',
+] as const satisfies readonly Column[];
+
+const BOOLEAN_COLUMNS = [
+  'reward_status',
+  WINDOW_END_MARKER,
+  SPECIAL_POINT_STAMP_MARKER,
+] as const satisfies readonly Column[];
+
+function columnType(name: Column): string {
+  if ((TIME_COLUMNS as readonly string[]).includes(name)) {
+    return 'timestamp with time zone';
+  }
+  if ((JSONB_COLUMNS as readonly string[]).includes(name)) return 'jsonb';
+  if ((TEXT_ARRAY_COLUMNS as readonly string[]).includes(name)) return 'text[]';
+  if ((BOOLEAN_COLUMNS as readonly string[]).includes(name)) return 'boolean';
+  if ((INTEGER_COLUMNS as readonly string[]).includes(name)) return 'integer';
+  return 'text';
+}
 
 type Row = Record<string, unknown>;
 
@@ -438,7 +497,7 @@ describe('QuestSchema paths on the quests table (#6418 Part 8a)', () => {
     ];
     expect(new Set(columns).size).toBe(columns.length);
     expect(jsonbColumns.sort()).toEqual([...JSONB_COLUMNS].sort());
-    expect([...columns, ...jsonbColumns, WINDOW_END_MARKER].sort()).toEqual(
+    expect([...columns, ...jsonbColumns, ...MARKERS].sort()).toEqual(
       [...COLUMNS].sort(),
     );
   });
@@ -515,9 +574,10 @@ describeLive('the quests table on PostgreSQL (#6418 Part 8a)', () => {
       end_date: instant(2),
     });
 
-  it('builds the columns in order, with no default, and NOT NULL only on id', async () => {
+  it('builds the columns in order, with their types, no default, and NOT NULL only on id', async () => {
     const result = await pool.query(
       `SELECT a.attname AS name, a.attnotnull AS not_null,
+              format_type(a.atttypid, a.atttypmod) AS type,
               pg_get_expr(d.adbin, d.adrelid) AS default_expr,
               CASE WHEN a.attcollation <> ty.typcollation THEN co.collname END AS collation
          FROM pg_attribute a
@@ -534,10 +594,12 @@ describeLive('the quests table on PostgreSQL (#6418 Part 8a)', () => {
     const rows = result.rows as Array<{
       name: string;
       not_null: boolean;
+      type: string;
       default_expr: string | null;
       collation: string | null;
     }>;
     expect(rows.map((row) => row.name)).toEqual([...COLUMNS]);
+    expect(rows.map((row) => row.type)).toEqual(COLUMNS.map(columnType));
     expect(rows.filter((row) => row.not_null).map((row) => row.name)).toEqual([
       'id',
     ]);
@@ -554,7 +616,8 @@ describeLive('the quests table on PostgreSQL (#6418 Part 8a)', () => {
       `SELECT c.relname AS name, i.indisunique AS unique,
               i.indnullsnotdistinct AS nulls_not_distinct,
               i.indisprimary AS primary,
-              pg_get_expr(i.indpred, i.indrelid) AS predicate
+              pg_get_expr(i.indpred, i.indrelid) AS predicate,
+              replace(pg_get_indexdef(i.indexrelid), n.nspname || '.', '') AS definition
          FROM pg_index i
          JOIN pg_class c ON c.oid = i.indexrelid
          JOIN pg_class t ON t.oid = i.indrelid
@@ -569,9 +632,18 @@ describeLive('the quests table on PostgreSQL (#6418 Part 8a)', () => {
       nulls_not_distinct: boolean;
       primary: boolean;
       predicate: string | null;
+      definition: string;
     }>;
-    expect(rows.filter((row) => row.primary).map((row) => row.name)).toEqual([
-      'quests_pkey',
+    expect(rows.filter((row) => row.primary)).toEqual([
+      {
+        name: 'quests_pkey',
+        unique: true,
+        nulls_not_distinct: false,
+        primary: true,
+        predicate: null,
+        definition:
+          'CREATE UNIQUE INDEX quests_pkey ON quests USING btree (id)',
+      },
     ]);
     expect(rows.filter((row) => !row.primary)).toEqual(
       [...INDEXES]
@@ -582,6 +654,7 @@ describeLive('the quests table on PostgreSQL (#6418 Part 8a)', () => {
           nulls_not_distinct: index.nullsNotDistinct,
           primary: false,
           predicate: index.predicate,
+          definition: index.definition,
         })),
     );
   });
@@ -691,7 +764,11 @@ describeLive('the quests table on PostgreSQL (#6418 Part 8a)', () => {
     await insert(decoy());
     await insert(full);
     await insert(omitted);
-    const expectedFull: Row = { ...full, [WINDOW_END_MARKER]: null };
+    const expectedFull: Row = {
+      ...full,
+      [WINDOW_END_MARKER]: null,
+      [SPECIAL_POINT_STAMP_MARKER]: null,
+    };
     for (const column of TIME_COLUMNS) {
       const value = full[column];
       expectedFull[column] =
@@ -885,6 +962,8 @@ describeLive('the quests table on PostgreSQL (#6418 Part 8a)', () => {
       'quests_id_objectid',
     );
     await expectRefused(bare('6418'), '23514', 'quests_id_objectid');
+    await expectRefused(bare(`${idOf(94)}a`), '23514', 'quests_id_objectid');
+    await expectRefused(bare(`x${idOf(95)}`), '23514', 'quests_id_objectid');
     await expectRefused(
       bare(idOf(50), { revision_of: '6418ABCDEF00000000000002' }),
       '23514',
@@ -892,6 +971,16 @@ describeLive('the quests table on PostgreSQL (#6418 Part 8a)', () => {
     );
     await expectRefused(
       bare(idOf(51), { revision_of: `${idOf(93)} ` }),
+      '23514',
+      'quests_revision_of_objectid',
+    );
+    await expectRefused(
+      bare(idOf(53), { revision_of: `${idOf(96)}a` }),
+      '23514',
+      'quests_revision_of_objectid',
+    );
+    await expectRefused(
+      bare(idOf(54), { revision_of: `x${idOf(97)}` }),
       '23514',
       'quests_revision_of_objectid',
     );
@@ -912,6 +1001,16 @@ describeLive('the quests table on PostgreSQL (#6418 Part 8a)', () => {
       );
       await expectRefused(
         bare(idOf(61), { [column]: hashOf('e').slice(0, 63) }),
+        '23514',
+        `quests_${column}_match`,
+      );
+      await expectRefused(
+        bare(idOf(63), { [column]: `${hashOf('e')}a` }),
+        '23514',
+        `quests_${column}_match`,
+      );
+      await expectRefused(
+        bare(idOf(64), { [column]: `x${hashOf('e')}` }),
         '23514',
         `quests_${column}_match`,
       );
@@ -978,61 +1077,160 @@ describeLive('the quests table on PostgreSQL (#6418 Part 8a)', () => {
     expect(await count()).toBe(2);
   });
 
+  it('keeps a paid stamp, a stored null and a missing stamp as three rows', async () => {
+    await insert(decoy());
+    await insert(
+      bare(idOf(12), {
+        legacy_special_point_completed_at: instant(31),
+      }),
+    );
+    await insert(
+      bare(idOf(13), {
+        legacy_special_point_completed_at_is_null: true,
+      }),
+    );
+    await insert(bare(idOf(14)));
+    expect(
+      (await stored())
+        .filter((row) => row.id !== DECOY_ID)
+        .map((row) => [
+          row.id,
+          row.legacy_special_point_completed_at,
+          row.legacy_special_point_completed_at_is_null,
+        ]),
+    ).toEqual([
+      [idOf(12), instant(31).toISOString(), null],
+      [idOf(13), null, true],
+      [idOf(14), null, null],
+    ]);
+  });
+
+  it('refuses a paid-stamp marker that disagrees with the timestamp', async () => {
+    await insert(decoy());
+    await expectRefused(
+      bare(idOf(83), {
+        legacy_special_point_completed_at: instant(83),
+        legacy_special_point_completed_at_is_null: true,
+      }),
+      '23514',
+      'quests_special_point_stamp_null_marker',
+    );
+    await expectRefused(
+      bare(idOf(84), {
+        legacy_special_point_completed_at_is_null: false,
+      }),
+      '23514',
+      'quests_special_point_stamp_null_marker',
+    );
+    await insert(
+      bare(idOf(89), {
+        legacy_special_point_completed_at_is_null: true,
+      }),
+    );
+    expect(await count()).toBe(2);
+  });
+
+  it('refuses a fraction in an integer column and keeps the row count', async () => {
+    await insert(decoy());
+    const before = await count();
+    await expect(
+      insert(bare(idOf(88), { revision_number: 1.5 })),
+    ).rejects.toMatchObject({ code: '22P02' });
+    expect(await count()).toBe(before);
+    expect((await stored()).find((row) => row.id === DECOY_ID)?.name).toBe(
+      'decoy',
+    );
+  });
+
   it('stores the enums, mins, max lengths and untrimmed name a Mongoose save would change or refuse', async () => {
     await insert(decoy());
     const raw: Row = bare(idOf(85), {
-      name: '  GGQ August  ',
+      name: `  ${'n'.repeat(121)}`,
       revision_number: 0,
+      revision_source_campaign_revision: -1,
+      revision_source_config_revision: -1,
+      campaign_revision: -1,
+      config_revision: -1,
       reward_caps_max_awards_per_user: 0,
+      reward_caps_max_referrals_per_user: 0,
       description_en: 'e'.repeat(161),
+      description_th: 'd'.repeat(161),
       revision_reason: 'r'.repeat(501),
       reward_model: 'legacy',
       quest_type: 'nope',
       timezone: 'UTC',
       audience_kind: 'everyone',
       publication_status: 'secret',
+      task_v2_state_frozen_reason: 'nope',
+      legacy_payout_reconciliation_status: 'nope',
+      reward_distribution_mode: 'nope',
       provisional_scoring_policy: 'other',
       provisional_scoring_state: 'final',
+      provisional_scoring_projection_version: 0,
+      provisional_scoring_economics_epoch: 0,
       tasks: [
         {
           points: 0,
           extra_point: 1,
           task_type: 'visit',
+          completion_rule: 'nope',
+          spend_scope: 'nope',
+          target_thb_minor: 0,
+          partner_key: 'p'.repeat(65),
+          action_key: 'a'.repeat(65),
           sort_order: -1,
           wording: 'w'.repeat(141),
+          wording_en: 'e'.repeat(141),
+          wording_th: 't'.repeat(141),
         },
       ],
       rewards: [{ rank: 0, reward: -1, currency: '' }],
       blocked_decisions: null,
-      campaign_revision: null,
     });
     await insert(raw);
     const storedRow = (await stored()).find((row) => row.id === idOf(85));
     expect(storedRow).toMatchObject({
-      name: '  GGQ August  ',
+      name: `  ${'n'.repeat(121)}`,
       revision_number: 0,
+      revision_source_campaign_revision: -1,
+      revision_source_config_revision: -1,
+      campaign_revision: -1,
+      config_revision: -1,
       reward_caps_max_awards_per_user: 0,
+      reward_caps_max_referrals_per_user: 0,
       description_en: 'e'.repeat(161),
+      description_th: 'd'.repeat(161),
       revision_reason: 'r'.repeat(501),
       reward_model: 'legacy',
       quest_type: 'nope',
       timezone: 'UTC',
       audience_kind: 'everyone',
       publication_status: 'secret',
+      task_v2_state_frozen_reason: 'nope',
+      legacy_payout_reconciliation_status: 'nope',
+      reward_distribution_mode: 'nope',
       provisional_scoring_policy: 'other',
       provisional_scoring_state: 'final',
+      provisional_scoring_projection_version: 0,
+      provisional_scoring_economics_epoch: 0,
       tasks: [
         {
           points: 0,
           extra_point: 1,
           task_type: 'visit',
+          completion_rule: 'nope',
+          spend_scope: 'nope',
+          target_thb_minor: 0,
+          partner_key: 'p'.repeat(65),
+          action_key: 'a'.repeat(65),
           sort_order: -1,
           wording: 'w'.repeat(141),
+          wording_en: 'e'.repeat(141),
+          wording_th: 't'.repeat(141),
         },
       ],
       rewards: [{ rank: 0, reward: -1, currency: '' }],
       blocked_decisions: null,
-      campaign_revision: null,
     });
     expect((await stored()).find((row) => row.id === DECOY_ID)?.name).toBe(
       'decoy',
