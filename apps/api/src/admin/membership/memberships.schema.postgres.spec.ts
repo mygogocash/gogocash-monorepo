@@ -83,6 +83,8 @@ interface MembershipRow {
   provider_snapshot_sha256: string | null;
   created_at: string | null;
   updated_at: string | null;
+  stored_null_keys: string[] | null;
+  extra: unknown;
 }
 
 interface TierRow {
@@ -127,6 +129,8 @@ const FULL_MEMBERSHIP: MembershipRow = {
   provider_snapshot_sha256: SHA256,
   created_at: '2026-09-10T11:12:13.014Z',
   updated_at: '2026-10-11T12:13:14.015Z',
+  stored_null_keys: null,
+  extra: null,
 };
 
 const DECOY_MEMBERSHIP: MembershipRow = {
@@ -156,6 +160,8 @@ const DECOY_MEMBERSHIP: MembershipRow = {
   provider_snapshot_sha256: null,
   created_at: '2020-09-10T00:00:00.114Z',
   updated_at: '2020-10-11T00:00:00.115Z',
+  stored_null_keys: null,
+  extra: null,
 };
 
 const FULL_TIER: TierRow = {
@@ -190,6 +196,357 @@ const DECOY_TIER: TierRow = {
 
 const SEEDED_MEMBERSHIPS = [FULL_MEMBERSHIP, DECOY_MEMBERSHIP];
 const SEEDED_TIERS = [FULL_TIER, DECOY_TIER];
+
+const CATALOG_COLUMNS: unknown[] = [
+  {
+    table: 'membership_tiers',
+    name: 'id',
+    type: 'text',
+    not_null: true,
+  },
+  {
+    table: 'membership_tiers',
+    name: 'name',
+    type: 'text',
+    not_null: false,
+  },
+  {
+    table: 'membership_tiers',
+    name: 'price',
+    type: 'exact_decimal',
+    not_null: false,
+  },
+  {
+    table: 'membership_tiers',
+    name: 'currency',
+    type: 'text',
+    not_null: false,
+  },
+  {
+    table: 'membership_tiers',
+    name: 'benefits',
+    type: 'text[]',
+    not_null: false,
+  },
+  {
+    table: 'membership_tiers',
+    name: 'cashback_bonus_percent',
+    type: 'exact_decimal',
+    not_null: false,
+  },
+  {
+    table: 'membership_tiers',
+    name: 'is_active',
+    type: 'boolean',
+    not_null: false,
+  },
+  {
+    table: 'membership_tiers',
+    name: 'sort_order',
+    type: 'double precision',
+    not_null: false,
+  },
+  {
+    table: 'membership_tiers',
+    name: 'assignment_fence',
+    type: 'integer',
+    not_null: false,
+  },
+  {
+    table: 'membership_tiers',
+    name: 'extra',
+    type: 'jsonb',
+    not_null: false,
+  },
+  {
+    table: 'membership_tiers',
+    name: 'created_at',
+    type: 'timestamp with time zone',
+    not_null: false,
+  },
+  {
+    table: 'membership_tiers',
+    name: 'updated_at',
+    type: 'timestamp with time zone',
+    not_null: false,
+  },
+  {
+    table: 'memberships',
+    name: 'id',
+    type: 'text',
+    not_null: true,
+  },
+  {
+    table: 'memberships',
+    name: 'user_id',
+    type: 'text',
+    not_null: false,
+  },
+  {
+    table: 'memberships',
+    name: 'tier_id',
+    type: 'text',
+    not_null: false,
+  },
+  {
+    table: 'memberships',
+    name: 'tier_assignment_started_at',
+    type: 'timestamp with time zone',
+    not_null: false,
+  },
+  {
+    table: 'memberships',
+    name: 'status',
+    type: 'text',
+    not_null: false,
+  },
+  {
+    table: 'memberships',
+    name: 'start_date',
+    type: 'timestamp with time zone',
+    not_null: false,
+  },
+  {
+    table: 'memberships',
+    name: 'end_date',
+    type: 'timestamp with time zone',
+    not_null: false,
+  },
+  {
+    table: 'memberships',
+    name: 'cancelled_at',
+    type: 'timestamp with time zone',
+    not_null: false,
+  },
+  {
+    table: 'memberships',
+    name: 'cancellation_reason',
+    type: 'text',
+    not_null: false,
+  },
+  {
+    table: 'memberships',
+    name: 'source',
+    type: 'text',
+    not_null: false,
+  },
+  {
+    table: 'memberships',
+    name: 'provider_app_user_id',
+    type: 'text',
+    not_null: false,
+  },
+  {
+    table: 'memberships',
+    name: 'provider_entitlement_id',
+    type: 'text',
+    not_null: false,
+  },
+  {
+    table: 'memberships',
+    name: 'provider_product_id',
+    type: 'text',
+    not_null: false,
+  },
+  {
+    table: 'memberships',
+    name: 'provider_store',
+    type: 'text',
+    not_null: false,
+  },
+  {
+    table: 'memberships',
+    name: 'provider_management_url',
+    type: 'text',
+    not_null: false,
+  },
+  {
+    table: 'memberships',
+    name: 'provider_environment',
+    type: 'text',
+    not_null: false,
+  },
+  {
+    table: 'memberships',
+    name: 'provider_status',
+    type: 'text',
+    not_null: false,
+  },
+  {
+    table: 'memberships',
+    name: 'will_renew',
+    type: 'boolean',
+    not_null: false,
+  },
+  {
+    table: 'memberships',
+    name: 'original_purchase_at',
+    type: 'timestamp with time zone',
+    not_null: false,
+  },
+  {
+    table: 'memberships',
+    name: 'last_verified_at',
+    type: 'timestamp with time zone',
+    not_null: false,
+  },
+  {
+    table: 'memberships',
+    name: 'provider_observed_at',
+    type: 'timestamp with time zone',
+    not_null: false,
+  },
+  {
+    table: 'memberships',
+    name: 'benefits_terminated_at',
+    type: 'timestamp with time zone',
+    not_null: false,
+  },
+  {
+    table: 'memberships',
+    name: 'provider_entitlement_periods',
+    type: 'jsonb',
+    not_null: false,
+  },
+  {
+    table: 'memberships',
+    name: 'provider_snapshot_sha256',
+    type: 'text',
+    not_null: false,
+  },
+  {
+    table: 'memberships',
+    name: 'created_at',
+    type: 'timestamp with time zone',
+    not_null: false,
+  },
+  {
+    table: 'memberships',
+    name: 'updated_at',
+    type: 'timestamp with time zone',
+    not_null: false,
+  },
+  {
+    table: 'memberships',
+    name: 'stored_null_keys',
+    type: 'text[]',
+    not_null: false,
+  },
+  {
+    table: 'memberships',
+    name: 'extra',
+    type: 'jsonb',
+    not_null: false,
+  },
+];
+const CATALOG_CHECKS: unknown[] = [
+  {
+    table: 'membership_tiers',
+    name: 'membership_tiers_extra_object',
+    definition: "CHECK (extra IS NULL OR jsonb_typeof(extra) = 'object'::text)",
+  },
+  {
+    table: 'membership_tiers',
+    name: 'membership_tiers_id_objectid',
+    definition: "CHECK (id ~ '^[0-9a-f]{24}$'::text)",
+  },
+  {
+    table: 'memberships',
+    name: 'memberships_end_date_stored_null',
+    definition:
+      "CHECK (stored_null_keys IS NULL OR NOT ('end_date'::text = ANY (stored_null_keys)) OR end_date IS NULL)",
+  },
+  {
+    table: 'memberships',
+    name: 'memberships_extra_object',
+    definition: "CHECK (extra IS NULL OR jsonb_typeof(extra) = 'object'::text)",
+  },
+  {
+    table: 'memberships',
+    name: 'memberships_id_objectid',
+    definition: "CHECK (id ~ '^[0-9a-f]{24}$'::text)",
+  },
+  {
+    table: 'memberships',
+    name: 'memberships_original_purchase_at_stored_null',
+    definition:
+      "CHECK (stored_null_keys IS NULL OR NOT ('original_purchase_at'::text = ANY (stored_null_keys)) OR original_purchase_at IS NULL)",
+  },
+  {
+    table: 'memberships',
+    name: 'memberships_periods_array',
+    definition:
+      "CHECK (provider_entitlement_periods IS NULL OR jsonb_typeof(provider_entitlement_periods) = 'array'::text)",
+  },
+  {
+    table: 'memberships',
+    name: 'memberships_periods_elements',
+    definition:
+      'CHECK (provider_entitlement_periods IS NULL OR jsonb_typeof(provider_entitlement_periods) <> \'array\'::text OR NOT jsonb_path_exists(provider_entitlement_periods, \'$[*]?((@.type() != "object" || ((exists (@."environment") && @."environment".type() != "null") && @."environment" != "production") && @."environment" != "sandbox") || (exists (@."tier_id") && @."tier_id".type() != "null") && (@."tier_id".type() != "string" || !(@."tier_id" like_regex "^[a-f0-9]{24}$")))\'::jsonpath))',
+  },
+  {
+    table: 'memberships',
+    name: 'memberships_provider_store_stored_null',
+    definition:
+      "CHECK (stored_null_keys IS NULL OR NOT ('provider_store'::text = ANY (stored_null_keys)) OR provider_store IS NULL)",
+  },
+  {
+    table: 'memberships',
+    name: 'memberships_stored_null_keys_known',
+    definition:
+      "CHECK (stored_null_keys IS NULL OR stored_null_keys <@ ARRAY['end_date'::text, 'original_purchase_at'::text, 'provider_store'::text, 'will_renew'::text])",
+  },
+  {
+    table: 'memberships',
+    name: 'memberships_tier_id_objectid',
+    definition: "CHECK (tier_id IS NULL OR tier_id ~ '^[0-9a-f]{24}$'::text)",
+  },
+  {
+    table: 'memberships',
+    name: 'memberships_user_id_objectid',
+    definition: "CHECK (user_id IS NULL OR user_id ~ '^[0-9a-f]{24}$'::text)",
+  },
+  {
+    table: 'memberships',
+    name: 'memberships_will_renew_stored_null',
+    definition:
+      "CHECK (stored_null_keys IS NULL OR NOT ('will_renew'::text = ANY (stored_null_keys)) OR will_renew IS NULL)",
+  },
+];
+const CATALOG_INDEXES: unknown[] = [
+  {
+    table: 'membership_tiers',
+    name: 'membership_tiers_pkey',
+    unique: true,
+    primary: true,
+    definition:
+      'CREATE UNIQUE INDEX membership_tiers_pkey ON membership_tiers USING btree (id)',
+  },
+  {
+    table: 'memberships',
+    name: 'gogopass_revenuecat_refresh',
+    unique: false,
+    primary: false,
+    definition:
+      "CREATE INDEX gogopass_revenuecat_refresh ON memberships USING btree (source, provider_environment, provider_entitlement_id, provider_product_id, last_verified_at NULLS FIRST, id) WHERE ((source = 'revenuecat'::text) AND (provider_app_user_id IS NOT NULL))",
+  },
+  {
+    table: 'memberships',
+    name: 'memberships_pkey',
+    unique: true,
+    primary: true,
+    definition:
+      'CREATE UNIQUE INDEX memberships_pkey ON memberships USING btree (id)',
+  },
+  {
+    table: 'memberships',
+    name: 'uniq_membership_user_id',
+    unique: true,
+    primary: false,
+    definition:
+      'CREATE UNIQUE INDEX uniq_membership_user_id ON memberships USING btree (user_id) NULLS NOT DISTINCT',
+  },
+];
 
 describeLive(
   'memberships and membership_tiers on PostgreSQL (#6417 Part 6a)',
@@ -237,7 +594,7 @@ describeLive(
          provider_status, will_renew, original_purchase_at, last_verified_at,
          provider_observed_at, benefits_terminated_at,
          provider_entitlement_periods, provider_snapshot_sha256,
-         created_at, updated_at
+         created_at, updated_at, stored_null_keys, extra
        ) VALUES (
          $1, $2, $3, $4::timestamptz, $5,
          $6::timestamptz, $7::timestamptz, $8::timestamptz, $9, $10,
@@ -246,7 +603,7 @@ describeLive(
          $17, $18, $19::timestamptz, $20::timestamptz,
          $21::timestamptz, $22::timestamptz,
          $23::jsonb, $24,
-         $25::timestamptz, $26::timestamptz
+         $25::timestamptz, $26::timestamptz, $27::text[], $28::jsonb
        )`,
         [
           row.id,
@@ -277,6 +634,8 @@ describeLive(
           row.provider_snapshot_sha256,
           row.created_at,
           row.updated_at,
+          row.stored_null_keys,
+          row.extra === null ? null : JSON.stringify(row.extra),
         ],
       );
     }
@@ -314,6 +673,7 @@ describeLive(
               provider_product_id, provider_store, provider_management_url,
               provider_environment, provider_status, will_renew,
               provider_entitlement_periods, provider_snapshot_sha256,
+              stored_null_keys, extra,
               to_char(tier_assignment_started_at AT TIME ZONE 'UTC', '${UTC_INSTANT}')
                 AS tier_assignment_started_at,
               to_char(start_date AT TIME ZONE 'UTC', '${UTC_INSTANT}') AS start_date,
@@ -447,11 +807,8 @@ describeLive(
       await expectSeedUnchanged();
     });
 
-    it('refuses a membership with no user_id (23502) and a tier with no name (23502)', async () => {
+    it('stores one membership with a null user_id, refuses a second with 23505, and stores a tier with no name', async () => {
       await seedAndRead();
-      // A not-null violation carries no constraint field (only a unique
-      // violation does). The name is the catalog's; the refusal is the SQLSTATE
-      // and the rows that stay.
       const names = await pool.query(
         `SELECT c.conname AS name
          FROM pg_constraint c
@@ -465,49 +822,71 @@ describeLive(
       );
       expect(names.rows).toEqual([
         { name: 'membership_tiers_id_not_null' },
-        { name: 'membership_tiers_name_not_null' },
         { name: 'memberships_id_not_null' },
-        { name: 'memberships_user_id_not_null' },
       ]);
-      const membership = await refused(
+      await pool.query(`INSERT INTO ${memberships()} (id) VALUES ($1)`, [
+        id('a', 4),
+      ]);
+      const second = await refused(
         `INSERT INTO ${memberships()} (id) VALUES ($1)`,
-        [id('a', 4)],
+        [id('a', 5)],
       );
-      expect(sqlStateOf(membership)).toBe('23502');
-      expect(uniqueViolationName(membership)).toBeUndefined();
-      const tier = await refused(`INSERT INTO ${tiers()} (id) VALUES ($1)`, [
-        id('d', 4),
+      expectRefusal(second, '23505', 'uniq_membership_user_id');
+      await pool.query(`INSERT INTO ${tiers()} (id) VALUES ($1)`, [id('d', 4)]);
+      const stored = await readMemberships();
+      expect(stored.find((row) => row.id === id('a', 4))?.user_id).toBeNull();
+      expect(stored.map((row) => row.id)).toEqual([
+        id('a', 1),
+        id('a', 2),
+        id('a', 4),
       ]);
-      expect(sqlStateOf(tier)).toBe('23502');
-      expect(uniqueViolationName(tier)).toBeUndefined();
-      await expectSeedUnchanged();
+      expect((await readTiers()).find((row) => row.id === id('d', 4))).toEqual({
+        id: id('d', 4),
+        name: null,
+        price: null,
+        currency: null,
+        benefits: null,
+        cashback_bonus_percent: null,
+        is_active: null,
+        sort_order: null,
+        assignment_fence: null,
+        extra: null,
+        created_at: null,
+        updated_at: null,
+      });
     });
 
-    it('stores Cancelled and cancelled as two statuses, and refuses source Revenuecat', async () => {
+    it('stores expired and Cancelled as two statuses, and stores source RevenueCat', async () => {
       await seedAndRead();
       expect(SEEDED_MEMBERSHIPS.map((row) => row.status)).toEqual([
         'expired',
         'Cancelled',
       ]);
-      const error = await refused(
-        `INSERT INTO ${memberships()} (id, user_id, source) VALUES ($1, $2, $3)`,
-        [id('a', 4), id('b', 4), 'Revenuecat'],
+      const accepted = await refused(
+        `INSERT INTO ${memberships()} (id, user_id, source) VALUES ($1, $2, 'RevenueCat')`,
+        [id('a', 4), id('b', 4)],
       );
-      expectRefusal(error, '23514', 'memberships_source_known');
-      await expectSeedUnchanged();
+      expect(sqlStateOf(accepted)).toBeUndefined();
+      const stored = await readMemberships();
+      expect(stored.find((row) => row.id === id('a', 4))?.source).toBe(
+        'RevenueCat',
+      );
+      expect(stored.filter((row) => row.id !== id('a', 4))).toEqual(
+        SEEDED_MEMBERSHIPS,
+      );
     });
 
-    it('refuses provider_environment Production and stores production, sandbox and null', async () => {
+    it('stores provider_environment Production, production, sandbox and null', async () => {
       await seedAndRead();
       expect(SEEDED_MEMBERSHIPS.map((row) => row.provider_environment)).toEqual(
         ['sandbox', null],
       );
-      const bad = await refused(
+      const accepted = await refused(
         `INSERT INTO ${memberships()} (id, user_id, provider_environment)
-       VALUES ($1, $2, 'Production')`,
+         VALUES ($1, $2, 'Production')`,
         [id('a', 4), id('b', 4)],
       );
-      expectRefusal(bad, '23514', 'memberships_provider_environment_known');
+      expect(sqlStateOf(accepted)).toBeUndefined();
       await insertMembership({
         ...DECOY_MEMBERSHIP,
         id: id('a', 5),
@@ -518,34 +897,67 @@ describeLive(
       expect(stored.map((row) => row.provider_environment)).toEqual([
         'sandbox',
         null,
+        'Production',
         'production',
       ]);
     });
 
-    it('refuses a management url that does not start with https://', async () => {
+    it('stores an http management url and an empty one', async () => {
       await seedAndRead();
-      const error = await refused(
+      const httpUrl = await refused(
         `INSERT INTO ${memberships()} (id, user_id, provider_management_url)
-       VALUES ($1, $2, $3)`,
-        [id('a', 4), id('b', 4), 'http://manage.example.test/path'],
+         VALUES ($1, $2, 'http://manage.example.test/path')`,
+        [id('a', 4), id('b', 4)],
       );
-      expectRefusal(
-        error,
-        '23514',
-        'memberships_provider_management_url_https',
+      expect(sqlStateOf(httpUrl)).toBeUndefined();
+      const emptyUrl = await refused(
+        `INSERT INTO ${memberships()} (id, user_id, provider_management_url)
+         VALUES ($1, $2, '')`,
+        [id('a', 5), id('b', 5)],
       );
-      await expectSeedUnchanged();
+      expect(sqlStateOf(emptyUrl)).toBeUndefined();
+      const stored = await readMemberships();
+      expect(
+        stored.find((row) => row.id === id('a', 4))?.provider_management_url,
+      ).toBe('http://manage.example.test/path');
+      expect(
+        stored.find((row) => row.id === id('a', 5))?.provider_management_url,
+      ).toBe('');
+      expect(
+        stored.filter((row) => row.id !== id('a', 4) && row.id !== id('a', 5)),
+      ).toEqual(SEEDED_MEMBERSHIPS);
     });
 
-    it('refuses a snapshot sha256 that is not 64 lowercase hex, including must-not-export', async () => {
+    it('stores must-not-export, an empty sha256 and an upper-case digest', async () => {
       await seedAndRead();
-      const error = await refused(
+      const plain = await refused(
         `INSERT INTO ${memberships()} (id, user_id, provider_snapshot_sha256)
-       VALUES ($1, $2, $3)`,
-        [id('a', 4), id('b', 4), 'must-not-export'],
+         VALUES ($1, $2, 'must-not-export')`,
+        [id('a', 4), id('b', 4)],
       );
-      expectRefusal(error, '23514', 'memberships_provider_snapshot_sha256_hex');
-      await expectSeedUnchanged();
+      expect(sqlStateOf(plain)).toBeUndefined();
+      await insertMembership({
+        ...DECOY_MEMBERSHIP,
+        id: id('a', 5),
+        user_id: id('b', 5),
+        provider_snapshot_sha256: '',
+      });
+      await insertMembership({
+        ...DECOY_MEMBERSHIP,
+        id: id('a', 6),
+        user_id: id('b', 6),
+        provider_snapshot_sha256: SHA256.toUpperCase(),
+      });
+      const stored = await readMemberships();
+      expect(
+        stored.find((row) => row.id === id('a', 4))?.provider_snapshot_sha256,
+      ).toBe('must-not-export');
+      expect(
+        stored.find((row) => row.id === id('a', 5))?.provider_snapshot_sha256,
+      ).toBe('');
+      expect(
+        stored.find((row) => row.id === id('a', 6))?.provider_snapshot_sha256,
+      ).toBe(SHA256.toUpperCase());
     });
 
     it('refuses a periods value that is not an array', async () => {
@@ -646,6 +1058,8 @@ describeLive(
         provider_snapshot_sha256: null,
         created_at: null,
         updated_at: null,
+        stored_null_keys: null,
+        extra: null,
       });
       expect(stored.filter((row) => row.id < id('a', 7))).toEqual(
         SEEDED_MEMBERSHIPS,
@@ -767,7 +1181,7 @@ describeLive(
           name: 'gogopass_revenuecat_refresh',
           unique: false,
           definition: expect.stringContaining(
-            '(source, provider_environment, provider_entitlement_id, provider_product_id, last_verified_at, id)',
+            '(source, provider_environment, provider_entitlement_id, provider_product_id, last_verified_at NULLS FIRST, id)',
           ),
         },
         {
@@ -781,10 +1195,14 @@ describeLive(
       );
       expect(refresh?.definition).toContain(`source = 'revenuecat'::text`);
       expect(refresh?.definition).toContain('provider_app_user_id IS NOT NULL');
+      expect(refresh?.definition).toContain(' AND ');
+      expect(refresh?.definition).not.toContain(' OR ');
       expect(refresh?.definition).not.toMatch(/UNIQUE/i);
-      expect(
-        defs.find((row) => row.name === 'uniq_membership_user_id')?.definition,
-      ).not.toContain('WHERE');
+      const memberKey = defs.find(
+        (row) => row.name === 'uniq_membership_user_id',
+      );
+      expect(memberKey?.definition).toContain('NULLS NOT DISTINCT');
+      expect(memberKey?.definition).not.toContain('WHERE');
 
       await insertMembership({
         ...FULL_MEMBERSHIP,
@@ -893,6 +1311,199 @@ describeLive(
         [schema],
       );
       expect(defaults.rows).toEqual([]);
+    });
+
+    it('refuses a second row with the same primary key on each table', async () => {
+      await seedAndRead();
+      const membership = await refused(
+        `INSERT INTO ${memberships()} (id, user_id) VALUES ($1, $2)`,
+        [FULL_MEMBERSHIP.id, id('b', 4)],
+      );
+      expectRefusal(membership, '23505', 'memberships_pkey');
+      const tier = await refused(
+        `INSERT INTO ${tiers()} (id, name) VALUES ($1, $2)`,
+        [FULL_TIER.id, 'Other'],
+      );
+      expectRefusal(tier, '23505', 'membership_tiers_pkey');
+      await expectSeedUnchanged();
+    });
+
+    it('refuses a 25-character user id, and a period tier_id that is not 24 lowercase hex', async () => {
+      await seedAndRead();
+      const longId = await refused(
+        `INSERT INTO ${memberships()} (id, user_id) VALUES ($1, $2)`,
+        [id('a', 4), `${id('b', 4)}a`],
+      );
+      expectRefusal(longId, '23514', 'memberships_user_id_objectid');
+      const upper = await refused(
+        `INSERT INTO ${memberships()} (id, user_id, provider_entitlement_periods)
+         VALUES ($1, $2, $3::jsonb)`,
+        [
+          id('a', 4),
+          id('b', 4),
+          JSON.stringify([{ tier_id: id('c', 4).toUpperCase() }]),
+        ],
+      );
+      expectRefusal(upper, '23514', 'memberships_periods_elements');
+      const numberTier = await refused(
+        `INSERT INTO ${memberships()} (id, user_id, provider_entitlement_periods)
+         VALUES ($1, $2, $3::jsonb)`,
+        [id('a', 4), id('b', 4), JSON.stringify([{ tier_id: 1 }])],
+      );
+      expectRefusal(numberTier, '23514', 'memberships_periods_elements');
+      const longTier = await refused(
+        `INSERT INTO ${memberships()} (id, user_id, provider_entitlement_periods)
+         VALUES ($1, $2, $3::jsonb)`,
+        [
+          id('a', 4),
+          id('b', 4),
+          JSON.stringify([{ tier_id: `${id('c', 4)}a` }]),
+        ],
+      );
+      expectRefusal(longTier, '23514', 'memberships_periods_elements');
+      await expectSeedUnchanged();
+    });
+
+    it('keeps a stored null apart from a missing field for the four GoGoPass answers', async () => {
+      await seedAndRead();
+      const keys = [
+        'end_date',
+        'original_purchase_at',
+        'provider_store',
+        'will_renew',
+      ];
+      await insertMembership({
+        ...DECOY_MEMBERSHIP,
+        id: id('a', 4),
+        user_id: id('b', 4),
+        end_date: null,
+        original_purchase_at: null,
+        provider_store: null,
+        will_renew: null,
+        stored_null_keys: keys,
+      });
+      await insertMembership({
+        ...DECOY_MEMBERSHIP,
+        id: id('a', 5),
+        user_id: id('b', 5),
+        end_date: null,
+        original_purchase_at: null,
+        provider_store: null,
+        will_renew: null,
+        stored_null_keys: null,
+      });
+      const stored = await readMemberships();
+      const marked = stored.find((row) => row.id === id('a', 4));
+      const missing = stored.find((row) => row.id === id('a', 5));
+      expect(marked?.stored_null_keys).toEqual(keys);
+      expect(marked?.end_date).toBeNull();
+      expect(marked?.will_renew).toBeNull();
+      expect(missing?.stored_null_keys).toBeNull();
+      expect(missing?.provider_store).toBeNull();
+      const clash = await refused(
+        `INSERT INTO ${memberships()} (id, user_id, provider_store, stored_null_keys)
+         VALUES ($1, $2, 'app_store', ARRAY['provider_store'])`,
+        [id('a', 6), id('b', 6)],
+      );
+      expectRefusal(clash, '23514', 'memberships_provider_store_stored_null');
+      const unknown = await refused(
+        `INSERT INTO ${memberships()} (id, user_id, stored_null_keys)
+         VALUES ($1, $2, ARRAY['status'])`,
+        [id('a', 7), id('b', 7)],
+      );
+      expectRefusal(unknown, '23514', 'memberships_stored_null_keys_known');
+      expect(
+        (await readMemberships()).filter(
+          (row) => row.id !== id('a', 4) && row.id !== id('a', 5),
+        ),
+      ).toEqual(SEEDED_MEMBERSHIPS);
+    });
+
+    it('stores a membership extra environment and a fractional sort_order past int4', async () => {
+      await seedAndRead();
+      await insertMembership({
+        ...DECOY_MEMBERSHIP,
+        id: id('a', 4),
+        user_id: id('b', 4),
+        extra: { environment: 'production' },
+      });
+      const extra = await refused(
+        `INSERT INTO ${memberships()} (id, user_id, extra) VALUES ($1, $2, $3::jsonb)`,
+        [id('a', 5), id('b', 5), JSON.stringify(['not-an-object'])],
+      );
+      expectRefusal(extra, '23514', 'memberships_extra_object');
+      await pool.query(
+        `INSERT INTO ${tiers()} (id, name, sort_order) VALUES ($1, 'Fraction', $2)`,
+        [id('d', 9), 1.5],
+      );
+      await pool.query(
+        `INSERT INTO ${tiers()} (id, name, sort_order) VALUES ($1, 'Wide', $2)`,
+        [id('d', 10), 2147483648],
+      );
+      const membershipsStored = await readMemberships();
+      expect(
+        membershipsStored.find((row) => row.id === id('a', 4))?.extra,
+      ).toEqual({
+        environment: 'production',
+      });
+      const tiersStored = await readTiers();
+      expect(tiersStored.find((row) => row.id === id('d', 9))?.sort_order).toBe(
+        1.5,
+      );
+      expect(
+        tiersStored.find((row) => row.id === id('d', 10))?.sort_order,
+      ).toBe(2147483648);
+    });
+
+    it('pins every column, check and index definition', async () => {
+      const columns = await pool.query(
+        `SELECT t.relname AS table, a.attname AS name,
+                CASE WHEN ty.typtype = 'd' THEN ty.typname::text
+                     ELSE format_type(a.atttypid, a.atttypmod) END AS type,
+                a.attnotnull AS not_null
+           FROM pg_attribute a
+           JOIN pg_class t ON t.oid = a.attrelid
+           JOIN pg_namespace n ON n.oid = t.relnamespace
+           JOIN pg_type ty ON ty.oid = a.atttypid
+          WHERE n.nspname = $1
+            AND t.relname IN ('memberships', 'membership_tiers')
+            AND a.attnum > 0 AND NOT a.attisdropped
+          ORDER BY t.relname, a.attnum`,
+        [schema],
+      );
+      const checks = await pool.query(
+        `SELECT t.relname AS table, c.conname AS name,
+                pg_get_constraintdef(c.oid, true) AS definition
+           FROM pg_constraint c
+           JOIN pg_class t ON t.oid = c.conrelid
+           JOIN pg_namespace n ON n.oid = t.relnamespace
+          WHERE n.nspname = $1
+            AND t.relname IN ('memberships', 'membership_tiers')
+            AND c.contype = 'c'
+          ORDER BY t.relname, c.conname`,
+        [schema],
+      );
+      const indexes = await pool.query(
+        `SELECT t.relname AS table, ic.relname AS name, i.indisunique AS unique,
+                i.indisprimary AS primary,
+                pg_get_indexdef(ic.oid) AS definition
+           FROM pg_index i
+           JOIN pg_class ic ON ic.oid = i.indexrelid
+           JOIN pg_class t ON t.oid = i.indrelid
+           JOIN pg_namespace n ON n.oid = t.relnamespace
+          WHERE n.nspname = $1
+            AND t.relname IN ('memberships', 'membership_tiers')
+          ORDER BY t.relname, ic.relname`,
+        [schema],
+      );
+      const strip = (definition: string) =>
+        definition.replaceAll(`"${schema}".`, '').replaceAll(`${schema}.`, '');
+      const indexRows = (indexes.rows as Array<{ definition: string }>).map(
+        (row) => ({ ...row, definition: strip(row.definition) }),
+      );
+      expect(columns.rows).toEqual(CATALOG_COLUMNS);
+      expect(checks.rows).toEqual(CATALOG_CHECKS);
+      expect(indexRows).toEqual(CATALOG_INDEXES);
     });
   },
 );

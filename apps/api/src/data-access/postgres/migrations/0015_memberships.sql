@@ -5,22 +5,27 @@
 -- Names are not qualified: the runner (or the deploy step) picks the schema
 -- through search_path.
 --
--- Departures from the 0005 null rule (`required` is NOT NULL). The membership
--- contract and the PDPA gather recording store rows that omit fields Mongoose
--- marks required: `tier_id`, `start_date`, `end_date` and
--- `tier_assignment_started_at` (a PDPA row is `_id`, `user_id` and one partial
--- period). Those columns are nullable. NULL is the field not stored. A stored
--- null and a missing field are one SQL NULL here: the contract's answers treat
--- `source` null and a missing `source` the same (both are an admin membership),
--- and `will_renew` null and a missing `will_renew` the same (`renews: false`
--- matches both). `created_at` null and a missing `createdAt` are the same SQL
--- NULL: the created-since filter leaves both out and no answer reads them apart.
--- No marker column. `user_id` and a tier's `name` stay NOT NULL: no contract
--- row omits them, and a tier with no name is refused.
+-- Departures from the 0005 null rule (`required` is NOT NULL). Readers on
+-- main store rows that omit fields Mongoose marks required, so those columns
+-- are nullable: `tier_id`, `start_date`, `end_date`,
+-- `tier_assignment_started_at`, `user_id` and a tier's `name`. A customer
+-- entitlement tier is stored with no name. The admin-membership recording
+-- step 545 stores `user_id: null`. NULL with the key absent from
+-- `stored_null_keys` is a field that is not stored.
 --
--- Mongoose defaults stay the API's. No SQL default: a row inserted without
--- `status`, `source`, `price`, `currency`, `is_active`, `sort_order` or the
--- fence stores NULL, not active, admin, 0, THB or true.
+-- `stored_null_keys` names the columns a reader stored as null and answers
+-- apart from a missing field: `end_date`, `original_purchase_at`,
+-- `provider_store` and `will_renew` (AdminGoGoPassPort). A listed key's column
+-- is NULL. A key that is not listed, with a NULL column, is missing.
+-- `source` null and a missing `source` are still one SQL NULL: both readers
+-- that branch on source treat them as an admin membership. `created_at` null
+-- and a missing `createdAt` are one SQL NULL: the created-since filter leaves
+-- both out and no answer reads them apart.
+--
+-- Mongoose defaults stay the API's. No SQL default. An INSERT that omits
+-- `status` stores NULL, which is how a raw reader seed stores a missing
+-- field. An explicit NULL is the same column value; `stored_null_keys` is
+-- what keeps a stored null apart from that missing field.
 --
 -- `provider_entitlement_periods` is one jsonb array, not a child table. NULL
 -- is a missing field and `[]` is a stored empty array; a child table cannot
@@ -31,15 +36,19 @@
 -- the 24 hex form. Period instants are ISO-8601 text inside the array, not
 -- timestamptz columns.
 --
--- Text is COLLATE "C" so equality matches bytes. The match rules and the
--- enums are CHECKs: `source` is admin or revenuecat, `provider_environment`
--- is production or sandbox, `provider_management_url` starts with `https://`,
--- and `provider_snapshot_sha256` is 64 lowercase hex. `status` is not an enum
--- (the contract stores `Cancelled`). MongoDB trims and lowercases on a
--- document save; this table stores the text it is given.
+-- Text is COLLATE "C" so equality matches bytes. `source`,
+-- `provider_environment`, `provider_management_url` and
+-- `provider_snapshot_sha256` are unconstrained text. Readers store
+-- `RevenueCat`, `Production`, `must-not-export` and, through Mongoose's
+-- `match`, `''`. A period's `environment`, when present, is still only
+-- `production` or `sandbox`: no reader stores another value there. `status`
+-- is not an enum (the contract stores `Cancelled`). MongoDB trims and
+-- lowercases on a document save; this table stores the text it is given.
+-- `sort_order` is `double precision`: the tier DTO accepts any finite number.
 --
--- `__v` is not a column. `extra` on a tier holds keys the schema does not
--- name: the membership contract stores `legacy_note` and reads it back.
+-- `__v` is not a column. `extra` on each table holds keys the schema does not
+-- name. A tier stores `legacy_note`. A membership stores `environment` (the
+-- quest-task awards contract reads it back).
 -- `assignment_fence` is a plain integer. MongoDB `select: false` is the
 -- reader's omission, not a column property. The schema sets `autoIndex:
 -- false`; the two indexes below are the ones production builds by script.
@@ -51,8 +60,9 @@ SET LOCAL statement_timeout = '4s';
 
 CREATE TABLE memberships (
   id text COLLATE "C" PRIMARY KEY,
-  -- One membership per member. The contract never omits it.
-  user_id text COLLATE "C" NOT NULL,
+  -- Nullable. The admin-membership recording stores one row with user_id null.
+  -- 24 lowercase hex when present. Two nulls are one key (NULLS NOT DISTINCT).
+  user_id text COLLATE "C",
   -- Nullable: the contract and the PDPA recording store a membership with no
   -- tier. 24 lowercase hex when present.
   tier_id text COLLATE "C",
@@ -81,27 +91,53 @@ CREATE TABLE memberships (
   provider_snapshot_sha256 text COLLATE "C",
   created_at timestamptz,
   updated_at timestamptz,
+  -- Keys stored as null, not merely missing. Only the four AdminGoGoPassPort
+  -- answers apart. A listed key's column is NULL.
+  stored_null_keys text[],
+  -- Keys the Mongoose schema does not name. The quest-task awards contract
+  -- stores environment and reads it back.
+  extra jsonb,
   CONSTRAINT memberships_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'),
-  CONSTRAINT memberships_user_id_objectid CHECK (user_id ~ '^[0-9a-f]{24}$'),
+  CONSTRAINT memberships_user_id_objectid
+    CHECK (user_id IS NULL OR user_id ~ '^[0-9a-f]{24}$'),
   CONSTRAINT memberships_tier_id_objectid
     CHECK (tier_id IS NULL OR tier_id ~ '^[0-9a-f]{24}$'),
-  CONSTRAINT memberships_source_known
-    CHECK (source IS NULL OR source IN ('admin', 'revenuecat')),
-  CONSTRAINT memberships_provider_environment_known
+  CONSTRAINT memberships_stored_null_keys_known
     CHECK (
-      provider_environment IS NULL
-      OR provider_environment IN ('production', 'sandbox')
+      stored_null_keys IS NULL
+      OR stored_null_keys <@ ARRAY[
+        'end_date',
+        'original_purchase_at',
+        'provider_store',
+        'will_renew'
+      ]::text[]
     ),
-  CONSTRAINT memberships_provider_management_url_https
+  CONSTRAINT memberships_end_date_stored_null
     CHECK (
-      provider_management_url IS NULL
-      OR provider_management_url ~ '^https://'
+      stored_null_keys IS NULL
+      OR NOT ('end_date' = ANY (stored_null_keys))
+      OR end_date IS NULL
     ),
-  CONSTRAINT memberships_provider_snapshot_sha256_hex
+  CONSTRAINT memberships_original_purchase_at_stored_null
     CHECK (
-      provider_snapshot_sha256 IS NULL
-      OR provider_snapshot_sha256 ~ '^[a-f0-9]{64}$'
+      stored_null_keys IS NULL
+      OR NOT ('original_purchase_at' = ANY (stored_null_keys))
+      OR original_purchase_at IS NULL
     ),
+  CONSTRAINT memberships_provider_store_stored_null
+    CHECK (
+      stored_null_keys IS NULL
+      OR NOT ('provider_store' = ANY (stored_null_keys))
+      OR provider_store IS NULL
+    ),
+  CONSTRAINT memberships_will_renew_stored_null
+    CHECK (
+      stored_null_keys IS NULL
+      OR NOT ('will_renew' = ANY (stored_null_keys))
+      OR will_renew IS NULL
+    ),
+  CONSTRAINT memberships_extra_object
+    CHECK (extra IS NULL OR jsonb_typeof(extra) = 'object'),
   CONSTRAINT memberships_periods_array
     CHECK (
       provider_entitlement_periods IS NULL
@@ -134,33 +170,41 @@ CREATE TABLE memberships (
     )
 );
 
--- The MongoDB unique index `uniq_membership_user_id` (user_id). Plain unique:
--- user_id is NOT NULL, so NULLS NOT DISTINCT would not change a row.
-CREATE UNIQUE INDEX uniq_membership_user_id ON memberships (user_id);
+-- The MongoDB unique index `uniq_membership_user_id` (user_id). NULLS NOT
+-- DISTINCT: MongoDB's unique index admits one missing or null user_id, and a
+-- second null is the same key.
+CREATE UNIQUE INDEX uniq_membership_user_id
+  ON memberships (user_id) NULLS NOT DISTINCT;
 
 -- The MongoDB index `gogopass_revenuecat_refresh`. Not unique. The partial
 -- filter `{ source: 'revenuecat', provider_app_user_id: { $type: 'string' } }`
 -- is `source = 'revenuecat' AND provider_app_user_id IS NOT NULL`: on a text
 -- column a missing field and a stored null are both NULL, and a string,
--- including the empty string, is not.
+-- including the empty string, is not. last_verified_at is NULLS FIRST: the
+-- refresh read takes a missing or null verification time before any stored
+-- time, which is the order of the MongoDB index.
 CREATE INDEX gogopass_revenuecat_refresh ON memberships (
   source,
   provider_environment,
   provider_entitlement_id,
   provider_product_id,
-  last_verified_at,
+  last_verified_at NULLS FIRST,
   id
 ) WHERE source = 'revenuecat' AND provider_app_user_id IS NOT NULL;
 
 CREATE TABLE membership_tiers (
   id text COLLATE "C" PRIMARY KEY,
-  name text COLLATE "C" NOT NULL,
+  -- Nullable. The customer-entitlement contract stores a tier with no name.
+  name text COLLATE "C",
   price exact_decimal,
   currency text COLLATE "C",
   benefits text[],
   cashback_bonus_percent exact_decimal,
   is_active boolean,
-  sort_order integer,
+  -- double precision: the tier DTO accepts any finite number, including a
+  -- fraction and a value past int4. NaN and Infinity are not a service write
+  -- (@IsNumber rejects them) and exact_decimal's domain is not used here.
+  sort_order double precision,
   -- The assignment fence. A plain integer, nullable, no default. A missing
   -- fence stays NULL; the adapter's increment is coalesce(n, 0) + 1. No read
   -- of the port selects it (MongoDB `select: false`).
