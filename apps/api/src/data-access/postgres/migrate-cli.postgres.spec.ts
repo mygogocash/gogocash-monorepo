@@ -132,6 +132,9 @@ const REAL_TABLES = [
   'gogosense_detection_events',
   'gogosense_activation_events',
   'gogosense_screenshot_jobs',
+  // 0039 (#6411 Part 5a): legal document definitions and revisions.
+  'legal_documents',
+  'legal_document_revisions',
   'daily_checkins',
   'points',
   'daily_checkin_first_claim_fences',
