@@ -1,14 +1,14 @@
 {
   "file": "user/user.service.ts",
   "module": "user",
-  "calls": 66,
+  "calls": 46,
   "inTransaction": 0,
   "moved": false,
   "locked": false,
   "models": [
     {
       "model": "User",
-      "calls": 48,
+      "calls": 28,
       "passingSession": 0
     },
     {

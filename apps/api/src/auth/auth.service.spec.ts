@@ -74,6 +74,7 @@ import axios from 'axios';
 import { assertRegistrationSourceEnabled } from 'src/quest-task-engine/registration-source.manifest';
 import { ADD_SIGN_IN_STEP_UP_ENABLED_ENV, AuthService } from './auth.service';
 import { firebaseLoginPredatesRevocation } from './firebase-session-revocation';
+import { MongoUserAccountAdapter } from 'src/user/user-account.mongo.adapter';
 import { UserService } from 'src/user/user.service';
 import { rowMatches } from 'src/test-support/row-matches';
 import {
@@ -2328,7 +2329,9 @@ describe('AuthService', () => {
             (uid: string) =>
               UserService.prototype.firebaseLoginHeldByAnyAccount.call(
                 {
-                  userModel,
+                  userAccountPort: new MongoUserAccountAdapter(
+                    userModel as never,
+                  ),
                   logger: { error: jest.fn() },
                 } as unknown as UserService,
                 uid,

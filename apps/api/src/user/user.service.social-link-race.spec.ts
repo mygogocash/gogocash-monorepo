@@ -6,7 +6,17 @@ jest.mock('src/auth/firebase-admin.provider', () => ({
 }));
 
 import { ConflictException } from '@nestjs/common';
+import { getModelToken } from '@nestjs/mongoose';
+import { Test } from '@nestjs/testing';
 import { Types } from 'mongoose';
+import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.service';
+import { QuestTaskActivity } from 'src/point/schemas/quest-task-activity.schema';
+import { StoredMediaService } from 'src/media/stored-media.service';
+import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
+import { MongoUserAccountAdapter } from './user-account.mongo.adapter';
+import { UserAccountPort } from './user-account.port';
+import { UserMyCashback } from './schemas/user-my-cashback.schema';
+import { User } from './schemas/user.schema';
 import { UserService } from './user.service';
 
 /**
@@ -29,15 +39,35 @@ function claimSocialIdentitySource(): string {
   return source.slice(start, end);
 }
 
-function serviceWith(findByIdAndUpdate: jest.Mock): UserService {
-  return new UserService(
-    { findByIdAndUpdate } as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-  );
+async function serviceWith(findByIdAndUpdate: jest.Mock): Promise<UserService> {
+  const moduleRef = await Test.createTestingModule({
+    providers: [
+      UserService,
+      {
+        provide: getModelToken(User.name),
+        useValue: { tag: 'users', findByIdAndUpdate },
+      },
+      {
+        provide: getModelToken(UserMyCashback.name),
+        useValue: { tag: 'user-my-cashback' },
+      },
+      {
+        provide: getModelToken(QuestTaskActivity.name),
+        useValue: { tag: 'quest-task-activity' },
+      },
+      {
+        provide: getModelToken(WithdrawMethod.name),
+        useValue: { tag: 'withdraw-method' },
+      },
+      { provide: StoredMediaService, useValue: { tag: 'stored-media' } },
+      {
+        provide: GoGoPassAccountLifecycleService,
+        useValue: { tag: 'gogopass-lifecycle' },
+      },
+      { provide: UserAccountPort, useClass: MongoUserAccountAdapter },
+    ],
+  }).compile();
+  return moduleRef.get(UserService);
 }
 
 describe('claimSocialIdentity duplicate-key race (#4542)', () => {
@@ -54,7 +84,7 @@ describe('claimSocialIdentity duplicate-key race (#4542)', () => {
           { code: 11000, keyValue: { id_google: 'google-uid-secret' } },
         ),
       );
-    const service = serviceWith(findByIdAndUpdate);
+    const service = await serviceWith(findByIdAndUpdate);
 
     const error = await service
       .claimSocialIdentity(id, 'id_google', 'google-uid-secret')
@@ -81,7 +111,7 @@ describe('claimSocialIdentity duplicate-key race (#4542)', () => {
 
   it('given a persistence failure that is not a duplicate key > then the original failure is preserved', async () => {
     const failure = new Error('database unavailable');
-    const service = serviceWith(jest.fn().mockRejectedValue(failure));
+    const service = await serviceWith(jest.fn().mockRejectedValue(failure));
 
     await expect(
       service.claimSocialIdentity(id, 'id_line', 'U-line'),
