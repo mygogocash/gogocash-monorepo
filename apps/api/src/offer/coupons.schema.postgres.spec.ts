@@ -111,15 +111,6 @@ function blank(overrides: Partial<Stored>): Stored {
   return { ...row, ...overrides };
 }
 
-/** A row inserted without `quantity_used` or `disabled`: the SQL defaults. */
-function opened(overrides: Partial<Stored>): Stored {
-  return blank({
-    quantity_used: 0,
-    disabled: false,
-    ...overrides,
-  });
-}
-
 const DECOY_INPUT: Partial<Stored> = {
   id: DECOY_ID,
   name: 'decoy-name',
@@ -128,7 +119,7 @@ const DECOY_INPUT: Partial<Stored> = {
   offer_id_present: true,
 };
 
-const DECOY = opened(DECOY_INPUT);
+const DECOY = blank(DECOY_INPUT);
 
 describeLive('the coupons table on PostgreSQL (#6412 Part 6a)', () => {
   jest.setTimeout(120_000);
@@ -357,9 +348,9 @@ describeLive('the coupons table on PostgreSQL (#6412 Part 6a)', () => {
     expect(await stored()).toEqual([full, DECOY]);
   });
 
-  it('fills the write-time defaults when quantity_used and disabled are omitted, and leaves every other omitted field null', async () => {
+  it('stores an omitted optional field as null and leaves the decoy', async () => {
     await seed();
-    const bare = opened({ id: '64b0c0ffee00000000000002' });
+    const bare = blank({ id: '64b0c0ffee00000000000002' });
 
     await insert({ id: bare.id });
 
@@ -368,11 +359,11 @@ describeLive('the coupons table on PostgreSQL (#6412 Part 6a)', () => {
 
   it('stores a fractional quantity and a quantity above 2^31-1 exactly', async () => {
     await seed();
-    const fraction = opened({
+    const fraction = blank({
       id: '64b0c0ffee00000000000061',
       quantity: '2.5',
     });
-    const above = opened({
+    const above = blank({
       id: '64b0c0ffee00000000000062',
       quantity: '3000000000',
     });
@@ -385,7 +376,7 @@ describeLive('the coupons table on PostgreSQL (#6412 Part 6a)', () => {
 
   it('stores a usage_per_user above 2^31-1 exactly', async () => {
     await seed();
-    const wide = opened({
+    const wide = blank({
       id: '64b0c0ffee00000000000063',
       usage_per_user: '3000000000',
     });
@@ -425,8 +416,8 @@ describeLive('the coupons table on PostgreSQL (#6412 Part 6a)', () => {
 
   it('stores a missing offer and a stored null offer as different rows', async () => {
     await seed();
-    const missing = opened({ id: '64b0c0ffee00000000000011' });
-    const storedNull = opened({
+    const missing = blank({ id: '64b0c0ffee00000000000011' });
+    const storedNull = blank({
       id: '64b0c0ffee00000000000012',
       offer_id_present: true,
     });
@@ -443,8 +434,8 @@ describeLive('the coupons table on PostgreSQL (#6412 Part 6a)', () => {
 
   it('stores a missing archive mark and a stored null mark as different rows', async () => {
     await seed();
-    const missing = opened({ id: '64b0c0ffee00000000000021' });
-    const storedNull = opened({
+    const missing = blank({ id: '64b0c0ffee00000000000021' });
+    const storedNull = blank({
       id: '64b0c0ffee00000000000022',
       archived_at_present: true,
     });
@@ -459,7 +450,7 @@ describeLive('the coupons table on PostgreSQL (#6412 Part 6a)', () => {
     expect(await stored()).toEqual([missing, storedNull, DECOY]);
   });
 
-  it('keeps an explicit null quantity_used and disabled, and stores cash when it is written', async () => {
+  it('stores quantity_used 0 and disabled false only when they are written', async () => {
     await seed();
     const written = blank({
       id: '64b0c0ffee00000000000031',
@@ -467,11 +458,7 @@ describeLive('the coupons table on PostgreSQL (#6412 Part 6a)', () => {
       disabled: false,
       discount_type: 'cash',
     });
-    const explicitNull = blank({
-      id: '64b0c0ffee00000000000032',
-      quantity_used: null,
-      disabled: null,
-    });
+    const omitted = blank({ id: '64b0c0ffee00000000000032' });
 
     await insert({
       id: written.id,
@@ -479,16 +466,12 @@ describeLive('the coupons table on PostgreSQL (#6412 Part 6a)', () => {
       disabled: false,
       discount_type: 'cash',
     });
-    await insert({
-      id: explicitNull.id,
-      quantity_used: null,
-      disabled: null,
-    });
+    await insert({ id: omitted.id });
 
-    expect(await stored()).toEqual([written, explicitNull, DECOY]);
+    expect(await stored()).toEqual([written, omitted, DECOY]);
   });
 
-  it('defaults quantity_used to 0 and disabled to false, and stamps no clock default', async () => {
+  it('gives quantity_used and disabled no SQL default, and stamps no clock default', async () => {
     const result = await pool.query(
       `SELECT a.attname, pg_get_expr(d.adbin, d.adrelid) AS expression
          FROM pg_attribute a
@@ -513,9 +496,9 @@ describeLive('the coupons table on PostgreSQL (#6412 Part 6a)', () => {
     expect(result.rows).toEqual([
       { attname: 'archived_at_present', expression: 'false' },
       { attname: 'created_at', expression: null },
-      { attname: 'disabled', expression: 'false' },
+      { attname: 'disabled', expression: null },
       { attname: 'offer_id_present', expression: 'false' },
-      { attname: 'quantity_used', expression: '0' },
+      { attname: 'quantity_used', expression: null },
       { attname: 'updated_at', expression: null },
     ]);
     const nulls = await pool.query(

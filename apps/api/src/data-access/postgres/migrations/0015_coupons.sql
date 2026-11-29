@@ -10,10 +10,11 @@
 --   (describeCouponInsightsLegacyCountContract), and the public-read
 --   contract stores a coupon that leaves `quantity_used` and `disabled` out
 --   and reads those keys back as absent. NULL is a field that is not stored.
--- - `quantity_used` DEFAULT 0 and `disabled` DEFAULT false are the values
---   Mongoose fills at write time. An explicit NULL stays NULL, so a public
---   read can still store the field as absent. The save path does not send
---   `quantity_used`; Mongoose fills it (`offer-coupon-write.port.ts`).
+-- - `quantity_used` (Mongoose default 0) and `disabled` (Mongoose default
+--   false) have no SQL DEFAULT. 0005 leaves a Mongoose default to the writer.
+--   NULL is a field that is not stored. The public-read contract deletes
+--   both and expects the keys absent. The save path does not send
+--   `quantity_used`; the API fills 0.
 -- - `offer_id` and `archived_at` keep a stored null apart from a missing
 --   field (offer-coupon-read and offer-coupon-write contracts).
 --   `offer_id_present` and `archived_at_present` are the markers, the role
@@ -86,10 +87,10 @@ CREATE TABLE coupons (
   -- Any integer the DTO accepts, including above 2^31-1. A fraction is
   -- refused by the DTO, not by this column.
   usage_per_user bigint,
-  -- Mongoose fills 0 when the field is omitted. An explicit NULL stays NULL.
-  quantity_used integer DEFAULT 0,
-  -- Mongoose fills false when the field is omitted. An explicit NULL stays NULL.
-  disabled boolean DEFAULT false,
+  -- Mongoose default 0 stays with the writer. NULL is a missing field.
+  quantity_used integer,
+  -- Mongoose default false stays with the writer. NULL is a missing field.
+  disabled boolean,
   archived_at timestamptz,
   -- False: `archived_at` is not stored. True and null: a stored null,
   -- which the reads treat as archived.

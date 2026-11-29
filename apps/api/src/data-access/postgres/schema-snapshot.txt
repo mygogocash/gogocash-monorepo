@@ -203,8 +203,8 @@ table coupons
   column unlimited_amount_enabled boolean
   column one_time_use_enabled boolean
   column usage_per_user bigint
-  column quantity_used integer DEFAULT 0
-  column disabled boolean DEFAULT false
+  column quantity_used integer
+  column disabled boolean
   column archived_at timestamp with time zone
   column archived_at_present boolean NOT NULL DEFAULT false
   column archived_by_admin_id text COLLATE "C"
