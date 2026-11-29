@@ -30,6 +30,7 @@ import {
 } from 'src/test-support/recorded-service-call';
 
 import { QuestProvisionalScoreCoordinator } from './quest-provisional-score.coordinator';
+import { QuestProvisionalScoreEnginePort } from './quest-provisional-score.engine.port';
 import { QUEST_PROVISIONAL_SCORE_REQUIRED_INDEXES } from './quest-provisional-score.indexes';
 import { stableScorePayloadHash } from './quest-provisional-score.policy';
 
@@ -423,7 +424,7 @@ suite('provisional-score operator runtime recordings (#6403 Part 7)', () => {
     `${__dirname}/../test-support/recorded/quest-provisional-score-p7`,
     {
       effects: {
-        // Snapshot reads run outside the command capture window.
+        // Row-effect reads run outside the command capture window.
         commands: {
           begin: () => {},
           end: () => labelFixtureDigests(recordedCommands, digestLabels),
@@ -624,6 +625,10 @@ suite('provisional-score operator runtime recordings (#6403 Part 7)', () => {
   async function seedReferralProjection(): Promise<void> {
     await seedMoneyBoundary();
     await db().collection(PROJECTIONS).insertOne(projection(10, MEMBER));
+    await seedReferralPoints();
+  }
+
+  async function seedReferralPoints(): Promise<void> {
     await db().collection('points').insertOne({
       _id: POINT,
       user_id: MEMBER,
@@ -654,6 +659,23 @@ suite('provisional-score operator runtime recordings (#6403 Part 7)', () => {
       journal_count: result.journal_count,
       journal_manifest_hash: result.journal_manifest_hash,
     };
+  }
+
+  async function applySourceWithProjectionId(projectionId: Types.ObjectId) {
+    const engine = moduleRef.get(QuestProvisionalScoreEnginePort);
+    const upsert = engine.upsertProjection.bind(engine);
+    // MongoDB generates the upsert ID on the server. Pin it during setup so
+    // the rollback records stable journal hashes and the deleted row.
+    const pinnedId = jest
+      .spyOn(engine, 'upsertProjection')
+      .mockImplementation((filter, update, tx) =>
+        upsert({ ...filter, _id: projectionId }, update, tx),
+      );
+    try {
+      return await applySource();
+    } finally {
+      pinnedId.mockRestore();
+    }
   }
 
   async function prepareRollback(artifact: QuestScoreOperatorApplyArtifact) {
@@ -1552,6 +1574,59 @@ suite('provisional-score operator runtime recordings (#6403 Part 7)', () => {
     expect(
       await db().collection(PROJECTIONS).findOne({ user_id: MEMBER }),
     ).toMatchObject({ score: 100 });
+  });
+
+  it('32 deletes only the projection created by the conversion apply', async () => {
+    await seedMoneyBoundary();
+    await db().collection('conversions').insertOne(conversion(6));
+    const otherProjection = projection(11, SECOND_MEMBER, 40);
+    await db().collection(PROJECTIONS).insertOne(otherProjection);
+    replayableObjectIds(101);
+    const artifact = await applySourceWithProjectionId(id(12));
+    expect(
+      await db().collection(PROJECTIONS).findOne({ user_id: MEMBER }),
+    ).toMatchObject({ score: 100 });
+
+    await step(
+      '32-rollback-deletes-new-projection',
+      { action: 'rollbackBatch', run_id: ROLLBACK_RUN },
+      async () => {
+        const rollback = await prepareRollback(artifact);
+        return transact((session) =>
+          runtime.rollbackBatch(artifact, rollback, session),
+        );
+      },
+    );
+    expect(await db().collection(PROJECTIONS).find().toArray()).toEqual([
+      otherProjection,
+    ]);
+  });
+
+  it('33 preserves the new point-only projection when rollback aborts after deletion', async () => {
+    await seedMoneyBoundary();
+    await seedReferralPoints();
+    replayableObjectIds(102);
+    const artifact = await applySource();
+    const rollback = await prepareRollback(artifact);
+    const memberFilter = { user_id: MEMBER };
+    const appliedProjection = await db()
+      .collection(PROJECTIONS)
+      .findOne(memberFilter);
+    expect(appliedProjection).toMatchObject({ score: 25 });
+    await db().collection(CURSORS).deleteOne({ run_id: RUN });
+
+    await step(
+      '33-aborted-rollback-keeps-new-projection',
+      { action: 'rollbackBatch', source_run_id: RUN },
+      () =>
+        transact((session) =>
+          runtime.rollbackBatch(artifact, rollback, session),
+        ),
+    );
+    expect(await db().collection(PROJECTIONS).findOne(memberFilter)).toEqual(
+      appliedProjection,
+    );
+    expect(await db().collection(ROLLBACKS).countDocuments()).toBe(0);
   });
 
   it('serializes concurrent compensation so only one rollback takes effect', async () => {
