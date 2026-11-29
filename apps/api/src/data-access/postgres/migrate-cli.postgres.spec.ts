@@ -124,6 +124,14 @@ const REAL_TABLES = [
   'attribution_events',
   // 0036 (#6413 Part 4a): the partner feed baseline per network. DDL only.
   'partner_feed_baselines',
+  // 0037 (#6415 Part 7a): notification campaigns, with market and schedule indexes.
+  'notification_campaigns',
+  // 0038 (#6413 Part 2b): GoGoSense identities, settings, events and jobs.
+  'gogosense_merchants',
+  'gogosense_user_settings',
+  'gogosense_detection_events',
+  'gogosense_activation_events',
+  'gogosense_screenshot_jobs',
   'daily_checkins',
   'points',
   'daily_checkin_first_claim_fences',
