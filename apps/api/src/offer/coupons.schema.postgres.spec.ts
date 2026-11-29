@@ -11,10 +11,12 @@ import { applyAllMigrations } from 'src/data-access/postgres/money-core.testing'
 /**
  * #6412 Part 6a: the `coupons` table, DDL only.
  *
- * Every check, the primary key, the two presence markers, the absent SQL
- * defaults and the `C` collation are pinned by the rows PostgreSQL keeps or
- * the SQLSTATE and constraint name it returns. A read of a time uses
+ * Every check, the primary key, the two presence markers, the SQL defaults
+ * and the `C` collation are pinned by the rows PostgreSQL keeps or the
+ * SQLSTATE and constraint name it returns. A read of a time uses
  * `to_char(... AT TIME ZONE 'UTC')`, never a `Date` from node-pg.
+ * `quantity` and the other exact decimals are read as text. `usage_per_user`
+ * is read as text so a value above 2^31-1 is the digits that were stored.
  */
 const skipReason = postgresTestSkipReason();
 if (process.env.GOGOCASH_TEST_PG === '1' && skipReason !== null) {
@@ -72,7 +74,8 @@ const TIME_COLUMNS = new Set<Column>([
   'created_at',
   'updated_at',
 ]);
-const DECIMAL_COLUMNS = new Set<Column>(['discount', 'max_cap']);
+const DECIMAL_COLUMNS = new Set<Column>(['discount', 'max_cap', 'quantity']);
+const BIGINT_COLUMNS = new Set<Column>(['usage_per_user']);
 const TEXT_COLUMNS = [
   'id',
   'name',
@@ -108,13 +111,24 @@ function blank(overrides: Partial<Stored>): Stored {
   return { ...row, ...overrides };
 }
 
-const DECOY = blank({
+/** A row inserted without `quantity_used` or `disabled`: the SQL defaults. */
+function opened(overrides: Partial<Stored>): Stored {
+  return blank({
+    quantity_used: 0,
+    disabled: false,
+    ...overrides,
+  });
+}
+
+const DECOY_INPUT: Partial<Stored> = {
   id: DECOY_ID,
   name: 'decoy-name',
   code: 'decoy-code',
   offer_id: OTHER_OFFER,
   offer_id_present: true,
-});
+};
+
+const DECOY = opened(DECOY_INPUT);
 
 describeLive('the coupons table on PostgreSQL (#6412 Part 6a)', () => {
   jest.setTimeout(120_000);
@@ -135,8 +149,11 @@ describeLive('the coupons table on PostgreSQL (#6412 Part 6a)', () => {
 
   beforeEach(async () => {
     await pool.query(`TRUNCATE "${schema}".coupons`);
-    await insert(DECOY);
   });
+
+  async function seed(): Promise<void> {
+    await insert(DECOY_INPUT);
+  }
 
   async function insert(row: Partial<Stored>): Promise<void> {
     const columns = Object.keys(row) as Column[];
@@ -165,13 +182,19 @@ describeLive('the coupons table on PostgreSQL (#6412 Part 6a)', () => {
     const decimals = [...DECIMAL_COLUMNS]
       .map((column) => `"${column}"::text AS "${column}"`)
       .join(', ');
+    const bigints = [...BIGINT_COLUMNS]
+      .map((column) => `"${column}"::text AS "${column}"`)
+      .join(', ');
     const plain = COLUMNS.filter(
-      (column) => !TIME_COLUMNS.has(column) && !DECIMAL_COLUMNS.has(column),
+      (column) =>
+        !TIME_COLUMNS.has(column) &&
+        !DECIMAL_COLUMNS.has(column) &&
+        !BIGINT_COLUMNS.has(column),
     )
       .map((column) => `"${column}"`)
       .join(', ');
     const result = await pool.query(
-      `SELECT ${plain}, ${decimals}, ${times}
+      `SELECT ${plain}, ${decimals}, ${bigints}, ${times}
          FROM "${schema}".coupons
         ORDER BY id`,
     );
@@ -213,30 +236,37 @@ describeLive('the coupons table on PostgreSQL (#6412 Part 6a)', () => {
           AND a.attnum > 0 AND NOT a.attisdropped`,
       [schema],
     );
-    const types = new Map(
-      result.rows.map((row: { attname: string; type: string }) => [
-        row.attname,
-        row.type,
-      ]),
-    );
-    expect(types.get('id')).toBe('text');
-    expect(types.get('code')).toBe('text');
-    expect(types.get('offer_id')).toBe('text');
-    expect(types.get('start_date')).toBe('text');
-    expect(types.get('end_date')).toBe('text');
-    expect(types.get('start_time')).toBe('text');
-    expect(types.get('end_time')).toBe('text');
-    expect(types.get('discount')).toBe(`${schema}.exact_decimal`);
-    expect(types.get('max_cap')).toBe(`${schema}.exact_decimal`);
-    expect(types.get('quantity')).toBe('integer');
-    expect(types.get('usage_per_user')).toBe('integer');
-    expect(types.get('quantity_used')).toBe('integer');
-    expect(types.get('disabled')).toBe('boolean');
-    expect(types.get('offer_id_present')).toBe('boolean');
-    expect(types.get('archived_at_present')).toBe('boolean');
-    expect(types.get('archived_at')).toBe('timestamp with time zone');
-    expect(types.get('created_at')).toBe('timestamp with time zone');
-    expect(types.get('updated_at')).toBe('timestamp with time zone');
+    const types = result.rows.map((row: { attname: string; type: string }) => ({
+      attname: row.attname,
+      type: row.type,
+    }));
+    const exact = `${schema}.exact_decimal`;
+    const booleanColumns = [
+      'archived_at_present',
+      'code_enabled',
+      'disabled',
+      'max_cap_enabled',
+      'offer_id_present',
+      'one_time_use_enabled',
+      'unlimited_amount_enabled',
+    ];
+    const timeColumns = ['archived_at', 'created_at', 'updated_at'];
+    const expected = [
+      ...TEXT_COLUMNS.map((attname) => ({ attname, type: 'text' })),
+      ...booleanColumns.map((attname) => ({ attname, type: 'boolean' })),
+      ...timeColumns.map((attname) => ({
+        attname,
+        type: 'timestamp with time zone',
+      })),
+      { attname: 'discount', type: exact },
+      { attname: 'max_cap', type: exact },
+      { attname: 'quantity', type: exact },
+      { attname: 'quantity_used', type: 'integer' },
+      { attname: 'usage_per_user', type: 'bigint' },
+    ].sort((left, right) => left.attname.localeCompare(right.attname));
+    expect(
+      types.sort((left, right) => left.attname.localeCompare(right.attname)),
+    ).toEqual(expected);
   });
 
   it('collates every exact-text column with C', async () => {
@@ -259,6 +289,7 @@ describeLive('the coupons table on PostgreSQL (#6412 Part 6a)', () => {
   });
 
   it('has the primary key and no other index, unique key or foreign key', async () => {
+    await seed();
     const indexes = await pool.query(
       `SELECT c.relname
          FROM pg_index i
@@ -283,6 +314,7 @@ describeLive('the coupons table on PostgreSQL (#6412 Part 6a)', () => {
   });
 
   it('reads every column back, each with a value no other column holds', async () => {
+    await seed();
     const full = blank({
       id: '64b0c0ffee00000000000001',
       name: 'name-only',
@@ -304,10 +336,10 @@ describeLive('the coupons table on PostgreSQL (#6412 Part 6a)', () => {
       discount: '101.5',
       discount_type: 'percent',
       discount_currency: 'JPY',
-      quantity: 303,
+      quantity: '303',
       unlimited_amount_enabled: false,
       one_time_use_enabled: true,
-      usage_per_user: 404,
+      usage_per_user: '404',
       quantity_used: 505,
       disabled: true,
       archived_at: '2026-11-01T00:00:00.000Z',
@@ -325,15 +357,46 @@ describeLive('the coupons table on PostgreSQL (#6412 Part 6a)', () => {
     expect(await stored()).toEqual([full, DECOY]);
   });
 
-  it('stores an omitted optional field as null and leaves the decoy', async () => {
-    const bare = blank({ id: '64b0c0ffee00000000000002' });
+  it('fills the write-time defaults when quantity_used and disabled are omitted, and leaves every other omitted field null', async () => {
+    await seed();
+    const bare = opened({ id: '64b0c0ffee00000000000002' });
 
     await insert({ id: bare.id });
 
     expect(await stored()).toEqual([bare, DECOY]);
   });
 
+  it('stores a fractional quantity and a quantity above 2^31-1 exactly', async () => {
+    await seed();
+    const fraction = opened({
+      id: '64b0c0ffee00000000000061',
+      quantity: '2.5',
+    });
+    const above = opened({
+      id: '64b0c0ffee00000000000062',
+      quantity: '3000000000',
+    });
+
+    await insert({ id: fraction.id, quantity: fraction.quantity });
+    await insert({ id: above.id, quantity: above.quantity });
+
+    expect(await stored()).toEqual([fraction, above, DECOY]);
+  });
+
+  it('stores a usage_per_user above 2^31-1 exactly', async () => {
+    await seed();
+    const wide = opened({
+      id: '64b0c0ffee00000000000063',
+      usage_per_user: '3000000000',
+    });
+
+    await insert({ id: wide.id, usage_per_user: wide.usage_per_user });
+
+    expect(await stored()).toEqual([wide, DECOY]);
+  });
+
   it('stores a case-variant code and another offer, and a repeated code', async () => {
+    await seed();
     const lower = blank({
       id: '64b0c0ffee00000000000003',
       code: 'codecase',
@@ -361,8 +424,9 @@ describeLive('the coupons table on PostgreSQL (#6412 Part 6a)', () => {
   });
 
   it('stores a missing offer and a stored null offer as different rows', async () => {
-    const missing = blank({ id: '64b0c0ffee00000000000011' });
-    const storedNull = blank({
+    await seed();
+    const missing = opened({ id: '64b0c0ffee00000000000011' });
+    const storedNull = opened({
       id: '64b0c0ffee00000000000012',
       offer_id_present: true,
     });
@@ -378,8 +442,9 @@ describeLive('the coupons table on PostgreSQL (#6412 Part 6a)', () => {
   });
 
   it('stores a missing archive mark and a stored null mark as different rows', async () => {
-    const missing = blank({ id: '64b0c0ffee00000000000021' });
-    const storedNull = blank({
+    await seed();
+    const missing = opened({ id: '64b0c0ffee00000000000021' });
+    const storedNull = opened({
       id: '64b0c0ffee00000000000022',
       archived_at_present: true,
     });
@@ -394,14 +459,19 @@ describeLive('the coupons table on PostgreSQL (#6412 Part 6a)', () => {
     expect(await stored()).toEqual([missing, storedNull, DECOY]);
   });
 
-  it('stores quantity_used 0 and disabled false only when they are written', async () => {
+  it('keeps an explicit null quantity_used and disabled, and stores cash when it is written', async () => {
+    await seed();
     const written = blank({
       id: '64b0c0ffee00000000000031',
       quantity_used: 0,
       disabled: false,
       discount_type: 'cash',
     });
-    const omitted = blank({ id: '64b0c0ffee00000000000032' });
+    const explicitNull = blank({
+      id: '64b0c0ffee00000000000032',
+      quantity_used: null,
+      disabled: null,
+    });
 
     await insert({
       id: written.id,
@@ -409,12 +479,16 @@ describeLive('the coupons table on PostgreSQL (#6412 Part 6a)', () => {
       disabled: false,
       discount_type: 'cash',
     });
-    await insert({ id: omitted.id });
+    await insert({
+      id: explicitNull.id,
+      quantity_used: null,
+      disabled: null,
+    });
 
-    expect(await stored()).toEqual([written, omitted, DECOY]);
+    expect(await stored()).toEqual([written, explicitNull, DECOY]);
   });
 
-  it('gives quantity_used and disabled no SQL default, and the markers default false', async () => {
+  it('defaults quantity_used to 0 and disabled to false, and stamps no clock default', async () => {
     const result = await pool.query(
       `SELECT a.attname, pg_get_expr(d.adbin, d.adrelid) AS expression
          FROM pg_attribute a
@@ -431,18 +505,38 @@ describeLive('the coupons table on PostgreSQL (#6412 Part 6a)', () => {
           'disabled',
           'offer_id_present',
           'archived_at_present',
+          'created_at',
+          'updated_at',
         ],
       ],
     );
     expect(result.rows).toEqual([
       { attname: 'archived_at_present', expression: 'false' },
-      { attname: 'disabled', expression: null },
+      { attname: 'created_at', expression: null },
+      { attname: 'disabled', expression: 'false' },
       { attname: 'offer_id_present', expression: 'false' },
-      { attname: 'quantity_used', expression: null },
+      { attname: 'quantity_used', expression: '0' },
+      { attname: 'updated_at', expression: null },
+    ]);
+    const nulls = await pool.query(
+      `SELECT a.attname, a.attnotnull
+         FROM pg_attribute a
+         JOIN pg_class c ON c.oid = a.attrelid
+         JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = $1 AND c.relname = 'coupons'
+          AND a.attname = ANY($2::text[])
+        ORDER BY a.attname`,
+      [schema, ['created_at', 'name', 'updated_at']],
+    );
+    expect(nulls.rows).toEqual([
+      { attname: 'created_at', attnotnull: false },
+      { attname: 'name', attnotnull: false },
+      { attname: 'updated_at', attnotnull: false },
     ]);
   });
 
   it('refuses quantity_used below 0 by coupons_quantity_used_min and keeps the decoy', async () => {
+    await seed();
     expect(
       await refusal({ id: '64b0c0ffee00000000000041', quantity_used: -1 }),
     ).toMatchObject({
@@ -453,6 +547,7 @@ describeLive('the coupons table on PostgreSQL (#6412 Part 6a)', () => {
   });
 
   it('refuses a discount_type other than percent or cash by coupons_discount_type', async () => {
+    await seed();
     expect(
       await refusal({ id: '64b0c0ffee00000000000042', discount_type: 'Cash' }),
     ).toMatchObject({
@@ -469,6 +564,7 @@ describeLive('the coupons table on PostgreSQL (#6412 Part 6a)', () => {
   });
 
   it('refuses an id that is not 24 lowercase hex by coupons_id_objectid', async () => {
+    await seed();
     expect(await refusal({ id: 'not-an-id' })).toMatchObject({
       code: '23514',
       constraint: 'coupons_id_objectid',
@@ -477,10 +573,27 @@ describeLive('the coupons table on PostgreSQL (#6412 Part 6a)', () => {
       code: '23514',
       constraint: 'coupons_id_objectid',
     });
+    expect(await refusal({ id: '64b0c0ffee0000000000001' })).toMatchObject({
+      code: '23514',
+      constraint: 'coupons_id_objectid',
+    });
+    expect(await refusal({ id: '64b0c0ffee000000000000011' })).toMatchObject({
+      code: '23514',
+      constraint: 'coupons_id_objectid',
+    });
+    expect(await refusal({ id: 'x64b0c0ffee00000000000001' })).toMatchObject({
+      code: '23514',
+      constraint: 'coupons_id_objectid',
+    });
+    expect(await refusal({ id: '64b0c0ffee00000000000001x' })).toMatchObject({
+      code: '23514',
+      constraint: 'coupons_id_objectid',
+    });
     expect(await stored()).toEqual([DECOY]);
   });
 
   it('refuses a null id by coupons_id_not_null and keeps the decoy', async () => {
+    await seed();
     expect(await refusal({ id: null })).toMatchObject({ code: '23502' });
     const named = await pool.query(
       `SELECT conname
@@ -497,6 +610,7 @@ describeLive('the coupons table on PostgreSQL (#6412 Part 6a)', () => {
   });
 
   it('refuses a second row with the same id by coupons_pkey', async () => {
+    await seed();
     expect(await refusal({ id: DECOY_ID, code: 'another' })).toMatchObject({
       code: '23505',
       constraint: 'coupons_pkey',
@@ -505,6 +619,7 @@ describeLive('the coupons table on PostgreSQL (#6412 Part 6a)', () => {
   });
 
   it('refuses an offer_id that is not 24 lowercase hex by coupons_offer_id_objectid', async () => {
+    await seed();
     expect(
       await refusal({
         id: '64b0c0ffee00000000000044',
@@ -515,10 +630,61 @@ describeLive('the coupons table on PostgreSQL (#6412 Part 6a)', () => {
       code: '23514',
       constraint: 'coupons_offer_id_objectid',
     });
+    expect(
+      await refusal({
+        id: '64b0c0ffee00000000000071',
+        offer_id: '64B0C0FFEE000000000000A1',
+        offer_id_present: true,
+      }),
+    ).toMatchObject({
+      code: '23514',
+      constraint: 'coupons_offer_id_objectid',
+    });
+    expect(
+      await refusal({
+        id: '64b0c0ffee00000000000072',
+        offer_id: '64b0c0ffee0000000000001',
+        offer_id_present: true,
+      }),
+    ).toMatchObject({
+      code: '23514',
+      constraint: 'coupons_offer_id_objectid',
+    });
+    expect(
+      await refusal({
+        id: '64b0c0ffee00000000000073',
+        offer_id: '64b0c0ffee000000000000011',
+        offer_id_present: true,
+      }),
+    ).toMatchObject({
+      code: '23514',
+      constraint: 'coupons_offer_id_objectid',
+    });
+    expect(
+      await refusal({
+        id: '64b0c0ffee00000000000074',
+        offer_id: 'x64b0c0ffee000000000000a1',
+        offer_id_present: true,
+      }),
+    ).toMatchObject({
+      code: '23514',
+      constraint: 'coupons_offer_id_objectid',
+    });
+    expect(
+      await refusal({
+        id: '64b0c0ffee00000000000075',
+        offer_id: '64b0c0ffee000000000000a1x',
+        offer_id_present: true,
+      }),
+    ).toMatchObject({
+      code: '23514',
+      constraint: 'coupons_offer_id_objectid',
+    });
     expect(await stored()).toEqual([DECOY]);
   });
 
   it('refuses an offer_id whose marker says the field is missing', async () => {
+    await seed();
     expect(
       await refusal({
         id: '64b0c0ffee00000000000045',
@@ -533,6 +699,7 @@ describeLive('the coupons table on PostgreSQL (#6412 Part 6a)', () => {
   });
 
   it('refuses an archived_at whose marker says the field is missing', async () => {
+    await seed();
     expect(
       await refusal({
         id: '64b0c0ffee00000000000046',
@@ -547,6 +714,7 @@ describeLive('the coupons table on PostgreSQL (#6412 Part 6a)', () => {
   });
 
   it('refuses a null presence marker', async () => {
+    await seed();
     expect(
       await refusal({
         id: '64b0c0ffee00000000000047',

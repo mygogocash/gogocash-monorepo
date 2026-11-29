@@ -10,9 +10,10 @@
 --   (describeCouponInsightsLegacyCountContract), and the public-read
 --   contract stores a coupon that leaves `quantity_used` and `disabled` out
 --   and reads those keys back as absent. NULL is a field that is not stored.
--- - `quantity_used` (Mongoose default 0) and `disabled` (Mongoose default
---   false) have no SQL DEFAULT. 0005 leaves a Mongoose default to the writer.
---   A missing field stays NULL, which is what the public read asserts.
+-- - `quantity_used` DEFAULT 0 and `disabled` DEFAULT false are the values
+--   Mongoose fills at write time. An explicit NULL stays NULL, so a public
+--   read can still store the field as absent. The save path does not send
+--   `quantity_used`; Mongoose fills it (`offer-coupon-write.port.ts`).
 -- - `offer_id` and `archived_at` keep a stored null apart from a missing
 --   field (offer-coupon-read and offer-coupon-write contracts).
 --   `offer_id_present` and `archived_at_present` are the markers, the role
@@ -25,8 +26,12 @@
 --   requires them. An `offer_id` that is not 24 lowercase hex is refused,
 --   including the write-contract harness value `not-an-id`.
 --
--- `__v` is Mongoose's version key. Nothing reads it. This table has no
--- column for it. The Mongoose virtual `id` is the same value as `_id`.
+-- `__v` is Mongoose's version key. This table has no column for it: a named
+-- exclusion. The brand-pages contract answers a stored `__v`. No production
+-- reader in offer/, admin/brand-pages/ or flash-sale/ reads `__v`,
+-- `legacy_note`, `note`, `start_at` or `expire_at`. Those contract seeds are
+-- named in the PR and are not columns in this slice. The Mongoose virtual
+-- `id` is the same value as `_id`.
 --
 -- No secondary index and no unique key beyond `_id`. The schema declares
 -- none. `id` is that `_id`. `offer_id` has no foreign key: `offers` is not
@@ -38,8 +43,15 @@
 -- `created_at` and `updated_at` are timestamptz. A writer binds
 -- `toISOString()::timestamptz` and reads them with `AT TIME ZONE 'UTC'`.
 --
--- `discount` and `max_cap` are exact_decimal (an amount, a percent or a
--- cap). Counts are integer, which refuses a fraction.
+-- `discount`, `max_cap` and `quantity` are exact_decimal. `quantity` is a
+-- Mongoose Number the save path stores unrounded (`UpdateCouponDto` is
+-- `@IsNumber()` with no `@IsInt` or `@Max`), so a fraction and a value above
+-- 2^31-1 must come back unchanged. `usage_per_user` is bigint: the DTO is
+-- `@IsInt() @Min(1)` with no `@Max`, so it accepts an integer above 2^31-1
+-- and refuses a fraction. `quantity_used` stays integer: the insights
+-- contract reads a non-number as 0, and the min CHECK is the schema's
+-- `min: 0`. `created_at` and `updated_at` have no SQL default. Mongoose
+-- stamps them; `DEFAULT now()` would be the database clock.
 
 SET LOCAL lock_timeout = '4s';
 SET LOCAL statement_timeout = '4s';
@@ -66,14 +78,18 @@ CREATE TABLE coupons (
   discount exact_decimal,
   discount_type text COLLATE "C",
   discount_currency text COLLATE "C",
-  quantity integer,
+  -- Any finite double the save path stores. Not integer: 2.5 and
+  -- 3000000000 are both accepted by UpdateCouponDto.
+  quantity exact_decimal,
   unlimited_amount_enabled boolean,
   one_time_use_enabled boolean,
-  usage_per_user integer,
-  -- Mongoose default 0 stays with the writer. NULL is a missing field.
-  quantity_used integer,
-  -- Mongoose default false stays with the writer. NULL is a missing field.
-  disabled boolean,
+  -- Any integer the DTO accepts, including above 2^31-1. A fraction is
+  -- refused by the DTO, not by this column.
+  usage_per_user bigint,
+  -- Mongoose fills 0 when the field is omitted. An explicit NULL stays NULL.
+  quantity_used integer DEFAULT 0,
+  -- Mongoose fills false when the field is omitted. An explicit NULL stays NULL.
+  disabled boolean DEFAULT false,
   archived_at timestamptz,
   -- False: `archived_at` is not stored. True and null: a stored null,
   -- which the reads treat as archived.
