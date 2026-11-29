@@ -410,6 +410,14 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // which inject nothing.
   'admin/admin-invite.service.ts',
   'admin/schemas',
+  // #6464 Part 3: two files. The country save, the shop slug check and the
+  // countries backfill read and write brands and programs only through
+  // BrandCountriesPort; Brand and Offer are injected only inside the
+  // adapter. The integrity session reaches the port as a token, so no named
+  // exception is needed. The rest of brand/ waits for its own Parts (#6464
+  // Part F lists the folder).
+  'brand/brand-countries.service.ts',
+  'brand/brand-countries-backfill.ts',
 ]);
 
 /**
