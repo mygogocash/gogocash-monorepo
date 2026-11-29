@@ -1,0 +1,91 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/brand/00000000000000000000000a",
+    "body": {
+      "description": "Recorded description"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "414",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"19e-r64Dgm7tGSl953gdaEI024uwgyc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "shop_status": "draft",
+      "shop_visible": false,
+      "fulfillment_owner": "gogocash",
+      "_id": "00000000000000000000000a",
+      "brand_name": "80 Clean",
+      "brand_slug": "clean-shop",
+      "default_country": "Thailand",
+      "is_global": false,
+      "disabled": false,
+      "route_mode": "legacy",
+      "categories": [],
+      "description": "Recorded description",
+      "createdAt": "2026-11-15T05:01:00.000Z",
+      "updatedAt": "2026-11-15T05:00:00.000Z",
+      "logo": "",
+      "logo_circle": "",
+      "banner": ""
+    }
+  },
+  "effects": {
+    "brands": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "00000000000000000000000a"
+          },
+          "brand_name": "80 Clean",
+          "brand_slug": "clean-shop",
+          "default_country": "Thailand",
+          "is_global": false,
+          "disabled": false,
+          "route_mode": "legacy",
+          "categories": [],
+          "description": "Recorded description",
+          "createdAt": {
+            "$date": "2026-11-15T05:01:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500604060401000001"
+          },
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "brand.updated",
+          "entity_type": "brand",
+          "entity_id": "00000000000000000000000a",
+          "summary": "Updated brand",
+          "metadata": {
+            "market": "TH",
+            "scope_kind": "hq",
+            "brand_name": "80 Clean"
+          }
+        }
+      }
+    ]
+  }
+}

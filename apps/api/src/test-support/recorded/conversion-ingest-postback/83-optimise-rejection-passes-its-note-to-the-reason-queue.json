@@ -499,6 +499,137 @@
                         "$literal": 16.01
                       }
                     ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$conversion_id",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": 5949236381543006
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$offer_name",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": "Synthetic Optimise Shop"
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$affiliate_remarks",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": ""
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$datetime_conversion",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": {
+                          "$date": "2026-11-15T05:00:00.000Z"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$currency",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": "THB"
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$sale_amount",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": 640.4
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$raw",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": {
+                          "conversionId": "OP-synthetic-1",
+                          "productId": 5201,
+                          "advertiserId": 5200,
+                          "campaignName": "Synthetic Optimise Shop",
+                          "uid": "0fa100000000000000000001",
+                          "conversionDate": "2026-11-15T05:00:00.000Z",
+                          "status": "pending",
+                          "orderValue": 640.4,
+                          "commission": 16.01,
+                          "source": "optimise_pull",
+                          "attribution_receipt_source": "optimise"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$market",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": "TH"
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$order_number_keys",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": []
+                      }
+                    ]
                   }
                 ]
               }

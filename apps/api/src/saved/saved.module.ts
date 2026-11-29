@@ -4,6 +4,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { INVOLVE_XTRA_PORT_PROVIDER } from 'src/involve-xtra/involve-xtra.mongo.adapter';
 import { ExploreService } from 'src/involve-xtra/explore.service';
 import {
   InvolveCampaign,
@@ -13,6 +14,7 @@ import {
   InvolveShop,
   InvolveShopSchema,
 } from 'src/involve-xtra/schemas/involve-shop.schema';
+import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 
@@ -40,6 +42,7 @@ import { SavedItem, SavedItemSchema } from './schemas/saved-item.schema';
       { name: SavedItem.name, schema: SavedItemSchema },
       { name: InvolveShop.name, schema: InvolveShopSchema },
       { name: InvolveCampaign.name, schema: InvolveCampaignSchema },
+      { name: Offer.name, schema: OfferSchema },
       { name: User.name, schema: UserSchema },
       // Read only: a saved Xtra shop shows the same member rate as /explore/shops.
       { name: FeeRate.name, schema: FeeRateSchema },
@@ -48,6 +51,7 @@ import { SavedItem, SavedItemSchema } from './schemas/saved-item.schema';
   controllers: [SavedController],
   providers: [
     SAVED_ITEMS_PORT_PROVIDER,
+    INVOLVE_XTRA_PORT_PROVIDER,
     SavedItemsService,
     ExploreService,
     FirebaseAuthGuard,

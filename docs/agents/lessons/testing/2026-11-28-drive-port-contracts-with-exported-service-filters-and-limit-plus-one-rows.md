@@ -1,0 +1,5 @@
+# Drive port contracts with the services' exported filters and limit-plus-one rows
+
+- Lesson: Export pure filter and sort builders from the moved service so the shared port contract runs the services' real operators against decoys for every predicate and widening on both the in-memory stand-in and real MongoDB, and pin every paged read with limit-plus-one rows, skip page 2, projection checks, and null-vs-missing sort order. Also pass `undefined` directly (never through a defaulted helper) when testing an absent optional model, and compare skip-less reads (like coverage lookups) in the wire command spec because `recorded-service-call` elides zero `skip`.
+- Why: Hand-simplified contract filters and single-row fixtures let M02, M04-M08, M10-M13, M20, M16, M24, F03, F05-F08, V02-V04, V09, and a `.skip(0)` wire drift survive #6908's initial review, while a vacuous mutant guard and a defaulted `absentFeePort` helper masked failures on MongoDB.
+- Source: #6908 (review `6908-430caf2.md` M1, L1, L2, L7)

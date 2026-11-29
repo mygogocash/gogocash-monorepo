@@ -1,0 +1,28 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/brand/000000000000000000000003/integrations/000000000000000000000067/sync"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "213",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d5-uJFVi84ZmvzsOMzAv5ED2g/FELY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Only verified managed affiliate integrations can be synced.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/brand/000000000000000000000003/integrations/000000000000000000000067/sync"
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": []
+  }
+}

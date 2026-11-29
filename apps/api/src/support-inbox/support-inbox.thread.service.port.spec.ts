@@ -16,6 +16,7 @@ import type {
 } from './support-inbox-thread.port';
 import { SupportInboxService } from './support-inbox.service';
 import { encodeSupportCursor } from './support-paging';
+import { MongoSupportInboxStoreAdapter } from './support-inbox-store.mongo.adapter';
 
 /**
  * #6468 Part 8: `SupportInboxService`'s thread views and chat writes on a STUB
@@ -195,8 +196,6 @@ function world(given: World = {}) {
     newestMessagePerThread: async () => [],
   };
   const service = new SupportInboxService(
-    threads as never,
-    refusing('messages', { collection: indexable }) as never,
     users as never,
     conversions as never,
     missingOrders as never,
@@ -204,6 +203,10 @@ function world(given: World = {}) {
     list as never,
     port as never,
     {} as never,
+    new MongoSupportInboxStoreAdapter(
+      threads as never,
+      refusing('messages', { collection: indexable }) as never,
+    ),
   );
   const of = (method: PortMethod) =>
     calls.filter((call) => call.method === method).map((call) => call.args);

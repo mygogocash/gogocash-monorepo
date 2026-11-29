@@ -1,0 +1,31 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/brand/000000000000000000000003/integrations/000000000000000000000067",
+    "body": {
+      "max_cap": -1
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "180",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b4-h5VMFd4+5Ve8jjm1WQw14RTX5ME\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "max_cap must not be less than 0",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/brand/000000000000000000000003/integrations/000000000000000000000067"
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": []
+  }
+}

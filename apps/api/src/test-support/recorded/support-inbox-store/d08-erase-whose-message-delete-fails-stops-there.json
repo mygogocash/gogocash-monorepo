@@ -1,0 +1,23 @@
+{
+  "call": {
+    "method": "deleteForUser",
+    "userId": "64a1000000000000000000a1"
+  },
+  "output": {
+    "ok": false,
+    "error": {
+      "name": "MongoNetworkError",
+      "code": 89,
+      "message": "made up store failure"
+    }
+  },
+  "effects": {
+    "logs": [],
+    "threads": [],
+    "messages": [],
+    "notes": [],
+    "commands": [
+      "{\"find\":\"support_threads\",\"filter\":{\"$or\":[{\"gogocash_user_id\":{\"$oid\":\"64a1000000000000000000a1\"}},{\"channel\":\"in_app\",\"channel_user_id\":\"64a1000000000000000000a1\"}]},\"projection\":{\"_id\":1}}"
+    ]
+  }
+}

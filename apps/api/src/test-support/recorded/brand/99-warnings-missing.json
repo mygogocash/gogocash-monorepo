@@ -1,0 +1,28 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/brand/00000000000000000000038d/delete-warnings"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "143",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8f-qBDUTHpypg6bWhadonO1xgjEGls\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Brand not found.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/brand/00000000000000000000038d/delete-warnings"
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": []
+  }
+}

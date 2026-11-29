@@ -1,0 +1,248 @@
+{
+  "call": {
+    "method": "scheduledGapScan",
+    "conversions": 500,
+    "allowlist": []
+  },
+  "output": {
+    "answered": {
+      "$undefined": true
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "collection": "quest_provisional_score_leases",
+        "command": {
+          "findAndModify": "quest_provisional_score_leases",
+          "query": {
+            "lease_key": "quest-provisional-score:gap-scan:v1",
+            "$expr": {
+              "$lte": [
+                "$expires_at",
+                "$$NOW"
+              ]
+            }
+          },
+          "remove": false,
+          "new": true,
+          "upsert": false,
+          "update": [
+            {
+              "$set": {
+                "lease_key": {
+                  "$ifNull": [
+                    "$lease_key",
+                    "quest-provisional-score:gap-scan:v1"
+                  ]
+                },
+                "owner_token": "00000000-0000-4000-8000-000000000001",
+                "expires_at": {
+                  "$add": [
+                    "$$NOW",
+                    55000
+                  ]
+                },
+                "createdAt": {
+                  "$ifNull": [
+                    "$createdAt",
+                    "$$NOW"
+                  ]
+                }
+              }
+            },
+            {
+              "$set": {
+                "updatedAt": {
+                  "$date": "2026-11-15T05:00:00.000Z"
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "collection": "quest_provisional_score_leases",
+        "command": {
+          "find": "quest_provisional_score_leases",
+          "filter": {
+            "lease_key": "quest-provisional-score:gap-scan:v1"
+          },
+          "projection": {
+            "_id": 1
+          },
+          "limit": 1,
+          "singleBatch": true
+        }
+      },
+      {
+        "collection": "quest_provisional_score_leases",
+        "command": {
+          "findAndModify": "quest_provisional_score_leases",
+          "query": {
+            "lease_key": "quest-provisional-score:gap-scan:v1",
+            "owner_token": {
+              "$exists": false
+            }
+          },
+          "remove": false,
+          "new": true,
+          "upsert": true,
+          "update": [
+            {
+              "$set": {
+                "lease_key": {
+                  "$ifNull": [
+                    "$lease_key",
+                    "quest-provisional-score:gap-scan:v1"
+                  ]
+                },
+                "owner_token": "00000000-0000-4000-8000-000000000001",
+                "expires_at": {
+                  "$add": [
+                    "$$NOW",
+                    55000
+                  ]
+                },
+                "createdAt": {
+                  "$ifNull": [
+                    "$createdAt",
+                    "$$NOW"
+                  ]
+                }
+              }
+            },
+            {
+              "$set": {
+                "updatedAt": {
+                  "$date": "2026-11-15T05:00:00.000Z"
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "collection": "quest_provisional_score_leases",
+        "command": {
+          "find": "quest_provisional_score_leases",
+          "filter": {
+            "lease_key": "quest-provisional-score:gap-scan:v1",
+            "owner_token": "00000000-0000-4000-8000-000000000001"
+          },
+          "limit": 1,
+          "singleBatch": true
+        }
+      },
+      {
+        "collection": "conversions",
+        "command": {
+          "find": "conversions",
+          "filter": {
+            "updatedAt": {
+              "$gt": {
+                "$date": "2026-11-15T04:58:00.000Z"
+              },
+              "$lte": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              }
+            }
+          },
+          "sort": [
+            [
+              "updatedAt",
+              1
+            ],
+            [
+              "_id",
+              1
+            ]
+          ],
+          "limit": 500
+        }
+      },
+      {
+        "collection": "conversions",
+        "command": {
+          "getMore": "<cursor>",
+          "collection": "conversions"
+        }
+      },
+      {
+        "collection": "quest_provisional_score_leases",
+        "command": {
+          "update": "quest_provisional_score_leases",
+          "updates": [
+            {
+              "q": {
+                "lease_key": "quest-provisional-score:gap-scan:v1",
+                "owner_token": "00000000-0000-4000-8000-000000000001"
+              },
+              "u": {
+                "$unset": {
+                  "last_error_code": 1
+                },
+                "$set": {
+                  "last_completed_at": {
+                    "$date": "2026-11-15T04:59:00.499Z"
+                  },
+                  "last_completed_id": {
+                    "$oid": "6403a5030000000000000257"
+                  },
+                  "updatedAt": {
+                    "$date": "2026-11-15T05:00:00.000Z"
+                  }
+                }
+              }
+            }
+          ],
+          "ordered": true
+        }
+      },
+      {
+        "collection": "quest_provisional_score_leases",
+        "command": {
+          "update": "quest_provisional_score_leases",
+          "updates": [
+            {
+              "q": {
+                "lease_key": "quest-provisional-score:gap-scan:v1",
+                "owner_token": "00000000-0000-4000-8000-000000000001"
+              },
+              "u": [
+                {
+                  "$set": {
+                    "expires_at": {
+                      "$add": [
+                        "$$NOW",
+                        0
+                      ]
+                    }
+                  }
+                },
+                {
+                  "$set": {
+                    "updatedAt": {
+                      "$date": "2026-11-15T05:00:00.000Z"
+                    }
+                  }
+                }
+              ]
+            }
+          ],
+          "ordered": true
+        }
+      }
+    ],
+    "logs": [
+      {
+        "level": "log",
+        "text": "quest_provisional_score_gap_scan conversions=500"
+      }
+    ],
+    "jobs": [],
+    "states": [],
+    "events": [],
+    "projections": []
+  }
+}
