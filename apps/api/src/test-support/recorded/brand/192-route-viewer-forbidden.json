@@ -1,0 +1,34 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/brand/000000000000000000000003/routes",
+    "body": {
+      "integration_id": "000000000000000000000067",
+      "country": "Thailand",
+      "priority": 4,
+      "enabled": true
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "201",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c9-7iry6KwEVYq0g0reQf49DSf2HD8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "You don't have permission for this action. Ask an administrator if you need access.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/brand/000000000000000000000003/routes"
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": []
+  }
+}

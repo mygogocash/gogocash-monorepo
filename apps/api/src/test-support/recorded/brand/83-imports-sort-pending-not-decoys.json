@@ -1,0 +1,50 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/brand/00000000000000000000000d/product-imports?status=pending_review"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "811",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"32b-XcKYNxkGvNALIPzZV0UEBty0nD4\"",
+      "x-powered-by": "Express"
+    },
+    "body": [
+      {
+        "_id": "000000000000000000000130",
+        "brand_id": "00000000000000000000000d",
+        "integration_id": "00000000000000000000006f",
+        "external_product_id": "sku-newer",
+        "partner_title": "10 Newer",
+        "status": "pending_review",
+        "partner_availability": "unknown",
+        "partner_last_synced_at": "2026-11-15T05:30:00.000Z",
+        "partner_last_sync_state": "succeeded",
+        "createdAt": "2026-11-15T05:30:00.000Z",
+        "updatedAt": "2026-11-15T05:30:00.000Z"
+      },
+      {
+        "_id": "00000000000000000000012f",
+        "brand_id": "00000000000000000000000d",
+        "integration_id": "00000000000000000000006f",
+        "external_product_id": "sku-older",
+        "partner_title": "20 Older",
+        "status": "pending_review",
+        "partner_availability": "unknown",
+        "partner_last_synced_at": "2026-11-15T05:10:00.000Z",
+        "partner_last_sync_state": "succeeded",
+        "createdAt": "2026-11-15T05:10:00.000Z",
+        "updatedAt": "2026-11-15T05:10:00.000Z"
+      }
+    ]
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": []
+  }
+}

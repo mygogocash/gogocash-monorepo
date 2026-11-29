@@ -1,0 +1,172 @@
+{
+  "call": {
+    "method": "enqueuePersistedConversion",
+    "source": "accesstrade"
+  },
+  "output": {
+    "answered": 1
+  },
+  "effects": {
+    "commands": [
+      {
+        "collection": "conversions",
+        "command": {
+          "find": "conversions",
+          "filter": {
+            "$or": [
+              {
+                "source": "accesstrade",
+                "provider_account": "at-1",
+                "provider_conversion_id": "AT-2"
+              }
+            ]
+          },
+          "limit": 1,
+          "singleBatch": true
+        }
+      },
+      {
+        "collection": "quest_conversion_score_states",
+        "command": {
+          "distinct": "quest_conversion_score_states",
+          "key": "quest_id",
+          "query": {
+            "quest_id": {
+              "$in": [
+                {
+                  "$oid": "6403a5010000000000000001"
+                }
+              ]
+            },
+            "conversion_id": {
+              "$oid": "6403a5030000000000000002"
+            }
+          }
+        }
+      },
+      {
+        "collection": "quests",
+        "command": {
+          "find": "quests",
+          "filter": {
+            "$or": [
+              {
+                "provisional_scoring.window_start_at": {
+                  "$lte": {
+                    "$date": "2026-11-10T05:00:00.000Z"
+                  }
+                },
+                "provisional_scoring.window_end_exclusive_at": {
+                  "$gt": {
+                    "$date": "2026-11-10T05:00:00.000Z"
+                  }
+                }
+              }
+            ],
+            "_id": {
+              "$in": [
+                {
+                  "$oid": "6403a5010000000000000001"
+                }
+              ]
+            },
+            "provisional_scoring.policy": "tracked_pending_v1",
+            "provisional_scoring.state": {
+              "$in": [
+                "shadow",
+                "live"
+              ]
+            },
+            "provisional_scoring.arrival_grace_end_at": {
+              "$gt": {
+                "$date": "2026-11-10T05:00:00.000Z"
+              }
+            }
+          },
+          "projection": {
+            "_id": 1,
+            "provisional_scoring": 1
+          }
+        }
+      },
+      {
+        "collection": "quest_provisional_score_jobs",
+        "command": {
+          "update": "quest_provisional_score_jobs",
+          "updates": [
+            {
+              "q": {
+                "job_key": "<sha256 df385dfd>"
+              },
+              "u": {
+                "$set": {
+                  "updatedAt": {
+                    "$date": "2026-11-15T05:00:00.000Z"
+                  }
+                },
+                "$setOnInsert": {
+                  "job_key": "<sha256 df385dfd>",
+                  "quest_id": {
+                    "$oid": "6403a5010000000000000001"
+                  },
+                  "conversion_id": {
+                    "$oid": "6403a5030000000000000002"
+                  },
+                  "source_payload_hash": "<sha256 e8baec75>",
+                  "observed_at": {
+                    "$date": "2026-11-10T05:00:00.000Z"
+                  },
+                  "source_authoritative": false,
+                  "status": "pending",
+                  "attempts": 0,
+                  "available_at": {
+                    "$date": "2026-11-10T05:00:00.000Z"
+                  },
+                  "createdAt": {
+                    "$date": "2026-11-15T05:00:00.000Z"
+                  }
+                }
+              },
+              "upsert": true
+            }
+          ],
+          "ordered": false
+        }
+      }
+    ],
+    "logs": [],
+    "jobs": [
+      {
+        "op": "inserted",
+        "row": {
+          "job_key": "<sha256 df385dfd>",
+          "attempts": 0,
+          "available_at": {
+            "$date": "2026-11-10T05:00:00.000Z"
+          },
+          "conversion_id": {
+            "$oid": "6403a5030000000000000002"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "observed_at": {
+            "$date": "2026-11-10T05:00:00.000Z"
+          },
+          "quest_id": {
+            "$oid": "6403a5010000000000000001"
+          },
+          "source_authoritative": false,
+          "source_payload_hash": "<sha256 e8baec75>",
+          "status": "pending",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "states": [],
+    "events": [],
+    "projections": []
+  }
+}

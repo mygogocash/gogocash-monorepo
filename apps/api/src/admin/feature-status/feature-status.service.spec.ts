@@ -33,6 +33,9 @@ const REWARD_SWITCHES = [
   'REWARD_SCHEDULE_ENABLED',
 ] as const;
 
+// #4970 S2: giving points later or after approval, on only for the literal 1.
+const POINT_GRANT_SWITCHES = ['ADMIN_POINT_GRANT_SCHEDULE_ENABLED'] as const;
+
 // The GoGoPass switch counts as on only with its whole v2 configuration.
 const REVENUECAT_CONFIG: Record<string, string> = {
   REVENUECAT_SECRET_API_KEY: 'rc-secret-test-only',
@@ -50,6 +53,7 @@ const ENV_NAMES = [
   ...SWITCHES,
   ...SIX_SWITCHES,
   ...REWARD_SWITCHES,
+  ...POINT_GRANT_SWITCHES,
   ...Object.keys(REVENUECAT_CONFIG),
 ];
 
@@ -95,6 +99,7 @@ describe('FeatureStatusService (#2886)', () => {
       auto_brand_card_tags: false,
       reward_list: false,
       reward_schedule: false,
+      point_grant_schedule: false,
     });
   });
 
@@ -115,6 +120,7 @@ describe('FeatureStatusService (#2886)', () => {
       auto_brand_card_tags: false,
       reward_list: false,
       reward_schedule: false,
+      point_grant_schedule: false,
     });
 
     // `1` opens only the two switches that are spelled `1`.
@@ -133,6 +139,7 @@ describe('FeatureStatusService (#2886)', () => {
       auto_brand_card_tags: false,
       reward_list: false,
       reward_schedule: false,
+      point_grant_schedule: false,
     });
   });
 
@@ -242,6 +249,23 @@ describe('FeatureStatusService (#2886)', () => {
       },
       true,
     ],
+    ['point_grant_schedule', {}, false],
+    ['point_grant_schedule', { ADMIN_POINT_GRANT_SCHEDULE_ENABLED: '1' }, true],
+    [
+      'point_grant_schedule',
+      { ADMIN_POINT_GRANT_SCHEDULE_ENABLED: '0' },
+      false,
+    ],
+    [
+      'point_grant_schedule',
+      { ADMIN_POINT_GRANT_SCHEDULE_ENABLED: 'true' },
+      false,
+    ],
+    [
+      'point_grant_schedule',
+      { ADMIN_POINT_GRANT_SCHEDULE_ENABLED: ' 1' },
+      false,
+    ],
   ])('%s reads %j and is %p', (key, env, expected) => {
     Object.assign(process.env, env);
     expect(featureByKey(key)?.enabled).toBe(expected);
@@ -260,6 +284,14 @@ describe('FeatureStatusService (#2886)', () => {
       label: 'Pay a reward later',
       when_off:
         'Every reward in a list pays when it is given; a row with a later time is refused. Engineering turns later payouts on after a check on preview.',
+    });
+  });
+
+  it('words the Give later switch as the admin mock does (#4970 S2)', () => {
+    expect(featureByKey('point_grant_schedule')).toMatchObject({
+      label: 'Give points later or after approval',
+      when_off:
+        'Give now still works. Giving points at a later time, or after a second person approves, is refused and nothing is given. Engineering turns it on after a check on preview.',
     });
   });
 

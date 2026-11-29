@@ -345,6 +345,114 @@
                         "$literal": 37.55
                       }
                     ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$conversion_id",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": 7001
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$offer_name",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": "Synthetic Shop"
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$datetime_conversion",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": {
+                          "$date": "2026-11-15T05:00:00.000Z"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$currency",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": "THB"
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$sale_amount",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": 1250.5
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$raw",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": {
+                          "attribution_receipt_source": "involve"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$market",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": "TH"
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$order_number_keys",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": []
+                      }
+                    ]
                   }
                 ]
               }
@@ -424,6 +532,114 @@
                         "$literal": 37.55
                       }
                     ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$conversion_id",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": 7001
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$offer_name",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": "Synthetic Shop"
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$datetime_conversion",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": {
+                          "$date": "2026-11-15T05:00:00.000Z"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$currency",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": "THB"
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$sale_amount",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": 1250.5
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$raw",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": {
+                          "attribution_receipt_source": "involve"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$market",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": "TH"
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$order_number_keys",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": []
+                      }
+                    ]
                   }
                 ]
               }
@@ -493,6 +709,114 @@
                       },
                       {
                         "$literal": 38.55
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$conversion_id",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": 7001
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$offer_name",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": "Synthetic Shop"
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$datetime_conversion",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": {
+                          "$date": "2026-11-15T05:00:00.000Z"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$currency",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": "THB"
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$sale_amount",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": 1250.5
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$raw",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": {
+                          "attribution_receipt_source": "involve"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$market",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": "TH"
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$order_number_keys",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": []
                       }
                     ]
                   }
@@ -574,6 +898,114 @@
                         "$literal": 38.55
                       }
                     ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$conversion_id",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": 7001
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$offer_name",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": "Synthetic Shop"
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$datetime_conversion",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": {
+                          "$date": "2026-11-15T05:00:00.000Z"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$currency",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": "THB"
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$sale_amount",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": 1250.5
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$raw",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": {
+                          "attribution_receipt_source": "involve"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$market",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": "TH"
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$order_number_keys",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": []
+                      }
+                    ]
                   }
                 ]
               }
@@ -643,6 +1075,114 @@
                       },
                       {
                         "$literal": 39.55
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$conversion_id",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": 7001
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$offer_name",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": "Synthetic Shop"
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$datetime_conversion",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": {
+                          "$date": "2026-11-15T05:00:00.000Z"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$currency",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": "THB"
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$sale_amount",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": 1250.5
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$raw",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": {
+                          "attribution_receipt_source": "involve"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$market",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": "TH"
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$order_number_keys",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": []
                       }
                     ]
                   }
@@ -722,6 +1262,114 @@
                       },
                       {
                         "$literal": 39.55
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$conversion_id",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": 7001
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$offer_name",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": "Synthetic Shop"
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$datetime_conversion",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": {
+                          "$date": "2026-11-15T05:00:00.000Z"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$currency",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": "THB"
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$sale_amount",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": 1250.5
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$raw",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": {
+                          "attribution_receipt_source": "involve"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$market",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": "TH"
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$order_number_keys",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": []
                       }
                     ]
                   }

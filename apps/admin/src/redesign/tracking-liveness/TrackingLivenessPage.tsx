@@ -7,7 +7,13 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
-import { useMemo, useRef, useState, type ChangeEvent } from "react";
+import {
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type ReactNode,
+} from "react";
 
 import PartnerListGuardPanel from "@/components/offer/PartnerListGuardPanel";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -22,7 +28,6 @@ import {
   postTrackingLivenessRelinkScan,
   postTrackingLivenessUnhide,
 } from "@/lib/api/adminModulesApi";
-import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import type {
   InvolveTrackingHopClass,
   TrackingLivenessRow,
@@ -35,6 +40,7 @@ import ConfirmDialog from "../ui/ConfirmDialog";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import DateTimeCell from "../ui/DateTimeCell";
 import Dialog from "../ui/Dialog";
+import ErrorLine from "../ui/ErrorLine";
 import FilterBar from "../ui/FilterBar";
 import FormField from "../ui/FormField";
 import IdCopy from "../ui/IdCopy";
@@ -65,6 +71,14 @@ import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 import PageContainer from "../ui/PageContainer";
 
 const QUERY_KEY = ["admin", "tracking-liveness", "redesign"] as const;
+
+/** The page-level actions whose failure the page's own error line draws, and how to send each again. */
+type PageAction =
+  | { kind: "probeAll" }
+  | { kind: "scanRelink" }
+  | { kind: "probeOne"; id: string };
+
+type ActionFailure = { error: unknown; action: PageAction };
 
 /**
  * Page 42, Tracking liveness (#4230): catch brands whose tracking link no
@@ -111,8 +125,14 @@ export default function TrackingLivenessPage() {
   const [showAgainRow, setShowAgainRow] = useState<TrackingLivenessRow | null>(
     null,
   );
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionFailure, setActionFailure] = useState<ActionFailure | null>(
+    null,
+  );
+  // A tracking job that ended failed: the job's own code, not a failed request.
+  const [runFailure, setRunFailure] = useState<string | null>(null);
   const announcedRuns = useRef(new Set<string>());
+  // Sent again as it was typed when the kit's Try again runs.
+  const overrideReason = useRef("");
 
   const listQuery = useQuery({
     queryKey: [...QUERY_KEY, hopClass, search, page, pageSize],
@@ -140,7 +160,7 @@ export default function TrackingLivenessPage() {
         announcedRuns.current.add(data._id);
         void queryClient.invalidateQueries({ queryKey: QUERY_KEY });
         if (data.status === "failed") {
-          setActionError(data.error_code || "Tracking job failed");
+          setRunFailure(data.error_code || "Tracking job failed");
         }
       }
       return data;
@@ -159,52 +179,51 @@ export default function TrackingLivenessPage() {
   const probeAll = useMutation({
     mutationFn: postTrackingLivenessCatalogProbe,
     onSuccess: (res) => {
-      setActionError(null);
+      clearFailures();
       setRunId(res.run_id);
     },
-    onError: (err) => setActionError(getApiErrorMessage(err)),
+    onError: (error) => failAction({ error, action: { kind: "probeAll" } }),
   });
   // #5474: the classic page's Scan unique relinks, kept through the switch.
   const scanRelink = useMutation({
     mutationFn: postTrackingLivenessRelinkScan,
     onSuccess: (res) => {
-      setActionError(null);
+      clearFailures();
       setRunId(res.run_id);
     },
-    onError: (err) => setActionError(getApiErrorMessage(err)),
+    onError: (error) => failAction({ error, action: { kind: "scanRelink" } }),
   });
   const syncCatalog = useMutation({
     mutationFn: postTrackingLivenessCatalogSync,
     onSuccess: (res) => {
       setSyncOpen(false);
-      setActionError(null);
+      clearFailures();
       setRunId(res.run_id);
     },
-    onError: (err) => setActionError(getApiErrorMessage(err)),
   });
   const probeOne = useMutation({
     mutationFn: postTrackingLivenessProbe,
     onSuccess: () => {
-      setActionError(null);
+      clearFailures();
       void queryClient.invalidateQueries({ queryKey: QUERY_KEY });
     },
-    onError: (err) => setActionError(getApiErrorMessage(err)),
+    onError: (error, id) =>
+      failAction({ error, action: { kind: "probeOne", id } }),
   });
   const relinkOne = useMutation({
     mutationFn: postTrackingLivenessRelink,
     onSuccess: () => {
       setRelinkRow(null);
-      setActionError(null);
+      clearFailures();
       void queryClient.invalidateQueries({ queryKey: QUERY_KEY });
     },
-    onError: (err) => setActionError(getApiErrorMessage(err)),
   });
   const overrideOne = useMutation({
     mutationFn: ({ id, reason }: { id: string; reason: string }) =>
       postTrackingLivenessUnhide(id, { override: true, reason }),
     onSuccess: () => {
       setOverrideRow(null);
-      setActionError(null);
+      clearFailures();
       void queryClient.invalidateQueries({ queryKey: QUERY_KEY });
     },
   });
@@ -212,7 +231,7 @@ export default function TrackingLivenessPage() {
     mutationFn: (id: string) => postTrackingLivenessClearOverride(id),
     onSuccess: () => {
       setClearRow(null);
-      setActionError(null);
+      clearFailures();
       void queryClient.invalidateQueries({ queryKey: QUERY_KEY });
     },
   });
@@ -220,11 +239,49 @@ export default function TrackingLivenessPage() {
     mutationFn: (id: string) => postTrackingLivenessUnhide(id),
     onSuccess: () => {
       setShowAgainRow(null);
-      setActionError(null);
+      clearFailures();
       void queryClient.invalidateQueries({ queryKey: QUERY_KEY });
     },
-    onError: (err) => setActionError(getApiErrorMessage(err)),
   });
+
+  function clearFailures() {
+    setActionFailure(null);
+    setRunFailure(null);
+  }
+
+  function failAction(failure: ActionFailure) {
+    setRunFailure(null);
+    setActionFailure(failure);
+  }
+
+  function sendAgain(action: PageAction) {
+    switch (action.kind) {
+      case "probeAll":
+        probeAll.mutate();
+        return;
+      case "scanRelink":
+        scanRelink.mutate();
+        return;
+      case "probeOne":
+        probeOne.mutate(action.id);
+        return;
+      default: {
+        const _exhaustive: never = action;
+        return _exhaustive;
+      }
+    }
+  }
+
+  function retryFailedAction() {
+    if (!actionFailure) return;
+    const { action } = actionFailure;
+    setActionFailure(null);
+    sendAgain(action);
+  }
+
+  function readAgain() {
+    void queryClient.invalidateQueries({ queryKey: QUERY_KEY });
+  }
 
   const summary = listQuery.data?.summary;
   const rows = useMemo(
@@ -262,8 +319,14 @@ export default function TrackingLivenessPage() {
       buildColumns({
         canMutate,
         isSuper,
-        onRelink: setRelinkRow,
-        onShowAgain: setShowAgainRow,
+        onRelink: (row) => {
+          relinkOne.reset();
+          setRelinkRow(row);
+        },
+        onShowAgain: (row) => {
+          unhideOne.reset();
+          setShowAgainRow(row);
+        },
         onProbe: (id) => probeOne.mutate(id),
         onOverride: (row) => {
           overrideOne.reset();
@@ -274,31 +337,23 @@ export default function TrackingLivenessPage() {
           setClearRow(row);
         },
       }),
-    [canMutate, isSuper, probeOne, overrideOne, clearOne],
+    [canMutate, isSuper, probeOne, overrideOne, clearOne, relinkOne, unhideOne],
   );
 
-  let body;
-  if (listQuery.isPending) {
-    body = (
-      <StateBlock
-        variant="loading"
-        shape="rows"
-        count={5}
-        label="Loading tracking liveness"
-      />
-    );
-  } else if (listQuery.isError) {
-    body = (
-      <StateBlock
-        variant="error"
-        what="tracking liveness"
-        reason={getApiErrorMessage(
-          listQuery.error,
-          "the server did not answer.",
-        )}
-        onRetry={() => void listQuery.refetch()}
-      />
-    );
+  // The list stays on the page while a later read fails: the page's one line
+  // (below) says so, and the list is never replaced by it.
+  let body: ReactNode = null;
+  if (listQuery.data == null) {
+    if (listQuery.isPending || listQuery.isFetching) {
+      body = (
+        <StateBlock
+          variant="loading"
+          shape="rows"
+          count={5}
+          label="Loading tracking liveness"
+        />
+      );
+    }
   } else {
     body = (
       <>
@@ -425,7 +480,8 @@ export default function TrackingLivenessPage() {
                   variant="primary"
                   size="header"
                   onClick={() => {
-                    setActionError(null);
+                    clearFailures();
+                    syncCatalog.reset();
                     setSyncOpen(true);
                   }}
                 >
@@ -443,9 +499,28 @@ export default function TrackingLivenessPage() {
         </Notice>
       ) : null}
 
-      {actionError ? (
-        <Notice tone="rule">Could not finish. {actionError}</Notice>
+      {runFailure ? (
+        <Notice tone="rule">Could not finish. {runFailure}</Notice>
       ) : null}
+
+      {/* Stays mounted for the page's life, as the kit asks. This page is the
+          list, so there is no parent listHref. */}
+      <ErrorLine
+        error={actionFailure?.error ?? null}
+        op="write"
+        about="Could not finish this action."
+        onRetry={retryFailedAction}
+        onCheck={readAgain}
+        onReload={readAgain}
+      />
+
+      <ErrorLine
+        error={listQuery.isError ? listQuery.error : null}
+        op="read"
+        about="Could not load tracking liveness."
+        onRetry={() => void listQuery.refetch()}
+        onReload={() => void listQuery.refetch()}
+      />
 
       <PartnerListGuardPanel />
 
@@ -458,8 +533,15 @@ export default function TrackingLivenessPage() {
         confirmLabel="Sync the Involve catalog"
         tone="danger"
         busy={syncCatalog.isPending}
-        error={
-          syncCatalog.isError ? getApiErrorMessage(syncCatalog.error) : null
+        failure={
+          <ErrorLine
+            error={syncCatalog.error}
+            op="write"
+            about="Could not sync the Involve catalog."
+            onRetry={() => syncCatalog.mutate()}
+            onCheck={readAgain}
+            onReload={readAgain}
+          />
         }
         onConfirm={() => syncCatalog.mutate()}
         onCancel={() => setSyncOpen(false)}
@@ -486,11 +568,14 @@ export default function TrackingLivenessPage() {
               Re-link this brand
             </Button>
           </div>
-          {relinkOne.isError ? (
-            <Notice tone="rule">
-              Could not re-link. {getApiErrorMessage(relinkOne.error)}
-            </Notice>
-          ) : null}
+          <ErrorLine
+            error={relinkOne.error}
+            op="write"
+            about="Could not re-link this brand."
+            onRetry={() => relinkOne.mutate(relinkRow._id)}
+            onCheck={readAgain}
+            onReload={readAgain}
+          />
         </div>
       ) : null}
 
@@ -506,7 +591,16 @@ export default function TrackingLivenessPage() {
         tone="primary"
         check="I opened this link myself and it landed on the shop"
         busy={unhideOne.isPending}
-        error={unhideOne.isError ? getApiErrorMessage(unhideOne.error) : null}
+        failure={
+          <ErrorLine
+            error={unhideOne.error}
+            op="write"
+            about="Could not show this brand again."
+            onRetry={() => showAgainRow && unhideOne.mutate(showAgainRow._id)}
+            onCheck={readAgain}
+            onReload={readAgain}
+          />
+        }
         onConfirm={() => showAgainRow && unhideOne.mutate(showAgainRow._id)}
         onCancel={() => setShowAgainRow(null)}
       />
@@ -515,12 +609,25 @@ export default function TrackingLivenessPage() {
         <OverrideUnhideDialog
           row={overrideRow}
           busy={overrideOne.isPending}
-          error={
-            overrideOne.isError ? getApiErrorMessage(overrideOne.error) : null
+          failure={
+            <ErrorLine
+              error={overrideOne.error}
+              op="write"
+              about="Could not keep this brand serving."
+              onRetry={() =>
+                overrideOne.mutate({
+                  id: overrideRow._id,
+                  reason: overrideReason.current,
+                })
+              }
+              onCheck={readAgain}
+              onReload={readAgain}
+            />
           }
-          onConfirm={(reason) =>
-            overrideOne.mutate({ id: overrideRow._id, reason })
-          }
+          onConfirm={(reason) => {
+            overrideReason.current = reason;
+            overrideOne.mutate({ id: overrideRow._id, reason });
+          }}
           onCancel={() => setOverrideRow(null)}
         />
       ) : null}
@@ -536,7 +643,16 @@ export default function TrackingLivenessPage() {
         confirmLabel="Clear override"
         tone="primary"
         busy={clearOne.isPending}
-        error={clearOne.isError ? getApiErrorMessage(clearOne.error) : null}
+        failure={
+          <ErrorLine
+            error={clearOne.error}
+            op="write"
+            about="Could not clear this override."
+            onRetry={() => clearRow && clearOne.mutate(clearRow._id)}
+            onCheck={readAgain}
+            onReload={readAgain}
+          />
+        }
         onConfirm={() => clearRow && clearOne.mutate(clearRow._id)}
         onCancel={() => setClearRow(null)}
       />
@@ -556,13 +672,13 @@ const OVERRIDE_REASON_MIN = 20;
 function OverrideUnhideDialog({
   row,
   busy,
-  error,
+  failure,
   onConfirm,
   onCancel,
 }: {
   row: TrackingLivenessRow;
   busy: boolean;
-  error: string | null;
+  failure: ReactNode;
   onConfirm: (reason: string) => void;
   onCancel: () => void;
 }) {
@@ -603,11 +719,7 @@ function OverrideUnhideDialog({
           setReason(event.target.value)
         }
       />
-      {error ? (
-        <p role="alert" className="text-ggc-body text-ggc-danger m-0">
-          {error}
-        </p>
-      ) : null}
+      {failure}
     </Dialog>
   );
 }

@@ -1,0 +1,61 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/brand/bulk-attach-tracking/preview",
+    "body": {
+      "rows": [
+        {
+          "brand_name": "No Such Bulk"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "525",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"20d-uVMeKoRZsjJ8rlg30ao9607zgyQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "matched": [],
+      "unmatched": [],
+      "already_has_link": [],
+      "commission_update": [],
+      "invalid": [
+        {
+          "row_index": 0,
+          "brand_name": "No Such Bulk",
+          "campaign_id": 0,
+          "tracking_link": "",
+          "status": "invalid_link",
+          "will_attach_tracking": false,
+          "will_update_slug": false,
+          "will_update_commission": false,
+          "reason": "row_needs_tracking_link_or_slug"
+        }
+      ],
+      "slug_blocked_visible": [],
+      "slug_conflict": [],
+      "summary": {
+        "total": 1,
+        "matched": 0,
+        "unmatched": 0,
+        "already_has_link": 0,
+        "commission_update": 0,
+        "invalid": 1,
+        "slug_blocked_visible": 0,
+        "slug_conflict": 0,
+        "slug_updates": 0
+      }
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": []
+  }
+}

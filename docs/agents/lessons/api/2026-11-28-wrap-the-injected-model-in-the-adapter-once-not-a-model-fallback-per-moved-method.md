@@ -1,0 +1,5 @@
+# Wrap the injected model in the adapter once, not a model fallback in every moved method
+
+- Lesson: When founder-locked specs build a service through Nest without its new port, so the port stays `@Optional()`, and one of them calls a moved method, do not keep a model call beside each port call. Build the store's adapter over the injected model once, in the constructor (`port ?? new MongoXAdapter(model)`), so each moved method has one path. Then pin every moved method in a wiring spec PR CI runs: a Nest-built service with a recording port and a model whose every method throws, checking the port call's arguments and that the model was never touched.
+- Why: #6926 kept a model branch in each helper and four inline ones (63277c329), because `user-referral-join-points.spec.ts` claims a phone with only a User model double. With those fallbacks, a moved method whose port call was made unreachable (BY3, `readUser`) passed the unit suite, both MongoDB legs and the inventory (review M3). Fix round 1 removed all ten fallback calls, and BY1, BY3 and four more bypasses fail `user-account.wiring.spec.ts`.
+- Source: #6926 (fix round 1, M3)

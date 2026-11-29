@@ -1,0 +1,197 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/offer",
+    "body": {
+      "brand_name": "Recorded Create",
+      "affiliate_tracking_link": "https://example.com/recorded-create",
+      "logo": "https://media.example/brands/p16-deleting.png"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "147",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"93-x514900RGOl8SZ5Oyn8Gtwjpwmo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "The policy media URL cannot be attached while it is deleting.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/offer"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "policy_media_asset_registry",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "policy_media_write_commands",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "listIndexes",
+        "collection": "categories"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "offers"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "policy_integrity_states"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "policy_media_write_commands"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "policy_media_cleanup"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "policy_media_asset_registry"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true
+      },
+      {
+        "op": "findAndModify",
+        "collection": "categories",
+        "filter": {
+          "name_normalized": "shopping",
+          "lifecycle_status": "active",
+          "revision": {
+            "$gte": 1
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "revision": 1
+          }
+        },
+        "upsert": false,
+        "new": true
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_media_asset_registry",
+        "filter": {
+          "url_hash": "919632139f4a7a294e7ec11e8c6b171d27c2bc08a1a6f633315701c0a1ee1211",
+          "url": "https://media.example/brands/p16-deleting.png",
+          "state": "active"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "revision": 1
+          }
+        },
+        "upsert": false,
+        "new": true
+      },
+      {
+        "op": "find",
+        "collection": "policy_media_asset_registry",
+        "filter": {
+          "url_hash": "919632139f4a7a294e7ec11e8c6b171d27c2bc08a1a6f633315701c0a1ee1211"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "offers": [],
+    "categories": [],
+    "policy_integrity_states": [],
+    "policy_media_asset_registry": [],
+    "policy_media_write_commands": []
+  }
+}

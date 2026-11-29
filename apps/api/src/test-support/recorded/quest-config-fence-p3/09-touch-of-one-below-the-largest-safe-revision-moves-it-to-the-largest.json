@@ -1,0 +1,67 @@
+{
+  "call": {
+    "method": "touchSourceConfigFenceInSession",
+    "in": "the caller transaction"
+  },
+  "output": {
+    "ok": {
+      "$undefined": true
+    }
+  },
+  "effects": {
+    "readiness": [],
+    "operation": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quest_source_config_fence",
+        "filter": {
+          "_id": "task-v2-source-config-v1",
+          "fence_key": "task-v2-source-config-v1"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "update",
+        "collection": "quest_source_config_fence",
+        "filter": {
+          "_id": "task-v2-source-config-v1",
+          "fence_key": "task-v2-source-config-v1",
+          "revision": 9007199254740990
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-07-17T05:09:00.000Z"
+            }
+          },
+          "$inc": {
+            "revision": 1
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": true
+      },
+      {
+        "op": "commitTransaction",
+        "collection": "(transaction)"
+      }
+    ],
+    "rows": {
+      "quest_source_config_fence": [
+        {
+          "_id": "task-v2-source-config-v1",
+          "fence_key": "task-v2-source-config-v1",
+          "revision": 9007199254740991,
+          "updatedAt": {
+            "$date": "2026-07-17T05:09:00.000Z"
+          }
+        }
+      ]
+    }
+  }
+}

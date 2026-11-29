@@ -1,0 +1,32 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/brand/000000000000000000000008/switch",
+    "body": {
+      "on": false,
+      "reason": "Again"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "154",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9a-AbzYgWt2ZST82a/FBMnIg3svWac\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "60 Switched is already switched off.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/brand/000000000000000000000008/switch"
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": []
+  }
+}

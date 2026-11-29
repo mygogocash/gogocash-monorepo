@@ -1,0 +1,32 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/brand",
+    "body": {
+      "brand_name": "Vn Create",
+      "default_country": "Vietnam"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "131",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"83-JretSepul9BU6a5cUHkjQJ8YH54\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This record is outside your assigned markets.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/brand"
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": []
+  }
+}

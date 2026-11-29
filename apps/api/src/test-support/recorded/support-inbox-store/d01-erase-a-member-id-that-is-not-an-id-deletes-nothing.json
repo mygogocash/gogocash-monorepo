@@ -1,0 +1,19 @@
+{
+  "call": {
+    "method": "deleteForUser",
+    "userId": "not-a-member-id"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "$undefined": true
+    }
+  },
+  "effects": {
+    "logs": [],
+    "threads": [],
+    "messages": [],
+    "notes": [],
+    "commands": []
+  }
+}

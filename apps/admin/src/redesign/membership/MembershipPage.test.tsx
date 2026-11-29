@@ -64,8 +64,18 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+vi.mock(
+  "next/navigation",
+  async () => (await import("../testing/addressHistory")).addressNavigationMock,
+);
+
 import MembershipPage from "./MembershipPage";
 
+import {
+  address,
+  lagAddress,
+  startAt,
+} from "@/redesign/testing/addressHistory";
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import {
   PHONE_WIDTH,
@@ -258,6 +268,7 @@ function renderPage(client = newClient()) {
 }
 
 beforeEach(() => {
+  startAt("/membership");
   h.get.mockReset();
   h.post.mockReset();
   h.put.mockReset();
@@ -2709,5 +2720,196 @@ describe("Membership error kit (#5710 E5)", () => {
     expect(
       within(confirm).queryByRole("button", { name: "Try again" }),
     ).toBeNull();
+  });
+});
+
+describe("Membership keeps its members list view in the address (#5707 S13, 1B)", () => {
+  const lastRead = () =>
+    paramsOf(callsTo("/admin/membership/users").at(-1)?.[1]);
+  const searchBox = () =>
+    screen.getByRole("searchbox", { name: "Search members" });
+
+  it("a deep link restores the status, the page and the size", async () => {
+    routes.members = ok(membersPage([apiMember(), PLOY_ROW], 60));
+    startAt("/membership?status=cancelled&page=2&size=10");
+    renderPage();
+    await membersTable();
+    expect(screen.getByRole("combobox", { name: "Status" })).toHaveValue(
+      "cancelled",
+    );
+    expect(screen.getByLabelText("Show")).toHaveValue("10");
+    await waitFor(() =>
+      expect(lastRead()).toMatchObject({
+        status: "cancelled",
+        page: "2",
+        limit: "10",
+      }),
+    );
+    expect(address()).toBe("/membership?status=cancelled&page=2&size=10");
+  });
+
+  it("Status, Next and Show rewrite this entry, and Show 25 is never written", async () => {
+    routes.members = ok(membersPage([apiMember(), PLOY_ROW], 60));
+    const user = userEvent.setup();
+    renderPage();
+    await membersTable();
+    const before = window.history.length;
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await waitFor(() => expect(address()).toBe("/membership?page=2"));
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Status" }),
+      "expired",
+    );
+    await waitFor(() => expect(address()).toBe("/membership?status=expired"));
+    await user.selectOptions(screen.getByLabelText("Show"), "50");
+    await waitFor(() =>
+      expect(address()).toBe("/membership?status=expired&size=50"),
+    );
+    await user.selectOptions(screen.getByLabelText("Show"), "25");
+    await waitFor(() => expect(address()).toBe("/membership?status=expired"));
+    expect(window.history.length).toBe(before);
+  });
+
+  it("a search is never written to the address", async () => {
+    startAt("/membership?status=active&kept=1");
+    const user = userEvent.setup();
+    renderPage();
+    await membersTable();
+    await user.type(searchBox(), "ploy");
+    await waitFor(() =>
+      expect(
+        callsTo("/admin/membership/users").some(
+          ([, config]) => paramsOf(config).search === "ploy",
+        ),
+      ).toBe(true),
+    );
+    await user.click(
+      within(await membersTable()).getAllByRole("button", { name: /view/i })[0],
+    );
+    await screen.findByRole("dialog");
+    expect(address()).not.toContain("ploy");
+    expect(address()).toContain("status=active");
+    expect(address()).toContain("kept=1");
+  });
+
+  it("View puts the open member id in the address as a new entry, and Escape closes it", async () => {
+    startAt("/membership?status=active");
+    const user = userEvent.setup();
+    renderPage();
+    const members = await membersTable();
+    const before = window.history.length;
+    await user.click(
+      within(members).getByRole("button", { name: "View somchai.j" }),
+    );
+    await screen.findByRole("dialog", { name: "somchai.j" });
+    expect(address()).toBe(`/membership?status=active&open=${SOMCHAI}`);
+    expect(window.history.length).toBe(before + 1);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "somchai.j" })).toBeNull();
+    await waitFor(() => expect(address()).toBe("/membership?status=active"));
+  });
+
+  it("a deep link opens the member from the rows on screen", async () => {
+    startAt(`/membership?open=${SOMCHAI}`);
+    renderPage();
+    expect(
+      await screen.findByRole("dialog", { name: "somchai.j" }),
+    ).toBeTruthy();
+    expect(address()).toBe(`/membership?open=${SOMCHAI}`);
+  });
+
+  it("drops an open id that is not in the rows, and a malformed one, and fetches nobody", async () => {
+    startAt("/membership?open=64a8d27f1b9c03e5d6a7ffff&kept=1");
+    renderPage();
+    await membersTable();
+    await waitFor(() => expect(address()).toBe("/membership?kept=1"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(h.get.mock.calls.some(([url]) => /ffff/.test(String(url)))).toBe(
+      false,
+    );
+    startAt("/membership?open=somchai@example.com");
+    renderPage();
+    await waitFor(() => expect(address()).toBe("/membership"));
+  });
+
+  it("an open member who leaves the list under a new filter stays open until closed", async () => {
+    startAt(`/membership?open=${SOMCHAI}`);
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole("dialog", { name: "somchai.j" });
+    routes.members = ok(membersPage([PLOY_ROW], 1));
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Status" }),
+      "cancelled",
+    );
+    await waitFor(() =>
+      expect(address()).toBe(`/membership?open=${SOMCHAI}&status=cancelled`),
+    );
+    await waitFor(() =>
+      expect(
+        within(
+          screen.getByRole("table", { name: "Members on a paid tier" }),
+        ).queryByRole("button", { name: "View somchai.j" }),
+      ).toBeNull(),
+    );
+    expect(screen.getByRole("dialog", { name: "somchai.j" })).toBeTruthy();
+    expect(address()).toContain(`open=${SOMCHAI}`);
+  });
+
+  it("a search typed on page 2 reads page 1 on its first read, not an empty page 2", async () => {
+    routes.members = ok(membersPage([apiMember(), PLOY_ROW], 60));
+    startAt("/membership?page=2");
+    renderPage();
+    await membersTable();
+    await waitFor(() => expect(lastRead()).toMatchObject({ page: "2" }));
+    lagAddress();
+    h.get.mockClear();
+    fireEvent.change(searchBox(), { target: { value: "ploy" } });
+    await waitFor(() => expect(lastRead()).toMatchObject({ search: "ploy" }));
+    expect(
+      callsTo("/admin/membership/users").every(
+        ([, config]) => paramsOf(config).page === "1",
+      ),
+    ).toBe(true);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(address()).toBe("/membership");
+  });
+
+  it("strips a bad status and size and keeps the other keys", async () => {
+    startAt("/membership?status=somchai&size=15&page=1&kept=1");
+    renderPage();
+    await membersTable();
+    await waitFor(() => expect(address()).toBe("/membership?kept=1"));
+    expect(screen.getByRole("combobox", { name: "Status" })).toHaveValue("");
+  });
+
+  it("a deep link past the last page steps back to page 1", async () => {
+    routes.members = ok(membersPage([], 0));
+    h.get.mockImplementation((url: string) => {
+      if (url === "/admin/membership/users") {
+        const page = paramsOf(h.get.mock.calls.at(-1)?.[1]).page;
+        return answer(
+          page === "1"
+            ? ok(membersPage([apiMember(), PLOY_ROW], 2))
+            : ok(membersPage([], 2)),
+        );
+      }
+      return answer(route(url));
+    });
+    startAt("/membership?page=5&kept=1");
+    renderPage();
+    await waitFor(() => expect(address()).toBe("/membership?kept=1"));
+    await membersTable();
+  });
+
+  it("Clear filters drops the status and the search, and keeps other keys", async () => {
+    startAt("/membership?status=cancelled&kept=1");
+    routes.members = ok(membersPage([], 0));
+    renderPage();
+    const clear = await screen.findByRole("button", { name: "Clear filters" });
+    routes.members = ok(membersPage([apiMember(), PLOY_ROW], 2));
+    fireEvent.click(clear);
+    await waitFor(() => expect(address()).toBe("/membership?kept=1"));
+    expect(screen.getByRole("combobox", { name: "Status" })).toHaveValue("");
   });
 });

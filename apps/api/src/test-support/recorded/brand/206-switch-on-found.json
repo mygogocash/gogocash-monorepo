@@ -1,0 +1,120 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/brand/000000000000000000000008/switch",
+    "body": {
+      "on": true
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "76",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"4c-3lbwtZyj5n7btZI2IoJUZr+E7Xw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "id": "000000000000000000000008",
+      "on": true,
+      "programs": 1,
+      "switched_off": null
+    }
+  },
+  "effects": {
+    "brands": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "000000000000000000000008"
+          },
+          "brand_name": "60 Switched",
+          "brand_slug": "switched-shop",
+          "default_country": "Thailand",
+          "is_global": false,
+          "disabled": false,
+          "route_mode": "legacy",
+          "categories": [],
+          "description": "",
+          "createdAt": {
+            "$date": "2026-11-15T05:01:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "offers": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "00000000000000000000006e"
+          },
+          "brand_id": {
+            "$oid": "000000000000000000000008"
+          },
+          "offer_id": 110,
+          "merchant_id": 700110,
+          "offer_name": "60 Hidden Offer",
+          "offer_name_display": "60 Hidden Offer",
+          "partner_display_name": "60 Hidden Offer",
+          "source": "manual",
+          "status": "approved",
+          "disabled": false,
+          "partner_availability": "available",
+          "cashback_allowed": true,
+          "countries": "Thailand",
+          "countries_iso": [
+            "TH"
+          ],
+          "currency": "THB",
+          "tracking_link": "https://shop.example/tracked",
+          "sync_mode": "manual",
+          "createdAt": {
+            "$date": "2026-11-15T05:02:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500604060401000001"
+          },
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "brand.switched_on",
+          "entity_type": "brand",
+          "entity_id": "000000000000000000000008",
+          "summary": "Switched the brand on again",
+          "metadata": {
+            "market": "TH",
+            "scope_kind": "hq",
+            "brand_name": "60 Switched",
+            "program_count": 1,
+            "switched_off_program_count": 1,
+            "switched_off_reason": "Paused",
+            "switched_off_by": "recorder@example.invalid",
+            "switched_off_at": {
+              "$date": "2026-11-15T05:03:00.000Z"
+            }
+          }
+        }
+      }
+    ]
+  }
+}

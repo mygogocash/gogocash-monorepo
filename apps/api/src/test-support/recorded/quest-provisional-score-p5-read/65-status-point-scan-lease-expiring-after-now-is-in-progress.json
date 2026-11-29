@@ -1,0 +1,270 @@
+{
+  "call": {
+    "method": "adminStatus",
+    "questId": "6403a5010000000000000001",
+    "pointScan": {
+      "expires_at": "2026-11-15T05:00:00.001Z"
+    }
+  },
+  "output": {
+    "answered": {
+      "quest_id": "6403a5010000000000000001",
+      "configured": true,
+      "mode": "live",
+      "scoring": {
+        "policy": "tracked_pending_v1",
+        "state": "live",
+        "projection_version": 2,
+        "window_start_at": "2026-11-01T00:00:00.000Z",
+        "window_end_exclusive_at": "2026-11-20T00:00:00.000Z",
+        "arrival_grace_end_at": "2026-11-25T00:00:00.000Z",
+        "frozen_at": null
+      },
+      "lag_ms": 0,
+      "job_counts": {},
+      "failed_jobs": 0,
+      "quarantines": 0,
+      "projection_rows": 0,
+      "projection_hash": "<sha256 4f53cda1>",
+      "ranked_leaderboard_hash": "<sha256 4f53cda1>",
+      "tie_cohorts_hash": "<sha256 4f53cda1>",
+      "tie_cohorts": 0,
+      "high_water_mark": null,
+      "last_reconciliation_at": null,
+      "last_gap_scan_at": null,
+      "point_gap_scan": {
+        "last_completed_at": null,
+        "checkpoint_at": null,
+        "age_ms": null,
+        "fresh": false,
+        "caught_up": true,
+        "in_progress": true,
+        "last_error_code": null
+      },
+      "reconciliation": {
+        "in_progress": false,
+        "backoff_until": null,
+        "backoff_attempts": 0,
+        "last_error_code": null
+      },
+      "last_completed_job_at": null
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "concurrent": [
+          {
+            "collection": "quests",
+            "command": {
+              "find": "quests",
+              "filter": {
+                "_id": {
+                  "$oid": "6403a5010000000000000001"
+                }
+              },
+              "limit": 1,
+              "singleBatch": true
+            }
+          }
+        ]
+      },
+      {
+        "concurrent": [
+          {
+            "collection": "quest_provisional_score_jobs",
+            "command": {
+              "aggregate": "quest_provisional_score_jobs",
+              "pipeline": [
+                {
+                  "$match": {
+                    "quest_id": {
+                      "$oid": "6403a5010000000000000001"
+                    }
+                  }
+                },
+                {
+                  "$group": {
+                    "_id": "$status",
+                    "count": {
+                      "$sum": 1
+                    }
+                  }
+                }
+              ],
+              "cursor": {}
+            }
+          },
+          {
+            "collection": "quest_provisional_score_jobs",
+            "command": {
+              "find": "quest_provisional_score_jobs",
+              "filter": {
+                "quest_id": {
+                  "$oid": "6403a5010000000000000001"
+                },
+                "status": "completed"
+              },
+              "sort": [
+                [
+                  "completed_at",
+                  -1
+                ]
+              ],
+              "projection": {
+                "completed_at": 1
+              },
+              "limit": 1,
+              "singleBatch": true
+            }
+          },
+          {
+            "collection": "quest_provisional_score_jobs",
+            "command": {
+              "find": "quest_provisional_score_jobs",
+              "filter": {
+                "quest_id": {
+                  "$oid": "6403a5010000000000000001"
+                },
+                "status": {
+                  "$in": [
+                    "pending",
+                    "leased",
+                    "retryable"
+                  ]
+                }
+              },
+              "sort": [
+                [
+                  "createdAt",
+                  1
+                ]
+              ],
+              "projection": {
+                "createdAt": 1
+              },
+              "limit": 1,
+              "singleBatch": true
+            }
+          },
+          {
+            "collection": "quest_provisional_score_leases",
+            "command": {
+              "find": "quest_provisional_score_leases",
+              "filter": {
+                "lease_key": "quest-provisional-score:authoritative-reconciliation:v1"
+              },
+              "projection": {
+                "reconciliation_high_water_id": 1,
+                "last_reconciliation_at": 1,
+                "backoff_until": 1,
+                "backoff_attempts": 1,
+                "last_error_code": 1
+              },
+              "limit": 1,
+              "singleBatch": true
+            }
+          },
+          {
+            "collection": "quest_provisional_score_leases",
+            "command": {
+              "find": "quest_provisional_score_leases",
+              "filter": {
+                "lease_key": "quest-provisional-score:gap-scan:v1"
+              },
+              "projection": {
+                "last_completed_at": 1
+              },
+              "limit": 1,
+              "singleBatch": true
+            }
+          },
+          {
+            "collection": "quest_provisional_score_leases",
+            "command": {
+              "find": "quest_provisional_score_leases",
+              "filter": {
+                "lease_key": "quest-provisional-score:point-gap-scan:v1"
+              },
+              "projection": {
+                "expires_at": 1,
+                "point_scan_completed_at": 1,
+                "last_completed_at": 1,
+                "last_completed_id": 1,
+                "last_error_code": 1
+              },
+              "limit": 1,
+              "singleBatch": true
+            }
+          },
+          {
+            "collection": "quest_user_score_projections",
+            "command": {
+              "aggregate": "quest_user_score_projections",
+              "pipeline": [
+                {
+                  "$match": {
+                    "quest_id": {
+                      "$oid": "6403a5010000000000000001"
+                    },
+                    "projection_version": 2,
+                    "score": {
+                      "$gt": 0
+                    }
+                  }
+                },
+                {
+                  "$lookup": {
+                    "from": "users",
+                    "localField": "user_id",
+                    "foreignField": "_id",
+                    "as": "_admin_user"
+                  }
+                },
+                {
+                  "$match": {
+                    "_admin_user.0": {
+                      "$exists": true
+                    }
+                  }
+                },
+                {
+                  "$sort": [
+                    [
+                      "score",
+                      -1
+                    ],
+                    [
+                      "user_id",
+                      1
+                    ]
+                  ]
+                },
+                {
+                  "$project": {
+                    "_id": 0,
+                    "user_id": 1,
+                    "conversion_points": 1,
+                    "merchant_bonus_points": 1,
+                    "threshold_bonus_points": 1,
+                    "referral_points": 1,
+                    "social_points": 1,
+                    "score": 1,
+                    "source_high_water": 1,
+                    "projected_at": 1
+                  }
+                }
+              ],
+              "cursor": {}
+            }
+          }
+        ]
+      }
+    ],
+    "logs": [],
+    "jobs": [],
+    "states": [],
+    "events": [],
+    "projections": []
+  }
+}

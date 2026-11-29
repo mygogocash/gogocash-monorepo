@@ -1,0 +1,202 @@
+{
+  "call": {
+    "method": "drainOne",
+    "times": 2
+  },
+  "output": [
+    {
+      "threw": {
+        "name": "MongoServerError",
+        "code": 14,
+        "codeName": "TypeMismatch",
+        "message": "Plan executor error during findAndModify :: caused by :: Cannot apply $inc to a value of non-numeric type. {_id: ObjectId('000000000000000000000065')} has the field 'attempts' of non-numeric type string"
+      }
+    },
+    {
+      "threw": {
+        "name": "MongoServerError",
+        "code": 14,
+        "codeName": "TypeMismatch",
+        "message": "Plan executor error during findAndModify :: caused by :: Cannot apply $inc to a value of non-numeric type. {_id: ObjectId('000000000000000000000065')} has the field 'attempts' of non-numeric type string"
+      }
+    }
+  ],
+  "effects": {
+    "timeline": [
+      {
+        "gate": "enabled",
+        "answer": true
+      },
+      {
+        "gate": "assertReady",
+        "answer": "ready"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_outbox",
+        "filter": {
+          "$or": [
+            {
+              "status": "pending",
+              "$or": [
+                {
+                  "available_at": {
+                    "$lte": {
+                      "$date": "2026-07-17T05:17:00.000Z"
+                    }
+                  }
+                },
+                {
+                  "available_at": {
+                    "$exists": false
+                  }
+                }
+              ]
+            },
+            {
+              "status": "retryable",
+              "$or": [
+                {
+                  "available_at": {
+                    "$lte": {
+                      "$date": "2026-07-17T05:17:00.000Z"
+                    }
+                  }
+                },
+                {
+                  "available_at": {
+                    "$exists": false
+                  }
+                }
+              ]
+            },
+            {
+              "status": "leased",
+              "lease_expires_at": {
+                "$lte": {
+                  "$date": "2026-07-17T05:17:00.000Z"
+                }
+              }
+            }
+          ]
+        },
+        "update": {
+          "$unset": {
+            "last_error": 1
+          },
+          "$inc": {
+            "attempts": 1
+          },
+          "$set": {
+            "status": "leased",
+            "lease_token": "00000000-0000-4000-8000-000000000001",
+            "lease_expires_at": {
+              "$date": "2026-07-17T05:17:30.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-07-17T05:17:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "sort": [
+          [
+            "createdAt",
+            1
+          ]
+        ],
+        "fields": null,
+        "inTransaction": false
+      },
+      {
+        "gate": "enabled",
+        "answer": true
+      },
+      {
+        "gate": "assertReady",
+        "answer": "ready"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_outbox",
+        "filter": {
+          "$or": [
+            {
+              "status": "pending",
+              "$or": [
+                {
+                  "available_at": {
+                    "$lte": {
+                      "$date": "2026-07-17T05:17:00.000Z"
+                    }
+                  }
+                },
+                {
+                  "available_at": {
+                    "$exists": false
+                  }
+                }
+              ]
+            },
+            {
+              "status": "retryable",
+              "$or": [
+                {
+                  "available_at": {
+                    "$lte": {
+                      "$date": "2026-07-17T05:17:00.000Z"
+                    }
+                  }
+                },
+                {
+                  "available_at": {
+                    "$exists": false
+                  }
+                }
+              ]
+            },
+            {
+              "status": "leased",
+              "lease_expires_at": {
+                "$lte": {
+                  "$date": "2026-07-17T05:17:00.000Z"
+                }
+              }
+            }
+          ]
+        },
+        "update": {
+          "$unset": {
+            "last_error": 1
+          },
+          "$inc": {
+            "attempts": 1
+          },
+          "$set": {
+            "status": "leased",
+            "lease_token": "00000000-0000-4000-8000-000000000002",
+            "lease_expires_at": {
+              "$date": "2026-07-17T05:17:30.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-07-17T05:17:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "sort": [
+          [
+            "createdAt",
+            1
+          ]
+        ],
+        "fields": null,
+        "inTransaction": false
+      }
+    ],
+    "logs": [],
+    "rows": {}
+  }
+}

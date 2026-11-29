@@ -1,0 +1,39 @@
+{
+  "call": {
+    "method": "resolveAuthoritativeQuarantine"
+  },
+  "output": {
+    "ok": 0
+  },
+  "effects": {
+    "readiness": [
+      [
+        "assertReady"
+      ]
+    ],
+    "lifecycle": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quest_conversion_quarantine",
+        "filter": {
+          "status": "pending",
+          "authoritative_payload": {
+            "$type": "object"
+          },
+          "authoritative_verified_at": {
+            "$type": "date"
+          }
+        },
+        "limit": 25,
+        "sort": {
+          "createdAt": 1
+        },
+        "projection": null,
+        "inTransaction": false
+      }
+    ],
+    "rows": {}
+  }
+}

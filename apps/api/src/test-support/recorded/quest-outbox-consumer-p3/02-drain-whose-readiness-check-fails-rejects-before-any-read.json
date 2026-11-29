@@ -1,0 +1,27 @@
+{
+  "call": {
+    "method": "drainOne"
+  },
+  "output": {
+    "threw": {
+      "name": "ServiceUnavailableException",
+      "code": null,
+      "codeName": null,
+      "message": "Quest task-v2 readiness failed."
+    }
+  },
+  "effects": {
+    "timeline": [
+      {
+        "gate": "enabled",
+        "answer": true
+      },
+      {
+        "gate": "assertReady",
+        "answer": "refused"
+      }
+    ],
+    "logs": [],
+    "rows": {}
+  }
+}

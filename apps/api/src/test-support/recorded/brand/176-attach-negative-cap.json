@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/brand/000000000000000000000003/integrations",
+    "body": {
+      "source": "manual",
+      "sync_mode": "manual",
+      "tracking_link": "https://shop.example/manual",
+      "countries": [
+        "Thailand"
+      ],
+      "priority": 10,
+      "max_cap": -1
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "155",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9b-uK2HQPnP16g+xzZE8SH/0Fl9t0Q\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "max_cap must not be less than 0",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/brand/000000000000000000000003/integrations"
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": []
+  }
+}

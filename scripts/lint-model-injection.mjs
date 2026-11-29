@@ -202,6 +202,9 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'gototrack',
   // #6398 Part 7: partner registry, credentials, ingest receipts, breaker
   'partner',
+  // #6398 Part 8. Explore and commission-xtra sync read and write only through
+  // InvolveXtraPort; Offer and FeeRate are injected only inside the adapter.
+  'involve-xtra',
   // #6398 Part 7a: the catalogue visibility and cap-currency helpers only
   // (other affiliate files stay out until Part 7b).
   'affiliate/catalogue-visibility.ts',
@@ -386,6 +389,18 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // clock inside the adapter.
   'quest-provisional-score/quest-provisional-score.service.ts',
   'quest-provisional-score/quest-provisional-score.point-refresh.ts',
+  // #6403 Part 5: four files. The read service reads through
+  // QuestProvisionalScoreBoardPort; the prize check, the coordinator and the
+  // worker through QuestProvisionalScoreQueuePort, and the worker's drain runs
+  // on TransactionPort.run. Quest, Conversion, the jobs, the leases, the score
+  // states and the projections are injected only inside the two adapters. The
+  // worker hands its run's session to the score service: the one named
+  // exception below. The operator runtime, the startup guard and the index
+  // files stay out until their own parts.
+  'quest-provisional-score/quest-provisional-score.read.service.ts',
+  'quest-provisional-score/quest-prize-confirmation.service.ts',
+  'quest-provisional-score/quest-provisional-score.coordinator.ts',
+  'quest-provisional-score/quest-provisional-score.worker.ts',
   // #6402 Part 17: one file and one folder. The admin invite and password
   // reset service reads and writes the admin accounts, the invite and reset
   // tokens and the invite states only through AdminInvitePort, and a reset
@@ -403,12 +418,6 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
  * parenthesis, such as '@InjectModel(Point.name)', ticket: '#N', why }.
  */
 export const EXCEPTIONS = Object.freeze([
-  {
-    file: 'countries/countries.service.ts',
-    call: '@InjectModel(AdminRegion.name)',
-    ticket: '#6402',
-    why: 'A new country joins the Southeast Asia admin region. AdminRegion belongs to the admin scope module, which moves behind the layer in #6402.',
-  },
   {
     file: 'floating-widget/floating-widget.service.ts',
     call: 'mongoSessionOf(tx)',
@@ -453,18 +462,6 @@ export const EXCEPTIONS = Object.freeze([
   },
   {
     file: 'support-inbox/support-inbox.service.ts',
-    call: '@InjectModel(SupportThread.name)',
-    ticket: '#6468',
-    why: 'The inbox still reads and writes SupportThread. A later part of #6468 moves the thread model behind the layer.',
-  },
-  {
-    file: 'support-inbox/support-inbox.service.ts',
-    call: '@InjectModel(SupportMessage.name)',
-    ticket: '#6468',
-    why: 'The inbox still reads and writes SupportMessage. A later part of #6468 moves the message model behind the layer.',
-  },
-  {
-    file: 'support-inbox/support-inbox.service.ts',
     call: '@InjectModel(User.name)',
     ticket: '#6399',
     why: "The inbox still reads the member's country for a chat's snapshot and the member a LINE id names for the auto-link (the market scope moved behind the layer in #6468 Part 8). User moves behind the layer in #6399.",
@@ -483,15 +480,9 @@ export const EXCEPTIONS = Object.freeze([
   },
   {
     file: 'support-inbox/support-inbox.service.ts',
-    call: 'thread.save()',
-    ticket: '#6468',
-    why: 'Linking a LINE thread writes the thread with save(). A later part of #6468 moves that write behind the layer.',
-  },
-  {
-    file: 'support-inbox/support-inbox.service.ts',
     call: '11000',
     ticket: '#6468',
-    why: 'Storing an inbound message reads a duplicate key when the provider id was already stored. A later part of #6468 moves that read into the adapter.',
+    why: "The LINE auto-ack's record stays quiet on a duplicate key either of its writes throws (support-webhook step 81), as #6468 Part 6 left it. The inbound and echo stores read theirs in the store adapter since Part 9b; this last read moves when the auto-ack port answers that case by name.",
   },
   {
     file: 'support-inbox/support-retention.service.ts',
@@ -786,6 +777,13 @@ export const EXCEPTIONS = Object.freeze([
     call: 'mongoSessionOf(tx)',
     ticket: '#6402',
     why: "A password reset writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the reset's transaction (appendResetActivity). The admin activity module moves behind the layer in #6402 Part 3.",
+  },
+  // #6403 Part 5
+  {
+    file: 'quest-provisional-score/quest-provisional-score.worker.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6403',
+    why: "The drain applies the prepared score with QuestProvisionalScoreService.applyPreparedInSession, which still takes a MongoDB session (#6968's recorded step 51 writes through that session inside the transaction), so the score rows commit in the transaction of the job's completion. A later part of #6403 has the score service take the run's token.",
   },
 ]);
 

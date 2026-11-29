@@ -1,0 +1,20 @@
+{
+  "call": {
+    "method": "gatherForUser",
+    "userId": "not-a-member-id"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "supportThreads": [],
+      "supportMessages": []
+    }
+  },
+  "effects": {
+    "logs": [],
+    "threads": [],
+    "messages": [],
+    "notes": [],
+    "commands": []
+  }
+}

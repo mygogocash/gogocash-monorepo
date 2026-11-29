@@ -1,0 +1,24 @@
+{
+  "call": {
+    "method": "withTaskConfigEditFence",
+    "questId": "not-an-id"
+  },
+  "output": {
+    "threw": {
+      "name": "ServiceUnavailableException",
+      "code": null,
+      "codeName": null,
+      "message": "Quest task-v2 is disabled by QUEST_TASK_V2_ENABLED."
+    }
+  },
+  "effects": {
+    "readiness": [
+      [
+        "assertEnabledAndReady"
+      ]
+    ],
+    "operation": [],
+    "commands": [],
+    "rows": {}
+  }
+}

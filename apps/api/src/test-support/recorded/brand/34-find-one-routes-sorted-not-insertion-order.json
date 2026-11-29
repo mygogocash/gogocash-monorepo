@@ -1,0 +1,156 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/brand/000000000000000000000007"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "2870",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b36-wWtISNXfrDUcFJ6haX/m/bIzZYg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "000000000000000000000007",
+      "brand_name": "55 Routed",
+      "brand_slug": "routed-shop",
+      "default_country": "Vietnam",
+      "is_global": false,
+      "disabled": false,
+      "route_mode": "route-priority",
+      "categories": [],
+      "description": "",
+      "createdAt": "2026-11-15T05:01:00.000Z",
+      "updatedAt": "2026-11-15T05:01:00.000Z",
+      "logo": "",
+      "logo_circle": "",
+      "banner": "",
+      "variants": [
+        {
+          "_id": "00000000000000000000006c",
+          "brand_id": "000000000000000000000007",
+          "offer_id": 108,
+          "merchant_id": 700108,
+          "offer_name": "00 Decoy Route",
+          "offer_name_display": "00 Decoy Route",
+          "source": "manual",
+          "status": "approved",
+          "disabled": true,
+          "partner_availability": "available",
+          "cashback_allowed": true,
+          "countries": "Thailand",
+          "countries_iso": [
+            "TH"
+          ],
+          "currency": "THB",
+          "tracking_link": "https://shop.example/tracked",
+          "sync_mode": "manual",
+          "createdAt": "2026-11-15T05:02:00.000Z",
+          "updatedAt": "2026-11-15T05:02:00.000Z",
+          "logo": "",
+          "logo_desktop": "",
+          "logo_mobile": "",
+          "logo_circle": "",
+          "banner": "",
+          "banner_mobile": ""
+        },
+        {
+          "_id": "00000000000000000000006a",
+          "brand_id": "000000000000000000000007",
+          "offer_id": 106,
+          "merchant_id": 700106,
+          "offer_name": "90 High Priority",
+          "offer_name_display": "90 High Priority",
+          "source": "manual",
+          "status": "approved",
+          "disabled": false,
+          "partner_availability": "available",
+          "cashback_allowed": true,
+          "countries": "Thailand",
+          "countries_iso": [
+            "TH"
+          ],
+          "currency": "THB",
+          "tracking_link": "https://shop.example/tracked",
+          "sync_mode": "manual",
+          "createdAt": "2026-11-15T05:02:00.000Z",
+          "updatedAt": "2026-11-15T05:02:00.000Z",
+          "logo": "",
+          "logo_desktop": "",
+          "logo_mobile": "",
+          "logo_circle": "",
+          "banner": "",
+          "banner_mobile": ""
+        },
+        {
+          "_id": "00000000000000000000006b",
+          "brand_id": "000000000000000000000007",
+          "offer_id": 107,
+          "merchant_id": 700107,
+          "offer_name": "10 Low Priority",
+          "offer_name_display": "10 Low Priority",
+          "source": "manual",
+          "status": "approved",
+          "disabled": false,
+          "partner_availability": "available",
+          "cashback_allowed": true,
+          "countries": "Thailand",
+          "countries_iso": [
+            "TH"
+          ],
+          "currency": "THB",
+          "tracking_link": "https://shop.example/tracked",
+          "sync_mode": "manual",
+          "createdAt": "2026-11-15T05:02:00.000Z",
+          "updatedAt": "2026-11-15T05:02:00.000Z",
+          "logo": "",
+          "logo_desktop": "",
+          "logo_mobile": "",
+          "logo_circle": "",
+          "banner": "",
+          "banner_mobile": ""
+        }
+      ],
+      "routes": [
+        {
+          "_id": "0000000000000000000000c9",
+          "brand_id": "000000000000000000000007",
+          "integration_id": "00000000000000000000006c",
+          "country": "Thailand",
+          "priority": 0,
+          "enabled": false,
+          "createdAt": "2026-11-15T05:01:00.000Z",
+          "updatedAt": "2026-11-15T05:01:00.000Z"
+        },
+        {
+          "_id": "0000000000000000000000cb",
+          "brand_id": "000000000000000000000007",
+          "integration_id": "00000000000000000000006b",
+          "country": "Thailand",
+          "priority": 5,
+          "enabled": true,
+          "createdAt": "2026-11-15T05:09:00.000Z",
+          "updatedAt": "2026-11-15T05:09:00.000Z"
+        },
+        {
+          "_id": "0000000000000000000000ca",
+          "brand_id": "000000000000000000000007",
+          "integration_id": "00000000000000000000006a",
+          "country": "Thailand",
+          "priority": 9,
+          "enabled": true,
+          "createdAt": "2026-11-15T05:01:00.000Z",
+          "updatedAt": "2026-11-15T05:01:00.000Z"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": []
+  }
+}

@@ -816,6 +816,12 @@ const FEATURES: Record<AdminV2FeatureKey, FeatureFixture> = {
     when_off:
       "Every reward in a list pays when it is given; a row with a later time is refused. Engineering turns later payouts on after a check on preview.",
   },
+  point_grant_schedule: {
+    label: "Give points later or after approval",
+    enabled: false,
+    when_off:
+      "Give now still works. Giving points at a later time, or after a second person approves, is refused and nothing is given. Engineering turns it on after a check on preview.",
+  },
 };
 
 function featureReply(empty: boolean): AdminV2FeatureStatusResponse {

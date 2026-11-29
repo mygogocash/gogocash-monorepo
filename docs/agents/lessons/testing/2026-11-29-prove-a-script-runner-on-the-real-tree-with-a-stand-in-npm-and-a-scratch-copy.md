@@ -1,0 +1,5 @@
+# Prove a script runner on the real tree with a stand-in npm and a scratch copy from git objects
+
+- Lesson: A runner that exports nothing and runs `main()` on import can still be shown on the real tree: put a recording stand-in `npm` first on `PATH` that writes a valid Jest `--json` report, run the runner under `env -i`, and compare the recorded argv with `git ls-files` and with main's old fixed list read from main's own object (`git show <main>:<path>`), so the list is the runner's and not a reading of its file. A test that builds its own fixture tree (`scripts/postgres-test.test.mjs` copies only `scripts/postgres-test.mjs` and `scripts/api-jest-specs.mjs` from beside itself) needs its drop-the-entry control as a three-file scratch copy written from git objects, with no repository copy, no `node_modules` and no change to the review worktree.
+- Why: On the #7143 re-check at 3c70e4f3f6 the mutant that drops the newest entry was byte-identical to the previous merge's runner, which proves the mutation is exactly one line.
+- Source: #7143 (`notes/reviews/7143-3c70e4f.md`)

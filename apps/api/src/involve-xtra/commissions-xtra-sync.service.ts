@@ -1,19 +1,12 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
 import axios from 'axios';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
 import { AnalyticsService } from '../analytics/analytics.service';
 import { InvolveService } from '../involve/involve.service';
-import { Offer } from '../offer/schemas/offer.schema';
-import {
-  INVOLVE_CAMPAIGN_SOURCE,
-  InvolveCampaign,
-} from './schemas/involve-campaign.schema';
-import {
-  INVOLVE_SHOP_SOURCE,
-  InvolveShop,
-} from './schemas/involve-shop.schema';
+import { INVOLVE_CAMPAIGN_SOURCE } from './schemas/involve-campaign.schema';
+import { INVOLVE_SHOP_SOURCE } from './schemas/involve-shop.schema';
+import { InvolveXtraPort } from './involve-xtra.port';
 import {
   type CampaignRow,
   mapCampaignRow,
@@ -65,6 +58,59 @@ export function resolveXtraMarketCountries(
   return countries.length > 0 ? countries : ['Thailand'];
 }
 
+/** Upsert key filter for a synced Involve shop row. */
+export function buildXtraShopUpsertFilter(
+  source: string,
+  shopId: number,
+): Record<string, unknown> {
+  return { source, shopId };
+}
+
+/** Upsert key filter for a synced Involve campaign row. */
+export function buildXtraCampaignUpsertFilter(
+  source: string,
+  campaignBannerId: number,
+): Record<string, unknown> {
+  return { source, campaignBannerId };
+}
+
+/** Soft-delete sweep filter for active Xtra shops absent from the feed. */
+export function buildXtraShopSweepFilter(
+  seenShopIds: number[],
+): Record<string, unknown> {
+  return {
+    source: INVOLVE_SHOP_SOURCE,
+    shopId: { $nin: seenShopIds },
+    active: true,
+  };
+}
+
+/** Soft-delete sweep filter for active Xtra campaigns absent from the feed. */
+export function buildXtraCampaignSweepFilter(
+  seenIds: number[],
+): Record<string, unknown> {
+  return {
+    source: INVOLVE_CAMPAIGN_SOURCE,
+    campaignBannerId: { $nin: seenIds },
+    active: true,
+  };
+}
+
+/** Parent Offer lookup filter by canonical or display name (+ optional country). */
+export function buildXtraOfferResolveFilter(
+  parentOfferName: string,
+  country: string | undefined,
+): Record<string, unknown> {
+  const filter: Record<string, unknown> = {
+    $or: [
+      { offer_name: parentOfferName },
+      { offer_name_display: parentOfferName },
+    ],
+  };
+  if (country) filter.countries = new RegExp(country, 'i');
+  return filter;
+}
+
 interface InvolveEnvelope<T> {
   data?: {
     page?: number;
@@ -83,11 +129,7 @@ export class CommissionsXtraSyncService {
   private readonly logger = new Logger(CommissionsXtraSyncService.name);
 
   constructor(
-    @InjectModel(InvolveShop.name)
-    private readonly shopModel: Model<InvolveShop>,
-    @InjectModel(InvolveCampaign.name)
-    private readonly campaignModel: Model<InvolveCampaign>,
-    @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
+    private readonly store: InvolveXtraPort,
     private readonly involve: InvolveService,
     private readonly analytics: AnalyticsService,
   ) {}
@@ -124,10 +166,10 @@ export class CommissionsXtraSyncService {
           mapped.parentOfferName,
           mapped.country,
         );
-        await this.shopModel.updateOne(
-          { source: mapped.source, shopId: mapped.shopId },
+        await this.store.upsertShop(
+          buildXtraShopUpsertFilter(mapped.source, mapped.shopId),
           { $set: { ...mapped, offerId, active: true, syncedAt: now } },
-          { upsert: true },
+          true,
         );
         seenShopIds.push(mapped.shopId);
         upserted += 1;
@@ -179,10 +221,10 @@ export class CommissionsXtraSyncService {
           continue;
         }
         const offerId = await this.resolveOfferId(mapped.offerName, undefined);
-        await this.campaignModel.updateOne(
-          { source: mapped.source, campaignBannerId: mapped.campaignBannerId },
+        await this.store.upsertCampaign(
+          buildXtraCampaignUpsertFilter(mapped.source, mapped.campaignBannerId),
           { $set: { ...mapped, offerId, active: true, syncedAt: now } },
-          { upsert: true },
+          true,
         );
         seenIds.push(mapped.campaignBannerId);
         upserted += 1;
@@ -214,15 +256,9 @@ export class CommissionsXtraSyncService {
       );
       return 0;
     }
-    const res = await this.shopModel.updateMany(
-      {
-        source: INVOLVE_SHOP_SOURCE,
-        shopId: { $nin: seenShopIds },
-        active: true,
-      },
-      { $set: { active: false, syncedAt: now } },
-    );
-    return res.modifiedCount ?? 0;
+    return this.store.softDeleteShops(buildXtraShopSweepFilter(seenShopIds), {
+      $set: { active: false, syncedAt: now },
+    });
   }
 
   private async softDeleteMissingCampaigns(
@@ -235,15 +271,10 @@ export class CommissionsXtraSyncService {
       );
       return 0;
     }
-    const res = await this.campaignModel.updateMany(
-      {
-        source: INVOLVE_CAMPAIGN_SOURCE,
-        campaignBannerId: { $nin: seenIds },
-        active: true,
-      },
+    return this.store.softDeleteCampaigns(
+      buildXtraCampaignSweepFilter(seenIds),
       { $set: { active: false, syncedAt: now } },
     );
-    return res.modifiedCount ?? 0;
   }
 
   // REQ-DM-3 — resolve the parent Offer's ObjectId by name (+ country when known).
@@ -253,19 +284,10 @@ export class CommissionsXtraSyncService {
     country: string | undefined,
   ): Promise<Types.ObjectId | null> {
     if (!parentOfferName) return null;
-    const filter: Record<string, unknown> = {
-      $or: [
-        { offer_name: parentOfferName },
-        { offer_name_display: parentOfferName },
-      ],
-    };
-    if (country) filter.countries = new RegExp(country, 'i');
-    const offer = await this.offerModel
-      .findOne(filter)
-      .select('_id')
-      .lean<{ _id: Types.ObjectId }>()
-      .exec();
-    return offer?._id ?? null;
+    const hex = await this.store.resolveOfferObjectId(
+      buildXtraOfferResolveFilter(parentOfferName, country),
+    );
+    return hex ? new Types.ObjectId(hex) : null;
   }
 
   private async fetchAllPages<T>(

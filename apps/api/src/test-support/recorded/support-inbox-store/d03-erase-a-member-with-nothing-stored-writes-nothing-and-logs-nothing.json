@@ -1,0 +1,23 @@
+{
+  "call": {
+    "method": "deleteForUser",
+    "userId": "64a1000000000000000000c3"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "$undefined": true
+    }
+  },
+  "effects": {
+    "logs": [],
+    "threads": [],
+    "messages": [],
+    "notes": [],
+    "commands": [
+      "{\"find\":\"support_threads\",\"filter\":{\"$or\":[{\"gogocash_user_id\":{\"$oid\":\"64a1000000000000000000c3\"}},{\"channel\":\"in_app\",\"channel_user_id\":\"64a1000000000000000000c3\"}]},\"projection\":{\"_id\":1}}",
+      "{\"delete\":\"support_messages\",\"deletes\":[{\"q\":{\"channel\":\"in_app\",\"provider_message_id\":{\"$regex\":\"^in_app:64a1000000000000000000c3:\"}},\"limit\":0}],\"ordered\":true}",
+      "{\"delete\":\"support_member_notes\",\"deletes\":[{\"q\":{\"user_id\":{\"$oid\":\"64a1000000000000000000c3\"}},\"limit\":0}],\"ordered\":true}"
+    ]
+  }
+}

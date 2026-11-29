@@ -2,6 +2,8 @@ import client from "@/lib/axios/client";
 import {
   ADMIN_V2_MEMBER_DELETION_PATH,
   ADMIN_V2_POINT_GRANT_PATH,
+  ADMIN_V2_POINT_GRANTS_KEY_HEADER,
+  ADMIN_V2_POINT_GRANTS_PATH,
   ADMIN_V2_QUEST_PRIZE_ACTOR_HEADER,
   ADMIN_V2_QUEST_PRIZE_KEY_HEADER,
   ADMIN_V2_QUEST_PRIZE_PATH,
@@ -10,6 +12,8 @@ import {
   adminV2GoGoPassMemberPath,
   adminV2MemberSignInsPath,
   adminV2MembershipTierPath,
+  adminV2PointGrantApprovePath,
+  adminV2PointGrantCancelPath,
   adminV2ScoreHistoryPath,
 } from "@gogocash/contracts";
 import type {
@@ -22,8 +26,14 @@ import type {
   AdminV2MemberSignInsQuery,
   AdminV2MemberSignInsResponse,
   AdminV2MembershipTierDeleteResponse,
+  AdminV2PointGrantAskRequest,
+  AdminV2PointGrantAskResponse,
+  AdminV2PointGrantCancelRequest,
+  AdminV2PointGrantOutcomeResponse,
   AdminV2PointGrantRequest,
   AdminV2PointGrantResponse,
+  AdminV2PointGrantsQuery,
+  AdminV2PointGrantsResponse,
   AdminV2QuestPrizeRequest,
   AdminV2QuestPrizeResponse,
   AdminV2ScoreHistoryQuery,
@@ -147,6 +157,55 @@ export async function getGoGoPassMember(
 ): Promise<AdminV2GoGoPassMemberResponse> {
   const { data } = await client.get<AdminV2GoGoPassMemberResponse>(
     adminV2GoGoPassMemberPath(userId),
+  );
+  return data;
+}
+
+/** Give later (#6151): newest first. Works while the switch is off. */
+export async function listPointGrants(
+  query: AdminV2PointGrantsQuery = {},
+): Promise<AdminV2PointGrantsResponse> {
+  const { data } = await client.get<AdminV2PointGrantsResponse>(
+    ADMIN_V2_POINT_GRANTS_PATH,
+    { params: query },
+  );
+  return data;
+}
+
+/**
+ * Asks for a grant to be given later or after approval. The key makes a retry
+ * answer the first request. Answers 503 while the switch is off.
+ */
+export async function askPointGrant(
+  body: AdminV2PointGrantAskRequest,
+  idempotencyKey: string,
+): Promise<AdminV2PointGrantAskResponse> {
+  const { data } = await client.post<AdminV2PointGrantAskResponse>(
+    ADMIN_V2_POINT_GRANTS_PATH,
+    body,
+    { headers: { [ADMIN_V2_POINT_GRANTS_KEY_HEADER]: idempotencyKey } },
+  );
+  return data;
+}
+
+/** Another admin approves a `waiting_approval` grant. Answers 503 while the switch is off. */
+export async function approvePointGrant(
+  id: string,
+): Promise<AdminV2PointGrantOutcomeResponse> {
+  const { data } = await client.post<AdminV2PointGrantOutcomeResponse>(
+    adminV2PointGrantApprovePath(id),
+  );
+  return data;
+}
+
+/** Cancels a `scheduled` or `waiting_approval` grant. Works while the switch is off. */
+export async function cancelPointGrant(
+  id: string,
+  body: AdminV2PointGrantCancelRequest,
+): Promise<AdminV2PointGrantOutcomeResponse> {
+  const { data } = await client.post<AdminV2PointGrantOutcomeResponse>(
+    adminV2PointGrantCancelPath(id),
+    body,
   );
   return data;
 }

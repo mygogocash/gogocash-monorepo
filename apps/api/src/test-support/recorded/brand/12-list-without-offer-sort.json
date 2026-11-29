@@ -1,0 +1,64 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/brand?without_offer=true&limit=2"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "725",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"2d5-YTzIbY5f74SxbhS4oDUhZoD+ED4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "000000000000000000000005",
+          "brand_name": "40 Global",
+          "brand_slug": "global-shop",
+          "default_country": "Thailand",
+          "is_global": true,
+          "disabled": false,
+          "route_mode": "legacy",
+          "categories": [],
+          "description": "",
+          "createdAt": "2026-11-15T05:01:00.000Z",
+          "updatedAt": "2026-11-15T05:01:00.000Z",
+          "logo": "",
+          "logo_circle": "",
+          "banner": "",
+          "variants": []
+        },
+        {
+          "_id": "000000000000000000000006",
+          "brand_name": "50 Empty",
+          "brand_slug": "empty-shop",
+          "default_country": "Thailand",
+          "is_global": false,
+          "disabled": false,
+          "route_mode": "legacy",
+          "categories": [],
+          "description": "",
+          "createdAt": "2026-11-15T05:01:00.000Z",
+          "updatedAt": "2026-11-15T05:01:00.000Z",
+          "logo": "",
+          "logo_circle": "",
+          "banner": "",
+          "variants": []
+        }
+      ],
+      "page": 1,
+      "limit": 2,
+      "total": 7,
+      "totalPages": 4
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": []
+  }
+}

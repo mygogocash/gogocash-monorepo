@@ -1,0 +1,158 @@
+{
+  "call": {
+    "method": "resolveAuthoritativeQuarantine"
+  },
+  "output": {
+    "ok": 1
+  },
+  "effects": {
+    "readiness": [
+      [
+        "assertReady"
+      ]
+    ],
+    "lifecycle": [
+      [
+        {
+          "payload": {
+            "conversion_id": "order-1",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-1",
+            "source": "involve"
+          },
+          "options": {
+            "adapter": "reconciliation",
+            "authoritative": true,
+            "occurred_at": {
+              "$date": "2026-07-16T02:00:00.000Z"
+            }
+          },
+          "answered": {
+            "high_water_version": 2,
+            "outcome": "duplicate"
+          }
+        }
+      ]
+    ],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quest_conversion_quarantine",
+        "filter": {
+          "status": "pending",
+          "authoritative_payload": {
+            "$type": "object"
+          },
+          "authoritative_verified_at": {
+            "$type": "date"
+          }
+        },
+        "limit": 25,
+        "sort": {
+          "createdAt": 1
+        },
+        "projection": null,
+        "inTransaction": false
+      },
+      {
+        "op": "insert",
+        "collection": "lifecycle_stand_in_marks",
+        "document": {
+          "ingested": 1,
+          "provider_conversion_id": "order-1"
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "update",
+        "collection": "quest_conversion_quarantine",
+        "filter": {
+          "_id": {
+            "$oid": "64030000000000000000d001"
+          },
+          "status": "pending"
+        },
+        "update": {
+          "$set": {
+            "status": "resolved",
+            "resolved_at": {
+              "$date": "2026-07-17T05:11:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-07-17T05:11:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": false
+      }
+    ],
+    "rows": {
+      "quest_conversion_quarantine": [
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000d001"
+          },
+          "ambiguity_key": "ambiguity-1",
+          "authoritative_payload": {
+            "conversion_id": "order-1",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-1",
+            "source": "involve"
+          },
+          "authoritative_source": "involve_pull",
+          "authoritative_verified_at": {
+            "$date": "2026-07-16T02:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-15T00:01:00.000Z"
+          },
+          "observed_high_water_version": 1,
+          "payload": {
+            "conversion_id": "order-1",
+            "conversion_status": "pending",
+            "payout": 40,
+            "provider_account": "default",
+            "provider_conversion_id": "order-1",
+            "source": "involve"
+          },
+          "provider_account": "default",
+          "provider_conversion_id": "order-1",
+          "reason": "provider_order_ambiguous",
+          "resolved_at": {
+            "$date": "2026-07-17T05:11:00.000Z"
+          },
+          "source": "involve",
+          "status": "resolved",
+          "updatedAt": {
+            "$date": "2026-07-17T05:11:00.000Z"
+          }
+        }
+      ],
+      "lifecycle_stand_in_marks": [
+        {
+          "_id": {
+            "$oid": "6a59b9640102030405000001"
+          },
+          "ingested": 1,
+          "provider_conversion_id": "order-1"
+        }
+      ]
+    }
+  }
+}

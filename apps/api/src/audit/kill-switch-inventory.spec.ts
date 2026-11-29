@@ -253,6 +253,44 @@ describe('kill-switch inventory', () => {
     expect(row).toMatch(/roll back/i);
   });
 
+  it('registers ADMIN_POINT_GRANT_SCHEDULE_ENABLED as fail-closed, with what it answers off, the cron that writes nothing, and that Give now ignores it (#4970 S2)', () => {
+    // BE-13 S2: giving points later or after approval will move points when
+    // the worker gives them, so the switch fails CLOSED and only the literal
+    // `1` opens it. S2 builds the refusal and a job that writes nothing; the
+    // founder must not turn it on until the slice that credits points ships.
+    expect(flags).toContain('ADMIN_POINT_GRANT_SCHEDULE_ENABLED');
+    const switchSource = readFileSync(
+      path.join(API_SRC, 'point/admin-point-grant-schedule-switch.ts'),
+      'utf8',
+    );
+    expect(switchSource).toContain(
+      "env[ADMIN_POINT_GRANT_SCHEDULE_ENABLED_ENV] === '1'",
+    );
+    const row = runbook
+      .split('\n')
+      .find((line) =>
+        line.startsWith('| `ADMIN_POINT_GRANT_SCHEDULE_ENABLED`'),
+      );
+    expect(row).toBeDefined();
+    expect(row).toMatch(/fail-closed/i);
+    expect(row).toMatch(/literal `1`/);
+    expect(row).toContain('POINT_GRANT_SCHEDULE_DISABLED');
+    expect(row).toContain(
+      'Giving points later or after approval is switched off. Nothing was given.',
+    );
+    expect(row).toContain('POST /point/admin-point-grants');
+    expect(row).toContain('POST /point/admin-point-grants/:id/approve');
+    expect(row).toContain('`gogocash-api`');
+    expect(row).toContain('`gogocash-worker`');
+    expect(row).toContain('CRON_ENABLED');
+    expect(row).toContain('AdminPointGrantScheduleCron');
+    expect(row).toMatch(/writes nothing/i);
+    expect(row).toContain('POST /point/admin-create-point');
+    expect(row).toMatch(/does not read/i);
+    expect(row).toMatch(/must not (?:be )?(?:turn|flip)/i);
+    expect(row).toMatch(/roll back/i);
+  });
+
   it('registers the cancel of a later payout on the REWARD_SCHEDULE_ENABLED row: no switch, its 409s and the status list, and production no longer held back (#3504 S2b)', () => {
     // BE-12 S2b: decision A says a later payout can be cancelled until it
     // pays. The cancel ships here, so the row drops the "not in production

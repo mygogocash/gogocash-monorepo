@@ -1311,7 +1311,12 @@ export function changedFiles(repoRoot, base) {
 
 /** The workflow, and the files that decide how its jobs run the specs. */
 const WORKFLOW = ".depot/workflows/mongo-specs.yml";
-const PIPELINE_FILES = ["scripts/mongo-test-replset.mjs", "scripts/ci/mongo-specs.mjs", WORKFLOW];
+const PIPELINE_FILES = [
+  "scripts/api-jest-specs.mjs",
+  "scripts/mongo-test-replset.mjs",
+  "scripts/ci/mongo-specs.mjs",
+  WORKFLOW,
+];
 /** The root files that decide what `npm ci` installs. */
 const INSTALL_FILES = ["package.json", "package-lock.json", ".npmrc"];
 /**

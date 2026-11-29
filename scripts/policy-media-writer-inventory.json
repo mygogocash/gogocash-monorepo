@@ -13,7 +13,7 @@
       "path": "apps/api/src/offer/offer.service.ts",
       "domains": ["Offer"],
       "classification": "registry-transaction-fenced",
-      "evidence": ["policyMediaWrite.execute", "touchAttachInSession"]
+      "evidence": ["policyMediaWrite.execute", "touchAttach("]
     },
     {
       "id": "brand-crud-media",
@@ -57,6 +57,13 @@
       "domains": ["Category"],
       "classification": "durable-command-registry-fenced",
       "evidence": ["registerCommandOwnedInSession", "touchAttachInSession"]
+    },
+    {
+      "id": "category-aggregate-media-write",
+      "path": "apps/api/src/policy/policy-aggregate.mongo.adapter.ts",
+      "domains": ["Category"],
+      "classification": "durable-command-registry-fenced",
+      "evidence": ["createCategory(", "editCategory(", "commitCommand("]
     },
     {
       "id": "shared-durable-media-writer",

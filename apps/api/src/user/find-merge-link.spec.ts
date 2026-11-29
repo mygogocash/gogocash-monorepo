@@ -13,6 +13,7 @@ jest.mock('src/auth/firebase-admin.provider', () => ({
 
 import { AuthService } from 'src/auth/auth.service';
 import { UserSchema } from './schemas/user.schema';
+import { MongoUserAccountAdapter } from './user-account.mongo.adapter';
 import { UserService } from './user.service';
 
 /**
@@ -60,10 +61,18 @@ function userModelOver(rows: Row[]) {
   };
 }
 
-/** A UserService with only its user model wired; the method reads nothing else. */
+/**
+ * A UserService with only its user model wired, and the account port over
+ * that model (#6399 Part 7a): refresh reads the member through `findOne`,
+ * which calls the port only.
+ */
 function userServiceOver(rows: Row[]): UserService {
   const service = Object.create(UserService.prototype) as UserService;
-  Object.assign(service as object, { userModel: userModelOver(rows) });
+  const userModel = userModelOver(rows);
+  Object.assign(service as object, {
+    userModel,
+    userAccountPort: new MongoUserAccountAdapter(userModel as never),
+  });
   return service;
 }
 

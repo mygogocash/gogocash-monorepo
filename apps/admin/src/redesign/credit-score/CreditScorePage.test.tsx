@@ -80,7 +80,7 @@ import {
   stubViewportWidth,
 } from "@/redesign/testing/narrowViewport";
 import { stackedCard } from "@/redesign/testing/stackedCards";
-import { address, startAt } from "../testing/addressHistory";
+import { address, lagAddress, startAt } from "../testing/addressHistory";
 import { chooseShow, pagerNav } from "@/redesign/testing/pagerControls";
 
 import CreditScorePage from "./CreditScorePage";
@@ -2374,8 +2374,8 @@ describe("the credit score view in the address (#5707 S13)", () => {
     }));
   }
 
-  it("a deep link opens that tier, page, size and member", async () => {
-    startAt(`/credit-score?tier=Gold&page=2&size=50&open=${JARUWAT.userId}`);
+  it("a deep link opens that page, size and member, with no tier", async () => {
+    startAt(`/credit-score?page=2&size=50&open=${JARUWAT.userId}`);
     h.getCreditScorePage.mockResolvedValue({
       rows: [JARUWAT],
       total: 60,
@@ -2383,36 +2383,83 @@ describe("the credit score view in the address (#5707 S13)", () => {
     });
     renderPage();
     expect(
+      await screen.findByRole("dialog", { name: "jaruwat.t" }),
+    ).toBeInTheDocument();
+    expect(
       await screen.findByRole("button", { name: /^Gold/ }),
-    ).toHaveAttribute("aria-pressed", "true");
+    ).toHaveAttribute("aria-pressed", "false");
     expect(screen.getByLabelText("Show")).toHaveValue("50");
     expect(screen.getByLabelText("Score from")).toHaveValue(null);
+    expect(lastListQuery()).toEqual({ page: 2, limit: 50 });
+    expect(address()).toBe(
+      `/credit-score?page=2&size=50&open=${JARUWAT.userId}`,
+    );
+  });
+
+  it("an old link's tier is removed from the address and does not filter the list", async () => {
+    startAt(`/credit-score?tier=Gold&page=2&size=50&open=${JARUWAT.userId}`);
+    h.getCreditScorePage.mockResolvedValue({
+      rows: [JARUWAT],
+      total: 60,
+      updatedSent: false,
+    });
+    renderPage();
+    await waitFor(() =>
+      expect(address()).toBe(
+        `/credit-score?page=2&size=50&open=${JARUWAT.userId}`,
+      ),
+    );
+    expect(
+      await screen.findByRole("button", { name: /^Gold/ }),
+    ).toHaveAttribute("aria-pressed", "false");
+    expect(lastListQuery()).toEqual({ page: 2, limit: 50 });
     expect(
       screen.getByRole("dialog", { name: "jaruwat.t" }),
     ).toBeInTheDocument();
-    expect(lastListQuery()).toEqual({
-      page: 2,
-      limit: 50,
-      tier: "Gold",
-    });
   });
 
-  it("View adds one entry, and Back closes the panel and keeps the tier", async () => {
+  it("a tier press filters the list and never reaches the address or history", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await membersTable();
+    const before = window.history.length;
+    const gold = await screen.findByRole("button", { name: /^Gold/ });
+    await user.click(gold);
+    await waitFor(() =>
+      expect(lastListQuery()).toMatchObject({ tier: "Gold" }),
+    );
+    expect(screen.getByRole("button", { name: /^Gold/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(address()).toBe("/credit-score");
+    expect(address()).not.toContain("tier");
+    expect(window.history.length).toBe(before);
+  });
+
+  it("View adds one entry, and Back closes the panel and keeps the tier in page state", async () => {
     const user = userEvent.setup();
     renderPage();
     await membersTable();
     await user.click(await screen.findByRole("button", { name: /^Gold/ }));
-    await waitFor(() => expect(address()).toBe("/credit-score?tier=Gold"));
+    await waitFor(() =>
+      expect(lastListQuery()).toMatchObject({ tier: "Gold" }),
+    );
+    expect(address()).toBe("/credit-score");
     const before = window.history.length;
     await user.click(screen.getByRole("button", { name: "View jaruwat.t" }));
-    expect(address()).toBe(`/credit-score?tier=Gold&open=${JARUWAT.userId}`);
+    expect(address()).toBe(`/credit-score?open=${JARUWAT.userId}`);
     expect(window.history.length).toBe(before + 1);
     expect(
       screen.getByRole("dialog", { name: "jaruwat.t" }),
     ).toBeInTheDocument();
     act(() => window.history.back());
-    expect(address()).toBe("/credit-score?tier=Gold");
+    expect(address()).toBe("/credit-score");
     expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("button", { name: /^Gold/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
   });
 
   it("a tier that still lists the member keeps the panel, and one that does not drops it", async () => {
@@ -2423,16 +2470,63 @@ describe("the credit score view in the address (#5707 S13)", () => {
     const before = window.history.length;
     await user.click(await screen.findByRole("button", { name: /^Gold/ }));
     await waitFor(() =>
-      expect(address()).toBe(`/credit-score?open=${JARUWAT.userId}&tier=Gold`),
+      expect(lastListQuery()).toMatchObject({ tier: "Gold" }),
     );
+    expect(address()).toBe(`/credit-score?open=${JARUWAT.userId}`);
     expect(window.history.length).toBe(before);
     expect(
       screen.getByRole("dialog", { name: "jaruwat.t" }),
     ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /^Bronze/ }));
-    await waitFor(() => expect(address()).toBe("/credit-score?tier=Bronze"));
+    await waitFor(() => expect(address()).toBe("/credit-score"));
+    expect(lastListQuery()).toMatchObject({ tier: "Bronze" });
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(window.history.length).toBe(before);
+  });
+
+  it("a tier press goes back to page 1", async () => {
+    manyRows();
+    const user = userEvent.setup();
+    renderPage();
+    await membersTable();
+    fireEvent.click(
+      within(pagerNav("Members by score pages")).getByRole("button", {
+        name: "Next",
+      }),
+    );
+    await waitFor(() => expect(address()).toBe("/credit-score?page=2"));
+    await user.click(await screen.findByRole("button", { name: /^Gold/ }));
+    await waitFor(() => expect(address()).toBe("/credit-score"));
+    await waitFor(() =>
+      expect(lastListQuery()).toEqual({ page: 1, limit: 25, tier: "Gold" }),
+    );
+  });
+
+  it("a tier press while the address lags never asks for page 2 of that tier", async () => {
+    manyRows();
+    const user = userEvent.setup();
+    renderPage();
+    await membersTable();
+    fireEvent.click(
+      within(pagerNav("Members by score pages")).getByRole("button", {
+        name: "Next",
+      }),
+    );
+    await waitFor(() => expect(address()).toBe("/credit-score?page=2"));
+    lagAddress();
+    await user.click(await screen.findByRole("button", { name: /^Gold/ }));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    await waitFor(() =>
+      expect(lastListQuery()).toEqual({ page: 1, limit: 25, tier: "Gold" }),
+    );
+    expect(address()).toBe("/credit-score");
+    for (const [query] of h.getCreditScorePage.mock.calls) {
+      expect(query, "page 2 of the new tier was asked for").not.toEqual({
+        page: 2,
+        limit: 25,
+        tier: "Gold",
+      });
+    }
   });
 
   it("Next and Show rewrite this entry, Show 25 is never written, and Show 50 survives a remount", async () => {

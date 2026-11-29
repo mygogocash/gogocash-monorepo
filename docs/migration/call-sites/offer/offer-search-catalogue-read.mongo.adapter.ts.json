@@ -1,0 +1,30 @@
+{
+  "file": "offer/offer-search-catalogue-read.mongo.adapter.ts",
+  "module": "offer",
+  "calls": 5,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "FeaturedSearchTerm",
+      "calls": 2,
+      "passingSession": 0
+    },
+    {
+      "model": "Brand",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "SearchBlacklist",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "SearchBoostRule",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}
