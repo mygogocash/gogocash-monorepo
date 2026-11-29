@@ -943,6 +943,17 @@ export function describeUserAccountPortContract(
           );
           expect(missed).toBeNull();
           expect(await harness.stored()).toStrictEqual(rows);
+
+          const nearestLower = rows.find(({ _id }) => _id.equals(MEMBER))!;
+          const nearestMiss = await harness
+            .port()
+            .modifyOne(
+              { _id: NOBODY, email: nearestLower.email, email_verified: true },
+              replaceUpdate,
+              AFTER_VALIDATED,
+            );
+          expect(nearestMiss).toBeNull();
+          expect(await harness.stored()).toStrictEqual(rows);
         },
       );
 
