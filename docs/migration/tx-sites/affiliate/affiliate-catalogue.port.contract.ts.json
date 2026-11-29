@@ -24,7 +24,10 @@
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "h.port().clearPartnerCurrencyHeld"
+        "expect",
+        "h.patchOffer",
+        "h.port().hideProgrammesMissingFromFeed",
+        "storedOffer"
       ],
       "unresolved": true
     },
@@ -37,7 +40,7 @@
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "h.port().writeGuardedCurrency"
+        "h.port().clearPartnerCurrencyHeld"
       ],
       "unresolved": true
     },
@@ -50,7 +53,7 @@
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "h.port().recordCapCurrency"
+        "h.port().writeGuardedCurrency"
       ],
       "unresolved": true
     },
@@ -60,6 +63,19 @@
       "enclosing": "describeAffiliateCataloguePortContract",
       "via": "(session work) h.abortedTransaction",
       "ordinal": 5,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "h.port().recordCapCurrency"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "affiliate/affiliate-catalogue.port.contract.ts",
+      "enclosing": "describeAffiliateCataloguePortContract",
+      "via": "(session work) h.abortedTransaction",
+      "ordinal": 6,
       "models": [],
       "collections": [],
       "sessionPassedTo": [
