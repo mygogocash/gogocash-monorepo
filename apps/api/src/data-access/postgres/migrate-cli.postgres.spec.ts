@@ -76,7 +76,17 @@ const REAL_TABLES = [
   'quest_user_score_projections',
   // 0019 (#6417 Part 2a): the admin accounts, DDL only.
   'user_admins',
-  // 0020 (#6415 Part 8a): one support thread, and its messages.
+  // 0020 (#6412 Part 5g): banners, page banners and landing rails.
+  'banners',
+  'all_brand_banners',
+  'specific_page_banners',
+  'landing_rail_configs',
+  // 0021 (#6417 Part 6a): one membership per member, and the tier catalogue.
+  'memberships',
+  'membership_tiers',
+  // 0022 (#6413 Part 1a): one tracking tap. No unique key besides id.
+  'tracking_taps',
+  // 0023 (#6415 Part 8a): one support thread, and its messages.
   'support_threads',
   'support_messages',
   'daily_checkins',
