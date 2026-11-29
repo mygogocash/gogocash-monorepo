@@ -264,16 +264,19 @@ describeLive('brand_terms_versions on PostgreSQL (#6420 Part 1b)', () => {
     expected = [];
   });
 
-  /** One INSERT with bound values: a time as its ISO text, a jsonb value as its JSON text. */
+  /**
+   * One INSERT with bound values: a time as its ISO text cast to timestamptz,
+   * a jsonb value as its JSON text with no cast, so the column's own type
+   * parses it.
+   */
   async function insert(row: Row, on: Queryable = pool): Promise<Outcome> {
     const names = Object.keys(row).filter((name) => row[name] !== undefined);
     const binds = names.map((name, index) => {
       const type = TYPE_OF.get(name);
       if (type === undefined) throw new Error(`not a column: ${name}`);
-      if (type === 'timestamp with time zone') {
-        return `$${index + 1}::timestamptz`;
-      }
-      return type === 'jsonb' ? `$${index + 1}::jsonb` : `$${index + 1}`;
+      return type === 'timestamp with time zone'
+        ? `$${index + 1}::timestamptz`
+        : `$${index + 1}`;
     });
     const values = names.map((name) => {
       const value = row[name];
@@ -424,6 +427,12 @@ describeLive('brand_terms_versions on PostgreSQL (#6420 Part 1b)', () => {
       });
       await accepted({ id: hex(2) });
       await accepted({ ...offer(3, 4), version: 0 });
+    });
+
+    it('keeps __v as an integer: 0 and 2^31-1 stored, 2^31 refused (22003), a __v no writer reaches', async () => {
+      await accepted({ id: hex(1), version: 0 });
+      await accepted({ id: hex(2), version: 2_147_483_647 });
+      await refused({ id: hex(3), version: 2_147_483_648 }, '22003');
     });
 
     it.each(SESSION_TIME_ZONES)(
