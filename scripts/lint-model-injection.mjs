@@ -205,6 +205,10 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // #6398 Part 8. Explore and commission-xtra sync read and write only through
   // InvolveXtraPort; Offer and FeeRate are injected only inside the adapter.
   'involve-xtra',
+  // #6398 Part 7a: the catalogue visibility and cap-currency helpers only
+  // (other affiliate files stay out until Part 7b).
+  'affiliate/catalogue-visibility.ts',
+  'affiliate/cap-currency-guard.ts',
   // #6397 Part 5, the last Part of the catalogue modules for sponsor. Every
   // sponsor service reads through a port, and the models are injected only
   // inside the sponsor adapters, so no named exception is needed.

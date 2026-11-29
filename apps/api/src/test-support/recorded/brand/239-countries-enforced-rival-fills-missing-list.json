@@ -1,0 +1,347 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/brand/00000000000000000000000a/countries",
+    "body": {
+      "countries": [
+        "TH",
+        "VN"
+      ]
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "193",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c1-IaGwF480EtVVGCeQMZJEQcNjGAs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "The brand countries changed since you opened them. Reload and try again.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/brand/00000000000000000000000a/countries"
+    }
+  },
+  "effects": {
+    "countryCommands": [
+      {
+        "op": "find",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$oid": "00000000000000000000000a"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "brand_name": 1,
+          "is_global": 1,
+          "default_country": 1,
+          "countries": 1
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "brand_id": {
+            "$oid": "00000000000000000000000a"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "countries_iso": 1,
+          "countries": 1,
+          "is_global": 1
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$oid": "00000000000000000000000a"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "brand_name": 1,
+          "is_global": 1,
+          "default_country": 1,
+          "countries": 1
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "brand_id": {
+            "$oid": "00000000000000000000000a"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "countries_iso": 1,
+          "countries": 1,
+          "is_global": 1
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "inTransaction": true
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorded-rival",
+          "actor_label": "Recorded rival",
+          "action": "brand.countries.updated",
+          "entity_type": "brand",
+          "entity_id": "00000000000000000000000a",
+          "summary": "Set the brand countries to MY (was not set)",
+          "metadata": {
+            "market": [
+              "TH",
+              "VN",
+              "MY"
+            ],
+            "scope_kind": "hq",
+            "brand_name": "80 Clean",
+            "countries_before": null,
+            "countries": [
+              "MY"
+            ],
+            "worldwide": false
+          },
+          "__v": 0
+        },
+        "inTransaction": true
+      },
+      {
+        "op": "findAndModify",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$oid": "00000000000000000000000a"
+          },
+          "countries": {
+            "$exists": false
+          }
+        },
+        "update": {
+          "$set": {
+            "countries": [
+              "MY"
+            ],
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "inTransaction": true
+      },
+      {
+        "op": "commitTransaction",
+        "collection": "transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "inTransaction": true
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorded-operator",
+          "action": "brand.countries.updated",
+          "entity_type": "brand",
+          "entity_id": "00000000000000000000000a",
+          "summary": "Set the brand countries to TH, VN (was not set)",
+          "metadata": {
+            "market": [
+              "TH",
+              "VN"
+            ],
+            "scope_kind": "hq",
+            "brand_name": "80 Clean",
+            "countries_before": null,
+            "countries": [
+              "TH",
+              "VN"
+            ],
+            "worldwide": false
+          },
+          "__v": 0
+        },
+        "inTransaction": true
+      },
+      {
+        "op": "findAndModify",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$oid": "00000000000000000000000a"
+          },
+          "countries": {
+            "$exists": false
+          }
+        },
+        "update": {
+          "$set": {
+            "countries": [
+              "TH",
+              "VN"
+            ],
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "inTransaction": true
+      },
+      {
+        "op": "abortTransaction",
+        "collection": "transaction"
+      },
+      {
+        "op": "find",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$oid": "00000000000000000000000a"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "countries": 1
+        },
+        "inTransaction": false
+      }
+    ],
+    "brands": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "00000000000000000000000a"
+          },
+          "brand_name": "80 Clean",
+          "brand_slug": "clean-shop",
+          "default_country": "Thailand",
+          "is_global": false,
+          "disabled": false,
+          "route_mode": "legacy",
+          "categories": [],
+          "description": "",
+          "createdAt": {
+            "$date": "2026-11-15T05:01:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "countries": [
+            "MY"
+          ]
+        }
+      }
+    ],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500604060401000001"
+          },
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorded-rival",
+          "actor_label": "Recorded rival",
+          "action": "brand.countries.updated",
+          "entity_type": "brand",
+          "entity_id": "00000000000000000000000a",
+          "summary": "Set the brand countries to MY (was not set)",
+          "metadata": {
+            "market": [
+              "TH",
+              "VN",
+              "MY"
+            ],
+            "scope_kind": "hq",
+            "brand_name": "80 Clean",
+            "countries_before": null,
+            "countries": [
+              "MY"
+            ],
+            "worldwide": false
+          }
+        }
+      }
+    ]
+  }
+}

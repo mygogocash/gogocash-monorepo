@@ -1,5 +1,6 @@
 import { MongoAccesstradeAdapter } from './accesstrade.mongo.adapter';
 import { AccesstradeService } from './accesstrade.service';
+import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
 
 /**
  * #5438 (founder decision C, 4 Nov 2026) on the AccessTrade catalogue sync:
@@ -68,7 +69,12 @@ function makeService(stored: Record<string, unknown> | null) {
     dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
   };
   const service = new AccesstradeService(
-    new MongoAccesstradeAdapter(offerModel as never, {} as never, undefined),
+    new MongoAccesstradeAdapter(
+      offerModel as never,
+      {} as never,
+      new MongoAffiliateCatalogueAdapter(offerModel as never, {} as never),
+      undefined,
+    ),
     adminActivity as never,
     opsAlerts as never,
   );

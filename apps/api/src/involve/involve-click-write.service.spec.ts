@@ -24,6 +24,7 @@ import type {
 import type { InvolveStorageIndexPort } from './involve-storage-index.port';
 import { InvolveService } from './involve.service';
 import { AFFILIATE_MINT_RESERVATION_COLLECTION } from './schemas/affiliate-mint-reservation.schema';
+import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
 
 /**
  * #6465 Part 6: what `InvolveService` does around the writes that moved
@@ -247,6 +248,10 @@ function build(options: { exact?: Array<CachedDestinationRow | null> } = {}) {
     involveRead as unknown as InvolveReadPort,
     { existsById: jest.fn(async () => true) } as unknown as UserReadPort,
     writes as unknown as InvolveClickWritePort,
+    new MongoAffiliateCatalogueAdapter(
+      untouchable('the offer model') as never,
+      {} as never,
+    ),
     opsAlerts as never,
     undefined,
     adminActivity as never,

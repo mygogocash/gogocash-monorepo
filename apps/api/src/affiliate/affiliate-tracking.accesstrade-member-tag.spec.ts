@@ -8,6 +8,7 @@ import { MongoAccesstradeAdapter } from '../accesstrade/accesstrade.mongo.adapte
 import { AccesstradeService } from '../accesstrade/accesstrade.service';
 import { AffiliateTrackingService } from './affiliate-tracking.service';
 import { BACKUP_PARTNER_ENABLED_ENV } from './backup-partner';
+import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
 
 jest.mock('axios');
 const mockedAxios = axios as jest.Mocked<typeof axios>;
@@ -97,6 +98,7 @@ describe('AccessTrade member tag through the mint funnel (#3111)', () => {
         new MongoAccesstradeAdapter(
           {} as never,
           deeplinkModel as never,
+          new MongoAffiliateCatalogueAdapter({} as never, {} as never),
           undefined,
         ),
       ),
