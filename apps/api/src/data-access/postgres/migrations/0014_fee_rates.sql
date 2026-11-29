@@ -27,13 +27,18 @@
 --   was stored, including a stored null, and null when the field is missing.
 --   Kind `text` keeps the original characters in `*_raw` and leaves the
 --   number null, so `'30'`, `'1000'` and `'20'` are not folded into the
---   decimal. The other amount columns have the same kind and raw pair:
+--   decimal. Each reader applies its MongoDB adapter's behavior: hydrated
+--   reads cast numeric text; lean reads keep it or treat it as absent.
+--   The kind set is NULL (implicit), number, null or text. Explicit number
+--   and null kinds must agree with the value and any presence marker.
+--   The other amount columns have the same kind and raw pair:
 --   MongoDB can store text in any Number path.
 -- - `extra` holds keys the Mongoose schema does not name. Compare reads
 --   `note`. Brand pages reads `user`.
 -- - Every amount, fee, cap, rate and percent column is `exact_decimal` when
 --   the stored value is a number. The domain refuses NaN and both
---   infinities, which a Mongoose Number does not keep.
+--   infinities. Dashboard recording 058 seeds Infinity; its reader slice
+--   adds a non-finite kind (coordinator ruling), not this DDL-only Part.
 -- - The two processing-day bounds are integer. Fractional text is refused
 --   by the type. The min and max stay in the API.
 -- - `withdraw_regions` is jsonb. An explicit SQL NULL stays NULL. A JSON
@@ -106,130 +111,162 @@ CREATE TABLE fee_rates (
   CONSTRAINT fee_rates_system_stored_flag CHECK (system_stored IS NOT FALSE),
   CONSTRAINT fee_rates_system_stored_with_value
     CHECK (system IS NULL OR system_stored IS TRUE),
-  CONSTRAINT fee_rates_system_text CHECK (
-    (system_raw IS NULL AND system_kind IS DISTINCT FROM 'text')
-    OR (
-      system_kind = 'text'
-      AND system IS NULL
-      AND system_raw IS NOT NULL
-      AND system_stored IS TRUE
-    )
-  ),
-  CONSTRAINT fee_rates_store_text CHECK (
-    (store_raw IS NULL AND store_kind IS DISTINCT FROM 'text')
-    OR (store_kind = 'text' AND store IS NULL AND store_raw IS NOT NULL)
-  ),
-  CONSTRAINT fee_rates_minimum_withdraw_text CHECK (
-    (minimum_withdraw_raw IS NULL AND minimum_withdraw_kind IS DISTINCT FROM 'text')
-    OR (
-      minimum_withdraw_kind = 'text'
-      AND minimum_withdraw IS NULL
-      AND minimum_withdraw_raw IS NOT NULL
-    )
-  ),
-  CONSTRAINT fee_rates_minimum_withdraw_thb_text CHECK (
-    (
-      minimum_withdraw_thb_raw IS NULL
-      AND minimum_withdraw_thb_kind IS DISTINCT FROM 'text'
-    )
-    OR (
-      minimum_withdraw_thb_kind = 'text'
-      AND minimum_withdraw_thb IS NULL
-      AND minimum_withdraw_thb_raw IS NOT NULL
-    )
-  ),
-  CONSTRAINT fee_rates_minimum_withdraw_usd_text CHECK (
-    (
-      minimum_withdraw_usd_raw IS NULL
-      AND minimum_withdraw_usd_kind IS DISTINCT FROM 'text'
-    )
-    OR (
-      minimum_withdraw_usd_kind = 'text'
-      AND minimum_withdraw_usd IS NULL
-      AND minimum_withdraw_usd_raw IS NOT NULL
-    )
-  ),
-  CONSTRAINT fee_rates_fee_withdraw_thb_text CHECK (
-    (
-      fee_withdraw_thb_raw IS NULL
-      AND fee_withdraw_thb_kind IS DISTINCT FROM 'text'
-    )
-    OR (
-      fee_withdraw_thb_kind = 'text'
-      AND fee_withdraw_thb IS NULL
-      AND fee_withdraw_thb_raw IS NOT NULL
-    )
-  ),
-  CONSTRAINT fee_rates_fee_withdraw_usd_text CHECK (
-    (
-      fee_withdraw_usd_raw IS NULL
-      AND fee_withdraw_usd_kind IS DISTINCT FROM 'text'
-    )
-    OR (
-      fee_withdraw_usd_kind = 'text'
-      AND fee_withdraw_usd IS NULL
-      AND fee_withdraw_usd_raw IS NOT NULL
-    )
-  ),
+  CONSTRAINT fee_rates_system_text CHECK ((
+    CASE
+      WHEN system_kind IS NULL THEN system_raw IS NULL
+      WHEN system_kind = 'number' THEN
+        system IS NOT NULL AND system_raw IS NULL
+        AND system_stored IS TRUE
+      WHEN system_kind = 'null' THEN
+        system IS NULL AND system_raw IS NULL
+        AND system_stored IS TRUE
+      WHEN system_kind = 'text' THEN
+        system IS NULL AND system_raw IS NOT NULL
+        AND system_stored IS TRUE
+      ELSE FALSE
+    END
+  ) IS TRUE),
+  CONSTRAINT fee_rates_store_text CHECK ((
+    CASE
+      WHEN store_kind IS NULL THEN store_raw IS NULL
+      WHEN store_kind = 'number' THEN
+        store IS NOT NULL AND store_raw IS NULL
+      WHEN store_kind = 'null' THEN
+        store IS NULL AND store_raw IS NULL
+      WHEN store_kind = 'text' THEN
+        store IS NULL AND store_raw IS NOT NULL
+      ELSE FALSE
+    END
+  ) IS TRUE),
+  CONSTRAINT fee_rates_minimum_withdraw_text CHECK ((
+    CASE
+      WHEN minimum_withdraw_kind IS NULL THEN minimum_withdraw_raw IS NULL
+      WHEN minimum_withdraw_kind = 'number' THEN
+        minimum_withdraw IS NOT NULL AND minimum_withdraw_raw IS NULL
+      WHEN minimum_withdraw_kind = 'null' THEN
+        minimum_withdraw IS NULL AND minimum_withdraw_raw IS NULL
+      WHEN minimum_withdraw_kind = 'text' THEN
+        minimum_withdraw IS NULL AND minimum_withdraw_raw IS NOT NULL
+      ELSE FALSE
+    END
+  ) IS TRUE),
+  CONSTRAINT fee_rates_minimum_withdraw_thb_text CHECK ((
+    CASE
+      WHEN minimum_withdraw_thb_kind IS NULL THEN minimum_withdraw_thb_raw IS NULL
+      WHEN minimum_withdraw_thb_kind = 'number' THEN
+        minimum_withdraw_thb IS NOT NULL AND minimum_withdraw_thb_raw IS NULL
+      WHEN minimum_withdraw_thb_kind = 'null' THEN
+        minimum_withdraw_thb IS NULL AND minimum_withdraw_thb_raw IS NULL
+      WHEN minimum_withdraw_thb_kind = 'text' THEN
+        minimum_withdraw_thb IS NULL AND minimum_withdraw_thb_raw IS NOT NULL
+      ELSE FALSE
+    END
+  ) IS TRUE),
+  CONSTRAINT fee_rates_minimum_withdraw_usd_text CHECK ((
+    CASE
+      WHEN minimum_withdraw_usd_kind IS NULL THEN minimum_withdraw_usd_raw IS NULL
+      WHEN minimum_withdraw_usd_kind = 'number' THEN
+        minimum_withdraw_usd IS NOT NULL AND minimum_withdraw_usd_raw IS NULL
+      WHEN minimum_withdraw_usd_kind = 'null' THEN
+        minimum_withdraw_usd IS NULL AND minimum_withdraw_usd_raw IS NULL
+      WHEN minimum_withdraw_usd_kind = 'text' THEN
+        minimum_withdraw_usd IS NULL AND minimum_withdraw_usd_raw IS NOT NULL
+      ELSE FALSE
+    END
+  ) IS TRUE),
+  CONSTRAINT fee_rates_fee_withdraw_thb_text CHECK ((
+    CASE
+      WHEN fee_withdraw_thb_kind IS NULL THEN fee_withdraw_thb_raw IS NULL
+      WHEN fee_withdraw_thb_kind = 'number' THEN
+        fee_withdraw_thb IS NOT NULL AND fee_withdraw_thb_raw IS NULL
+      WHEN fee_withdraw_thb_kind = 'null' THEN
+        fee_withdraw_thb IS NULL AND fee_withdraw_thb_raw IS NULL
+      WHEN fee_withdraw_thb_kind = 'text' THEN
+        fee_withdraw_thb IS NULL AND fee_withdraw_thb_raw IS NOT NULL
+      ELSE FALSE
+    END
+  ) IS TRUE),
+  CONSTRAINT fee_rates_fee_withdraw_usd_text CHECK ((
+    CASE
+      WHEN fee_withdraw_usd_kind IS NULL THEN fee_withdraw_usd_raw IS NULL
+      WHEN fee_withdraw_usd_kind = 'number' THEN
+        fee_withdraw_usd IS NOT NULL AND fee_withdraw_usd_raw IS NULL
+      WHEN fee_withdraw_usd_kind = 'null' THEN
+        fee_withdraw_usd IS NULL AND fee_withdraw_usd_raw IS NULL
+      WHEN fee_withdraw_usd_kind = 'text' THEN
+        fee_withdraw_usd IS NULL AND fee_withdraw_usd_raw IS NOT NULL
+      ELSE FALSE
+    END
+  ) IS TRUE),
   CONSTRAINT fee_rates_max_cap_stored_flag CHECK (max_cap_stored IS NOT FALSE),
   CONSTRAINT fee_rates_max_cap_stored_with_value
     CHECK (max_cap IS NULL OR max_cap_stored IS TRUE),
-  CONSTRAINT fee_rates_max_cap_text CHECK (
-    (max_cap_raw IS NULL AND max_cap_kind IS DISTINCT FROM 'text')
-    OR (
-      max_cap_kind = 'text'
-      AND max_cap IS NULL
-      AND max_cap_raw IS NOT NULL
-      AND max_cap_stored IS TRUE
-    )
-  ),
-  CONSTRAINT fee_rates_global_max_cap_percent_text CHECK (
-    (
-      global_max_cap_percent_raw IS NULL
-      AND global_max_cap_percent_kind IS DISTINCT FROM 'text'
-    )
-    OR (
-      global_max_cap_percent_kind = 'text'
-      AND global_max_cap_percent IS NULL
-      AND global_max_cap_percent_raw IS NOT NULL
-    )
-  ),
-  CONSTRAINT fee_rates_global_max_cap_amount_text CHECK (
-    (
-      global_max_cap_amount_raw IS NULL
-      AND global_max_cap_amount_kind IS DISTINCT FROM 'text'
-    )
-    OR (
-      global_max_cap_amount_kind = 'text'
-      AND global_max_cap_amount IS NULL
-      AND global_max_cap_amount_raw IS NOT NULL
-    )
-  ),
-  CONSTRAINT fee_rates_global_withdraw_fee_text CHECK (
-    (
-      global_withdraw_fee_raw IS NULL
-      AND global_withdraw_fee_kind IS DISTINCT FROM 'text'
-    )
-    OR (
-      global_withdraw_fee_kind = 'text'
-      AND global_withdraw_fee IS NULL
-      AND global_withdraw_fee_raw IS NOT NULL
-    )
-  ),
-  CONSTRAINT fee_rates_global_minimum_withdraw_text CHECK (
-    (
-      global_minimum_withdraw_raw IS NULL
-      AND global_minimum_withdraw_kind IS DISTINCT FROM 'text'
-    )
-    OR (
-      global_minimum_withdraw_kind = 'text'
-      AND global_minimum_withdraw IS NULL
-      AND global_minimum_withdraw_raw IS NOT NULL
-    )
-  ),
+  CONSTRAINT fee_rates_max_cap_text CHECK ((
+    CASE
+      WHEN max_cap_kind IS NULL THEN max_cap_raw IS NULL
+      WHEN max_cap_kind = 'number' THEN
+        max_cap IS NOT NULL AND max_cap_raw IS NULL
+        AND max_cap_stored IS TRUE
+      WHEN max_cap_kind = 'null' THEN
+        max_cap IS NULL AND max_cap_raw IS NULL
+        AND max_cap_stored IS TRUE
+      WHEN max_cap_kind = 'text' THEN
+        max_cap IS NULL AND max_cap_raw IS NOT NULL
+        AND max_cap_stored IS TRUE
+      ELSE FALSE
+    END
+  ) IS TRUE),
+  CONSTRAINT fee_rates_global_max_cap_percent_text CHECK ((
+    CASE
+      WHEN global_max_cap_percent_kind IS NULL THEN global_max_cap_percent_raw IS NULL
+      WHEN global_max_cap_percent_kind = 'number' THEN
+        global_max_cap_percent IS NOT NULL AND global_max_cap_percent_raw IS NULL
+      WHEN global_max_cap_percent_kind = 'null' THEN
+        global_max_cap_percent IS NULL AND global_max_cap_percent_raw IS NULL
+      WHEN global_max_cap_percent_kind = 'text' THEN
+        global_max_cap_percent IS NULL AND global_max_cap_percent_raw IS NOT NULL
+      ELSE FALSE
+    END
+  ) IS TRUE),
+  CONSTRAINT fee_rates_global_max_cap_amount_text CHECK ((
+    CASE
+      WHEN global_max_cap_amount_kind IS NULL THEN global_max_cap_amount_raw IS NULL
+      WHEN global_max_cap_amount_kind = 'number' THEN
+        global_max_cap_amount IS NOT NULL AND global_max_cap_amount_raw IS NULL
+      WHEN global_max_cap_amount_kind = 'null' THEN
+        global_max_cap_amount IS NULL AND global_max_cap_amount_raw IS NULL
+      WHEN global_max_cap_amount_kind = 'text' THEN
+        global_max_cap_amount IS NULL AND global_max_cap_amount_raw IS NOT NULL
+      ELSE FALSE
+    END
+  ) IS TRUE),
+  CONSTRAINT fee_rates_global_withdraw_fee_text CHECK ((
+    CASE
+      WHEN global_withdraw_fee_kind IS NULL THEN global_withdraw_fee_raw IS NULL
+      WHEN global_withdraw_fee_kind = 'number' THEN
+        global_withdraw_fee IS NOT NULL AND global_withdraw_fee_raw IS NULL
+      WHEN global_withdraw_fee_kind = 'null' THEN
+        global_withdraw_fee IS NULL AND global_withdraw_fee_raw IS NULL
+      WHEN global_withdraw_fee_kind = 'text' THEN
+        global_withdraw_fee IS NULL AND global_withdraw_fee_raw IS NOT NULL
+      ELSE FALSE
+    END
+  ) IS TRUE),
+  CONSTRAINT fee_rates_global_minimum_withdraw_text CHECK ((
+    CASE
+      WHEN global_minimum_withdraw_kind IS NULL THEN global_minimum_withdraw_raw IS NULL
+      WHEN global_minimum_withdraw_kind = 'number' THEN
+        global_minimum_withdraw IS NOT NULL AND global_minimum_withdraw_raw IS NULL
+      WHEN global_minimum_withdraw_kind = 'null' THEN
+        global_minimum_withdraw IS NULL AND global_minimum_withdraw_raw IS NULL
+      WHEN global_minimum_withdraw_kind = 'text' THEN
+        global_minimum_withdraw IS NULL AND global_minimum_withdraw_raw IS NOT NULL
+      ELSE FALSE
+    END
+  ) IS TRUE),
   CONSTRAINT fee_rates_referral_bonus_percent_stored_flag
     CHECK (referral_bonus_percent_stored IS NOT FALSE),
-  CONSTRAINT fee_rates_referral_bonus_percent_stored_with_value CHECK (
+  CONSTRAINT fee_rates_referral_bonus_percent_stored_with_value CHECK ((
     (
       referral_bonus_percent_stored IS NULL
       AND referral_bonus_percent_kind IS NULL
@@ -260,7 +297,7 @@ CREATE TABLE fee_rates (
       AND referral_bonus_percent IS NULL
       AND referral_bonus_percent_raw IS NOT NULL
     )
-  ),
+  ) IS TRUE),
   CONSTRAINT fee_rates_withdraw_regions_array
     CHECK (withdraw_regions IS NULL OR jsonb_typeof(withdraw_regions) = 'array')
 );

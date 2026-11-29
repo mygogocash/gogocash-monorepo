@@ -868,6 +868,128 @@ describeLive('fee_rates on PostgreSQL (#6420 Part 1a)', () => {
     expect(await readRows(pool, schema)).toEqual(before);
   });
 
+  it.each(EXACT_COLUMNS)(
+    'refuses inconsistent kinds on %s and stores each valid twin',
+    async (column) => {
+      const marker = MARKER_OF[column];
+      const constraint =
+        column === 'referral_bonus_percent'
+          ? 'fee_rates_referral_bonus_percent_stored_with_value'
+          : `fee_rates_${column}_text`;
+      const row = (kind: Cell, number: Cell, raw: Cell): Written => ({
+        id: ID_LOW,
+        [column]: number,
+        [`${column}_kind`]: kind,
+        [`${column}_raw`]: raw,
+        ...(marker === undefined ? {} : { [marker]: true }),
+      });
+      const invalid = [
+        row(null, null, '30'),
+        row('number', '10.5', '30'),
+        row('number', null, null),
+        row('null', '10.5', null),
+        row('null', null, '30'),
+        row('text', null, null),
+        row('text', '10.5', '30'),
+        row('text', '10.5', null),
+        row('garbage', null, null),
+      ];
+      if (marker !== undefined) {
+        invalid.push(
+          { ...row('null', null, null), [marker]: null },
+          { ...row('number', null, null), [marker]: null },
+          { ...row(null, null, '30'), [marker]: null },
+          { ...row('text', null, '30'), [marker]: null },
+        );
+      }
+      await seedDecoy(pool, schema);
+      const before = await readRows(pool, schema);
+      expect(await count(pool, schema)).toBe(1);
+      for (const written of invalid) {
+        expect({
+          written,
+          ...(await tryInsert(pool, schema, written)),
+        }).toEqual({
+          written,
+          code: '23514',
+          constraint,
+        });
+        expect(await count(pool, schema)).toBe(1);
+        expect(await readRows(pool, schema)).toEqual(before);
+      }
+      for (const written of [
+        row(null, null, null),
+        row(null, '10.5', null),
+        row('number', '10.5', null),
+        row('null', null, null),
+        row('text', null, '30'),
+      ]) {
+        await insert(pool, schema, written);
+        expect(await count(pool, schema)).toBe(2);
+        expect((await readRows(pool, schema))[0]).toEqual(
+          blank({
+            ...written,
+            ...(marker === undefined ? {} : { [marker]: 'true' }),
+          } as Partial<Stored>),
+        );
+        await pool.query(`DELETE FROM ${q(schema)}.fee_rates WHERE id = $1`, [
+          ID_LOW,
+        ]);
+        expect(await readRows(pool, schema)).toEqual(before);
+      }
+    },
+  );
+
+  it('refuses a caller-supplied row_id (428C9) and generates one when omitted', async () => {
+    expect(await count(pool, schema)).toBe(0);
+    expect(
+      await tryInsert(pool, schema, { id: ID_LOW, row_id: '123' }),
+    ).toEqual({ code: '428C9', constraint: null });
+    expect(await count(pool, schema)).toBe(0);
+    expect(await tryInsert(pool, schema, { id: ID_LOW })).toEqual({
+      code: null,
+      constraint: null,
+    });
+    const stored = await pool.query<{ id: string; row_id: string }>(
+      `SELECT id, row_id::text AS row_id FROM ${q(schema)}.fee_rates`,
+    );
+    expect(stored.rows).toEqual([
+      { id: ID_LOW, row_id: expect.stringMatching(/^[1-9][0-9]*$/) },
+    ]);
+  });
+
+  it('refuses a duplicate row_id with uniq_fee_rates_row_id (23505)', async () => {
+    await seedDecoy(pool, schema);
+    const before = await readRows(pool, schema);
+    const attempt = async (duplicate: boolean) => {
+      try {
+        await pool.query(
+          `INSERT INTO ${q(schema)}.fee_rates (id, row_id)
+           OVERRIDING SYSTEM VALUE
+           SELECT $1, row_id + $2 FROM ${q(schema)}.fee_rates WHERE id = $3`,
+          [ID_LOW, duplicate ? 0 : 1, ID_HIGH],
+        );
+        return { code: null, constraint: null };
+      } catch (error) {
+        const failure = error as { code: string; constraint: string };
+        return { code: failure.code, constraint: failure.constraint };
+      }
+    };
+    expect(await count(pool, schema)).toBe(1);
+    expect(await attempt(true)).toEqual({
+      code: '23505',
+      constraint: 'uniq_fee_rates_row_id',
+    });
+    expect(await count(pool, schema)).toBe(1);
+    expect(await readRows(pool, schema)).toEqual(before);
+    expect(await attempt(false)).toEqual({ code: null, constraint: null });
+    expect(await count(pool, schema)).toBe(2);
+    expect(await readRows(pool, schema)).toEqual([
+      blank({ id: ID_LOW }),
+      DECOY,
+    ]);
+  });
+
   it('folds the digits 30 into numeric text, on system', async () => {
     await insert(pool, schema, {
       id: ID_LOW,
