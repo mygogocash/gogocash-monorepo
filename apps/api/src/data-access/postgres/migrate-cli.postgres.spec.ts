@@ -108,6 +108,12 @@ const REAL_TABLES = [
   'quests',
   // 0031 (#6412 Part 5i): one row per member missing-order claim.
   'mission_orders',
+  // 0032 (#6413 Part 2b): GoGoSense identities, settings, events and jobs.
+  'gogosense_merchants',
+  'gogosense_user_settings',
+  'gogosense_detection_events',
+  'gogosense_activation_events',
+  'gogosense_screenshot_jobs',
   'daily_checkins',
   'points',
   'daily_checkin_first_claim_fences',
