@@ -13,6 +13,16 @@ import {
 } from 'src/test-support/local-mongo-uri';
 
 import { writePartnerCurrencyAccept } from './offer-partner-currency-accept';
+import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
+import type { AffiliateCataloguePort } from 'src/affiliate/affiliate-catalogue.port';
+
+/**
+ * #6398 Part 7a: the helpers make their store calls through the catalogue
+ * port. This spec builds the real MongoDB adapter on its own model doubles,
+ * so every call it pins still reaches the double as before.
+ */
+const catalogueOf = (offers: unknown): AffiliateCataloguePort =>
+  new MongoAffiliateCatalogueAdapter(offers as never, {} as never);
 
 /**
  * #5438 slice 3 against a REAL Mongo: the partner sync's guard records the
@@ -82,7 +92,7 @@ suite('Partner currency accept on a real Mongo (#5438 slice 3)', () => {
       .lean()) as unknown as Record<string, unknown>;
     const held: HeldCapCurrency[] = [];
     await settleCapCurrency(
-      offerModel,
+      catalogueOf(offerModel),
       planCapCurrencyWrite(mode, before, { currency: partner }),
       before,
       held,

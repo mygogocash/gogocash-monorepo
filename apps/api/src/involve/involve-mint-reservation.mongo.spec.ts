@@ -18,6 +18,7 @@ import {
   localMongoDatabaseUri,
   optionalLocalMongoUri,
 } from '../test-support/local-mongo-uri';
+import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
 
 jest.mock('axios');
 const mockedAxios = axios as jest.Mocked<typeof axios>;
@@ -108,6 +109,7 @@ describeLocalMongo('Involve distributed mint reservation (local Mongo)', () => {
         deeplinkModel,
         userModel as never,
       ),
+      new MongoAffiliateCatalogueAdapter(offerModel as never, {} as never),
     );
   }
 

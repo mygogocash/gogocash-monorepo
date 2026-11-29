@@ -1,0 +1,325 @@
+{
+  "call": {
+    "apply": true,
+    "pageSize": 2
+  },
+  "output": {
+    "apply": true,
+    "scanned": 3,
+    "would_write": 2,
+    "written": 1,
+    "worldwide": 1,
+    "worldwide_from_programs": 1,
+    "skipped_no_country": 1,
+    "raced": 1,
+    "dropped": {
+      "ZZ": 2
+    },
+    "samples": [
+      {
+        "brand_id": "646400000000000000000001",
+        "brand_name": "Scoped",
+        "countries": [
+          "TH",
+          "MY",
+          "VN"
+        ]
+      },
+      {
+        "brand_id": "646400000000000000000002",
+        "brand_name": "Worldwide program",
+        "countries": []
+      }
+    ]
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "brands",
+        "filter": {
+          "countries": {
+            "$exists": false
+          }
+        },
+        "limit": 2,
+        "sort": {},
+        "projection": {
+          "_id": 1,
+          "brand_name": 1,
+          "is_global": 1,
+          "default_country": 1
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "brand_id": {
+            "$in": [
+              {
+                "$oid": "646400000000000000000001"
+              },
+              {
+                "$oid": "646400000000000000000002"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "brand_id": 1,
+          "is_global": 1,
+          "countries_iso": 1,
+          "countries": 1
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "update",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$oid": "646400000000000000000001"
+          },
+          "countries": {
+            "$exists": false
+          }
+        },
+        "update": {
+          "$set": {
+            "countries": [
+              "VN"
+            ]
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": false
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "system",
+          "actor_id": "script:backfill-brand-countries",
+          "actor_label": "Brand countries backfill (#4365)",
+          "action": "brand.countries.updated",
+          "entity_type": "brand",
+          "entity_id": "646400000000000000000001",
+          "summary": "Set the brand countries to TH, MY, VN (was not set)",
+          "metadata": {
+            "market": [
+              "TH",
+              "MY",
+              "VN"
+            ],
+            "scope_kind": "hq",
+            "brand_name": "Scoped",
+            "countries_before": null,
+            "countries": [
+              "TH",
+              "MY",
+              "VN"
+            ],
+            "worldwide": false,
+            "run_id": "brand-countries-recording",
+            "script": "backfill-brand-countries"
+          }
+        },
+        "inTransaction": true
+      },
+      {
+        "op": "update",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$oid": "646400000000000000000001"
+          },
+          "countries": {
+            "$exists": false
+          }
+        },
+        "update": {
+          "$set": {
+            "countries": [
+              "TH",
+              "MY",
+              "VN"
+            ],
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": true
+      },
+      {
+        "op": "abortTransaction",
+        "collection": "transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "system",
+          "actor_id": "script:backfill-brand-countries",
+          "actor_label": "Brand countries backfill (#4365)",
+          "action": "brand.countries.updated",
+          "entity_type": "brand",
+          "entity_id": "646400000000000000000002",
+          "summary": "Set the brand countries to worldwide (was not set)",
+          "metadata": {
+            "scope_kind": "hq",
+            "brand_name": "Worldwide program",
+            "countries_before": null,
+            "countries": [],
+            "worldwide": true,
+            "run_id": "brand-countries-recording",
+            "script": "backfill-brand-countries"
+          }
+        },
+        "inTransaction": true
+      },
+      {
+        "op": "update",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$oid": "646400000000000000000002"
+          },
+          "countries": {
+            "$exists": false
+          }
+        },
+        "update": {
+          "$set": {
+            "countries": [],
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": true
+      },
+      {
+        "op": "commitTransaction",
+        "collection": "transaction"
+      },
+      {
+        "op": "find",
+        "collection": "brands",
+        "filter": {
+          "countries": {
+            "$exists": false
+          },
+          "_id": {
+            "$gt": {
+              "$oid": "646400000000000000000002"
+            }
+          }
+        },
+        "limit": 2,
+        "sort": {},
+        "projection": {
+          "_id": 1,
+          "brand_name": 1,
+          "is_global": 1,
+          "default_country": 1
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "brand_id": {
+            "$in": [
+              {
+                "$oid": "646400000000000000000003"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "brand_id": 1,
+          "is_global": 1,
+          "countries_iso": 1,
+          "countries": 1
+        },
+        "inTransaction": false
+      }
+    ],
+    "brands": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646400000000000000000001"
+          },
+          "brand_name": "Scoped",
+          "brand_slug": "scoped",
+          "default_country": "TH",
+          "countries": [
+            "VN"
+          ]
+        }
+      },
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646400000000000000000002"
+          },
+          "brand_name": "Worldwide program",
+          "brand_slug": "worldwide",
+          "countries": [],
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "offers": [],
+    "activity": [
+      {
+        "op": "inserted",
+        "row": {
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "system",
+          "actor_id": "script:backfill-brand-countries",
+          "actor_label": "Brand countries backfill (#4365)",
+          "action": "brand.countries.updated",
+          "entity_type": "brand",
+          "entity_id": "646400000000000000000002",
+          "summary": "Set the brand countries to worldwide (was not set)",
+          "metadata": {
+            "scope_kind": "hq",
+            "brand_name": "Worldwide program",
+            "countries_before": null,
+            "countries": [],
+            "worldwide": true,
+            "run_id": "brand-countries-recording",
+            "script": "backfill-brand-countries"
+          }
+        }
+      }
+    ]
+  }
+}

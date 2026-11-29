@@ -1,0 +1,84 @@
+{
+  "call": {
+    "service": "RevenueCatEntitlementRefreshService",
+    "method": "runRefresh",
+    "now": "2026-11-15T05:00:00.000Z"
+  },
+  "output": {
+    "returned": {
+      "failed": 1,
+      "scanned": 2,
+      "succeeded": 1
+    }
+  },
+  "effects": {
+    "commands": [
+      "{\"find\":\"gogopass_enrollment_permits\",\"filter\":{\"app_user_id\":\"synthetic-revenuecat-member-1\",\"status\":\"purchase_started\"},\"projection\":{\"_id\":1,\"app_user_id\":1,\"user_id\":1,\"status\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"gogopass_enrollment_permits\",\"filter\":{\"app_user_id\":\"synthetic-revenuecat-member-2\",\"status\":\"purchase_started\"},\"projection\":{\"_id\":1,\"app_user_id\":1,\"user_id\":1,\"status\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"gogopass_enrollment_permits\",\"filter\":{\"app_user_id\":{\"$type\":\"string\",\"$ne\":\"\"},\"status\":\"purchase_started\"},\"sort\":{\"purchase_started_at\":1,\"_id\":1},\"projection\":{\"app_user_id\":1},\"limit\":100}",
+      "{\"find\":\"memberships\",\"filter\":{\"$or\":[{\"last_verified_at\":{\"$exists\":false}},{\"last_verified_at\":null},{\"last_verified_at\":{\"$lt\":{\"$date\":\"2026-11-14T23:00:00.000Z\"}}}],\"provider_app_user_id\":{\"$type\":\"string\",\"$ne\":\"\"},\"provider_entitlement_id\":\"gogopass\",\"provider_environment\":\"production\",\"provider_product_id\":{\"$in\":[\"gogopass_monthly_thb_v2\"]},\"source\":\"revenuecat\",\"tier_id\":{\"$oid\":\"640411000000000000000001\"}},\"sort\":{\"last_verified_at\":1,\"_id\":1},\"projection\":{\"provider_app_user_id\":1},\"limit\":100}",
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640412000000000000000001\"}},\"projection\":{\"_id\":1,\"revenuecat_app_user_id\":1,\"disabled\":1,\"deletion_requested_at\":1,\"anonymized_at\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"findAndModify\":\"gogopass_enrollment_permits\",\"query\":{\"$or\":[{\"last_provider_inactive_at\":{\"$exists\":false}},{\"last_provider_inactive_at\":null},{\"last_provider_inactive_at\":{\"$lte\":{\"$date\":\"2026-11-15T04:30:00.000Z\"}}}],\"app_user_id\":\"synthetic-revenuecat-member-1\",\"status\":\"purchase_started\",\"user_id\":{\"$oid\":\"640412000000000000000001\"}},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"last_provider_inactive_at\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"last_provider_status\":\"none\",\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}},\"$inc\":{\"provider_inactive_observations\":1}}}",
+      "{\"findAndModify\":\"gogopass_enrollment_permits\",\"query\":{\"app_user_id\":\"synthetic-revenuecat-member-1\",\"status\":\"purchase_started\",\"user_id\":{\"$oid\":\"640412000000000000000001\"},\"last_provider_inactive_at\":{\"$lte\":{\"$date\":\"2026-11-15T04:30:00.000Z\"}},\"provider_inactive_observations\":{\"$gte\":11},\"purchase_started_at\":{\"$lte\":{\"$date\":\"2026-11-12T05:00:00.000Z\"}}},\"remove\":false,\"new\":false,\"upsert\":false,\"update\":{\"$unset\":{\"activated_at\":\"\",\"app_user_id\":\"\",\"last_provider_inactive_at\":\"\",\"last_provider_status\":\"\",\"provider_inactive_observations\":\"\",\"purchase_started_at\":\"\",\"reservation_attempt_id\":\"\",\"reserved_until\":\"\",\"user_id\":\"\"},\"$set\":{\"status\":\"available\",\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}},\"$push\":{\"reconciliation_history\":{\"$each\":[{\"action\":\"released_after_provider_inactive\",\"at\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"eligible_after\":{\"$date\":\"2026-11-12T05:00:00.000Z\"},\"inactive_observations\":12,\"provider_status\":\"none\"}],\"$slice\":-20}}}}",
+      "{\"listIndexes\":\"gogopass_benefit_redemptions\",\"cursor\":{}}",
+      "{\"listIndexes\":\"gogopass_benefit_redemptions\",\"cursor\":{}}",
+      "{\"listIndexes\":\"gogopass_enrollment_permits\",\"cursor\":{}}",
+      "{\"listIndexes\":\"gogopass_enrollment_permits\",\"cursor\":{}}",
+      "{\"listIndexes\":\"memberships\",\"cursor\":{}}",
+      "{\"listIndexes\":\"memberships\",\"cursor\":{}}",
+      "{\"listIndexes\":\"revenuecat_webhook_inbox\",\"cursor\":{}}",
+      "{\"listIndexes\":\"revenuecat_webhook_inbox\",\"cursor\":{}}",
+      "{\"listIndexes\":\"users\",\"cursor\":{}}",
+      "{\"listIndexes\":\"users\",\"cursor\":{}}"
+    ],
+    "logs": [
+      [
+        "Logger.prototype.warn",
+        "RevenueCat entitlement refresh completed with 1 failure(s) out of 2."
+      ]
+    ],
+    "revenuecat": [
+      {
+        "appUserId": "synthetic-revenuecat-member-1"
+      },
+      {
+        "appUserId": "synthetic-revenuecat-member-2"
+      }
+    ],
+    "quest": [],
+    "users": [],
+    "memberships": [],
+    "gogopass_enrollment_permits": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "640415000000000000000001"
+          },
+          "slot": 1,
+          "app_user_id": "synthetic-revenuecat-member-1",
+          "user_id": {
+            "$oid": "640412000000000000000001"
+          },
+          "status": "purchase_started",
+          "purchase_started_at": {
+            "$date": "2026-11-14T05:00:00.000Z"
+          },
+          "reserved_until": {
+            "$date": "2026-11-15T06:00:00.000Z"
+          },
+          "last_provider_inactive_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "provider_inactive_observations": 2,
+          "last_provider_status": "none",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "revenuecat_webhook_inbox": [],
+    "gogopass_billing_events": []
+  }
+}

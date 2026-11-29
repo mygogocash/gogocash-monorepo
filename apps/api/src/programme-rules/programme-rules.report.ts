@@ -60,6 +60,12 @@ export type ProgrammeRulesOfferRow = {
 export const PROGRAMME_RULES_OFFER_FIELDS =
   '_id source offer_id offer_name offer_name_display partner_display_name partner_description description countries countries_iso cashback_allowed';
 
+/**
+ * The report keeps this many live offers. The read asks for one more so the
+ * service can say the list was truncated.
+ */
+export const PROGRAMME_RULES_REPORT_MAX_OFFERS = 2000;
+
 function methods(value: unknown): PromotionMethod[] {
   return Array.isArray(value) ? value.filter(isPromotionMethod) : [];
 }

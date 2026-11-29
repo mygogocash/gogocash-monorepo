@@ -1,10 +1,16 @@
-import type { ProgrammeRulesRow } from './programme-rules.report';
+import type { AdminCountrySet } from 'src/admin/scope/admin-geo-scope';
+
+import type {
+  ProgrammeRulesOfferRow,
+  ProgrammeRulesRow,
+} from './programme-rules.report';
 import type { ProgrammeRulesKind } from './schemas/programme-rules-record.schema';
 
 /**
  * The programme-rules port of the data-access layer (Neon move, #6396
- * Part 3). `ProgrammeRulesService` reads and appends `programme_rules`
- * only through it. Offer reads stay on the offer model.
+ * Part 3, and the two remaining Offer reads). `ProgrammeRulesService`
+ * reads and appends `programme_rules`, and reads Offer rows for the
+ * report and the go-live gates, only through it.
  *
  * Records are append-only. Nothing here updates or deletes one. No method
  * runs in a transaction.
@@ -76,4 +82,21 @@ export abstract class ProgrammeRulesPort {
     programmeId: string,
     limit: number,
   ): Promise<ProgrammeRulesRow[]>;
+
+  /**
+   * Live offers for the admin report: the catalogue liveness filter, plus
+   * the admin's country clause when `countrySet` is not every market.
+   * Sorted by `_id` ascending, at most one past the report cap, lean, and
+   * only the fields the report reads. A store failure throws.
+   */
+  abstract findLiveForReport(
+    countrySet: AdminCountrySet,
+  ): Promise<ProgrammeRulesOfferRow[]>;
+
+  /**
+   * One offer by id, lean, with the same fields. `null` when there is no
+   * such id. A store failure throws. The service does not call this for an
+   * id that is not an ObjectId.
+   */
+  abstract findOfferById(id: string): Promise<ProgrammeRulesOfferRow | null>;
 }

@@ -100,8 +100,7 @@ describeLocalMongo(
         await ready.createIndexes();
       }
       service = new ProgrammeRulesService(
-        new MongoProgrammeRulesAdapter(records as never),
-        offers as never,
+        new MongoProgrammeRulesAdapter(records as never, offers as never),
         { dispatch: async () => ({ status: 'sent' }) } as never,
         { append: async () => undefined } as never,
       );
