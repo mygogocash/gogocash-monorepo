@@ -175,11 +175,11 @@ export abstract class LegalDocumentsPort {
   abstract findCurrentTerms(now: Date): Promise<any>;
 
   /**
-   * Sets the member's accepted Terms version, hash and time on the member's
-   * own row, with the schema's validators: a hash that is not 64 lowercase
-   * hex characters is refused. False when no member has this id, and then
-   * nothing is written. The user module owns the row; this module writes it
-   * in its own adapter (records another module owns, 18 Nov 2026).
+   * Sets the member's accepted Terms version, hash and time, and stamps
+   * `updatedAt` on the member's own row. The schema refuses hashes other
+   * than 64 lowercase hex characters. When no member has this id, returns
+   * false without writing. The user module owns the row. This module writes
+   * it in its own adapter (records another module owns, 18 Nov 2026).
    */
   abstract markMemberTermsAccepted(
     userId: string,

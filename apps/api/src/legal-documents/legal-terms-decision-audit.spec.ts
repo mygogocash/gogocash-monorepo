@@ -91,7 +91,17 @@ describe('Terms decision audit timeline', () => {
     const { acceptanceModel, decisionModel, service, session, userModel } =
       serviceHarness();
 
-    await service.acceptTerms(userId, current);
+    const at = new Date('2026-11-29T05:00:00.000Z');
+    jest.useFakeTimers({ now: at });
+    try {
+      userModel.findByIdAndUpdate.mockImplementationOnce(async () => {
+        jest.setSystemTime(at.getTime() + 1);
+        return { _id: userId };
+      });
+      await service.acceptTerms(userId, current);
+    } finally {
+      jest.useRealTimers();
+    }
 
     expect(userModel.findByIdAndUpdate).toHaveBeenCalledWith(
       userId,
@@ -99,7 +109,7 @@ describe('Terms decision audit timeline', () => {
         $set: {
           terms_version_accepted: current.version,
           terms_content_sha256_accepted: current.contentSha256,
-          terms_accepted_at: expect.any(Date),
+          terms_accepted_at: at,
         },
       },
       { returnDocument: 'after', session, runValidators: true },
@@ -112,17 +122,12 @@ describe('Terms decision audit timeline', () => {
       },
       {
         $setOnInsert: {
-          accepted_at: expect.any(Date),
+          accepted_at: at,
           source: 'reauthenticated_acceptance',
         },
       },
       { upsert: true, session },
     );
-    const at = userModel.findByIdAndUpdate.mock.calls[0][1].$set
-      .terms_accepted_at as Date;
-    expect(
-      acceptanceModel.updateOne.mock.calls[0][1].$setOnInsert.accepted_at,
-    ).toEqual(at);
     expect(decisionModel.create.mock.calls[0][0][0].decided_at).toEqual(at);
   });
 

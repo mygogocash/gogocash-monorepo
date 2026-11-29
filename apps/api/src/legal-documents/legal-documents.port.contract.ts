@@ -169,11 +169,6 @@ const TERMS = { version: '9.9', content_sha256: '1'.repeat(64) };
 const OLD_HASH = '2'.repeat(64);
 const BEFORE = new Date('2026-10-01T05:00:00.000Z');
 const NOW = new Date('2026-11-29T05:00:00.000Z');
-const TERMS_FIELDS = [
-  'terms_version_accepted',
-  'terms_content_sha256_accepted',
-  'terms_accepted_at',
-];
 
 function member(
   _id: Types.ObjectId,
@@ -1400,26 +1395,68 @@ export function describeLegalDocumentsPortContract(
       ).rejects.toBeInstanceOf(Error);
     });
 
-    it('marks only the caller as having accepted the Terms and keeps every other member field and member', async () => {
-      // Seed the decoy member first, so a dropped _id filter reaches it.
-      await h.seedMember(member(OTHER_MEMBER));
-      await h.seedMember(member(MEMBER));
+    const legacyMember = {
+      _id: MEMBER,
+      id_firebase: 'contract-member-legacy',
+      age_attested_at: BEFORE,
+      updatedAt: BEFORE,
+    };
+
+    it.each<[string, Record<string, unknown>]>([
+      ['with older Terms', member(MEMBER)],
+      ['without any Terms fields', legacyMember],
+      [
+        'with grandfathered Terms and no hash',
+        { ...legacyMember, terms_version_accepted: '2.2' },
+      ],
+      [
+        'with the same Terms already accepted',
+        member(MEMBER, {
+          terms_version_accepted: TERMS.version,
+          terms_content_sha256_accepted: TERMS.content_sha256,
+        }),
+      ],
+    ])(
+      'marks only the caller %s as having accepted the Terms',
+      async (_, before) => {
+        // Seed the decoy member first, so a dropped _id filter reaches it.
+        const decoy = member(OTHER_MEMBER);
+        await h.seedMember(decoy);
+        await h.seedMember(before);
+        expect(rowWithId(await h.storedMembers(), MEMBER)).toStrictEqual(
+          before,
+        );
+
+        const found = await h.run((tx) =>
+          h.port().markMemberTermsAccepted(MEMBER.toHexString(), accepted, tx),
+        );
+        expect(found).toBe(true);
+        const stored = await h.storedMembers();
+        expect(stored).toHaveLength(2);
+        const target = rowWithId(stored, MEMBER);
+        expect(target).toStrictEqual({
+          ...before,
+          terms_version_accepted: TERMS.version,
+          terms_content_sha256_accepted: TERMS.content_sha256,
+          terms_accepted_at: NOW,
+          updatedAt: expect.any(Date),
+        });
+        const updatedAt = target?.updatedAt as Date | undefined;
+        expect(updatedAt?.getTime()).toBeGreaterThan(BEFORE.getTime());
+        expect(rowWithId(stored, OTHER_MEMBER)).toStrictEqual(decoy);
+      },
+    );
+
+    it('leaves a member stored under a text id unchanged', async () => {
+      const before = { ...legacyMember, _id: MEMBER.toHexString() };
+      await h.seedMember(before);
+      expect(await h.storedMembers()).toStrictEqual([before]);
+
       const found = await h.run((tx) =>
         h.port().markMemberTermsAccepted(MEMBER.toHexString(), accepted, tx),
       );
-      expect(found).toBe(true);
-      const stored = await h.storedMembers();
-      expect(stored).toHaveLength(2);
-      const target = rowWithId(stored, MEMBER);
-      expect(target).toMatchObject({
-        terms_version_accepted: TERMS.version,
-        terms_content_sha256_accepted: TERMS.content_sha256,
-        terms_accepted_at: NOW,
-      });
-      expect(written(target, TERMS_FIELDS)).toEqual(
-        written(member(MEMBER), TERMS_FIELDS),
-      );
-      expect(rowWithId(stored, OTHER_MEMBER)).toEqual(member(OTHER_MEMBER));
+      expect(found).toBe(false);
+      expect(await h.storedMembers()).toStrictEqual([before]);
     });
 
     it('answers false for a missing member and writes no member row', async () => {

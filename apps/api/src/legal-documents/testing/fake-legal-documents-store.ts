@@ -348,12 +348,14 @@ export class LegalDocumentsFakeStore extends LegalDocumentsPort {
     if (!TERMS_HASH.test(accepted.content_sha256)) {
       throw new Error('terms_content_sha256_accepted is invalid');
     }
-    const row = this.members.find((item) => sameId(item._id, userId));
+    const memberId = new Types.ObjectId(userId);
+    const row = this.members.find((item) => sameObjectId(item._id, memberId));
     if (!row) return false;
     Object.assign(row, {
       terms_version_accepted: accepted.version,
       terms_content_sha256_accepted: accepted.content_sha256,
       terms_accepted_at: accepted.accepted_at,
+      updatedAt: new Date(),
     });
     return true;
   }
