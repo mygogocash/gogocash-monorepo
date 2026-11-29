@@ -43,6 +43,433 @@ interface SqlAnswer {
 
 type TableName = typeof SHOP | typeof CAMPAIGN;
 
+const INSTANT = '2026-11-15T22:30:00.123Z';
+const ABOVE_INT4 = '2147483648';
+
+interface Refusal {
+  why: string;
+  table: TableName;
+  row: Record<string, unknown>;
+  constraint: string;
+}
+
+function refuse(
+  why: string,
+  table: TableName,
+  row: Record<string, unknown>,
+  constraint: string,
+): Refusal {
+  return { why, table, row, constraint };
+}
+
+/** One refused shape per CHECK branch. A `CHECK (TRUE)` mutant fails that row. */
+const CHECK_REFUSALS: readonly Refusal[] = [
+  refuse(
+    'uppercase',
+    SHOP,
+    { id: '65E0000000000000000000A1' },
+    'involve_shops_id_objectid',
+  ),
+  refuse(
+    '20 characters',
+    SHOP,
+    { id: '65e00000000000000000' },
+    'involve_shops_id_objectid',
+  ),
+  refuse(
+    '23 characters',
+    SHOP,
+    { id: '65e0000000000000000000a' },
+    'involve_shops_id_objectid',
+  ),
+  refuse(
+    '25 characters',
+    SHOP,
+    { id: '65e0000000000000000000a11' },
+    'involve_shops_id_objectid',
+  ),
+  refuse(
+    'a leading space',
+    SHOP,
+    { id: ' 65e0000000000000000000a1' },
+    'involve_shops_id_objectid',
+  ),
+  refuse(
+    'a trailing newline',
+    SHOP,
+    { id: '65e0000000000000000000a1\n' },
+    'involve_shops_id_objectid',
+  ),
+  refuse(
+    'uppercase',
+    CAMPAIGN,
+    { id: '65F0000000000000000000B1' },
+    'involve_campaigns_id_objectid',
+  ),
+  refuse(
+    '20 characters',
+    CAMPAIGN,
+    { id: '65f00000000000000000' },
+    'involve_campaigns_id_objectid',
+  ),
+  refuse(
+    '23 characters',
+    CAMPAIGN,
+    { id: '65f0000000000000000000b' },
+    'involve_campaigns_id_objectid',
+  ),
+  refuse(
+    '25 characters',
+    CAMPAIGN,
+    { id: '65f0000000000000000000b11' },
+    'involve_campaigns_id_objectid',
+  ),
+  refuse(
+    'a leading space',
+    CAMPAIGN,
+    { id: ' 65f0000000000000000000b1' },
+    'involve_campaigns_id_objectid',
+  ),
+  refuse(
+    'a trailing newline',
+    CAMPAIGN,
+    { id: '65f0000000000000000000b1\n' },
+    'involve_campaigns_id_objectid',
+  ),
+  refuse(
+    'a value with no kind',
+    SHOP,
+    { id: SHOP_A, shop_id: '1' },
+    'involve_shops_shop_id_pair',
+  ),
+  refuse(
+    'kind bogus',
+    SHOP,
+    { id: SHOP_A, shop_id: '1', shop_id_kind: 'bogus' },
+    'involve_shops_shop_id_pair',
+  ),
+  refuse(
+    'kind string with no value',
+    SHOP,
+    { id: SHOP_A, shop_id_kind: 'string' },
+    'involve_shops_shop_id_pair',
+  ),
+  refuse(
+    'kind number with no value',
+    SHOP,
+    { id: SHOP_A, shop_id_kind: 'number' },
+    'involve_shops_shop_id_pair',
+  ),
+  refuse(
+    'a leading zero as a number',
+    SHOP,
+    { id: SHOP_A, shop_id: '0921', shop_id_kind: 'number' },
+    'involve_shops_shop_id_pair',
+  ),
+  refuse(
+    'an id with no kind',
+    SHOP,
+    { id: SHOP_A, offer_id: OFFER },
+    'involve_shops_offer_id_pair',
+  ),
+  refuse(
+    'kind null with an id',
+    SHOP,
+    { id: SHOP_A, offer_id: OFFER, offer_id_kind: 'null' },
+    'involve_shops_offer_id_pair',
+  ),
+  refuse(
+    'kind objectid with no id',
+    SHOP,
+    { id: SHOP_A, offer_id_kind: 'objectid' },
+    'involve_shops_offer_id_pair',
+  ),
+  refuse(
+    'a value with no kind',
+    SHOP,
+    { id: SHOP_A, category_key: 'fashion' },
+    'involve_shops_category_key_pair',
+  ),
+  refuse(
+    'kind string with no value',
+    SHOP,
+    { id: SHOP_A, category_key_kind: 'string' },
+    'involve_shops_category_key_pair',
+  ),
+  refuse(
+    'kind null with a value',
+    SHOP,
+    { id: SHOP_A, category_key: 'fashion', category_key_kind: 'null' },
+    'involve_shops_category_key_pair',
+  ),
+  refuse(
+    'a value with no kind',
+    SHOP,
+    { id: SHOP_A, synced_at: INSTANT },
+    'involve_shops_synced_at_pair',
+  ),
+  refuse(
+    'kind instant with no value',
+    SHOP,
+    { id: SHOP_A, synced_at_kind: 'instant' },
+    'involve_shops_synced_at_pair',
+  ),
+  refuse(
+    'kind null with a value',
+    SHOP,
+    { id: SHOP_A, synced_at: INSTANT, synced_at_kind: 'null' },
+    'involve_shops_synced_at_pair',
+  ),
+  refuse(
+    'a value with no kind',
+    SHOP,
+    { id: SHOP_A, period_end: INSTANT },
+    'involve_shops_period_end_pair',
+  ),
+  refuse(
+    'kind instant with no value',
+    SHOP,
+    { id: SHOP_A, period_end_kind: 'instant' },
+    'involve_shops_period_end_pair',
+  ),
+  refuse(
+    'kind null with a value',
+    SHOP,
+    { id: SHOP_A, period_end: INSTANT, period_end_kind: 'null' },
+    'involve_shops_period_end_pair',
+  ),
+  refuse(
+    'kind number with a text',
+    SHOP,
+    {
+      id: SHOP_A,
+      cashback_rate: '1.5',
+      cashback_rate_text: 'x',
+      cashback_rate_kind: 'number',
+    },
+    'involve_shops_cashback_rate_pair',
+  ),
+  refuse(
+    'kind string with a number',
+    SHOP,
+    { id: SHOP_A, cashback_rate: '1.5', cashback_rate_kind: 'string' },
+    'involve_shops_cashback_rate_pair',
+  ),
+  refuse(
+    'kind string with no text',
+    SHOP,
+    { id: SHOP_A, cashback_rate_kind: 'string' },
+    'involve_shops_cashback_rate_pair',
+  ),
+  refuse(
+    'a rate with no kind',
+    SHOP,
+    { id: SHOP_A, cashback_rate: '1.5' },
+    'involve_shops_cashback_rate_pair',
+  ),
+  refuse(
+    'a text with no kind',
+    SHOP,
+    { id: SHOP_A, cashback_rate_text: 'x' },
+    'involve_shops_cashback_rate_pair',
+  ),
+  refuse(
+    'kind number with no rate',
+    SHOP,
+    { id: SHOP_A, cashback_rate_kind: 'number' },
+    'involve_shops_cashback_rate_pair',
+  ),
+  refuse(
+    'a boolean with no kind',
+    SHOP,
+    { id: SHOP_A, active: true },
+    'involve_shops_active_pair',
+  ),
+  refuse(
+    'a text with no kind',
+    SHOP,
+    { id: SHOP_A, active_text: 'true' },
+    'involve_shops_active_pair',
+  ),
+  refuse(
+    'kind bool with no boolean',
+    SHOP,
+    { id: SHOP_A, active_kind: 'bool' },
+    'involve_shops_active_pair',
+  ),
+  refuse(
+    'kind bool with a text',
+    SHOP,
+    { id: SHOP_A, active: true, active_text: 'true', active_kind: 'bool' },
+    'involve_shops_active_pair',
+  ),
+  refuse(
+    'kind string with a boolean',
+    SHOP,
+    { id: SHOP_A, active: true, active_kind: 'string' },
+    'involve_shops_active_pair',
+  ),
+  refuse(
+    'kind bogus',
+    SHOP,
+    { id: SHOP_A, active_kind: 'bogus' },
+    'involve_shops_active_pair',
+  ),
+  refuse(
+    'Mall',
+    SHOP,
+    { id: SHOP_A, shop_type: 'Mall' },
+    'involve_shops_shop_type',
+  ),
+  refuse(
+    'an empty string',
+    SHOP,
+    { id: SHOP_A, shop_type: '' },
+    'involve_shops_shop_type',
+  ),
+  refuse(
+    'an id with no kind',
+    CAMPAIGN,
+    { id: CAMPAIGN_A, offer_id: OFFER },
+    'involve_campaigns_offer_id_pair',
+  ),
+  refuse(
+    'kind null with an id',
+    CAMPAIGN,
+    { id: CAMPAIGN_A, offer_id: OFFER, offer_id_kind: 'null' },
+    'involve_campaigns_offer_id_pair',
+  ),
+  refuse(
+    'kind objectid with no id',
+    CAMPAIGN,
+    { id: CAMPAIGN_A, offer_id_kind: 'objectid' },
+    'involve_campaigns_offer_id_pair',
+  ),
+  refuse(
+    'a value with no kind',
+    CAMPAIGN,
+    { id: CAMPAIGN_A, category_key: 'fashion' },
+    'involve_campaigns_category_key_pair',
+  ),
+  refuse(
+    'kind string with no value',
+    CAMPAIGN,
+    { id: CAMPAIGN_A, category_key_kind: 'string' },
+    'involve_campaigns_category_key_pair',
+  ),
+  refuse(
+    'kind null with a value',
+    CAMPAIGN,
+    {
+      id: CAMPAIGN_A,
+      category_key: 'fashion',
+      category_key_kind: 'null',
+    },
+    'involve_campaigns_category_key_pair',
+  ),
+  refuse(
+    'a value with no kind',
+    CAMPAIGN,
+    { id: CAMPAIGN_A, date_start: INSTANT },
+    'involve_campaigns_date_start_pair',
+  ),
+  refuse(
+    'kind instant with no value',
+    CAMPAIGN,
+    { id: CAMPAIGN_A, date_start_kind: 'instant' },
+    'involve_campaigns_date_start_pair',
+  ),
+  refuse(
+    'kind null with a value',
+    CAMPAIGN,
+    { id: CAMPAIGN_A, date_start: INSTANT, date_start_kind: 'null' },
+    'involve_campaigns_date_start_pair',
+  ),
+  refuse(
+    'a value with no kind',
+    CAMPAIGN,
+    { id: CAMPAIGN_A, date_end: INSTANT },
+    'involve_campaigns_date_end_pair',
+  ),
+  refuse(
+    'kind instant with no value',
+    CAMPAIGN,
+    { id: CAMPAIGN_A, date_end_kind: 'instant' },
+    'involve_campaigns_date_end_pair',
+  ),
+  refuse(
+    'kind null with a value',
+    CAMPAIGN,
+    { id: CAMPAIGN_A, date_end: INSTANT, date_end_kind: 'null' },
+    'involve_campaigns_date_end_pair',
+  ),
+];
+
+const COLUMN_TYPES: ReadonlyArray<{
+  table: TableName;
+  column: string;
+  type: string;
+}> = [
+  { table: CAMPAIGN, column: 'id', type: 'text' },
+  { table: CAMPAIGN, column: 'source', type: 'text' },
+  { table: CAMPAIGN, column: 'campaign_banner_id', type: 'bigint' },
+  { table: CAMPAIGN, column: 'offer_id_numeric', type: 'bigint' },
+  { table: CAMPAIGN, column: 'merchant_id', type: 'bigint' },
+  { table: CAMPAIGN, column: 'offer_name', type: 'text' },
+  { table: CAMPAIGN, column: 'campaign_name', type: 'text' },
+  { table: CAMPAIGN, column: 'description', type: 'text' },
+  { table: CAMPAIGN, column: 'voucher_code', type: 'text' },
+  { table: CAMPAIGN, column: 'date_start', type: 'timestamp with time zone' },
+  { table: CAMPAIGN, column: 'date_start_kind', type: 'text' },
+  { table: CAMPAIGN, column: 'date_end', type: 'timestamp with time zone' },
+  { table: CAMPAIGN, column: 'date_end_kind', type: 'text' },
+  { table: CAMPAIGN, column: 'banner_image_url', type: 'text' },
+  { table: CAMPAIGN, column: 'tracking_link', type: 'text' },
+  { table: CAMPAIGN, column: 'category_key', type: 'text' },
+  { table: CAMPAIGN, column: 'category_key_kind', type: 'text' },
+  { table: CAMPAIGN, column: 'with_banner', type: 'boolean' },
+  { table: CAMPAIGN, column: 'offer_id', type: 'text' },
+  { table: CAMPAIGN, column: 'offer_id_kind', type: 'text' },
+  { table: CAMPAIGN, column: 'country', type: 'text' },
+  { table: CAMPAIGN, column: 'source_hash', type: 'text' },
+  { table: CAMPAIGN, column: 'synced_at', type: 'timestamp with time zone' },
+  { table: CAMPAIGN, column: 'active', type: 'boolean' },
+  { table: CAMPAIGN, column: 'created_at', type: 'timestamp with time zone' },
+  { table: CAMPAIGN, column: 'updated_at', type: 'timestamp with time zone' },
+  { table: SHOP, column: 'id', type: 'text' },
+  { table: SHOP, column: 'source', type: 'text' },
+  { table: SHOP, column: 'shop_id', type: 'text' },
+  { table: SHOP, column: 'shop_id_kind', type: 'text' },
+  { table: SHOP, column: 'marketplace', type: 'text' },
+  { table: SHOP, column: 'shop_name', type: 'text' },
+  { table: SHOP, column: 'shop_type', type: 'text' },
+  { table: SHOP, column: 'shop_link', type: 'text' },
+  { table: SHOP, column: 'shop_image', type: 'text' },
+  { table: SHOP, column: 'shop_banner', type: 'text[]' },
+  { table: SHOP, column: 'parent_offer_name', type: 'text' },
+  { table: SHOP, column: 'offer_id', type: 'text' },
+  { table: SHOP, column: 'offer_id_kind', type: 'text' },
+  { table: SHOP, column: 'country', type: 'text' },
+  { table: SHOP, column: 'cashback_rate', type: 'exact_decimal' },
+  { table: SHOP, column: 'cashback_rate_text', type: 'text' },
+  { table: SHOP, column: 'cashback_rate_kind', type: 'text' },
+  { table: SHOP, column: 'commission_rate_raw', type: 'text' },
+  { table: SHOP, column: 'period_start', type: 'timestamp with time zone' },
+  { table: SHOP, column: 'period_end', type: 'timestamp with time zone' },
+  { table: SHOP, column: 'period_end_kind', type: 'text' },
+  { table: SHOP, column: 'tracking_link', type: 'text' },
+  { table: SHOP, column: 'category_key', type: 'text' },
+  { table: SHOP, column: 'category_key_kind', type: 'text' },
+  { table: SHOP, column: 'source_hash', type: 'text' },
+  { table: SHOP, column: 'synced_at', type: 'timestamp with time zone' },
+  { table: SHOP, column: 'synced_at_kind', type: 'text' },
+  { table: SHOP, column: 'active', type: 'boolean' },
+  { table: SHOP, column: 'active_text', type: 'text' },
+  { table: SHOP, column: 'active_kind', type: 'text' },
+  { table: SHOP, column: 'created_at', type: 'timestamp with time zone' },
+  { table: SHOP, column: 'updated_at', type: 'timestamp with time zone' },
+];
+
 function quoteIdent(name: string): string {
   if (!/^[a-z0-9_]+$/.test(name)) {
     throw new Error(`refusing to interpolate ${name}`);
@@ -101,7 +528,6 @@ describeLive('involve_shops and involve_campaigns (#6413 Part 2a)', () => {
       date_end: '::timestamptz',
       created_at: '::timestamptz',
       updated_at: '::timestamptz',
-      cashback_rate: '::exact_decimal',
       shop_banner: '::text[]',
     };
     await client.query(
@@ -795,6 +1221,69 @@ describeLive('involve_shops and involve_campaigns (#6413 Part 2a)', () => {
       ),
     ).toEqual({ code: '23514', constraint: 'exact_decimal_finite' });
     expect(await count(SHOP)).toBe(0);
+  });
+
+  it.each(CHECK_REFUSALS)(
+    '$constraint refuses $why on $table',
+    async ({ table, row, constraint }) => {
+      expect(await count(table)).toBe(0);
+      expect(await answerOf(() => insert(table, row))).toEqual({
+        code: '23514',
+        constraint,
+      });
+      expect(await count(table)).toBe(0);
+    },
+  );
+
+  it('stores shop_type preferred and an empty shop_banner array', async () => {
+    await insert(SHOP, {
+      id: SHOP_A,
+      shop_id: '1',
+      shop_id_kind: 'number',
+      shop_type: 'preferred',
+      shop_banner: [],
+    });
+    expect(await count(SHOP)).toBe(1);
+    expect(await one(SHOP, SHOP_A, 'shop_type, shop_banner')).toEqual({
+      shop_type: 'preferred',
+      shop_banner: [],
+    });
+  });
+
+  it('stores a campaign banner id above the int4 ceiling', async () => {
+    await insert(CAMPAIGN, {
+      id: CAMPAIGN_A,
+      campaign_banner_id: ABOVE_INT4,
+      offer_id_numeric: ABOVE_INT4,
+      merchant_id: ABOVE_INT4,
+    });
+    expect(await count(CAMPAIGN)).toBe(1);
+    expect(
+      await one(
+        CAMPAIGN,
+        CAMPAIGN_A,
+        'campaign_banner_id::text AS campaign_banner_id, offer_id_numeric::text AS offer_id_numeric, merchant_id::text AS merchant_id',
+      ),
+    ).toEqual({
+      campaign_banner_id: ABOVE_INT4,
+      offer_id_numeric: ABOVE_INT4,
+      merchant_id: ABOVE_INT4,
+    });
+  });
+
+  it('stores each column as its declared type', async () => {
+    const result = await client.query(
+      `SELECT t.relname AS table, a.attname AS column,
+              format_type(a.atttypid, a.atttypmod) AS type
+         FROM pg_attribute a
+         JOIN pg_class t ON t.oid = a.attrelid
+         JOIN pg_namespace n ON n.oid = t.relnamespace
+        WHERE n.nspname = $1 AND t.relname = ANY($2::text[])
+          AND a.attnum > 0 AND NOT a.attisdropped
+        ORDER BY t.relname, a.attnum`,
+      [schema, [SHOP, CAMPAIGN]],
+    );
+    expect(result.rows).toEqual([...COLUMN_TYPES]);
   });
 
   it('refuses a NUL in shop_name', async () => {
