@@ -10,27 +10,41 @@
 -- that never went through Mongoose keeps the column null. There is no
 -- DEFAULT now().
 --
--- `offer_id` and `merchant_id` are nullable even though Mongoose marks them
--- required. Reader contracts store rows without them
--- (offer/offer-delete.port.contract.ts, offerRow). Null is a field that is
--- not stored. `offer_name` stays NOT NULL: those contracts always set it.
--- An empty offer_name is stored; Mongoose's refusal of an empty required
--- string stays in the API.
+-- `offer_id`, `merchant_id` and `offer_name` are nullable even though
+-- Mongoose marks them required. Reader contracts store rows without them
+-- (offer-delete.port.contract.ts offerRow; offer-coupon-read.port.contract.ts
+-- deletes offer_name; offer-cashback-allowed.port.contract.ts and
+-- involve-click-write.port.contract.ts omit offer_name). Null is a field
+-- that is not stored. An empty offer_name is stored; Mongoose's refusal of
+-- an empty required string stays in the API.
 --
--- A non-null Mongoose default is a SQL DEFAULT of the same value. Omitting
--- the column stores that default. An explicit NULL stays NULL.
--- `cashback_allowed` has no default: null and a missing field are both
--- unanswered. `upsize_*` defaults are null, so those columns have none.
+-- A value Mongoose fills at write time is a SQL DEFAULT. That includes the
+-- implicit `[]` on array paths (`merchant_domains`, `countries_iso`,
+-- `commissions`, `special_commissions`, `product_type`, `competitor_rates`).
+-- Omitting the column stores that default. An explicit NULL stays NULL.
+-- `tracking_mode`, `confirm_mode` and `fee_mode` have no default on purpose.
+-- `cashback_allowed` has none: null and a missing field are both unanswered.
+-- `upsize_*` defaults are null. No timestamptz column has DEFAULT now().
 --
--- Network ids are bigint. Counts and day numbers are integer. Caps and
--- rates are exact_decimal. Enum and maxlength paths are CHECKs. Exact-text
--- keys and enum columns are COLLATE "C". Nested values of `logo_asset`,
--- `banner_asset`, `commissions`, `special_commissions`, `product_type`,
--- `upsize_product_types`, `competitor_rates`, `partner_currency_held` and
--- `offer_display_tags` stay inside the jsonb value.
+-- Network ids are bigint. Counts and day numbers are integer. Caps, rates
+-- and `extra_point` are exact_decimal: admin create stores a fraction
+-- (`parseOptionalNumber`). `countries_iso` is jsonb, not text[], because a
+-- reader contract stores a number in the array
+-- (tracking-tap.port.contract.ts readOfferCountries). `countries_iso_kinds`
+-- is the parallel kind marker (`string` or `number` per element).
 --
--- Unique keys only. Every other MongoDB index (offer.schema.ts:699-755)
--- waits for the reader that queries it. `brand_id` is not a foreign key.
+-- A CHECK stays only where the stored set is closed and MongoDB could not
+-- hold another value through a service write. `source`, `status`,
+-- `fee_mode` and `cap_currency` stay unconstrained text: contracts store
+-- `sponsor`, `live`, `active` and `partner`, and `cap_currency` has no
+-- Mongoose enum. `partner_display_name` and `partner_description` have no
+-- length CHECK: the managed sync upserts them with no validator.
+-- Exact-text keys, closed enums, and the sort and scan keys are COLLATE "C".
+--
+-- Unique keys: the two schema indexes, plus
+-- `manual_offer_provider_identity_unique_v1` (created at boot, not in the
+-- schema file). Every other MongoDB index waits for the reader that queries
+-- it. `brand_id` is 24 lowercase hex and is not a foreign key.
 
 SET LOCAL lock_timeout = '4s';
 SET LOCAL statement_timeout = '4s';
@@ -39,10 +53,10 @@ CREATE TABLE offers (
   id text COLLATE "C" PRIMARY KEY,
   offer_id bigint,
   merchant_id bigint,
-  offer_name text NOT NULL,
+  offer_name text COLLATE "C",
   description text,
   preview_url text,
-  merchant_domains text[],
+  merchant_domains text[] DEFAULT '{}',
   shop_now_url text,
   allows_deep_linking boolean,
   is_require_approval integer DEFAULT 0,
@@ -65,11 +79,12 @@ CREATE TABLE offers (
   datetime_created timestamptz,
   marketplace_store_offer boolean DEFAULT false,
   categories text,
-  categories_normalized text,
-  countries text,
-  countries_iso text[],
-  commissions jsonb,
-  special_commissions jsonb,
+  categories_normalized text COLLATE "C",
+  countries text COLLATE "C",
+  countries_iso jsonb DEFAULT '[]'::jsonb,
+  countries_iso_kinds jsonb DEFAULT '[]'::jsonb,
+  commissions jsonb DEFAULT '[]'::jsonb,
+  special_commissions jsonb DEFAULT '[]'::jsonb,
   tracking_link text,
   provider_offer_id bigint,
   provider_merchant_id bigint,
@@ -79,7 +94,7 @@ CREATE TABLE offers (
   directory_page text,
   logo_desktop text,
   logo_mobile text,
-  offer_name_display text,
+  offer_name_display text COLLATE "C",
   brand_color text,
   banner text,
   banner_asset jsonb,
@@ -93,8 +108,8 @@ CREATE TABLE offers (
   "type" text,
   extra_store boolean,
   extra_store_sort integer,
-  extra_point integer DEFAULT 1,
-  product_type jsonb,
+  extra_point exact_decimal DEFAULT 1,
+  product_type jsonb DEFAULT '[]'::jsonb,
   all_product_types boolean,
   upsize_start_date text,
   upsize_end_date text,
@@ -151,7 +166,7 @@ CREATE TABLE offers (
   is_global boolean DEFAULT false,
   is_platform boolean DEFAULT false,
   default_country text,
-  policy_category_id text,
+  policy_category_id text COLLATE "C",
   custom_terms text,
   note_to_user text,
   app_deeplink text,
@@ -161,14 +176,6 @@ CREATE TABLE offers (
   CONSTRAINT offers_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'),
   CONSTRAINT offers_brand_id_objectid CHECK (
     brand_id IS NULL OR brand_id ~ '^[0-9a-f]{24}$'
-  ),
-  CONSTRAINT offers_source_check CHECK (
-    source IS NULL OR source IN (
-      'involve', 'optimise', 'manual', 'accesstrade', 'impact'
-    )
-  ),
-  CONSTRAINT offers_cap_currency_check CHECK (
-    cap_currency IS NULL OR cap_currency IN ('THB', 'USD')
   ),
   CONSTRAINT offers_tracking_period_mode_check CHECK (
     tracking_period_mode IS NULL OR tracking_period_mode IN ('auto', 'manual')
@@ -181,9 +188,6 @@ CREATE TABLE offers (
   ),
   CONSTRAINT offers_flow_type_check CHECK (
     flow_type IS NULL OR flow_type IN ('three_step', 'two_step')
-  ),
-  CONSTRAINT offers_fee_mode_check CHECK (
-    fee_mode IS NULL OR fee_mode IN ('auto', 'manual')
   ),
   CONSTRAINT offers_sync_mode_check CHECK (
     sync_mode IS NULL OR sync_mode IN ('manual', 'managed')
@@ -214,15 +218,6 @@ CREATE TABLE offers (
   CONSTRAINT offers_tracking_liveness_applied_by_type_check CHECK (
     tracking_liveness_applied_by_type IS NULL
     OR tracking_liveness_applied_by_type IN ('admin', 'system')
-  ),
-  CONSTRAINT offers_status_check CHECK (
-    status IS NULL OR status IN ('pending_review', 'approved', 'rejected')
-  ),
-  CONSTRAINT offers_partner_display_name_len CHECK (
-    partner_display_name IS NULL OR char_length(partner_display_name) <= 300
-  ),
-  CONSTRAINT offers_partner_description_len CHECK (
-    partner_description IS NULL OR char_length(partner_description) <= 4000
   ),
   CONSTRAINT offers_partner_last_sync_error_len CHECK (
     partner_last_sync_error IS NULL OR char_length(partner_last_sync_error) <= 1000
@@ -263,3 +258,12 @@ CREATE UNIQUE INDEX source_1_offer_id_1
 CREATE UNIQUE INDEX offer_source_provider_external_identity_unique
   ON offers (source, provider_external_id) NULLS NOT DISTINCT
   WHERE provider_external_id IS NOT NULL;
+
+-- Runtime index manual_offer_provider_identity_unique_v1
+-- (offer/manual-offer-provider-identity.ts). One manual financial policy per
+-- provider offer and merchant. Null provider ids stay outside it.
+CREATE UNIQUE INDEX manual_offer_provider_identity_unique_v1
+  ON offers (source, provider_offer_id, provider_merchant_id)
+  WHERE source = 'manual'
+    AND provider_offer_id IS NOT NULL
+    AND provider_merchant_id IS NOT NULL;

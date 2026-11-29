@@ -293,10 +293,10 @@ table offers
   column id text COLLATE "C" NOT NULL
   column offer_id bigint
   column merchant_id bigint
-  column offer_name text NOT NULL
+  column offer_name text COLLATE "C"
   column description text
   column preview_url text
-  column merchant_domains text[]
+  column merchant_domains text[] DEFAULT '{}'::text[]
   column shop_now_url text
   column allows_deep_linking boolean
   column is_require_approval integer DEFAULT 0
@@ -319,11 +319,12 @@ table offers
   column datetime_created timestamp with time zone
   column marketplace_store_offer boolean DEFAULT false
   column categories text
-  column categories_normalized text
-  column countries text
-  column countries_iso text[]
-  column commissions jsonb
-  column special_commissions jsonb
+  column categories_normalized text COLLATE "C"
+  column countries text COLLATE "C"
+  column countries_iso jsonb DEFAULT '[]'::jsonb
+  column countries_iso_kinds jsonb DEFAULT '[]'::jsonb
+  column commissions jsonb DEFAULT '[]'::jsonb
+  column special_commissions jsonb DEFAULT '[]'::jsonb
   column tracking_link text
   column provider_offer_id bigint
   column provider_merchant_id bigint
@@ -333,7 +334,7 @@ table offers
   column directory_page text
   column logo_desktop text
   column logo_mobile text
-  column offer_name_display text
+  column offer_name_display text COLLATE "C"
   column brand_color text
   column banner text
   column banner_asset jsonb
@@ -347,8 +348,8 @@ table offers
   column type text
   column extra_store boolean
   column extra_store_sort integer
-  column extra_point integer DEFAULT 1
-  column product_type jsonb
+  column extra_point exact_decimal DEFAULT 1
+  column product_type jsonb DEFAULT '[]'::jsonb
   column all_product_types boolean
   column upsize_start_date text
   column upsize_end_date text
@@ -405,7 +406,7 @@ table offers
   column is_global boolean DEFAULT false
   column is_platform boolean DEFAULT false
   column default_country text
-  column policy_category_id text
+  column policy_category_id text COLLATE "C"
   column custom_terms text
   column note_to_user text
   column app_deeplink text
@@ -413,16 +414,11 @@ table offers
   column created_at timestamp with time zone
   column updated_at timestamp with time zone
   constraint offers_brand_id_objectid CHECK (brand_id IS NULL OR brand_id ~ '^[0-9a-f]{24}$'::text)
-  constraint offers_cap_currency_check CHECK (cap_currency IS NULL OR (cap_currency = ANY (ARRAY['THB'::text, 'USD'::text])))
   constraint offers_confirm_mode_check CHECK (confirm_mode IS NULL OR (confirm_mode = ANY (ARRAY['auto'::text, 'manual'::text])))
-  constraint offers_fee_mode_check CHECK (fee_mode IS NULL OR (fee_mode = ANY (ARRAY['auto'::text, 'manual'::text])))
   constraint offers_flow_type_check CHECK (flow_type IS NULL OR (flow_type = ANY (ARRAY['three_step'::text, 'two_step'::text])))
   constraint offers_id_not_null NOT NULL id
   constraint offers_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
-  constraint offers_offer_name_not_null NOT NULL offer_name
   constraint offers_partner_availability_check CHECK (partner_availability IS NULL OR (partner_availability = ANY (ARRAY['unknown'::text, 'available'::text, 'unavailable'::text])))
-  constraint offers_partner_description_len CHECK (partner_description IS NULL OR char_length(partner_description) <= 4000)
-  constraint offers_partner_display_name_len CHECK (partner_display_name IS NULL OR char_length(partner_display_name) <= 300)
   constraint offers_partner_hidden_by_id_len CHECK (partner_hidden_by_id IS NULL OR char_length(partner_hidden_by_id) <= 128)
   constraint offers_partner_hidden_by_label_len CHECK (partner_hidden_by_label IS NULL OR char_length(partner_hidden_by_label) <= 320)
   constraint offers_partner_hidden_by_type_check CHECK (partner_hidden_by_type IS NULL OR (partner_hidden_by_type = ANY (ARRAY['admin'::text, 'system'::text])))
@@ -430,8 +426,6 @@ table offers
   constraint offers_partner_last_sync_error_len CHECK (partner_last_sync_error IS NULL OR char_length(partner_last_sync_error) <= 1000)
   constraint offers_partner_last_sync_state_check CHECK (partner_last_sync_state IS NULL OR (partner_last_sync_state = ANY (ARRAY['never'::text, 'succeeded'::text, 'failed'::text])))
   constraint offers_pkey PRIMARY KEY (id)
-  constraint offers_source_check CHECK (source IS NULL OR (source = ANY (ARRAY['involve'::text, 'optimise'::text, 'manual'::text, 'accesstrade'::text, 'impact'::text])))
-  constraint offers_status_check CHECK (status IS NULL OR (status = ANY (ARRAY['pending_review'::text, 'approved'::text, 'rejected'::text])))
   constraint offers_sync_mode_check CHECK (sync_mode IS NULL OR (sync_mode = ANY (ARRAY['manual'::text, 'managed'::text])))
   constraint offers_tracking_hop_class_check CHECK (tracking_hop_class IS NULL OR (tracking_hop_class = ANY (ARRAY['merchant'::text, 'paused_interstitial'::text, 'identity_remap'::text, 'unknown'::text])))
   constraint offers_tracking_hop_error_len CHECK (tracking_hop_error IS NULL OR char_length(tracking_hop_error) <= 200)
@@ -442,6 +436,7 @@ table offers
   constraint offers_tracking_liveness_unhide_override_reason_len CHECK (tracking_liveness_unhide_override_reason IS NULL OR char_length(tracking_liveness_unhide_override_reason) <= 500)
   constraint offers_tracking_mode_check CHECK (tracking_mode IS NULL OR (tracking_mode = ANY (ARRAY['auto'::text, 'manual'::text])))
   constraint offers_tracking_period_mode_check CHECK (tracking_period_mode IS NULL OR (tracking_period_mode = ANY (ARRAY['auto'::text, 'manual'::text])))
+  index manual_offer_provider_identity_unique_v1 CREATE UNIQUE INDEX manual_offer_provider_identity_unique_v1 ON <schema>.offers USING btree (source, provider_offer_id, provider_merchant_id) WHERE ((source = 'manual'::text) AND (provider_offer_id IS NOT NULL) AND (provider_merchant_id IS NOT NULL))
   index offer_source_provider_external_identity_unique CREATE UNIQUE INDEX offer_source_provider_external_identity_unique ON <schema>.offers USING btree (source, provider_external_id) NULLS NOT DISTINCT WHERE (provider_external_id IS NOT NULL)
   index offers_pkey CREATE UNIQUE INDEX offers_pkey ON <schema>.offers USING btree (id)
   index source_1_offer_id_1 CREATE UNIQUE INDEX source_1_offer_id_1 ON <schema>.offers USING btree (source, offer_id) NULLS NOT DISTINCT
