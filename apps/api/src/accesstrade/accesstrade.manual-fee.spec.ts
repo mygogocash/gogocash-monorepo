@@ -1,5 +1,6 @@
 import { MongoAccesstradeAdapter } from './accesstrade.mongo.adapter';
 import { AccesstradeService } from './accesstrade.service';
+import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
 
 /**
  * #4969 (BE-26 fee) on the AccessTrade catalogue sync. Founder decision A: a
@@ -62,6 +63,7 @@ function makeService(manualStored: Record<string, unknown> | null) {
     new MongoAccesstradeAdapter(
       offerModel as never,
       {} as never,
+      new MongoAffiliateCatalogueAdapter(offerModel as never, {} as never),
       feeRateModel as never,
     ),
     adminActivity as never,
