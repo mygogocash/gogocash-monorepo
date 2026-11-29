@@ -395,12 +395,15 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // on TransactionPort.run. Quest, Conversion, the jobs, the leases, the score
   // states and the projections are injected only inside the two adapters. The
   // worker hands its run's session to the score service: the one named
-  // exception below. The operator runtime, the startup guard and the index
-  // files stay out until their own parts.
+  // exception below. The startup guard and the index files stay out until
+  // their own parts.
   'quest-provisional-score/quest-provisional-score.read.service.ts',
   'quest-provisional-score/quest-prize-confirmation.service.ts',
   'quest-provisional-score/quest-provisional-score.coordinator.ts',
   'quest-provisional-score/quest-provisional-score.worker.ts',
+  // #6403 Part 7: the operator evidence reads. The candidate, reconciliation
+  // and journal slices still use the named exceptions below.
+  'quest-provisional-score/quest-provisional-score.operator-runtime.ts',
   // #6402 Part 17: one file and one folder. The admin invite and password
   // reset service reads and writes the admin accounts, the invite and reset
   // tokens and the invite states only through AdminInvitePort, and a reset
@@ -784,6 +787,44 @@ export const EXCEPTIONS = Object.freeze([
     call: 'mongoSessionOf(tx)',
     ticket: '#6403',
     why: "The drain applies the prepared score with QuestProvisionalScoreService.applyPreparedInSession, which still takes a MongoDB session (#6968's recorded step 51 writes through that session inside the transaction), so the score rows commit in the transaction of the job's completion. A later part of #6403 has the score service take the run's token.",
+  },
+  // #6403 Part 7: keep the operator context and the unported calls in place
+  // while the evidence reads move.
+  {
+    file: 'quest-provisional-score/quest-provisional-score.operator-runtime.ts',
+    call: '@InjectConnection()',
+    ticket: '#6403',
+    why: 'Candidate, reconciliation and journal calls still use the driver directly until their own slices move.',
+  },
+  {
+    file: 'quest-provisional-score/quest-provisional-score.operator-runtime.ts',
+    call: 'getConnectionToken()',
+    ticket: '#6403',
+    why: 'The operator CLI still opens and ends its own MongoDB sessions through the exported context.',
+  },
+  {
+    file: 'quest-provisional-score/quest-provisional-score.operator-runtime.ts',
+    call: '@InjectModel(Quest.name)',
+    ticket: '#6403',
+    why: 'The apply and reconciliation quest checks and canary still use their original model queries.',
+  },
+  {
+    file: 'quest-provisional-score/quest-provisional-score.operator-runtime.ts',
+    call: '@InjectModel(Conversion.name)',
+    ticket: '#6403',
+    why: 'Conversion candidate selection stays on the model until its own slice.',
+  },
+  {
+    file: 'quest-provisional-score/quest-provisional-score.operator-runtime.ts',
+    call: '@InjectModel(QuestConversionScoreEvent.name)',
+    ticket: '#6403',
+    why: 'The legacy canary event seed stays with the operator writes until their own slice.',
+  },
+  {
+    file: 'quest-provisional-score/quest-provisional-score.operator-runtime.ts',
+    call: '@InjectModel(QuestConversionScoreState.name)',
+    ticket: '#6403',
+    why: 'Candidate state queries and the legacy canary state seed stay with the candidate and write slices.',
   },
 ]);
 
