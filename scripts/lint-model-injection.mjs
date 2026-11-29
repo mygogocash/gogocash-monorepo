@@ -272,22 +272,16 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'admin/find-campaign',
   'admin/affiliate-catalog',
   'admin/commission-management',
-  // #6404 Part 1b: four files. The billing service, the GoGoPass index
-  // readiness check, the ledger writer and the ledger's member reader read
-  // and write only through their ports. User is owned by another module and
-  // injected only inside the adapters (#6402 question 2, option A). The rest
-  // of customer-billing has not moved (#6404 Steps 5 and 6).
-  'customer-billing/customer-billing.service.ts',
-  'customer-billing/gogopass-index-readiness.service.ts',
-  'customer-billing/gogopass-billing-ledger.service.ts',
-  'customer-billing/gogopass-billing-member-data.service.ts',
-  // #6404 Part 6: the entitlement service (the pilot slots, the RevenueCat
-  // app user id and the paid membership) reads and writes only through
-  // CustomerEntitlementPort. User, Membership, MembershipTier and Quest are
-  // owned by other modules and injected only inside the adapter (#6402
-  // question 2, option A). The RevenueCat webhook and the entitlement
-  // refresh have not moved (#6404 Step 5).
-  'customer-billing/customer-entitlement.service.ts',
+  // #6404 Part 5: the whole customer-billing folder. Part 1b moved the
+  // billing service, the GoGoPass index readiness check, the ledger writer
+  // and the ledger's member reader; Part 6 the entitlement service (the pilot
+  // slots, the RevenueCat app user id and the paid membership); Part 5 the
+  // RevenueCat webhook's inbox and the hourly entitlement refresh's two
+  // reads. User, Membership, MembershipTier and Quest are owned by other
+  // modules and injected only inside the adapters (#6402 question 2, option
+  // A). The in-memory stand-ins under `testing/` hold only the duplicate-key
+  // code, which test support may.
+  'customer-billing',
   // #6402 Part 25b: the admin search folder. The featured terms and the
   // blacklist are behind SearchTermsPort (Part 25a), the rules behind
   // SearchRulesPort. Offer is owned by the offer module and injected only
