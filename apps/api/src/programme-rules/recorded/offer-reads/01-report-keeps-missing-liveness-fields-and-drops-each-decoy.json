@@ -1,0 +1,238 @@
+{
+  "call": {
+    "method": "01-report-keeps-missing-liveness-fields-and-drops-each-decoy"
+  },
+  "output": {
+    "generated_at": "2026-11-15T05:00:00.000Z",
+    "truncated": false,
+    "rows": [
+      {
+        "offer_id": "a00000000000000000000005",
+        "name": "A missing availability",
+        "source": "involve",
+        "programme_id": "15",
+        "countries": [
+          "TH"
+        ],
+        "cashback_allowed": true,
+        "checked_on": null,
+        "rules_cashback": "unknown",
+        "partner_terms_cashback": null,
+        "partner_terms_from": null,
+        "prohibited_methods": [],
+        "has_rules": false,
+        "go_live_block": "PROGRAMME_RULES_MISSING",
+        "terms_changed_since_check": false,
+        "recheck_due": false,
+        "prohibits_cashback": false
+      },
+      {
+        "offer_id": "a00000000000000000000007",
+        "name": "A missing cashback flag",
+        "source": "involve",
+        "programme_id": "17",
+        "countries": [
+          "TH"
+        ],
+        "cashback_allowed": null,
+        "checked_on": null,
+        "rules_cashback": "unknown",
+        "partner_terms_cashback": null,
+        "partner_terms_from": null,
+        "prohibited_methods": [],
+        "has_rules": false,
+        "go_live_block": "PROGRAMME_RULES_MISSING",
+        "terms_changed_since_check": false,
+        "recheck_due": false,
+        "prohibits_cashback": false
+      },
+      {
+        "offer_id": "a00000000000000000000001",
+        "name": "A missing disabled",
+        "source": "involve",
+        "programme_id": "11",
+        "countries": [
+          "TH"
+        ],
+        "cashback_allowed": true,
+        "checked_on": null,
+        "rules_cashback": "unknown",
+        "partner_terms_cashback": null,
+        "partner_terms_from": null,
+        "prohibited_methods": [],
+        "has_rules": false,
+        "go_live_block": "PROGRAMME_RULES_MISSING",
+        "terms_changed_since_check": false,
+        "recheck_due": false,
+        "prohibits_cashback": false
+      },
+      {
+        "offer_id": "a00000000000000000000003",
+        "name": "A missing status",
+        "source": "involve",
+        "programme_id": "13",
+        "countries": [
+          "TH"
+        ],
+        "cashback_allowed": true,
+        "checked_on": null,
+        "rules_cashback": "unknown",
+        "partner_terms_cashback": null,
+        "partner_terms_from": null,
+        "prohibited_methods": [],
+        "has_rules": false,
+        "go_live_block": "PROGRAMME_RULES_MISSING",
+        "terms_changed_since_check": false,
+        "recheck_due": false,
+        "prohibits_cashback": false
+      },
+      {
+        "offer_id": "a00000000000000000000006",
+        "name": "A null availability",
+        "source": "involve",
+        "programme_id": "16",
+        "countries": [
+          "TH"
+        ],
+        "cashback_allowed": true,
+        "checked_on": null,
+        "rules_cashback": "unknown",
+        "partner_terms_cashback": null,
+        "partner_terms_from": null,
+        "prohibited_methods": [],
+        "has_rules": false,
+        "go_live_block": "PROGRAMME_RULES_MISSING",
+        "terms_changed_since_check": false,
+        "recheck_due": false,
+        "prohibits_cashback": false
+      },
+      {
+        "offer_id": "a00000000000000000000008",
+        "name": "A null cashback flag",
+        "source": "involve",
+        "programme_id": "18",
+        "countries": [
+          "TH"
+        ],
+        "cashback_allowed": null,
+        "checked_on": null,
+        "rules_cashback": "unknown",
+        "partner_terms_cashback": null,
+        "partner_terms_from": null,
+        "prohibited_methods": [],
+        "has_rules": false,
+        "go_live_block": "PROGRAMME_RULES_MISSING",
+        "terms_changed_since_check": false,
+        "recheck_due": false,
+        "prohibits_cashback": false
+      },
+      {
+        "offer_id": "a00000000000000000000002",
+        "name": "A null disabled",
+        "source": "involve",
+        "programme_id": "12",
+        "countries": [
+          "TH"
+        ],
+        "cashback_allowed": true,
+        "checked_on": null,
+        "rules_cashback": "unknown",
+        "partner_terms_cashback": null,
+        "partner_terms_from": null,
+        "prohibited_methods": [],
+        "has_rules": false,
+        "go_live_block": "PROGRAMME_RULES_MISSING",
+        "terms_changed_since_check": false,
+        "recheck_due": false,
+        "prohibits_cashback": false
+      },
+      {
+        "offer_id": "a00000000000000000000004",
+        "name": "A null status",
+        "source": "involve",
+        "programme_id": "14",
+        "countries": [
+          "TH"
+        ],
+        "cashback_allowed": true,
+        "checked_on": null,
+        "rules_cashback": "unknown",
+        "partner_terms_cashback": null,
+        "partner_terms_from": null,
+        "prohibited_methods": [],
+        "has_rules": false,
+        "go_live_block": "PROGRAMME_RULES_MISSING",
+        "terms_changed_since_check": false,
+        "recheck_due": false,
+        "prohibits_cashback": false
+      },
+      {
+        "offer_id": "a00000000000000000000009",
+        "name": "A target live",
+        "source": "involve",
+        "programme_id": "19",
+        "countries": [
+          "TH"
+        ],
+        "cashback_allowed": true,
+        "checked_on": null,
+        "rules_cashback": "unknown",
+        "partner_terms_cashback": null,
+        "partner_terms_from": null,
+        "prohibited_methods": [],
+        "has_rules": false,
+        "go_live_block": "PROGRAMME_RULES_MISSING",
+        "terms_changed_since_check": false,
+        "recheck_due": false,
+        "prohibits_cashback": false
+      }
+    ],
+    "counts": {
+      "live": 9,
+      "prohibits_cashback": 0,
+      "no_rules": 9,
+      "terms_changed": 0,
+      "recheck_due": 0
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "find",
+        "filter": {
+          "cashback_allowed": {
+            "$ne": false
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          }
+        },
+        "find": "offers",
+        "limit": 2001,
+        "projection": {
+          "_id": 1,
+          "cashback_allowed": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "description": 1,
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "partner_description": 1,
+          "partner_display_name": 1,
+          "source": 1
+        },
+        "sort": {}
+      }
+    ]
+  }
+}

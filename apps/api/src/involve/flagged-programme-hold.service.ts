@@ -2,6 +2,7 @@ import { Injectable, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 
+import { AffiliateCataloguePort } from 'src/affiliate/affiliate-catalogue.port';
 import {
   capCurrencyMismatchFor,
   type CapCurrencyMismatch,
@@ -23,6 +24,11 @@ import { BrandTermsVersion } from 'src/withdraw/schemas/brand-terms-version.sche
 export class FlaggedProgrammeHoldService {
   constructor(
     @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
+    // #6398 Part 7a: the cap-currency hold reads the programme's catalogue
+    // rows through the catalogue port. Required: InvolveModule provides it,
+    // and flagged-programme-hold.catalogue-port.di.spec checks the service
+    // cannot boot without it.
+    private readonly affiliateCatalogue: AffiliateCataloguePort,
     // #5438 slice 2: the brand terms history the purchase-terms stamp reads,
     // so the hold compares a purchase with the cap that will pay it.
     // InvolveModule registers the model; without it the live caps are read.
@@ -47,7 +53,7 @@ export class FlaggedProgrammeHoldService {
     purchase: Record<string, unknown>,
   ): Promise<CapCurrencyMismatch | null> {
     return capCurrencyMismatchFor(
-      this.offerModel as never,
+      this.affiliateCatalogue,
       source,
       purchase,
       this.termsVersionModel

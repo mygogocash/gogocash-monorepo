@@ -9,12 +9,12 @@ this list stale. `#` tells apart sites in the same function.
 
 | Kind | Count | Definition |
 | --- | --- | --- |
-| Opening sites | 58 | A call that opens a transaction itself, outside a wrapper: `.withTransaction(`, `.transaction(` on a store, `runInTransaction(`, or `.run(` on a receiver that the file types as `TransactionPort` (#6551): the callback gets a token, and the models are read from the model calls in it and from the same method of the MongoDB adapter of each port it calls with the token. |
-| Wrapper sites | 46 | A call inside a function that runs the work of its callers in a transaction. The function contains an opening call, or a call to another wrapper, and inside it the caller's work is run: one of its own parameters is called, a member of a parameter is called with the session (a hook such as `input.beforeWrite(session)`), or a parameter is handed on (a function, or the object that carries the hooks). The function can be a method, a function, a `const` arrow, an arrow on an object property, or an arrow that a method returns. |
-| Wrapper callers | 91 | A call to a wrapper from outside a wrapper. A private method is matched as `this.name(` in its own file; a public method also on another object whose declared type in that file names the class of the wrapper or the class it extends (a data-access port such as `TransactionPort`), or to which the call passes work that takes a `session`; a plain function by its name, under any import alias or namespace, in its own file or in a file that imports it. A call that hands work taking a `session` to something the scan cannot name (`input.commitFence(...)`) is listed too, with `(session work)` before the callee. |
-| Unresolved | 82 | A site where no model and no raw collection is visible in the transaction's work (the callback, a hook, or a function of the same file passed by name), nor, one step on, in a method or function of the same file that the work hands the session to. `sessionPassedTo` names real destinations only: a call that is given the session; a function passed as the work; `name (work passed in)` for work the enclosing function received as a parameter; and `callee (no session)` for a call the work makes when it never uses the session itself. In a `TransactionPort.run` callback a call on a port with the token is read through the same method of the port's MongoDB adapter (the one `*.mongo.adapter.ts` class that extends the port and imports it from the same file as the service); `Port.method (no adapter found)`, `Port.method (more than one adapter)` and `Port.method (no adapter method found)` say why one is not, and list no models. A receiver is read from its own class or function; one with no declaration there (a call result, an alias, a subclass type) is not followed. |
+| Opening sites | 55 | A call that opens a transaction itself, outside a wrapper: `.withTransaction(`, `.transaction(` on a store, `runInTransaction(`, or `.run(` on a receiver that the file types as `TransactionPort` (#6551): the callback gets a token, and the models are read from the model calls in it and from the same method of the MongoDB adapter of each port it calls with the token. |
+| Wrapper sites | 47 | A call inside a function that runs the work of its callers in a transaction. The function contains an opening call, or a call to another wrapper, and inside it the caller's work is run: one of its own parameters is called, a member of a parameter is called with the session (a hook such as `input.beforeWrite(session)`), or a parameter is handed on (a function, or the object that carries the hooks). The function can be a method, a function, a `const` arrow, an arrow on an object property, or an arrow that a method returns. |
+| Wrapper callers | 100 | A call to a wrapper from outside a wrapper. A private method is matched as `this.name(` in its own file; a public method also on another object whose declared type in that file names the class of the wrapper or the class it extends (a data-access port such as `TransactionPort`), or to which the call passes work that takes a `session`; a plain function by its name, under any import alias or namespace, in its own file or in a file that imports it. A call that hands work taking a `session` to something the scan cannot name (`input.commitFence(...)`) is listed too, with `(session work)` before the callee. |
+| Unresolved | 96 | A site where no model and no raw collection is visible in the transaction's work (the callback, a hook, or a function of the same file passed by name), nor, one step on, in a method or function of the same file that the work hands the session to. `sessionPassedTo` names real destinations only: a call that is given the session; a function passed as the work; `name (work passed in)` for work the enclosing function received as a parameter; and `callee (no session)` for a call the work makes when it never uses the session itself. In a `TransactionPort.run` callback a call on a port with the token is read through the same method of the port's MongoDB adapter (the one `*.mongo.adapter.ts` class that extends the port and imports it from the same file as the service); `Port.method (no adapter found)`, `Port.method (more than one adapter)` and `Port.method (no adapter method found)` say why one is not, and list no models. A receiver is read from its own class or function; one with no declaration there (a call result, an alias, a subclass type) is not followed. |
 
-## Wrappers (42)
+## Wrappers (43)
 
 | Wrapper | File | Reach |
 | --- | --- | --- |
@@ -35,7 +35,6 @@ this list stale. `#` tells apart sites in the same function.
 | `applyBrandLinkageRollout` | `brand/brand-linkage-rollout.ts` | function |
 | `transactionWithRetry` | `brand/brand-linkage-rollout.ts` | function |
 | `run` | `data-access/transaction.mongo.adapter.ts` | public |
-| `inTransaction` | `flash-sale/flash-sale-admin.service.ts` | private |
 | `attachClaimMemberToUnattributedConversion` | `involve/conversion-ingest.service.ts` | public |
 | `ingestUnderWriteFence` | `involve/conversion-ingest.service.ts` | private |
 | `lockCashbackUnderFence` | `involve/conversion-ingest.service.ts` | private |
@@ -43,6 +42,7 @@ this list stale. `#` tells apart sites in the same function.
 | `storeConversion` | `involve/conversion-ingest.service.ts` | private |
 | `upsertConversion` | `involve/conversion-ingest.service.ts` | public |
 | `upsertWithAttributionReceipt` | `involve/conversion-ingest.service.ts` | private |
+| `inTransaction` | `legal-documents/legal-document.service.ts` | private |
 | `taskV2EconomicCommitFence` | `point/point.service.ts` | private |
 | `executeLifecycle` | `policy/category-integrity.service.ts` | private |
 | `withIntegrityMutation` | `policy/category-integrity.service.ts` | public |
@@ -57,6 +57,7 @@ this list stale. `#` tells apart sites in the same function.
 | `commit` | `policy/policy-media-write.service.ts` | private |
 | `execute` | `policy/policy-media-write.service.ts` | public |
 | `executeWithTx` | `policy/policy-media-write.service.ts` | public |
+| `run` | `quest-provisional-score/quest-provisional-score.engine.mongo.adapter.ts` | public |
 | `ingest` | `quest-task-engine/conversion-lifecycle.service.ts` | public |
 | `withTaskConfigEditFence` | `quest-task-engine/quest-task-state-inspector.service.ts` | public |
 | `runSerializedWithdraw` | `withdraw/withdraw.service.ts` | private |
@@ -65,7 +66,7 @@ this list stale. `#` tells apart sites in the same function.
 
 | Kind | File | In | Via | # | Models | Raw collections | Session passed to |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| opening | `admin/admin-invite.service.ts` | `AdminInviteService.resetPassword` | `withTransaction` | 1 | `tokenModel`, `userAdminModel` |  | `this.adminActivity.appendRequired` |
+| opening | `admin/admin-invite.service.ts` | `AdminInviteService.resetPassword` | `TransactionPort.run` | 1 | `token`, `userAdmin` |  | `AdminInvitePort.consumeResetToken`, `AdminInvitePort.resetAdminPassword`, `this.appendResetActivity` |
 | wrapper-caller (unresolved) | `admin/admin.controller.ts` | `AdminController.createRole` | `create` | 1 |  |  | `this.adminActivity.appendRequired` |
 | wrapper-caller (unresolved) | `admin/admin.controller.ts` | `AdminController.updateRole` | `update` | 1 |  |  | `this.adminActivity.appendRequired` |
 | wrapper-caller (unresolved) | `admin/admin.controller.ts` | `AdminController.deleteRole` | `remove` | 1 |  |  | `this.adminActivity.appendRequired` |
@@ -126,7 +127,7 @@ this list stale. `#` tells apart sites in the same function.
 | wrapper-caller | `admin/subscriptions/subscriptions.service.ts` | `SubscriptionsService.updatePlan` | `inTransaction` | 1 | `plans` |  | `this.appendPlanActivity`, `this.plans.update` |
 | wrapper-caller | `admin/subscriptions/subscriptions.service.ts` | `SubscriptionsService.deletePlan` | `inTransaction` | 1 | `plans` |  | `this.appendPlanActivity`, `this.plans.deleteById` |
 | wrapper (unresolved) | `admin/subscriptions/subscriptions.service.ts` | `SubscriptionsService.inTransaction` | `TransactionPort.run` | 1 |  |  | `work (work passed in)` |
-| opening | `admin/user-admin/user-admin-service.ts` | `UserAdminService.changeOwnPassword` | `withTransaction` | 1 | `userAdmin` |  | `this.adminActivity.appendRequired` |
+| opening | `admin/user-admin/user-admin-service.ts` | `UserAdminService.changeOwnPassword` | `TransactionPort.run` | 1 | `userAdmin` |  | `AdminAccountsPort.changeAdminPassword`, `this.adminActivity.appendRequired` |
 | wrapper | `admin/wallets/wallet-adjustment-command.ts` | `commitWalletAdjustmentWithOutcome` | `withTransaction` | 1 | `userModel`, `walletAdjustmentModel` |  | `deps.adminActivity.appendRequired`, `input.beforeWrite`, `mergedKeyOwners`, `recordPayoutSource` |
 | wrapper (unresolved) | `admin/wallets/wallet-adjustment-command.ts` | `commitWalletAdjustment` | `commitWalletAdjustmentWithOutcome` | 1 |  |  | `(the wrapper's own work)` |
 | opening | `admin/wallets/wallets.service.ts` | `WalletsService.changeFreezeState` | `withTransaction` | 1 | `userModel` |  | `refuseIfMerged`, `this.adminActivity.appendRequired` |
@@ -134,6 +135,12 @@ this list stale. `#` tells apart sites in the same function.
 | opening | `admin/wallets/wallets.service.ts` | `WalletsService.resolveCashbackRequest` | `withTransaction` | 1 | `conversionModel`, `userModel` |  | `this.adminActivity.appendRequired`, `this.assertCashbackRequestInScope`, `this.assertCashbackRequestOwnerOpen`, `this.refusePendingCashbackRequest` |
 | opening | `admin/withdraw-fee-coupons/withdraw-fee-coupons.service.ts` | `WithdrawFeeCouponsService.create` | `withTransaction` | 1 | `couponModel` |  | `this.adminActivity.appendRequired` |
 | opening | `admin/withdraw-fee-coupons/withdraw-fee-coupons.service.ts` | `WithdrawFeeCouponsService.update` | `withTransaction` | 1 | `couponModel` |  | `existing.save`, `this.adminActivity.appendRequired` |
+| wrapper-caller (unresolved) | `affiliate/affiliate-catalogue.port.contract.ts` | `describeAffiliateCataloguePortContract` | `(session work) h.abortedTransaction` | 1 |  |  | `h.port().hideProgrammesMissingFromFeed` |
+| wrapper-caller (unresolved) | `affiliate/affiliate-catalogue.port.contract.ts` | `describeAffiliateCataloguePortContract` | `(session work) h.abortedTransaction` | 2 |  |  | `expect`, `h.patchOffer`, `h.port().hideProgrammesMissingFromFeed`, `storedOffer` |
+| wrapper-caller (unresolved) | `affiliate/affiliate-catalogue.port.contract.ts` | `describeAffiliateCataloguePortContract` | `(session work) h.abortedTransaction` | 3 |  |  | `h.port().clearPartnerCurrencyHeld` |
+| wrapper-caller (unresolved) | `affiliate/affiliate-catalogue.port.contract.ts` | `describeAffiliateCataloguePortContract` | `(session work) h.abortedTransaction` | 4 |  |  | `h.port().writeGuardedCurrency` |
+| wrapper-caller (unresolved) | `affiliate/affiliate-catalogue.port.contract.ts` | `describeAffiliateCataloguePortContract` | `(session work) h.abortedTransaction` | 5 |  |  | `h.port().recordCapCurrency` |
+| wrapper-caller (unresolved) | `affiliate/affiliate-catalogue.port.contract.ts` | `describeAffiliateCataloguePortContract` | `(session work) h.abortedTransaction` | 6 |  |  | `h.port().recordPartnerCurrencyHeld` |
 | opening | `auth-provider-availability/auth-provider-availability.service.ts` | `AuthProviderAvailabilityService.writeCells` | `TransactionPort.run` | 1 | `entryModel` |  | `AuthProviderAvailabilityPort.writeCells` |
 | opening | `brand/brand-countries-backfill.ts` | `runBrandCountriesBackfill` | `runInTransaction` | 1 | `brandModel` |  | `deps.activity.insertOne` |
 | wrapper-caller | `brand/brand-countries.service.ts` | `BrandCountriesService.setCountries > enforced` | `withIntegrityMutation` | 1 | `brandModel` |  | `write` |
@@ -154,10 +161,9 @@ this list stale. `#` tells apart sites in the same function.
 | opening | `catalog/commerce.service.ts` | `CommerceService.commitAdminStatusChange` | `withTransaction` | 1 | `orderModel` |  | `run` |
 | opening | `daily-checkin/daily-checkin.service.ts` | `DailyCheckinService.claim` | `TransactionPort.run` | 1 | `checkinModel` |  | `DailyCheckinPort.insert`, `this.claimInSession` |
 | wrapper (unresolved) | `data-access/transaction.mongo.adapter.ts` | `MongoTransactionAdapter.run` | `withTransaction` | 1 |  |  | `MongoTransactionToken` |
-| wrapper-caller | `flash-sale/flash-sale-admin.service.ts` | `FlashSaleAdminService.create` | `inTransaction` | 1 | `campaignModel`, `lockModel` |  | `this.activity.appendRequired`, `this.assertNoOverlap` |
-| wrapper-caller | `flash-sale/flash-sale-admin.service.ts` | `FlashSaleAdminService.update` | `inTransaction` | 1 | `campaignModel`, `lockModel` |  | `this.activity.appendRequired`, `this.assertNoOverlap`, `this.findExisting` |
-| wrapper-caller | `flash-sale/flash-sale-admin.service.ts` | `FlashSaleAdminService.remove` | `inTransaction` | 1 | `campaignModel` |  | `this.activity.appendRequired`, `this.findExisting` |
-| wrapper (unresolved) | `flash-sale/flash-sale-admin.service.ts` | `FlashSaleAdminService.inTransaction` | `withTransaction` | 1 |  |  | `work` |
+| opening | `flash-sale/flash-sale-admin.service.ts` | `FlashSaleAdminService.create` | `TransactionPort.run` | 1 | `campaigns`, `locks` |  | `FlashSalePort.bumpMarketLock`, `FlashSalePort.findEnabledOverlap`, `FlashSalePort.insertCampaign`, `this.activity.appendRequired`, `this.assertNoOverlap` |
+| opening | `flash-sale/flash-sale-admin.service.ts` | `FlashSaleAdminService.update` | `TransactionPort.run` | 1 | `campaigns`, `locks` |  | `FlashSalePort.bumpMarketLock`, `FlashSalePort.findCampaignById`, `FlashSalePort.findEnabledOverlap`, `FlashSalePort.replaceCampaign`, `this.activity.appendRequired`, `this.assertNoOverlap`, `this.findExisting` |
+| opening | `flash-sale/flash-sale-admin.service.ts` | `FlashSaleAdminService.remove` | `TransactionPort.run` | 1 | `campaigns` |  | `FlashSalePort.deleteCampaign`, `FlashSalePort.findCampaignById`, `this.activity.appendRequired`, `this.findExisting` |
 | opening | `floating-widget/floating-widget.service.ts` | `FloatingWidgetService.replaceSet` | `TransactionPort.run` | 1 | `setModel` |  | `FloatingWidgetPort.findSet`, `FloatingWidgetPort.replaceWidgets`, `this.activity.appendRequired` |
 | wrapper-caller (unresolved) | `involve/conversion-ingest.service.ts` | `ConversionIngestService.upsertFromAuthoritativePull` | `upsertWithAttributionReceipt` | 1 |  |  | `(the wrapper's own work)` |
 | wrapper-caller (unresolved) | `involve/conversion-ingest.service.ts` | `ConversionIngestService.upsertFromNetworkPostback` | `upsertWithAttributionReceipt` | 1 |  |  | `(the wrapper's own work)` |
@@ -174,16 +180,17 @@ this list stale. `#` tells apart sites in the same function.
 | wrapper-caller | `involve/involve.service.ts` | `InvolveService.findAll > enforced` | `withIntegrityMutation` | 1 | `feeRateModel`, `offerModel` |  | `this.persistInvolveCommercialData` |
 | wrapper-caller | `involve/involve.service.ts` | `InvolveService.importOfferFromFeed > enforced` | `withIntegrityMutation` | 1 | `offerModel` |  | `insert` |
 | wrapper-caller | `involve/involve.service.ts` | `InvolveService.syncRecentlyUpdatedOffers > enforced` | `withIntegrityMutation` | 1 | `feeRateModel`, `offerModel` |  | `this.persistInvolveCommercialData` |
-| opening | `legal-documents/legal-document.service.ts` | `LegalDocumentService.createDocument` | `withTransaction` | 1 | `documentModel`, `revisionModel` |  | `this.activity.appendRequired` |
-| opening | `legal-documents/legal-document.service.ts` | `LegalDocumentService.createNextDraft` | `withTransaction` | 1 | `revisionModel` |  | `this.activity.appendRequired` |
-| opening | `legal-documents/legal-document.service.ts` | `LegalDocumentService.updateDraft` | `withTransaction` | 1 | `revisionModel` |  | `this.activity.appendRequired` |
-| opening | `legal-documents/legal-document.service.ts` | `LegalDocumentService.publishDraft` | `withTransaction` | 1 | `revisionModel` |  | `this.activity.appendRequired` |
-| opening | `legal-documents/legal-document.service.ts` | `LegalDocumentService.cancelScheduled` | `withTransaction` | 1 | `revisionModel` |  | `this.activity.appendRequired` |
-| opening | `legal-documents/legal-document.service.ts` | `LegalDocumentService.archiveDocument` | `withTransaction` | 1 | `documentModel` |  | `this.activity.appendRequired` |
+| wrapper (unresolved) | `legal-documents/legal-document.service.ts` | `LegalDocumentService.inTransaction` | `TransactionPort.run` | 1 |  |  | `fn (work passed in)` |
+| wrapper-caller (unresolved) | `legal-documents/legal-document.service.ts` | `LegalDocumentService.createDocument` | `inTransaction` | 1 |  |  | `this.activity.appendRequired`, `this.legalPort().insertDefinition`, `this.legalPort().insertRevision` |
+| wrapper-caller (unresolved) | `legal-documents/legal-document.service.ts` | `LegalDocumentService.createNextDraft` | `inTransaction` | 1 |  |  | `this.activity.appendRequired`, `this.legalPort().insertRevision` |
+| wrapper-caller (unresolved) | `legal-documents/legal-document.service.ts` | `LegalDocumentService.updateDraft` | `inTransaction` | 1 |  |  | `this.activity.appendRequired`, `this.legalPort().updateDraft` |
+| wrapper-caller (unresolved) | `legal-documents/legal-document.service.ts` | `LegalDocumentService.publishDraft` | `inTransaction` | 1 |  |  | `this.activity.appendRequired`, `this.legalPort().publishDraft` |
+| wrapper-caller (unresolved) | `legal-documents/legal-document.service.ts` | `LegalDocumentService.cancelScheduled` | `inTransaction` | 1 |  |  | `this.activity.appendRequired`, `this.legalPort().cancelScheduled` |
+| wrapper-caller (unresolved) | `legal-documents/legal-document.service.ts` | `LegalDocumentService.archiveDocument` | `inTransaction` | 1 |  |  | `this.activity.appendRequired`, `this.legalPort().archiveDocument` |
 | opening | `legal-documents/legal-document.service.ts` | `LegalDocumentService.acceptTerms` | `withTransaction` | 1 | `acceptanceModel`, `decisionModel`, `userModel` |  |  |
 | wrapper-caller (unresolved) | `offer/offer.service.ts` | `OfferService.removeOfferWithIntegrity` | `withIntegrityMutationWithTx` | 1 |  |  | `this.assertOfferMayBeDeleted`, `this.offerDelete.deleteFavorites`, `this.offerDelete.deleteOfferUnlessProviderBoundInRun`, `this.offerDelete.deleteSearchBoosts`, `this.offerDelete.findOffer`, `this.offerDelete.removeFromTopBrands`, `this.policyMediaCleanup.journalCommandOwnedAssets` |
-| wrapper-caller | `offer/offer.service.ts` | `OfferService.createAdminOffer > enforced` | `withIntegrityMutation` | 1 | `offerModel` |  | `persist` |
-| wrapper-caller | `offer/offer.service.ts` | `OfferService.createAdminOffer > enforced` | `execute` | 1 | `offerModel` |  | `this.categoryIntegrity.policyCategoryAssignmentInSession`, `this.policyMediaRegistry.touchAttachInSession` |
+| wrapper-caller | `offer/offer.service.ts` | `OfferService.createAdminOffer > enforced` | `withIntegrityMutationWithTx` | 1 | `offerCreate` |  | `persist` |
+| wrapper-caller | `offer/offer.service.ts` | `OfferService.createAdminOffer > enforced` | `executeWithTx` | 1 | `offerCreate` |  | `persist`, `this.offerCreate.committedOffer (no session)` |
 | opening | `offer/offer.service.ts` | `OfferService.updateCoupon` | `TransactionPort.run` | 1 | `couponModel`, `offerModel` |  | `OfferCouponWritePort.findCouponInRun`, `OfferCouponWritePort.findOfferCountries`, `OfferCouponWritePort.updateCoupon`, `this.appendCouponActivity`, `this.assertStoredCouponOfferWritable` |
 | opening | `offer/offer.service.ts` | `OfferService.updateCoupon` | `TransactionPort.run` | 2 | `couponModel` |  | `OfferCouponWritePort.createCoupon`, `this.appendCouponActivity` |
 | opening | `offer/offer.service.ts` | `OfferService.archiveCoupon` | `TransactionPort.run` | 1 | `couponModel` |  | `OfferCouponWritePort.archiveIfLive`, `OfferCouponWritePort.couponExists`, `this.appendCouponActivity` |
@@ -214,7 +221,7 @@ this list stale. `#` tells apart sites in the same function.
 | wrapper-caller (unresolved) | `policy/policy-aggregate.service.ts` | `PolicyAggregateService.claimCommand` | `withIntegrityMutationWithTx` | 1 |  |  | `this.claimCommandStep` |
 | opening | `policy/policy-aggregate.service.ts` | `PolicyAggregateService.journalAndPut` | `withTransaction` | 1 | `commandModel` |  | `this.categoryIntegrity.fenceReady`, `this.mediaRegistry.registerCommandOwnedInSession` |
 | wrapper-caller | `policy/policy-aggregate.service.ts` | `PolicyAggregateService.journalAndPut` | `withIntegrityMutation` | 1 | `commandModel` |  |  |
-| opening | `policy/policy-aggregate.service.ts` | `PolicyAggregateService.commitAggregate` | `withTransaction` | 1 | `categoryModel`, `commandModel`, `policyModel`, `sourceModel` |  | `this.assertSourceIdentityAvailable`, `this.categoryIntegrity.fenceReady`, `this.commitToken`, `this.findDuplicateCategory`, `this.mediaCleanup.journalCommandOwnedAssets`, `this.mediaRegistry.touchAttachInSession` |
+| opening (unresolved) | `policy/policy-aggregate.service.ts` | `PolicyAggregateService.commitAggregate` | `withTransaction` | 1 |  |  | `this.categoryIntegrity.fenceReady`, `this.commitToken`, `this.mediaCleanup.journalCommandOwnedAssets`, `this.mediaRegistry.touchAttachInSession` |
 | wrapper-caller (unresolved) | `policy/policy-aggregate.service.ts` | `PolicyAggregateService.beginCompensation` | `withIntegrityMutationWithTx` | 1 |  |  | `this.store.beginCompensation` |
 | wrapper (unresolved) | `policy/policy-integrity-fence.service.ts` | `PolicyIntegrityFenceService.withIntegrityMutationWithTx` | `TransactionPort.run` | 1 |  |  | `PolicyIntegrityFencePort.incrementWriteEpoch`, `fn`, `this.fenceReady` |
 | wrapper (unresolved) | `policy/policy-integrity-fence.service.ts` | `PolicyIntegrityFenceService.withIntegrityMutation` | `withIntegrityMutationWithTx` | 1 |  |  | `writer` |
@@ -236,10 +243,11 @@ this list stale. `#` tells apart sites in the same function.
 | wrapper | `policy/policy-media-write.service.ts` | `PolicyMediaWriteService.commit` | `TransactionPort.run` | 1 | `commandModel` |  | `PolicyMediaWritePort.committingCommand`, `PolicyMediaWritePort.markCommitted`, `ownerCommit`, `this.integrityFence.fenceReady`, `this.registry.touchAttach` |
 | wrapper-caller (unresolved) | `policy/policy-media-write.service.ts` | `PolicyMediaWriteService.resolveFailure` | `withIntegrityMutationWithTx` | 1 |  |  | `this.commands.claimFailedAttempt` |
 | wrapper-caller (unresolved) | `policy/policy.controller.ts` | `PolicyController.upsert > enforced` | `withPolicyContentMutationWithTx` | 1 |  |  | `this.policy.upsert` |
-| opening | `quest-provisional-score/quest-provisional-score.service.ts` | `QuestProvisionalScoreService.refreshPointDerivedProjection` | `withTransaction` | 1 | `pointModel`, `projectionModel`, `questModel`, `stateModel` |  | `this.rebuildUserProjectionInSession` |
-| opening | `quest-provisional-score/quest-provisional-score.worker.ts` | `QuestProvisionalScoreWorker.drainOne` | `withTransaction` | 1 | `jobModel` |  | `this.scoreService.applyPreparedInSession` |
-| opening | `quest-task-engine/account-registration.service.ts` | `AccountRegistrationService.registerTaskV2Transaction` | `withTransaction` | 1 | `accountTransitionModel`, `outboxModel`, `termsAcceptanceModel`, `userModel` |  | `this.recordRegistrationTermsAcceptance`, `this.resolveEligibleReferral`, `this.revisionFence.freezeMatchingInSession` |
-| opening | `quest-task-engine/account-registration.service.ts` | `AccountRegistrationService.registerLegacyCompatible` | `withTransaction` | 1 | `termsAcceptanceModel`, `userModel` |  | `this.recordRegistrationTermsAcceptance`, `this.resolveEligibleReferral` |
+| wrapper (unresolved) | `quest-provisional-score/quest-provisional-score.engine.mongo.adapter.ts` | `ProjectionDbTransactions.run` | `withTransaction` | 1 |  |  | `fn` |
+| opening | `quest-provisional-score/quest-provisional-score.service.ts` | `QuestProvisionalScoreService.refreshPointDerivedProjection` | `TransactionPort.run` | 1 | `pointModel`, `projectionModel`, `questModel`, `stateModel` |  | `QuestProvisionalScoreEnginePort.findPointById`, `QuestProvisionalScoreEnginePort.findQuestById`, `QuestProvisionalScoreEnginePort.findStates`, `QuestProvisionalScoreEnginePort.upsertProjection`, `sessionShaped`, `this.rebuildInToken`, `this.rebuildUserProjectionInSession` |
+| opening | `quest-provisional-score/quest-provisional-score.worker.ts` | `QuestProvisionalScoreWorker.drainOne` | `TransactionPort.run` | 1 | `jobModel` |  | `QuestProvisionalScoreQueuePort.completeJobInTransaction`, `QuestProvisionalScoreQueuePort.findOwnedJob`, `this.scoreService.applyPreparedInSession` |
+| opening | `quest-task-engine/account-registration.service.ts` | `AccountRegistrationService.registerTaskV2Transaction` | `withTransaction` | 1 | `userModel` |  | `mongoTokenFor`, `this.resolveEligibleReferral`, `this.revisionFence.freezeMatchingInSession` |
+| opening | `quest-task-engine/account-registration.service.ts` | `AccountRegistrationService.registerLegacyCompatible` | `withTransaction` | 1 | `userModel` |  | `mongoTokenFor`, `this.resolveEligibleReferral` |
 | wrapper | `quest-task-engine/conversion-lifecycle.service.ts` | `QuestConversionLifecycleService.ingest` | `withTransaction` | 1 | `conversionModel`, `outboxModel`, `quarantineModel`, `transitionModel` |  | `options.afterApplyInTransaction`, `options.beforeWriteInTransaction`, `this.ingestInSession` |
 | opening | `quest-task-engine/quest-outbox-consumer.service.ts` | `QuestOutboxConsumerService.drainOne` | `withTransaction` | 1 | `outboxModel` |  | `this.progress.applyOutboxInSession` |
 | wrapper-caller (unresolved) | `quest-task-engine/quest-reconciliation.service.ts` | `QuestReconciliationService.resolveAuthoritativeQuarantine` | `ingest` | 1 |  |  | `(the wrapper's own work)` |
