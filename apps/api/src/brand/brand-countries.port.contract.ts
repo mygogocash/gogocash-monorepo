@@ -11,9 +11,8 @@ import type { BrandCountriesPort } from './brand-countries.port';
  * Postgres adapter runs the same suite, so they cannot drift. It pins what
  * the country save and the backfill rely on and a recording cannot see on
  * its own: which brand and program each read returns and with which fields,
- * the guard that tells a missing list from the exact list read, the ascending
- * page, the transaction a write joins, two writers at once, and a failing
- * store as a throw.
+ * the guard that compares stored countries with the value read, the ascending
+ * page, the transaction a write joins, two writers at once, and store errors.
  *
  * Every read test stores a decoy before its target, so a read that drops its
  * filter returns the decoy. Every failure test first makes the same call on a
@@ -297,6 +296,34 @@ export function describeBrandCountriesPortContract(
         ]);
       });
 
+      it.each([
+        { legacy: 'TH', current: 'TH' },
+        { legacy: 'TH', current: ['TH', 'VN'] },
+        { legacy: null, current: ['TH', null] },
+      ])(
+        'matches a legacy value $legacy against stored countries $current',
+        async ({ legacy, current }) => {
+          const target = { brand_name: 'Target' };
+          await h.storeBrands(brandRow(2, target, legacy));
+          const read = await port().findBrandForCountries(id(2));
+          expect(read).toStrictEqual(brandRow(2, target, legacy));
+
+          // Put the same brand back with the raw value a rival wrote after the read.
+          await h.reset();
+          await h.storeBrands(brandRow(2, target, current));
+
+          await expect(
+            port().replaceCountriesIfUnchanged(
+              id(2),
+              read?.countries,
+              ['LA'],
+              null,
+            ),
+          ).resolves.toBe('replaced');
+          expect(await stored()).toStrictEqual([brandRow(2, target, ['LA'])]);
+        },
+      );
+
       it('replaces an empty list read as empty, and writes an empty list (worldwide)', async () => {
         await h.storeBrands(
           brandRow(1, { brand_name: 'Decoy' }, []),
@@ -380,20 +407,35 @@ export function describeBrandCountriesPortContract(
         ]);
       });
 
-      it('lets exactly one of two saves that read the same list replace it', async () => {
-        await h.storeBrands(brandRow(2, { brand_name: 'Target' }));
+      it.each([
+        { initial: 'a missing list', countries: NO_LIST },
+        { initial: 'an existing list', countries: ['TH'] },
+      ])(
+        'lets exactly one of two saves that read $initial replace it',
+        async ({ countries }) => {
+          const target = { brand_name: 'Target' };
+          await h.storeBrands(brandRow(2, target, countries));
+          const read = await port().findBrandForCountries(id(2));
+          expect(read).toStrictEqual(brandRow(2, target, countries));
+          const requested = [['TH', 'VN'], ['MY']];
 
-        const outcomes = await Promise.all([
-          port().replaceCountriesIfUnchanged(id(2), undefined, ['TH'], null),
-          port().replaceCountriesIfUnchanged(id(2), undefined, ['VN'], null),
-        ]);
+          const outcomes = await Promise.all(
+            requested.map((next) =>
+              port().replaceCountriesIfUnchanged(
+                id(2),
+                read?.countries,
+                next,
+                null,
+              ),
+            ),
+          );
 
-        expect([...outcomes].sort()).toEqual(['changed', 'replaced']);
-        const winner = outcomes[0] === 'replaced' ? ['TH'] : ['VN'];
-        expect(await stored()).toStrictEqual([
-          brandRow(2, { brand_name: 'Target' }, winner),
-        ]);
-      });
+          expect([...outcomes].sort()).toEqual(['changed', 'replaced']);
+          expect(await stored()).toStrictEqual([
+            brandRow(2, target, requested[outcomes.indexOf('replaced')]),
+          ]);
+        },
+      );
 
       it('throws when the store fails, in a transaction and out of one', async () => {
         await h.storeBrands(brandRow(2, { brand_name: 'Target' }));

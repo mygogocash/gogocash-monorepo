@@ -59,13 +59,15 @@ export abstract class BrandCountriesPort {
   ): Promise<ProgramMarketsRow[]>;
 
   /**
-   * Replaces the brand's list while the stored list is still the one read:
-   * `readCountries` is the row's `countries` from `findBrandForCountries`.
-   * `undefined` (no list) matches only a brand that still has none; any other
-   * value matches an equal stored value as a whole (a list in the same order;
-   * `null` also matches no list). Else `'changed'`, a gone brand included, and
-   * nothing is written or created. With `tx` the write joins it; with `null`
-   * it lands at once on its own.
+   * Replaces the brand's list in one conditional write. `readCountries` is
+   * the row's `countries` from `findBrandForCountries`. `undefined` matches
+   * only an absent field. Other values use MongoDB's direct field matching.
+   * An array matches the same ordered array as the field value or an array
+   * element. A legacy scalar matches an equal field value or array element.
+   * `null` matches an absent field, a stored `null` or an array containing
+   * `null`. If the guard misses or the brand is gone, returns `'changed'`
+   * without writing or creating a row. With `tx` the write joins it. With
+   * `null` it lands at once on its own.
    */
   abstract replaceCountriesIfUnchanged(
     brandId: Types.ObjectId,
