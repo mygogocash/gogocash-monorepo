@@ -285,7 +285,7 @@ describeLocalMongo(
           ? new Date('2026-11-01T03:00:00.000Z')
           : null,
         deletion_scheduled_for: options.deletionPending
-          ? new Date('2026-12-01T03:00:00.000Z')
+          ? new Date(Date.now() + 86_400_000)
           : null,
       });
       await withdrawModel.collection.insertOne({
