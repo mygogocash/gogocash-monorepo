@@ -38,7 +38,7 @@ describeLocalMongo(
     let brokenConnection: Connection;
     let inbox: Model<RevenueCatWebhookInbox>;
     let brokenInbox: Model<RevenueCatWebhookInbox>;
-    let storeFailure: Error;
+    let observeStoreError: (error: Error) => void;
 
     beforeAll(async () => {
       connection = await mongoose
@@ -61,11 +61,14 @@ describeLocalMongo(
         )
         .asPromise();
       const brokenSchema = RevenueCatWebhookInboxSchema.clone();
-      // Give the contract a known error after the server refuses the operation.
+      // Capture the server's own error before it reaches the adapter.
       brokenSchema.post(
         ['findOne', 'save', 'findOneAndUpdate', 'updateOne'],
-        (_error: Error, _result: unknown, next: (error: Error) => void) => {
-          next(storeFailure);
+        (error: Error, _result: unknown, next: (error: Error) => void) => {
+          if (error instanceof mongoose.mongo.MongoServerError) {
+            observeStoreError(error);
+          }
+          next(error);
         },
       );
       brokenInbox = brokenConnection.model<RevenueCatWebhookInbox>(
@@ -85,8 +88,8 @@ describeLocalMongo(
 
     describeRevenueCatWebhookInboxPortContract('MongoDB', () => ({
       port: () => new MongoRevenueCatWebhookInboxAdapter(inbox),
-      brokenPort: (failure) => {
-        storeFailure = failure;
+      brokenPort: (observe) => {
+        observeStoreError = observe;
         return new MongoRevenueCatWebhookInboxAdapter(brokenInbox);
       },
       reset: async () => {

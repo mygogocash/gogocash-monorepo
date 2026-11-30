@@ -1,4 +1,4 @@
-import { Types } from 'mongoose';
+import { mongo, Types } from 'mongoose';
 
 import { MongoRevenueCatWebhookInboxAdapter } from './revenuecat-webhook-inbox.mongo.adapter';
 import { describeRevenueCatWebhookInboxPortContract } from './revenuecat-webhook-inbox.port.contract';
@@ -16,9 +16,14 @@ describeRevenueCatWebhookInboxPortContract('in-memory collections', () => {
   let store = fakeRevenueCatStore();
   return {
     port: () => new MongoRevenueCatWebhookInboxAdapter(store.inbox as never),
-    brokenPort: (failure) => {
+    brokenPort: (observeStoreError) => {
       const broken = fakeRevenueCatStore();
+      const failure = new mongo.MongoServerError({
+        message: 'inbox store refused the call',
+        code: 166,
+      });
       broken.inbox.failWith = failure;
+      observeStoreError(failure);
       return new MongoRevenueCatWebhookInboxAdapter(broken.inbox as never);
     },
     reset: async () => {

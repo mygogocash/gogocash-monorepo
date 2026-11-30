@@ -22,16 +22,19 @@ import type {
  * another lease) and the status (a row under the lease in each other
  * status). Every value of the claim's `$in` and both branches of its `$or`
  * have a row taken only through them, and the lease expiry is tested at
- * `now` and one millisecond on each side. No write inserts a row for an event
- * the inbox does not hold. Every method propagates the original store error.
+ * `now`, a millisecond on each side and a minute before. No write inserts a row
+ * for an event the inbox does not hold. Every method propagates the original
+ * store error.
  * The insert and claim also reject values that fail the store's validation.
  */
 type Row = Record<string, unknown>;
 
 export interface RevenueCatWebhookInboxContractHarness {
   port(): RevenueCatWebhookInboxPort;
-  /** The port over a store that refuses every operation with the supplied failure. */
-  brokenPort(failure: Error): RevenueCatWebhookInboxPort;
+  /** The port over a broken store, with an observer for the original store error. */
+  brokenPort(
+    observeStoreError: (error: Error) => void,
+  ): RevenueCatWebhookInboxPort;
   /** Empties the inbox; its unique event id index stays. */
   reset(): Promise<void>;
   /** Writes rows exactly as given, outside the port, in order. */
@@ -252,6 +255,7 @@ export function describeRevenueCatWebhookInboxPortContract(
       });
 
       it.each([
+        ['one minute before now', at(-MINUTE)],
         ['one millisecond before now', at(-1)],
         ['exactly at now', NOW],
       ])(
@@ -459,9 +463,6 @@ export function describeRevenueCatWebhookInboxPortContract(
     });
 
     describe('a store that is down', () => {
-      const failure = Object.assign(new Error('inbox store refused the call'), {
-        name: 'InboxStoreError',
-      });
       const calls: Array<
         [string, (port: RevenueCatWebhookInboxPort) => Promise<unknown>]
       > = [
@@ -499,7 +500,7 @@ export function describeRevenueCatWebhookInboxPortContract(
 
       it('covers every method of the port', () => {
         const methods = Object.getOwnPropertyNames(
-          Object.getPrototypeOf(h.brokenPort(failure)),
+          Object.getPrototypeOf(h.port()),
         ).filter((key) => key !== 'constructor');
         expect(calls.map(([method]) => method).sort()).toStrictEqual(
           methods.sort(),
@@ -509,7 +510,13 @@ export function describeRevenueCatWebhookInboxPortContract(
       it.each(calls)(
         '%s propagates the original store error',
         async (_, call) => {
-          await expect(call(h.brokenPort(failure))).rejects.toBe(failure);
+          const observeStoreError = jest.fn<void, [Error]>();
+          const operation = call(h.brokenPort(observeStoreError));
+          await expect(operation).rejects.toBeDefined();
+          expect(observeStoreError).toHaveBeenCalledTimes(1);
+          await expect(operation).rejects.toBe(
+            observeStoreError.mock.calls[0][0],
+          );
         },
       );
     });
