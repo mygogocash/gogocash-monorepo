@@ -5,6 +5,7 @@ import { QuestConfigFencePort } from './quest-config-fence.port';
 import {
   describeQuestConfigFencePortContract,
   fenceFixtures,
+  storedFreeze,
   type FenceFixtures,
 } from './quest-config-fence.port.contract';
 import { QUEST_TASK_V2_CANONICAL_FENCE_ID as FENCE_ID } from './quest-task-index.contract';
@@ -13,28 +14,34 @@ function between(value: Date, start: Date, end: Date): boolean {
   return value >= start && value <= end;
 }
 
+let committed = fenceFixtures();
+const transactions = new WeakMap<TransactionToken, FenceFixtures>();
+
+function rowsFor(tx?: TransactionToken) {
+  return tx ? transactions.get(tx)! : committed;
+}
+
+function canonicalFence(rows: FenceFixtures) {
+  return rows.fences.find(
+    (row) => row._id === FENCE_ID && row.fence_key === FENCE_ID,
+  );
+}
+
 class FakeQuestConfigFence extends QuestConfigFencePort {
-  constructor(private readonly rows: FenceFixtures) {
-    super();
+  async readSourceFence(tx: TransactionToken) {
+    const row = canonicalFence(rowsFor(tx));
+    return row ? { ...row } : null;
   }
 
-  async readSourceFence() {
-    return (
-      this.rows.fences.find(
-        (row) => row._id === FENCE_ID && row.fence_key === FENCE_ID,
-      ) ?? null
-    );
-  }
-
-  async advanceSourceFence(revision: number) {
-    const row = await this.readSourceFence();
+  async advanceSourceFence(revision: number, tx: TransactionToken) {
+    const row = canonicalFence(rowsFor(tx));
     if (!row || row.revision !== revision) return false;
     row.revision += 1;
     return true;
   }
 
-  private eligible(at: Date) {
-    return this.rows.quests.filter(
+  private eligible(at: Date, tx?: TransactionToken) {
+    return rowsFor(tx).quests.filter(
       (row) =>
         row.reward_model === 'task_v2' &&
         row.publication_status !== 'draft' &&
@@ -42,11 +49,12 @@ class FakeQuestConfigFence extends QuestConfigFencePort {
     );
   }
 
-  async findFreezeCandidates(at: Date) {
-    return this.eligible(at).map((row) => ({
+  async findFreezeCandidates(at: Date, tx: TransactionToken) {
+    return this.eligible(at, tx).map((row) => ({
       _id: new Types.ObjectId(row._id),
-      config_revision: row.config_revision,
-      task_v2_state_frozen_at: row.task_v2_state_frozen_at,
+      config_revision: row.config_revision ?? 0,
+      // Hydration preserves stored null even though the port type is optional Date.
+      task_v2_state_frozen_at: row.task_v2_state_frozen_at as Date | undefined,
     }));
   }
 
@@ -55,8 +63,9 @@ class FakeQuestConfigFence extends QuestConfigFencePort {
     revision: number,
     at: Date,
     frozenAt: Date,
+    tx: TransactionToken,
   ) {
-    const row = this.eligible(at).find(
+    const row = this.eligible(at, tx).find(
       (quest) =>
         quest._id === String(id) &&
         quest.config_revision === revision &&
@@ -71,8 +80,8 @@ class FakeQuestConfigFence extends QuestConfigFencePort {
     return true;
   }
 
-  async readConfigWindow(id: Types.ObjectId) {
-    const row = this.rows.quests.find((quest) => quest._id === String(id));
+  async readConfigWindow(id: Types.ObjectId, tx: TransactionToken) {
+    const row = rowsFor(tx).quests.find((quest) => quest._id === String(id));
     if (!row) return null;
     const {
       start_date,
@@ -83,29 +92,29 @@ class FakeQuestConfigFence extends QuestConfigFencePort {
     return {
       start_date,
       end_date,
-      task_v2_state_frozen_at,
+      task_v2_state_frozen_at: task_v2_state_frozen_at as Date | undefined,
       task_v2_state_frozen_reason,
     };
   }
 
-  async hasProgress(id: Types.ObjectId) {
-    return this.rows.progress.some((row) => row.quest_id === String(id));
+  async hasProgress(id: Types.ObjectId, tx: TransactionToken) {
+    return rowsFor(tx).progress.some((row) => row.quest_id === String(id));
   }
 
-  async hasAward(id: string) {
-    return this.rows.points.some((row) =>
+  async hasAward(id: string, tx: TransactionToken) {
+    return rowsFor(tx).points.some((row) =>
       row.idempotency_key.startsWith(`quest:${id}:task:`),
     );
   }
 
-  async hasAccountSource(start: Date, end: Date) {
-    return this.rows.accounts.some((row) =>
+  async hasAccountSource(start: Date, end: Date, tx: TransactionToken) {
+    return rowsFor(tx).accounts.some((row) =>
       between(row.occurred_at, start, end),
     );
   }
 
-  async hasConversionSource(start: Date, end: Date) {
-    return this.rows.conversions.some(
+  async hasConversionSource(start: Date, end: Date, tx: TransactionToken) {
+    return rowsFor(tx).conversions.some(
       (row) =>
         row.quarantined !== true &&
         between(row.current.datetime_conversion, start, end),
@@ -113,29 +122,36 @@ class FakeQuestConfigFence extends QuestConfigFencePort {
   }
 }
 
-let rows = fenceFixtures();
-const tx: TransactionToken = { kind: 'transaction-token' };
 describeQuestConfigFencePortContract('QuestConfigFencePort stand-in', () => ({
-  port: () => new FakeQuestConfigFence(rows),
-  async reset() {
-    rows = fenceFixtures();
+  port: () => new FakeQuestConfigFence(),
+  async reset(overrides) {
+    committed = structuredClone({ ...fenceFixtures(), ...overrides });
   },
   async run(work) {
-    const before = structuredClone(rows);
+    const tx: TransactionToken = { kind: 'transaction-token' };
+    const working = structuredClone(committed);
+    transactions.set(tx, working);
     try {
-      return await work(tx);
-    } catch (error) {
-      rows = before;
-      throw error;
+      const result = await work(tx);
+      committed = working;
+      return result;
+    } finally {
+      transactions.delete(tx);
     }
   },
-  async stored() {
-    const quest = rows.quests[4];
-    return {
-      revision: rows.fences[1].revision,
-      frozenAt: quest.task_v2_state_frozen_at,
-      frozenRevision: quest.task_v2_state_frozen_revision,
-      frozenReason: quest.task_v2_state_frozen_reason,
-    };
+  async insert(rows, tx) {
+    const working = rowsFor(tx);
+    working.fences.push(...structuredClone(rows.fences ?? []));
+    working.quests.push(...structuredClone(rows.quests ?? []));
+    working.progress.push(...structuredClone(rows.progress ?? []));
+    working.points.push(...structuredClone(rows.points ?? []));
+    working.accounts.push(...structuredClone(rows.accounts ?? []));
+    working.conversions.push(...structuredClone(rows.conversions ?? []));
+  },
+  async storedFences() {
+    return [...committed.fences].sort((a, b) => a._id.localeCompare(b._id));
+  },
+  async storedFreeze(id) {
+    return storedFreeze(committed.quests.find((row) => row._id === id) ?? null);
   },
 }));

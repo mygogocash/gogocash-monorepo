@@ -7,51 +7,77 @@ import type { QuestConfigFencePort } from './quest-config-fence.port';
 
 const START = new Date('2026-08-01T00:00:00.000Z');
 const END = new Date('2026-08-31T23:59:59.999Z');
+const BEFORE = new Date(START.getTime() - 1);
 const AFTER = new Date(END.getTime() + 1);
-const QUEST = '68bf99fed9667685c163760a';
+export const FENCE_TEST_QUEST = '68bf99fed9667685c163760a';
 const OTHER = '68bf99fed9667685c163760b';
 const DRAFT = '68bf99fed9667685c163760c';
 const LEGACY = '68bf99fed9667685c163760d';
 const FUTURE = '68bf99fed9667685c163760e';
 const HELD = '68bf99fed9667685c163760f';
+const CLOSED = '68bf99fed9667685c1637601';
+const EXPLICIT_NULL = '68bf99fed9667685c1637602';
+const UNCOMMITTED = '68bf99fed9667685c1637603';
 
-export function fenceFixtures() {
-  const quest: {
-    reward_model: string;
-    publication_status: string;
-    start_date: Date;
-    end_date: Date;
-    config_revision: number;
-    task_v2_state_frozen_at?: Date;
-    task_v2_state_frozen_revision?: number;
-    task_v2_state_frozen_reason?: string;
-  } = {
-    reward_model: 'task_v2',
-    publication_status: 'published',
-    start_date: START,
-    end_date: END,
-    config_revision: 4,
-  };
+type FenceRow = { _id: string; fence_key: string; revision: number };
+type QuestRow = {
+  _id: string;
+  reward_model: string;
+  publication_status: string;
+  start_date: Date;
+  end_date: Date;
+  config_revision?: number;
+  task_v2_state_frozen_at?: Date | null;
+  task_v2_state_frozen_revision?: number;
+  task_v2_state_frozen_reason?: string;
+};
+
+export interface FenceFixtures {
+  fences: FenceRow[];
+  quests: QuestRow[];
+  progress: { quest_id: string }[];
+  points: { idempotency_key: string }[];
+  accounts: { occurred_at: Date }[];
+  conversions: {
+    quarantined?: boolean;
+    current: { datetime_conversion: Date };
+  }[];
+}
+
+const questWindow = {
+  reward_model: 'task_v2',
+  publication_status: 'published',
+  start_date: START,
+  end_date: END,
+};
+const canonical = { _id: FENCE_ID, fence_key: FENCE_ID, revision: 4 };
+const decoy = { _id: 'decoy', fence_key: 'decoy', revision: 4 };
+
+export function fenceFixtures(): FenceFixtures {
+  const quest = { ...questWindow, config_revision: 4 };
   return {
-    fences: [
-      { _id: 'decoy', fence_key: 'decoy', revision: 4 },
-      { _id: FENCE_ID, fence_key: FENCE_ID, revision: 4 },
-    ],
+    fences: [{ ...decoy }, { ...canonical }],
     quests: [
       { ...quest, _id: DRAFT, publication_status: 'draft' },
       { ...quest, _id: LEGACY, reward_model: 'legacy' },
       { ...quest, _id: FUTURE, start_date: AFTER, end_date: AFTER },
+      { ...quest, _id: CLOSED, start_date: BEFORE, end_date: BEFORE },
       {
         ...quest,
         _id: HELD,
         task_v2_state_frozen_at: START,
+        task_v2_state_frozen_revision: 2,
         task_v2_state_frozen_reason: 'award',
       },
-      { ...quest, _id: QUEST },
-      { ...quest, _id: OTHER, config_revision: 0 },
+      { ...quest, _id: FENCE_TEST_QUEST },
+      { ...quest, _id: EXPLICIT_NULL, task_v2_state_frozen_at: null },
+      { ...questWindow, _id: OTHER },
     ],
-    progress: [{ quest_id: QUEST }],
-    points: [{ idempotency_key: `quest:${QUEST}:task:synthetic` }],
+    progress: [{ quest_id: FENCE_TEST_QUEST }],
+    points: [
+      { idempotency_key: `quest:${FENCE_TEST_QUEST}:task:synthetic` },
+      { idempotency_key: `old:quest:${OTHER}:task:synthetic` },
+    ],
     accounts: [{ occurred_at: END }],
     conversions: [
       { quarantined: true, current: { datetime_conversion: END } },
@@ -60,19 +86,35 @@ export function fenceFixtures() {
   };
 }
 
-export type FenceFixtures = ReturnType<typeof fenceFixtures>;
+export function storedFreeze(
+  row: Pick<
+    QuestRow,
+    | 'task_v2_state_frozen_at'
+    | 'task_v2_state_frozen_revision'
+    | 'task_v2_state_frozen_reason'
+  > | null,
+) {
+  if (!row) return null;
+  return {
+    frozenAt: row.task_v2_state_frozen_at,
+    frozenRevision: row.task_v2_state_frozen_revision,
+    frozenReason: row.task_v2_state_frozen_reason,
+  };
+}
 
 interface Harness {
-  reset(): Promise<void>;
+  reset(overrides?: Partial<FenceFixtures>): Promise<void>;
   port(): QuestConfigFencePort;
   run<T>(work: (tx: TransactionToken) => Promise<T>): Promise<T>;
-  stored(): Promise<{
-    revision: number;
-    frozenAt?: Date;
-    frozenRevision?: number;
-    frozenReason?: string;
-  }>;
+  insert(rows: Partial<FenceFixtures>, tx: TransactionToken): Promise<void>;
+  storedFences(): Promise<FenceRow[]>;
+  storedFreeze(id: string): Promise<ReturnType<typeof storedFreeze>>;
 }
+
+const wrongIdentities = [
+  { field: '_id', row: { ...canonical, _id: 'decoy' } },
+  { field: 'fence_key', row: { ...canonical, fence_key: 'decoy' } },
+];
 
 export function describeQuestConfigFencePortContract(
   name: string,
@@ -87,81 +129,147 @@ export function describeQuestConfigFencePortContract(
       await store.run(async (tx) => {
         const fence = await port.readSourceFence(tx);
         expectPlainRow(fence!);
-        expect(fence).toMatchObject({
-          _id: FENCE_ID,
-          fence_key: FENCE_ID,
-          revision: 4,
-        });
+        expect(fence).toEqual(canonical);
         await expect(port.advanceSourceFence(3, tx)).resolves.toBe(false);
         await expect(port.advanceSourceFence(4, tx)).resolves.toBe(true);
         await expect(port.advanceSourceFence(4, tx)).resolves.toBe(false);
       });
-      expect(await store.stored()).toMatchObject({ revision: 5 });
+      expect(await store.storedFences()).toMatchObject([
+        decoy,
+        { ...canonical, revision: 5 },
+      ]);
     });
 
-    it('finds inclusive live task windows and freezes only a matching, unfrozen revision', async () => {
+    it.each(wrongIdentities)(
+      'requires canonical $field when reading the fence',
+      async ({ row }) => {
+        const store = harness();
+        await store.reset({ fences: [row] });
+        await expect(
+          store.run((tx) => store.port().readSourceFence(tx)),
+        ).resolves.toBeNull();
+        expect(await store.storedFences()).toEqual([row]);
+      },
+    );
+
+    it.each(wrongIdentities)(
+      'requires canonical $field when advancing the fence',
+      async ({ row }) => {
+        const store = harness();
+        await store.reset({ fences: [row] });
+        await expect(
+          store.run((tx) => store.port().advanceSourceFence(row.revision, tx)),
+        ).resolves.toBe(false);
+        expect(await store.storedFences()).toEqual([row]);
+      },
+    );
+
+    it('returns exact typed candidates for inclusive live windows', async () => {
       const store = harness();
       const port = store.port();
+      const expected = [
+        {
+          _id: new Types.ObjectId(FENCE_TEST_QUEST),
+          config_revision: 4,
+          task_v2_state_frozen_at: undefined,
+        },
+        {
+          _id: new Types.ObjectId(OTHER),
+          config_revision: 0,
+          task_v2_state_frozen_at: undefined,
+        },
+        {
+          _id: new Types.ObjectId(HELD),
+          config_revision: 4,
+          task_v2_state_frozen_at: START,
+        },
+        {
+          _id: new Types.ObjectId(EXPLICIT_NULL),
+          config_revision: 4,
+          task_v2_state_frozen_at: null,
+        },
+      ].sort((a, b) => String(a._id).localeCompare(String(b._id)));
       await store.run(async (tx) => {
         for (const boundary of [START, END]) {
-          const candidates = await port.findFreezeCandidates(boundary, tx);
-          for (const row of candidates) expectPlainRow(row);
-          expect(candidates.map((row) => String(row._id)).sort()).toEqual(
-            [QUEST, OTHER, HELD].sort(),
-          );
+          const rows = await port.findFreezeCandidates(boundary, tx);
+          for (const row of rows) {
+            expectPlainRow(row);
+            expect(row._id).toBeInstanceOf(Types.ObjectId);
+          }
+          expect(
+            rows.sort((a, b) => String(a._id).localeCompare(String(b._id))),
+          ).toStrictEqual(expected);
         }
-        for (const id of [DRAFT, LEGACY, FUTURE, HELD]) {
-          await expect(
-            port.freezeQuest(new Types.ObjectId(id), 4, END, END, tx),
-          ).resolves.toBe(false);
-        }
-        await expect(
-          port.freezeQuest(new Types.ObjectId(QUEST), 3, END, END, tx),
-        ).resolves.toBe(false);
-        await expect(
-          port.freezeQuest(new Types.ObjectId(QUEST), 4, AFTER, END, tx),
-        ).resolves.toBe(false);
-        await expect(
-          port.freezeQuest(new Types.ObjectId(QUEST), 4, END, END, tx),
-        ).resolves.toBe(true);
-        await expect(
-          port.freezeQuest(new Types.ObjectId(QUEST), 4, END, AFTER, tx),
-        ).resolves.toBe(false);
-      });
-      expect(await store.stored()).toEqual({
-        revision: 4,
-        frozenAt: END,
-        frozenRevision: 4,
-        frozenReason: 'outbox',
       });
     });
 
-    it('reads the config and checks each source independently with the caller’s boundaries', async () => {
+    it('freezes missing and explicit-null stamps only on the matching eligible revision', async () => {
+      const store = harness();
+      const port = store.port();
+      const ids = fenceFixtures().quests.map((row) => row._id);
+      const freeze = (id: string, revision: number, at = END, stamp = END) =>
+        store.run((tx) =>
+          port.freezeQuest(new Types.ObjectId(id), revision, at, stamp, tx),
+        );
+      const readStamps = async () =>
+        new Map(
+          await Promise.all(
+            ids.map(async (id) => [id, await store.storedFreeze(id)] as const),
+          ),
+        );
+      const stamps = await readStamps();
+
+      for (const id of [DRAFT, LEGACY, FUTURE, CLOSED, HELD]) {
+        await expect(freeze(id, 4)).resolves.toBe(false);
+        expect(await readStamps()).toEqual(stamps);
+      }
+      await expect(freeze(FENCE_TEST_QUEST, 3)).resolves.toBe(false);
+      expect(await readStamps()).toEqual(stamps);
+      await expect(freeze(FENCE_TEST_QUEST, 4, AFTER)).resolves.toBe(false);
+      expect(await readStamps()).toEqual(stamps);
+
+      for (const id of [FENCE_TEST_QUEST, EXPLICIT_NULL]) {
+        await expect(freeze(id, 4)).resolves.toBe(true);
+        stamps.set(id, {
+          frozenAt: END,
+          frozenRevision: 4,
+          frozenReason: 'outbox',
+        });
+        expect(await readStamps()).toEqual(stamps);
+        await expect(freeze(id, 4, END, AFTER)).resolves.toBe(false);
+        expect(await readStamps()).toEqual(stamps);
+      }
+    });
+
+    it('reads the config including its freeze reason and checks each source independently', async () => {
       const store = harness();
       const port = store.port();
       await store.run(async (tx) => {
-        const quest = await port.readConfigWindow(
-          new Types.ObjectId(QUEST),
-          tx,
-        );
+        const quest = await port.readConfigWindow(new Types.ObjectId(HELD), tx);
         expectPlainRow(quest!);
-        expect(quest).toMatchObject({ start_date: START, end_date: END });
+        expect(quest).toStrictEqual({
+          start_date: START,
+          end_date: END,
+          task_v2_state_frozen_at: START,
+          task_v2_state_frozen_reason: 'award',
+        });
         await expect(
-          port.readConfigWindow(
-            new Types.ObjectId('68bf99fed9667685c1637600'),
-            tx,
-          ),
+          port.readConfigWindow(new Types.ObjectId(UNCOMMITTED), tx),
         ).resolves.toBeNull();
         await expect(
-          port.hasProgress(new Types.ObjectId(QUEST.toUpperCase()), tx),
+          port.hasProgress(
+            new Types.ObjectId(FENCE_TEST_QUEST.toUpperCase()),
+            tx,
+          ),
         ).resolves.toBe(true);
         await expect(
           port.hasProgress(new Types.ObjectId(OTHER), tx),
         ).resolves.toBe(false);
-        await expect(port.hasAward(QUEST, tx)).resolves.toBe(true);
-        await expect(port.hasAward(QUEST.toUpperCase(), tx)).resolves.toBe(
-          false,
-        );
+        await expect(port.hasAward(FENCE_TEST_QUEST, tx)).resolves.toBe(true);
+        await expect(port.hasAward(OTHER, tx)).resolves.toBe(false);
+        await expect(
+          port.hasAward(FENCE_TEST_QUEST.toUpperCase(), tx),
+        ).resolves.toBe(false);
         await expect(port.hasAccountSource(END, END, tx)).resolves.toBe(true);
         await expect(port.hasAccountSource(START, START, tx)).resolves.toBe(
           false,
@@ -175,6 +283,139 @@ export function describeQuestConfigFencePortContract(
       });
     });
 
+    it.each([
+      { boundary: 'just before start', at: BEFORE, matches: false },
+      { boundary: 'at start', at: START, matches: true },
+      { boundary: 'at end', at: END, matches: true },
+      { boundary: 'just after end', at: AFTER, matches: false },
+    ])(
+      'checks account and conversion evidence $boundary',
+      async ({ at, matches }) => {
+        const store = harness();
+        await store.reset({
+          accounts: [{ occurred_at: at }],
+          conversions: [{ current: { datetime_conversion: at } }],
+        });
+        const port = store.port();
+        await store.run(async (tx) => {
+          await expect(port.hasAccountSource(START, END, tx)).resolves.toBe(
+            matches,
+          );
+          await expect(port.hasConversionSource(START, END, tx)).resolves.toBe(
+            matches,
+          );
+        });
+      },
+    );
+
+    it('reads the caller’s uncommitted singleton revision and discards it on abort', async () => {
+      const store = harness();
+      const port = store.port();
+      const abort = new Error('abort after reading the advanced fence');
+      await expect(
+        store.run(async (tx) => {
+          await expect(port.advanceSourceFence(4, tx)).resolves.toBe(true);
+          await expect(port.readSourceFence(tx)).resolves.toMatchObject({
+            ...canonical,
+            revision: 5,
+          });
+          throw abort;
+        }),
+      ).rejects.toBe(abort);
+      expect(await store.storedFences()).toEqual([decoy, canonical]);
+    });
+
+    const pendingQuest = new Types.ObjectId(UNCOMMITTED);
+    const pendingAt = new Date(AFTER.getTime() + 1);
+    const pendingWindow = {
+      ...questWindow,
+      start_date: pendingAt,
+      end_date: pendingAt,
+    };
+    const pendingCandidate = {
+      _id: pendingQuest,
+      config_revision: 9,
+      task_v2_state_frozen_at: undefined,
+    };
+    it.each([
+      {
+        method: 'findFreezeCandidates',
+        insert: {
+          quests: [{ ...pendingWindow, _id: UNCOMMITTED, config_revision: 9 }],
+        },
+        read: (port: QuestConfigFencePort, tx: TransactionToken) =>
+          port.findFreezeCandidates(pendingAt, tx),
+        before: [],
+        inside: [pendingCandidate],
+      },
+      {
+        method: 'readConfigWindow',
+        insert: { quests: [{ ...pendingWindow, _id: UNCOMMITTED }] },
+        read: (port: QuestConfigFencePort, tx: TransactionToken) =>
+          port.readConfigWindow(pendingQuest, tx),
+        before: null,
+        inside: {
+          start_date: pendingAt,
+          end_date: pendingAt,
+          task_v2_state_frozen_at: undefined,
+          task_v2_state_frozen_reason: undefined,
+        },
+      },
+      {
+        method: 'hasProgress',
+        insert: { progress: [{ quest_id: UNCOMMITTED }] },
+        read: (port: QuestConfigFencePort, tx: TransactionToken) =>
+          port.hasProgress(pendingQuest, tx),
+        before: false,
+        inside: true,
+      },
+      {
+        method: 'hasAward',
+        insert: {
+          points: [{ idempotency_key: `quest:${UNCOMMITTED}:task:synthetic` }],
+        },
+        read: (port: QuestConfigFencePort, tx: TransactionToken) =>
+          port.hasAward(UNCOMMITTED, tx),
+        before: false,
+        inside: true,
+      },
+      {
+        method: 'hasAccountSource',
+        insert: { accounts: [{ occurred_at: pendingAt }] },
+        read: (port: QuestConfigFencePort, tx: TransactionToken) =>
+          port.hasAccountSource(pendingAt, pendingAt, tx),
+        before: false,
+        inside: true,
+      },
+      {
+        method: 'hasConversionSource',
+        insert: {
+          conversions: [{ current: { datetime_conversion: pendingAt } }],
+        },
+        read: (port: QuestConfigFencePort, tx: TransactionToken) =>
+          port.hasConversionSource(pendingAt, pendingAt, tx),
+        before: false,
+        inside: true,
+      },
+    ])(
+      '$method sees only the caller’s uncommitted insert until abort',
+      async ({ insert, read, before, inside }) => {
+        const store = harness();
+        const port = store.port();
+        const abort = new Error('abort after reading the pending insert');
+        const readCommitted = () => store.run<unknown>((tx) => read(port, tx));
+        await expect(readCommitted()).resolves.toStrictEqual(before);
+        await expect(
+          store.run(async (tx) => {
+            await store.insert(insert, tx);
+            await expect(read(port, tx)).resolves.toStrictEqual(inside);
+            throw abort;
+          }),
+        ).rejects.toBe(abort);
+        await expect(readCommitted()).resolves.toStrictEqual(before);
+      },
+    );
+
     it('rolls back the fence and freeze together when the caller rejects', async () => {
       const store = harness();
       const abort = new Error('stop the caller after both writes');
@@ -183,17 +424,23 @@ export function describeQuestConfigFencePortContract(
           const port = store.port();
           await expect(port.advanceSourceFence(4, tx)).resolves.toBe(true);
           await expect(
-            port.freezeQuest(new Types.ObjectId(QUEST), 4, END, END, tx),
+            port.freezeQuest(
+              new Types.ObjectId(FENCE_TEST_QUEST),
+              4,
+              END,
+              END,
+              tx,
+            ),
           ).resolves.toBe(true);
           throw abort;
         }),
       ).rejects.toBe(abort);
-      expect(await store.stored()).toEqual({
-        revision: 4,
-        frozenAt: undefined,
-        frozenRevision: undefined,
-        frozenReason: undefined,
-      });
+      expect(await store.storedFences()).toEqual([decoy, canonical]);
+      expect(await store.storedFreeze(FENCE_TEST_QUEST)).toStrictEqual(
+        storedFreeze(
+          fenceFixtures().quests.find((row) => row._id === FENCE_TEST_QUEST)!,
+        ),
+      );
     });
   });
 }

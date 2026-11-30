@@ -1,22 +1,43 @@
-import type { TransactionPort } from 'src/data-access/transaction.port';
+import type {
+  TransactionPort,
+  TransactionToken,
+} from 'src/data-access/transaction.port';
 import { randomUUID } from 'node:crypto';
 
-import { createConnection, Types, type Connection } from 'mongoose';
-import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
+import { Test } from '@nestjs/testing';
+
+import {
+  createConnection,
+  Types,
+  type ClientSession,
+  type Connection,
+} from 'mongoose';
+import {
+  MongoTransactionAdapter,
+  mongoSessionOf,
+} from 'src/data-access/transaction.mongo.adapter';
 import { Point, PointSchema } from 'src/point/schemas/point.schema';
 import { Quest, QuestSchema } from 'src/point/schemas/quest.schema';
 import { createFailingView } from 'src/test-support/mongo-port-contract';
 import { optionalLocalMongoUri } from 'src/test-support/local-mongo-uri';
 
-import { MongoQuestConfigFenceAdapter } from './quest-config-fence.mongo.adapter';
+import {
+  MongoQuestConfigFenceAdapter,
+  QUEST_CONFIG_FENCE_PORT_PROVIDER,
+  QUEST_CONFIG_TRANSACTION_PORT_PROVIDER,
+} from './quest-config-fence.mongo.adapter';
 import type { QuestConfigFencePort } from './quest-config-fence.port';
 import {
   describeQuestConfigFencePortContract,
   fenceFixtures,
+  FENCE_TEST_QUEST,
+  storedFreeze,
   type FenceFixtures,
 } from './quest-config-fence.port.contract';
 import { QuestRevisionFenceService } from './quest-revision-fence.service';
 import { QuestTaskStateInspectorService } from './quest-task-state-inspector.service';
+import { QuestTaskTransactionService } from './quest-task-transaction.service';
 import { QUEST_TASK_V2_CANONICAL_FENCE_ID } from './quest-task-index.contract';
 import {
   QuestAccountTransition,
@@ -43,7 +64,7 @@ describeMongo('QuestConfigFencePort on real MongoDB', () => {
   let transaction: MongoTransactionAdapter;
   let port: QuestConfigFencePort;
   const fixture = fenceFixtures();
-  const target = new Types.ObjectId(fixture.quests[4]._id);
+  const target = new Types.ObjectId(FENCE_TEST_QUEST);
 
   beforeAll(async () => {
     connection = await createConnection(uri!, {
@@ -98,7 +119,9 @@ describeMongo('QuestConfigFencePort on real MongoDB', () => {
   });
 
   function harness() {
-    const quests = connection.model(Quest.name).collection;
+    const quests = connection.db!.collection<
+      Omit<FenceFixtures['quests'][number], '_id'> & { _id: Types.ObjectId }
+    >(connection.model(Quest.name).collection.name);
     const fences = connection.db!.collection<FenceFixtures['fences'][number]>(
       connection.model(QuestSourceConfigFence.name).collection.name,
     );
@@ -108,10 +131,56 @@ describeMongo('QuestConfigFencePort on real MongoDB', () => {
     const conversions = connection.model(
       QuestConversionTransition.name,
     ).collection;
+    async function insert(
+      rows: Partial<FenceFixtures>,
+      session?: ClientSession,
+    ) {
+      const options = { session };
+      if (rows.quests?.length) {
+        await quests.insertMany(
+          rows.quests.map((row) => ({
+            ...row,
+            _id: new Types.ObjectId(row._id),
+          })),
+          options,
+        );
+      }
+      if (rows.fences?.length) await fences.insertMany(rows.fences, options);
+      if (rows.progress?.length) {
+        await progress.insertMany(
+          rows.progress.map((row) => ({
+            quest_id: new Types.ObjectId(row.quest_id),
+          })),
+          options,
+        );
+      }
+      if (rows.points?.length) await points.insertMany(rows.points, options);
+      if (rows.accounts?.length) {
+        await accounts.insertMany(
+          rows.accounts.map((row) => ({
+            ...row,
+            user_id: new Types.ObjectId(),
+            version: 1,
+            transition_id: `synthetic-${row.occurred_at.getTime()}`,
+          })),
+          options,
+        );
+      }
+      if (rows.conversions?.length) {
+        await conversions.insertMany(
+          rows.conversions.map((row) => {
+            const id = `synthetic-${row.current.datetime_conversion.getTime()}`;
+            return { ...row, transition_id: id, provider_conversion_id: id };
+          }),
+          options,
+        );
+      }
+    }
+
     return {
       port: () => port,
       run: transaction.run.bind(transaction),
-      async reset() {
+      async reset(overrides?: Partial<FenceFixtures>) {
         for (const collection of [
           quests,
           fences,
@@ -122,45 +191,76 @@ describeMongo('QuestConfigFencePort on real MongoDB', () => {
         ]) {
           await collection.deleteMany({});
         }
-        const fresh = fenceFixtures();
-        await quests.insertMany(
-          fresh.quests.map((row) => ({
-            ...row,
-            _id: new Types.ObjectId(row._id),
-          })),
-        );
-        await fences.insertMany(fresh.fences);
-        await progress.insertMany(
-          fresh.progress.map((row) => ({
-            quest_id: new Types.ObjectId(row.quest_id),
-          })),
-        );
-        await points.insertMany(fresh.points);
-        await accounts.insertMany(fresh.accounts);
-        await conversions.insertMany(
-          fresh.conversions.map((row, i) => ({
-            ...row,
-            transition_id: `synthetic-${i}`,
-            provider_conversion_id: `synthetic-${i}`,
-          })),
-        );
+        await insert({ ...fenceFixtures(), ...overrides });
       },
-      async stored() {
-        const fence = await fences.findOne({
-          _id: QUEST_TASK_V2_CANONICAL_FENCE_ID,
-        });
-        const quest = await quests.findOne({ _id: target });
-        return {
-          revision: fence!.revision,
-          frozenAt: quest!.task_v2_state_frozen_at,
-          frozenRevision: quest!.task_v2_state_frozen_revision,
-          frozenReason: quest!.task_v2_state_frozen_reason,
-        };
+      insert(rows: Partial<FenceFixtures>, tx: TransactionToken) {
+        return insert(rows, mongoSessionOf(tx));
+      },
+      storedFences: () => fences.find({}).sort({ _id: 1 }).toArray(),
+      async storedFreeze(id: string) {
+        return storedFreeze(
+          await quests.findOne({ _id: new Types.ObjectId(id) }),
+        );
       },
     };
   }
 
   describeQuestConfigFencePortContract('shared contract', harness);
+
+  it.each([
+    { evidence: 'progress', has_progress: true, has_award: false },
+    { evidence: 'award', has_progress: false, has_award: true },
+  ])(
+    'reads $evidence evidence during a Nest-wired config edit',
+    async ({ has_progress, has_award }) => {
+      await harness().reset({
+        progress: has_progress ? fixture.progress : [],
+        points: has_award ? fixture.points : [],
+        accounts: [],
+        conversions: [],
+      });
+      const models = [
+        Quest,
+        QuestSourceConfigFence,
+        QuestTaskProgress,
+        Point,
+        QuestAccountTransition,
+        QuestConversionTransition,
+      ];
+      const moduleRef = await Test.createTestingModule({
+        providers: [
+          QUEST_CONFIG_FENCE_PORT_PROVIDER,
+          QUEST_CONFIG_TRANSACTION_PORT_PROVIDER,
+          QuestTaskStateInspectorService,
+          QuestRevisionFenceService,
+          { provide: getConnectionToken(), useValue: connection },
+          {
+            provide: QuestTaskTransactionService,
+            useValue: { assertEnabledAndReady: async () => undefined },
+          },
+          ...models.map(({ name }) => ({
+            provide: getModelToken(name),
+            useValue: connection.model(name),
+          })),
+        ],
+      }).compile();
+      try {
+        const inspector = moduleRef.get(QuestTaskStateInspectorService);
+        await expect(
+          inspector.withTaskConfigEditFence(
+            String(target),
+            async (state) => state,
+          ),
+        ).resolves.toStrictEqual({
+          has_progress,
+          has_award,
+          has_outbox: false,
+        });
+      } finally {
+        await moduleRef.close();
+      }
+    },
+  );
 
   it('returns the native duplicate from a config edit and rolls back the fence and callback write', async () => {
     const store = harness();
@@ -195,7 +295,15 @@ describeMongo('QuestConfigFencePort on real MongoDB', () => {
       code: 11000,
     });
     await expect(edit).rejects.toBe(nativeError);
-    expect(await store.stored()).toMatchObject({ revision: 4 });
+    expect(await store.storedFences()).toEqual(
+      expect.arrayContaining([
+        {
+          _id: QUEST_TASK_V2_CANONICAL_FENCE_ID,
+          fence_key: QUEST_TASK_V2_CANONICAL_FENCE_ID,
+          revision: 4,
+        },
+      ]),
+    );
     expect(await quests.findOne({ _id: target })).toMatchObject({
       config_revision: 4,
     });
@@ -230,7 +338,9 @@ describeMongo('QuestConfigFencePort on real MongoDB', () => {
       brokenModels[4] as never,
       brokenModels[5] as never,
     );
-    const now = fixture.quests[4].start_date;
+    const now = fixture.quests.find(
+      (row) => row._id === FENCE_TEST_QUEST,
+    )!.start_date;
     const attempts: Array<Parameters<TransactionPort['run']>[0]> = [
       (tx) => broken.readSourceFence(tx),
       (tx) => broken.advanceSourceFence(4, tx),
