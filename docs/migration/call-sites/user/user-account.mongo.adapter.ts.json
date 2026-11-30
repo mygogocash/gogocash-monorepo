@@ -1,14 +1,14 @@
 {
   "file": "user/user-account.mongo.adapter.ts",
   "module": "user",
-  "calls": 6,
+  "calls": 12,
   "inTransaction": 0,
   "moved": true,
   "locked": false,
   "models": [
     {
       "model": "User",
-      "calls": 6,
+      "calls": 12,
       "passingSession": 0
     }
   ]

@@ -1,5 +1,6 @@
 /**
- * The User-model paths in UserService for member identity (#6399 Part 7a).
+ * UserService's member identity and account route data (#6399 Parts 7a and
+ * 7b-1).
  *
  * The service builds the filter and the update. This port sends them
  * unchanged, and `user-account.port.contract.ts` holds every store to what
@@ -29,6 +30,8 @@ export type UserAccountWriteOptions = {
   lean?: boolean;
 };
 
+export type UserAccountProjection = Readonly<Record<string, 1>>;
+
 export abstract class UserAccountPort {
   /** `findOne(filter)`, unprojected. */
   abstract findOne(
@@ -37,6 +40,40 @@ export abstract class UserAccountPort {
 
   /** `findById(id)`, unprojected. */
   abstract findById(id: unknown): Promise<Record<string, unknown> | null>;
+
+  /** Read only the selected stored fields, including _id, without defaults. */
+  abstract findByIdSelect(
+    id: unknown,
+    fields: string,
+  ): Promise<Record<string, unknown> | null>;
+
+  /** Read an inclusive projection of the stored row by id, without defaults. */
+  abstract findByIdProject(
+    id: unknown,
+    projection: UserAccountProjection,
+  ): Promise<Record<string, unknown> | null>;
+
+  /** Read the first match's selected stored fields, without defaults. */
+  abstract findOneSelect(
+    filter: Record<string, unknown>,
+    fields: string,
+  ): Promise<Record<string, unknown> | null>;
+
+  /** A page in store order with the projected paths' hydrated defaults. */
+  abstract findPage(
+    filter: Record<string, unknown>,
+    projection: UserAccountProjection,
+    skip: number,
+    limit: number,
+  ): Promise<Record<string, unknown>[]>;
+
+  /** Count every match, independently of the page size. */
+  abstract countAll(filter: Record<string, unknown>): Promise<number>;
+
+  /** The first hydrated row in store order, or an empty list. */
+  abstract findFirst(
+    filter: Record<string, unknown>,
+  ): Promise<Record<string, unknown>[]>;
 
   /** `countDocuments(filter, { limit })`. */
   abstract count(
