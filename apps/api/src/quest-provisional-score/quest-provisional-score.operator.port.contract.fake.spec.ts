@@ -80,6 +80,10 @@ describeOperatorEvidenceContract('stand-in', () => ({
       session.transaction = undefined;
     }
   },
+  withFailedMoneyRead: async (collection, read) => {
+    store.fail(collection);
+    await read(FAKE_STORE_DOWN);
+  },
   brokenPort: () => {
     const offline = new FakeQuestScoreStore();
     offline.fail('users');

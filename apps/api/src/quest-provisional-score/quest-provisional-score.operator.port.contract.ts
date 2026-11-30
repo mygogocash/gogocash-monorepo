@@ -18,6 +18,10 @@ export const OPERATOR_EVIDENCE_COLLECTIONS = {
 } as const;
 
 export type EvidenceCollection = keyof typeof OPERATOR_EVIDENCE_COLLECTIONS;
+type MoneyEvidenceCollection = Exclude<
+  EvidenceCollection,
+  'offers' | 'projections'
+>;
 type Row = Record<string, unknown>;
 type Fixtures = Partial<Record<EvidenceCollection, Row[]>>;
 
@@ -28,6 +32,10 @@ export interface OperatorEvidenceHarness {
   withAbortedSeed(
     fixtures: Fixtures,
     read: (tx: TransactionToken) => Promise<void>,
+  ): Promise<void>;
+  withFailedMoneyRead(
+    collection: MoneyEvidenceCollection,
+    read: (expectedError: string | RegExp) => Promise<void>,
   ): Promise<void>;
   brokenPort(): QuestProvisionalScoreOperatorPort;
   isStoreFailure(error: unknown): boolean;
@@ -333,6 +341,33 @@ export function describeOperatorEvidenceContract(
       expectPlainRow(snapshot.cashbacks);
       expect(snapshot.cashbacks).toStrictEqual([cashback, otherCashback]);
     });
+
+    const moneyCollections: MoneyEvidenceCollection[] = [
+      'users',
+      'conversions',
+      'points',
+      'withdraws',
+      'usermycashbacks',
+    ];
+
+    it.each(moneyCollections)(
+      'propagates an isolated %s money read failure',
+      async (collection) => {
+        await store.seed({
+          users: [userRow],
+          conversions: [conversionRow],
+          points: [pointRow],
+          withdraws: [withdrawal],
+          usermycashbacks: [cashback],
+        });
+
+        await store.withFailedMoneyRead(collection, async (expectedError) => {
+          await expect(
+            store.port().readMoneyBoundary([conversion], [user]),
+          ).rejects.toThrow(expectedError);
+        });
+      },
+    );
 
     const failingReads = {
       money: (port: QuestProvisionalScoreOperatorPort) =>

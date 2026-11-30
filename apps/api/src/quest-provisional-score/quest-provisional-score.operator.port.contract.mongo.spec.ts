@@ -99,6 +99,26 @@ describeMongo('operator evidence on a MongoDB replica set', () => {
         await session.endSession();
       }
     },
+    withFailedMoneyRead: async (key, read) => {
+      const db = connection.db!;
+      const name = OPERATOR_EVIDENCE_COLLECTIONS[key];
+      const parked = `${name}_parked`;
+      await db.renameCollection(name, parked);
+      try {
+        await db.createCollection(name, {
+          viewOn: parked,
+          // Keep the failure in a predicate so the read's projection cannot omit it.
+          pipeline: [{ $match: { $expr: { $eq: [{ $divide: [1, 0] }, 1] } } }],
+        });
+        try {
+          await read(/divide by zero/);
+        } finally {
+          await db.dropCollection(name);
+        }
+      } finally {
+        await db.renameCollection(parked, name);
+      }
+    },
     brokenPort: () => broken,
     isStoreFailure: (error) =>
       error instanceof Error &&
