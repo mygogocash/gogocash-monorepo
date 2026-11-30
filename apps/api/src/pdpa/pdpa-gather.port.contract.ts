@@ -313,6 +313,9 @@ function sectionRow(
     refs: [storedId(hex(n + 500)), `text-${n}`],
     nested: { ref: storedId(hex(n + 600)), when: AT, note: null },
     meta: withProtoKey(),
+    ...(s.section === 'goGoPassEnrollmentPermits'
+      ? { slot: member === MEMBER ? 2 : 1 }
+      : {}),
     ...(s.wanted ?? {}),
   };
   for (const [key, value] of Object.entries(over)) define(row, key, value);
@@ -490,7 +493,7 @@ export function describePdpaGatherPortContract(
       (_method, s) => {
         it("answers the member's rows whole, ids as text, and no other member's", async () => {
           const wanted = sectionRow(s, 64201, MEMBER);
-          // The decoy differs in the member alone (and its own row ids).
+          // The decoy belongs to another member. Permits also occupy distinct slots.
           await h.store(s.section, [sectionRow(s, 64200, OTHER), wanted]);
 
           const value = await answered(s.read(h.port(), MEMBER));

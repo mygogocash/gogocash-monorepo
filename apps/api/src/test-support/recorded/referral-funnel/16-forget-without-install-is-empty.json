@@ -1,0 +1,27 @@
+{
+  "call": {
+    "method": "delete",
+    "route": "referral-view"
+  },
+  "output": {
+    "status": 200,
+    "body": {
+      "deleted": 0,
+      "deletes_on": null,
+      "held": 0
+    }
+  },
+  "effects": {
+    "commands": [],
+    "logs": [],
+    "consent": {
+      "grantedPurposes": [],
+      "detach": []
+    },
+    "referrallinkopens": [],
+    "referralvisits": [],
+    "referralfunneldays": [],
+    "referralshares": [],
+    "users": []
+  }
+}
