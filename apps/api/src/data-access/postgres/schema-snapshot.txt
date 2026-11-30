@@ -8,6 +8,9 @@ relation app_open_popup_sets_id_seq kind S
 relation attribution_events_row_id_seq kind S
 relation discover_sections_seq_seq kind S
 relation fee_rates_row_id_seq kind S
+relation flash_sale_campaigns_seq_seq kind S
+relation gogosense_merchants_seq_seq kind S
+relation legal_document_revisions_write_order_seq kind S
 relation market_app_chrome_id_seq kind S
 relation market_home_layout_id_seq kind S
 relation ops_alert_deliveries_id_seq kind S
@@ -274,6 +277,52 @@ table brand_routes
   index brand_route_country_integration_unique CREATE UNIQUE INDEX brand_route_country_integration_unique ON <schema>.brand_routes USING btree (brand_id, country, integration_id)
   index brand_route_resolver_priority CREATE INDEX brand_route_resolver_priority ON <schema>.brand_routes USING btree (brand_id, country, enabled, priority, created_at)
   index brand_routes_pkey CREATE UNIQUE INDEX brand_routes_pkey ON <schema>.brand_routes USING btree (id)
+table brand_terms_versions
+  column id text COLLATE "C" NOT NULL
+  column scope text COLLATE "C"
+  column effective_from timestamp with time zone
+  column effective_from_kind text COLLATE "C"
+  column effective_from_raw jsonb
+  column before jsonb
+  column after jsonb
+  column actor_id text COLLATE "C"
+  column actor_id_is_null boolean
+  column actor_label jsonb
+  column actor_role jsonb
+  column fee_rate_id text COLLATE "C"
+  column offer_ref text COLLATE "C"
+  column offer_source text COLLATE "C"
+  column offer_id exact_decimal
+  column offer_id_kind text COLLATE "C"
+  column offer_id_text text COLLATE "C"
+  column recorded_at timestamp with time zone
+  column version integer
+  column extra jsonb
+  constraint brand_terms_versions_actor_id_null_marker CHECK (actor_id_is_null IS NULL OR actor_id_is_null AND actor_id IS NULL)
+  constraint brand_terms_versions_effective_from_kind CHECK (
+CASE effective_from_kind
+    WHEN 'date'::text THEN effective_from IS NOT NULL AND effective_from_raw IS NULL
+    WHEN 'string'::text THEN effective_from IS NULL AND jsonb_typeof(effective_from_raw) = 'string'::text
+    WHEN 'number'::text THEN effective_from IS NULL AND jsonb_typeof(effective_from_raw) = 'number'::text
+    WHEN 'null'::text THEN effective_from IS NULL AND effective_from_raw IS NULL
+    ELSE effective_from_kind IS NULL AND effective_from IS NULL AND effective_from_raw IS NULL
+END IS TRUE)
+  constraint brand_terms_versions_extra_object CHECK ((extra IS NULL OR jsonb_typeof(extra) = 'object'::text AND extra <> '{}'::jsonb) IS TRUE)
+  constraint brand_terms_versions_extra_undeclared CHECK ((extra IS NULL OR NOT extra ?| ARRAY['_id'::text, '__v'::text, 'scope'::text, 'effective_from'::text, 'before'::text, 'after'::text, 'actor_id'::text, 'actor_label'::text, 'actor_role'::text, 'fee_rate_id'::text, 'offer_ref'::text, 'offer_source'::text, 'offer_id'::text, 'recorded_at'::text]) IS TRUE)
+  constraint brand_terms_versions_fee_rate_id_hex CHECK (fee_rate_id ~ '^[0-9a-f]{24}$'::text)
+  constraint brand_terms_versions_id_hex CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint brand_terms_versions_id_not_null NOT NULL id
+  constraint brand_terms_versions_offer_id_kind CHECK (
+CASE offer_id_kind
+    WHEN 'number'::text THEN offer_id IS NOT NULL AND offer_id_text IS NULL
+    WHEN 'string'::text THEN offer_id IS NULL AND offer_id_text IS NOT NULL
+    WHEN 'null'::text THEN offer_id IS NULL AND offer_id_text IS NULL
+    ELSE offer_id_kind IS NULL AND offer_id IS NULL AND offer_id_text IS NULL
+END IS TRUE)
+  constraint brand_terms_versions_offer_ref_hex CHECK (offer_ref ~ '^[0-9a-f]{24}$'::text)
+  constraint brand_terms_versions_pkey PRIMARY KEY (id)
+  index brand_terms_versions_pkey CREATE UNIQUE INDEX brand_terms_versions_pkey ON <schema>.brand_terms_versions USING btree (id)
+  index scope_1_offer_source_1_offer_id_1_effective_from_1 CREATE INDEX scope_1_offer_source_1_offer_id_1_effective_from_1 ON <schema>.brand_terms_versions USING btree (scope NULLS FIRST, offer_source NULLS FIRST, offer_id NULLS FIRST, effective_from NULLS FIRST)
 table brands
   column id text COLLATE "C" NOT NULL
   column brand_name text COLLATE "C"
@@ -887,6 +936,46 @@ END IS TRUE)
   constraint uniq_fee_rates_row_id UNIQUE (row_id)
   index fee_rates_pkey CREATE UNIQUE INDEX fee_rates_pkey ON <schema>.fee_rates USING btree (id)
   index uniq_fee_rates_row_id CREATE UNIQUE INDEX uniq_fee_rates_row_id ON <schema>.fee_rates USING btree (row_id)
+table flash_sale_campaigns
+  column id text COLLATE "C" NOT NULL
+  column seq bigint NOT NULL GENERATED ALWAYS AS IDENTITY
+  column market text COLLATE "C"
+  column title text NOT NULL
+  column subtitle text
+  column starts_at timestamp with time zone
+  column ends_at timestamp with time zone NOT NULL
+  column enabled boolean NOT NULL
+  column items jsonb
+  column appearance jsonb
+  column created_by text NOT NULL
+  column updated_by text NOT NULL
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  column version integer
+  constraint flash_sale_campaigns_created_by_not_null NOT NULL created_by
+  constraint flash_sale_campaigns_enabled_not_null NOT NULL enabled
+  constraint flash_sale_campaigns_ends_at_not_null NOT NULL ends_at
+  constraint flash_sale_campaigns_id_not_null NOT NULL id
+  constraint flash_sale_campaigns_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint flash_sale_campaigns_market_check CHECK (market ~ '^[A-Z]{2}$'::text)
+  constraint flash_sale_campaigns_pkey PRIMARY KEY (id)
+  constraint flash_sale_campaigns_seq_key UNIQUE (seq)
+  constraint flash_sale_campaigns_seq_not_null NOT NULL seq
+  constraint flash_sale_campaigns_subtitle_len CHECK (char_length(subtitle) <= 60)
+  constraint flash_sale_campaigns_title_len CHECK (char_length(title) <= 40)
+  constraint flash_sale_campaigns_title_not_null NOT NULL title
+  constraint flash_sale_campaigns_updated_by_not_null NOT NULL updated_by
+  constraint flash_sale_campaigns_window_check CHECK (starts_at < ends_at)
+  index flash_sale_campaigns_pkey CREATE UNIQUE INDEX flash_sale_campaigns_pkey ON <schema>.flash_sale_campaigns USING btree (id)
+  index flash_sale_campaigns_seq_key CREATE UNIQUE INDEX flash_sale_campaigns_seq_key ON <schema>.flash_sale_campaigns USING btree (seq)
+  index flash_sale_market_window CREATE INDEX flash_sale_market_window ON <schema>.flash_sale_campaigns USING btree (market, enabled, starts_at, ends_at)
+table flash_sale_market_locks
+  column id text COLLATE "C" NOT NULL
+  column rev double precision NOT NULL
+  constraint flash_sale_market_locks_id_not_null NOT NULL id
+  constraint flash_sale_market_locks_pkey PRIMARY KEY (id)
+  constraint flash_sale_market_locks_rev_not_null NOT NULL rev
+  index flash_sale_market_locks_pkey CREATE UNIQUE INDEX flash_sale_market_locks_pkey ON <schema>.flash_sale_market_locks USING btree (id)
 table gogopass_benefit_redemptions
   column id text COLLATE "C" NOT NULL
   column user_id text COLLATE "C" NOT NULL
@@ -922,6 +1011,204 @@ table gogopass_benefit_redemptions
   index gogopass_benefit_redemptions_pkey CREATE UNIQUE INDEX gogopass_benefit_redemptions_pkey ON <schema>.gogopass_benefit_redemptions USING btree (id)
   index uniq_gogopass_monthly_benefit_slot CREATE UNIQUE INDEX uniq_gogopass_monthly_benefit_slot ON <schema>.gogopass_benefit_redemptions USING btree (user_id, benefit_key, period_start, slot) NULLS NOT DISTINCT
   index uniq_gogopass_withdraw_benefit CREATE UNIQUE INDEX uniq_gogopass_withdraw_benefit ON <schema>.gogopass_benefit_redemptions USING btree (withdraw_id, benefit_key) NULLS NOT DISTINCT
+table gogosense_activation_events
+  column id text COLLATE "C" NOT NULL
+  column user_id text COLLATE "C"
+  column user_id_kind text COLLATE "C"
+  column detection_event_id text COLLATE "C"
+  column merchant_id text COLLATE "C"
+  column offer_id double precision
+  column network_merchant_id double precision
+  column provider_offer_id double precision
+  column provider_offer_id_text text
+  column provider_merchant_id double precision
+  column catalog_offer_id bigint
+  column catalog_offer_source text COLLATE "C"
+  column catalog_max_cap exact_decimal
+  column catalog_currency text
+  column catalog_policy_version bigint
+  column tracking_days integer
+  column confirm_days integer
+  column retention_days integer
+  column source text COLLATE "C"
+  column deeplink text
+  column expires_at timestamp with time zone
+  column expires_at_kind text COLLATE "C"
+  column expires_at_text text
+  column null_fields text[] COLLATE "C"
+  column extra jsonb
+  column version integer
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint gogosense_activation_events_id_not_null NOT NULL id
+  constraint gogosense_activation_events_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint gogosense_activation_events_pkey PRIMARY KEY (id)
+  constraint gogosense_activations_catalog_currency CHECK (char_length(catalog_currency) >= 3 AND char_length(catalog_currency) <= 8)
+  constraint gogosense_activations_catalog_max_cap CHECK (catalog_max_cap::numeric >= 0::numeric)
+  constraint gogosense_activations_catalog_offer_source CHECK (catalog_offer_source = 'manual'::text)
+  constraint gogosense_activations_catalog_policy_version CHECK (catalog_policy_version >= 1)
+  constraint gogosense_activations_confirm_days CHECK (confirm_days >= 1 AND confirm_days <= 365)
+  constraint gogosense_activations_expires_at_kind CHECK (
+CASE
+    WHEN expires_at_kind IS NULL OR expires_at_kind = 'null'::text THEN expires_at IS NULL AND expires_at_text IS NULL
+    WHEN expires_at_kind = 'date'::text THEN expires_at IS NOT NULL AND expires_at_text IS NULL
+    WHEN expires_at_kind = 'text'::text THEN expires_at IS NULL AND expires_at_text IS NOT NULL
+    ELSE false
+END IS TRUE)
+  constraint gogosense_activations_extra_object CHECK (extra IS NULL OR jsonb_typeof(extra) = 'object'::text)
+  constraint gogosense_activations_null_fields CHECK ((null_fields IS NULL OR null_fields <@ ARRAY['detection_event_id'::text, 'offer_id'::text, 'provider_offer_id'::text, 'source'::text] AND (NOT ('detection_event_id'::text = ANY (null_fields)) OR detection_event_id IS NULL) AND (NOT ('offer_id'::text = ANY (null_fields)) OR offer_id IS NULL) AND (NOT ('provider_offer_id'::text = ANY (null_fields)) OR provider_offer_id IS NULL AND provider_offer_id_text IS NULL) AND (NOT ('source'::text = ANY (null_fields)) OR source IS NULL)) IS TRUE)
+  constraint gogosense_activations_provider_offer_id_kind CHECK (provider_offer_id IS NULL OR provider_offer_id_text IS NULL)
+  constraint gogosense_activations_retention_days CHECK (retention_days >= 1 AND retention_days <= 730)
+  constraint gogosense_activations_tracking_days CHECK (tracking_days >= 1 AND tracking_days <= 365)
+  constraint gogosense_activations_user_id_kind CHECK (
+CASE
+    WHEN user_id_kind IS NULL THEN user_id IS NULL
+    WHEN user_id_kind = 'string'::text THEN user_id IS NOT NULL
+    WHEN user_id_kind = 'objectid'::text THEN user_id ~ '^[0-9a-f]{24}$'::text
+    ELSE false
+END IS TRUE)
+  index gogosense_activation_events_pkey CREATE UNIQUE INDEX gogosense_activation_events_pkey ON <schema>.gogosense_activation_events USING btree (id)
+  index gogosense_activations_detection_idx CREATE INDEX gogosense_activations_detection_idx ON <schema>.gogosense_activation_events USING btree (detection_event_id)
+  index gogosense_activations_member_timeline_idx CREATE INDEX gogosense_activations_member_timeline_idx ON <schema>.gogosense_activation_events USING btree (user_id, user_id_kind, created_at DESC NULLS LAST)
+  index gogosense_activations_merchant_idx CREATE INDEX gogosense_activations_merchant_idx ON <schema>.gogosense_activation_events USING btree (merchant_id)
+  index user_id_1_detection_event_id_1 CREATE UNIQUE INDEX user_id_1_detection_event_id_1 ON <schema>.gogosense_activation_events USING btree (user_id, user_id_kind, detection_event_id) NULLS NOT DISTINCT WHERE (detection_event_id IS NOT NULL)
+table gogosense_detection_events
+  column id text COLLATE "C" NOT NULL
+  column user_id text COLLATE "C" NOT NULL
+  column detection_method text NOT NULL
+  column merchant_id text COLLATE "C"
+  column merchant_name text
+  column brand_slug text COLLATE "C"
+  column offer_id double precision
+  column network_merchant_id double precision
+  column cashback_rate text
+  column confidence_score exact_decimal
+  column matched boolean
+  column package_name text
+  column url text
+  column notification_text text
+  column screenshot_job_id text
+  column observed_at timestamp with time zone
+  column platform text
+  column app_version text
+  column recommended_action text NOT NULL
+  column expires_at timestamp with time zone
+  column null_fields text[] COLLATE "C"
+  column version integer
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint gogosense_detection_events_detection_method_not_null NOT NULL detection_method
+  constraint gogosense_detection_events_id_not_null NOT NULL id
+  constraint gogosense_detection_events_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint gogosense_detection_events_pkey PRIMARY KEY (id)
+  constraint gogosense_detection_events_recommended_action_not_null NOT NULL recommended_action
+  constraint gogosense_detection_events_user_id_not_null NOT NULL user_id
+  constraint gogosense_detections_null_fields CHECK ((null_fields IS NULL OR null_fields <@ ARRAY['observed_at'::text, 'expires_at'::text, 'package_name'::text, 'url'::text, 'notification_text'::text, 'screenshot_job_id'::text, 'app_version'::text] AND (NOT ('observed_at'::text = ANY (null_fields)) OR observed_at IS NULL) AND (NOT ('expires_at'::text = ANY (null_fields)) OR expires_at IS NULL) AND (NOT ('package_name'::text = ANY (null_fields)) OR package_name IS NULL) AND (NOT ('url'::text = ANY (null_fields)) OR url IS NULL) AND (NOT ('notification_text'::text = ANY (null_fields)) OR notification_text IS NULL) AND (NOT ('screenshot_job_id'::text = ANY (null_fields)) OR screenshot_job_id IS NULL) AND (NOT ('app_version'::text = ANY (null_fields)) OR app_version IS NULL)) IS TRUE)
+  index gogosense_detection_events_pkey CREATE UNIQUE INDEX gogosense_detection_events_pkey ON <schema>.gogosense_detection_events USING btree (id)
+  index gogosense_detections_member_merchant_idx CREATE INDEX gogosense_detections_member_merchant_idx ON <schema>.gogosense_detection_events USING btree (user_id, merchant_id)
+  index gogosense_detections_member_timeline_idx CREATE INDEX gogosense_detections_member_timeline_idx ON <schema>.gogosense_detection_events USING btree (user_id, observed_at DESC NULLS LAST)
+  index gogosense_detections_merchant_idx CREATE INDEX gogosense_detections_merchant_idx ON <schema>.gogosense_detection_events USING btree (merchant_id)
+table gogosense_merchants
+  column id text COLLATE "C" NOT NULL
+  column seq bigint NOT NULL GENERATED ALWAYS AS IDENTITY
+  column merchant_id text COLLATE "C" NOT NULL
+  column brand_id text COLLATE "C" NOT NULL
+  column brand_slug text COLLATE "C" NOT NULL
+  column merchant_name text NOT NULL
+  column android_packages text[] COLLATE "C"
+  column domains text[] COLLATE "C"
+  column offer_id double precision
+  column network_merchant_id double precision
+  column cashback_rate text
+  column affiliate_network text COLLATE "C"
+  column supported_platforms text[] COLLATE "C"
+  column enabled boolean
+  column confidence_threshold exact_decimal
+  column supply_status text COLLATE "C"
+  column supply_blocker text
+  column version integer
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint gogosense_merchants_brand_id_not_null NOT NULL brand_id
+  constraint gogosense_merchants_brand_slug_not_null NOT NULL brand_slug
+  constraint gogosense_merchants_id_not_null NOT NULL id
+  constraint gogosense_merchants_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint gogosense_merchants_merchant_id_not_null NOT NULL merchant_id
+  constraint gogosense_merchants_merchant_name_not_null NOT NULL merchant_name
+  constraint gogosense_merchants_pkey PRIMARY KEY (id)
+  constraint gogosense_merchants_seq_key UNIQUE (seq)
+  constraint gogosense_merchants_seq_not_null NOT NULL seq
+  constraint gogosense_merchants_supply_status CHECK (supply_status = ANY (ARRAY['catalog_offer'::text, 'partner_required'::text]))
+  constraint merchant_id_1 UNIQUE (merchant_id)
+  index gogosense_merchants_android_packages_idx CREATE INDEX gogosense_merchants_android_packages_idx ON <schema>.gogosense_merchants USING gin (android_packages)
+  index gogosense_merchants_domains_idx CREATE INDEX gogosense_merchants_domains_idx ON <schema>.gogosense_merchants USING gin (domains)
+  index gogosense_merchants_enabled_seq_idx CREATE INDEX gogosense_merchants_enabled_seq_idx ON <schema>.gogosense_merchants USING btree (enabled, seq)
+  index gogosense_merchants_pkey CREATE UNIQUE INDEX gogosense_merchants_pkey ON <schema>.gogosense_merchants USING btree (id)
+  index gogosense_merchants_seq_key CREATE UNIQUE INDEX gogosense_merchants_seq_key ON <schema>.gogosense_merchants USING btree (seq)
+  index merchant_id_1 CREATE UNIQUE INDEX merchant_id_1 ON <schema>.gogosense_merchants USING btree (merchant_id)
+table gogosense_screenshot_jobs
+  column id text COLLATE "C" NOT NULL
+  column user_id text COLLATE "C" NOT NULL
+  column status text
+  column upload_url text
+  column extracted_text text
+  column merchant_id text
+  column confidence_score exact_decimal
+  column expires_at timestamp with time zone NOT NULL
+  column version integer
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint gogosense_screenshot_jobs_expires_at_not_null NOT NULL expires_at
+  constraint gogosense_screenshot_jobs_id_not_null NOT NULL id
+  constraint gogosense_screenshot_jobs_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint gogosense_screenshot_jobs_pkey PRIMARY KEY (id)
+  constraint gogosense_screenshot_jobs_user_id_not_null NOT NULL user_id
+  index gogosense_screenshot_jobs_pkey CREATE UNIQUE INDEX gogosense_screenshot_jobs_pkey ON <schema>.gogosense_screenshot_jobs USING btree (id)
+  index gogosense_screenshots_member_expiry_idx CREATE INDEX gogosense_screenshots_member_expiry_idx ON <schema>.gogosense_screenshot_jobs USING btree (user_id, expires_at)
+  index gogosense_screenshots_member_timeline_idx CREATE INDEX gogosense_screenshots_member_timeline_idx ON <schema>.gogosense_screenshot_jobs USING btree (user_id, created_at DESC NULLS LAST)
+table gogosense_user_settings
+  column id text COLLATE "C" NOT NULL
+  column user_id text COLLATE "C" NOT NULL
+  column user_id_kind text COLLATE "C" NOT NULL
+  column enabled boolean
+  column enabled_present boolean NOT NULL
+  column usage_stats_enabled boolean
+  column usage_stats_enabled_present boolean NOT NULL
+  column notification_listener_enabled boolean
+  column notification_listener_enabled_present boolean NOT NULL
+  column screenshot_recovery_enabled boolean
+  column screenshot_recovery_enabled_present boolean NOT NULL
+  column background_prompts_enabled boolean
+  column background_prompts_enabled_present boolean NOT NULL
+  column extra jsonb
+  column version integer
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint gogosense_settings_background_prompts_enabled_presence CHECK (background_prompts_enabled_present OR background_prompts_enabled IS NULL)
+  constraint gogosense_settings_enabled_presence CHECK (enabled_present OR enabled IS NULL)
+  constraint gogosense_settings_extra_object CHECK (extra IS NULL OR jsonb_typeof(extra) = 'object'::text)
+  constraint gogosense_settings_notification_listener_enabled_presence CHECK (notification_listener_enabled_present OR notification_listener_enabled IS NULL)
+  constraint gogosense_settings_screenshot_recovery_enabled_presence CHECK (screenshot_recovery_enabled_present OR screenshot_recovery_enabled IS NULL)
+  constraint gogosense_settings_usage_stats_enabled_presence CHECK (usage_stats_enabled_present OR usage_stats_enabled IS NULL)
+  constraint gogosense_settings_user_id_kind CHECK (
+CASE user_id_kind
+    WHEN 'string'::text THEN user_id IS NOT NULL
+    WHEN 'objectid'::text THEN user_id ~ '^[0-9a-f]{24}$'::text
+    ELSE false
+END IS TRUE)
+  constraint gogosense_user_settings_background_prompts_enabled_pre_not_null NOT NULL background_prompts_enabled_present
+  constraint gogosense_user_settings_enabled_present_not_null NOT NULL enabled_present
+  constraint gogosense_user_settings_id_not_null NOT NULL id
+  constraint gogosense_user_settings_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint gogosense_user_settings_notification_listener_enabled__not_null NOT NULL notification_listener_enabled_present
+  constraint gogosense_user_settings_pkey PRIMARY KEY (id)
+  constraint gogosense_user_settings_screenshot_recovery_enabled_pr_not_null NOT NULL screenshot_recovery_enabled_present
+  constraint gogosense_user_settings_usage_stats_enabled_present_not_null NOT NULL usage_stats_enabled_present
+  constraint gogosense_user_settings_user_id_kind_not_null NOT NULL user_id_kind
+  constraint gogosense_user_settings_user_id_not_null NOT NULL user_id
+  constraint user_id_1 UNIQUE (user_id, user_id_kind)
+  index gogosense_user_settings_pkey CREATE UNIQUE INDEX gogosense_user_settings_pkey ON <schema>.gogosense_user_settings USING btree (id)
+  index user_id_1 CREATE UNIQUE INDEX user_id_1 ON <schema>.gogosense_user_settings USING btree (user_id, user_id_kind)
 table involve_campaigns
   column id text COLLATE "C" NOT NULL
   column source text COLLATE "C"
@@ -1114,6 +1401,97 @@ table landing_rail_configs
   constraint uniq_railid_market UNIQUE NULLS NOT DISTINCT (rail_id, market)
   index landing_rail_configs_pkey CREATE UNIQUE INDEX landing_rail_configs_pkey ON <schema>.landing_rail_configs USING btree (id)
   index uniq_railid_market CREATE UNIQUE INDEX uniq_railid_market ON <schema>.landing_rail_configs USING btree (rail_id, market) NULLS NOT DISTINCT
+table legal_document_revisions
+  column id text COLLATE "C" NOT NULL
+  column slug text COLLATE "C" NOT NULL
+  column type text COLLATE "C" NOT NULL
+  column title text
+  column title_kind text COLLATE "C" NOT NULL
+  column title_number jsonb
+  column version text COLLATE "C" NOT NULL
+  column effective_at timestamp with time zone
+  column effective_at_kind text COLLATE "C" NOT NULL
+  column effective_at_text text
+  column markdown text NOT NULL
+  column content_sha256 text COLLATE "C" NOT NULL
+  column publication_status text COLLATE "C" NOT NULL
+  column revision integer NOT NULL
+  column navigation jsonb NOT NULL
+  column created_by text
+  column updated_by text
+  column published_at timestamp with time zone
+  column published_by text
+  column publish_request_key text COLLATE "C"
+  column publish_payload_hash text COLLATE "C"
+  column cancelled_at timestamp with time zone
+  column cancelled_by text
+  column cancellation_reason text
+  column mongo_version integer
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  column write_order bigint NOT NULL GENERATED ALWAYS AS IDENTITY
+  constraint legal_document_revisions_cancellation_reason_max CHECK (char_length(cancellation_reason) <= 500)
+  constraint legal_document_revisions_content_sha256_not_null NOT NULL content_sha256
+  constraint legal_document_revisions_content_sha256_shape CHECK (content_sha256 ~ '^[a-f0-9]{64}$'::text)
+  constraint legal_document_revisions_effective_at_kind_not_null NOT NULL effective_at_kind
+  constraint legal_document_revisions_effective_at_shape CHECK (
+CASE effective_at_kind
+    WHEN 'date'::text THEN effective_at IS NOT NULL AND effective_at_text IS NULL
+    WHEN 'string'::text THEN effective_at IS NULL AND effective_at_text IS NOT NULL
+    ELSE false
+END IS TRUE)
+  constraint legal_document_revisions_id_not_null NOT NULL id
+  constraint legal_document_revisions_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint legal_document_revisions_markdown_not_null NOT NULL markdown
+  constraint legal_document_revisions_navigation_not_null NOT NULL navigation
+  constraint legal_document_revisions_pkey PRIMARY KEY (id)
+  constraint legal_document_revisions_publication_status_not_null NOT NULL publication_status
+  constraint legal_document_revisions_publish_payload_hash_shape CHECK (publish_payload_hash ~ '^[a-f0-9]{64}$'::text)
+  constraint legal_document_revisions_revision_not_null NOT NULL revision
+  constraint legal_document_revisions_slug_not_null NOT NULL slug
+  constraint legal_document_revisions_status_known CHECK (publication_status = ANY (ARRAY['draft'::text, 'scheduled'::text, 'published'::text, 'cancelled'::text]))
+  constraint legal_document_revisions_title_kind_not_null NOT NULL title_kind
+  constraint legal_document_revisions_title_shape CHECK (
+CASE title_kind
+    WHEN 'string'::text THEN title IS NOT NULL AND title_number IS NULL
+    WHEN 'number'::text THEN title IS NULL AND jsonb_typeof(title_number) = 'number'::text
+    ELSE false
+END IS TRUE)
+  constraint legal_document_revisions_type_known CHECK (type = ANY (ARRAY['general'::text, 'terms_of_service'::text, 'privacy_notice'::text]))
+  constraint legal_document_revisions_type_not_null NOT NULL type
+  constraint legal_document_revisions_version_not_null NOT NULL version
+  constraint legal_document_revisions_write_order_not_null NOT NULL write_order
+  index legal_document_revisions_pkey CREATE UNIQUE INDEX legal_document_revisions_pkey ON <schema>.legal_document_revisions USING btree (id)
+  index slug_1 CREATE INDEX slug_1 ON <schema>.legal_document_revisions USING btree (slug)
+  index slug_1_publication_status_1_effective_at_-1__id_-1 CREATE INDEX "slug_1_publication_status_1_effective_at_-1__id_-1" ON <schema>.legal_document_revisions USING btree (slug, publication_status, effective_at DESC, id DESC)
+  index type_1_publication_status_1_effective_at_-1__id_-1 CREATE INDEX "type_1_publication_status_1_effective_at_-1__id_-1" ON <schema>.legal_document_revisions USING btree (type, publication_status, effective_at DESC, id DESC)
+  index uniq_editable_legal_draft_per_slug CREATE UNIQUE INDEX uniq_editable_legal_draft_per_slug ON <schema>.legal_document_revisions USING btree (slug) NULLS NOT DISTINCT WHERE (publication_status = 'draft'::text)
+  index uniq_legal_document_version CREATE UNIQUE INDEX uniq_legal_document_version ON <schema>.legal_document_revisions USING btree (slug, version) NULLS NOT DISTINCT
+  index uniq_legal_publish_request_key CREATE UNIQUE INDEX uniq_legal_publish_request_key ON <schema>.legal_document_revisions USING btree (publish_request_key) NULLS NOT DISTINCT WHERE (publish_request_key IS NOT NULL)
+table legal_documents
+  column id text COLLATE "C" NOT NULL
+  column slug text COLLATE "C" NOT NULL
+  column type text COLLATE "C" NOT NULL
+  column singleton_key text COLLATE "C"
+  column market text COLLATE "C"
+  column revision integer NOT NULL
+  column archived_at timestamp with time zone
+  column archived_at_is_null boolean
+  column archived_by text
+  column mongo_version integer
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint legal_documents_archived_at_shape CHECK (archived_at_is_null IS NULL OR archived_at_is_null IS TRUE AND archived_at IS NULL)
+  constraint legal_documents_id_not_null NOT NULL id
+  constraint legal_documents_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint legal_documents_pkey PRIMARY KEY (id)
+  constraint legal_documents_revision_not_null NOT NULL revision
+  constraint legal_documents_slug_not_null NOT NULL slug
+  constraint legal_documents_type_known CHECK (type = ANY (ARRAY['general'::text, 'terms_of_service'::text, 'privacy_notice'::text]))
+  constraint legal_documents_type_not_null NOT NULL type
+  index legal_documents_pkey CREATE UNIQUE INDEX legal_documents_pkey ON <schema>.legal_documents USING btree (id)
+  index uniq_legal_document_singleton_market CREATE UNIQUE INDEX uniq_legal_document_singleton_market ON <schema>.legal_documents USING btree (singleton_key, market) NULLS NOT DISTINCT WHERE (singleton_key IS NOT NULL)
+  index uniq_legal_document_slug CREATE UNIQUE INDEX uniq_legal_document_slug ON <schema>.legal_documents USING btree (slug) NULLS NOT DISTINCT
 table market_app_chrome
   column id bigint NOT NULL GENERATED ALWAYS AS IDENTITY
   column market text NOT NULL
@@ -1347,6 +1725,73 @@ END IS TRUE)
   index missionorder_dedupe_key_unique CREATE UNIQUE INDEX missionorder_dedupe_key_unique ON <schema>.mission_orders USING btree (dedupe_key) NULLS NOT DISTINCT WHERE (dedupe_key IS NOT NULL)
   index missionorder_migration_provenance_unique CREATE UNIQUE INDEX missionorder_migration_provenance_unique ON <schema>.mission_orders USING btree (legacy_collection, legacy_id) NULLS NOT DISTINCT WHERE ((legacy_collection IS NOT NULL) AND (legacy_id IS NOT NULL))
   index missionorder_seed_record_key_unique CREATE UNIQUE INDEX missionorder_seed_record_key_unique ON <schema>.mission_orders USING btree (seed_record_key) NULLS NOT DISTINCT WHERE (seed_record_key IS NOT NULL)
+table notification_campaigns
+  column id text COLLATE "C" NOT NULL
+  column name text
+  column market text COLLATE "C"
+  column status text COLLATE "C"
+  column copy jsonb
+  column audience jsonb
+  column channels text[] COLLATE "C"
+  column path text
+  column scheduled_at timestamp with time zone
+  column scheduled_at_is_null boolean
+  column scheduled_recipient_count exact_decimal
+  column schedule_actual_recipient_count bigint
+  column schedule_review_reason text COLLATE "C"
+  column schedule_lease_token text COLLATE "C"
+  column schedule_lease_expires_at timestamp with time zone
+  column schedule_lease_expires_at_is_null boolean
+  column schedule_attempts bigint
+  column send_token text COLLATE "C"
+  column send_started_at timestamp with time zone
+  column send_started_at_is_null boolean
+  column sent_at timestamp with time zone
+  column sent_at_is_null boolean
+  column cancelled_at timestamp with time zone
+  column cancelled_at_is_null boolean
+  column recipient_count bigint
+  column dispatched_count bigint
+  column sent_by text COLLATE "C"
+  column category text COLLATE "C"
+  column expires_at timestamp with time zone
+  column retracted_at timestamp with time zone
+  column retracted_at_is_null boolean
+  column retracted_by text COLLATE "C"
+  column retract_reason text
+  column created_by text COLLATE "C"
+  column updated_by text COLLATE "C"
+  column approved_by text COLLATE "C"
+  column approved_at timestamp with time zone
+  column approved_content_hash text COLLATE "C"
+  column send_back_note text
+  column send_back_by text COLLATE "C"
+  column send_back_at timestamp with time zone
+  column approval_required boolean
+  column audience_audit jsonb
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  column version integer
+  constraint notification_campaigns_cancelled_at_null_marker CHECK (cancelled_at_is_null IS NULL OR cancelled_at_is_null IS TRUE AND cancelled_at IS NULL)
+  constraint notification_campaigns_category_valid CHECK (category = ANY (ARRAY['service'::text, 'promotional'::text]))
+  constraint notification_campaigns_channels_valid CHECK (channels <@ ARRAY['push'::text, 'email'::text, 'inbox'::text])
+  constraint notification_campaigns_dispatched_count_min CHECK (dispatched_count >= 0)
+  constraint notification_campaigns_id_not_null NOT NULL id
+  constraint notification_campaigns_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint notification_campaigns_pkey PRIMARY KEY (id)
+  constraint notification_campaigns_recipient_count_min CHECK (recipient_count >= 0)
+  constraint notification_campaigns_retracted_at_null_marker CHECK (retracted_at_is_null IS NULL OR retracted_at_is_null IS TRUE AND retracted_at IS NULL)
+  constraint notification_campaigns_schedule_actual_recipient_count_min CHECK (schedule_actual_recipient_count >= 0)
+  constraint notification_campaigns_schedule_attempts_min CHECK (schedule_attempts >= 0)
+  constraint notification_campaigns_schedule_lease_expires_at_null_marker CHECK (schedule_lease_expires_at_is_null IS NULL OR schedule_lease_expires_at_is_null IS TRUE AND schedule_lease_expires_at IS NULL)
+  constraint notification_campaigns_scheduled_at_null_marker CHECK (scheduled_at_is_null IS NULL OR scheduled_at_is_null IS TRUE AND scheduled_at IS NULL)
+  constraint notification_campaigns_scheduled_recipient_count_min CHECK (scheduled_recipient_count::numeric >= 0::numeric)
+  constraint notification_campaigns_scheduled_recipient_count_whole CHECK (scheduled_recipient_count::numeric = trunc(scheduled_recipient_count::numeric))
+  constraint notification_campaigns_send_started_at_null_marker CHECK (send_started_at_is_null IS NULL OR send_started_at_is_null IS TRUE AND send_started_at IS NULL)
+  constraint notification_campaigns_sent_at_null_marker CHECK (sent_at_is_null IS NULL OR sent_at_is_null IS TRUE AND sent_at IS NULL)
+  index notification_campaigns_market_recent CREATE INDEX notification_campaigns_market_recent ON <schema>.notification_campaigns USING btree (market, created_at DESC NULLS LAST)
+  index notification_campaigns_pkey CREATE UNIQUE INDEX notification_campaigns_pkey ON <schema>.notification_campaigns USING btree (id)
+  index notification_campaigns_schedule_due CREATE INDEX notification_campaigns_schedule_due ON <schema>.notification_campaigns USING btree (status, scheduled_at, schedule_lease_expires_at)
 table offers
   column id text COLLATE "C" NOT NULL
   column offer_id bigint
@@ -1522,6 +1967,92 @@ table ops_alert_deliveries
   index ops_alert_deliveries_pkey CREATE UNIQUE INDEX ops_alert_deliveries_pkey ON <schema>.ops_alert_deliveries USING btree (id)
   index ops_alert_deliveries_provider_message_id_idx CREATE INDEX ops_alert_deliveries_provider_message_id_idx ON <schema>.ops_alert_deliveries USING btree (provider_message_id)
   index uniq_ops_alert_delivery_idempotency_key CREATE UNIQUE INDEX uniq_ops_alert_delivery_idempotency_key ON <schema>.ops_alert_deliveries USING btree (idempotency_key) WHERE ((idempotency_key IS NOT NULL) AND (idempotency_key <> ''::text))
+table partner_feed_baselines
+  column id text COLLATE "C" NOT NULL
+  column last_good_count double precision
+  column last_good_at timestamp with time zone
+  column last_refused_count double precision
+  column last_refused_at timestamp with time zone
+  column last_refused_why text COLLATE "C"
+  column accepted_count double precision
+  column accepted_previous_count double precision
+  column accepted_refused_at timestamp with time zone
+  column accepted_at timestamp with time zone
+  column accepted_by_id text
+  column accepted_by_label text
+  column accepted_reason text
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  column version integer
+  column raw_fields jsonb
+  constraint partner_feed_baselines_id_not_null NOT NULL id
+  constraint partner_feed_baselines_pkey PRIMARY KEY (id)
+  constraint pfb_accepted_by_id_length CHECK (char_length(accepted_by_id) <= 128)
+  constraint pfb_accepted_by_label_length CHECK (char_length(accepted_by_label) <= 320)
+  constraint pfb_accepted_reason_length CHECK (char_length(accepted_reason) <= 500)
+  constraint pfb_raw_fields_overlap CHECK ((raw_fields IS NULL OR NOT raw_fields ?| array_remove(ARRAY[
+CASE
+    WHEN last_good_count IS NOT NULL THEN 'last_good_count'::text
+    ELSE NULL::text
+END,
+CASE
+    WHEN last_good_at IS NOT NULL THEN 'last_good_at'::text
+    ELSE NULL::text
+END,
+CASE
+    WHEN last_refused_count IS NOT NULL THEN 'last_refused_count'::text
+    ELSE NULL::text
+END,
+CASE
+    WHEN last_refused_at IS NOT NULL THEN 'last_refused_at'::text
+    ELSE NULL::text
+END,
+CASE
+    WHEN last_refused_why IS NOT NULL THEN 'last_refused_why'::text
+    ELSE NULL::text
+END,
+CASE
+    WHEN accepted_count IS NOT NULL THEN 'accepted_count'::text
+    ELSE NULL::text
+END,
+CASE
+    WHEN accepted_previous_count IS NOT NULL THEN 'accepted_previous_count'::text
+    ELSE NULL::text
+END,
+CASE
+    WHEN accepted_refused_at IS NOT NULL THEN 'accepted_refused_at'::text
+    ELSE NULL::text
+END,
+CASE
+    WHEN accepted_at IS NOT NULL THEN 'accepted_at'::text
+    ELSE NULL::text
+END,
+CASE
+    WHEN accepted_by_id IS NOT NULL THEN 'accepted_by_id'::text
+    ELSE NULL::text
+END,
+CASE
+    WHEN accepted_by_label IS NOT NULL THEN 'accepted_by_label'::text
+    ELSE NULL::text
+END,
+CASE
+    WHEN accepted_reason IS NOT NULL THEN 'accepted_reason'::text
+    ELSE NULL::text
+END,
+CASE
+    WHEN created_at IS NOT NULL THEN 'createdAt'::text
+    ELSE NULL::text
+END,
+CASE
+    WHEN updated_at IS NOT NULL THEN 'updatedAt'::text
+    ELSE NULL::text
+END,
+CASE
+    WHEN version IS NOT NULL THEN '__v'::text
+    ELSE NULL::text
+END], NULL::text)) IS TRUE)
+  constraint pfb_raw_fields_shape CHECK ((raw_fields IS NULL OR jsonb_typeof(raw_fields) = 'object'::text AND NOT raw_fields ? '_id'::text AND jsonb_typeof(raw_fields -> 'accepted_by_id'::text) IS DISTINCT FROM 'string'::text AND jsonb_typeof(raw_fields -> 'accepted_by_label'::text) IS DISTINCT FROM 'string'::text AND jsonb_typeof(raw_fields -> 'accepted_reason'::text) IS DISTINCT FROM 'string'::text) IS TRUE)
+  index partner_feed_baselines_pkey CREATE UNIQUE INDEX partner_feed_baselines_pkey ON <schema>.partner_feed_baselines USING btree (id)
 table partner_order_notices
   column id bigint NOT NULL GENERATED ALWAYS AS IDENTITY
   column received_at timestamp with time zone NOT NULL

@@ -581,12 +581,6 @@ export const EXCEPTIONS = Object.freeze([
     why: 'The markets summary counts pending withdrawals on Withdraw, and the withdraw module moves behind the layer in #6405.',
   },
   {
-    file: 'programme-rules/programme-rules.service.ts',
-    call: '@InjectModel(Offer.name)',
-    ticket: '#6463',
-    why: 'The go-live gate and the rules report load Offer rows, and the offer module moves behind the layer in #6463.',
-  },
-  {
     file: 'product-access/product-access.service.ts',
     call: '@InjectModel(User.name)',
     ticket: '#6399',
