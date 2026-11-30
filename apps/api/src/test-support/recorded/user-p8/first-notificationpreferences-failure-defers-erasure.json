@@ -1,0 +1,191 @@
+{
+  "call": {
+    "method": "purgeDueAccountDeletions",
+    "now": "2026-11-18T05:00:00.000Z"
+  },
+  "output": 0,
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "op": "find",
+          "collection": "users",
+          "filter": {
+            "$or": [
+              {
+                "firebase_uids_pending_delete.0": {
+                  "$exists": true
+                }
+              },
+              {
+                "firebase_uid_pending_delete": {
+                  "$type": "string"
+                }
+              },
+              {
+                "firebase_phones_pending_lookup.0": {
+                  "$exists": true
+                }
+              }
+            ]
+          },
+          "limit": null,
+          "sort": null,
+          "projection": {
+            "firebase_uids_pending_delete": 1,
+            "firebase_uid_pending_delete": 1,
+            "firebase_phones_pending_lookup": 1,
+            "id_firebase": 1,
+            "id_google": 1,
+            "id_facebook": 1,
+            "id_password": 1
+          }
+        },
+        {
+          "op": "find",
+          "collection": "users",
+          "filter": {
+            "deletion_scheduled_for": {
+              "$lte": {
+                "$date": "2026-11-18T05:00:00.000Z"
+              },
+              "$ne": null
+            },
+            "anonymized_at": null
+          },
+          "limit": null,
+          "sort": null,
+          "projection": null
+        },
+        {
+          "op": "find",
+          "collection": "users",
+          "filter": {
+            "_id": {
+              "$in": [
+                {
+                  "$oid": "639908000000000000000001"
+                }
+              ]
+            }
+          },
+          "limit": null,
+          "sort": null,
+          "projection": {
+            "_id": 1,
+            "merged_into_user_id": 1,
+            "merged_account_ids": 1,
+            "deletion_follows_user_id": 1
+          }
+        },
+        {
+          "op": "delete",
+          "collection": "data-export-claim",
+          "filter": {
+            "_id": {
+              "$oid": "639908000000000000000001"
+            }
+          },
+          "limit": 0
+        },
+        {
+          "op": "delete",
+          "collection": "notificationdeliveries",
+          "filter": {
+            "user_id": {
+              "$oid": "639908000000000000000001"
+            }
+          },
+          "limit": 0
+        },
+        {
+          "op": "delete",
+          "collection": "pushdevices",
+          "filter": {
+            "user_id": {
+              "$oid": "639908000000000000000001"
+            }
+          },
+          "limit": 0
+        },
+        {
+          "op": "delete",
+          "collection": "notificationpreferences_broken",
+          "filter": {
+            "user_id": {
+              "$oid": "639908000000000000000001"
+            }
+          },
+          "limit": 0
+        }
+      ],
+      "rows": {
+        "users": [],
+        "data-export-claim": [
+          {
+            "op": "deleted",
+            "row": {
+              "_id": {
+                "$oid": "639908000000000000000001"
+              }
+            }
+          }
+        ],
+        "notificationdeliveries": [
+          {
+            "op": "deleted",
+            "row": {
+              "_id": {
+                "$oid": "639908010000000000000003"
+              },
+              "user_id": {
+                "$oid": "639908000000000000000001"
+              }
+            }
+          },
+          {
+            "op": "deleted",
+            "row": {
+              "_id": {
+                "$oid": "639908010000000000000004"
+              },
+              "user_id": {
+                "$oid": "639908000000000000000001"
+              }
+            }
+          }
+        ],
+        "pushdevices": [
+          {
+            "op": "deleted",
+            "row": {
+              "_id": {
+                "$oid": "639908020000000000000003"
+              },
+              "user_id": {
+                "$oid": "639908000000000000000001"
+              }
+            }
+          },
+          {
+            "op": "deleted",
+            "row": {
+              "_id": {
+                "$oid": "639908020000000000000004"
+              },
+              "user_id": {
+                "$oid": "639908000000000000000001"
+              }
+            }
+          }
+        ],
+        "notificationpreferences": [],
+        "push_outbox": []
+      },
+      "errors": [
+        "Firebase login removal skipped for due erasures: FIREBASE_SERVICE_ACCOUNT_JSON unset reason=missing_credential",
+        "The notification preference purge failed for userRef=000001, retrying next run"
+      ]
+    }
+  }
+}

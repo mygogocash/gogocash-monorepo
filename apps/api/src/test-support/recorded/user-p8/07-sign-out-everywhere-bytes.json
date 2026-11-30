@@ -1,0 +1,102 @@
+{
+  "call": {
+    "method": "POST",
+    "path": "/auth/sign-out-everywhere"
+  },
+  "output": {
+    "status": 201,
+    "contentType": "application/json; charset=utf-8",
+    "sha256": "632007d2e7c9a310d1d2c4dad18e68fbb3ade38fa24a1a3ef2689acd3440c446",
+    "byteLength": 36
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "op": "find",
+          "collection": "users",
+          "filter": {
+            "_id": {
+              "$oid": "639908000000000000000001"
+            }
+          },
+          "limit": 1,
+          "sort": null,
+          "projection": {
+            "disabled": 1,
+            "session_version": 1,
+            "merged_into_user_id": 1
+          }
+        },
+        {
+          "op": "findAndModify",
+          "collection": "users",
+          "filter": {
+            "_id": {
+              "$oid": "639908000000000000000001"
+            }
+          },
+          "update": {
+            "$set": {
+              "sessions_revoked_at": {
+                "$date": "2026-11-18T05:00:00.000Z"
+              },
+              "updatedAt": {
+                "$date": "2026-11-18T05:00:00.000Z"
+              }
+            },
+            "$inc": {
+              "session_version": 1
+            }
+          },
+          "upsert": false,
+          "new": true
+        },
+        {
+          "op": "find",
+          "collection": "users",
+          "filter": {
+            "_id": {
+              "$oid": "639908000000000000000001"
+            }
+          },
+          "limit": 1,
+          "sort": null,
+          "projection": null
+        }
+      ],
+      "rows": {
+        "users": [
+          {
+            "op": "updated",
+            "row": {
+              "_id": {
+                "$oid": "639908000000000000000001"
+              },
+              "id_firebase": "fixture-login",
+              "username": "Fixture member",
+              "country": "TH",
+              "market": "TH",
+              "session_version": 5,
+              "createdAt": {
+                "$date": "2026-11-17T05:00:00.000Z"
+              },
+              "sessions_revoked_at": {
+                "$date": "2026-11-18T05:00:00.000Z"
+              },
+              "updatedAt": {
+                "$date": "2026-11-18T05:00:00.000Z"
+              }
+            }
+          }
+        ],
+        "data-export-claim": [],
+        "notificationdeliveries": [],
+        "pushdevices": [],
+        "notificationpreferences": [],
+        "push_outbox": []
+      },
+      "errors": []
+    }
+  }
+}
