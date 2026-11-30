@@ -6,6 +6,7 @@ import { RETIRED_PASSWORD_UIDS_INDEX } from './retired-password-uids-index.migra
 import { User, UserSchema } from './schemas/user.schema';
 import {
   UserAccountPort,
+  type UserAccountProjection,
   type UserAccountWriteOptions,
 } from './user-account.port';
 
@@ -96,6 +97,20 @@ function hydrated(row: Row): Row {
   return OfflineUser.hydrate(cloneRow(row)).toJSON() as unknown as Row;
 }
 
+function project(row: Row, projection: UserAccountProjection): Row {
+  return cloneRow(
+    Object.fromEntries(
+      Object.entries(row).filter(
+        ([key]) => key === '_id' || projection[key] === 1,
+      ),
+    ),
+  );
+}
+
+function selectedFields(fields: string): UserAccountProjection {
+  return Object.fromEntries(fields.split(' ').map((field) => [field, 1]));
+}
+
 function same(a: unknown, b: unknown): boolean {
   if (a instanceof Types.ObjectId || b instanceof Types.ObjectId) {
     return (
@@ -164,11 +179,13 @@ function isString(has: boolean, value: unknown): boolean {
 
 function matches(row: Row, filter: Row): boolean {
   return Object.entries(filter).every(([key, wanted]) => {
-    if (key === '$or') {
+    if (key === '$or' || key === '$and') {
       if (!Array.isArray(wanted)) {
-        throw new Error('the in-memory users store takes $or as a list');
+        throw new Error(`the in-memory users store takes ${key} as a list`);
       }
-      return wanted.some((branch) => matches(row, branch as Row));
+      return key === '$or'
+        ? wanted.some((branch) => matches(row, castFilter(branch as Row)))
+        : wanted.every((branch) => matches(row, castFilter(branch as Row)));
     }
     if (key.startsWith('$')) {
       throw new Error(`the in-memory users store has no ${key}`);
@@ -179,6 +196,20 @@ function matches(row: Row, filter: Row): boolean {
     return Object.entries(wanted).every(([operator, operand]) => {
       if (operator === '$eq') return fieldEquals(has, value, operand);
       if (operator === '$ne') return !fieldEquals(has, value, operand);
+      if (operator === '$in' && Array.isArray(operand)) {
+        return operand.some((candidate) => fieldEquals(has, value, candidate));
+      }
+      if (
+        operator === '$regex' &&
+        typeof operand === 'string' &&
+        wanted.$options === 'i'
+      ) {
+        return (
+          typeof value === 'string' && new RegExp(operand, 'i').test(value)
+        );
+      }
+      if (operator === '$options' && '$regex' in wanted && operand === 'i')
+        return true;
       if (operator === '$type' && operand === 'string') {
         return isString(has, value);
       }
@@ -316,6 +347,63 @@ export class FakeUserAccount extends UserAccountPort {
         matches(row, castFilter(filter)),
       ).length;
       return limit > 0 ? Math.min(n, limit) : n;
+    });
+  }
+
+  findByIdSelect(id: unknown, fields: string): Promise<Row | null> {
+    return this.findByIdProject(id, selectedFields(fields));
+  }
+
+  findByIdProject(
+    id: unknown,
+    projection: UserAccountProjection,
+  ): Promise<Row | null> {
+    return this.answer(() => {
+      const _id = castId(id);
+      const found = this.rows.find((row) => same(row._id, _id));
+      return found ? project(found, projection) : null;
+    });
+  }
+
+  findOneSelect(filter: Row, fields: string): Promise<Row | null> {
+    return this.answer(() => {
+      const cast = castFilter(filter);
+      const found = this.rows.find((row) => matches(row, cast));
+      return found ? project(found, selectedFields(fields)) : null;
+    });
+  }
+
+  findPage(
+    filter: Row,
+    projection: UserAccountProjection,
+    skip: number,
+    limit: number,
+  ): Promise<Row[]> {
+    return this.answer(() => {
+      const cast = castFilter(filter);
+      return this.rows
+        .filter((row) => matches(row, cast))
+        .slice(skip, limit === 0 ? undefined : skip + limit)
+        .map((row) =>
+          OfflineUser.hydrate(
+            project(row, projection),
+            projection,
+          ).toObject<Row>(),
+        );
+    });
+  }
+
+  countAll(filter: Row): Promise<number> {
+    return this.count(filter, 0);
+  }
+
+  findFirst(filter: Row): Promise<Row[]> {
+    return this.answer(() => {
+      const cast = castFilter(filter);
+      const found = this.rows.find((row) => matches(row, cast));
+      return found
+        ? [OfflineUser.hydrate(cloneRow(found)).toObject<Row>()]
+        : [];
     });
   }
 

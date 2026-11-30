@@ -5,11 +5,13 @@ import { Types } from 'mongoose';
 
 import { QuestOutboxPort } from 'src/quest-task-engine/quest-outbox.port';
 import { QuestTaskActivity } from 'src/point/schemas/quest-task-activity.schema';
+import { ReferralProgramme } from 'src/point/schemas/referral-programme.schema';
 import { StoredMediaService } from 'src/media/stored-media.service';
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 
 import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.service';
 import { RETIRED_PASSWORD_UIDS_INDEX } from './retired-password-uids-index.migration';
+import { ReferralShare } from './schemas/referral-share.schema';
 import { ReferralVisit } from './schemas/referral-visit.schema';
 import { UserMyCashback } from './schemas/user-my-cashback.schema';
 import { User } from './schemas/user.schema';
@@ -70,25 +72,30 @@ function throwingUserModel() {
   return { model, touched };
 }
 
-type PortAnswers = Partial<
-  Record<
-    'findOne' | 'findById' | 'count' | 'exists' | 'modifyById' | 'modifyOne',
-    unknown[]
-  >
->;
+type PortAnswers = Partial<Record<keyof UserAccountPort, unknown[]>>;
 
 /** A port that records each call and answers from `answers`, in order. */
 function recordingPort(answers: PortAnswers) {
   const calls: unknown[][] = [];
-  const answer = (method: keyof PortAnswers) =>
-    jest.fn((...args: unknown[]) => {
+  const answer = (method: keyof PortAnswers) => {
+    const queue = [...(answers[method] ?? [])];
+    return jest.fn((...args: unknown[]) => {
       calls.push([method, ...args]);
-      const queue = answers[method] ?? [];
-      return Promise.resolve(queue.length > 0 ? queue.shift() : null);
+      const result = queue.shift() ?? null;
+      return result instanceof Error
+        ? Promise.reject(result)
+        : Promise.resolve(result);
     });
+  };
   const port = {
     findOne: answer('findOne'),
     findById: answer('findById'),
+    findByIdSelect: answer('findByIdSelect'),
+    findByIdProject: answer('findByIdProject'),
+    findOneSelect: answer('findOneSelect'),
+    findPage: answer('findPage'),
+    countAll: answer('countAll'),
+    findFirst: answer('findFirst'),
     count: answer('count'),
     exists: answer('exists'),
     modifyById: answer('modifyById'),
@@ -106,6 +113,9 @@ async function built(answers: PortAnswers = {}) {
     isStoredInFolder: jest.fn(() => false),
     getReadableStream: jest.fn(() => Promise.resolve('avatar-stream')),
   };
+  const leanQuery = (result: unknown) => ({
+    select: () => ({ lean: () => ({ exec: async () => result }) }),
+  });
   const moduleRef = await Test.createTestingModule({
     providers: [
       UserService,
@@ -129,7 +139,15 @@ async function built(answers: PortAnswers = {}) {
       },
       {
         provide: getModelToken(ReferralVisit.name),
-        useValue: { tag: 'referral-visit' },
+        useValue: { find: () => leanQuery([]) },
+      },
+      {
+        provide: getModelToken(ReferralShare.name),
+        useValue: { create: async () => undefined },
+      },
+      {
+        provide: getModelToken(ReferralProgramme.name),
+        useValue: { findOne: () => leanQuery(null) },
       },
       { provide: QuestOutboxPort, useValue: { tag: 'quest-outbox' } },
       { provide: UserAccountPort, useValue: port },
@@ -408,6 +426,172 @@ const CASES: Case[] = [
     ],
   },
 ];
+
+const SCHEDULED_FOR = new Date('2026-12-28T03:00:00.000Z');
+const ROUTE_ERROR = new Error('route store failed');
+const ROUTE_LIST_FILTER = {
+  $or: ['username', 'email', 'address', 'mobile'].map((field) => ({
+    [field]: { $regex: 'member-needle', $options: 'i' },
+  })),
+  market: { $in: ['TH', null] },
+};
+const ROUTE_CASES: Array<Case & { onFailure?: unknown }> = [
+  {
+    name: 'recordReferralShare',
+    call: (service) =>
+      service.recordReferralShare({ userId: MEMBER_HEX, channel: 'copy' }),
+    calls: [['findByIdProject', MEMBER_HEX, { referral_code: 1 }]],
+  },
+  {
+    name: 'nameMyInviter',
+    call: (service) => service.nameMyInviter({ userId: MEMBER_HEX, code: '' }),
+    calls: [['findByIdSelect', MEMBER, 'referred_by createdAt']],
+  },
+  {
+    name: 'ownReferralBonusEligible',
+    call: (service) => service.ownReferralBonusEligible(MEMBER_HEX),
+    calls: [['findByIdSelect', MEMBER, 'referral_bonus_eligible']],
+    onFailure: false,
+  },
+  {
+    name: 'routeEvidenceFor',
+    call: (service) => service['routeEvidenceFor'](MEMBER, 'inviter-fixture'),
+    calls: [
+      ['findByIdSelect', 'inviter-fixture', 'referral_code'],
+      ['findByIdSelect', MEMBER, 'createdAt'],
+    ],
+    onFailure: 'inviter_reported',
+  },
+  {
+    name: 'findMemberByDetail by email',
+    call: (service) =>
+      service['findMemberByDetail']({
+        by: 'email',
+        candidates: ['Member@example.test', 'member@example.test'],
+      }),
+    calls: [
+      [
+        'findOneSelect',
+        { email: { $in: ['Member@example.test', 'member@example.test'] } },
+        '_id referred_by',
+      ],
+    ],
+    onFailure: null,
+  },
+  {
+    name: 'findMemberByDetail by verified phone',
+    call: (service) =>
+      service['findMemberByDetail']({ by: 'phone', e164: '+66810000001' }),
+    calls: [
+      [
+        'findOneSelect',
+        { verified_phone_e164: '+66810000001' },
+        '_id referred_by',
+      ],
+    ],
+    onFailure: null,
+  },
+  {
+    name: 'findMemberByDetail by id',
+    call: (service) =>
+      service['findMemberByDetail']({ by: 'user_id', userId: MEMBER_HEX }),
+    calls: [['findOneSelect', { _id: MEMBER }, '_id referred_by']],
+    onFailure: null,
+  },
+  {
+    name: 'findMemberByInvite by id',
+    call: (service) => service['findMemberByInvite'](MEMBER_HEX),
+    calls: [['findByIdSelect', MEMBER_HEX, '_id']],
+    onFailure: null,
+  },
+  {
+    name: 'findMemberByInvite by code',
+    call: (service) => service['findMemberByInvite']('REFMEMBER'),
+    calls: [['findOneSelect', { referral_code: 'REFMEMBER' }, '_id']],
+    onFailure: null,
+  },
+  {
+    name: 'findAll',
+    answers: { findPage: [[]], countAll: [0] },
+    call: (service) => service.findAll(3, 2, 'member-needle', 'TH'),
+    calls: [
+      [
+        'findPage',
+        ROUTE_LIST_FILTER,
+        { _id: 1, username: 1, email: 1, address: 1, market: 1 },
+        4,
+        2,
+      ],
+      ['countAll', ROUTE_LIST_FILTER],
+    ],
+  },
+  {
+    name: 'requestAccountDeletion and read the existing schedule',
+    answers: { findFirst: [[{ deletion_scheduled_for: SCHEDULED_FOR }]] },
+    call: (service) => service.requestAccountDeletion(MEMBER_HEX, NOW),
+    calls: [
+      [
+        'modifyOne',
+        { _id: MEMBER, deletion_requested_at: null },
+        { deletion_requested_at: NOW, deletion_scheduled_for: SCHEDULED_FOR },
+        { returnDocument: 'after' },
+      ],
+      ['findFirst', { _id: MEMBER }],
+    ],
+  },
+  {
+    name: 'cancelAccountDeletion',
+    call: (service) => service.cancelAccountDeletion(MEMBER_HEX),
+    calls: [
+      [
+        'modifyOne',
+        { _id: MEMBER, anonymized_at: null },
+        { deletion_requested_at: null, deletion_scheduled_for: null },
+        { returnDocument: 'after' },
+      ],
+    ],
+  },
+  {
+    name: 'getBalanceMyCashback',
+    answers: { findOne: [{ _id: MEMBER, market: 'TH' }] },
+    call: (service) => service.getBalanceMyCashback(MEMBER_HEX),
+    calls: [['findOne', { _id: MEMBER }]],
+  },
+];
+
+describe('UserService account routes call the account port (#6399 Part 7b-1)', () => {
+  it.each(ROUTE_CASES)(
+    '$name sends its calls through the port',
+    async (entry) => {
+      const { service, calls, touched } = await built(entry.answers);
+      await entry.call(service);
+      expect(calls).toStrictEqual(entry.calls);
+      expect(touched).toStrictEqual([]);
+    },
+  );
+
+  it.each(ROUTE_CASES)(
+    '$name keeps each store error at the caller boundary',
+    async (entry) => {
+      // Fail each call in turn, including the second read of a Promise.all.
+      for (const [index, [method]] of entry.calls.entries()) {
+        const key = method as keyof UserAccountPort;
+        const answers = entry.answers ?? {};
+        const queue = [...(answers[key] ?? [])];
+        const callIndex = entry.calls
+          .slice(0, index)
+          .filter(([name]) => name === method).length;
+        queue[callIndex] = ROUTE_ERROR;
+        const { service } = await built({ ...answers, [key]: queue });
+        if ('onFailure' in entry) {
+          await expect(entry.call(service)).resolves.toBe(entry.onFailure);
+        } else {
+          await expect(entry.call(service)).rejects.toBe(ROUTE_ERROR);
+        }
+      }
+    },
+  );
+});
 
 describe('UserService member identity methods call the account port only (#6399 Part 7a, M3)', () => {
   const saved: Record<string, string | undefined> = {};

@@ -27,7 +27,13 @@
 import mongoose, { Types } from 'mongoose';
 
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
+import { mergeMemberMarketScope } from 'src/admin/scope/admin-geo-scope';
+import { expectPlainRow } from 'src/test-support/mongo-port-contract';
 
+import {
+  accountDeletionRequestFilter,
+  accountDeletionRequestUpdate,
+} from './account-deletion-schedule';
 import { RETIRED_PASSWORD_UIDS_INDEX } from './retired-password-uids-index.migration';
 import { User, UserSchema } from './schemas/user.schema';
 import type {
@@ -124,7 +130,17 @@ export type UserAccountContractHarness = {
   seed(row: Row): Promise<void>;
   /** A port over the same rows whose every call fails with "users store is down". */
   brokenPort(): UserAccountPort;
+  /** Refuses a schedule write while preserving the seeded rows. */
+  refuseScheduleWrites(run: () => Promise<void>): Promise<void>;
 };
+
+const LIST_PROJECTION = {
+  _id: 1,
+  username: 1,
+  email: 1,
+  address: 1,
+  market: 1,
+} as const;
 
 export function describeUserAccountPortContract(
   name: string,
@@ -160,6 +176,489 @@ export function describeUserAccountPortContract(
 
   describe(`UserAccountPort (${name})`, () => {
     beforeEach(() => harness.reset());
+
+    describe('Part 7b-1 account routes', () => {
+      const member = {
+        _id: MEMBER,
+        id_firebase: 'route-member',
+        referral_code: 'REFMEMBER',
+        referred_by: 'inviter-fixture',
+        referral_bonus_eligible: true,
+        createdAt: PROVEN_AT,
+      };
+      const lower = {
+        _id: THIRD,
+        id_firebase: 'route-lower',
+        referral_code: 'REFLOWER',
+        referred_by: 'lower-fixture',
+        referral_bonus_eligible: false,
+        createdAt: new Date(0),
+      };
+      const upper = {
+        _id: OTHER,
+        id_firebase: 'route-upper',
+        referral_code: 'REFUPPER',
+        referred_by: 'upper-fixture',
+        referral_bonus_eligible: 'true',
+        createdAt: new Date(1),
+      };
+      const bare = { _id: MEMBER, id_firebase: 'route-bare' };
+
+      it.each([
+        [
+          'referred_by createdAt',
+          { referred_by: member.referred_by, createdAt: PROVEN_AT },
+        ],
+        ['referral_bonus_eligible', { referral_bonus_eligible: true }],
+        ['referral_code', { referral_code: member.referral_code }],
+        ['createdAt', { createdAt: PROVEN_AT }],
+        ['_id', {}],
+      ])(
+        'findByIdSelect reads exactly %s from the requested row',
+        async (fields, selected) => {
+          await seedAll(lower, upper, member);
+          const port = harness.port();
+          const row = await port.findByIdSelect(MEMBER.toHexString(), fields);
+          expectPlainRow(row);
+          expect(row).toStrictEqual({ _id: MEMBER, ...selected });
+          expect(await port.findByIdSelect(NOBODY, fields)).toBeNull();
+          await expect(
+            port.findByIdSelect('bad-id', fields),
+          ).rejects.toMatchObject({
+            name: 'CastError',
+            path: '_id',
+          });
+        },
+      );
+
+      it('findByIdSelect preserves a raw flag and leaves absent selected fields absent', async () => {
+        await seedAll(lower, upper, bare);
+        const port = harness.port();
+        expect(
+          await port.findByIdSelect(OTHER, 'referral_bonus_eligible'),
+        ).toStrictEqual({ _id: OTHER, referral_bonus_eligible: 'true' });
+        expect(
+          await port.findByIdSelect(MEMBER, 'referred_by createdAt'),
+        ).toStrictEqual({ _id: MEMBER });
+        expect(
+          await port.findByIdSelect(MEMBER, 'referral_bonus_eligible'),
+        ).toStrictEqual({ _id: MEMBER });
+        expect(
+          await port.findByIdSelect(MEMBER, 'referral_code'),
+        ).toStrictEqual({ _id: MEMBER });
+      });
+
+      it('findByIdProject returns exactly the referral code and id, or just the id when the code is absent', async () => {
+        await seedAll(lower, upper, member);
+        const port = harness.port();
+        const projection = { referral_code: 1 } as const;
+        const row = await port.findByIdProject(
+          MEMBER.toHexString(),
+          projection,
+        );
+        expectPlainRow(row);
+        expect(row).toStrictEqual({
+          _id: MEMBER,
+          referral_code: member.referral_code,
+        });
+        expect(await port.findByIdProject(NOBODY, projection)).toBeNull();
+        await expect(
+          port.findByIdProject('bad-id', projection),
+        ).rejects.toMatchObject({
+          name: 'CastError',
+          path: '_id',
+        });
+        await harness.reset();
+        await seedAll(lower, upper, bare);
+        expect(await port.findByIdProject(MEMBER, projection)).toStrictEqual({
+          _id: MEMBER,
+        });
+      });
+
+      it('findByIdProject preserves a raw numeric referral code', async () => {
+        const referral_code = 123;
+        await seedAll(lower, upper, { ...member, referral_code });
+        const row = await harness.port().findByIdProject(MEMBER, {
+          referral_code: 1,
+        });
+        expectPlainRow(row);
+        expect(row).toStrictEqual({ _id: MEMBER, referral_code });
+      });
+
+      it.each([
+        [
+          'first email form',
+          { email: { $in: ['Member@example.test', 'member@example.test'] } },
+          { email: 'Member@example.test' },
+        ],
+        [
+          'second email form',
+          { email: { $in: ['Member@example.test', 'member@example.test'] } },
+          { email: 'member@example.test' },
+        ],
+        [
+          'verified phone',
+          { verified_phone_e164: '+66810000001' },
+          { verified_phone_e164: '+66810000001' },
+        ],
+        ['id', { _id: MEMBER }, {}],
+      ])(
+        'findOneSelect reads claim details by %s',
+        async (_name, filter, fields) => {
+          const port = harness.port();
+          const decoy =
+            'email' in fields
+              ? { ...lower, email: fields.email.toUpperCase() }
+              : lower;
+          await seedAll(decoy, upper);
+          expect(
+            await port.findOneSelect(filter, '_id referred_by'),
+          ).toBeNull();
+          await harness.seed({ ...member, ...fields });
+          const row = await port.findOneSelect(filter, '_id referred_by');
+          expectPlainRow(row);
+          expect(row).toStrictEqual({
+            _id: MEMBER,
+            referred_by: member.referred_by,
+          });
+        },
+      );
+
+      it('findOneSelect preserves a raw numeric inviter', async () => {
+        const referred_by = 456;
+        await seedAll(lower, upper, { ...member, referred_by });
+        const row = await harness
+          .port()
+          .findOneSelect({ _id: MEMBER }, '_id referred_by');
+        expectPlainRow(row);
+        expect(row).toStrictEqual({ _id: MEMBER, referred_by });
+      });
+
+      it('findOneSelect reads only the id by referral code and leaves an absent inviter absent', async () => {
+        const referral_code = member.referral_code;
+        const filter = { referral_code };
+        await seedAll(
+          { ...lower, referral_code: referral_code.toLowerCase() },
+          upper,
+        );
+        const port = harness.port();
+        expect(await port.findOneSelect(filter, '_id')).toBeNull();
+        await harness.seed({ ...bare, referral_code });
+        expect(await port.findOneSelect(filter, '_id')).toStrictEqual({
+          _id: MEMBER,
+        });
+        expect(
+          await port.findOneSelect({ referral_code: 'REFMISSING' }, '_id'),
+        ).toBeNull();
+        expect(
+          await port.findOneSelect({ _id: MEMBER }, '_id referred_by'),
+        ).toStrictEqual({ _id: MEMBER });
+        await expect(
+          port.findOneSelect({ _id: 'bad-id' }, '_id'),
+        ).rejects.toMatchObject({
+          name: 'CastError',
+          path: '_id',
+        });
+      });
+
+      const search = MEMBER.toHexString();
+      const sourceFields = ['username', 'email', 'address', 'mobile'] as const;
+      const uppercaseSearch = search.toUpperCase();
+      const escapedNeedles = ['a\\.b\\+c', 'A\\.B\\+C'];
+      const searchArms = Object.fromEntries(
+        [search, uppercaseSearch, ...escapedNeedles].map((needle) => [
+          needle,
+          sourceFields.map((field) => ({
+            [field]: { $regex: needle, $options: 'i' },
+          })),
+        ]),
+      );
+
+      it.each([
+        ...sourceFields.flatMap((field) => {
+          const prefix =
+            field === 'email' || field === 'mobile' ? 'prefix-' : '';
+          return [
+            [field, search, `${prefix}${uppercaseSearch}-suffix`],
+            [field, uppercaseSearch, `${prefix}${search}-suffix`],
+          ] as const;
+        }),
+        ['_id', search, ''],
+      ] as const)(
+        'findPage and countAll match the %s search arm on its own with needle %s',
+        async (field, needle, value) => {
+          const target = field === '_id' ? bare : { ...upper, [field]: value };
+          await seedAll(
+            {
+              ...lower,
+              [field === '_id' ? 'username' : field]: needle.slice(1),
+            },
+            target,
+          );
+          const filter = { $or: [...searchArms[needle], { _id: MEMBER }] };
+          const port = harness.port();
+          const rows = await port.findPage(filter, LIST_PROJECTION, 0, 10);
+          const count = await port.countAll(filter);
+          expectPlainRow(rows);
+          expect({ rows, count }).toStrictEqual({
+            rows: [
+              {
+                _id: target._id,
+                market: 'TH',
+                address: '',
+                ...(['username', 'email', 'address'].includes(field)
+                  ? { [field]: value }
+                  : {}),
+              },
+            ],
+            count: 1,
+          });
+        },
+      );
+
+      it.each(escapedNeedles)(
+        'findPage and countAll match escaped regex metacharacters literally within a value with needle %s',
+        async (needle) => {
+          const username = 'a.b+c_exact';
+          await seedAll(
+            { ...lower, username: 'axbc_exact' },
+            { ...upper, username },
+          );
+          const filter = { $or: searchArms[needle] };
+          const port = harness.port();
+          const rows = await port.findPage(filter, LIST_PROJECTION, 0, 10);
+          const count = await port.countAll(filter);
+          expectPlainRow(rows);
+          expect({ rows, count }).toStrictEqual({
+            rows: [{ _id: OTHER, username, address: '', market: 'TH' }],
+            count: 1,
+          });
+        },
+      );
+
+      it('findPage projects hydrated defaults, skips within the matches, and countAll still counts the whole set', async () => {
+        const first = { ...upper, username: 'first', market: 'TH' };
+        const second = {
+          ...bare,
+          username: 'second',
+          legacy_field: 'stored-only',
+        };
+        const third = { ...lower, username: 'third', market: null };
+        const excluded = { _id: NOBODY, id_firebase: 'route-vn', market: 'VN' };
+        const caseVariant = {
+          _id: new Types.ObjectId('639907a00000000000000040'),
+          id_firebase: 'route-lowercase-market',
+          market: 'th',
+        };
+        await seedAll(caseVariant, first, excluded, second, third);
+        const filter = { market: { $in: ['TH', null] } };
+        const port = harness.port();
+        const rows = await port.findPage(filter, LIST_PROJECTION, 1, 2);
+        expectPlainRow(rows);
+        expect(rows).toStrictEqual([
+          { _id: MEMBER, username: 'second', address: '', market: 'TH' },
+          { _id: THIRD, username: 'third', address: '', market: null },
+        ]);
+        expect(
+          await port.findPage(filter, LIST_PROJECTION, 0, 1),
+        ).toStrictEqual([
+          { _id: OTHER, username: 'first', address: '', market: 'TH' },
+        ]);
+        expect(
+          await port.findPage(filter, LIST_PROJECTION, 3, 1),
+        ).toStrictEqual([]);
+        expect(await port.countAll(filter)).toBe(3);
+        const scoped = mergeMemberMarketScope(filter, ['TH', 'VN']);
+        expect(await port.countAll(scoped)).toBe(1);
+        expect(
+          await port.findPage(scoped, LIST_PROJECTION, 0, 10),
+        ).toStrictEqual([
+          { _id: OTHER, username: 'first', address: '', market: 'TH' },
+        ]);
+        const miss = { market: { $in: ['SG'] } };
+        expect(await port.findPage(miss, LIST_PROJECTION, 0, 2)).toStrictEqual(
+          [],
+        );
+        expect(await port.countAll(miss)).toBe(0);
+      });
+
+      it('findFirst keeps the hydrated schedule and returns one row even when more match', async () => {
+        const scheduled = { ...bare, deletion_scheduled_for: PROVEN_AT };
+        await seedAll(upper, lower, scheduled);
+        const port = harness.port();
+        const result = await port.findFirst({ _id: MEMBER });
+        expectPlainRow(result);
+        expect(result).toStrictEqual([hydratedRow(scheduled)]);
+        expect(await port.findFirst({ _id: NOBODY })).toStrictEqual([]);
+        expect(await port.findFirst({})).toStrictEqual([hydratedRow(upper)]);
+      });
+
+      it('findOne keeps the full MyCashback member row and defaults a missing market', async () => {
+        const linked = {
+          ...bare,
+          mycashback_linked_ids: [NOBODY],
+          legacy_field: 'stored-value',
+        };
+        await seedAll(lower, upper, linked);
+        const row = await harness.port().findOne({ _id: MEMBER });
+        expectPlainRow(row);
+        expect(row).toStrictEqual(hydratedRow(linked));
+        expect(row).toMatchObject({
+          market: 'TH',
+          mycashback_linked_ids: [NOBODY],
+          legacy_field: 'stored-value',
+        });
+        expect(await harness.port().findOne({ _id: NOBODY })).toBeNull();
+      });
+
+      const schedule = accountDeletionRequestUpdate(PROVEN_AT);
+      const cancel = {
+        deletion_requested_at: null,
+        deletion_scheduled_for: null,
+      };
+
+      const transitions = [
+        {
+          label: 'request',
+          predicate: 'deletion_requested_at',
+          filter: accountDeletionRequestFilter,
+          update: schedule,
+        },
+        {
+          label: 'cancel',
+          predicate: 'anonymized_at',
+          filter: (_id: Types.ObjectId) => ({ _id, anonymized_at: null }),
+          update: cancel,
+        },
+      ] as const;
+
+      describe.each(transitions)(
+        '$label schedule with modifyOne',
+        ({ label, predicate, filter, update }) => {
+          const initial = label === 'cancel' ? { ...bare, ...schedule } : bare;
+
+          it.each([
+            ['null', { [predicate]: null }],
+            ['missing', {}],
+          ])(
+            'matches a %s predicate field and returns the post-image',
+            async (_case, value) => {
+              const target = { ...initial, ...value };
+              await seedAll(lower, upper, target);
+              const result = await write((port) =>
+                port.modifyOne(filter(MEMBER), update, AFTER),
+              );
+              expectPlainRow(result.answer);
+              expectCommitted(
+                rowOf(result.rows, MEMBER),
+                { ...target, ...update },
+                result,
+              );
+              expect(result.answer).toStrictEqual(
+                hydratedRow(rowOf(result.rows, MEMBER)!),
+              );
+              expect(rowOf(result.rows, THIRD)).toStrictEqual(lower);
+              expect(rowOf(result.rows, OTHER)).toStrictEqual(upper);
+            },
+          );
+
+          it('preserves every row when the member has a date or the id is missing', async () => {
+            const target = { ...initial, [predicate]: PROVEN_AT };
+            await seedAll(lower, upper, target);
+            const port = harness.port();
+            expect(
+              await port.modifyOne(filter(MEMBER), update, AFTER),
+            ).toBeNull();
+            expect(
+              await port.modifyOne(filter(NOBODY), update, AFTER),
+            ).toBeNull();
+            expect(await harness.stored()).toStrictEqual([
+              lower,
+              upper,
+              target,
+            ]);
+          });
+
+          it('surfaces a refused write and leaves every row intact', async () => {
+            await seedAll(lower, upper, initial);
+            await harness.refuseScheduleWrites(async () => {
+              await expect(
+                harness.port().modifyOne(filter(MEMBER), update, AFTER),
+              ).rejects.toMatchObject({ name: 'MongoServerError', code: 121 });
+            });
+            expect(await harness.stored()).toStrictEqual([
+              lower,
+              upper,
+              initial,
+            ]);
+          });
+        },
+      );
+
+      it('concurrent requests pick one schedule and a repeat keeps that schedule', async () => {
+        await seedAll(lower, upper, bare);
+        const port = harness.port();
+        const later = accountDeletionRequestUpdate(
+          new Date(PROVEN_AT.getTime() + 60_000),
+        );
+        const filter = accountDeletionRequestFilter(MEMBER);
+        const results = await Promise.all([
+          port.modifyOne(filter, schedule, AFTER),
+          port.modifyOne(filter, later, AFTER),
+        ]);
+        expect(results.filter((row) => row === null)).toHaveLength(1);
+        const winner = results[0] ? schedule : later;
+        const stored = await harness.stored();
+        expect(rowOf(stored, MEMBER)).toStrictEqual({
+          ...bare,
+          ...winner,
+          updatedAt: expect.any(Date),
+        });
+        expect(rowOf(stored, THIRD)).toStrictEqual(lower);
+        expect(rowOf(stored, OTHER)).toStrictEqual(upper);
+        expect(await port.modifyOne(filter, later, AFTER)).toBeNull();
+        expect(await port.findFirst({ _id: MEMBER })).toStrictEqual([
+          hydratedRow(rowOf(stored, MEMBER)!),
+        ]);
+        expect(await harness.stored()).toStrictEqual(stored);
+      });
+
+      const reads: [
+        string,
+        (port: UserAccountPort) => Promise<unknown>,
+        unknown,
+      ][] = [
+        ['findByIdSelect', (port) => port.findByIdSelect(MEMBER, '_id'), null],
+        [
+          'findByIdProject',
+          (port) => port.findByIdProject(MEMBER, { referral_code: 1 }),
+          null,
+        ],
+        [
+          'findOneSelect',
+          (port) => port.findOneSelect({ _id: MEMBER }, '_id'),
+          null,
+        ],
+        [
+          'findPage',
+          (port) => port.findPage({ _id: MEMBER }, LIST_PROJECTION, 0, 1),
+          [],
+        ],
+        ['countAll', (port) => port.countAll({ _id: MEMBER }), 0],
+        ['findFirst', (port) => port.findFirst({ _id: MEMBER }), []],
+        ['findOne', (port) => port.findOne({ _id: MEMBER }), null],
+      ];
+      it.each(reads)(
+        '%s surfaces the store error separately from a miss',
+        async (_method, read, empty) => {
+          expect(await read(harness.port())).toStrictEqual(empty);
+          await expect(read(harness.brokenPort())).rejects.toMatchObject({
+            name: 'MongoServerError',
+            message: 'users store is down',
+          });
+        },
+      );
+    });
 
     it('keeps THIRD below MEMBER, NOBODY between MEMBER and OTHER, and OTHER above them (the premise of every id-keyed case)', () => {
       const hex = ID_ORDER.map((id) => id.toHexString());
