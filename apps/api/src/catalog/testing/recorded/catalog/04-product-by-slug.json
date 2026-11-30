@@ -1,0 +1,92 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/catalog/products/Tea-Box"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "270",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"10e-woI/ePJGvNG3+VMSfpMMEPsLtM4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "000000000000000000646411",
+      "title": "Tea box",
+      "slug": "tea-box",
+      "brand_id": "000000000000000000646401",
+      "shop_slug": "alpha-shop",
+      "default_sku": "TEA-BOX",
+      "price_amount": 120,
+      "currency": "THB",
+      "inventory_quantity": 3,
+      "reserved_quantity": 0,
+      "images": [],
+      "status": "published"
+    }
+  },
+  "effects": {
+    "activity": [],
+    "banners": [],
+    "brands": [],
+    "products": [],
+    "carts": [],
+    "orders": [],
+    "attempts": [],
+    "reservations": [],
+    "checkouts": [],
+    "webhooks": [],
+    "uploads": [],
+    "commands": [
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "catalog_products",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "scheduled_start_at": {
+                    "$exists": false
+                  }
+                },
+                {
+                  "scheduled_start_at": {
+                    "$lte": {
+                      "$date": "2099-04-05T04:00:00Z"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "$or": [
+                {
+                  "scheduled_end_at": {
+                    "$exists": false
+                  }
+                },
+                {
+                  "scheduled_end_at": {
+                    "$gte": {
+                      "$date": "2099-04-05T04:00:00Z"
+                    }
+                  }
+                }
+              ]
+            }
+          ],
+          "slug": {
+            "$eq": "tea-box"
+          },
+          "status": "published"
+        },
+        "limit": 1,
+        "singleBatch": true
+      }
+    ]
+  }
+}

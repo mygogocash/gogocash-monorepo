@@ -1,0 +1,99 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/commerce/cart"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "223",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"df-meEdoTIsb4NBvPxvaj9134hOhPg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "user_id": "000000000000000000646431",
+      "items": [],
+      "currency": "THB",
+      "subtotal_amount": 0,
+      "status": "active",
+      "_id": "f32148c00604060400000001",
+      "createdAt": "2099-04-05T04:00:00.000Z",
+      "updatedAt": "2099-04-05T04:00:00.000Z",
+      "__v": 0
+    }
+  },
+  "effects": {
+    "activity": [],
+    "banners": [],
+    "brands": [],
+    "products": [],
+    "carts": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "f32148c00604060400000001"
+          },
+          "user_id": "000000000000000000646431",
+          "items": [],
+          "currency": "THB",
+          "subtotal_amount": 0,
+          "status": "active",
+          "createdAt": {
+            "$date": "2099-04-05T04:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-04-05T04:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "orders": [],
+    "attempts": [],
+    "reservations": [],
+    "checkouts": [],
+    "webhooks": [],
+    "uploads": [],
+    "commands": [
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "commerce_carts",
+        "filter": {
+          "user_id": "000000000000000000646431",
+          "status": "active"
+        },
+        "limit": 1,
+        "singleBatch": true
+      },
+      {
+        "op": "insert",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "insert": "commerce_carts",
+        "documents": [
+          {
+            "user_id": "000000000000000000646431",
+            "items": [],
+            "currency": "THB",
+            "subtotal_amount": 0,
+            "status": "active",
+            "_id": {
+              "$oid": "f32148c00604060400000001"
+            },
+            "createdAt": {
+              "$date": "2099-04-05T04:00:00Z"
+            },
+            "updatedAt": {
+              "$date": "2099-04-05T04:00:00Z"
+            },
+            "__v": 0
+          }
+        ],
+        "ordered": true
+      }
+    ]
+  }
+}

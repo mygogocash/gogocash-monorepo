@@ -1,0 +1,90 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/catalog/products",
+    "body": {
+      "title": "New tea",
+      "slug": "tea-box",
+      "brand_id": "000000000000000000646401",
+      "shop_slug": "alpha-shop",
+      "default_sku": "NEW-TEA",
+      "price_amount": 100,
+      "currency": "THB",
+      "inventory_quantity": 7,
+      "status": "published"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "130",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"82-zFM5nRDzdillOf2bTisNmch/77I\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "Product slug already exists",
+      "timestamp": "2099-04-05T04:00:00.000Z",
+      "path": "/admin/catalog/products"
+    }
+  },
+  "effects": {
+    "activity": [],
+    "banners": [],
+    "brands": [],
+    "products": [],
+    "carts": [],
+    "orders": [],
+    "attempts": [],
+    "reservations": [],
+    "checkouts": [],
+    "webhooks": [],
+    "uploads": [],
+    "commands": [
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "admin_regions",
+        "filter": {},
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ]
+      },
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "brands",
+        "filter": {
+          "_id": {
+            "$oid": "000000000000000000646401"
+          },
+          "disabled": false
+        },
+        "projection": {
+          "_id": 1
+        },
+        "limit": 1,
+        "singleBatch": true
+      },
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "catalog_products",
+        "filter": {
+          "slug": {
+            "$eq": "tea-box"
+          }
+        },
+        "limit": 1,
+        "singleBatch": true
+      }
+    ]
+  }
+}

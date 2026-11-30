@@ -1,0 +1,47 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/commerce/payments/stripe/webhook",
+    "body": {
+      "id": "recorded-payment-complete",
+      "type": "checkout.session.completed",
+      "providerSessionId": "recorded-checkout"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "138",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8a-Wo0whNIjfC+CRKsv3JsBzk5j6cI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Invalid webhook signature",
+      "timestamp": "2099-04-05T04:00:00.000Z",
+      "path": "/commerce/payments/stripe/webhook"
+    }
+  },
+  "effects": {
+    "activity": [],
+    "banners": [],
+    "brands": [],
+    "products": [],
+    "carts": [],
+    "orders": [],
+    "attempts": [],
+    "reservations": [],
+    "checkouts": [],
+    "webhooks": [
+      [
+        {
+          "rawBody": true,
+          "hasSignature": false
+        }
+      ]
+    ],
+    "uploads": [],
+    "commands": []
+  }
+}
