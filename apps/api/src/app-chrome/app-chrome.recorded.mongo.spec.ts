@@ -10,6 +10,7 @@ import {
 
 import { AppChromeModule } from './app-chrome.module';
 import { AppChromeService } from './app-chrome.service';
+import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
 
 /**
  * The admin view resolves the chrome of every registered country, and the
@@ -77,7 +78,7 @@ const STEPS: Array<[string, RecordedRequest]> = [
 
 describeLocalMongo('app chrome, recorded responses (#6395)', () => {
   const { replay } = useRecordedApp('app-chrome', baseMongoUri!, {
-    modules: [AppChromeModule],
+    modules: [AdminGuardAccountsModule, AppChromeModule],
     newRowsIn: ['admin_activity_events'],
     guards: [AuthAdminGuard, RolesGuard],
     user: RECORDED_HQ_ADMIN,

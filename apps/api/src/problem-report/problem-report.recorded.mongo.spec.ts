@@ -17,6 +17,7 @@ import {
 import { changedRowsIn } from 'src/test-support/recorded-rows';
 
 import { ProblemReportModule } from './problem-report.module';
+import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
 
 /**
  * #6400 Part 1: what clients see from the four problem report admin routes,
@@ -121,7 +122,7 @@ describeLocalMongo('problem reports, recorded responses (#6400)', () => {
     'problem-report',
     baseMongoUri!,
     {
-      modules: [ProblemReportRecordedModule],
+      modules: [AdminGuardAccountsModule, ProblemReportRecordedModule],
       guards: [AuthAdminGuard, RolesGuard, RateLimitGuard],
       user: RECORDED_HQ_ADMIN,
       providers: [

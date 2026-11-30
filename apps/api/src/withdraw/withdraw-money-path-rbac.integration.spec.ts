@@ -13,6 +13,7 @@ import { AdminActivityService } from 'src/admin/activity/admin-activity.service'
 import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
 import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
+import { ADMIN_GUARD_ACCOUNTS_PORT_PROVIDER } from 'src/admin/user-admin/admin-guard-accounts.mongo.adapter';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
@@ -124,6 +125,7 @@ describe('withdraw money-path RBAC (real request, real guards)', () => {
       controllers: [WithdrawController],
       providers: [
         AuthAdminGuard,
+        ADMIN_GUARD_ACCOUNTS_PORT_PROVIDER,
         RolesGuard,
         { provide: WithdrawService, useValue: withdrawServiceStub },
         { provide: UserContactOtpService, useValue: {} },

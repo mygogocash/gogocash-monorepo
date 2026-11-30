@@ -23,6 +23,7 @@ import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 import { AdminNotificationModule } from './admin-notification.module';
 import { AdminNotificationRead } from './schemas/admin-notification-read.schema';
 import { commandLog, loggedLines } from './testing/recorded-commands';
+import { withAdminGuardAccounts } from 'src/admin/user-admin/testing/with-admin-guard-accounts';
 
 /**
  * #6402 Part 5: what clients see from the four admin notification routes,
@@ -553,7 +554,7 @@ describeLocalMongo(
       'admin-notifications',
       baseMongoUri!,
       {
-        module: AdminNotificationModule,
+        module: withAdminGuardAccounts(AdminNotificationModule),
         guards: [AuthAdminGuard],
         user: caller,
         mongo: { monitorCommands: true },

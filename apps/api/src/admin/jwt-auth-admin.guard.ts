@@ -10,10 +10,12 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
-import { InjectConnection } from '@nestjs/mongoose';
-import { Connection, Types } from 'mongoose';
+import { Types } from 'mongoose';
 import { IS_PUBLIC_KEY } from './public.decorator';
-import { USER_ADMIN_COLLECTION } from './user-admin/schemas/user-admin.schema';
+import {
+  AdminGuardAccountsPort,
+  type AdminGuardAccountRow,
+} from './user-admin/admin-guard-accounts.port';
 import {
   ADMIN_ACCESS_TOKEN_TYPE,
   ADMIN_MCP_SESSION_CHANNEL,
@@ -62,7 +64,9 @@ export class AuthAdminGuard implements CanActivate {
   constructor(
     private jwtService: JwtService,
     private readonly reflector: Reflector,
-    @InjectConnection() private readonly connection: Connection,
+    // #6402 Part 15: the stored identity is read through the data-access
+    // layer; AdminGuardAccountsModule provides the port once, globally.
+    private readonly accounts: AdminGuardAccountsPort,
   ) {}
   async canActivate(context: ExecutionContext): Promise<boolean> {
     // Routes opt out of admin auth with @Public() (login, token-based
@@ -145,36 +149,9 @@ export class AuthAdminGuard implements CanActivate {
       );
     }
 
-    let admin: {
-      _id: Types.ObjectId;
-      email?: string;
-      username?: string;
-      role?: string;
-      session_version?: number;
-      scope?: unknown;
-    } | null;
+    let admin: AdminGuardAccountRow | null;
     try {
-      admin = await this.connection
-        .collection<{
-          _id: Types.ObjectId;
-          email?: string;
-          username?: string;
-          role?: string;
-          session_version?: number;
-          scope?: unknown;
-        }>(USER_ADMIN_COLLECTION)
-        .findOne(
-          { _id: new Types.ObjectId(subject) },
-          {
-            projection: {
-              email: 1,
-              username: 1,
-              role: 1,
-              session_version: 1,
-              scope: 1,
-            },
-          },
-        );
+      admin = await this.accounts.findAdminForRequest(subject);
     } catch (error: unknown) {
       this.logger.error(
         `Admin session lookup failed: ${error instanceof Error ? error.message : 'unknown error'}`,

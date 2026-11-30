@@ -5,6 +5,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { GoogleDriveController } from './google-drive.controller';
 import { GoogleDriveModule } from './google-drive.module';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
+import { AdminGuardAccountsModule } from '../admin/user-admin/admin-guard-accounts.module';
 
 const GUARDS_METADATA = '__guards__';
 
@@ -24,7 +25,11 @@ describe('GoogleDriveController', () => {
 
   beforeEach(async () => {
     module = await Test.createTestingModule({
-      imports: [GlobalConnectionStubModule, GoogleDriveModule],
+      imports: [
+        GlobalConnectionStubModule,
+        AdminGuardAccountsModule,
+        GoogleDriveModule,
+      ],
     }).compile();
   });
 

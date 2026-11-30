@@ -9,6 +9,7 @@ import {
 import { AdminActivityEvent } from 'src/admin/activity/schemas/admin-activity-event.schema';
 import { AdminRoleRecord } from 'src/admin/roles/admin-role.schema';
 import { AdminRegion } from 'src/admin/scope/admin-region.schema';
+import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
 import { UserAdmin } from 'src/admin/user-admin/schemas/user-admin.schema';
 import { RewardedAdPermit } from 'src/ads/schemas/rewarded-ad-permit.schema';
 import { AnalyticsService } from 'src/analytics/analytics.service';
@@ -131,6 +132,8 @@ export function compileTransactionModules(
       FakeConnectionModule,
       FakeAnalyticsModule,
       FakeLegalModule,
+      // #6402 Part 15: the admin auth guard's port, global as AppModule has it.
+      AdminGuardAccountsModule,
       ...modules,
     ],
   });

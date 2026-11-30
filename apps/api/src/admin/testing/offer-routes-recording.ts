@@ -97,6 +97,7 @@ import {
   UserAdmin,
   UserAdminSchema,
 } from '../user-admin/schemas/user-admin.schema';
+import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
 
 /**
  * #6402 Part 36: the root admin controller, booted for the recordings of its
@@ -145,6 +146,8 @@ const refusing = (token: Type<unknown>, name: string): Provider => ({
 
 @Module({
   imports: [
+    // #6402 Part 15: the admin auth guard's port, global as AppModule has it.
+    AdminGuardAccountsModule,
     AdminScopeModule,
     AdminActivityModule,
     AdminRoleModule,

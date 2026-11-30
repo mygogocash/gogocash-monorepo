@@ -16,6 +16,7 @@ import {
 } from 'src/test-support/recorded-response';
 
 import { NotificationCampaignModule } from './notification-campaign.module';
+import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
 
 /**
  * #6400 Part 6: what a client sees from `GET /admin/emails/counts`, recorded
@@ -99,7 +100,7 @@ describeLocalMongo('admin email counts, recorded responses (#6400)', () => {
     'admin-email-counts',
     baseMongoUri!,
     {
-      modules: [AdminEmailCountsRecordedModule],
+      modules: [AdminGuardAccountsModule, AdminEmailCountsRecordedModule],
       guards: [
         AuthAdminGuard,
         RolesGuard,

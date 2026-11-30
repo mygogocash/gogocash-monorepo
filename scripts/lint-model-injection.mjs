@@ -418,6 +418,12 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // Part F lists the folder).
   'brand/brand-countries.service.ts',
   'brand/brand-countries-backfill.ts',
+  // #6402 Part 15: one file. The admin auth guard reads the stored identity
+  // of the admin a token names only through AdminGuardAccountsPort, which a
+  // global module (AdminGuardAccountsModule) provides once for the 30
+  // modules that list the guard; the connection is injected only inside the
+  // adapter (admin/user-admin, already listed). No named exception.
+  'admin/jwt-auth-admin.guard.ts',
 ]);
 
 /**

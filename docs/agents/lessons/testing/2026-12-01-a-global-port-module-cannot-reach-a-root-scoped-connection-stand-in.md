@@ -1,0 +1,5 @@
+# A global port module cannot reach a connection stand-in that a test module provides at its root
+
+- Lesson: When a port comes from a `@Global()` module, a spec that lists the port's consumer at its root beside a root-level `getConnectionToken()` stand-in must add the port's provider at the root too: an imported global module resolves its adapter's connection in its own scope and the global ones, never in the root test module's providers. Import the global module only where the connection is itself global (`MongooseModule.forRoot`, or a `@Global()` stand-in module).
+- Why: In #6402 Part 15, the three `*.http.integration.spec.ts` probes and the locked `withdraw-money-path-rbac.integration.spec.ts` keep their root-level stand-ins with one provider line each. Importing `AdminGuardAccountsModule` in the floating-widget probe instead failed: "can't resolve dependencies of the MongoAdminGuardAccountsAdapter (?) ... DatabaseConnection at index [0] ... in the AdminGuardAccountsModule module".
+- Source: #6402 Part 15
