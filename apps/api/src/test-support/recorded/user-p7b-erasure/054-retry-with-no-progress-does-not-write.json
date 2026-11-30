@@ -1,0 +1,379 @@
+{
+  "call": {
+    "method": "purgeDueAccountDeletions",
+    "now": "2099-01-15T18:24:00.000Z"
+  },
+  "output": 0,
+  "effects": {
+    "users": [],
+    "quest_task_activities": [],
+    "withdrawmethods": [],
+    "data-export-claim": [],
+    "referralvisits": [],
+    "notificationdeliveries": [],
+    "pushdevices": [],
+    "notificationpreferences": [],
+    "push_outbox": [],
+    "calls": [
+      {
+        "method": "closure.sweep",
+        "args": []
+      },
+      {
+        "method": "firebase.hasFirebasePrivilegedCredential",
+        "args": []
+      },
+      {
+        "method": "firebase.getAdminAuth",
+        "args": []
+      },
+      {
+        "method": "firebase.primary.getUserByPhoneNumber",
+        "args": [
+          "+66000000011"
+        ]
+      },
+      {
+        "method": "firebase.getAdminAuth",
+        "args": []
+      },
+      {
+        "method": "firebase.primary.getUser",
+        "args": [
+          "fixture-uid-no-progress"
+        ]
+      },
+      {
+        "method": "firebase.getAdminAuth",
+        "args": []
+      },
+      {
+        "method": "firebase.primary.deleteUser",
+        "args": [
+          "fixture-uid-no-progress"
+        ]
+      },
+      {
+        "method": "firebase.hasFirebasePrivilegedCredential",
+        "args": []
+      },
+      {
+        "method": "ops.dispatch",
+        "args": [
+          {
+            "event": "ops.account.erasure_incomplete",
+            "occurrenceId": "account-erasure:2099-01-15",
+            "batchSize": 2,
+            "vars": {
+              "count": "0",
+              "loginsPending": "2",
+              "occurredAt": "2099-01-15"
+            }
+          }
+        ]
+      }
+    ],
+    "logs": [
+      {
+        "context": "AccountDeletion",
+        "level": "error",
+        "message": "Firebase phone login lookup failed for user 63997b000000000000000014 reason=auth/fixture-unavailable \\u2014 held for the next run"
+      },
+      {
+        "context": "AccountDeletion",
+        "level": "error",
+        "message": "Firebase login removal failed for user 63997b000000000000000014 reason=auth/fixture-unavailable \\u2014 retrying next run"
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "arguments": [
+          [
+            "filter",
+            [
+              [
+                "$or",
+                [
+                  [
+                    [
+                      "firebase_uids_pending_delete.0",
+                      [
+                        [
+                          "$exists",
+                          true
+                        ]
+                      ]
+                    ]
+                  ],
+                  [
+                    [
+                      "firebase_uid_pending_delete",
+                      [
+                        [
+                          "$type",
+                          "string"
+                        ]
+                      ]
+                    ]
+                  ],
+                  [
+                    [
+                      "firebase_phones_pending_lookup.0",
+                      [
+                        [
+                          "$exists",
+                          true
+                        ]
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ],
+          [
+            "projection",
+            [
+              [
+                "firebase_uids_pending_delete",
+                1
+              ],
+              [
+                "firebase_uid_pending_delete",
+                1
+              ],
+              [
+                "firebase_phones_pending_lookup",
+                1
+              ],
+              [
+                "id_firebase",
+                1
+              ],
+              [
+                "id_google",
+                1
+              ],
+              [
+                "id_facebook",
+                1
+              ],
+              [
+                "id_password",
+                1
+              ]
+            ]
+          ]
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "arguments": [
+          [
+            "filter",
+            [
+              [
+                "$or",
+                [
+                  [
+                    [
+                      "verified_phone_e164",
+                      "+66000000011"
+                    ]
+                  ],
+                  [
+                    [
+                      "mobile",
+                      [
+                        [
+                          "$in",
+                          [
+                            "+66000000011",
+                            "0000000011"
+                          ]
+                        ]
+                      ]
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "_id",
+                [
+                  [
+                    "$ne",
+                    {
+                      "$oid": "63997b000000000000000014"
+                    }
+                  ]
+                ]
+              ],
+              [
+                "anonymized_at",
+                null
+              ]
+            ]
+          ],
+          [
+            "projection",
+            [
+              [
+                "_id",
+                1
+              ]
+            ]
+          ],
+          [
+            "limit",
+            1
+          ],
+          [
+            "singleBatch",
+            true
+          ]
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "arguments": [
+          [
+            "filter",
+            [
+              [
+                "$or",
+                [
+                  [
+                    [
+                      "id_firebase",
+                      [
+                        [
+                          "$eq",
+                          "fixture-uid-no-progress"
+                        ],
+                        [
+                          "$type",
+                          "string"
+                        ]
+                      ]
+                    ]
+                  ],
+                  [
+                    [
+                      "id_google",
+                      [
+                        [
+                          "$eq",
+                          "fixture-uid-no-progress"
+                        ],
+                        [
+                          "$type",
+                          "string"
+                        ]
+                      ]
+                    ]
+                  ],
+                  [
+                    [
+                      "id_facebook",
+                      [
+                        [
+                          "$eq",
+                          "fixture-uid-no-progress"
+                        ],
+                        [
+                          "$type",
+                          "string"
+                        ]
+                      ]
+                    ]
+                  ],
+                  [
+                    [
+                      "id_password",
+                      [
+                        [
+                          "$eq",
+                          "fixture-uid-no-progress"
+                        ],
+                        [
+                          "$type",
+                          "string"
+                        ]
+                      ]
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "_id",
+                [
+                  [
+                    "$ne",
+                    {
+                      "$oid": "63997b000000000000000014"
+                    }
+                  ]
+                ]
+              ],
+              [
+                "anonymized_at",
+                null
+              ]
+            ]
+          ],
+          [
+            "projection",
+            [
+              [
+                "_id",
+                1
+              ]
+            ]
+          ],
+          [
+            "limit",
+            1
+          ],
+          [
+            "singleBatch",
+            true
+          ]
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "arguments": [
+          [
+            "filter",
+            [
+              [
+                "deletion_scheduled_for",
+                [
+                  [
+                    "$lte",
+                    {
+                      "$date": "2099-01-15T18:24:00.000Z"
+                    }
+                  ],
+                  [
+                    "$ne",
+                    null
+                  ]
+                ]
+              ],
+              [
+                "anonymized_at",
+                null
+              ]
+            ]
+          ]
+        ]
+      }
+    ]
+  }
+}
