@@ -6,6 +6,7 @@ import mongoose, {
   type Model,
 } from 'mongoose';
 
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 import { Point, PointSchema } from 'src/point/schemas/point.schema';
 import { Quest, QuestSchema } from 'src/point/schemas/quest.schema';
 import {
@@ -23,6 +24,7 @@ import {
   summarizeMongoCommand,
 } from 'src/test-support/recorded-service-call';
 
+import { MongoQuestConfigFenceAdapter } from './quest-config-fence.mongo.adapter';
 import { QuestRevisionFenceService } from './quest-revision-fence.service';
 import { QUEST_TASK_V2_CANONICAL_FENCE_ID } from './quest-task-index.contract';
 import { QuestTaskStateInspectorService } from './quest-task-state-inspector.service';
@@ -360,14 +362,18 @@ describeLocalMongo(
       ] as never;
       for (const model of models) await model.createCollection();
       for (const model of models) await model.createIndexes();
-      fence = new QuestRevisionFenceService(quests as never, fences as never);
+      const fencePort = new MongoQuestConfigFenceAdapter(
+        quests,
+        fences,
+        progress,
+        points,
+        accountTransitions,
+        conversionTransitions,
+      );
+      fence = new QuestRevisionFenceService(fencePort);
       inspector = new QuestTaskStateInspectorService(
-        connection,
-        quests as never,
-        progress as never,
-        points as never,
-        accountTransitions as never,
-        conversionTransitions as never,
+        new MongoTransactionAdapter(connection),
+        fencePort,
         transactions as never,
         fence,
       );

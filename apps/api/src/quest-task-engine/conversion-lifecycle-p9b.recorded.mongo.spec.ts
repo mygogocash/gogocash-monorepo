@@ -30,6 +30,7 @@ import {
 } from './conversion-lifecycle.service';
 import { canonicalConversionAddress } from './conversion-provider-identity';
 import { MERCHANT_ORDER_CLAIMS_COLLECTION } from './merchant-order-claim';
+import { MongoQuestConfigFenceAdapter } from './quest-config-fence.mongo.adapter';
 import { QuestRevisionFenceService } from './quest-revision-fence.service';
 import { QUEST_TASK_V2_CANONICAL_FENCE_ID } from './quest-task-index.contract';
 import {
@@ -359,7 +360,16 @@ describeMongo(
           durableJournalRequired: async () => durable,
           assertReady: async () => undefined,
         } as never,
-        new QuestRevisionFenceService(quest as never, fence as never),
+        new QuestRevisionFenceService(
+          new MongoQuestConfigFenceAdapter(
+            quest,
+            fence,
+            {} as never,
+            {} as never,
+            {} as never,
+            {} as never,
+          ),
+        ),
       );
     });
 

@@ -538,6 +538,8 @@
 
 {"file":"apps/api/src/quest-task-engine/merchant-order-claim.ts","countedUses":[{"kind":"pattern-match","enclosing":"merchantOrderExistingOwnerFilter","count":1}]}
 
+{"file":"apps/api/src/quest-task-engine/quest-config-fence.mongo.adapter.ts","countedUses":[{"kind":"increment","enclosing":"MongoQuestConfigFenceAdapter.advanceSourceFence","count":1}]}
+
 {"file":"apps/api/src/quest-task-engine/quest-outbox-consumer.service.ts","countedUses":[{"kind":"find-and-update","enclosing":"QuestOutboxConsumerService.drainOne","count":1},{"kind":"increment","enclosing":"QuestOutboxConsumerService.drainOne","count":1},{"kind":"upsert","enclosing":"QuestOutboxConsumerService.markIngestionRetryable","count":2}]}
 
 {"file":"apps/api/src/quest-task-engine/quest-outbox.mongo.adapter.ts","countedUses":[{"kind":"pattern-match","enclosing":"MongoQuestOutboxAdapter.hasSourceEventOrLegacy","count":1},{"kind":"upsert","enclosing":"MongoQuestOutboxAdapter.upsertIfAbsent","count":2}]}
@@ -545,8 +547,6 @@
 {"file":"apps/api/src/quest-task-engine/quest-reconciliation.service.ts","rawDriverCalls":[{"enclosing":"QuestReconciliationService.cursorCollection","ordinal":1,"via":"collection()","target":"RECONCILIATION_CURSOR_COLLECTION"}],"countedUses":[{"kind":"find-and-update","enclosing":"QuestReconciliationService.acquireCursorLease","count":1},{"kind":"upsert","enclosing":"QuestReconciliationService.acquireCursorLease","count":1}]}
 
 {"file":"apps/api/src/quest-task-engine/quest-referral-earnings.service.ts","countedUses":[{"kind":"populate","enclosing":"QuestReferralEarningsService.getQuestReferralEarnings","count":1}]}
-
-{"file":"apps/api/src/quest-task-engine/quest-revision-fence.service.ts","countedUses":[{"kind":"increment","enclosing":"QuestRevisionFenceService.touchSourceConfigFenceInSession","count":1}]}
 
 {"file":"apps/api/src/quest-task-engine/quest-task-awards.mongo.adapter.ts","countedUses":[{"kind":"distinct","enclosing":"MongoQuestTaskAwardsAdapter.progressDistinct","count":1},{"kind":"populate","enclosing":"MongoQuestTaskAwardsAdapter.customerQuests","count":1},{"kind":"upsert","enclosing":"MongoQuestTaskAwardsAdapter.conversionUpdateOne","count":1},{"kind":"upsert","enclosing":"MongoQuestTaskAwardsAdapter.pointUpdateOne","count":1},{"kind":"upsert","enclosing":"MongoQuestTaskAwardsAdapter.progressUpdateOne","count":1}]}
 

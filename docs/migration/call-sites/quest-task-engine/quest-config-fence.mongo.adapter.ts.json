@@ -1,18 +1,23 @@
 {
-  "file": "quest-task-engine/quest-task-state-inspector.service.ts",
+  "file": "quest-task-engine/quest-config-fence.mongo.adapter.ts",
   "module": "quest-task-engine",
-  "calls": 5,
-  "inTransaction": 5,
-  "moved": false,
+  "calls": 9,
+  "inTransaction": 9,
+  "moved": true,
   "locked": false,
   "models": [
     {
-      "model": "Point",
-      "calls": 1,
-      "passingSession": 1
+      "model": "Quest",
+      "calls": 3,
+      "passingSession": 3
     },
     {
-      "model": "Quest",
+      "model": "QuestSourceConfigFence",
+      "calls": 2,
+      "passingSession": 2
+    },
+    {
+      "model": "Point",
       "calls": 1,
       "passingSession": 1
     },
