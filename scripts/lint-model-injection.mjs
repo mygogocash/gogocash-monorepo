@@ -537,42 +537,6 @@ export const EXCEPTIONS = Object.freeze([
   },
   {
     file: 'legal-documents/legal-document.service.ts',
-    call: '@InjectModel(LegalDocument.name)',
-    ticket: '#6396',
-    why: 'Part 8 still reads the active definition (assertActiveDefinition) on the model. Part 7 moved the draft and publish writes.',
-  },
-  {
-    file: 'legal-documents/legal-document.service.ts',
-    call: '@InjectModel(LegalDocumentRevision.name)',
-    ticket: '#6396',
-    why: 'Part 8 still reads the current public row (findCurrentRow) on the model. Part 7 moved the draft and publish writes.',
-  },
-  {
-    file: 'legal-documents/legal-document.service.ts',
-    call: '@InjectModel(TermsAcceptance.name)',
-    ticket: '#6396',
-    why: 'Part 8 acceptTerms still upserts TermsAcceptance. That write is not part of the draft and publish move.',
-  },
-  {
-    file: 'legal-documents/legal-document.service.ts',
-    call: '@InjectModel(TermsDecision.name)',
-    ticket: '#6396',
-    why: 'Part 8 acceptTerms and declineTerms still insert TermsDecision. Those writes are not part of the draft and publish move.',
-  },
-  {
-    file: 'legal-documents/legal-document.service.ts',
-    call: '@InjectModel(User.name)',
-    ticket: '#6396',
-    why: 'Part 8 acceptTerms still updates the member terms fields on User. The user module moves in #6399.',
-  },
-  {
-    file: 'legal-documents/legal-document.service.ts',
-    call: '@InjectConnection()',
-    ticket: '#6396',
-    why: 'Part 8 acceptTerms still opens its own session. The draft and publish transactions use TransactionPort.',
-  },
-  {
-    file: 'legal-documents/legal-document.service.ts',
     call: 'mongoSessionOf(tx)',
     ticket: '#6402',
     why: 'The draft and publish writes append their audit row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the same transaction. The admin activity module moves behind the layer in #6402.',
@@ -618,12 +582,6 @@ export const EXCEPTIONS = Object.freeze([
     call: '@InjectModel(Withdraw.name)',
     ticket: '#6405',
     why: 'The markets summary counts pending withdrawals on Withdraw, and the withdraw module moves behind the layer in #6405.',
-  },
-  {
-    file: 'programme-rules/programme-rules.service.ts',
-    call: '@InjectModel(Offer.name)',
-    ticket: '#6463',
-    why: 'The go-live gate and the rules report load Offer rows, and the offer module moves behind the layer in #6463.',
   },
   {
     file: 'product-access/product-access.service.ts',

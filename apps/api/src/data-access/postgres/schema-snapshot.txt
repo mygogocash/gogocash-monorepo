@@ -8,6 +8,7 @@ relation app_open_popup_sets_id_seq kind S
 relation attribution_events_row_id_seq kind S
 relation discover_sections_seq_seq kind S
 relation fee_rates_row_id_seq kind S
+relation flash_sale_campaigns_seq_seq kind S
 relation gogosense_merchants_seq_seq kind S
 relation legal_document_revisions_write_order_seq kind S
 relation market_app_chrome_id_seq kind S
@@ -276,6 +277,52 @@ table brand_routes
   index brand_route_country_integration_unique CREATE UNIQUE INDEX brand_route_country_integration_unique ON <schema>.brand_routes USING btree (brand_id, country, integration_id)
   index brand_route_resolver_priority CREATE INDEX brand_route_resolver_priority ON <schema>.brand_routes USING btree (brand_id, country, enabled, priority, created_at)
   index brand_routes_pkey CREATE UNIQUE INDEX brand_routes_pkey ON <schema>.brand_routes USING btree (id)
+table brand_terms_versions
+  column id text COLLATE "C" NOT NULL
+  column scope text COLLATE "C"
+  column effective_from timestamp with time zone
+  column effective_from_kind text COLLATE "C"
+  column effective_from_raw jsonb
+  column before jsonb
+  column after jsonb
+  column actor_id text COLLATE "C"
+  column actor_id_is_null boolean
+  column actor_label jsonb
+  column actor_role jsonb
+  column fee_rate_id text COLLATE "C"
+  column offer_ref text COLLATE "C"
+  column offer_source text COLLATE "C"
+  column offer_id exact_decimal
+  column offer_id_kind text COLLATE "C"
+  column offer_id_text text COLLATE "C"
+  column recorded_at timestamp with time zone
+  column version integer
+  column extra jsonb
+  constraint brand_terms_versions_actor_id_null_marker CHECK (actor_id_is_null IS NULL OR actor_id_is_null AND actor_id IS NULL)
+  constraint brand_terms_versions_effective_from_kind CHECK (
+CASE effective_from_kind
+    WHEN 'date'::text THEN effective_from IS NOT NULL AND effective_from_raw IS NULL
+    WHEN 'string'::text THEN effective_from IS NULL AND jsonb_typeof(effective_from_raw) = 'string'::text
+    WHEN 'number'::text THEN effective_from IS NULL AND jsonb_typeof(effective_from_raw) = 'number'::text
+    WHEN 'null'::text THEN effective_from IS NULL AND effective_from_raw IS NULL
+    ELSE effective_from_kind IS NULL AND effective_from IS NULL AND effective_from_raw IS NULL
+END IS TRUE)
+  constraint brand_terms_versions_extra_object CHECK ((extra IS NULL OR jsonb_typeof(extra) = 'object'::text AND extra <> '{}'::jsonb) IS TRUE)
+  constraint brand_terms_versions_extra_undeclared CHECK ((extra IS NULL OR NOT extra ?| ARRAY['_id'::text, '__v'::text, 'scope'::text, 'effective_from'::text, 'before'::text, 'after'::text, 'actor_id'::text, 'actor_label'::text, 'actor_role'::text, 'fee_rate_id'::text, 'offer_ref'::text, 'offer_source'::text, 'offer_id'::text, 'recorded_at'::text]) IS TRUE)
+  constraint brand_terms_versions_fee_rate_id_hex CHECK (fee_rate_id ~ '^[0-9a-f]{24}$'::text)
+  constraint brand_terms_versions_id_hex CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint brand_terms_versions_id_not_null NOT NULL id
+  constraint brand_terms_versions_offer_id_kind CHECK (
+CASE offer_id_kind
+    WHEN 'number'::text THEN offer_id IS NOT NULL AND offer_id_text IS NULL
+    WHEN 'string'::text THEN offer_id IS NULL AND offer_id_text IS NOT NULL
+    WHEN 'null'::text THEN offer_id IS NULL AND offer_id_text IS NULL
+    ELSE offer_id_kind IS NULL AND offer_id IS NULL AND offer_id_text IS NULL
+END IS TRUE)
+  constraint brand_terms_versions_offer_ref_hex CHECK (offer_ref ~ '^[0-9a-f]{24}$'::text)
+  constraint brand_terms_versions_pkey PRIMARY KEY (id)
+  index brand_terms_versions_pkey CREATE UNIQUE INDEX brand_terms_versions_pkey ON <schema>.brand_terms_versions USING btree (id)
+  index scope_1_offer_source_1_offer_id_1_effective_from_1 CREATE INDEX scope_1_offer_source_1_offer_id_1_effective_from_1 ON <schema>.brand_terms_versions USING btree (scope NULLS FIRST, offer_source NULLS FIRST, offer_id NULLS FIRST, effective_from NULLS FIRST)
 table brands
   column id text COLLATE "C" NOT NULL
   column brand_name text COLLATE "C"
@@ -889,6 +936,46 @@ END IS TRUE)
   constraint uniq_fee_rates_row_id UNIQUE (row_id)
   index fee_rates_pkey CREATE UNIQUE INDEX fee_rates_pkey ON <schema>.fee_rates USING btree (id)
   index uniq_fee_rates_row_id CREATE UNIQUE INDEX uniq_fee_rates_row_id ON <schema>.fee_rates USING btree (row_id)
+table flash_sale_campaigns
+  column id text COLLATE "C" NOT NULL
+  column seq bigint NOT NULL GENERATED ALWAYS AS IDENTITY
+  column market text COLLATE "C"
+  column title text NOT NULL
+  column subtitle text
+  column starts_at timestamp with time zone
+  column ends_at timestamp with time zone NOT NULL
+  column enabled boolean NOT NULL
+  column items jsonb
+  column appearance jsonb
+  column created_by text NOT NULL
+  column updated_by text NOT NULL
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  column version integer
+  constraint flash_sale_campaigns_created_by_not_null NOT NULL created_by
+  constraint flash_sale_campaigns_enabled_not_null NOT NULL enabled
+  constraint flash_sale_campaigns_ends_at_not_null NOT NULL ends_at
+  constraint flash_sale_campaigns_id_not_null NOT NULL id
+  constraint flash_sale_campaigns_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint flash_sale_campaigns_market_check CHECK (market ~ '^[A-Z]{2}$'::text)
+  constraint flash_sale_campaigns_pkey PRIMARY KEY (id)
+  constraint flash_sale_campaigns_seq_key UNIQUE (seq)
+  constraint flash_sale_campaigns_seq_not_null NOT NULL seq
+  constraint flash_sale_campaigns_subtitle_len CHECK (char_length(subtitle) <= 60)
+  constraint flash_sale_campaigns_title_len CHECK (char_length(title) <= 40)
+  constraint flash_sale_campaigns_title_not_null NOT NULL title
+  constraint flash_sale_campaigns_updated_by_not_null NOT NULL updated_by
+  constraint flash_sale_campaigns_window_check CHECK (starts_at < ends_at)
+  index flash_sale_campaigns_pkey CREATE UNIQUE INDEX flash_sale_campaigns_pkey ON <schema>.flash_sale_campaigns USING btree (id)
+  index flash_sale_campaigns_seq_key CREATE UNIQUE INDEX flash_sale_campaigns_seq_key ON <schema>.flash_sale_campaigns USING btree (seq)
+  index flash_sale_market_window CREATE INDEX flash_sale_market_window ON <schema>.flash_sale_campaigns USING btree (market, enabled, starts_at, ends_at)
+table flash_sale_market_locks
+  column id text COLLATE "C" NOT NULL
+  column rev double precision NOT NULL
+  constraint flash_sale_market_locks_id_not_null NOT NULL id
+  constraint flash_sale_market_locks_pkey PRIMARY KEY (id)
+  constraint flash_sale_market_locks_rev_not_null NOT NULL rev
+  index flash_sale_market_locks_pkey CREATE UNIQUE INDEX flash_sale_market_locks_pkey ON <schema>.flash_sale_market_locks USING btree (id)
 table gogopass_benefit_redemptions
   column id text COLLATE "C" NOT NULL
   column user_id text COLLATE "C" NOT NULL

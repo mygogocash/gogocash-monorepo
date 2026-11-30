@@ -9,6 +9,8 @@ import {
   storedRows,
 } from 'src/test-support/mongo-port-contract';
 
+import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
+
 import { MongoProgrammeRulesAdapter } from './programme-rules.mongo.adapter';
 import { describeProgrammeRulesPortContract } from './programme-rules.port.contract';
 import {
@@ -31,7 +33,9 @@ describeLocalMongo(
     const database = `data_access_programme_rules_${process.pid}_${Date.now()}`;
     let connection: Connection;
     let records: Model<ProgrammeRulesRecord>;
+    let offers: Model<Offer>;
     let broken: Model<ProgrammeRulesRecord>;
+    let brokenOffers: Model<Offer>;
 
     beforeAll(async () => {
       connection = await mongoose
@@ -46,16 +50,28 @@ describeLocalMongo(
       ) as never;
       await records.createCollection();
       await records.createIndexes();
+      offers = connection.model(Offer.name, OfferSchema);
+      await offers.createCollection();
       await createFailingView(
         connection,
         records.collection.name,
         'programme_rules_failing',
+      );
+      await createFailingView(
+        connection,
+        offers.collection.name,
+        'offers_failing',
       );
       broken = connection.model(
         `${ProgrammeRulesRecord.name}Failing`,
         ProgrammeRulesRecordSchema,
         'programme_rules_failing',
       ) as never;
+      brokenOffers = connection.model(
+        `${Offer.name}Failing`,
+        OfferSchema,
+        'offers_failing',
+      );
     });
 
     afterAll(async () => {
@@ -64,9 +80,10 @@ describeLocalMongo(
     });
 
     describeProgrammeRulesPortContract('MongoDB', () => ({
-      port: () => new MongoProgrammeRulesAdapter(records),
+      port: () => new MongoProgrammeRulesAdapter(records, offers as never),
       reset: async () => {
         await records.deleteMany({});
+        await offers.deleteMany({});
         await records.createIndexes();
       },
       prepareInsertionOrder: async () => {
@@ -81,7 +98,13 @@ describeLocalMongo(
           .collection(records.collection.name)
           .insertOne({ ...row });
       },
-      brokenPort: () => new MongoProgrammeRulesAdapter(broken),
+      storeOffer: async (row) => {
+        await connection
+          .collection(offers.collection.name)
+          .insertOne({ ...row });
+      },
+      brokenPort: () =>
+        new MongoProgrammeRulesAdapter(broken, brokenOffers as never),
     }));
 
     it('keeps the programme_rules collection and its unique sequence index', async () => {
@@ -101,7 +124,7 @@ describeLocalMongo(
     it('stores a hex offer_ref as an ObjectId', async () => {
       await records.deleteMany({});
       const offerRef = 'aaaaaaaaaaaaaaaaaaaaaaaa';
-      const port = new MongoProgrammeRulesAdapter(records);
+      const port = new MongoProgrammeRulesAdapter(records, offers as never);
       const stored = await port.append({
         source: 'involve',
         programme_id: '4242',
