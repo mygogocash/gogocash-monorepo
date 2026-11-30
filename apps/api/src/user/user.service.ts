@@ -76,6 +76,18 @@ import {
   recordReferralVisitStep,
 } from './referral-visit';
 import { normalizeUserLocale, type UserLocale } from '@gogocash/contracts';
+import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
+import { MongoUserAccountAdapter } from './user-account.mongo.adapter';
+import {
+  UserAccountPort,
+  type UserAccountWriteOptions,
+} from './user-account.port';
+
+/**
+ * A member row as the account port answers it (#6399 Part 7a): the User
+ * fields as plain data, `_id` an ObjectId, never a Mongoose document.
+ */
+type UserRow = User & { _id: Types.ObjectId };
 import { Cron, CronExpression } from '@nestjs/schedule';
 import {
   getAdminAuth,
@@ -395,6 +407,14 @@ type ErasureTally = {
   loginRemovalReason?: string;
 };
 
+/**
+ * A duplicate key from the account port. Every identity write goes through
+ * the port, which turns MongoDB's 11000 and 11001 into `DuplicateKeyError`.
+ */
+function isDuplicateKey(error: unknown): boolean {
+  return error instanceof DuplicateKeyError;
+}
+
 @Injectable()
 export class UserService {
   /** Analytics emits are fire-and-forget; a rejection must be logged, not thrown. */
@@ -561,7 +581,75 @@ export class UserService {
     @Optional()
     @InjectModel(DataExportClaim.name)
     private readonly dataExportClaimModel?: Model<DataExportClaim>,
-  ) {}
+    /**
+     * #6399 Part 7a: the 17 member identity methods read and write through
+     * this port and never call the User model. UserModule provides it.
+     *
+     * It stays `@Optional()` only because five founder-locked specs build
+     * this service through Nest without it (`user-referral-claim-cycle`,
+     * `-claim-review`, `-inviter-bonus`, `-join-points`, which claims a
+     * phone, and `account-closure-payout-count`). A build without it, Nest's
+     * or a positional `new UserService(...)`, gets the MongoDB adapter over
+     * the User model above, which sends the same commands (#6926 fix
+     * round 1, M3). `user-account.wiring.spec.ts` pins that every method
+     * calls the port it is given, with a User model that throws.
+     */
+    @Optional()
+    @Inject(UserAccountPort)
+    userAccountPort?: UserAccountPort | null,
+  ) {
+    this.userAccountPort =
+      userAccountPort ?? new MongoUserAccountAdapter(userModel);
+  }
+
+  /** The member identity paths' store (#6399 Part 7a). */
+  private readonly userAccountPort: UserAccountPort;
+
+  /*
+   * #6926 fix round 1, L1: the port answers plain rows, never a Mongoose
+   * document or query, and these helpers say so. A caller that chains a
+   * query method, calls a document method or reads the `id` virtual on a
+   * moved method's answer no longer type-checks.
+   */
+  private readUser(filter: Record<string, unknown>): Promise<UserRow | null> {
+    return this.userAccountPort.findOne(
+      filter,
+    ) as unknown as Promise<UserRow | null>;
+  }
+
+  private readUserById(id: unknown): Promise<UserRow | null> {
+    return this.userAccountPort.findById(
+      id,
+    ) as unknown as Promise<UserRow | null>;
+  }
+
+  private writeUserById(
+    id: unknown,
+    update: object,
+    options: UserAccountWriteOptions,
+  ): Promise<UserRow | null> {
+    return this.userAccountPort.modifyById(
+      id,
+      update as Record<string, unknown>,
+      options,
+    ) as unknown as Promise<UserRow | null>;
+  }
+
+  private writeUserOne(
+    filter: Record<string, unknown>,
+    update: object,
+    options: UserAccountWriteOptions,
+  ): Promise<UserRow | null> {
+    return this.userAccountPort.modifyOne(
+      filter,
+      update as Record<string, unknown>,
+      options,
+    ) as unknown as Promise<UserRow | null>;
+  }
+
+  private duplicateKey(error: unknown): boolean {
+    return isDuplicateKey(error);
+  }
 
   /**
    * Write down that a member sent their invite link.
@@ -581,11 +669,11 @@ export class UserService {
     if (!this.referralShareModel) return;
     if (!input.userId || !Types.ObjectId.isValid(input.userId)) return;
 
-    const owner = await this.userModel
-      .findById(input.userId, { referral_code: 1 })
-      .lean<{ referral_code?: string } | null>()
-      .exec();
-    const referralCode = owner?.referral_code?.trim() ?? '';
+    const owner = await this.userAccountPort.findByIdProject(input.userId, {
+      referral_code: 1,
+    });
+    const referralCode =
+      (owner?.referral_code as string | undefined)?.trim() ?? '';
     if (!referralCode) return;
 
     await recordReferralShare(this.referralShareModel, {
@@ -991,11 +1079,10 @@ export class UserService {
     }
     const friendId = new Types.ObjectId(friendIdRaw);
 
-    const friend = await this.userModel
-      .findById(friendId)
-      .select('referred_by createdAt')
-      .lean()
-      .exec();
+    const friend = await this.userAccountPort.findByIdSelect(
+      friendId,
+      'referred_by createdAt',
+    );
 
     const resolvedInviterId = await resolveReferralCodeToUserId(
       this.userModel,
@@ -1106,11 +1193,10 @@ export class UserService {
     }
     try {
       const [member, programme] = await Promise.all([
-        this.userModel
-          .findById(new Types.ObjectId(raw))
-          .select('referral_bonus_eligible')
-          .lean()
-          .exec(),
+        this.userAccountPort.findByIdSelect(
+          new Types.ObjectId(raw),
+          'referral_bonus_eligible',
+        ),
         this.referralProgrammeModel
           .findOne()
           .select('referral_bonus_paused')
@@ -1169,12 +1255,8 @@ export class UserService {
     if (!this.referralVisitModel) return 'inviter_reported';
     try {
       const [inviter, friend, visits] = await Promise.all([
-        this.userModel
-          .findById(inviterId)
-          .select('referral_code')
-          .lean()
-          .exec(),
-        this.userModel.findById(friendId).select('createdAt').lean().exec(),
+        this.userAccountPort.findByIdSelect(inviterId, 'referral_code'),
+        this.userAccountPort.findByIdSelect(friendId, 'createdAt'),
         this.referralVisitModel
           .find({ converted_user_id: friendId })
           .select('referral_code converted_at first_seen_at')
@@ -1229,11 +1311,10 @@ export class UserService {
           : { _id: new Types.ObjectId(query.userId) };
 
     try {
-      const found = await this.userModel
-        .findOne(filter)
-        .select('_id referred_by')
-        .lean()
-        .exec();
+      const found = await this.userAccountPort.findOneSelect(
+        filter,
+        '_id referred_by',
+      );
       if (!found) return null;
       const referredBy = (found as { referred_by?: unknown }).referred_by;
       return {
@@ -1301,12 +1382,11 @@ export class UserService {
   private async findMemberByInvite(value: string): Promise<string | null> {
     try {
       const found = isValidObjectId(value)
-        ? await this.userModel.findById(value).select('_id').lean().exec()
-        : await this.userModel
-            .findOne({ referral_code: value })
-            .select('_id')
-            .lean()
-            .exec();
+        ? await this.userAccountPort.findByIdSelect(value, '_id')
+        : await this.userAccountPort.findOneSelect(
+            { referral_code: value },
+            '_id',
+          );
       return found?._id ? String(found._id) : null;
     } catch {
       return null;
@@ -1388,7 +1468,7 @@ export class UserService {
       });
     }
     // Find or create the user in the database
-    const user = await this.userModel.findOneAndUpdate(
+    const user = await this.writeUserOne(
       { id_firebase: createUserDto.id_firebase },
       withCanonicalCountry(createUserDto),
       { upsert: true, returnDocument: 'after' },
@@ -1451,13 +1531,13 @@ export class UserService {
     const scopedQuery = mergeMemberMarketScope(query, access.countrySet);
 
     const [data, total] = await Promise.all([
-      this.userModel
-        .find(scopedQuery)
-        .select(USER_LIST_PROJECTION)
-        .skip(skip)
-        .limit(limit)
-        .exec(),
-      this.userModel.countDocuments(scopedQuery).exec(),
+      this.userAccountPort.findPage(
+        scopedQuery,
+        USER_LIST_PROJECTION,
+        skip,
+        limit,
+      ),
+      this.userAccountPort.countAll(scopedQuery),
     ]);
 
     const totalPages = Math.ceil(total / limit);
@@ -1474,7 +1554,7 @@ export class UserService {
   }
 
   findOne(data: { [key: string]: string | Types.ObjectId }) {
-    return this.userModel.findOne(data);
+    return this.readUser(data);
   }
 
   /**
@@ -1504,7 +1584,7 @@ export class UserService {
     data: { [key: string]: string | Types.ObjectId },
     limit = 2,
   ): Promise<number> {
-    return this.userModel.countDocuments(data, { limit }).exec();
+    return this.userAccountPort.count(data, limit);
   }
 
   /**
@@ -1550,23 +1630,23 @@ export class UserService {
       );
     }
     const passwordId = passwordUid?.trim() ?? '';
+    const update = {
+      $set: {
+        email: normalized,
+        email_verified: true,
+        email_linked_at: now,
+        ...(passwordId ? { id_password: passwordId } : {}),
+        email_undeliverable_cleared_at: now,
+      },
+      $unset: { ...UNDELIVERABLE_MARK_UNSET },
+    };
+    const options = { returnDocument: 'after' as const, runValidators: true };
     try {
-      return await this.userModel.findByIdAndUpdate(
-        id,
-        {
-          $set: {
-            email: normalized,
-            email_verified: true,
-            email_linked_at: now,
-            ...(passwordId ? { id_password: passwordId } : {}),
-            email_undeliverable_cleared_at: now,
-          },
-          $unset: { ...UNDELIVERABLE_MARK_UNSET },
-        },
-        { returnDocument: 'after', runValidators: true },
-      );
+      // A stand-in caller passes only `userAccountPort`, so this method
+      // calls no other method of `this`.
+      return await this.userAccountPort.modifyById(id, update, options);
     } catch (error) {
-      if ((error as { code?: number })?.code === 11000) {
+      if (isDuplicateKey(error)) {
         throw new ConflictException(
           'This email is already linked to another account. Sign in with that account or use a different email.',
         );
@@ -1636,28 +1716,29 @@ export class UserService {
       addToSet.retired_password_uids = { $each: retire };
     }
     const provenAt = endSessionsAt ?? new Date();
+    const filter = { _id: id, email: expectedEmail, email_verified: true };
+    const update = {
+      $set: {
+        // email_linked_at is carried over unchanged (#3670).
+        email: normalized,
+        email_verified: true,
+        ...(passwordId ? { id_password: passwordId } : {}),
+        // #4430 item 2: the sign-out-everywhere stamp, in this same write.
+        ...(endSessionsAt ? { sessions_revoked_at: endSessionsAt } : {}),
+        // #5724 review round 1, M1: the proven address lifts any mark.
+        email_undeliverable_cleared_at: provenAt,
+      },
+      $unset: { ...UNDELIVERABLE_MARK_UNSET },
+      ...(endSessionsAt ? { $inc: { session_version: 1 } } : {}),
+      ...(Object.keys(addToSet).length > 0 ? { $addToSet: addToSet } : {}),
+    };
+    const options = { returnDocument: 'after' as const, runValidators: true };
     try {
-      return await this.userModel.findOneAndUpdate(
-        { _id: id, email: expectedEmail, email_verified: true },
-        {
-          $set: {
-            // email_linked_at is carried over unchanged (#3670).
-            email: normalized,
-            email_verified: true,
-            ...(passwordId ? { id_password: passwordId } : {}),
-            // #4430 item 2: the sign-out-everywhere stamp, in this same write.
-            ...(endSessionsAt ? { sessions_revoked_at: endSessionsAt } : {}),
-            // #5724 review round 1, M1: the proven address lifts any mark.
-            email_undeliverable_cleared_at: provenAt,
-          },
-          $unset: { ...UNDELIVERABLE_MARK_UNSET },
-          ...(endSessionsAt ? { $inc: { session_version: 1 } } : {}),
-          ...(Object.keys(addToSet).length > 0 ? { $addToSet: addToSet } : {}),
-        },
-        { returnDocument: 'after', runValidators: true },
-      );
+      // A stand-in caller passes only `userAccountPort`, so this method
+      // calls no other method of `this`.
+      return await this.userAccountPort.modifyOne(filter, update, options);
     } catch (error) {
-      if ((error as { code?: number })?.code === 11000) {
+      if (isDuplicateKey(error)) {
         throw new ConflictException({
           code: 'EMAIL_ALREADY_LINKED',
           message:
@@ -1692,7 +1773,7 @@ export class UserService {
   ) {
     const phoneLogin = phoneLoginUid?.trim();
     try {
-      const updated = await this.userModel.findByIdAndUpdate(
+      const updated = await this.writeUserById(
         id,
         {
           $set: {
@@ -1720,7 +1801,7 @@ export class UserService {
       }
       return updated;
     } catch (error) {
-      if ((error as { code?: number })?.code === 11000) {
+      if (this.duplicateKey(error)) {
         throw new ConflictException(
           'This phone number is already linked to another account. Sign in with that account or use a different phone number.',
         );
@@ -1868,7 +1949,7 @@ export class UserService {
     firebaseUid: string,
     fields: readonly FirebaseLoginField[] = FIREBASE_LOGIN_FIELDS,
   ): Promise<boolean> {
-    const holder = await this.userModel.exists({
+    const holder = await this.userAccountPort.exists({
       _id: { $ne: userId },
       $or: UserService.firebaseLoginClauses(firebaseUid, fields),
     });
@@ -1876,12 +1957,13 @@ export class UserService {
     if (!isRetiredPasswordUidsIndexReady()) return false;
     let retiredHolder: unknown;
     try {
-      retiredHolder = await this.userModel
-        .exists({
+      retiredHolder = await this.userAccountPort.exists(
+        {
           _id: { $ne: userId },
           ...retiredPasswordUidFilter(firebaseUid),
-        })
-        .hint(RETIRED_PASSWORD_UIDS_INDEX.name);
+        },
+        RETIRED_PASSWORD_UIDS_INDEX.name,
+      );
     } catch (error) {
       // The driver's message can quote the query, uid included, so only the
       // error's name is logged, as the registration lookup does.
@@ -1916,16 +1998,21 @@ export class UserService {
    * out. Until the flag is exactly `true` neither check asks the list.
    */
   async firebaseLoginHeldByAnyAccount(firebaseUid: string): Promise<boolean> {
-    const holder = await this.userModel.exists({
+    const clauses = {
       $or: UserService.firebaseLoginClauses(firebaseUid),
-    });
+    };
+    // A stand-in caller passes only `userAccountPort` (and `logger`), so
+    // this method calls no other method of `this`.
+    const holder = await this.userAccountPort.exists(clauses);
     if (holder) return true;
     if (!isRetiredPasswordUidsIndexReady()) return false;
     let retiredHolder: unknown;
     try {
-      retiredHolder = await this.userModel
-        .exists(retiredPasswordUidFilter(firebaseUid))
-        .hint(RETIRED_PASSWORD_UIDS_INDEX.name);
+      const retired = retiredPasswordUidFilter(firebaseUid);
+      retiredHolder = await this.userAccountPort.exists(
+        retired,
+        RETIRED_PASSWORD_UIDS_INDEX.name,
+      );
     } catch (error) {
       // The driver's message can quote the query, uid included, so only the
       // error's name is logged, as the order-key search does.
@@ -1956,13 +2043,13 @@ export class UserService {
     value: string,
   ) {
     try {
-      return await this.userModel.findByIdAndUpdate(
+      return await this.writeUserById(
         id,
         { $set: { [field]: value } },
         { returnDocument: 'after', runValidators: true },
       );
     } catch (error) {
-      if ((error as { code?: number })?.code === 11000) {
+      if (this.duplicateKey(error)) {
         // Same coded conflict as the pre-check. A message-only ConflictException
         // reaches the client without a code the app can branch on (#4542).
         throw new ConflictException({
@@ -1985,7 +2072,7 @@ export class UserService {
     id: Types.ObjectId | string,
     field: 'id_google' | 'id_facebook' | 'id_line' | 'id_telegram',
   ) {
-    return this.userModel.findByIdAndUpdate(
+    return this.writeUserById(
       id,
       { $unset: { [field]: '' } },
       { returnDocument: 'after' },
@@ -2009,17 +2096,14 @@ export class UserService {
   ): Promise<number | null> {
     // SEC-7: the revocation time rides on the same write as the version bump,
     // so the Firebase-token half of the revocation can never lag the JWT half.
-    const updated = await this.userModel
-      .findByIdAndUpdate(
-        id,
-        {
-          $inc: { session_version: 1 },
-          $set: { sessions_revoked_at: revokedAt },
-        },
-        { returnDocument: 'after' },
-      )
-      .lean()
-      .exec();
+    const updated = await this.writeUserById(
+      id,
+      {
+        $inc: { session_version: 1 },
+        $set: { sessions_revoked_at: revokedAt },
+      },
+      { returnDocument: 'after', lean: true },
+    );
     const next = (updated as { session_version?: unknown } | null)
       ?.session_version;
     return typeof next === 'number' && Number.isSafeInteger(next) ? next : null;
@@ -2039,7 +2123,7 @@ export class UserService {
     // #2812 — a blank email / mobile / verified_phone_e164 (for example
     // `doc.email || data.email` with both sides empty) is removed, never
     // written as '': production's UNIQUE sparse indexes treat '' as a key.
-    return this.userModel.findByIdAndUpdate(
+    return this.writeUserById(
       id,
       routeBlankContactsToUnset(
         withCanonicalCountry(updateUserDto) as Record<string, unknown>,
@@ -2070,13 +2154,13 @@ export class UserService {
     const safe = validateCanonicalSelfEditableFields(
       pickSelfEditableFields(body),
     );
-    return this.userModel.findByIdAndUpdate(id, withCanonicalCountry(safe), {
+    return this.writeUserById(id, withCanonicalCountry(safe), {
       returnDocument: 'after',
     });
   }
 
   async uploadProfileAvatar(id: Types.ObjectId, file: Express.Multer.File) {
-    const user = await this.userModel.findById(id);
+    const user = await this.readUserById(id);
     if (!user) {
       throw new UnauthorizedException('User not found');
     }
@@ -2096,15 +2180,11 @@ export class UserService {
         : undefined,
     );
 
-    return this.userModel.findByIdAndUpdate(
-      id,
-      { avatar_url },
-      { returnDocument: 'after' },
-    );
+    return this.writeUserById(id, { avatar_url }, { returnDocument: 'after' });
   }
 
   async streamProfileAvatar(id: Types.ObjectId, ref: string) {
-    const user = await this.userModel.findById(id);
+    const user = await this.readUserById(id);
     if (!user?.avatar_url || user.avatar_url !== ref.trim()) {
       throw new UnauthorizedException('Avatar not found');
     }
@@ -2189,7 +2269,7 @@ export class UserService {
   async requestAccountDeletion(id: string, now: Date = new Date()) {
     const update = accountDeletionRequestUpdate(now);
     const scheduledFor = update.deletion_scheduled_for;
-    const updated = await this.userModel.findOneAndUpdate(
+    const updated = await this.userAccountPort.modifyOne(
       // Only untouched accounts transition; a repeat request must not push
       // the purge date out indefinitely. The admin "Delete personal data"
       // action uses the same rule (#4066, account-deletion-schedule.ts).
@@ -2220,23 +2300,25 @@ export class UserService {
       // fee-free bank withdrawal. After the schedule is written; never fails it.
       await this.runAccountClosurePayout(id);
       return {
-        deletionScheduledFor: updated.deletion_scheduled_for ?? scheduledFor,
+        deletionScheduledFor:
+          (updated.deletion_scheduled_for as Date | null | undefined) ??
+          scheduledFor,
       };
     }
 
     // Already pending (or unknown id) — surface the existing schedule.
-    const existing = await this.userModel
-      .find({ _id: new Types.ObjectId(id) })
-      .limit(1)
-      .exec();
-    const pending = existing[0];
-    if (!pending?.deletion_scheduled_for) {
+    const [pending] = await this.userAccountPort.findFirst({
+      _id: new Types.ObjectId(id),
+    });
+    const pendingSchedule = pending?.deletion_scheduled_for as
+      Date | null | undefined;
+    if (!pendingSchedule) {
       throw new UnauthorizedException('User not found');
     }
     // A repeat request retries a payout that failed or was not filed yet; the
     // payout itself files at most one per account.
     await this.runAccountClosurePayout(id);
-    return { deletionScheduledFor: pending.deletion_scheduled_for };
+    return { deletionScheduledFor: pendingSchedule };
   }
 
   async cancelAccountDeletion(id: string) {
@@ -2246,7 +2328,7 @@ export class UserService {
     // takes its stamp back once it sees this account is no longer being
     // deleted, and a closed account's own deletion stays its own (founder
     // answer 3 B).
-    const restored = await this.userModel.findOneAndUpdate(
+    const restored = await this.userAccountPort.modifyOne(
       // Once purged there is nothing to restore.
       { _id: new Types.ObjectId(id), anonymized_at: null },
       { deletion_requested_at: null, deletion_scheduled_for: null },
@@ -4085,21 +4167,24 @@ export class UserService {
       throw new BadRequestException('Invalid user id');
     }
     const normalized = normalizeUserLocale(locale);
-    const updated = await this.userModel
-      .findOneAndUpdate(
-        { _id: new Types.ObjectId(trimmed) },
-        { $set: { locale: normalized } },
-        { returnDocument: 'after' },
-      )
-      .lean();
+    const updated = await this.writeUserOne(
+      { _id: new Types.ObjectId(trimmed) },
+      { $set: { locale: normalized } },
+      { returnDocument: 'after', lean: true },
+    );
     if (!updated) {
       throw new UnauthorizedException('User not found');
     }
-    return { locale: normalizeUserLocale(updated.locale) };
+    const stored = (updated as { locale?: unknown }).locale;
+    return {
+      locale: normalizeUserLocale(
+        typeof stored === 'string' ? stored : undefined,
+      ),
+    };
   }
 
   updateCountry(updateCountryDto: UpdateCountryDto, id: string) {
-    return this.userModel.findOneAndUpdate(
+    return this.writeUserOne(
       { _id: new Types.ObjectId(id) },
       { country: toIso2Server(updateCountryDto.country) },
       { returnDocument: 'after' },
@@ -4110,7 +4195,7 @@ export class UserService {
     userId: string,
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
-    const user = await this.userModel.findOne({
+    const user = await this.userAccountPort.findOne({
       _id: new Types.ObjectId(userId),
     });
 

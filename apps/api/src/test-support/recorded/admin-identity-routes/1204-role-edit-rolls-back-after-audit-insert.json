@@ -1,0 +1,161 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/roles/catalog_reader",
+    "body": {
+      "description": "Updated role description"
+    },
+    "headers": {
+      "authorization": "Bearer <token signed with the recorded secret {\"alg\":\"HS256\",\"typ\":\"JWT\"}.{\"sub\":\"13a086000000000000000001\",\"typ\":\"admin_access\",\"session_channel\":\"web\",\"session_version\":0,\"iat\":4098474240,\"exp\":4098475140}>"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "128",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"80-B8fxvMdJqsVJM4ojH09Dvqfbzr8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-11-16T01:04:00.000Z",
+      "path": "/admin/roles/catalog_reader"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "13a086000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "email": 1,
+          "username": 1,
+          "role": 1,
+          "session_version": 1,
+          "scope": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "13a086000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "email": 1,
+          "username": 1,
+          "role": 1,
+          "session_version": 1,
+          "scope": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_roles",
+        "filter": {
+          "roleId": "catalog_reader"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "admin_roles",
+        "filter": {
+          "roleId": "catalog_reader",
+          "system": false
+        },
+        "update": {
+          "$set": {
+            "description": "Updated role description",
+            "updatedAt": {
+              "$date": "2099-11-16T01:04:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2099-11-16T01:04:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "13a086000000000000000001",
+          "actor_label": "Root",
+          "action": "admin_role.updated",
+          "entity_type": "admin_role",
+          "entity_id": "catalog_reader",
+          "summary": "Updated admin role Catalog Reader",
+          "metadata": {
+            "role_id": "catalog_reader",
+            "label": "Catalog Reader",
+            "permission_count": 1
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "wire": [
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}",
+      "find admin_roles {\"find\":\"admin_roles\",\"filter\":{\"roleId\":\"catalog_reader\"},\"limit\":1,\"singleBatch\":true}",
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"13a086000000000000000001\"}},\"projection\":{\"email\":1,\"username\":1,\"role\":1,\"session_version\":1,\"scope\":1},\"limit\":1,\"singleBatch\":true}",
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"13a086000000000000000001\"}},\"projection\":{\"email\":1,\"username\":1,\"role\":1,\"session_version\":1,\"scope\":1},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify admin_roles {\"findAndModify\":\"admin_roles\",\"query\":{\"roleId\":\"catalog_reader\",\"system\":false},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"description\":\"Updated role description\",\"updatedAt\":{\"$date\":\"2099-11-16T01:04:00.000Z\"}}},\"autocommit\":false,\"startTransaction\":true}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-16T01:04:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"13a086000000000000000001\",\"actor_label\":\"Root\",\"action\":\"admin_role.updated\",\"entity_type\":\"admin_role\",\"entity_id\":\"catalog_reader\",\"summary\":\"Updated admin role Catalog Reader\",\"metadata\":{\"role_id\":\"catalog_reader\",\"label\":\"Catalog Reader\",\"permission_count\":1},\"_id\":{\"$oid\":\"f449c10001030a0103000001\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/roles/catalog_reader -> 500: Synthetic failure after the audit insert",
+          "Error: Synthetic failure after the audit insert"
+        ]
+      }
+    ],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "email": []
+  }
+}

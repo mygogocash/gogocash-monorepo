@@ -1,0 +1,173 @@
+{
+  "call": {
+    "service": "AdminActivityService",
+    "method": "appendRequired",
+    "inputs": [
+      {
+        "actor_type": "admin",
+        "actor_id": "6402020a0000000000000001",
+        "actor_label": "Synthetic Admin 1",
+        "action": "brand.updated",
+        "entity_type": "brand",
+        "entity_id": "6402020b0000000000000002",
+        "summary": "Updated Synthetic Brand 2",
+        "metadata": {
+          "market": "TH",
+          "changes": [
+            {
+              "field": "name",
+              "from": "A",
+              "to": "B"
+            }
+          ]
+        }
+      },
+      {
+        "actor_type": "system",
+        "action": "campaign.ended",
+        "entity_type": "campaign",
+        "entity_id": "6402020e0000000000000003",
+        "summary": "A synthetic campaign ended on its own",
+        "occurred_at": "2026-11-14T23:59:59.999Z"
+      }
+    ],
+    "sessions": "overlap, second commits and first aborts"
+  },
+  "output": {
+    "returned": {
+      "whileOpen": {
+        "actions": [],
+        "heard": 0
+      },
+      "afterCommit": {
+        "actions": [
+          "campaign.ended"
+        ],
+        "heard": 0
+      },
+      "afterSecondEnded": 1,
+      "afterAbort": {
+        "actions": [
+          "campaign.ended"
+        ],
+        "heard": 1
+      },
+      "afterFirstEnded": 2
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T07:06:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "6402020a0000000000000001",
+          "actor_label": "Synthetic Admin 1",
+          "action": "brand.updated",
+          "entity_type": "brand",
+          "entity_id": "6402020b0000000000000002",
+          "summary": "Updated Synthetic Brand 2",
+          "metadata": {
+            "market": "TH",
+            "changes": [
+              {
+                "field": "name",
+                "from": "A",
+                "to": "B"
+              }
+            ]
+          },
+          "__v": 0
+        },
+        "session": "starts a transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-14T23:59:59.999Z"
+          },
+          "actor_type": "system",
+          "action": "campaign.ended",
+          "entity_type": "campaign",
+          "entity_id": "6402020e0000000000000003",
+          "summary": "A synthetic campaign ended on its own",
+          "__v": 0
+        },
+        "session": "starts a transaction"
+      },
+      {
+        "op": "commitTransaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "wire": [
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2026-11-14T23:59:59.999Z\"},\"actor_type\":\"system\",\"action\":\"campaign.ended\",\"entity_type\":\"campaign\",\"entity_id\":\"6402020e0000000000000003\",\"summary\":\"A synthetic campaign ended on its own\",\"_id\":{\"$oid\":\"6af959d86402000202000002\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false,\"startTransaction\":true}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2026-11-15T07:06:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"6402020a0000000000000001\",\"actor_label\":\"Synthetic Admin 1\",\"action\":\"brand.updated\",\"entity_type\":\"brand\",\"entity_id\":\"6402020b0000000000000002\",\"summary\":\"Updated Synthetic Brand 2\",\"metadata\":{\"market\":\"TH\",\"changes\":[{\"field\":\"name\",\"from\":\"A\",\"to\":\"B\"}]},\"_id\":{\"$oid\":\"6af959d86402000202000001\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false,\"startTransaction\":true}"
+    ],
+    "rows": {
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af959d86402000202000002"
+            },
+            "action": "campaign.ended",
+            "actor_type": "system",
+            "entity_id": "6402020e0000000000000003",
+            "entity_type": "campaign",
+            "occurred_at": {
+              "$date": "2026-11-14T23:59:59.999Z"
+            },
+            "summary": "A synthetic campaign ended on its own"
+          }
+        }
+      ]
+    },
+    "heard": [
+      {
+        "listener": "first",
+        "input": {
+          "actor_type": "system",
+          "action": "campaign.ended",
+          "entity_type": "campaign",
+          "entity_id": "6402020e0000000000000003",
+          "summary": "A synthetic campaign ended on its own",
+          "occurred_at": "2026-11-14T23:59:59.999Z"
+        }
+      },
+      {
+        "listener": "first",
+        "input": {
+          "actor_type": "admin",
+          "actor_id": "6402020a0000000000000001",
+          "actor_label": "Synthetic Admin 1",
+          "action": "brand.updated",
+          "entity_type": "brand",
+          "entity_id": "6402020b0000000000000002",
+          "summary": "Updated Synthetic Brand 2",
+          "metadata": {
+            "market": "TH",
+            "changes": [
+              {
+                "field": "name",
+                "from": "A",
+                "to": "B"
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "logs": [],
+    "failures": []
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "call": {
+    "method": "POST",
+    "path": "/legal-documents/terms/acceptances",
+    "member": "invalid-member",
+    "payload": {
+      "version": "9.9",
+      "contentSha256": "1111111111111111111111111111111111111111111111111111111111111111"
+    }
+  },
+  "output": {
+    "status": 400,
+    "body": {
+      "statusCode": 400,
+      "message": "Invalid user id",
+      "timestamp": "2026-11-29T05:00:00.000Z",
+      "path": "/legal-documents/terms/acceptances"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "users": [],
+    "terms_acceptances": [],
+    "terms_decisions": []
+  }
+}

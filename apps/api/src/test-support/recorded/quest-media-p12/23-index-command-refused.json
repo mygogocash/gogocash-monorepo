@@ -1,0 +1,88 @@
+{
+  "call": {
+    "at": "2026-11-29T05:23:00.000Z",
+    "operation": "execute",
+    "requestKey": "synthetic-media-p12",
+    "questId": "640312000000000000000001",
+    "expectedRevision": 0,
+    "questPatch": {
+      "name": "Synthetic edited quest",
+      "start_date": "2026-12-01T05:00:00.000Z",
+      "end_date": "2026-12-31T05:00:00.000Z"
+    },
+    "payloadHash": "bbe0b02a61693349a560753897232943d5258623209899746a4bd09735c4cc07",
+    "roles": [
+      "banner_en"
+    ],
+    "commitFence": false
+  },
+  "output": {
+    "error": {
+      "status": 503,
+      "body": {
+        "message": "Quest media durability is temporarily unavailable.",
+        "error": "Service Unavailable",
+        "statusCode": 503
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "createIndexes",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"createIndexes\":\"quest_media_write_commands\",\"indexes\":[{\"name\":\"quest_id_1\",\"key\":{\"quest_id\":1}}]}"
+      },
+      {
+        "op": "createIndexes",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"createIndexes\":\"quest_media_write_commands\",\"indexes\":[{\"name\":\"status_1\",\"key\":{\"status\":1}}]}"
+      },
+      {
+        "op": "createIndexes",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"createIndexes\":\"quest_media_write_commands\",\"indexes\":[{\"name\":\"attempt_token_1\",\"key\":{\"attempt_token\":1}}]}"
+      },
+      {
+        "op": "createIndexes",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"createIndexes\":\"quest_media_write_commands\",\"indexes\":[{\"name\":\"lease_expires_at_1\",\"key\":{\"lease_expires_at\":1}}]}"
+      },
+      {
+        "op": "createIndexes",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"createIndexes\":\"quest_media_write_commands\",\"indexes\":[{\"name\":\"replacement_cleanup_completed_at_1\",\"key\":{\"replacement_cleanup_completed_at\":1}}]}"
+      },
+      {
+        "op": "createIndexes",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"createIndexes\":\"quest_media_write_commands\",\"indexes\":[{\"name\":\"request_key_1\",\"unique\":true,\"key\":{\"request_key\":1}}]}"
+      },
+      {
+        "op": "createIndexes",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"createIndexes\":\"quest_media_write_commands\",\"indexes\":[{\"name\":\"planned_asset_owner_attempt_object_1\",\"key\":{\"planned_assets.asset.owner_key\":1,\"planned_assets.asset.owner_attempt_token\":1,\"planned_assets.asset.object_key\":1}}]}"
+      }
+    ],
+    "rows": {
+      "quests": [],
+      "quest_media_write_commands": [],
+      "quest_media_cleanup": []
+    },
+    "media": [],
+    "fence": [],
+    "logs": [
+      [
+        "error",
+        "Quest media command index setup failed: An existing index has the same name as the requested index. When index names are not specified, they are auto generated and can cause conflicts. Please refer to our documentation. Requested index: { v: 2, unique: true, key: { request_key: 1 }, name: \"request_key_1\" }, existing index: { v: 2, key: { request_key: 1 }, name: \"request_key_1\" }"
+      ]
+    ]
+  }
+}

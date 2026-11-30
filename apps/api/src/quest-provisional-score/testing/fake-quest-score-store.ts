@@ -18,7 +18,7 @@ import { mongoFilterMatches } from 'src/test-support/mongo-filter-match';
  * - sorts: BSON order across types (a missing or null value sorts first
  *   ascending and last descending);
  * - `aggregate`: `$match`, `$sort`, `$lookup` (a missing local field joins a
- *   foreign `null`), `$unwind`, `$project` (field paths, `$ifNull`,
+ *   foreign `null`), `$unset`, `$unwind`, `$project` (field paths, `$ifNull`,
  *   `$literal`, inclusion) and `$group` by one field with `$sum: 1`;
  * - writes: `$set`, `$unset` (of a missing field, a no-op), `$inc` (creates
  *   a missing field; refuses a non-number, code 14) and `$setOnInsert`; an
@@ -38,6 +38,10 @@ export type FakeCollection =
   | 'quests'
   | 'users'
   | 'conversions'
+  | 'points'
+  | 'withdraws'
+  | 'usermycashbacks'
+  | 'offers'
   | 'projections'
   | 'jobs'
   | 'leases'
@@ -560,12 +564,12 @@ export class FakeModel {
     );
   }
 
-  find(filter: Row, projection?: unknown) {
+  find(filter: Row, projection?: unknown, options?: { session?: unknown }) {
     return new FakeQuery<Row[]>(
       this,
       filter,
       projection ?? undefined,
-      undefined,
+      options?.session,
       false,
     );
   }
@@ -582,8 +586,8 @@ export class FakeModel {
     return values;
   }
 
-  async aggregate(pipeline: Row[]): Promise<Row[]> {
-    let rows = this.bucketFor(undefined).map(copy);
+  async aggregate(pipeline: Row[], session?: unknown): Promise<Row[]> {
+    let rows = this.bucketFor(session).map(copy);
     for (const stage of pipeline) {
       const [[name, spec]] = Object.entries(stage);
       if (name === '$match')
@@ -591,11 +595,9 @@ export class FakeModel {
       else if (name === '$sort') rows = sortRows(rows, spec);
       else if (name === '$lookup') {
         const from = (spec as Row).from as FakeCollection;
-        rows = lookupStage(
-          rows,
-          spec as Row,
-          this.store.bucket(from, undefined),
-        );
+        rows = lookupStage(rows, spec as Row, this.store.bucket(from, session));
+      } else if (name === '$unset' && typeof spec === 'string') {
+        for (const row of rows) delete row[spec];
       } else if (name === '$unwind') rows = unwindStage(rows, spec);
       else if (name === '$project') rows = projectStage(rows, spec as Row);
       else if (name === '$group') rows = groupStage(rows, spec as Row);

@@ -1,0 +1,21 @@
+{
+  "call": {
+    "method": "purgeDueAccountDeletionsCron",
+    "now": "2099-01-15T17:32:00.000Z"
+  },
+  "output": null,
+  "effects": {
+    "users": [],
+    "quest_task_activities": [],
+    "withdrawmethods": [],
+    "data-export-claim": [],
+    "referralvisits": [],
+    "notificationdeliveries": [],
+    "pushdevices": [],
+    "notificationpreferences": [],
+    "push_outbox": [],
+    "calls": [],
+    "logs": [],
+    "commands": []
+  }
+}

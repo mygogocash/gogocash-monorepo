@@ -52,6 +52,10 @@ import {
 import { QuestEngineFailureInjectionHook } from './quest-engine-failure-injection.hook';
 import { QuestOutboxConsumerService } from './quest-outbox-consumer.service';
 import { QuestReconciliationService } from './quest-reconciliation.service';
+import {
+  QUEST_CONFIG_FENCE_PORT_PROVIDER,
+  QUEST_CONFIG_TRANSACTION_PORT_PROVIDER,
+} from './quest-config-fence.mongo.adapter';
 import { QuestRevisionFenceService } from './quest-revision-fence.service';
 import { QuestTaskProgressController } from './quest-task-progress.controller';
 import { QUEST_TASK_AWARDS_PORT_PROVIDER } from './quest-task-awards.mongo.adapter';
@@ -178,6 +182,8 @@ import { QuestOutboxDataModule } from './quest-outbox-data.module';
   providers: [
     QuestTaskTransactionService,
     FirebaseAuthGuard,
+    QUEST_CONFIG_FENCE_PORT_PROVIDER,
+    QUEST_CONFIG_TRANSACTION_PORT_PROVIDER,
     QuestRevisionFenceService,
     ACCOUNT_REGISTRATION_PORT_PROVIDER,
     AccountRegistrationService,

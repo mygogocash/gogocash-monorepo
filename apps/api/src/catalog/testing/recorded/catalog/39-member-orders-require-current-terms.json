@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/commerce/orders"
+  },
+  "response": {
+    "status": 428,
+    "headers": {
+      "content-length": "181",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b5-W1UkhbPPsG5kCJQLOVGVctUFX+I\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 428,
+      "message": "Review and accept the current Terms to continue.",
+      "code": "TERMS_REACCEPTANCE_REQUIRED",
+      "timestamp": "2099-04-05T04:00:00.000Z",
+      "path": "/commerce/orders"
+    }
+  },
+  "effects": {
+    "activity": [],
+    "banners": [],
+    "brands": [],
+    "products": [],
+    "carts": [],
+    "orders": [],
+    "attempts": [],
+    "reservations": [],
+    "checkouts": [],
+    "webhooks": [],
+    "uploads": [],
+    "commands": []
+  }
+}

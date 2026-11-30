@@ -1,0 +1,71 @@
+{
+  "call": {
+    "at": "2026-11-29T05:13:00.000Z",
+    "operation": "execute",
+    "requestKey": "synthetic-media-p12",
+    "questId": "640312000000000000000001",
+    "expectedRevision": 0,
+    "questPatch": {
+      "name": "Synthetic edited quest",
+      "start_date": "2026-12-01T05:00:00.000Z",
+      "end_date": "2026-12-31T05:00:00.000Z"
+    },
+    "payloadHash": "bbe0b02a61693349a560753897232943d5258623209899746a4bd09735c4cc07",
+    "roles": [
+      "banner_en"
+    ],
+    "commitFence": false
+  },
+  "output": {
+    "error": {
+      "status": 503,
+      "body": {
+        "message": "A previous quest upload is still being cleaned up. Please retry shortly.",
+        "error": "Service Unavailable",
+        "statusCode": 503
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"find\":\"quest_media_write_commands\",\"filter\":{\"request_key\":\"synthetic-media-p12\"},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"640312000000000000000001\"},\"media_command_key\":\"synthetic-media-p12\",\"media_attempt_token\":\"synthetic-prior-attempt\"},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "find",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"find\":\"quest_media_cleanup\",\"filter\":{\"cleanup_key\":\"synthetic-media-p12\",\"status\":\"pending\"},\"sort\":{\"_id\":1},\"limit\":100}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:13:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:13:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000014\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000001\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:14:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:13:00.000Z\"}}}}"
+      },
+      {
+        "op": "aggregate",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"aggregate\":\"quest_media_cleanup\",\"pipeline\":[{\"$match\":{\"cleanup_key\":\"synthetic-media-p12\",\"status\":\"pending\"}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}"
+      }
+    ],
+    "rows": {
+      "quests": [],
+      "quest_media_write_commands": [],
+      "quest_media_cleanup": []
+    },
+    "media": [],
+    "fence": [],
+    "logs": []
+  }
+}

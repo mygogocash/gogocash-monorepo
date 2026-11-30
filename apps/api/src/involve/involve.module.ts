@@ -65,6 +65,7 @@ import {
 } from 'src/involve-xtra/schemas/involve-shop.schema';
 import { RejectionReasonService } from './rejection-reason.service';
 import { FlaggedProgrammeHoldService } from './flagged-programme-hold.service';
+import { AFFILIATE_CATALOGUE_PORT_PROVIDER } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
 import {
   PartnerFeedBaseline,
   PartnerFeedBaselineSchema,
@@ -146,9 +147,9 @@ import {
         name: RejectionReasonNoteMap.name,
         schema: RejectionReasonNoteMapSchema,
       },
-      // #3112 S1 — the short-list guard's baseline. InvolveService injects it
-      // @Optional() for hand-built specs, and the guard fails closed without
-      // it, so involve.module.spec asserts it is registered.
+      // #3112 S1 — the short-list guard's baseline. Since #6398 Part 7a the
+      // catalogue port's adapter injects it (with Offer), so a dropped
+      // registration fails boot; involve.module.spec asserts it is registered.
       {
         name: PartnerFeedBaseline.name,
         schema: PartnerFeedBaselineSchema,
@@ -181,6 +182,12 @@ import {
     // InvolveService injects the port non-optionally, so a dropped provider
     // fails Nest bootstrap; involve-click-write.module.spec pins the wiring.
     INVOLVE_CLICK_WRITE_PORT_PROVIDER,
+    // #6398 Part 7a: the catalogue port (the short-list guard's baseline, the
+    // hide sweep and the cap-currency guard). InvolveService and
+    // FlaggedProgrammeHoldService inject it non-optionally, so a dropped
+    // provider fails Nest bootstrap; involve.catalogue-port.di.spec and
+    // flagged-programme-hold.catalogue-port.di.spec pin the wiring.
+    AFFILIATE_CATALOGUE_PORT_PROVIDER,
     // #6398 Part 3: mint quota reads through its port.
     INVOLVE_MINT_QUOTA_PORT_PROVIDER,
     InvolveMintQuotaService,

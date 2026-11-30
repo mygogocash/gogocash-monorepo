@@ -1,0 +1,171 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/profile",
+    "headers": {
+      "authorization": "Bearer <token signed with the recorded secret {\"alg\":\"HS256\",\"typ\":\"JWT\"}.{\"sub\":\"13a086000000000000000001\",\"typ\":\"admin_access\",\"session_channel\":\"web\",\"session_version\":0,\"iat\":4098414060,\"exp\":4098414960}>"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "903",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"387-lNl7QbI67HTrOcc1nezel3ZP4/0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "13a086000000000000000001",
+      "username": "Root",
+      "email": "<address root>",
+      "role": "superadmin",
+      "scope": {
+        "kind": "hq"
+      },
+      "session_version": 0,
+      "countrySet": "all",
+      "permissions": [
+        "dashboard:view",
+        "activity:view",
+        "users:view",
+        "adminUsers:view",
+        "brands:view",
+        "withdraw:view",
+        "fee:view",
+        "conversion:view",
+        "banner:view",
+        "catalog:view",
+        "inventory:view",
+        "orders:view",
+        "payments:view",
+        "coupon:view",
+        "quest:view",
+        "partner:view",
+        "inbox:view",
+        "notification:view",
+        "dashboard:manage",
+        "activity:manage",
+        "users:manage",
+        "adminUsers:manage",
+        "brands:manage",
+        "withdraw:manage",
+        "fee:manage",
+        "conversion:manage",
+        "banner:manage",
+        "catalog:manage",
+        "inventory:manage",
+        "orders:manage",
+        "payments:manage",
+        "coupon:manage",
+        "quest:manage",
+        "partner:manage",
+        "sponsor:manage",
+        "legal:manage",
+        "inbox:manage",
+        "notification:manage",
+        "sponsor:view",
+        "payments:refund",
+        "partner:credentials",
+        "legal:view",
+        "legal:publish",
+        "notification:approve"
+      ]
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "13a086000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "email": 1,
+          "username": 1,
+          "role": 1,
+          "session_version": 1,
+          "scope": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "13a086000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "email": 1,
+          "username": 1,
+          "role": 1,
+          "session_version": 1,
+          "scope": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "13a086000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "password": 0
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_roles",
+        "filter": {
+          "roleId": "super_admin",
+          "system": false
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}",
+      "find admin_roles {\"find\":\"admin_roles\",\"filter\":{\"roleId\":\"super_admin\",\"system\":false},\"limit\":1,\"singleBatch\":true}",
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"13a086000000000000000001\"}},\"projection\":{\"email\":1,\"username\":1,\"role\":1,\"session_version\":1,\"scope\":1},\"limit\":1,\"singleBatch\":true}",
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"13a086000000000000000001\"}},\"projection\":{\"email\":1,\"username\":1,\"role\":1,\"session_version\":1,\"scope\":1},\"limit\":1,\"singleBatch\":true}",
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"13a086000000000000000001\"}},\"projection\":{\"password\":0},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "email": []
+  }
+}

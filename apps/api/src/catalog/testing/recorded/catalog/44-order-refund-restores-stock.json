@@ -1,0 +1,420 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/commerce/orders/000000000000000000646441/status",
+    "body": {
+      "status": "refunded"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "751",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"2ef-L9ETMvocf0z1FWI+f+uHmWzVX2g\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "000000000000000000646441",
+      "order_number": "GGC-RECORDING-1",
+      "user_id": "000000000000000000646431",
+      "items": [
+        {
+          "product_id": "000000000000000000646411",
+          "variant_sku": "TEA-BOX",
+          "quantity": 2,
+          "unit_amount": 120,
+          "currency": "THB",
+          "title": "Tea box"
+        }
+      ],
+      "currency": "THB",
+      "subtotal_amount": 240,
+      "total_amount": 240,
+      "admin_note": "Internal fixture note",
+      "history": [
+        {
+          "step": "refunded",
+          "at": "2099-04-05T04:00:00.000Z",
+          "actor": {
+            "kind": "admin",
+            "admin_id": "catalog-recorder",
+            "label": "Catalog Recorder"
+          },
+          "note": null
+        }
+      ],
+      "shipping_address": {},
+      "checkout_session_id": "recorded-checkout",
+      "status": "refunded",
+      "payment_status": "refunded",
+      "createdAt": "2099-04-03T04:00:00.000Z",
+      "updatedAt": "2099-04-05T04:00:00.000Z",
+      "memberName": {
+        "displayName": "Tea Member",
+        "source": "username"
+      }
+    }
+  },
+  "effects": {
+    "activity": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "f32148c00604060400000001"
+          },
+          "occurred_at": {
+            "$date": "2099-04-05T04:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "catalog-recorder",
+          "actor_label": "Catalog Recorder",
+          "action": "commerce.order.status_changed",
+          "entity_type": "commerce_order",
+          "entity_id": "000000000000000000646441",
+          "summary": "Changed store order status to refunded",
+          "metadata": {
+            "previous_status": "paid",
+            "status": "refunded",
+            "step": "refunded"
+          }
+        }
+      }
+    ],
+    "banners": [],
+    "brands": [],
+    "products": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "000000000000000000646411"
+          },
+          "brand_id": {
+            "$oid": "000000000000000000646401"
+          },
+          "slug": "tea-box",
+          "title": "Tea box",
+          "shop_slug": "alpha-shop",
+          "status": "published",
+          "default_sku": "TEA-BOX",
+          "price_amount": 120,
+          "currency": "THB",
+          "images": [],
+          "inventory_quantity": 5,
+          "reserved_quantity": 0,
+          "published_at": {
+            "$date": "2099-04-04T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2099-04-04T04:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-04-05T04:00:00.000Z"
+          },
+          "updated_by": "fixture-editor"
+        }
+      }
+    ],
+    "carts": [],
+    "orders": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "000000000000000000646441"
+          },
+          "order_number": "GGC-RECORDING-1",
+          "user_id": "000000000000000000646431",
+          "items": [
+            {
+              "product_id": {
+                "$oid": "000000000000000000646411"
+              },
+              "variant_sku": "TEA-BOX",
+              "quantity": 2,
+              "unit_amount": 120,
+              "currency": "THB",
+              "title": "Tea box"
+            }
+          ],
+          "currency": "THB",
+          "subtotal_amount": 240,
+          "total_amount": 240,
+          "admin_note": "Internal fixture note",
+          "history": [
+            {
+              "step": "refunded",
+              "at": {
+                "$date": "2099-04-05T04:00:00.000Z"
+              },
+              "actor": {
+                "kind": "admin",
+                "admin_id": "catalog-recorder",
+                "label": "Catalog Recorder"
+              },
+              "note": null
+            }
+          ],
+          "shipping_address": {},
+          "checkout_session_id": "recorded-checkout",
+          "status": "refunded",
+          "payment_status": "refunded",
+          "createdAt": {
+            "$date": "2099-04-03T04:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-04-05T04:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "attempts": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "000000000000000000646461"
+          },
+          "order_id": {
+            "$oid": "000000000000000000646441"
+          },
+          "user_id": "000000000000000000646431",
+          "provider": "stripe",
+          "provider_session_id": "recorded-checkout",
+          "checkout_url": "https://checkout.example.invalid/recorded",
+          "idempotency_key": "original-checkout",
+          "amount": 240,
+          "currency": "THB",
+          "status": "refunded",
+          "provider_event_ids": [],
+          "createdAt": {
+            "$date": "2099-04-03T04:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-04-05T04:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "reservations": [],
+    "checkouts": [],
+    "webhooks": [],
+    "uploads": [],
+    "commands": [
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "admin_roles",
+        "filter": {
+          "roleId": "super_admin",
+          "system": false
+        },
+        "limit": 1,
+        "singleBatch": true
+      },
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "admin_regions",
+        "filter": {},
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ]
+      },
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "commerce_orders",
+        "filter": {
+          "_id": {
+            "$oid": "000000000000000000646441"
+          }
+        },
+        "limit": 1,
+        "singleBatch": true
+      },
+      {
+        "op": "update",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "update": "catalog_products",
+        "updates": [
+          {
+            "q": {
+              "_id": {
+                "$oid": "000000000000000000646411"
+              },
+              "variants.sku": "TEA-BOX"
+            },
+            "u": {
+              "$set": {
+                "updatedAt": {
+                  "$date": "2099-04-05T04:00:00Z"
+                }
+              },
+              "$inc": {
+                "variants.$.inventory_quantity": 2
+              }
+            }
+          }
+        ],
+        "ordered": true
+      },
+      {
+        "op": "update",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "update": "catalog_products",
+        "updates": [
+          {
+            "q": {
+              "_id": {
+                "$oid": "000000000000000000646411"
+              },
+              "default_sku": "TEA-BOX"
+            },
+            "u": {
+              "$set": {
+                "updatedAt": {
+                  "$date": "2099-04-05T04:00:00Z"
+                }
+              },
+              "$inc": {
+                "inventory_quantity": 2
+              }
+            }
+          }
+        ],
+        "ordered": true
+      },
+      {
+        "op": "update",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "update": "commerce_payment_attempts",
+        "updates": [
+          {
+            "q": {
+              "order_id": {
+                "$oid": "000000000000000000646441"
+              },
+              "status": {
+                "$in": [
+                  "created",
+                  "pending",
+                  "succeeded"
+                ]
+              }
+            },
+            "u": {
+              "$set": {
+                "updatedAt": {
+                  "$date": "2099-04-05T04:00:00Z"
+                },
+                "status": "refunded"
+              }
+            },
+            "multi": true
+          }
+        ],
+        "ordered": true
+      },
+      {
+        "op": "findAndModify",
+        "inTransaction": true,
+        "startsTransaction": true,
+        "findAndModify": "commerce_orders",
+        "query": {
+          "_id": {
+            "$oid": "000000000000000000646441"
+          }
+        },
+        "remove": false,
+        "new": true,
+        "upsert": false,
+        "update": {
+          "$push": {
+            "history": {
+              "step": "refunded",
+              "at": {
+                "$date": "2099-04-05T04:00:00Z"
+              },
+              "actor": {
+                "kind": "admin",
+                "admin_id": "catalog-recorder",
+                "label": "Catalog Recorder"
+              },
+              "note": null
+            }
+          },
+          "$set": {
+            "status": "refunded",
+            "payment_status": "refunded",
+            "updatedAt": {
+              "$date": "2099-04-05T04:00:00Z"
+            }
+          }
+        }
+      },
+      {
+        "op": "insert",
+        "inTransaction": true,
+        "startsTransaction": false,
+        "insert": "admin_activity_events",
+        "documents": [
+          {
+            "occurred_at": {
+              "$date": "2099-04-05T04:00:00Z"
+            },
+            "actor_type": "admin",
+            "actor_id": "catalog-recorder",
+            "actor_label": "Catalog Recorder",
+            "action": "commerce.order.status_changed",
+            "entity_type": "commerce_order",
+            "entity_id": "000000000000000000646441",
+            "summary": "Changed store order status to refunded",
+            "metadata": {
+              "previous_status": "paid",
+              "status": "refunded",
+              "step": "refunded"
+            },
+            "_id": {
+              "$oid": "f32148c00604060400000001"
+            },
+            "__v": 0
+          }
+        ],
+        "ordered": true
+      },
+      {
+        "op": "commitTransaction"
+      },
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "users",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "000000000000000000646431"
+              }
+            ]
+          }
+        },
+        "projection": {
+          "username": 1
+        }
+      }
+    ]
+  }
+}

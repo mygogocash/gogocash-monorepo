@@ -12,17 +12,22 @@
       "kind": "wrapper",
       "file": "quest-task-engine/quest-task-state-inspector.service.ts",
       "enclosing": "QuestTaskStateInspectorService.withTaskConfigEditFence",
-      "via": "withTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
-        "accountTransitionModel",
-        "conversionTransitionModel",
-        "pointModel",
-        "progressModel",
-        "questModel"
+        "accountTransitions",
+        "conversionTransitions",
+        "points",
+        "progress",
+        "quests"
       ],
       "collections": [],
       "sessionPassedTo": [
+        "QuestConfigFencePort.hasAccountSource",
+        "QuestConfigFencePort.hasAward",
+        "QuestConfigFencePort.hasConversionSource",
+        "QuestConfigFencePort.hasProgress",
+        "QuestConfigFencePort.readConfigWindow",
         "operation",
         "this.revisionFence.touchSourceConfigFenceInSession"
       ],

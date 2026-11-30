@@ -60,46 +60,6 @@
             "$date": "2026-11-16T05:00:00.000Z"
           }
         }
-      },
-      {
-        "op": "updated",
-        "row": {
-          "_id": {
-            "$oid": "639906000000000000000032"
-          },
-          "slot": 2,
-          "status": "available",
-          "reconciliation_history": [
-            {
-              "action": "released_after_provider_inactive",
-              "at": {
-                "$date": "2026-11-01T00:00:00.000Z"
-              }
-            },
-            {
-              "action": "released_on_account_purge",
-              "at": {
-                "$date": "2026-11-16T05:00:00.000Z"
-              }
-            }
-          ],
-          "updatedAt": {
-            "$date": "2026-11-16T05:00:00.000Z"
-          }
-        }
-      },
-      {
-        "op": "updated",
-        "row": {
-          "_id": {
-            "$oid": "639906000000000000000033"
-          },
-          "slot": 3,
-          "status": "activated",
-          "updatedAt": {
-            "$date": "2026-11-16T05:00:00.000Z"
-          }
-        }
       }
     ],
     "billing": [

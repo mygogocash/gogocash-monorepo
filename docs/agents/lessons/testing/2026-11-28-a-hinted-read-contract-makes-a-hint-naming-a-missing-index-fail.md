@@ -1,0 +1,5 @@
+# A hinted read's contract makes a hint naming a missing index fail
+
+- Lesson: When the service hints a read so that a missing index fails the lookup instead of scanning, put that rule in the port contract: a hint naming an index the store does not have rejects, on the replica set and on the stand-in (give the stand-in the index names it holds). Add a miss, a row without the list, and a list that holds the asked value second. A hint that forces a partial index hides a widening on the replica set, because no row outside the index's filter can come back: run that widening without the hint, and on the stand-in, to see it die.
+- Why: #6926's hinted retired-uid lookup had one row and no miss, so a store that dropped the hint (A7), answered from the hint alone (R2) or matched only a list's first element (R1) passed the contract, and R1 passed every test (review M1). In fix round 1, W4 (the uid also admits a row without the list) passed MongoDB under the hint, because `user_retired_password_uids_v1` is partial on `$type: 'string'`, and died without the hint (W4+A7) and on the stand-in (S-W4b).
+- Source: #6926 (fix round 1, M1)

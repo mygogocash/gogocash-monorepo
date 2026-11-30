@@ -1,0 +1,32 @@
+{
+  "call": {
+    "service": "OtpService",
+    "method": "verifyOtp",
+    "matches": true
+  },
+  "output": {
+    "error": {
+      "name": "BadRequestException",
+      "message": "Too many incorrect codes. Try again in 1 minute(s)."
+    }
+  },
+  "effects": {
+    "otpRows": [],
+    "proofRows": [],
+    "buckets": [],
+    "warnings": [],
+    "errors": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "emailotpverifications",
+        "filter": {
+          "email": "member-address-fixture"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ]
+  }
+}

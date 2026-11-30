@@ -1,12 +1,14 @@
 import { Types } from 'mongoose';
 
+import { MongoUserAccountAdapter } from './user-account.mongo.adapter';
 import { UserService } from './user.service';
 
 /**
  * #4430 item 2: replaceVerifiedEmail can end every session of the account in
- * its own compare-and-set. Called on a stand-in `this` that has only the model
- * it uses, through a widened signature so this file compiles before and after
- * the sixth parameter exists.
+ * its own compare-and-set. Called on a stand-in `this` that has only the
+ * account port it writes through (#6399 Part 7a), the MongoDB adapter over a
+ * model double, through a widened signature so this file compiles before and
+ * after the sixth parameter exists.
  */
 const replaceVerifiedEmail = (
   findOneAndUpdate: jest.Mock,
@@ -17,7 +19,14 @@ const replaceVerifiedEmail = (
       this: unknown,
       ...rest: unknown[]
     ) => Promise<unknown>
-  ).call({ userModel: { findOneAndUpdate } }, ...args);
+  ).call(
+    {
+      userAccountPort: new MongoUserAccountAdapter({
+        findOneAndUpdate,
+      } as never),
+    },
+    ...args,
+  );
 
 describe('replaceVerifiedEmail ends every session when asked (#4430 item 2)', () => {
   const id = new Types.ObjectId();

@@ -1,0 +1,36 @@
+{
+  "call": {
+    "method": "post",
+    "route": "referral-share",
+    "body": {
+      "channel": "line"
+    }
+  },
+  "output": {
+    "status": 401,
+    "body": {
+      "statusCode": 401,
+      "message": "Missing token",
+      "timestamp": "2099-01-15T17:30:00.000Z",
+      "path": "/user/referral-share"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "logs": [
+      {
+        "level": "error",
+        "message": "POST /user/referral-share → 401: Missing token"
+      }
+    ],
+    "consent": {
+      "grantedPurposes": [],
+      "detach": []
+    },
+    "referrallinkopens": [],
+    "referralvisits": [],
+    "referralfunneldays": [],
+    "referralshares": [],
+    "users": []
+  }
+}

@@ -23,6 +23,7 @@ import {
   optionalLocalMongoUri,
 } from '../test-support/local-mongo-uri';
 import { User, UserSchema } from '../user/schemas/user.schema';
+import { MongoUserAccountAdapter } from '../user/user-account.mongo.adapter';
 import { UserService } from '../user/user.service';
 import {
   UserContactOtp,
@@ -94,21 +95,22 @@ describeLocalMongo(
       ).call({ userModel: users }, address, now);
 
     // The two writers that store a code-proven address (#5724 review round 1,
-    // M1), called on a stand-in `this` with the real model.
+    // M1), called on a stand-in `this` with the account port over the real
+    // model (#6399 Part 7a: they write through the port only).
     const replaceVerifiedEmail = (...args: unknown[]) =>
       (
         UserService.prototype.replaceVerifiedEmail as unknown as (
           this: unknown,
           ...rest: unknown[]
         ) => Promise<unknown>
-      ).call({ userModel: users }, ...args);
+      ).call({ userAccountPort: new MongoUserAccountAdapter(users) }, ...args);
     const claimVerifiedEmail = (...args: unknown[]) =>
       (
         UserService.prototype.claimVerifiedEmail as unknown as (
           this: unknown,
           ...rest: unknown[]
         ) => Promise<unknown>
-      ).call({ userModel: users }, ...args);
+      ).call({ userAccountPort: new MongoUserAccountAdapter(users) }, ...args);
 
     /**
      * The admin's withdraw-page contact save (#5724 review round 2, F1), with

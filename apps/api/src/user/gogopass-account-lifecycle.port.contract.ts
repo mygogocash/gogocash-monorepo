@@ -6,6 +6,10 @@ import type { GoGoPassAccountLifecyclePort } from './gogopass-account-lifecycle.
  * The contract every GoGoPassAccountLifecyclePort adapter keeps
  * (#6399 Part 6). The five updates stay in today's order. A failure on
  * the membership write throws and does not release permits.
+ *
+ * The store keeps production's unique fences, and every seed is a row they
+ * let production hold (#6419 Part 4a). The last case shows the fences
+ * refuse a second membership or permit for one member.
  */
 export interface GoGoPassLifecycleContractHarness {
   port(): GoGoPassAccountLifecyclePort;
@@ -17,6 +21,7 @@ export interface GoGoPassLifecycleContractHarness {
     permits: Array<Record<string, unknown>>;
     billing: Array<Record<string, unknown>>;
   }>;
+  /** Each store rejects a row its collection's unique indexes refuse. */
   storeMembership(row: Record<string, unknown>): Promise<void>;
   storePermit(row: Record<string, unknown>): Promise<void>;
   storeBilling(row: Record<string, unknown>): Promise<void>;
@@ -49,7 +54,18 @@ export function describeGoGoPassAccountLifecyclePortContract(
       await h.reset();
     });
 
-    async function seed() {
+    /**
+     * Rows production can hold under its unique fences: one membership per
+     * member (`uniq_membership_user_id`), and one permit per member whatever
+     * its status (`uniq_gogopass_permit_user` keys every ObjectId `user_id`,
+     * `uniq_gogopass_permit_app_user` every non-empty `app_user_id`). So the
+     * member holds one permit per case, and another member holds a permit
+     * at slot 4, in the same status when the case asks for it.
+     */
+    async function seed(
+      memberPermit: Record<string, unknown>,
+      otherPermitStatus = 'reserved',
+    ) {
       await h.storeMembership({
         user_id: MEMBER,
         source: 'revenuecat',
@@ -71,49 +87,12 @@ export function describeGoGoPassAccountLifecyclePortContract(
         benefits_terminated_at: LATER,
         end_date: LATER,
       });
-      await h.storeMembership({
-        user_id: MEMBER,
-        source: 'admin',
-        status: 'active',
-        will_renew: false,
-        end_date: LATER,
-      });
-      await h.storePermit({
-        slot: 1,
-        status: 'reserved',
-        user_id: MEMBER,
-        app_user_id: 'rc-member-1',
-        activated_at: EARLIER,
-        reservation_attempt_id: 'attempt-1',
-        reserved_until: LATER,
-      });
-      await h.storePermit({
-        slot: 2,
-        status: 'purchase_started',
-        user_id: MEMBER,
-        app_user_id: 'rc-member-1',
-        purchase_started_at: EARLIER,
-        reconciliation_history: history(20),
-      });
-      await h.storePermit({
-        slot: 3,
-        status: 'activated',
-        user_id: MEMBER,
-        app_user_id: 'rc-member-1',
-        reservation_attempt_id: 'attempt-3',
-        reserved_until: LATER,
-      });
+      await h.storePermit(memberPermit);
       await h.storePermit({
         slot: 4,
-        status: 'reserved',
+        status: otherPermitStatus,
         user_id: OTHER,
         app_user_id: 'rc-other',
-      });
-      await h.storePermit({
-        slot: 5,
-        status: 'available',
-        user_id: MEMBER,
-        app_user_id: 'rc-member-1',
       });
       await h.storeBilling({
         event_id: 'evt-linked',
@@ -134,8 +113,16 @@ export function describeGoGoPassAccountLifecyclePortContract(
       });
     }
 
-    it('expires this member, releases their permits, and unlinks their billing rows', async () => {
-      await seed();
+    it('expires this member, releases their reserved permit, and unlinks their billing rows', async () => {
+      await seed({
+        slot: 1,
+        status: 'reserved',
+        user_id: MEMBER,
+        app_user_id: 'rc-member-1',
+        activated_at: EARLIER,
+        reservation_attempt_id: 'attempt-1',
+        reserved_until: LATER,
+      });
 
       await h.port().prepareAnonymization(MEMBER, NOW, 'rc-member-1');
 
@@ -158,11 +145,6 @@ export function describeGoGoPassAccountLifecyclePortContract(
             status: 'active',
             provider_app_user_id: 'rc-other',
           }),
-          expect.objectContaining({
-            user_id: MEMBER,
-            source: 'admin',
-            status: 'active',
-          }),
         ]),
       );
       const revenuecat = stored.memberships.find(
@@ -181,39 +163,11 @@ export function describeGoGoPassAccountLifecyclePortContract(
       expect(reserved).not.toHaveProperty('user_id');
       expect(reserved).not.toHaveProperty('app_user_id');
 
-      const started = stored.permits.find((row) => row.slot === 2);
-      const events = started?.reconciliation_history as Array<
-        Record<string, unknown>
-      >;
-      expect(started).toEqual(expect.objectContaining({ status: 'available' }));
-      expect(started).not.toHaveProperty('user_id');
-      expect(events).toHaveLength(20);
-      expect(events[0]).toEqual(expect.objectContaining({ n: 1 }));
-      expect(events[19]).toEqual(
-        expect.objectContaining({
-          action: 'released_on_account_purge',
-          at: NOW,
-        }),
-      );
-
-      const activated = stored.permits.find((row) => row.slot === 3);
-      expect(activated).toEqual(
-        expect.objectContaining({ status: 'activated' }),
-      );
-      expect(activated).not.toHaveProperty('user_id');
-
       expect(stored.permits.find((row) => row.slot === 4)).toEqual(
         expect.objectContaining({
           status: 'reserved',
           user_id: OTHER,
           app_user_id: 'rc-other',
-        }),
-      );
-      expect(stored.permits.find((row) => row.slot === 5)).toEqual(
-        expect.objectContaining({
-          status: 'available',
-          user_id: MEMBER,
-          app_user_id: 'rc-member-1',
         }),
       );
 
@@ -234,6 +188,115 @@ export function describeGoGoPassAccountLifecyclePortContract(
           price_minor: 300,
         }),
       );
+    });
+
+    it('releases a purchase-started permit and keeps its last 20 history events', async () => {
+      await seed(
+        {
+          slot: 2,
+          status: 'purchase_started',
+          user_id: MEMBER,
+          app_user_id: 'rc-member-1',
+          purchase_started_at: EARLIER,
+          reconciliation_history: history(20),
+        },
+        'purchase_started',
+      );
+
+      await h.port().prepareAnonymization(MEMBER, NOW, 'rc-member-1');
+
+      const stored = await h.stored();
+      const started = stored.permits.find((row) => row.slot === 2);
+      const events = started?.reconciliation_history as Array<
+        Record<string, unknown>
+      >;
+      expect(started).toEqual(expect.objectContaining({ status: 'available' }));
+      expect(started).not.toHaveProperty('user_id');
+      expect(events).toHaveLength(20);
+      expect(events[0]).toEqual(expect.objectContaining({ n: 1 }));
+      expect(events[19]).toEqual(
+        expect.objectContaining({
+          action: 'released_on_account_purge',
+          at: NOW,
+        }),
+      );
+      expect(stored.permits.find((row) => row.slot === 4)).toEqual(
+        expect.objectContaining({
+          status: 'purchase_started',
+          user_id: OTHER,
+          app_user_id: 'rc-other',
+        }),
+      );
+    });
+
+    it('unlinks an activated permit and keeps it activated', async () => {
+      await seed(
+        {
+          slot: 3,
+          status: 'activated',
+          user_id: MEMBER,
+          app_user_id: 'rc-member-1',
+          reservation_attempt_id: 'attempt-3',
+          reserved_until: LATER,
+        },
+        'activated',
+      );
+
+      await h.port().prepareAnonymization(MEMBER, NOW, 'rc-member-1');
+
+      const stored = await h.stored();
+      const activated = stored.permits.find((row) => row.slot === 3);
+      expect(activated).toEqual(
+        expect.objectContaining({ status: 'activated' }),
+      );
+      expect(activated).not.toHaveProperty('user_id');
+      expect(stored.permits.find((row) => row.slot === 4)).toEqual(
+        expect.objectContaining({
+          status: 'activated',
+          user_id: OTHER,
+          app_user_id: 'rc-other',
+        }),
+      );
+    });
+
+    it('leaves an available permit as it is, the member link included', async () => {
+      await seed({
+        slot: 5,
+        status: 'available',
+        user_id: MEMBER,
+        app_user_id: 'rc-member-1',
+      });
+
+      await h.port().prepareAnonymization(MEMBER, NOW, 'rc-member-1');
+
+      const stored = await h.stored();
+      expect(stored.permits.find((row) => row.slot === 5)).toEqual(
+        expect.objectContaining({
+          status: 'available',
+          user_id: MEMBER,
+          app_user_id: 'rc-member-1',
+        }),
+      );
+    });
+
+    it('leaves a membership RevenueCat does not manage', async () => {
+      await h.storeMembership({
+        user_id: MEMBER,
+        source: 'admin',
+        status: 'active',
+        will_renew: false,
+        end_date: LATER,
+      });
+
+      await h.port().prepareAnonymization(MEMBER, NOW, 'rc-member-1');
+
+      expect((await h.stored()).memberships).toEqual([
+        expect.objectContaining({
+          user_id: MEMBER,
+          source: 'admin',
+          status: 'active',
+        }),
+      ]);
     });
 
     it('a blank RevenueCat id does not unlink another app user id', async () => {
@@ -302,6 +365,42 @@ export function describeGoGoPassAccountLifecyclePortContract(
       await expect(
         h.brokenPort().prepareAnonymization(MEMBER, NOW, 'rc-member-1'),
       ).rejects.toThrow();
+    });
+
+    it('the store refuses a second membership or permit for one member', async () => {
+      await h.storeMembership({
+        user_id: MEMBER,
+        source: 'revenuecat',
+        status: 'active',
+      });
+      await h.storePermit({
+        slot: 1,
+        status: 'reserved',
+        user_id: MEMBER,
+        app_user_id: 'rc-member-1',
+      });
+
+      await expect(
+        h.storeMembership({
+          user_id: MEMBER,
+          source: 'admin',
+          status: 'active',
+        }),
+      ).rejects.toThrow(/uniq_membership_user_id/);
+      await expect(
+        h.storePermit({ slot: 2, status: 'activated', user_id: MEMBER }),
+      ).rejects.toThrow(/uniq_gogopass_permit_user/);
+      await expect(
+        h.storePermit({
+          slot: 3,
+          status: 'available',
+          app_user_id: 'rc-member-1',
+        }),
+      ).rejects.toThrow(/uniq_gogopass_permit_app_user/);
+
+      const stored = await h.stored();
+      expect(stored.memberships).toHaveLength(1);
+      expect(stored.permits).toEqual([expect.objectContaining({ slot: 1 })]);
     });
   });
 }

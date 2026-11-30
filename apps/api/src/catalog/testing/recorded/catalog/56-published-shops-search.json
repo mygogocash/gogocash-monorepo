@@ -1,0 +1,63 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/catalog/shops?search=zulu"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "150",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"96-uxsFUiVApqws5MZsofbNQtLnzlc\"",
+      "x-powered-by": "Express"
+    },
+    "body": [
+      {
+        "_id": "000000000000000000646402",
+        "brand_name": "Zulu shop",
+        "brand_slug": "zulu-brand",
+        "logo": "",
+        "logo_circle": "",
+        "banner": "",
+        "shop_slug": "zulu-shop"
+      }
+    ]
+  },
+  "effects": {
+    "activity": [],
+    "banners": [],
+    "brands": [],
+    "products": [],
+    "carts": [],
+    "orders": [],
+    "attempts": [],
+    "reservations": [],
+    "checkouts": [],
+    "webhooks": [],
+    "uploads": [],
+    "commands": [
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "brands",
+        "filter": {
+          "disabled": false,
+          "shop_visible": true,
+          "shop_status": "published",
+          "brand_name": {
+            "$regex": "zulu",
+            "$options": "i"
+          }
+        },
+        "sort": [
+          [
+            "brand_name",
+            1
+          ]
+        ],
+        "limit": 20
+      }
+    ]
+  }
+}

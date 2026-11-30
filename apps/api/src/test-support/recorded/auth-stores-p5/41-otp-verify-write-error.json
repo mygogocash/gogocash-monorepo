@@ -1,0 +1,60 @@
+{
+  "call": {
+    "service": "OtpService",
+    "method": "verifyOtp"
+  },
+  "output": {
+    "error": {
+      "name": "MongoServerError",
+      "message": "Namespace <recorded-db>.auth_p5_readonly_otp is a view, not a collection",
+      "code": 166
+    }
+  },
+  "effects": {
+    "otpRows": [],
+    "proofRows": [],
+    "buckets": [],
+    "warnings": [],
+    "errors": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "auth_p5_readonly_otp",
+        "filter": {
+          "email": "member-address-fixture"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "findAndModify",
+        "collection": "auth_p5_readonly_otp",
+        "filter": {
+          "email": "member-address-fixture",
+          "verified": false,
+          "expiresAt": {
+            "$gt": {
+              "$date": "2099-01-01T00:00:00.000Z"
+            }
+          },
+          "attempts": {
+            "$lt": 5
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2099-01-01T00:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "attempts": 1
+          }
+        },
+        "upsert": false,
+        "new": true
+      }
+    ]
+  }
+}
