@@ -329,6 +329,29 @@ describeLocalMongo('#6399 Part 5 auth store recordings', () => {
   const consumeHit = (max = 3, key = BUCKET) =>
     rates.tryConsume(key, NOW.getTime(), MINUTE, max);
 
+  async function withWriteValidator(
+    collection: string,
+    validator: Record<string, unknown>,
+    run: () => Promise<void>,
+  ) {
+    const db = connection.db!;
+    await db.command({
+      collMod: collection,
+      validator,
+      validationLevel: 'strict',
+      validationAction: 'error',
+    });
+    try {
+      await run();
+    } finally {
+      await db.command({
+        collMod: collection,
+        validator: {},
+        validationLevel: 'off',
+      });
+    }
+  }
+
   function otpIssueStep(
     name: string,
     seed?: () => Promise<void>,
@@ -360,7 +383,7 @@ describeLocalMongo('#6399 Part 5 auth store recordings', () => {
   }
 
   otpIssueStep('01-otp-issue-new', () =>
-    seedOtp({ email: OTHER_ADDRESS }, OTHER),
+    seedOtp({ email: OTHER_ADDRESS, lockedUntil: at(MINUTE) }, OTHER),
   );
   otpIssueStep('02-otp-resend-at-cooldown', () =>
     seedOtp({
@@ -393,7 +416,7 @@ describeLocalMongo('#6399 Part 5 auth store recordings', () => {
   otpIssueStep('06-otp-send-write-error', undefined, true);
 
   otpVerifyStep('07-otp-verify-valid', true, () =>
-    seedOtp({ failedTotal: 8, attempts: 2 }),
+    seedOtp({ failedTotal: 8, attempts: 2, lockedUntil: at(-1) }),
   );
   otpVerifyStep('08-otp-verify-wrong', false, () =>
     seedOtp({
@@ -627,26 +650,17 @@ describeLocalMongo('#6399 Part 5 auth store recordings', () => {
   );
 
   const otpFinalWriteError = '42-otp-verify-final-write-error';
-  it(otpFinalWriteError, async () => {
-    const db = connection.db!;
-    // The guess reservation keeps verified false. Only marking it true fails.
-    await db.command({
-      collMod: OTP,
-      validator: { verified: false },
-      validationLevel: 'strict',
-      validationAction: 'error',
-    });
-    try {
-      await replay(
+  // The guess reservation keeps verified false. Only marking it true fails.
+  it(otpFinalWriteError, () =>
+    withWriteValidator(OTP, { verified: false }, () =>
+      replay(
         otpFinalWriteError,
         { service: 'OtpService', method: 'verifyOtp', matches: true },
         () => outcome(() => otp.verifyOtp(ADDRESS, CODE)),
         () => seedOtp({ failedTotal: 2 }),
-      );
-    } finally {
-      await db.command({ collMod: OTP, validator: {}, validationLevel: 'off' });
-    }
-  });
+      ),
+    ),
+  );
 
   const hitRetryExhausted = '43-hits-deny-after-insert-retries';
   it(hitRetryExhausted, () =>
@@ -692,6 +706,39 @@ describeLocalMongo('#6399 Part 5 auth store recordings', () => {
         }
       },
       () => seedHits([recent - 1], OTHER_BUCKET),
+    ),
+  );
+
+  it.each([
+    {
+      name: '44-otp-verify-counter-write-error',
+      validator: { failedTotal: { $lte: 13 } },
+      failedTotal: 13,
+    },
+    {
+      name: '45-otp-verify-lock-write-error',
+      validator: { lockedUntil: null },
+      failedTotal: 14,
+    },
+  ])('$name', ({ name, validator, failedTotal }) =>
+    withWriteValidator(OTP, validator, () =>
+      replay(
+        name,
+        { service: 'OtpService', method: 'verifyOtp', matches: false },
+        () => outcome(() => otp.verifyOtp(ADDRESS, '654321')),
+        () => seedOtp({ failedTotal, attempts: 3 }),
+      ),
+    ),
+  );
+
+  const hitInsertError = '46-hits-first-bucket-insert-error';
+  it(hitInsertError, () =>
+    withWriteValidator(HITS, { hits: { $size: 0 } }, () =>
+      replay(
+        hitInsertError,
+        { service: 'MongoRateLimitHitStore', method: 'tryConsume', max: 1 },
+        () => outcome(() => consumeHit(1)),
+      ),
     ),
   );
 
