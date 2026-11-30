@@ -55,6 +55,8 @@ export interface LegalDocumentsContractHarness {
    * duplicate.
    */
   addAcceptanceTimeFence(): Promise<void>;
+  /** A test-only unique key on decision `decided_at`, gone after `reset`. */
+  addDecisionTimeFence(): Promise<void>;
 }
 
 const SLUG = 'programme-notes-ph';
@@ -1639,6 +1641,51 @@ export function describeLegalDocumentsPortContract(
       ]);
     });
 
+    it('normalizes a decision duplicate inside the run callback', async () => {
+      await h.addDecisionTimeFence();
+      const taken = decisionRow(8);
+      await h.seedDecision(taken);
+      let seen: unknown;
+
+      await expect(
+        h.run(async (tx) => {
+          try {
+            await h
+              .port()
+              .appendTermsDecision(decision({ decided_at: BEFORE }), tx);
+          } catch (error) {
+            seen = error;
+            throw error;
+          }
+        }),
+      ).rejects.toBeInstanceOf(DuplicateKeyError);
+      expect(seen).toBeInstanceOf(DuplicateKeyError);
+      expect(await h.storedDecisions()).toEqual([taken]);
+    });
+
+    it('a swallowed decision duplicate ends the run after one attempt and commits nothing', async () => {
+      await h.addDecisionTimeFence();
+      const taken = decisionRow(8);
+      await h.seedDecision(taken);
+      let attempts = 0;
+      const error = await failureOf(
+        h.run(async (tx) => {
+          attempts += 1;
+          if (attempts > 1) throw new Error('fn ran again');
+          await h.port().recordTermsAcceptance(acceptance, tx);
+          await h.port().appendTermsDecision(decision(), tx);
+          await h
+            .port()
+            .appendTermsDecision(decision({ decided_at: BEFORE }), tx)
+            .catch(() => undefined);
+        }),
+      );
+      expect(attempts).toBe(1);
+      expect(error).toBeInstanceOf(DuplicateKeyError);
+      expect(await h.storedAcceptances()).toEqual([]);
+      expect(await h.storedDecisions()).toEqual([taken]);
+    });
+
     it('rolls an appended decision back when the transaction aborts', async () => {
       await expect(
         h.run(async (tx) => {
@@ -1647,6 +1694,24 @@ export function describeLegalDocumentsPortContract(
         }),
       ).rejects.toThrow('abort the decision');
       expect(await h.storedDecisions()).toEqual([]);
+    });
+
+    it('keeps a standalone decline when the transaction aborts its acceptance decision', async () => {
+      await expect(
+        h.run(async (tx) => {
+          await h.port().appendTermsDecision(decision(), tx);
+          await h
+            .port()
+            .appendTermsDecision(
+              decision({ decision: 'not_now', decided_at: BEFORE }),
+              null,
+            );
+          throw new Error('abort the acceptance decision');
+        }),
+      ).rejects.toThrow('abort the acceptance decision');
+      expect((await h.storedDecisions()).map((row) => written(row))).toEqual([
+        written(decisionRow(8)),
+      ]);
     });
 
     it('a refused acceptance rolls back the member update written before it', async () => {

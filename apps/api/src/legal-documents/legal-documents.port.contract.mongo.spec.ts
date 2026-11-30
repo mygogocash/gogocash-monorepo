@@ -37,6 +37,7 @@ const describeLocalMongo = baseMongoUri ? describe : describe.skip;
 
 /** The test-only unique key `addAcceptanceTimeFence` adds; `reset` drops it. */
 const ACCEPTANCE_TIME_FENCE = 'contract_only_uniq_accepted_at';
+const DECISION_TIME_FENCE = 'contract_only_uniq_decided_at';
 
 describeLocalMongo(
   'MongoLegalDocumentsAdapter on a real MongoDB (#6396 Parts 7 and 8)',
@@ -153,13 +154,14 @@ describeLocalMongo(
         for (const name of ['users', 'terms_acceptances', 'terms_decisions']) {
           await connection.collection(name).deleteMany({});
         }
-        const fenced = await connection
-          .collection('terms_acceptances')
-          .indexExists(ACCEPTANCE_TIME_FENCE);
-        if (fenced) {
-          await connection
-            .collection('terms_acceptances')
-            .dropIndex(ACCEPTANCE_TIME_FENCE);
+        for (const [name, index] of [
+          ['terms_acceptances', ACCEPTANCE_TIME_FENCE],
+          ['terms_decisions', DECISION_TIME_FENCE],
+        ] as const) {
+          const collection = connection.collection(name);
+          if (await collection.indexExists(index)) {
+            await collection.dropIndex(index);
+          }
         }
       },
       seedDocument: async (doc) => {
@@ -189,6 +191,12 @@ describeLocalMongo(
             { accepted_at: 1 },
             { unique: true, name: ACCEPTANCE_TIME_FENCE },
           );
+      },
+      addDecisionTimeFence: async () => {
+        await decisions.collection.createIndex(
+          { decided_at: 1 },
+          { unique: true, name: DECISION_TIME_FENCE },
+        );
       },
       run: (fn) => transactions.run(fn),
     }));
@@ -239,6 +247,21 @@ describeLocalMongo(
           'user_id_1',
         ].sort(),
       );
+      expect(
+        Object.fromEntries(
+          decisionIndexes.map(({ name, key }) => [name, Object.entries(key)]),
+        ),
+      ).toMatchObject({
+        terms_decision_user_timeline: [
+          ['user_id', 1],
+          ['decided_at', -1],
+        ],
+        terms_decision_revision_summary: [
+          ['version', 1],
+          ['decision', 1],
+          ['decided_at', -1],
+        ],
+      });
       expect(decisionIndexes.some((index) => index.unique === true)).toBe(
         false,
       );

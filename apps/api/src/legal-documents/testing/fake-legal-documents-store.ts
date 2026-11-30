@@ -65,8 +65,11 @@ export class LegalDocumentsFakeStore extends LegalDocumentsPort {
   members: Row[] = [];
   acceptances: Row[] = [];
   decisions: Row[] = [];
-  /** The contract's test-only unique key on acceptance `accepted_at`. */
+  /** Decisions each run holds until commit. Null-token appends commit immediately. */
+  readonly pendingDecisions = new WeakMap<TransactionToken, Row[]>();
+  /** The contract's test-only time fences, one per collection. */
   acceptanceTimeFence = false;
+  decisionTimeFence = false;
   /** The duplicate that ended each token, as `duplicateIn` does on MongoDB. */
   readonly poisoned = new WeakMap<TransactionToken, DuplicateKeyError>();
 
@@ -399,10 +402,27 @@ export class LegalDocumentsFakeStore extends LegalDocumentsPort {
 
   async appendTermsDecision(
     decision: TermsDecisionInsert,
-    _tx: TransactionToken | null,
+    tx: TransactionToken | null,
   ): Promise<void> {
     this.refuse();
-    this.decisions.push({
+    const poisoned = tx === null ? undefined : this.poisoned.get(tx);
+    if (poisoned) throw poisoned;
+    const pending = tx === null ? [] : this.pendingDecisions.get(tx);
+    if (!pending) throw new TypeError('not a fake transaction token');
+    if (this.decisionTimeFence) {
+      const matches = (row: Row) =>
+        row.decided_at instanceof Date &&
+        row.decided_at.getTime() === decision.decided_at.getTime();
+      if (this.decisions.some(matches) || pending.some(matches)) {
+        const cause = duplicate('contract_only_uniq_decided_at');
+        if (tx === null) throw cause;
+        const error = new DuplicateKeyError(undefined, { cause });
+        this.poisoned.set(tx, error);
+        throw error;
+      }
+    }
+    const rows = tx === null ? this.decisions : pending;
+    rows.push({
       _id: new Types.ObjectId(),
       user_id: new Types.ObjectId(decision.user_id),
       version: decision.version,

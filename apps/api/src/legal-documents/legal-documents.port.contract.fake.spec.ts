@@ -9,25 +9,26 @@ function isDuplicate(error: unknown): boolean {
 }
 
 type Row = Record<string, unknown>;
-const TABLES = [
+const SNAPSHOT_TABLES = [
   'documents',
   'revisions',
   'members',
   'acceptances',
-  'decisions',
 ] as const;
 
 describeLegalDocumentsPortContract('fake store', () => {
   const store = new LegalDocumentsFakeStore();
   const broken = new LegalDocumentsFakeStore(true);
-  const copy = (table: (typeof TABLES)[number]): Row[] =>
+  const copy = (table: (typeof SNAPSHOT_TABLES)[number] | 'decisions'): Row[] =>
     store[table].map((row) => ({ ...row }));
   return {
     port: () => store,
     brokenPort: () => broken,
     reset: async () => {
-      for (const table of TABLES) store[table] = [];
+      for (const table of SNAPSHOT_TABLES) store[table] = [];
+      store.decisions = [];
       store.acceptanceTimeFence = false;
+      store.decisionTimeFence = false;
     },
     seedDocument: async (doc) => {
       store.documents.push({ ...doc });
@@ -52,14 +53,22 @@ describeLegalDocumentsPortContract('fake store', () => {
     addAcceptanceTimeFence: async () => {
       store.acceptanceTimeFence = true;
     },
+    addDecisionTimeFence: async () => {
+      store.decisionTimeFence = true;
+    },
     run: async <T>(fn: (tx: TransactionToken) => Promise<T>): Promise<T> => {
-      const saved = TABLES.map((table) => [table, copy(table)] as const);
+      const saved = SNAPSHOT_TABLES.map(
+        (table) => [table, copy(table)] as const,
+      );
       const token: TransactionToken = { kind: 'transaction-token' };
+      const pending: Row[] = [];
+      store.pendingDecisions.set(token, pending);
       try {
         const result = await fn(token);
         // fn swallowed a duplicate: the run still fails, as on MongoDB.
         const poisoned = store.poisoned.get(token);
         if (poisoned) throw poisoned;
+        store.decisions.push(...pending);
         return result;
       } catch (error) {
         for (const [table, rows] of saved) store[table] = rows;
@@ -67,6 +76,8 @@ describeLegalDocumentsPortContract('fake store', () => {
           throw new DuplicateKeyError(undefined, { cause: error });
         }
         throw error;
+      } finally {
+        store.pendingDecisions.delete(token);
       }
     },
   };

@@ -347,7 +347,12 @@ export class MongoLegalDocumentsAdapter extends LegalDocumentsPort {
       await this.decisions.create([row]);
       return;
     }
-    await this.decisions.create([row], { session: mongoSessionOf(tx) });
+    try {
+      await this.decisions.create([row], { session: mongoSessionOf(tx) });
+    } catch (error) {
+      if (isMongoDuplicateKey(error)) throw duplicateIn(tx, error);
+      throw error;
+    }
   }
 }
 
