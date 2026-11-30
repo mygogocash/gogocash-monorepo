@@ -275,6 +275,16 @@ export function describeUserAccountPortContract(
         });
       });
 
+      it('findByIdProject preserves a raw numeric referral code', async () => {
+        const referral_code = 123;
+        await seedAll(lower, upper, { ...member, referral_code });
+        const row = await harness.port().findByIdProject(MEMBER, {
+          referral_code: 1,
+        });
+        expectPlainRow(row);
+        expect(row).toStrictEqual({ _id: MEMBER, referral_code });
+      });
+
       it.each([
         [
           'first email form',
@@ -296,7 +306,11 @@ export function describeUserAccountPortContract(
         'findOneSelect reads claim details by %s',
         async (_name, filter, fields) => {
           const port = harness.port();
-          await seedAll(lower, upper);
+          const decoy =
+            'email' in fields
+              ? { ...lower, email: fields.email.toUpperCase() }
+              : lower;
+          await seedAll(decoy, upper);
           expect(
             await port.findOneSelect(filter, '_id referred_by'),
           ).toBeNull();
@@ -310,18 +324,29 @@ export function describeUserAccountPortContract(
         },
       );
 
+      it('findOneSelect preserves a raw numeric inviter', async () => {
+        const referred_by = 456;
+        await seedAll(lower, upper, { ...member, referred_by });
+        const row = await harness
+          .port()
+          .findOneSelect({ _id: MEMBER }, '_id referred_by');
+        expectPlainRow(row);
+        expect(row).toStrictEqual({ _id: MEMBER, referred_by });
+      });
+
       it('findOneSelect reads only the id by referral code and leaves an absent inviter absent', async () => {
-        await seedAll(lower, upper, {
-          ...bare,
-          referral_code: member.referral_code,
-        });
+        const referral_code = member.referral_code;
+        const filter = { referral_code };
+        await seedAll(
+          { ...lower, referral_code: referral_code.toLowerCase() },
+          upper,
+        );
         const port = harness.port();
-        expect(
-          await port.findOneSelect(
-            { referral_code: member.referral_code },
-            '_id',
-          ),
-        ).toStrictEqual({ _id: MEMBER });
+        expect(await port.findOneSelect(filter, '_id')).toBeNull();
+        await harness.seed({ ...bare, referral_code });
+        expect(await port.findOneSelect(filter, '_id')).toStrictEqual({
+          _id: MEMBER,
+        });
         expect(
           await port.findOneSelect({ referral_code: 'REFMISSING' }, '_id'),
         ).toBeNull();
@@ -338,23 +363,31 @@ export function describeUserAccountPortContract(
 
       const search = MEMBER.toHexString();
       const sourceFields = ['username', 'email', 'address', 'mobile'] as const;
-      const searchFilter = {
-        $or: [
-          ...sourceFields.map((field) => ({
-            [field]: { $regex: search, $options: 'i' },
+      const [idSearchArms, escapedSearchArms] = [search, 'a\\.b\\+c'].map(
+        (needle) =>
+          sourceFields.map((field) => ({
+            [field]: { $regex: needle, $options: 'i' },
           })),
-          { _id: MEMBER },
-        ],
-      };
+      );
+      const searchFilter = { $or: [...idSearchArms, { _id: MEMBER }] };
 
-      it.each([...sourceFields, '_id'] as const)(
+      it.each([
+        ['username', `${search.toUpperCase()}-suffix`],
+        ['email', `prefix-${search.toUpperCase()}-suffix`],
+        ['address', `${search.toUpperCase()}-suffix`],
+        ['mobile', `prefix-${search.toUpperCase()}-suffix`],
+        ['_id', ''],
+      ] as const)(
         'findPage and countAll match the %s search arm on its own',
-        async (field) => {
-          const target =
-            field === '_id'
-              ? bare
-              : { ...upper, [field]: search.toUpperCase() };
-          await seedAll(lower, target);
+        async (field, value) => {
+          const target = field === '_id' ? bare : { ...upper, [field]: value };
+          await seedAll(
+            {
+              ...lower,
+              [field === '_id' ? 'username' : field]: search.slice(1),
+            },
+            target,
+          );
           const port = harness.port();
           const rows = await port.findPage(
             searchFilter,
@@ -369,7 +402,7 @@ export function describeUserAccountPortContract(
               market: 'TH',
               address: '',
               ...(['username', 'email', 'address'].includes(field)
-                ? { [field]: search.toUpperCase() }
+                ? { [field]: value }
                 : {}),
             },
           ]);
@@ -377,28 +410,49 @@ export function describeUserAccountPortContract(
         },
       );
 
+      it('findPage and countAll match escaped regex metacharacters literally within a value', async () => {
+        const username = 'a.b+c_exact';
+        await seedAll(
+          { ...lower, username: 'axbc_exact' },
+          { ...upper, username },
+        );
+        const filter = { $or: escapedSearchArms };
+        const port = harness.port();
+        const rows = await port.findPage(filter, LIST_PROJECTION, 0, 10);
+        expectPlainRow(rows);
+        expect(rows).toStrictEqual([
+          { _id: OTHER, username, address: '', market: 'TH' },
+        ]);
+        expect(await port.countAll(filter)).toBe(1);
+      });
+
       it('findPage projects hydrated defaults, skips within the matches, and countAll still counts the whole set', async () => {
-        const first = { ...lower, username: 'first', market: 'TH' };
+        const first = { ...upper, username: 'first', market: 'TH' };
         const second = {
           ...bare,
           username: 'second',
           legacy_field: 'stored-only',
         };
-        const third = { ...upper, username: 'third', market: null };
+        const third = { ...lower, username: 'third', market: null };
         const excluded = { _id: NOBODY, id_firebase: 'route-vn', market: 'VN' };
-        await seedAll(first, excluded, second, third);
+        const caseVariant = {
+          _id: new Types.ObjectId('639907a00000000000000040'),
+          id_firebase: 'route-lowercase-market',
+          market: 'th',
+        };
+        await seedAll(caseVariant, first, excluded, second, third);
         const filter = { market: { $in: ['TH', null] } };
         const port = harness.port();
         const rows = await port.findPage(filter, LIST_PROJECTION, 1, 2);
         expectPlainRow(rows);
         expect(rows).toStrictEqual([
           { _id: MEMBER, username: 'second', address: '', market: 'TH' },
-          { _id: OTHER, username: 'third', address: '', market: null },
+          { _id: THIRD, username: 'third', address: '', market: null },
         ]);
         expect(
           await port.findPage(filter, LIST_PROJECTION, 0, 1),
         ).toStrictEqual([
-          { _id: THIRD, username: 'first', address: '', market: 'TH' },
+          { _id: OTHER, username: 'first', address: '', market: 'TH' },
         ]);
         expect(
           await port.findPage(filter, LIST_PROJECTION, 3, 1),
@@ -409,7 +463,7 @@ export function describeUserAccountPortContract(
         expect(
           await port.findPage(scoped, LIST_PROJECTION, 0, 10),
         ).toStrictEqual([
-          { _id: THIRD, username: 'first', address: '', market: 'TH' },
+          { _id: OTHER, username: 'first', address: '', market: 'TH' },
         ]);
         const miss = { market: { $in: ['SG'] } };
         expect(await port.findPage(miss, LIST_PROJECTION, 0, 2)).toStrictEqual(
@@ -420,13 +474,13 @@ export function describeUserAccountPortContract(
 
       it('findFirst keeps the hydrated schedule and returns one row even when more match', async () => {
         const scheduled = { ...bare, deletion_scheduled_for: PROVEN_AT };
-        await seedAll(lower, upper, scheduled);
+        await seedAll(upper, lower, scheduled);
         const port = harness.port();
         const result = await port.findFirst({ _id: MEMBER });
         expectPlainRow(result);
         expect(result).toStrictEqual([hydratedRow(scheduled)]);
         expect(await port.findFirst({ _id: NOBODY })).toStrictEqual([]);
-        expect(await port.findFirst({})).toStrictEqual([hydratedRow(lower)]);
+        expect(await port.findFirst({})).toStrictEqual([hydratedRow(upper)]);
       });
 
       it('findOne keeps the full MyCashback member row and defaults a missing market', async () => {
