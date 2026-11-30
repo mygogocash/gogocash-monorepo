@@ -173,6 +173,43 @@ export function describeOperatorEvidenceContract(
       );
     });
 
+    it('matches no money rows for empty ID lists', async () => {
+      const emptyLinks = { _id: otherUser, mycashback_linked_ids: [] };
+      const missingLinks = { _id: id(32) };
+      await store.seed({
+        users: [userRow, emptyLinks, missingLinks],
+        conversions: [conversionRow],
+        points: [pointRow],
+        withdraws: [withdrawal],
+        usermycashbacks: [cashback],
+      });
+
+      const port = store.port();
+      expectBoundary(await port.readMoneyBoundary([], []), {
+        users: [],
+        conversions: [],
+        points: [],
+        withdrawals: [],
+        cashbacks: [],
+      });
+      expectBoundary(await port.readMoneyBoundary([], [user]), {
+        users: [userRow],
+        conversions: [],
+        points: [pointRow],
+        withdrawals: [withdrawal],
+        cashbacks: [cashback],
+      });
+      for (const member of [emptyLinks, missingLinks]) {
+        expectBoundary(await port.readMoneyBoundary([], [member._id]), {
+          users: [member],
+          conversions: [],
+          points: [],
+          withdrawals: [],
+          cashbacks: [],
+        });
+      }
+    });
+
     it('selects fallback offers at the numeric threshold with absent and explicit flags', async () => {
       const liveOffer = {
         _id: id(11),

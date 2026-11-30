@@ -26,6 +26,9 @@ export abstract class QuestProvisionalScoreOperatorPort {
    * Project only the hashed fields, keeping their stored types and absence.
    * Read cashbacks named in the listed users' `mycashback_linked_ids` arrays.
    * A non-array value contributes no ids. Return each matching row once, by ascending id.
+   * An empty conversion ID list returns no conversions. An empty user ID list
+   * returns no users, points, or withdrawals. With no linked IDs, no cashbacks
+   * are returned.
    */
   abstract readMoneyBoundary(
     conversionIds: Types.ObjectId[],
