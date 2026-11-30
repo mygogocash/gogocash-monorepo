@@ -1,0 +1,59 @@
+{
+  "call": {
+    "method": "POST",
+    "path": "/user/referral-claim",
+    "body": {
+      "method": "user_id",
+      "value": "646702000000000000000002"
+    },
+    "member": "646702000000000000000001"
+  },
+  "output": {
+    "filed": false,
+    "reason": "already_pending"
+  },
+  "effects": {
+    "users": [],
+    "referralclaims": [],
+    "referralcodeentries": [],
+    "quest_outbox": [],
+    "terms_acceptances": [],
+    "terms_decisions": [],
+    "quest_account_transitions": [],
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "646702000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "referred_by": 1
+        },
+        "phase": "outside transaction"
+      },
+      {
+        "op": "find",
+        "collection": "referralclaims",
+        "filter": {
+          "claimant_id": {
+            "$oid": "646702000000000000000002"
+          },
+          "status": "pending"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        },
+        "phase": "outside transaction"
+      }
+    ]
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "call": {
+    "method": "post",
+    "route": "referral-step",
+    "consentId": "c_fixture_installAlpha",
+    "userAgent": "Fixture Android Mobile",
+    "body": {
+      "value": "K7M2QX",
+      "step": "signup_completed"
+    }
+  },
+  "output": {
+    "status": 400,
+    "body": {
+      "statusCode": 400,
+      "message": "step must be one of the following values: consent_shown, consent_declined, consent_accepted, signup_started",
+      "timestamp": "2099-01-15T17:30:00.000Z",
+      "path": "/user/referral-step"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "logs": [
+      {
+        "level": "error",
+        "message": "POST /user/referral-step → 400: Bad Request Exception"
+      }
+    ],
+    "consent": {
+      "grantedPurposes": [],
+      "detach": []
+    },
+    "referrallinkopens": [],
+    "referralvisits": [],
+    "referralfunneldays": [],
+    "referralshares": [],
+    "users": []
+  }
+}

@@ -1,0 +1,88 @@
+{
+  "call": {
+    "service": "MongoRateLimitHitStore",
+    "method": "tryConsume"
+  },
+  "output": {
+    "error": {
+      "name": "MongoServerError",
+      "message": "Namespace <recorded-db>.auth_p5_readonly_hits is a view, not a collection",
+      "code": 166
+    }
+  },
+  "effects": {
+    "otpRows": [],
+    "proofRows": [],
+    "buckets": [],
+    "warnings": [],
+    "errors": [],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "auth_p5_readonly_hits",
+        "filter": {
+          "_id": "route:member-fixture",
+          "$expr": {
+            "$lt": [
+              {
+                "$size": {
+                  "$filter": {
+                    "input": {
+                      "$ifNull": [
+                        "$hits",
+                        []
+                      ]
+                    },
+                    "as": "h",
+                    "cond": {
+                      "$gt": [
+                        "$$h",
+                        4070908740000
+                      ]
+                    }
+                  }
+                }
+              },
+              3
+            ]
+          }
+        },
+        "update": [
+          {
+            "$set": {
+              "hits": {
+                "$concatArrays": [
+                  {
+                    "$filter": {
+                      "input": {
+                        "$ifNull": [
+                          "$hits",
+                          []
+                        ]
+                      },
+                      "as": "h",
+                      "cond": {
+                        "$gt": [
+                          "$$h",
+                          4070908740000
+                        ]
+                      }
+                    }
+                  },
+                  [
+                    4070908800000
+                  ]
+                ]
+              },
+              "expiresAt": {
+                "$date": "2099-01-01T01:00:00.000Z"
+              }
+            }
+          }
+        ],
+        "upsert": false,
+        "new": true
+      }
+    ]
+  }
+}

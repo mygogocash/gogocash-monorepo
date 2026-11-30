@@ -3,7 +3,8 @@ import path from 'node:path';
 import { HttpException } from '@nestjs/common';
 import { MongooseModule, getConnectionToken } from '@nestjs/mongoose';
 import { Test, type TestingModule } from '@nestjs/testing';
-import type { ClientSession, Connection } from 'mongoose';
+import type { CommandStartedEvent } from 'mongodb';
+import { mongo, type ClientSession, type Connection } from 'mongoose';
 
 import { everyLogEffect } from 'src/offer/testing/every-log-effect';
 import {
@@ -94,6 +95,11 @@ const DIR = path.join(
   '../../test-support/recorded/admin-activity-calls',
 );
 const ACTIVITY = 'admin_activity_events';
+
+// A retry carries the last reply's cluster time. Keep the field, but use a
+// stable value so the wire text replays with a fresh server.
+const CLUSTER_TIME =
+  /"afterClusterTime":\{"\$bson":"Timestamp","value":"\d+"\}/g;
 
 const A1 = actorId(1);
 const B2 = brandId(2);
@@ -403,6 +409,14 @@ describeLocalMongo(
     const conn = () => connection;
     const failures = storeFailures(conn);
 
+    async function visibleActions(): Promise<string[]> {
+      const rows = await side
+        .collection<{ action: string }>(ACTIVITY)
+        .find({}, { projection: { _id: 0, action: 1 } })
+        .toArray();
+      return rows.map(({ action }) => action).sort();
+    }
+
     /** What the listeners were handed during one step, in order. */
     const heardCalls: unknown[] = [];
     const heard: EffectSource = {
@@ -412,10 +426,21 @@ describeLocalMongo(
       end: () => heardCalls.splice(0),
     };
 
+    const wire = wireTexts(conn, () => [ACTIVITY]);
     const replay = recordedServiceCalls(DIR, {
       effects: {
         commands: orderedCommands(conn, () => [ACTIVITY]),
-        wire: wireTexts(conn, () => [ACTIVITY]),
+        wire: {
+          begin: () => wire.begin(),
+          async end() {
+            return ((await wire.end()) as string[]).map((text) =>
+              text.replace(
+                CLUSTER_TIME,
+                '"afterClusterTime":"<server cluster time>"',
+              ),
+            );
+          },
+        },
         rows: rowChanges(
           () => side,
           () => [ACTIVITY],
@@ -781,6 +806,144 @@ describeLocalMongo(
             configurable: true,
           });
         }),
+      { listeners: [hears('first')] },
+    );
+
+    // #6402 Part 3, PR A: pin the caller-owned session before adding a port.
+    call(
+      '126-overlapping-sessions-commit-and-abort-only-their-own-audit-rows',
+      {
+        method: 'appendRequired',
+        inputs: [CHANGE, SYSTEM_CHANGE],
+        sessions: 'overlap, second commits and first aborts',
+      },
+      async () => {
+        const first = await connection.startSession();
+        const second = await connection.startSession();
+        try {
+          first.startTransaction();
+          await service.appendRequired(CHANGE, first);
+          second.startTransaction();
+          await service.appendRequired(SYSTEM_CHANGE, second);
+          await settle();
+          const whileOpen = {
+            actions: await visibleActions(),
+            heard: heardCalls.length,
+          };
+
+          await second.commitTransaction();
+          await settle();
+          const afterCommit = {
+            actions: await visibleActions(),
+            heard: heardCalls.length,
+          };
+          await second.endSession();
+          await settle();
+          const afterSecondEnded = heardCalls.length;
+
+          await first.abortTransaction();
+          await settle();
+          const afterAbort = {
+            actions: await visibleActions(),
+            heard: heardCalls.length,
+          };
+          await first.endSession();
+          await settle();
+          return {
+            whileOpen,
+            afterCommit,
+            afterSecondEnded,
+            afterAbort,
+            afterFirstEnded: heardCalls.length,
+          };
+        } finally {
+          await second.endSession();
+          await first.endSession();
+        }
+      },
+      { listeners: [hears('first')] },
+    );
+    call(
+      '127-a-retried-transaction-persists-one-audit-row-and-notifies-for-both-attempts',
+      {
+        method: 'appendRequired',
+        input: CHANGE,
+        session: 'caller retries after an error following the first insert',
+      },
+      async () => {
+        const session = await connection.startSession();
+        const beforeAttempts: { actions: string[]; heard: number }[] = [];
+        try {
+          await session.withTransaction(async () => {
+            await settle();
+            beforeAttempts.push({
+              actions: await visibleActions(),
+              heard: heardCalls.length,
+            });
+            await service.appendRequired(CHANGE, session);
+            if (beforeAttempts.length === 1) {
+              // The driver labels write conflicts this way. It aborts the real
+              // first insert and runs the callback again on the same session.
+              const error = new mongo.MongoServerError({
+                message: 'Synthetic failure after the audit insert',
+                code: 112,
+              });
+              error.addErrorLabel('TransientTransactionError');
+              throw error;
+            }
+          });
+          await settle();
+          const afterCommit = {
+            actions: await visibleActions(),
+            heard: heardCalls.length,
+          };
+          await session.endSession();
+          await settle();
+          return { beforeAttempts, afterCommit, afterEnd: heardCalls.length };
+        } finally {
+          await session.endSession();
+        }
+      },
+      { listeners: [hears('first')] },
+    );
+    call(
+      '128-an-explicit-session-without-a-transaction-stores-the-row-before-it-ends',
+      {
+        method: 'appendRequired',
+        input: CHANGE,
+        session: 'explicit, no open transaction',
+      },
+      async () => {
+        const session = await connection.startSession();
+        const client = connection.getClient();
+        const usedCallerSession: boolean[] = [];
+        const observeInsert = ({
+          commandName,
+          command,
+        }: CommandStartedEvent) => {
+          if (commandName === 'insert' && command.insert === ACTIVITY) {
+            usedCallerSession.push(
+              mongo.BSON.EJSON.stringify(command.lsid) ===
+                mongo.BSON.EJSON.stringify(session.id),
+            );
+          }
+        };
+        client.on('commandStarted', observeInsert);
+        try {
+          await service.appendRequired(CHANGE, session);
+          await settle();
+          const beforeEnd = {
+            actions: await visibleActions(),
+            heard: heardCalls.length,
+          };
+          await session.endSession();
+          await settle();
+          return { usedCallerSession, beforeEnd, afterEnd: heardCalls.length };
+        } finally {
+          client.off('commandStarted', observeInsert);
+          await session.endSession();
+        }
+      },
       { listeners: [hears('first')] },
     );
 

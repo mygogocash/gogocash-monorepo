@@ -125,12 +125,14 @@ describe('customer-billing port wiring (#6404 Part 1b)', () => {
   }
 
   /**
-   * The four service files, and the entitlement service since #6404 Part 6,
-   * are on the data-access layer's lint list, so a model injected into one of
-   * them again fails `lint:ci`; the folder is not, because the webhook and
-   * the refresh have not moved. Read as the stage-1 audit reads the list.
+   * The four service files of Part 1b, and the entitlement service since
+   * #6404 Part 6, were listed one by one; since the webhook and the refresh
+   * moved (#6404 Part 5), the whole folder is listed instead, so a model
+   * injected into any of its files outside an adapter fails `lint:ci`, and
+   * the stage-1 audit counts the module as behind the layer. Read as the
+   * stage-1 audit reads the list.
    */
-  it("lists the five service files, and not the folder, on the data-access layer's lint list", () => {
+  it("lists the folder, and no file of it, on the data-access layer's lint list", () => {
     const lint = readFileSync(
       path.join(__dirname, '../../../../scripts/lint-model-injection.mjs'),
       'utf8',
@@ -144,13 +146,7 @@ describe('customer-billing port wiring (#6404 Part 1b)', () => {
     ].map((match) => match[1]);
     expect(
       entries.filter((entry) => entry.startsWith('customer-billing')),
-    ).toStrictEqual([
-      'customer-billing/customer-billing.service.ts',
-      'customer-billing/gogopass-index-readiness.service.ts',
-      'customer-billing/gogopass-billing-ledger.service.ts',
-      'customer-billing/gogopass-billing-member-data.service.ts',
-      'customer-billing/customer-entitlement.service.ts',
-    ]);
+    ).toStrictEqual(['customer-billing']);
   });
 
   it('the account adapter reads User by its own token', async () => {
