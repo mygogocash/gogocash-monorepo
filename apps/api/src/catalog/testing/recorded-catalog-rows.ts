@@ -47,7 +47,8 @@ export const ITEM = {
   title: 'Tea box',
 };
 
-type CommerceSeed = 'empty' | 'cart' | 'paid' | 'pending';
+type CommerceSeed =
+  'empty' | 'cart' | 'partial-stock-cart' | 'paid' | 'pending';
 
 export async function reseedCatalog(
   db: Connection,
@@ -237,6 +238,24 @@ export async function reseedCatalog(
   };
   if (commerce === 'cart' || commerce === 'pending') {
     await c('carts').insertOne(cart);
+  }
+  if (commerce === 'partial-stock-cart') {
+    // The existing cart asks for five tins, but only four are left at checkout.
+    await c('carts').insertOne({
+      ...cart,
+      items: [
+        ITEM,
+        {
+          product_id: IDS.otherProduct,
+          variant_sku: 'TIN',
+          quantity: 5,
+          unit_amount: 90,
+          currency: 'THB',
+          title: 'Tea tin',
+        },
+      ],
+      subtotal_amount: 690,
+    });
   }
   if (commerce === 'paid' || commerce === 'pending') {
     const pending = commerce === 'pending';

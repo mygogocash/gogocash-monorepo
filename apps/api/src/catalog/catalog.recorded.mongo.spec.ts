@@ -472,6 +472,37 @@ const STEPS: Step[] = [
     400,
     'pending',
   ],
+  [
+    '50-country-approver-updates-in-market-shop',
+    send('PUT', `/admin/catalog/shops/${IDS.brand}`, { shop_visible: false }),
+    200,
+    'empty',
+    'th',
+  ],
+  [
+    '51-country-approver-refused-out-of-market-shop',
+    send('PUT', `/admin/catalog/shops/${IDS.otherBrand}`, {
+      shop_visible: false,
+    }),
+    403,
+    'empty',
+    'th',
+  ],
+  [
+    '52-country-approver-refused-out-of-market-product',
+    send('PUT', `/admin/catalog/products/${IDS.otherProduct}`, {
+      title: 'Updated tea tin',
+    }),
+    403,
+    'empty',
+    'th',
+  ],
+  [
+    '53-checkout-releases-first-hold-when-second-line-fails',
+    send('POST', checkoutPath, { idempotency_key: 'two-line-checkout' }),
+    400,
+    'partial-stock-cart',
+  ],
 ];
 
 describeMongo(
@@ -698,6 +729,13 @@ describeMongo(
             reserved_quantity: 0,
           });
         }
+        if (name === '53-checkout-releases-first-hold-when-second-line-fails') {
+          expect(
+            await rows('products').findOne({ _id: IDS.product }),
+          ).toMatchObject({ inventory_quantity: 3, reserved_quantity: 0 });
+          expect(await rows('reservations').countDocuments()).toBe(0);
+          expect(await rows('attempts').countDocuments()).toBe(0);
+        }
       });
     }
 
@@ -760,6 +798,10 @@ describeMongo(
             await reserve(...args);
           });
 
+        const providerCheckout = jest.spyOn(
+          paymentProvider,
+          'createCheckoutSession',
+        );
         const responses = await Promise.all([
           request(server())
             .post(checkoutPath)
@@ -800,6 +842,7 @@ describeMongo(
           }),
         ]);
         expect(await rows('attempts').countDocuments()).toBe(1);
+        expect(providerCheckout).toHaveBeenCalledTimes(1);
       },
     );
   },
