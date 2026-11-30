@@ -558,10 +558,7 @@ describe("mockReferralProgram (#4233)", () => {
         },
         false,
       ],
-      [
-        { referral_bonus_paused: true, hold_reason: "พาร์ทเนอร์ส่งไฟล์ช้า" },
-        true,
-      ],
+      [{ referral_bonus_paused: true, hold_reason: "พาร์ทเนอร์ส่งไฟล์ช้า" }, true],
       // Only zero-width and invisible characters: no reason (N1).
       [
         { referral_bonus_paused: false, hold_reason: "\u200B\u2060\uFEFF" },

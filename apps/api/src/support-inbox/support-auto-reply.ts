@@ -189,8 +189,7 @@ const REPLY_COPY: Record<SupportCopyLocale, ReplyCopy> = {
       `คำขอเงินคืนของ ${shop} วันที่ ${date}: ${status}`,
     claim: (date, status) => `คำขอเงินคืนวันที่ ${date}: ${status}`,
     withdrawal: (date, status) => `การถอนเงินวันที่ ${date}: ${status}`,
-    couponHelp:
-      'คำถามเรื่องคูปอง: ดูหัวข้อคูปองในคำถามที่พบบ่อย หรือเปิดคูปองของฉัน',
+    couponHelp: 'คำถามเรื่องคูปอง: ดูหัวข้อคูปองในคำถามที่พบบ่อย หรือเปิดคูปองของฉัน',
     closed: 'ปิดการสนทนาแล้ว',
     dateLocale: 'th-TH',
   },
