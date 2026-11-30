@@ -8,14 +8,14 @@
       "enclosing": "runBrandCountriesBackfill",
       "via": "runInTransaction",
       "ordinal": 1,
-      "models": [
-        "brandModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "deps.activity.insertOne"
+        "backfillTx",
+        "deps.activity.insertOne",
+        "deps.port.fillCountriesIfAbsent"
       ],
-      "unresolved": false
+      "unresolved": true
     }
   ]
 }

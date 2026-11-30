@@ -1,0 +1,72 @@
+{
+  "call": {
+    "method": "purgeDueAccountDeletions",
+    "now": "2026-11-18T05:00:00.000Z"
+  },
+  "output": 0,
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "op": "find",
+          "collection": "users",
+          "filter": {
+            "$or": [
+              {
+                "firebase_uids_pending_delete.0": {
+                  "$exists": true
+                }
+              },
+              {
+                "firebase_uid_pending_delete": {
+                  "$type": "string"
+                }
+              },
+              {
+                "firebase_phones_pending_lookup.0": {
+                  "$exists": true
+                }
+              }
+            ]
+          },
+          "limit": null,
+          "sort": null,
+          "projection": {
+            "firebase_uids_pending_delete": 1,
+            "firebase_uid_pending_delete": 1,
+            "firebase_phones_pending_lookup": 1,
+            "id_firebase": 1,
+            "id_google": 1,
+            "id_facebook": 1,
+            "id_password": 1
+          }
+        },
+        {
+          "op": "find",
+          "collection": "users",
+          "filter": {
+            "deletion_scheduled_for": {
+              "$lte": {
+                "$date": "2026-11-18T05:00:00.000Z"
+              },
+              "$ne": null
+            },
+            "anonymized_at": null
+          },
+          "limit": null,
+          "sort": null,
+          "projection": null
+        }
+      ],
+      "rows": {
+        "users": [],
+        "data-export-claim": [],
+        "notificationdeliveries": [],
+        "pushdevices": [],
+        "notificationpreferences": [],
+        "push_outbox": []
+      },
+      "errors": []
+    }
+  }
+}
