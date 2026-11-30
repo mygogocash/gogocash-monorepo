@@ -1,0 +1,41 @@
+{
+  "call": {
+    "at": "2026-11-29T05:32:00.000Z",
+    "operation": "journal",
+    "cleanupKey": "synthetic-media-p12",
+    "questId": "640312000000000000000001",
+    "replacementRevision": 1,
+    "reason": "replaced-after-commit",
+    "assets": [
+      {
+        "provider": "r2",
+        "ownership": "command-owned",
+        "owner_key": "synthetic-media-p12",
+        "owner_attempt_token": "",
+        "url": "https://media.example/quests/synthetic-prior-attempt/banner_en.png",
+        "bucket": "synthetic-quest-media",
+        "object_key": "quests/synthetic-prior-attempt/banner_en.png",
+        "sha256": "c0c292af805ab2ba23f14954bee07134b77cefba8f7a5386a74a6e20ccf74be8",
+        "original_name": "banner_en.png",
+        "content_type": "image/png"
+      }
+    ]
+  },
+  "output": {
+    "error": {
+      "name": "Error",
+      "message": "Refusing to tombstone unverified quest media"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {
+      "quests": [],
+      "quest_media_write_commands": [],
+      "quest_media_cleanup": []
+    },
+    "media": [],
+    "fence": [],
+    "logs": []
+  }
+}

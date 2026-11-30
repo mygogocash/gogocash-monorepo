@@ -1,0 +1,453 @@
+{
+  "call": {
+    "method": "purgeDueAccountDeletions",
+    "now": "2099-01-15T17:54:00.000Z"
+  },
+  "output": 0,
+  "effects": {
+    "users": [],
+    "quest_task_activities": [],
+    "withdrawmethods": [],
+    "data-export-claim": [],
+    "referralvisits": [],
+    "notificationdeliveries": [],
+    "pushdevices": [],
+    "notificationpreferences": [],
+    "push_outbox": [],
+    "calls": [
+      {
+        "method": "closure.sweep",
+        "args": []
+      },
+      {
+        "method": "firebase.hasFirebasePrivilegedCredential",
+        "args": []
+      },
+      {
+        "method": "pass.prepareAnonymization",
+        "args": [
+          "63997b000000000000000014",
+          "2099-01-15T17:54:00.000Z",
+          null
+        ]
+      },
+      {
+        "method": "spend.purgeForUser",
+        "args": [
+          "63997b000000000000000014"
+        ]
+      },
+      {
+        "method": "access.purgeForUser",
+        "args": [
+          "63997b000000000000000014"
+        ]
+      },
+      {
+        "method": "support.deleteForUser",
+        "args": [
+          "63997b000000000000000014"
+        ]
+      },
+      {
+        "method": "integrity.purgeForUser",
+        "args": [
+          "63997b000000000000000014"
+        ]
+      },
+      {
+        "method": "saved.purgeForUser",
+        "args": [
+          "63997b000000000000000014"
+        ]
+      },
+      {
+        "method": "campaign.purgeForUser",
+        "args": [
+          "63997b000000000000000014"
+        ]
+      },
+      {
+        "method": "checkin.purgeForUser",
+        "args": [
+          "63997b000000000000000014"
+        ]
+      },
+      {
+        "method": "tracking.purgeForUser",
+        "args": [
+          "63997b000000000000000014"
+        ]
+      },
+      {
+        "method": "export.purgeExportsForUser",
+        "args": [
+          "63997b000000000000000014"
+        ]
+      },
+      {
+        "method": "media.isStoredInFolder",
+        "args": [
+          "https://media.example.test/profile-avatars/member.png",
+          "profile-avatars"
+        ]
+      },
+      {
+        "method": "media.deleteStoredInFolderStrict",
+        "args": [
+          "https://media.example.test/profile-avatars/member.png",
+          "profile-avatars"
+        ]
+      },
+      {
+        "method": "consent.detachUserOnAccountDeletion",
+        "args": [
+          "63997b000000000000000014"
+        ]
+      },
+      {
+        "method": "ops.dispatch",
+        "args": [
+          {
+            "event": "ops.account.erasure_incomplete",
+            "occurrenceId": "account-erasure:2099-01-15",
+            "batchSize": 1,
+            "vars": {
+              "count": "1",
+              "loginsPending": "0",
+              "occurredAt": "2099-01-15"
+            }
+          }
+        ]
+      }
+    ],
+    "logs": [
+      {
+        "context": "AccountDeletion",
+        "level": "log",
+        "message": "Purged 3 Play Integrity record(s) for anonymized user 63997b000000000000000014"
+      },
+      {
+        "context": "AccountDeletion",
+        "level": "log",
+        "message": "Purged 2 saved item(s) for anonymized user 63997b000000000000000014"
+      },
+      {
+        "context": "AccountDeletion",
+        "level": "log",
+        "message": "Purged 3 GoGoCash updates record(s) for anonymized user 63997b000000000000000014"
+      },
+      {
+        "context": "AccountDeletion",
+        "level": "log",
+        "message": "Purged 2 Daily Rewards record(s) for anonymized user 63997b000000000000000014"
+      },
+      {
+        "context": "AccountDeletion",
+        "level": "log",
+        "message": "Purged 2 tracking tap(s) for anonymized user 63997b000000000000000014"
+      },
+      {
+        "context": "AccountDeletion",
+        "level": "error",
+        "message": "PDPA consent link detachment failed for user 63997b000000000000000014 \\u2014 retrying next run"
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "arguments": [
+          [
+            "filter",
+            [
+              [
+                "$or",
+                [
+                  [
+                    [
+                      "firebase_uids_pending_delete.0",
+                      [
+                        [
+                          "$exists",
+                          true
+                        ]
+                      ]
+                    ]
+                  ],
+                  [
+                    [
+                      "firebase_uid_pending_delete",
+                      [
+                        [
+                          "$type",
+                          "string"
+                        ]
+                      ]
+                    ]
+                  ],
+                  [
+                    [
+                      "firebase_phones_pending_lookup.0",
+                      [
+                        [
+                          "$exists",
+                          true
+                        ]
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ],
+          [
+            "projection",
+            [
+              [
+                "firebase_uids_pending_delete",
+                1
+              ],
+              [
+                "firebase_uid_pending_delete",
+                1
+              ],
+              [
+                "firebase_phones_pending_lookup",
+                1
+              ],
+              [
+                "id_firebase",
+                1
+              ],
+              [
+                "id_google",
+                1
+              ],
+              [
+                "id_facebook",
+                1
+              ],
+              [
+                "id_password",
+                1
+              ]
+            ]
+          ]
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "arguments": [
+          [
+            "filter",
+            [
+              [
+                "deletion_scheduled_for",
+                [
+                  [
+                    "$lte",
+                    {
+                      "$date": "2099-01-15T17:54:00.000Z"
+                    }
+                  ],
+                  [
+                    "$ne",
+                    null
+                  ]
+                ]
+              ],
+              [
+                "anonymized_at",
+                null
+              ]
+            ]
+          ]
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "arguments": [
+          [
+            "filter",
+            [
+              [
+                "_id",
+                [
+                  [
+                    "$in",
+                    [
+                      {
+                        "$oid": "63997b000000000000000014"
+                      }
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ],
+          [
+            "projection",
+            [
+              [
+                "_id",
+                1
+              ],
+              [
+                "merged_into_user_id",
+                1
+              ],
+              [
+                "merged_account_ids",
+                1
+              ],
+              [
+                "deletion_follows_user_id",
+                1
+              ]
+            ]
+          ]
+        ]
+      },
+      {
+        "op": "delete",
+        "collection": "quest_task_activities",
+        "arguments": [
+          [
+            "deletes",
+            [
+              [
+                [
+                  "q",
+                  [
+                    [
+                      "actor_key",
+                      "u:f47bae875ecf4b28352fff7747f890d7"
+                    ]
+                  ]
+                ],
+                [
+                  "limit",
+                  0
+                ]
+              ]
+            ]
+          ],
+          [
+            "ordered",
+            true
+          ]
+        ]
+      },
+      {
+        "op": "delete",
+        "collection": "withdrawmethods",
+        "arguments": [
+          [
+            "deletes",
+            [
+              [
+                [
+                  "q",
+                  [
+                    [
+                      "user_id",
+                      {
+                        "$oid": "63997b000000000000000014"
+                      }
+                    ]
+                  ]
+                ],
+                [
+                  "limit",
+                  0
+                ]
+              ]
+            ]
+          ],
+          [
+            "ordered",
+            true
+          ]
+        ]
+      },
+      {
+        "op": "delete",
+        "collection": "data-export-claim",
+        "arguments": [
+          [
+            "deletes",
+            [
+              [
+                [
+                  "q",
+                  [
+                    [
+                      "_id",
+                      {
+                        "$oid": "63997b000000000000000014"
+                      }
+                    ]
+                  ]
+                ],
+                [
+                  "limit",
+                  0
+                ]
+              ]
+            ]
+          ],
+          [
+            "ordered",
+            true
+          ]
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "arguments": [
+          [
+            "filter",
+            [
+              [
+                "_id",
+                [
+                  [
+                    "$ne",
+                    {
+                      "$oid": "63997b000000000000000014"
+                    }
+                  ]
+                ]
+              ],
+              [
+                "avatar_url",
+                "https://media.example.test/profile-avatars/member.png"
+              ]
+            ]
+          ],
+          [
+            "projection",
+            [
+              [
+                "_id",
+                1
+              ]
+            ]
+          ],
+          [
+            "limit",
+            1
+          ],
+          [
+            "singleBatch",
+            true
+          ]
+        ]
+      }
+    ]
+  }
+}
