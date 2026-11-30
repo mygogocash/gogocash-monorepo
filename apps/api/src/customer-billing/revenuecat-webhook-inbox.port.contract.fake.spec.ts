@@ -14,15 +14,13 @@ import { fakeRevenueCatStore } from './testing/fake-revenuecat-store';
  */
 describeRevenueCatWebhookInboxPortContract('in-memory collections', () => {
   let store = fakeRevenueCatStore();
-  const brokenStore = () => {
-    const broken = fakeRevenueCatStore();
-    broken.inbox.failWith = new Error('store down');
-    return broken;
-  };
   return {
     port: () => new MongoRevenueCatWebhookInboxAdapter(store.inbox as never),
-    brokenPort: () =>
-      new MongoRevenueCatWebhookInboxAdapter(brokenStore().inbox as never),
+    brokenPort: (failure) => {
+      const broken = fakeRevenueCatStore();
+      broken.inbox.failWith = failure;
+      return new MongoRevenueCatWebhookInboxAdapter(broken.inbox as never);
+    },
     reset: async () => {
       store = fakeRevenueCatStore();
     },

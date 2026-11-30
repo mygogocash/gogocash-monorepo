@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import {
   MODULE_METADATA,
+  OPTIONAL_DEPS_METADATA,
   SELF_DECLARED_DEPS_METADATA,
 } from '@nestjs/common/constants';
 import { getModelToken } from '@nestjs/mongoose';
@@ -116,13 +117,16 @@ describe('RevenueCat webhook and refresh port wiring (#6404 Part 5)', () => {
       RevenueCatEntitlementRefreshPort,
     ],
   ])(
-    '%s asks for its port first and for no model token',
+    '%s requires its port first and asks for no model token',
     (_name, service, port) => {
       const designed = Reflect.getMetadata(
         'design:paramtypes',
         service,
       ) as unknown[];
       expect(designed[0]).toBe(port);
+      expect(
+        Reflect.getMetadata(OPTIONAL_DEPS_METADATA, service) ?? [],
+      ).not.toContain(0);
       expect(declaredTokens(service)).toStrictEqual([REVENUECAT_OPTIONS]);
     },
   );

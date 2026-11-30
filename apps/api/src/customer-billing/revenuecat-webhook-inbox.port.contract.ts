@@ -22,18 +22,16 @@ import type {
  * another lease) and the status (a row under the lease in each other
  * status). Every value of the claim's `$in` and both branches of its `$or`
  * have a row taken only through them, and the lease expiry is tested at
- * `now` and one millisecond past it. No write inserts a row for an event
- * the inbox does not hold. Every method rejects when the store is down, and
- * none answers null, false or `'duplicate'` for it; the insert and the
- * claim, whose store rules can refuse a value, also reject such a refusal,
- * which is not a duplicate.
+ * `now` and one millisecond on each side. No write inserts a row for an event
+ * the inbox does not hold. Every method propagates the original store error.
+ * The insert and claim also reject values that fail the store's validation.
  */
 type Row = Record<string, unknown>;
 
 export interface RevenueCatWebhookInboxContractHarness {
   port(): RevenueCatWebhookInboxPort;
-  /** The port over a store that is down: every read fails, every write is refused. */
-  brokenPort(): RevenueCatWebhookInboxPort;
+  /** The port over a store that refuses every operation with the supplied failure. */
+  brokenPort(failure: Error): RevenueCatWebhookInboxPort;
   /** Empties the inbox; its unique event id index stays. */
   reset(): Promise<void>;
   /** Writes rows exactly as given, outside the port, in order. */
@@ -150,6 +148,16 @@ export function describeRevenueCatWebhookInboxPortContract(
         });
       });
 
+      it('answers the hydrated received default when raw status is absent', async () => {
+        const row = received('delivery', { status: undefined });
+        await h.store(row);
+        await expect(h.port().findEvent('delivery')).resolves.toStrictEqual({
+          body_sha256: row.body_sha256,
+          status: 'received',
+        });
+        expect(await rowsNow()).toStrictEqual([row]);
+      });
+
       it('answers null when no row holds the event id (decoys: the id in another case, and the id with a suffix)', async () => {
         await h.store(received('Delivery'), received('delivery-2'));
         await expect(h.port().findEvent('delivery')).resolves.toBeNull();
@@ -243,12 +251,27 @@ export function describeRevenueCatWebhookInboxPortContract(
         expect(await rowsNow()).toStrictEqual([claimedBy('delivery', 2)]);
       });
 
-      it('takes a processing row whose lease expired at now (the bound is inclusive), replacing the lease', async () => {
-        await h.store(held('delivery', 1, NOW));
+      it.each([
+        ['one millisecond before now', at(-1)],
+        ['exactly at now', NOW],
+      ])(
+        'replaces a processing lease that expired %s',
+        async (_, expiresAt) => {
+          await h.store(held('delivery', 1, expiresAt));
+          await expect(h.port().claim(claimOf('delivery', 2))).resolves.toBe(
+            true,
+          );
+          expect(await rowsNow()).toStrictEqual([claimedBy('delivery', 2)]);
+        },
+      );
+
+      it('answers false and changes nothing when raw status is absent', async () => {
+        const row = received('delivery', { status: undefined });
+        await h.store(row);
         await expect(h.port().claim(claimOf('delivery', 2))).resolves.toBe(
-          true,
+          false,
         );
-        expect(await rowsNow()).toStrictEqual([claimedBy('delivery', 2)]);
+        expect(await rowsNow()).toStrictEqual([row]);
       });
 
       it.each([
@@ -436,6 +459,9 @@ export function describeRevenueCatWebhookInboxPortContract(
     });
 
     describe('a store that is down', () => {
+      const failure = Object.assign(new Error('inbox store refused the call'), {
+        name: 'InboxStoreError',
+      });
       const calls: Array<
         [string, (port: RevenueCatWebhookInboxPort) => Promise<unknown>]
       > = [
@@ -473,7 +499,7 @@ export function describeRevenueCatWebhookInboxPortContract(
 
       it('covers every method of the port', () => {
         const methods = Object.getOwnPropertyNames(
-          Object.getPrototypeOf(h.brokenPort()),
+          Object.getPrototypeOf(h.brokenPort(failure)),
         ).filter((key) => key !== 'constructor');
         expect(calls.map(([method]) => method).sort()).toStrictEqual(
           methods.sort(),
@@ -481,9 +507,9 @@ export function describeRevenueCatWebhookInboxPortContract(
       });
 
       it.each(calls)(
-        '%s rejects, instead of answering null, false or a duplicate',
+        '%s propagates the original store error',
         async (_, call) => {
-          await expect(call(h.brokenPort())).rejects.toBeDefined();
+          await expect(call(h.brokenPort(failure))).rejects.toBe(failure);
         },
       );
     });

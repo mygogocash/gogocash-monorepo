@@ -38,6 +38,7 @@ describeLocalMongo(
     let brokenConnection: Connection;
     let inbox: Model<RevenueCatWebhookInbox>;
     let brokenInbox: Model<RevenueCatWebhookInbox>;
+    let storeFailure: Error;
 
     beforeAll(async () => {
       connection = await mongoose
@@ -59,9 +60,17 @@ describeLocalMongo(
           { autoIndex: false, autoCreate: false },
         )
         .asPromise();
+      const brokenSchema = RevenueCatWebhookInboxSchema.clone();
+      // Give the contract a known error after the server refuses the operation.
+      brokenSchema.post(
+        ['findOne', 'save', 'findOneAndUpdate', 'updateOne'],
+        (_error: Error, _result: unknown, next: (error: Error) => void) => {
+          next(storeFailure);
+        },
+      );
       brokenInbox = brokenConnection.model<RevenueCatWebhookInbox>(
         RevenueCatWebhookInbox.name,
-        RevenueCatWebhookInboxSchema,
+        brokenSchema,
       );
       await brokenConnection.db!.createCollection('failing_source');
       await createFailingView(brokenConnection, 'failing_source', INBOX);
@@ -76,7 +85,10 @@ describeLocalMongo(
 
     describeRevenueCatWebhookInboxPortContract('MongoDB', () => ({
       port: () => new MongoRevenueCatWebhookInboxAdapter(inbox),
-      brokenPort: () => new MongoRevenueCatWebhookInboxAdapter(brokenInbox),
+      brokenPort: (failure) => {
+        storeFailure = failure;
+        return new MongoRevenueCatWebhookInboxAdapter(brokenInbox);
+      },
       reset: async () => {
         await connection.collection(INBOX).deleteMany({});
       },

@@ -370,7 +370,12 @@ class FakeInboxModel extends FakeModel {
     return chainOf(call, ['lean'], async (state) => {
       if (this.failWith !== undefined) throw this.failWith;
       const found = this.matching(filter)[0];
-      return found ? this.answer(found, state) : null;
+      if (!found) return null;
+      const row =
+        !state.lean && found.status === undefined
+          ? { ...found, status: 'received' }
+          : found;
+      return this.answer(row, state);
     });
   }
 
