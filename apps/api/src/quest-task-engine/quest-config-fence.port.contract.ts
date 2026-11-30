@@ -9,6 +9,7 @@ const START = new Date('2026-08-01T00:00:00.000Z');
 const END = new Date('2026-08-31T23:59:59.999Z');
 const BEFORE = new Date(START.getTime() - 1);
 const AFTER = new Date(END.getTime() + 1);
+const MID_WINDOW = new Date('2026-08-15T00:00:00.000Z');
 export const FENCE_TEST_QUEST = '68bf99fed9667685c163760a';
 const OTHER = '68bf99fed9667685c163760b';
 const DRAFT = '68bf99fed9667685c163760c';
@@ -18,12 +19,13 @@ const HELD = '68bf99fed9667685c163760f';
 const CLOSED = '68bf99fed9667685c1637601';
 const EXPLICIT_NULL = '68bf99fed9667685c1637602';
 const UNCOMMITTED = '68bf99fed9667685c1637603';
+const MISSING_STATUS = '68bf99fed9667685c1637604';
 
 type FenceRow = { _id: string; fence_key: string; revision: number };
 type QuestRow = {
   _id: string;
   reward_model: string;
-  publication_status: string;
+  publication_status?: string;
   start_date: Date;
   end_date: Date;
   config_revision?: number;
@@ -44,12 +46,12 @@ export interface FenceFixtures {
   }[];
 }
 
-const questWindow = {
+const taskWindow = {
   reward_model: 'task_v2',
-  publication_status: 'published',
   start_date: START,
   end_date: END,
 };
+const questWindow = { ...taskWindow, publication_status: 'published' };
 const canonical = { _id: FENCE_ID, fence_key: FENCE_ID, revision: 4 };
 const decoy = { _id: 'decoy', fence_key: 'decoy', revision: 4 };
 
@@ -72,6 +74,7 @@ export function fenceFixtures(): FenceFixtures {
       { ...quest, _id: FENCE_TEST_QUEST },
       { ...quest, _id: EXPLICIT_NULL, task_v2_state_frozen_at: null },
       { ...questWindow, _id: OTHER },
+      { ...taskWindow, _id: MISSING_STATUS, config_revision: 4 },
     ],
     progress: [{ quest_id: FENCE_TEST_QUEST }],
     points: [
@@ -83,6 +86,10 @@ export function fenceFixtures(): FenceFixtures {
     conversions: [
       { quarantined: true, current: { datetime_conversion: END } },
       { current: { datetime_conversion: START } },
+      {
+        quarantined: false,
+        current: { datetime_conversion: MID_WINDOW },
+      },
     ],
   };
 }
@@ -189,6 +196,11 @@ export function describeQuestConfigFencePortContract(
           config_revision: 4,
           task_v2_state_frozen_at: null,
         },
+        {
+          _id: new Types.ObjectId(MISSING_STATUS),
+          config_revision: 4,
+          task_v2_state_frozen_at: undefined,
+        },
       ].sort((a, b) => String(a._id).localeCompare(String(b._id)));
       await store.run(async (tx) => {
         for (const boundary of [START, END]) {
@@ -242,6 +254,27 @@ export function describeQuestConfigFencePortContract(
       }
     });
 
+    it.each([
+      { eligibility: 'at the exact start', id: FENCE_TEST_QUEST, at: START },
+      {
+        eligibility: 'with no publication status',
+        id: MISSING_STATUS,
+        at: END,
+      },
+    ])('commits and reads back a freeze $eligibility', async ({ id, at }) => {
+      const store = harness();
+      await expect(
+        store.run((tx) =>
+          store.port().freezeQuest(new Types.ObjectId(id), 4, at, AFTER, tx),
+        ),
+      ).resolves.toBe(true);
+      expect(await store.storedFreeze(id)).toStrictEqual({
+        frozenAt: AFTER,
+        frozenRevision: 4,
+        frozenReason: 'outbox',
+      });
+    });
+
     it('reads the config including its freeze reason and checks each source independently', async () => {
       const store = harness();
       const port = store.port();
@@ -281,6 +314,9 @@ export function describeQuestConfigFencePortContract(
         await expect(port.hasConversionSource(END, END, tx)).resolves.toBe(
           false,
         );
+        await expect(
+          port.hasConversionSource(MID_WINDOW, MID_WINDOW, tx),
+        ).resolves.toBe(true);
       });
     });
 
