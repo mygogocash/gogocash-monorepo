@@ -1,12 +1,9 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { Model } from 'mongoose';
-import { Membership } from 'src/admin/membership/schemas/membership.schema';
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { CustomerEntitlementService } from './customer-entitlement.service';
+import { RevenueCatEntitlementRefreshPort } from './revenuecat-entitlement-refresh.port';
 import { REVENUECAT_OPTIONS, type RevenueCatOptions } from './revenuecat.types';
-import { GoGoPassEnrollmentPermit } from './schemas/gogopass-enrollment-permit.schema';
 
 const REFRESH_AFTER_MS = 6 * 60 * 60 * 1000;
 const REFRESH_BATCH_LIMIT = 100;
@@ -27,10 +24,8 @@ export class RevenueCatEntitlementRefreshService {
   private running = false;
 
   constructor(
-    @InjectModel(Membership.name)
-    private readonly membershipModel: Model<Membership>,
-    @InjectModel(GoGoPassEnrollmentPermit.name)
-    private readonly enrollmentPermitModel: Model<GoGoPassEnrollmentPermit>,
+    /** #6404 Part 5: the two reads, through their data-access port. */
+    private readonly store: RevenueCatEntitlementRefreshPort,
     private readonly entitlements: CustomerEntitlementService,
     @Inject(REVENUECAT_OPTIONS)
     private readonly options: RevenueCatOptions,
@@ -65,39 +60,15 @@ export class RevenueCatEntitlementRefreshService {
     this.running = true;
     try {
       const [candidates, pendingPurchases] = await Promise.all([
-        this.membershipModel
-          .find({
-            $or: [
-              { last_verified_at: { $exists: false } },
-              { last_verified_at: null },
-              {
-                last_verified_at: {
-                  $lt: new Date(now.getTime() - REFRESH_AFTER_MS),
-                },
-              },
-            ],
-            provider_app_user_id: { $type: 'string', $ne: '' },
-            provider_entitlement_id: this.options.entitlementId,
-            provider_environment: this.options.acceptedEnvironment,
-            provider_product_id: { $in: this.options.productIds },
-            source: 'revenuecat',
-            tier_id: this.options.tierId,
-          })
-          .select('provider_app_user_id')
-          .sort({ last_verified_at: 1, _id: 1 })
-          .limit(REFRESH_BATCH_LIMIT)
-          .lean()
-          .exec(),
-        this.enrollmentPermitModel
-          .find({
-            app_user_id: { $type: 'string', $ne: '' },
-            status: 'purchase_started',
-          })
-          .select('app_user_id')
-          .sort({ purchase_started_at: 1, _id: 1 })
-          .limit(REFRESH_BATCH_LIMIT)
-          .lean()
-          .exec(),
+        this.store.findMembershipsDue({
+          verifiedBefore: new Date(now.getTime() - REFRESH_AFTER_MS),
+          entitlementId: this.options.entitlementId,
+          environment: this.options.acceptedEnvironment,
+          productIds: this.options.productIds,
+          tierId: this.options.tierId,
+          limit: REFRESH_BATCH_LIMIT,
+        }),
+        this.store.findPendingPurchases(REFRESH_BATCH_LIMIT),
       ]);
       const pendingAppUserIds = [
         ...new Set(

@@ -1,0 +1,83 @@
+{
+  "call": {
+    "method": "convertReferralVisitOnSignIn",
+    "args": {
+      "consentId": "c_fixture_installAlpha",
+      "userId": "0f0000000000000000000002",
+      "userAgent": "Fixture iPhone"
+    }
+  },
+  "output": {
+    "$undefined": true
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "0f0000000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "createdAt": 1
+        }
+      },
+      {
+        "op": "update",
+        "collection": "referralvisits",
+        "filter": {
+          "converted_user_id": {
+            "$exists": false
+          },
+          "first_seen_at": {
+            "$lte": {
+              "$date": "2099-01-15T17:00:00.000Z"
+            }
+          },
+          "view_id": "c:a5b6b4f7882d3af1e727a03fc3b81af6"
+        },
+        "update": {
+          "$unset": {
+            "expires_at": ""
+          },
+          "$set": {
+            "converted_at": {
+              "$date": "2099-01-15T17:30:00.000Z"
+            },
+            "converted_user_id": {
+              "$oid": "0f0000000000000000000002"
+            },
+            "updatedAt": {
+              "$date": "2099-01-15T17:30:00.000Z"
+            }
+          },
+          "$addToSet": {
+            "steps_reached": "signup_completed"
+          }
+        },
+        "upsert": false,
+        "multi": true
+      }
+    ],
+    "logs": [],
+    "consent": {
+      "grantedPurposes": [
+        [
+          {
+            "consentId": "c_fixture_installAlpha"
+          }
+        ]
+      ],
+      "detach": []
+    },
+    "referrallinkopens": [],
+    "referralvisits": [],
+    "referralfunneldays": [],
+    "referralshares": [],
+    "users": []
+  }
+}
