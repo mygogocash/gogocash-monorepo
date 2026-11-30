@@ -62,6 +62,9 @@ const SUBJECT = 'member-subject-fixture';
 const PROOF = 'synthetic-proof-fixture';
 const BUCKET = 'route:member-fixture';
 const OTHER_BUCKET = 'route:other-fixture';
+
+type HitBucket = { _id: string; hits: number[]; expiresAt: Date };
+
 // The service's wildcard import retains the function captured at load time.
 jest.mock('bcrypt', () => {
   const bcrypt = jest.requireActual<typeof import('bcrypt')>('bcrypt');
@@ -292,7 +295,7 @@ describeLocalMongo('#6399 Part 5 auth store recordings', () => {
   };
   const seedHits = async (hits: number[], key = BUCKET) => {
     await connection
-      .collection<{ _id: string; hits: number[]; expiresAt: Date }>(HITS)
+      .collection<HitBucket>(HITS)
       .insertOne({ _id: key, hits, expiresAt: at(FIVE_MINUTES) });
   };
 
@@ -620,6 +623,75 @@ describeLocalMongo('#6399 Part 5 auth store recordings', () => {
       { service: 'OtpService', method: 'verifyOtp' },
       () => outcome(() => readonlyOtp.verifyOtp(ADDRESS, CODE)),
       () => seedOtp(),
+    ),
+  );
+
+  const otpFinalWriteError = '42-otp-verify-final-write-error';
+  it(otpFinalWriteError, async () => {
+    const db = connection.db!;
+    // The guess reservation keeps verified false. Only marking it true fails.
+    await db.command({
+      collMod: OTP,
+      validator: { verified: false },
+      validationLevel: 'strict',
+      validationAction: 'error',
+    });
+    try {
+      await replay(
+        otpFinalWriteError,
+        { service: 'OtpService', method: 'verifyOtp', matches: true },
+        () => outcome(() => otp.verifyOtp(ADDRESS, CODE)),
+        () => seedOtp({ failedTotal: 2 }),
+      );
+    } finally {
+      await db.command({ collMod: OTP, validator: {}, validationLevel: 'off' });
+    }
+  });
+
+  const hitRetryExhausted = '43-hits-deny-after-insert-retries';
+  it(hitRetryExhausted, () =>
+    replay(
+      hitRetryExhausted,
+      { service: 'MongoRateLimitHitStore', method: 'tryConsume', max: 1 },
+      async () => {
+        const buckets = connection.collection<HitBucket>(HITS);
+        const insertOne = buckets.insertOne.bind(buckets);
+        // Keep the competing writes outside the store's command recording.
+        const competitor = new mongoose.mongo.MongoClient(
+          localMongoDatabaseUri(baseMongoUri!, connection.name),
+        );
+        const competingBuckets = competitor.db().collection<HitBucket>(HITS);
+        let lostInserts = 0;
+        const insert = jest
+          .spyOn(buckets, 'insertOne')
+          .mockImplementation(async (document, options) => {
+            await competingBuckets.insertOne({
+              _id: BUCKET,
+              hits: [cutoff, recent],
+              expiresAt: at(FIVE_MINUTES),
+            });
+            try {
+              return await insertOne(document, options);
+            } catch (error) {
+              expect(error).toMatchObject({ code: 11000 });
+              lostInserts += 1;
+              // Remove the first four winners before the next attempt's read.
+              if (lostInserts < 5) {
+                await competingBuckets.deleteOne({ _id: BUCKET });
+              }
+              throw error;
+            }
+          });
+        try {
+          const result = await consumeHit(1);
+          expect(lostInserts).toBe(5);
+          return { result };
+        } finally {
+          insert.mockRestore();
+          await competitor.close();
+        }
+      },
+      () => seedHits([recent - 1], OTHER_BUCKET),
     ),
   );
 
