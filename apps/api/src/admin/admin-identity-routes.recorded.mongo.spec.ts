@@ -25,7 +25,7 @@ const describeLocalMongo = mongoUri ? describe : describe.skip;
 describeLocalMongo(
   'admin identity and roster HTTP recordings (#6402 Part 13b)',
   () => {
-    const app = useAdminIdentityRoutes(mongoUri!);
+    const app = useAdminIdentityRoutes('admin-identity-routes', mongoUri!);
     const { route, tokenWorld, tomorrow } = app;
 
     const roleBody = {

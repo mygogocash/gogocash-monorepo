@@ -438,8 +438,8 @@ function markLoginStreaks(): void {
   }
 }
 
-export function useAdminIdentityRoutes(uri: string) {
-  const app = useIdentityApp('admin-identity-routes', uri, {
+export function useAdminIdentityRoutes(recordingFolder: string, uri: string) {
+  const app = useIdentityApp(recordingFolder, uri, {
     module: AdminIdentityRoutesModule,
     guards: [],
     caller: {},
