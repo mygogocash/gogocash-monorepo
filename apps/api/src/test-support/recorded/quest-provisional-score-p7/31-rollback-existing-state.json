@@ -1,0 +1,988 @@
+{
+  "call": {
+    "action": "rollbackBatch",
+    "source_run_id": "p7-revised"
+  },
+  "output": {
+    "status": "resolved",
+    "value": {
+      "counts": {
+        "eligible": 1,
+        "excluded": 0,
+        "ambiguous": 0,
+        "quarantined": 0,
+        "events": 1,
+        "states": 1
+      },
+      "classification_hash": "2a8b1b74c798ed83049a7a55e5ba00d127c29a3a7c723716f5077f802c74a870",
+      "money_boundary_hash": "3849b0d40bf42646dacdfa715409761e289304081889c8333cd27bd990168f6f",
+      "complete": true,
+      "pointer_lag": 0
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "reads": [
+          {
+            "command": "aggregate",
+            "body": {
+              "aggregate": "quest_conversion_score_operator_rollbacks",
+              "pipeline": [
+                {
+                  "$match": {
+                    "source_run_id": "p7-revised"
+                  }
+                },
+                {
+                  "$group": {
+                    "_id": 1,
+                    "n": {
+                      "$sum": 1
+                    }
+                  }
+                }
+              ],
+              "cursor": {}
+            }
+          },
+          {
+            "command": "find",
+            "body": {
+              "find": "conversions",
+              "filter": {
+                "_id": {
+                  "$in": [
+                    {
+                      "$oid": "640307000000000000000006"
+                    }
+                  ]
+                }
+              },
+              "sort": {
+                "_id": 1
+              },
+              "projection": {
+                "_id": 1,
+                "user_id": 1,
+                "conversion_id": 1,
+                "conversion_status": 1,
+                "currency": 1,
+                "sale_amount": 1,
+                "payout": 1,
+                "add_point": 1,
+                "legacy_point_amount": 1,
+                "legacy_point_reconciliation_status": 1,
+                "legacy_point_payout_key": 1,
+                "legacy_point_reversal_key": 1,
+                "updatedAt": 1
+              },
+              "autocommit": false
+            }
+          },
+          {
+            "command": "find",
+            "body": {
+              "find": "points",
+              "filter": {
+                "user_id": {
+                  "$in": [
+                    {
+                      "$oid": "640307000000000000000003"
+                    }
+                  ]
+                }
+              },
+              "sort": {
+                "_id": 1
+              },
+              "projection": {
+                "_id": 1,
+                "user_id": 1,
+                "conversion_id": 1,
+                "point": 1,
+                "type": 1,
+                "action": 1,
+                "idempotency_key": 1,
+                "createdAt": 1,
+                "updatedAt": 1
+              },
+              "autocommit": false
+            }
+          },
+          {
+            "command": "find",
+            "body": {
+              "find": "quest_conversion_score_events",
+              "filter": {
+                "event_key": {
+                  "fixture_digest": "event: revised conversion"
+                }
+              },
+              "limit": 1,
+              "singleBatch": true,
+              "autocommit": false
+            }
+          },
+          {
+            "command": "find",
+            "body": {
+              "find": "quest_conversion_score_operator_cursors",
+              "filter": {
+                "run_id": "p7-revised"
+              },
+              "limit": 1,
+              "singleBatch": true,
+              "autocommit": false
+            }
+          },
+          {
+            "command": "find",
+            "body": {
+              "find": "quest_conversion_score_operator_preimages",
+              "filter": {
+                "source_run_id": "p7-revised"
+              },
+              "sort": {
+                "sequence": -1
+              },
+              "autocommit": false,
+              "startTransaction": true
+            }
+          },
+          {
+            "command": "find",
+            "body": {
+              "find": "quest_conversion_score_operator_preimages",
+              "filter": {
+                "source_run_id": "p7-revised"
+              },
+              "sort": {
+                "sequence": -1
+              }
+            }
+          },
+          {
+            "command": "find",
+            "body": {
+              "find": "quest_conversion_score_states",
+              "filter": {
+                "quest_id": {
+                  "$oid": "640307000000000000000001"
+                },
+                "conversion_id": {
+                  "$oid": "640307000000000000000006"
+                },
+                "projection_version": 1
+              },
+              "limit": 1,
+              "singleBatch": true,
+              "autocommit": false
+            }
+          },
+          {
+            "command": "find",
+            "body": {
+              "find": "quest_conversion_score_states",
+              "filter": {
+                "quest_id": {
+                  "$oid": "640307000000000000000001"
+                },
+                "conversion_id": {
+                  "$oid": "640307000000000000000006"
+                },
+                "projection_version": 1
+              },
+              "limit": 1,
+              "singleBatch": true
+            }
+          },
+          {
+            "command": "find",
+            "body": {
+              "find": "quest_user_score_projections",
+              "filter": {
+                "quest_id": {
+                  "$oid": "640307000000000000000001"
+                },
+                "user_id": {
+                  "$oid": "640307000000000000000003"
+                },
+                "projection_version": 1
+              },
+              "limit": 1,
+              "singleBatch": true,
+              "autocommit": false
+            }
+          },
+          {
+            "command": "find",
+            "body": {
+              "find": "quest_user_score_projections",
+              "filter": {
+                "quest_id": {
+                  "$oid": "640307000000000000000001"
+                },
+                "user_id": {
+                  "$oid": "640307000000000000000003"
+                },
+                "projection_version": 1
+              },
+              "limit": 1,
+              "singleBatch": true
+            }
+          },
+          {
+            "command": "find",
+            "body": {
+              "find": "usermycashbacks",
+              "filter": {
+                "_id": {
+                  "$in": [
+                    {
+                      "$oid": "640307000000000000000009"
+                    }
+                  ]
+                }
+              },
+              "sort": {
+                "_id": 1
+              },
+              "projection": {
+                "_id": 1,
+                "balance": 1,
+                "binded": 1,
+                "updatedAt": 1
+              },
+              "autocommit": false
+            }
+          },
+          {
+            "command": "find",
+            "body": {
+              "find": "users",
+              "filter": {
+                "_id": {
+                  "$in": [
+                    {
+                      "$oid": "640307000000000000000003"
+                    }
+                  ]
+                }
+              },
+              "sort": {
+                "_id": 1
+              },
+              "projection": {
+                "_id": 1,
+                "wallet_frozen": 1,
+                "wallet_frozen_at": 1,
+                "withdraw_lock_seq": 1,
+                "mycashback_linked_ids": 1
+              },
+              "autocommit": false
+            }
+          },
+          {
+            "command": "find",
+            "body": {
+              "find": "withdraws",
+              "filter": {
+                "user_id": {
+                  "$in": [
+                    {
+                      "$oid": "640307000000000000000003"
+                    }
+                  ]
+                }
+              },
+              "sort": {
+                "_id": 1
+              },
+              "projection": {
+                "_id": 1,
+                "user_id": 1,
+                "amount_total": 1,
+                "amount_net": 1,
+                "status": 1,
+                "currency": 1,
+                "conversion_id": 1,
+                "mycashback_id": 1,
+                "mycashback_voided_at": 1,
+                "updatedAt": 1
+              },
+              "autocommit": false
+            }
+          }
+        ]
+      },
+      {
+        "command": "update",
+        "body": {
+          "update": "quest_conversion_score_states",
+          "updates": [
+            {
+              "q": {
+                "quest_id": {
+                  "$oid": "640307000000000000000001"
+                },
+                "conversion_id": {
+                  "$oid": "640307000000000000000006"
+                },
+                "projection_version": 1
+              },
+              "u": {
+                "_id": {
+                  "$oid": "6af93c506403076400000002"
+                },
+                "quest_id": {
+                  "$oid": "640307000000000000000001"
+                },
+                "conversion_id": {
+                  "$oid": "640307000000000000000006"
+                },
+                "canonical_provider_identity": "involve:default:6",
+                "user_id": {
+                  "$oid": "640307000000000000000003"
+                },
+                "projection_version": 1,
+                "status": "pending",
+                "classification": "eligible",
+                "reason": "eligible_status",
+                "score_active": true,
+                "frozen_score": 100,
+                "fx_currency": "THB",
+                "fx_rate_to_thb": 1,
+                "fx_source": "identity:THB",
+                "fx_as_of": {
+                  "$date": "2026-11-08T02:00:00Z"
+                },
+                "epoch": 1,
+                "merchant_id": 101,
+                "source_payload_hash": "de344e7e3db2ddee0097766cbdcf7810f80cfcad43bcbf570b766fc5a65936ca",
+                "score_input_hash": "b04db6dbce0f1ce52f7346815b0989b216f4d096823aede380fcb4169b5e2cc7",
+                "score_conversion_at": {
+                  "$date": "2026-11-08T02:00:00Z"
+                },
+                "last_observed_at": {
+                  "$date": "2026-11-14T05:00:00Z"
+                },
+                "source_transition_version": 1,
+                "createdAt": {
+                  "$date": "2026-11-15T05:00:00Z"
+                },
+                "updatedAt": {
+                  "$date": "2026-11-15T05:00:00Z"
+                },
+                "__v": 0
+              },
+              "upsert": false
+            }
+          ],
+          "ordered": true,
+          "autocommit": false
+        }
+      },
+      {
+        "command": "update",
+        "body": {
+          "update": "quest_user_score_projections",
+          "updates": [
+            {
+              "q": {
+                "quest_id": {
+                  "$oid": "640307000000000000000001"
+                },
+                "user_id": {
+                  "$oid": "640307000000000000000003"
+                },
+                "projection_version": 1
+              },
+              "u": {
+                "_id": {
+                  "$oid": "64030700000000000000000a"
+                },
+                "quest_id": {
+                  "$oid": "640307000000000000000001"
+                },
+                "user_id": {
+                  "$oid": "640307000000000000000003"
+                },
+                "projection_version": 1,
+                "conversion_points": 100,
+                "merchant_bonus_points": 0,
+                "threshold_bonus_points": 0,
+                "referral_points": 0,
+                "social_points": 0,
+                "score": 100,
+                "active_merchant_ids": [
+                  101
+                ],
+                "source_high_water": "62021c68e7275ca5b0d40fecd7c14363c2a962b34a0a1e9aee2706e1882de37a",
+                "point_source_high_water": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+                "projected_at": {
+                  "$date": "2026-11-14T05:00:00Z"
+                },
+                "createdAt": {
+                  "$date": "2026-11-14T05:00:00Z"
+                },
+                "updatedAt": {
+                  "$date": "2026-11-15T05:00:00Z"
+                },
+                "__v": 0
+              },
+              "upsert": false
+            }
+          ],
+          "ordered": true,
+          "autocommit": false
+        }
+      },
+      {
+        "command": "insert",
+        "body": {
+          "insert": "quest_conversion_score_events",
+          "documents": [
+            {
+              "event_key": {
+                "fixture_digest": "compensation: revised conversion"
+              },
+              "quest_id": {
+                "$oid": "640307000000000000000001"
+              },
+              "conversion_id": {
+                "$oid": "640307000000000000000006"
+              },
+              "canonical_provider_identity": "involve:default:6",
+              "user_id": {
+                "$oid": "640307000000000000000003"
+              },
+              "status": "pending",
+              "classification": "eligible",
+              "reason": "operator_compensation:p7-revised",
+              "frozen_score": 100,
+              "delta": -50,
+              "epoch": 1,
+              "fx_currency": "THB",
+              "fx_rate_to_thb": 1,
+              "fx_source": "identity:THB",
+              "fx_as_of": {
+                "$date": "2026-11-08T02:00:00Z"
+              },
+              "source_payload_hash": "af336f1f11ad558ed7fe1452fc1b52c5e957230bd616b3f932516f2f1feb4c04",
+              "score_input_hash": "99874a1de410114d8164fe2b6d13ca95368e0eaa65f61cb3f799f3ea62c39252",
+              "score_conversion_at": {
+                "$date": "2026-11-08T02:00:00Z"
+              },
+              "observed_at": {
+                "$date": "2026-11-15T05:00:01Z"
+              },
+              "projection_version": 1,
+              "event_kind": "operator_compensation",
+              "operation_run_id": "p7-rollback",
+              "source_operation_run_id": "p7-revised",
+              "compensates_event_key": {
+                "fixture_digest": "event: revised conversion"
+              },
+              "createdAt": {
+                "$date": "2026-11-15T05:00:01Z"
+              },
+              "updatedAt": {
+                "$date": "2026-11-15T05:00:01Z"
+              },
+              "_id": {
+                "$oid": "6af93c516403071f00000001"
+              }
+            }
+          ],
+          "ordered": true,
+          "autocommit": false
+        }
+      },
+      {
+        "command": "insert",
+        "body": {
+          "insert": "quest_conversion_score_operator_rollbacks",
+          "documents": [
+            {
+              "rollback_run_id": "p7-rollback",
+              "source_run_id": "p7-revised",
+              "source_journal_id": {
+                "$oid": "6af93c516403076400000006"
+              },
+              "compensation_event_key": {
+                "fixture_digest": "compensation: revised conversion"
+              },
+              "restored_state_hash": "82825bbb20db59764ac3ecbf75bb2e37b0b7d1954b16909c4a923afc08df8303",
+              "restored_projection_hash": "d973deeb16cc505f96664ee7b0574e45a443e0fb83790ba9d8f48a3e06cd5aa1",
+              "created_at": {
+                "$date": "2026-11-15T05:00:01Z"
+              },
+              "_id": {
+                "$oid": "6af93c516403071f00000002"
+              }
+            }
+          ],
+          "ordered": true,
+          "autocommit": false
+        }
+      },
+      {
+        "reads": [
+          {
+            "command": "find",
+            "body": {
+              "find": "quest_conversion_score_operator_cursors",
+              "filter": {
+                "quest_id": {
+                  "$oid": "640307000000000000000001"
+                },
+                "rolled_back_at": {
+                  "$exists": false
+                }
+              },
+              "sort": {
+                "created_at": -1
+              },
+              "limit": 1,
+              "singleBatch": true,
+              "autocommit": false
+            }
+          },
+          {
+            "command": "find",
+            "body": {
+              "find": "quest_conversion_score_operator_cursors",
+              "filter": {
+                "run_id": "p7-revised",
+                "quest_id": {
+                  "$oid": "640307000000000000000001"
+                },
+                "rolled_back_at": {
+                  "$exists": false
+                }
+              },
+              "limit": 1,
+              "singleBatch": true,
+              "autocommit": false
+            }
+          }
+        ]
+      },
+      {
+        "command": "update",
+        "body": {
+          "update": "quest_conversion_score_operator_cursors",
+          "updates": [
+            {
+              "q": {
+                "_id": {
+                  "$oid": "6af93c516403076400000007"
+                },
+                "rolled_back_at": {
+                  "$exists": false
+                }
+              },
+              "u": {
+                "$set": {
+                  "rolled_back_at": {
+                    "$date": "2026-11-15T05:00:01Z"
+                  },
+                  "rollback_run_id": "p7-rollback"
+                }
+              }
+            }
+          ],
+          "ordered": true,
+          "autocommit": false
+        }
+      },
+      {
+        "reads": [
+          {
+            "command": "find",
+            "body": {
+              "find": "conversions",
+              "filter": {
+                "_id": {
+                  "$in": [
+                    {
+                      "$oid": "640307000000000000000006"
+                    }
+                  ]
+                }
+              },
+              "sort": {
+                "_id": 1
+              },
+              "projection": {
+                "_id": 1,
+                "user_id": 1,
+                "conversion_id": 1,
+                "conversion_status": 1,
+                "currency": 1,
+                "sale_amount": 1,
+                "payout": 1,
+                "add_point": 1,
+                "legacy_point_amount": 1,
+                "legacy_point_reconciliation_status": 1,
+                "legacy_point_payout_key": 1,
+                "legacy_point_reversal_key": 1,
+                "updatedAt": 1
+              },
+              "autocommit": false
+            }
+          },
+          {
+            "command": "find",
+            "body": {
+              "find": "points",
+              "filter": {
+                "user_id": {
+                  "$in": [
+                    {
+                      "$oid": "640307000000000000000003"
+                    }
+                  ]
+                }
+              },
+              "sort": {
+                "_id": 1
+              },
+              "projection": {
+                "_id": 1,
+                "user_id": 1,
+                "conversion_id": 1,
+                "point": 1,
+                "type": 1,
+                "action": 1,
+                "idempotency_key": 1,
+                "createdAt": 1,
+                "updatedAt": 1
+              },
+              "autocommit": false
+            }
+          },
+          {
+            "command": "find",
+            "body": {
+              "find": "quest_conversion_score_operator_cursors",
+              "filter": {
+                "run_id": "p7-revised"
+              },
+              "limit": 1,
+              "singleBatch": true,
+              "autocommit": false
+            }
+          },
+          {
+            "command": "find",
+            "body": {
+              "find": "usermycashbacks",
+              "filter": {
+                "_id": {
+                  "$in": [
+                    {
+                      "$oid": "640307000000000000000009"
+                    }
+                  ]
+                }
+              },
+              "sort": {
+                "_id": 1
+              },
+              "projection": {
+                "_id": 1,
+                "balance": 1,
+                "binded": 1,
+                "updatedAt": 1
+              },
+              "autocommit": false
+            }
+          },
+          {
+            "command": "find",
+            "body": {
+              "find": "users",
+              "filter": {
+                "_id": {
+                  "$in": [
+                    {
+                      "$oid": "640307000000000000000003"
+                    }
+                  ]
+                }
+              },
+              "sort": {
+                "_id": 1
+              },
+              "projection": {
+                "_id": 1,
+                "wallet_frozen": 1,
+                "wallet_frozen_at": 1,
+                "withdraw_lock_seq": 1,
+                "mycashback_linked_ids": 1
+              },
+              "autocommit": false
+            }
+          },
+          {
+            "command": "find",
+            "body": {
+              "find": "withdraws",
+              "filter": {
+                "user_id": {
+                  "$in": [
+                    {
+                      "$oid": "640307000000000000000003"
+                    }
+                  ]
+                }
+              },
+              "sort": {
+                "_id": 1
+              },
+              "projection": {
+                "_id": 1,
+                "user_id": 1,
+                "amount_total": 1,
+                "amount_net": 1,
+                "status": 1,
+                "currency": 1,
+                "conversion_id": 1,
+                "mycashback_id": 1,
+                "mycashback_voided_at": 1,
+                "updatedAt": 1
+              },
+              "autocommit": false
+            }
+          }
+        ]
+      },
+      {
+        "command": "commitTransaction",
+        "body": {
+          "commitTransaction": 1,
+          "autocommit": false
+        }
+      }
+    ],
+    "warnings": [],
+    "rows:quest_conversion_score_operator_cursors": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "6af93c516403076400000007"
+          },
+          "action": "backfill",
+          "classification_hash": "8aada523d4cfa822baa8d725c21946b211037c01bdc48c922ae296483e08da5a",
+          "conversion_source_exhausted": true,
+          "created_at": {
+            "$date": "2026-11-15T05:00:01.000Z"
+          },
+          "money_boundary_hash": "3849b0d40bf42646dacdfa715409761e289304081889c8333cd27bd990168f6f",
+          "money_scope_conversion_ids": [
+            {
+              "$oid": "640307000000000000000006"
+            }
+          ],
+          "money_scope_user_ids": [
+            {
+              "$oid": "640307000000000000000003"
+            }
+          ],
+          "projection_version": 1,
+          "quest_id": {
+            "$oid": "640307000000000000000001"
+          },
+          "rollback_run_id": "p7-rollback",
+          "rolled_back_at": {
+            "$date": "2026-11-15T05:00:01.000Z"
+          },
+          "run_id": "p7-revised",
+          "source_high_water": {
+            "created_at": {
+              "$date": "2026-11-08T02:00:00.000Z"
+            },
+            "id": {
+              "$oid": "640307000000000000000006"
+            }
+          },
+          "source_manifest_hash": "29fb26210477ffaee6e85846aae3dbfafe97a1ed17af6ff18c7f3eb009753c9a"
+        }
+      }
+    ],
+    "rows:quest_conversion_score_operator_preimages": [],
+    "rows:quest_conversion_score_operator_rollbacks": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c516403071f00000002"
+          },
+          "compensation_event_key": {
+            "fixture_digest": "compensation: revised conversion"
+          },
+          "created_at": {
+            "$date": "2026-11-15T05:00:01.000Z"
+          },
+          "restored_projection_hash": "d973deeb16cc505f96664ee7b0574e45a443e0fb83790ba9d8f48a3e06cd5aa1",
+          "restored_state_hash": "82825bbb20db59764ac3ecbf75bb2e37b0b7d1954b16909c4a923afc08df8303",
+          "rollback_run_id": "p7-rollback",
+          "source_journal_id": {
+            "$oid": "6af93c516403076400000006"
+          },
+          "source_run_id": "p7-revised"
+        }
+      }
+    ],
+    "rows:quest_conversion_score_events": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c516403071f00000001"
+          },
+          "canonical_provider_identity": "involve:default:6",
+          "classification": "eligible",
+          "compensates_event_key": {
+            "fixture_digest": "event: revised conversion"
+          },
+          "conversion_id": {
+            "$oid": "640307000000000000000006"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:00:01.000Z"
+          },
+          "delta": -50,
+          "epoch": 1,
+          "event_key": {
+            "fixture_digest": "compensation: revised conversion"
+          },
+          "event_kind": "operator_compensation",
+          "frozen_score": 100,
+          "fx_as_of": {
+            "$date": "2026-11-08T02:00:00.000Z"
+          },
+          "fx_currency": "THB",
+          "fx_rate_to_thb": 1,
+          "fx_source": "identity:THB",
+          "observed_at": {
+            "$date": "2026-11-15T05:00:01.000Z"
+          },
+          "operation_run_id": "p7-rollback",
+          "projection_version": 1,
+          "quest_id": {
+            "$oid": "640307000000000000000001"
+          },
+          "reason": "operator_compensation:p7-revised",
+          "score_conversion_at": {
+            "$date": "2026-11-08T02:00:00.000Z"
+          },
+          "score_input_hash": "99874a1de410114d8164fe2b6d13ca95368e0eaa65f61cb3f799f3ea62c39252",
+          "source_operation_run_id": "p7-revised",
+          "source_payload_hash": "af336f1f11ad558ed7fe1452fc1b52c5e957230bd616b3f932516f2f1feb4c04",
+          "status": "pending",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:01.000Z"
+          },
+          "user_id": {
+            "$oid": "640307000000000000000003"
+          }
+        }
+      }
+    ],
+    "rows:quest_conversion_score_states": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "6af93c506403076400000002"
+          },
+          "canonical_provider_identity": "involve:default:6",
+          "classification": "eligible",
+          "conversion_id": {
+            "$oid": "640307000000000000000006"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "epoch": 1,
+          "frozen_score": 100,
+          "fx_as_of": {
+            "$date": "2026-11-08T02:00:00.000Z"
+          },
+          "fx_currency": "THB",
+          "fx_rate_to_thb": 1,
+          "fx_source": "identity:THB",
+          "last_observed_at": {
+            "$date": "2026-11-14T05:00:00.000Z"
+          },
+          "merchant_id": 101,
+          "projection_version": 1,
+          "quest_id": {
+            "$oid": "640307000000000000000001"
+          },
+          "reason": "eligible_status",
+          "score_active": true,
+          "score_conversion_at": {
+            "$date": "2026-11-08T02:00:00.000Z"
+          },
+          "score_input_hash": "b04db6dbce0f1ce52f7346815b0989b216f4d096823aede380fcb4169b5e2cc7",
+          "source_payload_hash": "de344e7e3db2ddee0097766cbdcf7810f80cfcad43bcbf570b766fc5a65936ca",
+          "source_transition_version": 1,
+          "status": "pending",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "user_id": {
+            "$oid": "640307000000000000000003"
+          }
+        }
+      }
+    ],
+    "rows:quest_user_score_projections": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "64030700000000000000000a"
+          },
+          "active_merchant_ids": [
+            101
+          ],
+          "conversion_points": 100,
+          "createdAt": {
+            "$date": "2026-11-14T05:00:00.000Z"
+          },
+          "merchant_bonus_points": 0,
+          "point_source_high_water": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+          "projected_at": {
+            "$date": "2026-11-14T05:00:00.000Z"
+          },
+          "projection_version": 1,
+          "quest_id": {
+            "$oid": "640307000000000000000001"
+          },
+          "referral_points": 0,
+          "score": 100,
+          "social_points": 0,
+          "source_high_water": "62021c68e7275ca5b0d40fecd7c14363c2a962b34a0a1e9aee2706e1882de37a",
+          "threshold_bonus_points": 0,
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "user_id": {
+            "$oid": "640307000000000000000003"
+          }
+        }
+      }
+    ],
+    "rows:users": [],
+    "rows:conversions": [],
+    "rows:points": [],
+    "rows:withdraws": [],
+    "rows:usermycashbacks": []
+  }
+}

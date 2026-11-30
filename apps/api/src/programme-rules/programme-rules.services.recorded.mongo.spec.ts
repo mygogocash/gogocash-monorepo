@@ -156,20 +156,23 @@ describeLocalMongo(
       };
       const alerts = { dispatch: async () => ({ status: 'sent' }) };
       service = new ProgrammeRulesService(
-        new MongoProgrammeRulesAdapter(records as never),
-        offers as never,
+        new MongoProgrammeRulesAdapter(records as never, offers as never),
         alerts as never,
         activity as never,
       );
       clash = new ProgrammeRulesService(
-        new MongoProgrammeRulesAdapter(clashRecords() as never),
-        offers as never,
+        new MongoProgrammeRulesAdapter(
+          clashRecords() as never,
+          offers as never,
+        ),
         alerts as never,
         activity as never,
       );
       storeDown = new ProgrammeRulesService(
-        new MongoProgrammeRulesAdapter(storeDownRecords() as never),
-        offers as never,
+        new MongoProgrammeRulesAdapter(
+          storeDownRecords() as never,
+          offers as never,
+        ),
         alerts as never,
         activity as never,
       );

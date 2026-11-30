@@ -373,6 +373,16 @@ test('the brand countries files are behind the layer and hold no named exception
   );
 });
 
+test('legal-documents keeps only the audit-session exceptions once its models move (#6396 Part 8)', () => {
+  const legal = EXCEPTIONS.filter((e) => e.file.startsWith('legal-documents/'));
+  assert.equal(legal.length, 6);
+  for (const exception of legal) {
+    assert.equal(exception.file, 'legal-documents/legal-document.service.ts');
+    assert.equal(exception.call, 'mongoSessionOf(tx)');
+    assert.equal(exception.ticket, '#6402');
+  }
+});
+
 test('countries is behind the layer and holds no named exception (#6395)', () => {
   assert.ok(MODULES_BEHIND_THE_LAYER.includes('countries'));
   assert.deepEqual(

@@ -1,0 +1,26 @@
+{
+  "call": {
+    "action": "backfill"
+  },
+  "output": {
+    "status": "rejected",
+    "name": "Error",
+    "code": null,
+    "message": "QUEST_PROVISIONAL_SCORE_MODE must be shadow or live."
+  },
+  "effects": {
+    "commands": [],
+    "warnings": [],
+    "rows:quest_conversion_score_operator_cursors": [],
+    "rows:quest_conversion_score_operator_preimages": [],
+    "rows:quest_conversion_score_operator_rollbacks": [],
+    "rows:quest_conversion_score_events": [],
+    "rows:quest_conversion_score_states": [],
+    "rows:quest_user_score_projections": [],
+    "rows:users": [],
+    "rows:conversions": [],
+    "rows:points": [],
+    "rows:withdraws": [],
+    "rows:usermycashbacks": []
+  }
+}
