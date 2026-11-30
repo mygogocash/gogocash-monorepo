@@ -424,6 +424,16 @@
       "errors": [
         "Firebase login removal skipped for due erasures: FIREBASE_SERVICE_ACCOUNT_JSON unset reason=missing_credential",
         "The second push device purge failed for anonymized userRef=000001"
+      ],
+      "logs": [
+        "log: Purged the data export claim for anonymized userRef=000001",
+        "log: Purged 2 notification ledger row(s) for anonymized userRef=000001",
+        "log: Purged 2 push device row(s) for anonymized userRef=000001",
+        "log: Purged 2 notification preference row(s) for anonymized userRef=000001",
+        "log: Purged 2 push retry row(s) for anonymized userRef=000001",
+        "log: Purged 1 late notification ledger row(s) for anonymized userRef=000001",
+        "log: Purged 1 late notification preference row(s) for anonymized userRef=000001",
+        "log: Purged 1 late push retry row(s) for anonymized userRef=000001"
       ]
     }
   }

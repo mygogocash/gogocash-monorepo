@@ -149,6 +149,7 @@ describeMongo(
       ...CLEANUP.flatMap(({ name }) => [name, brokenName(name)]),
     ]);
     const errors: string[] = [];
+    const logs: string[] = [];
     const replay = recordedServiceCalls(
       path.join(__dirname, '../test-support/recorded/user-p8'),
       {
@@ -156,6 +157,7 @@ describeMongo(
           mongo: {
             async begin() {
               errors.length = 0;
+              logs.length = 0;
               for (const [, source] of rows) await source.begin();
               commands.begin();
             },
@@ -166,7 +168,12 @@ describeMongo(
               const changes: Record<string, unknown> = {};
               for (const [name, source] of rows)
                 changes[name] = await source.end();
-              return { commands: sent, rows: changes, errors: [...errors] };
+              return {
+                commands: sent,
+                rows: changes,
+                errors: [...errors],
+                ...(logs.length > 0 ? { logs: [...logs] } : {}),
+              };
             },
           },
         },
@@ -380,6 +387,19 @@ describeMongo(
       deleteMany.mockImplementationOnce((filter) => broken.deleteMany(filter));
     }
 
+    async function purgeDueAccountDeletions(): Promise<number> {
+      const spies = (['log', 'warn'] as const).map((level) =>
+        jest.spyOn(Logger.prototype, level).mockImplementation((message) => {
+          logs.push(`${level}: ${String(message)}`);
+        }),
+      );
+      try {
+        return await service.purgeDueAccountDeletions(NOW);
+      } finally {
+        for (const spy of spies) spy.mockRestore();
+      }
+    }
+
     it('01-erases-notification-push-and-export-rows-and-sweeps-late-writes', async () => {
       await seedErasure(NOW);
       seedLateRows = true;
@@ -387,7 +407,7 @@ describeMongo(
         '01-erases-notification-push-and-export-rows-and-sweeps-late-writes',
         { method: 'purgeDueAccountDeletions', now: NOW },
         async () => {
-          const count = await service.purgeDueAccountDeletions(NOW);
+          const count = await purgeDueAccountDeletions();
           expect(count).toBe(1);
           return count;
         },
@@ -408,7 +428,7 @@ describeMongo(
         await replay(
           name,
           { method: 'purgeDueAccountDeletions', now: NOW },
-          () => service.purgeDueAccountDeletions(NOW),
+          purgeDueAccountDeletions,
         );
       });
     }
@@ -422,7 +442,7 @@ describeMongo(
           name,
           { method: 'purgeDueAccountDeletions', now: NOW },
           async () => {
-            const count = await service.purgeDueAccountDeletions(NOW);
+            const count = await purgeDueAccountDeletions();
             expect(count).toBe(0);
             expect(errors).toContainEqual(
               expect.stringMatching(/purge failed .*retrying next run/),
@@ -443,7 +463,7 @@ describeMongo(
           name,
           { method: 'purgeDueAccountDeletions', now: NOW },
           async () => {
-            const count = await service.purgeDueAccountDeletions(NOW);
+            const count = await purgeDueAccountDeletions();
             expect(count).toBe(1);
             expect(errors).toContainEqual(
               expect.stringMatching(/[Ss]econd .*purge failed/),
