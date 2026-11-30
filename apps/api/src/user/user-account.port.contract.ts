@@ -363,68 +363,78 @@ export function describeUserAccountPortContract(
 
       const search = MEMBER.toHexString();
       const sourceFields = ['username', 'email', 'address', 'mobile'] as const;
-      const [idSearchArms, escapedSearchArms] = [search, 'a\\.b\\+c'].map(
-        (needle) =>
+      const uppercaseSearch = search.toUpperCase();
+      const escapedNeedles = ['a\\.b\\+c', 'A\\.B\\+C'];
+      const searchArms = Object.fromEntries(
+        [search, uppercaseSearch, ...escapedNeedles].map((needle) => [
+          needle,
           sourceFields.map((field) => ({
             [field]: { $regex: needle, $options: 'i' },
           })),
+        ]),
       );
-      const searchFilter = { $or: [...idSearchArms, { _id: MEMBER }] };
 
       it.each([
-        ['username', `${search.toUpperCase()}-suffix`],
-        ['email', `prefix-${search.toUpperCase()}-suffix`],
-        ['address', `${search.toUpperCase()}-suffix`],
-        ['mobile', `prefix-${search.toUpperCase()}-suffix`],
-        ['_id', ''],
+        ...sourceFields.flatMap((field) => {
+          const prefix =
+            field === 'email' || field === 'mobile' ? 'prefix-' : '';
+          return [
+            [field, search, `${prefix}${uppercaseSearch}-suffix`],
+            [field, uppercaseSearch, `${prefix}${search}-suffix`],
+          ] as const;
+        }),
+        ['_id', search, ''],
       ] as const)(
-        'findPage and countAll match the %s search arm on its own',
-        async (field, value) => {
+        'findPage and countAll match the %s search arm on its own with needle %s',
+        async (field, needle, value) => {
           const target = field === '_id' ? bare : { ...upper, [field]: value };
           await seedAll(
             {
               ...lower,
-              [field === '_id' ? 'username' : field]: search.slice(1),
+              [field === '_id' ? 'username' : field]: needle.slice(1),
             },
             target,
           );
+          const filter = { $or: [...searchArms[needle], { _id: MEMBER }] };
           const port = harness.port();
-          const rows = await port.findPage(
-            searchFilter,
-            LIST_PROJECTION,
-            0,
-            10,
-          );
+          const rows = await port.findPage(filter, LIST_PROJECTION, 0, 10);
+          const count = await port.countAll(filter);
           expectPlainRow(rows);
-          expect(rows).toStrictEqual([
-            {
-              _id: target._id,
-              market: 'TH',
-              address: '',
-              ...(['username', 'email', 'address'].includes(field)
-                ? { [field]: value }
-                : {}),
-            },
-          ]);
-          expect(await port.countAll(searchFilter)).toBe(1);
+          expect({ rows, count }).toStrictEqual({
+            rows: [
+              {
+                _id: target._id,
+                market: 'TH',
+                address: '',
+                ...(['username', 'email', 'address'].includes(field)
+                  ? { [field]: value }
+                  : {}),
+              },
+            ],
+            count: 1,
+          });
         },
       );
 
-      it('findPage and countAll match escaped regex metacharacters literally within a value', async () => {
-        const username = 'a.b+c_exact';
-        await seedAll(
-          { ...lower, username: 'axbc_exact' },
-          { ...upper, username },
-        );
-        const filter = { $or: escapedSearchArms };
-        const port = harness.port();
-        const rows = await port.findPage(filter, LIST_PROJECTION, 0, 10);
-        expectPlainRow(rows);
-        expect(rows).toStrictEqual([
-          { _id: OTHER, username, address: '', market: 'TH' },
-        ]);
-        expect(await port.countAll(filter)).toBe(1);
-      });
+      it.each(escapedNeedles)(
+        'findPage and countAll match escaped regex metacharacters literally within a value with needle %s',
+        async (needle) => {
+          const username = 'a.b+c_exact';
+          await seedAll(
+            { ...lower, username: 'axbc_exact' },
+            { ...upper, username },
+          );
+          const filter = { $or: searchArms[needle] };
+          const port = harness.port();
+          const rows = await port.findPage(filter, LIST_PROJECTION, 0, 10);
+          const count = await port.countAll(filter);
+          expectPlainRow(rows);
+          expect({ rows, count }).toStrictEqual({
+            rows: [{ _id: OTHER, username, address: '', market: 'TH' }],
+            count: 1,
+          });
+        },
+      );
 
       it('findPage projects hydrated defaults, skips within the matches, and countAll still counts the whole set', async () => {
         const first = { ...upper, username: 'first', market: 'TH' };
