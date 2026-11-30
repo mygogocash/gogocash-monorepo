@@ -1,0 +1,295 @@
+{
+  "call": {
+    "service": "revision",
+    "method": "publishRevision",
+    "id": "6403a1300000000000000002",
+    "actor": "6403a1300000000000000003",
+    "input": {
+      "request_key": "recorded-publication",
+      "expected_campaign_revision": 0,
+      "expected_config_revision": 0
+    },
+    "concurrent": true
+  },
+  "output": [
+    {
+      "resolved": {
+        "quest": {
+          "_id": "6403a1300000000000000002",
+          "name": "Recorded source",
+          "quest_type": "ggq",
+          "status": "scheduled",
+          "publication_status": "published",
+          "reward_model": "task_v2",
+          "campaign_revision": 0,
+          "config_revision": 0,
+          "reward_caps": {
+            "max_awards_per_user": 5,
+            "max_referrals_per_user": 2
+          },
+          "reward_distribution_mode": "campaign_end",
+          "reward_distribution_delay_days": 9,
+          "rewards": [
+            {
+              "rank": 1,
+              "reward": 1200,
+              "currency": "THB"
+            }
+          ],
+          "tasks": [
+            {
+              "task_key": "task_recorded_brand_1",
+              "task_type": "brand_purchase",
+              "points": 61,
+              "enabled": true,
+              "wording_en": "Shop 1",
+              "offer": "6403a1300000000000000101",
+              "offer_id": 101,
+              "merchant_id": 201,
+              "sort_order": 1
+            }
+          ],
+          "start_date": "2026-12-10T00:00:00.000Z",
+          "end_date": "2026-12-20T00:00:00.000Z",
+          "banner_en": "https://quest.example/banner-en.png",
+          "banner_th": "https://quest.example/banner-th.png",
+          "sub_banner_en": "https://quest.example/sub-en.png",
+          "sub_banner_th": "https://quest.example/sub-th.png",
+          "revision_of": "6403a1300000000000000001",
+          "revision_source_campaign_revision": 2,
+          "revision_source_config_revision": 3,
+          "revision_number": 1,
+          "published_at": "2026-11-30T06:07:00.000Z",
+          "updatedAt": "2026-11-30T06:07:00.000Z",
+          "banner_asset_provenance": {}
+        },
+        "published": true,
+        "revision_workflow": {
+          "workflow_enabled": true,
+          "task_v2_enabled": true,
+          "publish_ready": true,
+          "can_create_revision": true,
+          "can_publish": false,
+          "blockers": [
+            "QUEST_REVISION_NOT_DRAFT"
+          ]
+        }
+      }
+    },
+    {
+      "resolved": {
+        "quest": {
+          "_id": "6403a1300000000000000002",
+          "name": "Recorded source",
+          "quest_type": "ggq",
+          "status": "scheduled",
+          "publication_status": "published",
+          "reward_model": "task_v2",
+          "campaign_revision": 0,
+          "config_revision": 0,
+          "reward_caps": {
+            "max_awards_per_user": 5,
+            "max_referrals_per_user": 2
+          },
+          "reward_distribution_mode": "campaign_end",
+          "reward_distribution_delay_days": 9,
+          "rewards": [
+            {
+              "rank": 1,
+              "reward": 1200,
+              "currency": "THB"
+            }
+          ],
+          "tasks": [
+            {
+              "task_key": "task_recorded_brand_1",
+              "task_type": "brand_purchase",
+              "points": 61,
+              "enabled": true,
+              "wording_en": "Shop 1",
+              "offer": "6403a1300000000000000101",
+              "offer_id": 101,
+              "merchant_id": 201,
+              "sort_order": 1
+            }
+          ],
+          "start_date": "2026-12-10T00:00:00.000Z",
+          "end_date": "2026-12-20T00:00:00.000Z",
+          "banner_en": "https://quest.example/banner-en.png",
+          "banner_th": "https://quest.example/banner-th.png",
+          "sub_banner_en": "https://quest.example/sub-en.png",
+          "sub_banner_th": "https://quest.example/sub-th.png",
+          "revision_of": "6403a1300000000000000001",
+          "revision_source_campaign_revision": 2,
+          "revision_source_config_revision": 3,
+          "revision_number": 1,
+          "published_at": "2026-11-30T06:07:00.000Z",
+          "updatedAt": "2026-11-30T06:07:00.000Z",
+          "banner_asset_provenance": {}
+        },
+        "published": true,
+        "revision_workflow": {
+          "workflow_enabled": true,
+          "task_v2_enabled": true,
+          "publish_ready": true,
+          "can_create_revision": true,
+          "can_publish": false,
+          "blockers": [
+            "QUEST_REVISION_NOT_DRAFT"
+          ]
+        }
+      }
+    }
+  ],
+  "effects": {
+    "wire": [
+      {
+        "concurrent": [
+          {
+            "op": "find",
+            "collection": "offers",
+            "transaction": "none",
+            "command": "{\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"6403a1300000000000000101\"}]},\"disabled\":{\"$ne\":true},\"status\":{\"$nin\":[\"pending_review\",\"rejected\"]}},\"projection\":{\"_id\":1,\"offer_id\":1,\"merchant_id\":1}}"
+          },
+          {
+            "op": "find",
+            "collection": "offers",
+            "transaction": "none",
+            "command": "{\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"6403a1300000000000000101\"}]},\"disabled\":{\"$ne\":true},\"status\":{\"$nin\":[\"pending_review\",\"rejected\"]}},\"projection\":{\"_id\":1,\"offer_id\":1,\"merchant_id\":1}}"
+          },
+          {
+            "op": "find",
+            "collection": "quests",
+            "transaction": "none",
+            "command": "{\"find\":\"quests\",\"filter\":{\"$and\":[{\"campaign_revision\":2},{\"config_revision\":3}],\"_id\":{\"$oid\":\"6403a1300000000000000001\"},\"publication_status\":{\"$ne\":\"draft\"}},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}"
+          },
+          {
+            "op": "find",
+            "collection": "quests",
+            "transaction": "none",
+            "command": "{\"find\":\"quests\",\"filter\":{\"$and\":[{\"campaign_revision\":2},{\"config_revision\":3}],\"_id\":{\"$oid\":\"6403a1300000000000000001\"},\"publication_status\":{\"$ne\":\"draft\"}},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}"
+          },
+          {
+            "op": "find",
+            "collection": "quests",
+            "transaction": "none",
+            "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403a1300000000000000002\"}},\"limit\":1,\"singleBatch\":true}"
+          },
+          {
+            "op": "find",
+            "collection": "quests",
+            "transaction": "none",
+            "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403a1300000000000000002\"}},\"limit\":1,\"singleBatch\":true}"
+          },
+          {
+            "op": "find",
+            "collection": "quests",
+            "transaction": "none",
+            "command": "{\"find\":\"quests\",\"filter\":{\"quest_type\":{\"$in\":[\"ggq\",null]},\"_id\":{\"$ne\":{\"$oid\":\"6403a1300000000000000002\"}},\"publication_status\":{\"$ne\":\"draft\"},\"start_date\":{\"$lte\":{\"$date\":\"2026-12-20T00:00:00.000Z\"}},\"end_date\":{\"$gte\":{\"$date\":\"2026-12-10T00:00:00.000Z\"}}},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}"
+          },
+          {
+            "op": "find",
+            "collection": "quests",
+            "transaction": "none",
+            "command": "{\"find\":\"quests\",\"filter\":{\"quest_type\":{\"$in\":[\"ggq\",null]},\"_id\":{\"$ne\":{\"$oid\":\"6403a1300000000000000002\"}},\"publication_status\":{\"$ne\":\"draft\"},\"start_date\":{\"$lte\":{\"$date\":\"2026-12-20T00:00:00.000Z\"}},\"end_date\":{\"$gte\":{\"$date\":\"2026-12-10T00:00:00.000Z\"}}},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}"
+          }
+        ]
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quests\",\"query\":{\"_id\":{\"$eq\":{\"$oid\":\"6403a1300000000000000002\"}},\"publication_status\":\"draft\",\"campaign_revision\":{\"$eq\":0},\"config_revision\":{\"$eq\":0},\"revision_source_campaign_revision\":{\"$eq\":2},\"revision_source_config_revision\":{\"$eq\":3},\"start_date\":{\"$gt\":{\"$date\":\"2026-11-30T06:07:00.000Z\"}}},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"publication_status\":\"published\",\"published_at\":{\"$date\":\"2026-11-30T06:07:00.000Z\"},\"published_by\":\"6403a1300000000000000003\",\"publish_request_key\":\"recorded-publication\",\"publish_payload_hash\":\"3213b5f8322508d3e0bad625178780915cc33c6bc559fb761192631a3b31cd34\",\"status\":\"scheduled\",\"updatedAt\":{\"$date\":\"2026-11-30T06:07:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quests\",\"query\":{\"_id\":{\"$eq\":{\"$oid\":\"6403a1300000000000000002\"}},\"publication_status\":\"draft\",\"campaign_revision\":{\"$eq\":0},\"config_revision\":{\"$eq\":0},\"revision_source_campaign_revision\":{\"$eq\":2},\"revision_source_config_revision\":{\"$eq\":3},\"start_date\":{\"$gt\":{\"$date\":\"2026-11-30T06:07:00.000Z\"}}},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"publication_status\":\"published\",\"published_at\":{\"$date\":\"2026-11-30T06:07:00.000Z\"},\"published_by\":\"6403a1300000000000000003\",\"publish_request_key\":\"recorded-publication\",\"publish_payload_hash\":\"3213b5f8322508d3e0bad625178780915cc33c6bc559fb761192631a3b31cd34\",\"status\":\"scheduled\",\"updatedAt\":{\"$date\":\"2026-11-30T06:07:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403a1300000000000000002\"}},\"limit\":1,\"singleBatch\":true}"
+      }
+    ],
+    "failedStoreWire": [],
+    "preflightReadRound": [],
+    "quests": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "6403a1300000000000000002"
+          },
+          "name": "Recorded source",
+          "quest_type": "ggq",
+          "status": "scheduled",
+          "publication_status": "published",
+          "reward_model": "task_v2",
+          "campaign_revision": 0,
+          "config_revision": 0,
+          "reward_caps": {
+            "max_awards_per_user": 5,
+            "max_referrals_per_user": 2
+          },
+          "reward_distribution_mode": "campaign_end",
+          "reward_distribution_delay_days": 9,
+          "rewards": [
+            {
+              "rank": 1,
+              "reward": 1200,
+              "currency": "THB"
+            }
+          ],
+          "tasks": [
+            {
+              "task_key": "task_recorded_brand_1",
+              "task_type": "brand_purchase",
+              "points": 61,
+              "enabled": true,
+              "wording_en": "Shop 1",
+              "offer": {
+                "$oid": "6403a1300000000000000101"
+              },
+              "offer_id": 101,
+              "merchant_id": 201,
+              "sort_order": 1
+            }
+          ],
+          "start_date": {
+            "$date": "2026-12-10T00:00:00.000Z"
+          },
+          "end_date": {
+            "$date": "2026-12-20T00:00:00.000Z"
+          },
+          "banner_en": "https://quest.example/banner-en.png",
+          "banner_th": "https://quest.example/banner-th.png",
+          "sub_banner_en": "https://quest.example/sub-en.png",
+          "sub_banner_th": "https://quest.example/sub-th.png",
+          "revision_of": {
+            "$oid": "6403a1300000000000000001"
+          },
+          "revision_source_campaign_revision": 2,
+          "revision_source_config_revision": 3,
+          "revision_number": 1,
+          "publish_payload_hash": "3213b5f8322508d3e0bad625178780915cc33c6bc559fb761192631a3b31cd34",
+          "publish_request_key": "recorded-publication",
+          "published_at": {
+            "$date": "2026-11-30T06:07:00.000Z"
+          },
+          "published_by": "6403a1300000000000000003",
+          "updatedAt": {
+            "$date": "2026-11-30T06:07:00.000Z"
+          }
+        }
+      }
+    ],
+    "activity": [],
+    "partnerRegistry": [],
+    "closeQuest": [],
+    "duplicates": [],
+    "logs": []
+  }
+}
