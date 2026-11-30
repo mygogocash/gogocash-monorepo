@@ -19,6 +19,7 @@ import { SpendWalletSchema } from 'src/spend-data/schemas/spend-wallet.schema';
 import { mongoFilterMatches } from 'src/test-support/mongo-filter-match';
 import { UserMyCashbackSchema } from 'src/user/schemas/user-my-cashback.schema';
 import { UserSchema } from 'src/user/schemas/user.schema';
+import { createFakeCollection } from 'src/user/testing/fake-gogopass-lifecycle';
 import { WithdrawMethodSchema } from 'src/withdraw/schemas/withdrawMethod.schema';
 import { WithdrawSchema } from 'src/withdraw/schemas/withdraw.schema';
 
@@ -151,8 +152,21 @@ function brokenModel(error: Error) {
 }
 
 describe('MongoPdpaGatherAdapter on the fake store (CI)', () => {
+  const fencedStores = new Map<
+    PdpaGatherSection,
+    ReturnType<typeof createFakeCollection>
+  >([
+    ['goGoPassMemberships', createFakeCollection(MembershipSchema)],
+    [
+      'goGoPassEnrollmentPermits',
+      createFakeCollection(GoGoPassEnrollmentPermitSchema),
+    ],
+  ]);
   const stores = new Map<PdpaGatherSection, Row[]>(
-    SECTIONS.map(([section]) => [section, []]),
+    SECTIONS.map(([section]) => [
+      section,
+      fencedStores.get(section)?.rows ?? [],
+    ]),
   );
 
   const adapterOf = (models: unknown[]) =>
@@ -173,7 +187,12 @@ describe('MongoPdpaGatherAdapter on the fake store (CI)', () => {
       for (const rows of stores.values()) rows.length = 0;
     },
     store: async (section: PdpaGatherSection, rows: readonly Row[]) => {
-      stores.get(section)!.push(...rows.map((row) => copyValue(row) as Row));
+      const fenced = fencedStores.get(section);
+      for (const row of rows) {
+        const stored = copyValue(row) as Row;
+        if (fenced) fenced.insert(stored);
+        else stores.get(section)!.push(stored);
+      }
     },
     brokenPort: () => adapterOf(SECTIONS.map(() => brokenModel(STORE_DOWN))),
     isStoreFailure: (error: unknown) => error === STORE_DOWN,

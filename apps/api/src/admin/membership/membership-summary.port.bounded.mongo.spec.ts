@@ -64,6 +64,8 @@ describeLocalMongo(
       );
       await memberships.createCollection();
       await ledger.createCollection();
+      await memberships.createIndexes();
+      await ledger.createIndexes();
       for (const [n, member] of members.entries()) {
         await memberships.collection.insertOne({
           _id: new Types.ObjectId(),
@@ -74,12 +76,18 @@ describeLocalMongo(
         });
         await ledger.collection.insertOne({
           _id: new Types.ObjectId(),
+          provider: 'revenuecat',
+          verification: 'reported',
           event_id: `synthetic-event-${n}`,
+          provider_event_type: 'RENEWAL',
           event_type: 'renewal',
+          store: 'play_store',
+          store_transaction_id: `synthetic-transaction-${n}`,
           environment: 'production',
           price_minor: 4900,
           purchased_at: IN_MONTH,
           observed_at: IN_MONTH,
+          received_at: IN_MONTH,
           user_id: member,
         });
       }

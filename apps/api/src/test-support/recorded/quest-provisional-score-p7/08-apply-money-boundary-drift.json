@@ -1,0 +1,244 @@
+{
+  "call": {
+    "action": "applyBatch",
+    "run_id": "p7-source"
+  },
+  "output": {
+    "status": "rejected",
+    "name": "Error",
+    "code": null,
+    "message": "Point/wallet/cashback boundary drifted before apply."
+  },
+  "effects": {
+    "commands": [
+      {
+        "reads": [
+          {
+            "command": "find",
+            "body": {
+              "find": "conversions",
+              "filter": {
+                "_id": {
+                  "$in": []
+                }
+              },
+              "sort": {
+                "_id": 1
+              },
+              "projection": {
+                "_id": 1,
+                "user_id": 1,
+                "conversion_id": 1,
+                "conversion_status": 1,
+                "currency": 1,
+                "sale_amount": 1,
+                "payout": 1,
+                "add_point": 1,
+                "legacy_point_amount": 1,
+                "legacy_point_reconciliation_status": 1,
+                "legacy_point_payout_key": 1,
+                "legacy_point_reversal_key": 1,
+                "updatedAt": 1
+              },
+              "autocommit": false
+            }
+          },
+          {
+            "command": "find",
+            "body": {
+              "find": "offers",
+              "filter": {
+                "extra_point": {
+                  "$gt": 1
+                },
+                "disabled": {
+                  "$ne": true
+                },
+                "status": {
+                  "$nin": [
+                    "pending_review",
+                    "rejected"
+                  ]
+                }
+              },
+              "projection": {
+                "_id": 1,
+                "merchant_id": 1,
+                "extra_point": 1,
+                "disabled": 1,
+                "status": 1
+              },
+              "autocommit": false
+            }
+          },
+          {
+            "command": "find",
+            "body": {
+              "find": "points",
+              "filter": {
+                "user_id": {
+                  "$in": [
+                    {
+                      "$oid": "640307000000000000000003"
+                    }
+                  ]
+                }
+              },
+              "sort": {
+                "_id": 1
+              },
+              "projection": {
+                "_id": 1,
+                "user_id": 1,
+                "conversion_id": 1,
+                "point": 1,
+                "type": 1,
+                "action": 1,
+                "idempotency_key": 1,
+                "createdAt": 1,
+                "updatedAt": 1
+              },
+              "autocommit": false
+            }
+          },
+          {
+            "command": "find",
+            "body": {
+              "find": "quests",
+              "filter": {
+                "_id": {
+                  "$oid": "640307000000000000000001"
+                }
+              },
+              "projection": {
+                "_id": 1,
+                "start_date": 1,
+                "end_date": 1,
+                "status": 1,
+                "reward_model": 1,
+                "reward_status": 1,
+                "reward_distribution_mode": 1,
+                "reward_distribution_delay_days": 1,
+                "reward_distribution_scheduled_at": 1,
+                "rewards": 1,
+                "tasks": 1,
+                "task_v2_state_frozen_at": 1,
+                "legacy_payout_reconciliation_status": 1,
+                "legacy_payout_config_checksum": 1,
+                "legacy_payout_resolution_started_at": 1,
+                "legacy_special_point_completed_at": 1,
+                "legacy_rank_payout_completed_at": 1,
+                "provisional_scoring": 1
+              },
+              "limit": 1,
+              "singleBatch": true,
+              "autocommit": false,
+              "startTransaction": true
+            }
+          },
+          {
+            "command": "find",
+            "body": {
+              "find": "usermycashbacks",
+              "filter": {
+                "_id": {
+                  "$in": [
+                    {
+                      "$oid": "640307000000000000000009"
+                    }
+                  ]
+                }
+              },
+              "sort": {
+                "_id": 1
+              },
+              "projection": {
+                "_id": 1,
+                "balance": 1,
+                "binded": 1,
+                "updatedAt": 1
+              },
+              "autocommit": false
+            }
+          },
+          {
+            "command": "find",
+            "body": {
+              "find": "users",
+              "filter": {
+                "_id": {
+                  "$in": [
+                    {
+                      "$oid": "640307000000000000000003"
+                    }
+                  ]
+                }
+              },
+              "sort": {
+                "_id": 1
+              },
+              "projection": {
+                "_id": 1,
+                "wallet_frozen": 1,
+                "wallet_frozen_at": 1,
+                "withdraw_lock_seq": 1,
+                "mycashback_linked_ids": 1
+              },
+              "autocommit": false
+            }
+          },
+          {
+            "command": "find",
+            "body": {
+              "find": "withdraws",
+              "filter": {
+                "user_id": {
+                  "$in": [
+                    {
+                      "$oid": "640307000000000000000003"
+                    }
+                  ]
+                }
+              },
+              "sort": {
+                "_id": 1
+              },
+              "projection": {
+                "_id": 1,
+                "user_id": 1,
+                "amount_total": 1,
+                "amount_net": 1,
+                "status": 1,
+                "currency": 1,
+                "conversion_id": 1,
+                "mycashback_id": 1,
+                "mycashback_voided_at": 1,
+                "updatedAt": 1
+              },
+              "autocommit": false
+            }
+          }
+        ]
+      },
+      {
+        "command": "abortTransaction",
+        "body": {
+          "abortTransaction": 1,
+          "autocommit": false
+        }
+      }
+    ],
+    "warnings": [],
+    "rows:quest_conversion_score_operator_cursors": [],
+    "rows:quest_conversion_score_operator_preimages": [],
+    "rows:quest_conversion_score_operator_rollbacks": [],
+    "rows:quest_conversion_score_events": [],
+    "rows:quest_conversion_score_states": [],
+    "rows:quest_user_score_projections": [],
+    "rows:users": [],
+    "rows:conversions": [],
+    "rows:points": [],
+    "rows:withdraws": [],
+    "rows:usermycashbacks": []
+  }
+}

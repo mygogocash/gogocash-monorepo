@@ -1,0 +1,102 @@
+{
+  "call": {
+    "action": "applyBatch",
+    "run_id": "p7-source"
+  },
+  "output": {
+    "status": "rejected",
+    "name": "Error",
+    "code": null,
+    "message": "Quest scoring economics or window drifted before batch apply."
+  },
+  "effects": {
+    "commands": [
+      {
+        "reads": [
+          {
+            "command": "find",
+            "body": {
+              "find": "offers",
+              "filter": {
+                "extra_point": {
+                  "$gt": 1
+                },
+                "disabled": {
+                  "$ne": true
+                },
+                "status": {
+                  "$nin": [
+                    "pending_review",
+                    "rejected"
+                  ]
+                }
+              },
+              "projection": {
+                "_id": 1,
+                "merchant_id": 1,
+                "extra_point": 1,
+                "disabled": 1,
+                "status": 1
+              },
+              "autocommit": false
+            }
+          },
+          {
+            "command": "find",
+            "body": {
+              "find": "quests",
+              "filter": {
+                "_id": {
+                  "$oid": "640307000000000000000001"
+                }
+              },
+              "projection": {
+                "_id": 1,
+                "start_date": 1,
+                "end_date": 1,
+                "status": 1,
+                "reward_model": 1,
+                "reward_status": 1,
+                "reward_distribution_mode": 1,
+                "reward_distribution_delay_days": 1,
+                "reward_distribution_scheduled_at": 1,
+                "rewards": 1,
+                "tasks": 1,
+                "task_v2_state_frozen_at": 1,
+                "legacy_payout_reconciliation_status": 1,
+                "legacy_payout_config_checksum": 1,
+                "legacy_payout_resolution_started_at": 1,
+                "legacy_special_point_completed_at": 1,
+                "legacy_rank_payout_completed_at": 1,
+                "provisional_scoring": 1
+              },
+              "limit": 1,
+              "singleBatch": true,
+              "autocommit": false,
+              "startTransaction": true
+            }
+          }
+        ]
+      },
+      {
+        "command": "abortTransaction",
+        "body": {
+          "abortTransaction": 1,
+          "autocommit": false
+        }
+      }
+    ],
+    "warnings": [],
+    "rows:quest_conversion_score_operator_cursors": [],
+    "rows:quest_conversion_score_operator_preimages": [],
+    "rows:quest_conversion_score_operator_rollbacks": [],
+    "rows:quest_conversion_score_events": [],
+    "rows:quest_conversion_score_states": [],
+    "rows:quest_user_score_projections": [],
+    "rows:users": [],
+    "rows:conversions": [],
+    "rows:points": [],
+    "rows:withdraws": [],
+    "rows:usermycashbacks": []
+  }
+}

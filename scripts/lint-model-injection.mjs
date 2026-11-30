@@ -389,12 +389,15 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // on TransactionPort.run. Quest, Conversion, the jobs, the leases, the score
   // states and the projections are injected only inside the two adapters. The
   // worker hands its run's session to the score service: the one named
-  // exception below. The operator runtime, the startup guard and the index
-  // files stay out until their own parts.
+  // exception below. The startup guard and the index files stay out until
+  // their own parts.
   'quest-provisional-score/quest-provisional-score.read.service.ts',
   'quest-provisional-score/quest-prize-confirmation.service.ts',
   'quest-provisional-score/quest-provisional-score.coordinator.ts',
   'quest-provisional-score/quest-provisional-score.worker.ts',
+  // #6403 Part 7: the operator evidence reads. The candidate, reconciliation
+  // and journal slices still use the named exceptions below.
+  'quest-provisional-score/quest-provisional-score.operator-runtime.ts',
   // #6402 Part 17: one file and one folder. The admin invite and password
   // reset service reads and writes the admin accounts, the invite and reset
   // tokens and the invite states only through AdminInvitePort, and a reset
@@ -404,6 +407,14 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // which inject nothing.
   'admin/admin-invite.service.ts',
   'admin/schemas',
+  // #6464 Part 3: two files. The country save, the shop slug check and the
+  // countries backfill read and write brands and programs only through
+  // BrandCountriesPort; Brand and Offer are injected only inside the
+  // adapter. The integrity session reaches the port as a token, so no named
+  // exception is needed. The rest of brand/ waits for its own Parts (#6464
+  // Part F lists the folder).
+  'brand/brand-countries.service.ts',
+  'brand/brand-countries-backfill.ts',
 ]);
 
 /**
@@ -528,42 +539,6 @@ export const EXCEPTIONS = Object.freeze([
   },
   {
     file: 'legal-documents/legal-document.service.ts',
-    call: '@InjectModel(LegalDocument.name)',
-    ticket: '#6396',
-    why: 'Part 8 still reads the active definition (assertActiveDefinition) on the model. Part 7 moved the draft and publish writes.',
-  },
-  {
-    file: 'legal-documents/legal-document.service.ts',
-    call: '@InjectModel(LegalDocumentRevision.name)',
-    ticket: '#6396',
-    why: 'Part 8 still reads the current public row (findCurrentRow) on the model. Part 7 moved the draft and publish writes.',
-  },
-  {
-    file: 'legal-documents/legal-document.service.ts',
-    call: '@InjectModel(TermsAcceptance.name)',
-    ticket: '#6396',
-    why: 'Part 8 acceptTerms still upserts TermsAcceptance. That write is not part of the draft and publish move.',
-  },
-  {
-    file: 'legal-documents/legal-document.service.ts',
-    call: '@InjectModel(TermsDecision.name)',
-    ticket: '#6396',
-    why: 'Part 8 acceptTerms and declineTerms still insert TermsDecision. Those writes are not part of the draft and publish move.',
-  },
-  {
-    file: 'legal-documents/legal-document.service.ts',
-    call: '@InjectModel(User.name)',
-    ticket: '#6396',
-    why: 'Part 8 acceptTerms still updates the member terms fields on User. The user module moves in #6399.',
-  },
-  {
-    file: 'legal-documents/legal-document.service.ts',
-    call: '@InjectConnection()',
-    ticket: '#6396',
-    why: 'Part 8 acceptTerms still opens its own session. The draft and publish transactions use TransactionPort.',
-  },
-  {
-    file: 'legal-documents/legal-document.service.ts',
     call: 'mongoSessionOf(tx)',
     ticket: '#6402',
     why: 'The draft and publish writes append their audit row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the same transaction. The admin activity module moves behind the layer in #6402.',
@@ -609,12 +584,6 @@ export const EXCEPTIONS = Object.freeze([
     call: '@InjectModel(Withdraw.name)',
     ticket: '#6405',
     why: 'The markets summary counts pending withdrawals on Withdraw, and the withdraw module moves behind the layer in #6405.',
-  },
-  {
-    file: 'programme-rules/programme-rules.service.ts',
-    call: '@InjectModel(Offer.name)',
-    ticket: '#6463',
-    why: 'The go-live gate and the rules report load Offer rows, and the offer module moves behind the layer in #6463.',
   },
   {
     file: 'product-access/product-access.service.ts',
@@ -778,6 +747,44 @@ export const EXCEPTIONS = Object.freeze([
     call: 'mongoSessionOf(tx)',
     ticket: '#6403',
     why: "The drain applies the prepared score with QuestProvisionalScoreService.applyPreparedInSession, which still takes a MongoDB session (#6968's recorded step 51 writes through that session inside the transaction), so the score rows commit in the transaction of the job's completion. A later part of #6403 has the score service take the run's token.",
+  },
+  // #6403 Part 7: keep the operator context and the unported calls in place
+  // while the evidence reads move.
+  {
+    file: 'quest-provisional-score/quest-provisional-score.operator-runtime.ts',
+    call: '@InjectConnection()',
+    ticket: '#6403',
+    why: 'Candidate, reconciliation and journal calls still use the driver directly until their own slices move.',
+  },
+  {
+    file: 'quest-provisional-score/quest-provisional-score.operator-runtime.ts',
+    call: 'getConnectionToken()',
+    ticket: '#6403',
+    why: 'The operator CLI still opens and ends its own MongoDB sessions through the exported context.',
+  },
+  {
+    file: 'quest-provisional-score/quest-provisional-score.operator-runtime.ts',
+    call: '@InjectModel(Quest.name)',
+    ticket: '#6403',
+    why: 'The apply and reconciliation quest checks and canary still use their original model queries.',
+  },
+  {
+    file: 'quest-provisional-score/quest-provisional-score.operator-runtime.ts',
+    call: '@InjectModel(Conversion.name)',
+    ticket: '#6403',
+    why: 'Conversion candidate selection stays on the model until its own slice.',
+  },
+  {
+    file: 'quest-provisional-score/quest-provisional-score.operator-runtime.ts',
+    call: '@InjectModel(QuestConversionScoreEvent.name)',
+    ticket: '#6403',
+    why: 'The legacy canary event seed stays with the operator writes until their own slice.',
+  },
+  {
+    file: 'quest-provisional-score/quest-provisional-score.operator-runtime.ts',
+    call: '@InjectModel(QuestConversionScoreState.name)',
+    ticket: '#6403',
+    why: 'Candidate state queries and the legacy canary state seed stay with the candidate and write slices.',
   },
 ]);
 
