@@ -1,0 +1,137 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/13a086000000000000000004",
+    "body": {
+      "role": "approver"
+    },
+    "headers": {
+      "authorization": "Bearer <token signed with the recorded secret {\"alg\":\"HS256\",\"typ\":\"JWT\"}.{\"sub\":\"13a086000000000000000002\",\"typ\":\"admin_access\",\"session_channel\":\"web\",\"session_version\":0,\"iat\":4098498180,\"exp\":4098499080}>"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "156",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9c-+sWnCcfPuBTwbgjvwcwQX1I2W5g\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This record is outside your assigned markets.",
+      "timestamp": "2099-11-16T07:43:00.000Z",
+      "path": "/admin/13a086000000000000000004"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "13a086000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "email": 1,
+          "username": 1,
+          "role": 1,
+          "session_version": 1,
+          "scope": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "13a086000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "email": 1,
+          "username": 1,
+          "role": 1,
+          "session_version": 1,
+          "scope": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "admin_security_locks",
+        "filter": {
+          "_id": "superadmin-roster"
+        },
+        "update": {
+          "$inc": {
+            "sequence": 1
+          }
+        },
+        "upsert": true,
+        "new": false,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "13a086000000000000000004"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "password": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "wire": [
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}",
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"13a086000000000000000002\"}},\"projection\":{\"email\":1,\"username\":1,\"role\":1,\"session_version\":1,\"scope\":1},\"limit\":1,\"singleBatch\":true}",
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"13a086000000000000000002\"}},\"projection\":{\"email\":1,\"username\":1,\"role\":1,\"session_version\":1,\"scope\":1},\"limit\":1,\"singleBatch\":true}",
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"13a086000000000000000004\"}},\"projection\":{\"password\":0},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "findAndModify admin_security_locks {\"findAndModify\":\"admin_security_locks\",\"query\":{\"_id\":\"superadmin-roster\"},\"remove\":false,\"new\":false,\"upsert\":true,\"update\":{\"$inc\":{\"sequence\":1}},\"autocommit\":false,\"startTransaction\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/13a086000000000000000004 -> 403: This record is outside your assigned markets.",
+          "ForbiddenException: This record is outside your assigned markets."
+        ]
+      }
+    ],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "email": []
+  }
+}

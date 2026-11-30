@@ -1,0 +1,247 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/invite",
+    "body": {
+      "email": "<address invitee>",
+      "role": "viewer",
+      "scope": {
+        "kind": "country",
+        "countryCodes": [
+          "SG"
+        ]
+      }
+    },
+    "headers": {
+      "authorization": "Bearer <token signed with the recorded secret {\"alg\":\"HS256\",\"typ\":\"JWT\"}.{\"sub\":\"13a086000000000000000005\",\"typ\":\"admin_access\",\"session_channel\":\"web\",\"session_version\":0,\"iat\":4098432180,\"exp\":4098433080}>"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "139",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8b-1E+hzq4aj377v9TAGsgIEyLq6OU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "Invite countries must stay inside your region.",
+      "timestamp": "2099-11-15T13:23:00.000Z",
+      "path": "/admin/invite"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "13a086000000000000000005"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "email": 1,
+          "username": 1,
+          "role": 1,
+          "session_version": 1,
+          "scope": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "rate_limit_hits",
+        "filter": {
+          "_id": "/admin/invite::127.0.0.1",
+          "$expr": {
+            "$lt": [
+              {
+                "$size": {
+                  "$filter": {
+                    "input": {
+                      "$ifNull": [
+                        "$hits",
+                        []
+                      ]
+                    },
+                    "as": "h",
+                    "cond": {
+                      "$gt": [
+                        "$$h",
+                        4098432120000
+                      ]
+                    }
+                  }
+                }
+              },
+              10
+            ]
+          }
+        },
+        "update": [
+          {
+            "$set": {
+              "hits": {
+                "$concatArrays": [
+                  {
+                    "$filter": {
+                      "input": {
+                        "$ifNull": [
+                          "$hits",
+                          []
+                        ]
+                      },
+                      "as": "h",
+                      "cond": {
+                        "$gt": [
+                          "$$h",
+                          4098432120000
+                        ]
+                      }
+                    }
+                  },
+                  [
+                    4098432180000
+                  ]
+                ]
+              },
+              "expiresAt": {
+                "$date": "2099-11-15T14:23:00.000Z"
+              }
+            }
+          }
+        ],
+        "upsert": false,
+        "new": true,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "rate_limit_hits",
+        "filter": {
+          "_id": "/admin/invite::127.0.0.1"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "rate_limit_hits",
+        "document": {
+          "hits": [
+            4098432180000
+          ],
+          "expiresAt": {
+            "$date": "2099-11-15T14:23:00.000Z"
+          }
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "13a086000000000000000005"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "email": 1,
+          "username": 1,
+          "role": 1,
+          "session_version": 1,
+          "scope": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "email": "<address invitee>"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "password": 0
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}",
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}",
+      "find rate_limit_hits {\"find\":\"rate_limit_hits\",\"filter\":{\"_id\":\"/admin/invite::127.0.0.1\"},\"limit\":1,\"singleBatch\":true}",
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"13a086000000000000000005\"}},\"projection\":{\"email\":1,\"username\":1,\"role\":1,\"session_version\":1,\"scope\":1},\"limit\":1,\"singleBatch\":true}",
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"13a086000000000000000005\"}},\"projection\":{\"email\":1,\"username\":1,\"role\":1,\"session_version\":1,\"scope\":1},\"limit\":1,\"singleBatch\":true}",
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"email\":\"<address invitee>\"},\"projection\":{\"password\":0},\"limit\":1,\"singleBatch\":true,\"collation\":{\"locale\":\"en\",\"strength\":2}}",
+      "findAndModify rate_limit_hits {\"findAndModify\":\"rate_limit_hits\",\"query\":{\"_id\":\"/admin/invite::127.0.0.1\",\"$expr\":{\"$lt\":[{\"$size\":{\"$filter\":{\"input\":{\"$ifNull\":[\"$hits\",[]]},\"as\":\"h\",\"cond\":{\"$gt\":[\"$$h\",4098432120000]}}}},10]}},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":[{\"$set\":{\"hits\":{\"$concatArrays\":[{\"$filter\":{\"input\":{\"$ifNull\":[\"$hits\",[]]},\"as\":\"h\",\"cond\":{\"$gt\":[\"$$h\",4098432120000]}}},[4098432180000]]},\"expiresAt\":{\"$date\":\"2099-11-15T14:23:00.000Z\"}}}]}",
+      "insert rate_limit_hits {\"insert\":\"rate_limit_hits\",\"documents\":[{\"_id\":\"/admin/invite::127.0.0.1\",\"hits\":[4098432180000],\"expiresAt\":{\"$date\":\"2099-11-15T14:23:00.000Z\"}}],\"ordered\":true}"
+    ],
+    "rows": {
+      "rate_limit_hits": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": "/admin/invite::127.0.0.1",
+            "expiresAt": {
+              "$date": "2099-11-15T14:23:00.000Z"
+            },
+            "hits": [
+              4098432180000
+            ]
+          }
+        }
+      ]
+    },
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/invite -> 403: Invite countries must stay inside your region.",
+          "ForbiddenException: Invite countries must stay inside your region."
+        ]
+      }
+    ],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "email": []
+  }
+}
