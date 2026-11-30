@@ -1492,6 +1492,45 @@ describeMongo('UserService account erasure before the Part 7b move', () => {
       due(kept, { merged_account_ids: [child, higher] }),
     );
   });
+  step(
+    78,
+    'follower-take-back-refusal-counts-unfinished',
+    async ({ seed, due }) => {
+      await seed(
+        due(child, followsKept),
+        user(kept, { deletion_scheduled_for: null }),
+      );
+      await refuseWrite(child, { deletion_requested_at: null });
+    },
+  );
+  step(
+    79,
+    'cancellation-recheck-take-back-refusal-counts-unfinished',
+    async ({ seed, due }) => {
+      await seed(user(child, childOfKept), due(kept, childList));
+      // The initial stamp sets this date. Only its reversal is refused.
+      await refuseWrite(child, { deletion_requested_at: null });
+      const original = users.findById.bind(users);
+      jest.spyOn(users, 'findById').mockImplementation((...args) => {
+        const query = original(...args);
+        if (String(args[0]) !== String(kept)) return query;
+        const exec = query.exec.bind(query);
+        jest.spyOn(query, 'exec').mockImplementation(async () => {
+          await observed.collection('users').updateOne(
+            { _id: kept },
+            {
+              $set: {
+                deletion_requested_at: null,
+                deletion_scheduled_for: null,
+              },
+            },
+          );
+          return exec();
+        });
+        return query;
+      });
+    },
+  );
 
   step(
     80,
@@ -1570,4 +1609,36 @@ describeMongo('UserService account erasure before the Part 7b move', () => {
       },
     );
   }
+
+  step(
+    104,
+    'stamped-follower-waits-after-kept-erasure-fails',
+    async ({ now, seed, due }) => {
+      await seed(
+        user(child, childOfKept),
+        user(higher, childOfKept),
+        due(kept, childList),
+      );
+      await refuseWrite(kept, { anonymized_at: now });
+    },
+  );
+  step(
+    105,
+    'malformed-link-on-later-due-account-refuses-erasure',
+    async ({ seed, due }) => {
+      await seed(
+        due(member),
+        due(higher, { merged_into_user_id: 'fixture-malformed-pointer' }),
+      );
+    },
+  );
+  step(106, 'avatar-delete-success', async ({ seed, due }) => {
+    await seed(due(member, { avatar_url: avatar }));
+    jest
+      .spyOn(testing.get(StoredMediaService), 'deleteStoredInFolderStrict')
+      .mockImplementation(async (...args) => {
+        record('media.deleteStoredInFolderStrict', ...args);
+        return true;
+      });
+  });
 });
