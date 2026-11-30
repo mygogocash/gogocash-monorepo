@@ -10,6 +10,7 @@ import {
   parseBrandCountriesBackfillOptions,
   runBrandCountriesBackfill,
 } from './brand-countries-backfill';
+import { MongoBrandCountriesAdapter } from './brand-countries.mongo.adapter';
 
 /*
  * #4365 (BE-26) backfill: a brand that never had a country list gets one
@@ -273,7 +274,11 @@ function models(
   const committed: Array<Record<string, unknown>> = [];
   const runInTransaction = jest.fn(
     async (work: (session: unknown) => Promise<void>) => {
-      const session = { pending: [] as Array<Record<string, unknown>> };
+      // An open transaction, as `mongoTokenFor` reads it (#6464 Part 3).
+      const session = {
+        pending: [] as Array<Record<string, unknown>>,
+        transaction: { isActive: true },
+      };
       await work(session);
       committed.push(...session.pending);
     },
@@ -319,8 +324,10 @@ describe('runBrandCountriesBackfill (#4365)', () => {
     { brand_id: set, countries_iso: ['TH'] },
   ];
   const deps = (m: ReturnType<typeof models>) => ({
-    brandModel: m.brandModel,
-    offerModel: m.offerModel,
+    port: new MongoBrandCountriesAdapter(
+      m.brandModel as never,
+      m.offerModel as never,
+    ),
     activity: m.activity,
     runInTransaction: m.runInTransaction,
     registry: REGISTRY,

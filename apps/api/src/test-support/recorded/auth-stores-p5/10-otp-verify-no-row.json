@@ -1,0 +1,76 @@
+{
+  "call": {
+    "service": "OtpService",
+    "method": "verifyOtp",
+    "matches": true
+  },
+  "output": {
+    "error": {
+      "name": "BadRequestException",
+      "message": "OTP not found or expired. Please request a new one."
+    }
+  },
+  "effects": {
+    "otpRows": [],
+    "proofRows": [],
+    "buckets": [],
+    "warnings": [],
+    "errors": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "emailotpverifications",
+        "filter": {
+          "email": "member-address-fixture"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "findAndModify",
+        "collection": "emailotpverifications",
+        "filter": {
+          "email": "member-address-fixture",
+          "verified": false,
+          "expiresAt": {
+            "$gt": {
+              "$date": "2099-01-01T00:00:00.000Z"
+            }
+          },
+          "attempts": {
+            "$lt": 5
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2099-01-01T00:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "attempts": 1
+          }
+        },
+        "upsert": false,
+        "new": true
+      },
+      {
+        "op": "find",
+        "collection": "emailotpverifications",
+        "filter": {
+          "email": "member-address-fixture",
+          "verified": false,
+          "expiresAt": {
+            "$gt": {
+              "$date": "2099-01-01T00:00:00.000Z"
+            }
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ]
+  }
+}

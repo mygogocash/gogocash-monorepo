@@ -1,0 +1,31 @@
+{
+  "call": {
+    "at": "2026-11-29T06:06:00.000Z",
+    "operation": "cleanupAcceptance",
+    "request_key": "synthetic-media-p12",
+    "quest_id": "640312000000000000000001",
+    "qa_marker": "synthetic-qa-marker",
+    "cleanup_nonce": "synthetic-cleanup-nonce"
+  },
+  "output": {
+    "error": {
+      "status": 403,
+      "body": {
+        "message": "Quest media acceptance mutation is disabled for this environment.",
+        "error": "Forbidden",
+        "statusCode": 403
+      }
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {
+      "quests": [],
+      "quest_media_write_commands": [],
+      "quest_media_cleanup": []
+    },
+    "media": [],
+    "fence": [],
+    "logs": []
+  }
+}

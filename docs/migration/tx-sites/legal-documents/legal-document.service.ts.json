@@ -107,19 +107,19 @@
       "unresolved": true
     },
     {
-      "kind": "opening",
+      "kind": "wrapper-caller",
       "file": "legal-documents/legal-document.service.ts",
       "enclosing": "LegalDocumentService.acceptTerms",
-      "via": "withTransaction",
+      "via": "inTransaction",
       "ordinal": 1,
-      "models": [
-        "acceptanceModel",
-        "decisionModel",
-        "userModel"
-      ],
+      "models": [],
       "collections": [],
-      "sessionPassedTo": [],
-      "unresolved": false
+      "sessionPassedTo": [
+        "this.legalPort().appendTermsDecision",
+        "this.legalPort().markMemberTermsAccepted",
+        "this.legalPort().recordTermsAcceptance"
+      ],
+      "unresolved": true
     }
   ]
 }

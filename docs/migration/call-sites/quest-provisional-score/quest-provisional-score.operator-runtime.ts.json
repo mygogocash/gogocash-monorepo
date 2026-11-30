@@ -1,7 +1,7 @@
 {
   "file": "quest-provisional-score/quest-provisional-score.operator-runtime.ts",
   "module": "quest-provisional-score",
-  "calls": 9,
+  "calls": 8,
   "inTransaction": 5,
   "moved": false,
   "locked": false,
@@ -25,11 +25,6 @@
       "model": "QuestConversionScoreEvent",
       "calls": 1,
       "passingSession": 1
-    },
-    {
-      "model": "QuestUserScoreProjection",
-      "calls": 1,
-      "passingSession": 0
     }
   ]
 }

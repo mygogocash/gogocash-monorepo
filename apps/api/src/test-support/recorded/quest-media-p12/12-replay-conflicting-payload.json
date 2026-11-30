@@ -1,0 +1,44 @@
+{
+  "call": {
+    "at": "2026-11-29T05:12:00.000Z",
+    "operation": "execute",
+    "requestKey": "synthetic-media-p12",
+    "questId": "640312000000000000000001",
+    "expectedRevision": 0,
+    "questPatch": {
+      "name": "Different synthetic payload"
+    },
+    "payloadHash": "114d4e8541aa6ef558af57b77b645aaee555b97089899848afd101dc05472b45",
+    "roles": [
+      "banner_en"
+    ],
+    "commitFence": false
+  },
+  "output": {
+    "error": {
+      "status": 409,
+      "body": {
+        "code": "REQUEST_KEY_REUSED",
+        "message": "request_key was already used for a different quest media payload"
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"find\":\"quest_media_write_commands\",\"filter\":{\"request_key\":\"synthetic-media-p12\"},\"limit\":1,\"singleBatch\":true}"
+      }
+    ],
+    "rows": {
+      "quests": [],
+      "quest_media_write_commands": [],
+      "quest_media_cleanup": []
+    },
+    "media": [],
+    "fence": [],
+    "logs": []
+  }
+}
