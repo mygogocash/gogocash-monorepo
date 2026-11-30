@@ -881,11 +881,7 @@ describeLocalMongo(
       return execute(input);
     });
 
-    step('15-replay-in-flight-timeout', async () => {
-      const input = await seedReplay({
-        status: 'uploading',
-        committed_revision: undefined,
-      });
+    function expectInFlightTimeout(input: QuestMediaWriteInput): Action {
       const pending = jest.mocked(delay);
       pending.mockClear();
       const elapsed = [4_999, 1];
@@ -901,12 +897,23 @@ describeLocalMongo(
         async run() {
           try {
             return await action.run();
-          } finally {
+          } catch (error) {
+            expect(error).toMatchObject({ response: { code: 'IN_FLIGHT' } });
             expect(waits).toBe(2);
+            throw error;
           }
         },
       };
-    });
+    }
+
+    step('15-replay-in-flight-timeout', async () =>
+      expectInFlightTimeout(
+        await seedReplay({
+          status: 'uploading',
+          committed_revision: undefined,
+        }),
+      ),
+    );
 
     step('16-two-first-writes-one-key', async () => {
       const input = await writeInput();
@@ -2005,5 +2012,86 @@ describeLocalMongo(
         cleanupKey: REQUEST,
       });
     });
+
+    for (const [name, fields] of [
+      [
+        '101-qa-journal-wrong-digest',
+        { asset: { ...asset(), sha256: digest('synthetic rival bytes') } },
+      ],
+      [
+        '102-qa-journal-wrong-object-key',
+        { asset: { ...asset(), object_key: 'quests/synthetic-rival.png' } },
+      ],
+      [
+        '103-qa-journal-wrong-provider',
+        { asset: { ...asset(), provider: 'synthetic-other-provider' } },
+      ],
+      [
+        '104-qa-journal-wrong-ownership',
+        { asset: { ...asset(), ownership: 'synthetic-other-ownership' } },
+      ],
+      [
+        '105-qa-journal-wrong-owner-key',
+        { asset: { ...asset(), owner_key: 'synthetic-other-owner' } },
+      ],
+      [
+        '106-qa-journal-wrong-owner-attempt',
+        {
+          asset: { ...asset(), owner_attempt_token: 'synthetic-other-attempt' },
+        },
+      ],
+      [
+        '107-qa-journal-wrong-url',
+        { asset: { ...asset(), url: 'https://media.example/rival.png' } },
+      ],
+      ['108-qa-journal-wrong-status', { status: 'synthetic-other-status' }],
+    ] as const) {
+      step(name, async () => {
+        await seedQa({ hasQuest: false });
+        await seedQaJournal('deleted', fields);
+        return cleanupAcceptance(404);
+      });
+    }
+
+    step('109-qa-journal-extra-row', async () => {
+      await seedQa({ hasQuest: false });
+      await seedQaJournal('deleted');
+      await raw(CLEANUP).insertOne(
+        tombstone({
+          _id: oid(24),
+          cleanup_key: QA_KEY,
+          reason: 'qa-acceptance',
+          status: 'deleted',
+          asset: asset('banner_en', REQUEST, ATTEMPT, 'synthetic-extra'),
+        }),
+      );
+      return cleanupAcceptance(404);
+    });
+
+    for (const [name, fields] of [
+      ['110-replay-quest-wrong-revision', { campaign_revision: 2 }],
+      ['111-replay-quest-wrong-id', { _id: OTHER_QUEST }],
+      [
+        '112-replay-quest-wrong-request',
+        { media_command_key: 'synthetic-other-request' },
+      ],
+      [
+        '113-replay-quest-wrong-attempt',
+        { media_attempt_token: 'synthetic-other-attempt' },
+      ],
+    ] as const) {
+      step(name, async () => {
+        const input = await seedReplay({ status: 'uploading' });
+        await raw(QUESTS).insertOne(
+          quest({
+            media_command_key: REQUEST,
+            media_attempt_token: ATTEMPT,
+            banner_en: asset().url,
+            ...fields,
+          }),
+        );
+        return expectInFlightTimeout(input);
+      });
+    }
   },
 );
