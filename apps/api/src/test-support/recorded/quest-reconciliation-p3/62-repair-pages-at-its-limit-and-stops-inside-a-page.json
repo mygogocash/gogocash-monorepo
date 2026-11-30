@@ -1,0 +1,337 @@
+{
+  "call": {
+    "method": "reconcileMissingOutbox",
+    "limit": 3
+  },
+  "output": {
+    "ok": 3
+  },
+  "effects": {
+    "readiness": [
+      [
+        "assertReady"
+      ]
+    ],
+    "lifecycle": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quest_account_transitions",
+        "filter": {},
+        "limit": 3,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null,
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "quest_outbox",
+        "filter": {
+          "source_type": "account_registration",
+          "source_event_id": {
+            "$in": [
+              "account:64030000000000000000b001:created:v1",
+              "account:64030000000000000000b002:created:v1",
+              "account:64030000000000000000b003:created:v1"
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "source_event_id": 1,
+          "_id": 0
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "update",
+        "collection": "quest_outbox",
+        "filter": {
+          "source_type": "account_registration",
+          "source_event_id": "account:64030000000000000000b002:created:v1"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-07-17T06:02:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "source_type": "account_registration",
+            "source_event_id": "account:64030000000000000000b002:created:v1",
+            "aggregate_id": "64030000000000000000b002",
+            "event_type": "account_created",
+            "transition_version": 1,
+            "occurred_at": {
+              "$date": "2026-07-12T01:00:00.000Z"
+            },
+            "payload": {
+              "user_id": "64030000000000000000b002",
+              "registration_source": "line",
+              "referrer_id": null
+            },
+            "status": "pending",
+            "attempts": 0,
+            "available_at": {
+              "$date": "2026-07-17T06:02:00.000Z"
+            },
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-07-17T06:02:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false,
+        "inTransaction": false
+      },
+      {
+        "op": "update",
+        "collection": "quest_outbox",
+        "filter": {
+          "source_type": "account_registration",
+          "source_event_id": "account:64030000000000000000b003:created:v1"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-07-17T06:02:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "source_type": "account_registration",
+            "source_event_id": "account:64030000000000000000b003:created:v1",
+            "aggregate_id": "64030000000000000000b003",
+            "event_type": "account_created",
+            "transition_version": 1,
+            "occurred_at": {
+              "$date": "2026-07-12T01:00:00.000Z"
+            },
+            "payload": {
+              "user_id": "64030000000000000000b003",
+              "registration_source": "line",
+              "referrer_id": null
+            },
+            "status": "pending",
+            "attempts": 0,
+            "available_at": {
+              "$date": "2026-07-17T06:02:00.000Z"
+            },
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-07-17T06:02:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false,
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "quest_account_transitions",
+        "filter": {
+          "_id": {
+            "$gt": {
+              "$oid": "6a59a8c0000000000000a003"
+            }
+          }
+        },
+        "limit": 3,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null,
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "quest_outbox",
+        "filter": {
+          "source_type": "account_registration",
+          "source_event_id": {
+            "$in": [
+              "account:64030000000000000000b004:created:v1",
+              "account:64030000000000000000b005:created:v1"
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "source_event_id": 1,
+          "_id": 0
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "update",
+        "collection": "quest_outbox",
+        "filter": {
+          "source_type": "account_registration",
+          "source_event_id": "account:64030000000000000000b004:created:v1"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-07-17T06:02:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "source_type": "account_registration",
+            "source_event_id": "account:64030000000000000000b004:created:v1",
+            "aggregate_id": "64030000000000000000b004",
+            "event_type": "account_created",
+            "transition_version": 1,
+            "occurred_at": {
+              "$date": "2026-07-12T01:00:00.000Z"
+            },
+            "payload": {
+              "user_id": "64030000000000000000b004",
+              "registration_source": "line",
+              "referrer_id": null
+            },
+            "status": "pending",
+            "attempts": 0,
+            "available_at": {
+              "$date": "2026-07-17T06:02:00.000Z"
+            },
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-07-17T06:02:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false,
+        "inTransaction": false
+      }
+    ],
+    "rows": {
+      "quest_outbox": [
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e001"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b001:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "<minted by the server>"
+          },
+          "aggregate_id": "64030000000000000000b002",
+          "attempts": 0,
+          "available_at": {
+            "$date": "2026-07-17T06:02:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T06:02:00.000Z"
+          },
+          "event_type": "account_created",
+          "occurred_at": {
+            "$date": "2026-07-12T01:00:00.000Z"
+          },
+          "payload": {
+            "referrer_id": null,
+            "registration_source": "line",
+            "user_id": "64030000000000000000b002"
+          },
+          "source_event_id": "account:64030000000000000000b002:created:v1",
+          "source_type": "account_registration",
+          "status": "pending",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T06:02:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "<minted by the server>"
+          },
+          "aggregate_id": "64030000000000000000b003",
+          "attempts": 0,
+          "available_at": {
+            "$date": "2026-07-17T06:02:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T06:02:00.000Z"
+          },
+          "event_type": "account_created",
+          "occurred_at": {
+            "$date": "2026-07-12T01:00:00.000Z"
+          },
+          "payload": {
+            "referrer_id": null,
+            "registration_source": "line",
+            "user_id": "64030000000000000000b003"
+          },
+          "source_event_id": "account:64030000000000000000b003:created:v1",
+          "source_type": "account_registration",
+          "status": "pending",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T06:02:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "<minted by the server>"
+          },
+          "aggregate_id": "64030000000000000000b004",
+          "attempts": 0,
+          "available_at": {
+            "$date": "2026-07-17T06:02:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T06:02:00.000Z"
+          },
+          "event_type": "account_created",
+          "occurred_at": {
+            "$date": "2026-07-12T01:00:00.000Z"
+          },
+          "payload": {
+            "referrer_id": null,
+            "registration_source": "line",
+            "user_id": "64030000000000000000b004"
+          },
+          "source_event_id": "account:64030000000000000000b004:created:v1",
+          "source_type": "account_registration",
+          "status": "pending",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T06:02:00.000Z"
+          }
+        }
+      ]
+    }
+  }
+}

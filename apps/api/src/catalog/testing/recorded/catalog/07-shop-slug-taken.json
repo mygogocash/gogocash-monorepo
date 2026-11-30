@@ -1,0 +1,51 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/catalog/shops/slug-check?slug=Alpha%20Shop"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "56",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"38-5DAN+E0n+hLIIt5exKS72arf7JQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "slug": "alpha-shop",
+      "available": false,
+      "reason": "taken"
+    }
+  },
+  "effects": {
+    "activity": [],
+    "banners": [],
+    "brands": [],
+    "products": [],
+    "carts": [],
+    "orders": [],
+    "attempts": [],
+    "reservations": [],
+    "checkouts": [],
+    "webhooks": [],
+    "uploads": [],
+    "commands": [
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "brands",
+        "filter": {
+          "shop_slug": {
+            "$eq": "alpha-shop"
+          }
+        },
+        "projection": {
+          "_id": 1
+        },
+        "limit": 1,
+        "singleBatch": true
+      }
+    ]
+  }
+}

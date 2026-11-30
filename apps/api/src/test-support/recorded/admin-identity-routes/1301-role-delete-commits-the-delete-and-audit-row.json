@@ -1,0 +1,194 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/admin/roles/retired-editor",
+    "headers": {
+      "authorization": "Bearer <token signed with the recorded secret {\"alg\":\"HS256\",\"typ\":\"JWT\"}.{\"sub\":\"13a086000000000000000001\",\"typ\":\"admin_access\",\"session_channel\":\"web\",\"session_version\":0,\"iat\":4098480060,\"exp\":4098480960}>"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "33",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"21-r8I1nTCGvOapxGqd1QZzFyGSVjU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "ok": true,
+      "id": "retired-editor"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "13a086000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "email": 1,
+          "username": 1,
+          "role": 1,
+          "session_version": 1,
+          "scope": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "13a086000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "email": 1,
+          "username": 1,
+          "role": 1,
+          "session_version": 1,
+          "scope": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_roles",
+        "filter": {
+          "roleId": "retired-editor"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "useradmins",
+        "pipeline": [
+          {
+            "$group": {
+              "_id": "$role",
+              "count": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "delete",
+        "collection": "admin_roles",
+        "filter": {
+          "roleId": "retired-editor",
+          "system": false
+        },
+        "limit": 1,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2099-11-16T02:41:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "13a086000000000000000001",
+          "actor_label": "Root",
+          "action": "admin_role.deleted",
+          "entity_type": "admin_role",
+          "entity_id": "retired-editor",
+          "summary": "Deleted admin role retired-editor",
+          "metadata": {
+            "role_id": "retired-editor"
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ],
+    "wire": [
+      "aggregate useradmins {\"aggregate\":\"useradmins\",\"pipeline\":[{\"$group\":{\"_id\":\"$role\",\"count\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "delete admin_roles {\"delete\":\"admin_roles\",\"deletes\":[{\"q\":{\"roleId\":\"retired-editor\",\"system\":false},\"limit\":1}],\"ordered\":true,\"autocommit\":false,\"startTransaction\":true}",
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}",
+      "find admin_roles {\"find\":\"admin_roles\",\"filter\":{\"roleId\":\"retired-editor\"},\"limit\":1,\"singleBatch\":true}",
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"13a086000000000000000001\"}},\"projection\":{\"email\":1,\"username\":1,\"role\":1,\"session_version\":1,\"scope\":1},\"limit\":1,\"singleBatch\":true}",
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"13a086000000000000000001\"}},\"projection\":{\"email\":1,\"username\":1,\"role\":1,\"session_version\":1,\"scope\":1},\"limit\":1,\"singleBatch\":true}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-16T02:41:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"13a086000000000000000001\",\"actor_label\":\"Root\",\"action\":\"admin_role.deleted\",\"entity_type\":\"admin_role\",\"entity_id\":\"retired-editor\",\"summary\":\"Deleted admin role retired-editor\",\"metadata\":{\"role_id\":\"retired-editor\"},\"_id\":{\"$oid\":\"f449d7bc01030a0103000001\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}"
+    ],
+    "rows": {
+      "admin_roles": [
+        {
+          "op": "deleted",
+          "row": {
+            "_id": {
+              "$oid": "13a08600000000000000000d"
+            },
+            "description": "Legacy role",
+            "label": "Retired Editor",
+            "permissions": [
+              "dashboard:view"
+            ],
+            "roleId": "retired-editor",
+            "system": false
+          }
+        }
+      ],
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f449d7bc01030a0103000001"
+            },
+            "action": "admin_role.deleted",
+            "actor_id": "13a086000000000000000001",
+            "actor_label": "Root",
+            "actor_type": "admin",
+            "entity_id": "retired-editor",
+            "entity_type": "admin_role",
+            "metadata": {
+              "role_id": "retired-editor"
+            },
+            "occurred_at": {
+              "$date": "2099-11-16T02:41:00.000Z"
+            },
+            "summary": "Deleted admin role retired-editor"
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "email": []
+  }
+}

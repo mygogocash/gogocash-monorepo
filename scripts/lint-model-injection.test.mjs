@@ -356,6 +356,41 @@ test('.tsx, .js, .mts and .cts files are scanned; .d.ts and adapters in any of t
   }
 });
 
+test('legal-documents is behind the layer (#6396 Part 7)', () => {
+  assert.ok(MODULES_BEHIND_THE_LAYER.includes('legal-documents'));
+});
+
+test('the brand countries files are behind the layer and hold no named exception (#6464 Part 3)', () => {
+  for (const file of [
+    'brand/brand-countries.service.ts',
+    'brand/brand-countries-backfill.ts',
+  ]) {
+    assert.ok(MODULES_BEHIND_THE_LAYER.includes(file), file);
+  }
+  assert.deepEqual(
+    EXCEPTIONS.filter((e) => e.file.startsWith('brand/')),
+    [],
+  );
+});
+
+test('legal-documents keeps only the audit-session exceptions once its models move (#6396 Part 8)', () => {
+  const legal = EXCEPTIONS.filter((e) => e.file.startsWith('legal-documents/'));
+  assert.equal(legal.length, 6);
+  for (const exception of legal) {
+    assert.equal(exception.file, 'legal-documents/legal-document.service.ts');
+    assert.equal(exception.call, 'mongoSessionOf(tx)');
+    assert.equal(exception.ticket, '#6402');
+  }
+});
+
+test('countries is behind the layer and holds no named exception (#6395)', () => {
+  assert.ok(MODULES_BEHIND_THE_LAYER.includes('countries'));
+  assert.deepEqual(
+    EXCEPTIONS.filter((e) => e.file.startsWith('countries/')),
+    [],
+  );
+});
+
 test('a regular expression cannot hide a call (the legal-documents case)', () => {
   const root = fixture({
     'widget/a.service.ts': [
@@ -1163,7 +1198,7 @@ test('the command line names a duplicate-key code and the rule it breaks', () =>
   }
 });
 
-test('every duplicate-key exception names its ticket: the Point ledger reversal, the one support-inbox read that a later part of #6468 still owns, then the two reads of the kept resolver script store that #6423 ports', () => {
+test('every duplicate-key exception names its ticket: the Point ledger reversal, the one support-inbox read that a later part of #6468 still owns, the two reads of the kept resolver script store that #6423 ports, and the registration compensating path (#6403 Part 4)', () => {
   const codes = EXCEPTIONS.filter((e) => /^\d+$/.test(e.call));
   assert.deepEqual(
     codes.map((e) => `${e.file} ${e.call} ${e.ticket}`),
@@ -1172,6 +1207,8 @@ test('every duplicate-key exception names its ticket: the Point ledger reversal,
       'support-inbox/support-inbox.service.ts 11000 #6468',
       'tasks/legacy-reward-manifest-resolution.mongo.ts 11000 #6423',
       'tasks/legacy-reward-manifest-resolution.mongo.ts 11000 #6423',
+      'partner/chain/evm-chain-receipt-verifier.ts 11000 #6398',
+      'quest-task-engine/account-registration.service.ts 11000 #6403',
     ],
   );
 });

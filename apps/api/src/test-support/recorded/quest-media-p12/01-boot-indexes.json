@@ -1,0 +1,99 @@
+{
+  "call": {
+    "at": "2026-11-29T05:01:00.000Z",
+    "operation": "onModuleInit (cleanup and writer)"
+  },
+  "output": {
+    "ok": null
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "createIndexes",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"createIndexes\":\"quest_media_cleanup\",\"indexes\":[{\"name\":\"quest_id_1\",\"key\":{\"quest_id\":1}}]}"
+      },
+      {
+        "op": "createIndexes",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"createIndexes\":\"quest_media_cleanup\",\"indexes\":[{\"name\":\"cleanup_key_1\",\"key\":{\"cleanup_key\":1}}]}"
+      },
+      {
+        "op": "createIndexes",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"createIndexes\":\"quest_media_cleanup\",\"indexes\":[{\"name\":\"worker_token_1\",\"key\":{\"worker_token\":1}}]}"
+      },
+      {
+        "op": "createIndexes",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"createIndexes\":\"quest_media_cleanup\",\"indexes\":[{\"name\":\"lease_expires_at_1\",\"key\":{\"lease_expires_at\":1}}]}"
+      },
+      {
+        "op": "createIndexes",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"createIndexes\":\"quest_media_cleanup\",\"indexes\":[{\"name\":\"delete_confirm_after_1\",\"key\":{\"delete_confirm_after\":1}}]}"
+      },
+      {
+        "op": "createIndexes",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"createIndexes\":\"quest_media_cleanup\",\"indexes\":[{\"name\":\"cleanup_key_1_asset_object_key_1\",\"unique\":true,\"key\":{\"cleanup_key\":1,\"asset.object_key\":1}}]}"
+      },
+      {
+        "op": "createIndexes",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"createIndexes\":\"quest_media_write_commands\",\"indexes\":[{\"name\":\"quest_id_1\",\"key\":{\"quest_id\":1}}]}"
+      },
+      {
+        "op": "createIndexes",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"createIndexes\":\"quest_media_write_commands\",\"indexes\":[{\"name\":\"status_1\",\"key\":{\"status\":1}}]}"
+      },
+      {
+        "op": "createIndexes",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"createIndexes\":\"quest_media_write_commands\",\"indexes\":[{\"name\":\"attempt_token_1\",\"key\":{\"attempt_token\":1}}]}"
+      },
+      {
+        "op": "createIndexes",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"createIndexes\":\"quest_media_write_commands\",\"indexes\":[{\"name\":\"lease_expires_at_1\",\"key\":{\"lease_expires_at\":1}}]}"
+      },
+      {
+        "op": "createIndexes",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"createIndexes\":\"quest_media_write_commands\",\"indexes\":[{\"name\":\"replacement_cleanup_completed_at_1\",\"key\":{\"replacement_cleanup_completed_at\":1}}]}"
+      },
+      {
+        "op": "createIndexes",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"createIndexes\":\"quest_media_write_commands\",\"indexes\":[{\"name\":\"request_key_1\",\"unique\":true,\"key\":{\"request_key\":1}}]}"
+      },
+      {
+        "op": "createIndexes",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"createIndexes\":\"quest_media_write_commands\",\"indexes\":[{\"name\":\"planned_asset_owner_attempt_object_1\",\"key\":{\"planned_assets.asset.owner_key\":1,\"planned_assets.asset.owner_attempt_token\":1,\"planned_assets.asset.object_key\":1}}]}"
+      }
+    ],
+    "rows": {
+      "quests": [],
+      "quest_media_write_commands": [],
+      "quest_media_cleanup": []
+    },
+    "media": [],
+    "fence": [],
+    "logs": []
+  }
+}

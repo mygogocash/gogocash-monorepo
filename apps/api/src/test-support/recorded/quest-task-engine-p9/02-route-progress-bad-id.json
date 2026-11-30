@@ -1,0 +1,14 @@
+{
+  "call": {
+    "route": "GET /point/quest-progress",
+    "user": "not-an-id"
+  },
+  "output": {
+    "ok": []
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [],
+    "rows": {}
+  }
+}

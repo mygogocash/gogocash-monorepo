@@ -63,7 +63,10 @@
  *      named. It reads the report after a failed run too, so a skipped spec
  *      is named in a run that is red for another reason, and that run keeps
  *      jest's exit code. A spec file that failed to run before any test is
- *      named as failed, not as skipped.
+ *      named as failed, not as skipped. With MONGO_TEST_REPORT_DIR set to an
+ *      existing absolute folder, a copy of each report (`jest-report.json`,
+ *      `jest-e2e-report.json`) is kept there after its run, a failed run's
+ *      too, for the CI shards (#6768); unset, none is kept.
  *   8. Always stops mongod, gives back the memory its data held (detaches the
  *      RAM disk, removes the /dev/shm folder) and deletes the data folder and
  *      any partial download, on success, on a test failure, and on Ctrl-C or
@@ -112,6 +115,7 @@
  *   npm run test:mongo -w gogocash-api -- src/admin/rewards/reward-list.mongo.spec.ts
  *   npm run test:mongo -w gogocash-api -- test/withdraw-balance.e2e-spec.ts
  *   MONGO_TEST_STORAGE=disk npm run test:mongo -w gogocash-api   # data on disk
+ *   MONGO_TEST_REPORT_DIR=/abs/folder npm run test:mongo -w gogocash-api   # keep jest's reports
  *
  * No new dependency: Node built-ins, the system `tar`, and the `mongodb`
  * driver that apps/api already depends on (used once, for replSetInitiate).
@@ -145,6 +149,13 @@ import path from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import {
+  JEST_SETUPS,
+  pickSpecs,
+  summarizeJestReport,
+} from "./api-jest-specs.mjs";
+
+export { pickSpecs, summarizeJestReport } from "./api-jest-specs.mjs";
 
 export const MONGODB_VERSION = "8.3.7";
 const DOWNLOAD_ORIGIN = "https://fastdl.mongodb.org/";
@@ -206,35 +217,6 @@ const STOP_TIMEOUT_MS = 15_000;
 const DATA_DIR_PREFIX = "gogocash-mongo-test-";
 
 /**
- * The two jest set-ups in apps/api, in the order they run. `folder` is the
- * set-up's rootDir, `takes` what a spec path given to it must end with, and
- * `family` the file names a run with no paths looks for there: the two src
- * families by name, and every e2e spec (the real-Mongo ones are those that
- * read a URI variable). The e2e script sets no worker bound of its own, so
- * the runner gives it the one `npm test` has.
- */
-const JEST_SETUPS = [
-  {
-    kind: "unit",
-    npmArgs: ["test"],
-    folder: "src",
-    takes: /\.spec\.ts$/,
-    family: /\.mongo(\.integration)?\.spec\.ts$/,
-    jestArgs: [],
-    reportName: "jest-report.json",
-  },
-  {
-    kind: "e2e",
-    npmArgs: ["run", "test:e2e"],
-    folder: "test",
-    takes: /\.e2e-spec\.ts$/,
-    family: /\.e2e-spec\.ts$/,
-    jestArgs: ["--maxWorkers=2"],
-    reportName: "jest-e2e-report.json",
-  },
-];
-
-/**
  * The variables the families read for the server's URI:
  * `*.mongo.integration.spec.ts` read MONGO_TEST_URI, `*.mongo.spec.ts` read
  * QA_LOCAL_MONGO_URI (through `optionalLocalMongoUri`, loopback only;
@@ -293,12 +275,14 @@ export function testEnv(uri, base = process.env) {
 export function findMongoSpecs(apiDir) {
   const found = { unit: [], e2e: [], others: [] };
   for (const setup of JEST_SETUPS) {
+    const family =
+      setup.kind === "unit" ? /\.mongo(\.integration)?\.spec\.ts$/ : setup.takes;
     const visit = (dir) => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
         const file = path.join(dir, entry.name);
         if (entry.isDirectory()) {
           if (entry.name !== "node_modules") visit(file);
-        } else if (entry.isFile() && setup.family.test(entry.name)) {
+        } else if (entry.isFile() && family.test(entry.name)) {
           const reads = READS_A_URI_VARIABLE.test(readFileSync(file, "utf8"));
           found[reads ? setup.kind : "others"].push(path.relative(apiDir, file));
         }
@@ -309,94 +293,6 @@ export function findMongoSpecs(apiDir) {
   }
   for (const list of Object.values(found)) list.sort();
   return found;
-}
-
-/**
- * Sorts the spec paths given on the command line into the two jest set-ups,
- * as paths relative to apiDir, in the order given, without repeats. Throws
- * ("refused: ...") unless each one is an existing spec file of a set-up: a
- * `.spec.ts` file under src, or a `.e2e-spec.ts` file under test, whose real
- * location is inside apiDir. jest drops a path that matches nothing without a
- * word, so a typo, a folder or another checkout's spec would pass as a run
- * in which nothing was asked for.
- */
-export function pickSpecs(argv, apiDir) {
-  const realApiDir = realpathSync(apiDir);
-  const picked = { unit: [], e2e: [] };
-  for (const arg of argv) {
-    if (arg.startsWith("-")) {
-      throw new Error(
-        `refused: ${arg}: the runner takes spec file paths only, relative to apps/api; it passes no jest option on`,
-      );
-    }
-    const file = path.resolve(apiDir, arg);
-    let real;
-    try {
-      real = realpathSync(file);
-    } catch {
-      throw new Error(
-        `refused: ${arg}: no such file in apps/api. Give spec paths relative to apps/api, as src/withdraw/cut-money.mongo.spec.ts or test/withdraw-balance.e2e-spec.ts`,
-      );
-    }
-    const relative = path.relative(realApiDir, real);
-    const setup = JEST_SETUPS.find(
-      ({ folder, takes }) =>
-        relative.startsWith(`${folder}${path.sep}`) &&
-        takes.test(relative) &&
-        statSync(real).isFile(),
-    );
-    if (!setup) {
-      throw new Error(
-        `refused: ${arg} is not a spec file of apps/api: give a .spec.ts file under src (npm test) or a .e2e-spec.ts file under test (npm run test:e2e)`,
-      );
-    }
-    const list = picked[setup.kind];
-    if (!list.includes(relative)) list.push(relative);
-  }
-  return picked;
-}
-
-/**
- * What a jest `--json` report says ran. `files` lists every spec file in it,
- * `ran` counts the tests that passed or failed, and `failed` those that
- * failed. A spec file in which no test ran is in `failedFiles` when jest
- * marks it failed (it threw before any test: an import, a compile or a
- * set-up error), and otherwise in `skippedFiles` (its gate variable is unset,
- * or its tests are all skipped); a test skipped in a file that ran is in
- * `skippedTests`. Throws on a report that is not jest's.
- */
-export function summarizeJestReport(report) {
-  if (!Array.isArray(report?.testResults)) {
-    throw new Error("it has no testResults list");
-  }
-  let ran = 0;
-  let failed = 0;
-  const files = [];
-  const skippedFiles = [];
-  const failedFiles = [];
-  const skippedTests = [];
-  for (const file of report.testResults) {
-    files.push(String(file?.name));
-    const tests = Array.isArray(file?.assertionResults) ? file.assertionResults : [];
-    const done = tests.filter(
-      (test) => test?.status === "passed" || test?.status === "failed",
-    );
-    ran += done.length;
-    failed += done.filter((test) => test.status === "failed").length;
-    if (done.length === 0) {
-      (file?.status === "failed" ? failedFiles : skippedFiles).push(String(file?.name));
-      continue;
-    }
-    for (const test of tests) {
-      if (!done.includes(test)) {
-        skippedTests.push({
-          file: String(file?.name),
-          name: String(test?.fullName ?? test?.title),
-        });
-      }
-    }
-  }
-  return { ran, failed, files, skippedFiles, failedFiles, skippedTests };
 }
 
 /** The file's real path, so a link or a `/var` -> `/private/var` path compares equal; its absolute path when it cannot be read. */
@@ -718,6 +614,37 @@ export function storageMode(env = process.env) {
   throw new Error(
     `refused: ${STORAGE_VARIABLE}=${value}: give ${listOf(STORAGE_MODES.map((mode) => `"${mode}"`), "or")}, or leave it unset for "memory"`,
   );
+}
+
+/**
+ * A folder that keeps a copy of each jest report after its run (#6768): the
+ * Depot shards of .depot/workflows/mongo-specs.yml read the suites from it,
+ * because the reports themselves go with the data folder. Unset or empty, no
+ * copy is made, as before.
+ */
+export const REPORT_DIR_VARIABLE = "MONGO_TEST_REPORT_DIR";
+
+/**
+ * The folder MONGO_TEST_REPORT_DIR names, or null when it is unset or empty.
+ * Throws ("refused: ...") unless it is an absolute path to an existing folder,
+ * so a typo never quietly drops the reports a caller asked for.
+ */
+export function reportDir(env = process.env) {
+  const value = String(env[REPORT_DIR_VARIABLE] ?? "").trim();
+  if (value === "") return null;
+  if (!path.isAbsolute(value)) {
+    throw new Error(`refused: ${REPORT_DIR_VARIABLE}=${value}: give an absolute path`);
+  }
+  let stats;
+  try {
+    stats = statSync(value);
+  } catch {
+    throw new Error(`refused: ${REPORT_DIR_VARIABLE}=${value}: no such folder; make it first`);
+  }
+  if (!stats.isDirectory()) {
+    throw new Error(`refused: ${REPORT_DIR_VARIABLE}=${value} is not a folder`);
+  }
+  return value;
 }
 
 /** Runs a program and returns what it printed; throws when it fails or is missing. */
@@ -1433,10 +1360,26 @@ export async function runMongoTests(argv, deps = {}) {
   // Where the data lives is checked first: a typo in MONGO_TEST_STORAGE must
   // not quietly give the other storage.
   let mode;
+  let keepReportsIn;
   try {
     mode = storageMode(env);
+    // Checked as early, for the same reason: a typo must not drop the reports.
+    keepReportsIn = reportDir(env);
   } catch (error) {
     warn(error?.message ?? String(error));
+    return 1;
+  }
+
+  // A name pattern with no spec path would silently narrow the nightly,
+  // which names no file. The isolation driver sets the variable and passes
+  // the spec path; that combination is the only one that applies it.
+  if (
+    argv.length === 0 &&
+    String(env.JEST_TEST_NAME_PATTERN ?? "").trim() !== ""
+  ) {
+    warn(
+      "refused: JEST_TEST_NAME_PATTERN is set and no spec path was given, so a full run would be narrowed. Unset it, or name the spec file.",
+    );
     return 1;
   }
 
@@ -1535,6 +1478,9 @@ export async function runMongoTests(argv, deps = {}) {
         "--json",
         `--outputFile=${reportFile}`,
         ...setup.jestArgs,
+        ...(argv.length > 0 && env.JEST_TEST_NAME_PATTERN
+          ? ["--testNamePattern", env.JEST_TEST_NAME_PATTERN]
+          : []),
         "--runTestsByPath",
         ...specs,
       ];
@@ -1563,6 +1509,13 @@ export async function runMongoTests(argv, deps = {}) {
       }
       testsSignal = signal;
       if (interrupted || signal) return 130;
+      // A copy outlives the data folder when the caller asked for one, from a
+      // failed run too: a red shard needs its suites most.
+      if (keepReportsIn && existsSync(reportFile)) {
+        const kept = path.join(keepReportsIn, setup.reportName);
+        copyFileSync(reportFile, kept);
+        report(`kept jest's report as ${kept}`);
+      }
       // The report is judged whenever jest wrote one, so a spec that ran no
       // test is named in a run that is red for another reason too (a spec
       // already failing on main, as #5418 and #5419 did). A failed run keeps

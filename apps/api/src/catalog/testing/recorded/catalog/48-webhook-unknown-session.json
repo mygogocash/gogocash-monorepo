@@ -1,0 +1,60 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/commerce/payments/stripe/webhook",
+    "body": {
+      "id": "recorded-payment-complete",
+      "type": "checkout.session.completed",
+      "providerSessionId": "unknown-checkout"
+    },
+    "headers": {
+      "stripe-signature": "catalog-recording"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "32",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"20-Jn0vTQic5Wg6bnQFtzEBjeSLckQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "received": true,
+      "ignored": true
+    }
+  },
+  "effects": {
+    "activity": [],
+    "banners": [],
+    "brands": [],
+    "products": [],
+    "carts": [],
+    "orders": [],
+    "attempts": [],
+    "reservations": [],
+    "checkouts": [],
+    "webhooks": [
+      [
+        {
+          "rawBody": true,
+          "hasSignature": true
+        }
+      ]
+    ],
+    "uploads": [],
+    "commands": [
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "commerce_payment_attempts",
+        "filter": {
+          "provider_session_id": "unknown-checkout"
+        },
+        "limit": 1,
+        "singleBatch": true
+      }
+    ]
+  }
+}

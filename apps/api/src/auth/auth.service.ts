@@ -3953,7 +3953,24 @@ export class AuthService {
       .filter((wallet) => wallet.length > 0);
   }
 
-  private miniPayLinkSummary(user: UserDocument, hasIdentity: boolean) {
+  /**
+   * Reads plain fields only, so it takes a hydrated document or the plain
+   * row `UserService.findOne` answers (#6399 Part 7a).
+   */
+  private miniPayLinkSummary(
+    user: Pick<
+      UserDocument,
+      | 'id_firebase'
+      | 'provider'
+      | 'verified_phone_e164'
+      | 'id_google'
+      | 'id_facebook'
+      | 'id_line'
+      | 'id_telegram'
+      | 'address'
+    >,
+    hasIdentity: boolean,
+  ) {
     // Kept boolean-only to match the social link shape and to avoid leaking
     // wallet address details in an envelope that gets rendered client-side.
     const decision = evaluateMiniPayUnlink(

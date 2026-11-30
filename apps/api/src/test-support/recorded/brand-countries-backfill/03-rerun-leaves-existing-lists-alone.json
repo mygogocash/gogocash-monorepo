@@ -1,0 +1,67 @@
+{
+  "call": {
+    "apply": true,
+    "pageSize": 2
+  },
+  "output": {
+    "apply": true,
+    "scanned": 1,
+    "would_write": 0,
+    "written": 0,
+    "worldwide": 0,
+    "worldwide_from_programs": 0,
+    "skipped_no_country": 1,
+    "raced": 0,
+    "dropped": {
+      "ZZ": 1
+    },
+    "samples": []
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "brands",
+        "filter": {
+          "countries": {
+            "$exists": false
+          }
+        },
+        "limit": 2,
+        "sort": {},
+        "projection": {
+          "_id": 1,
+          "brand_name": 1,
+          "is_global": 1,
+          "default_country": 1
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "brand_id": {
+            "$in": [
+              {
+                "$oid": "646400000000000000000003"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "brand_id": 1,
+          "is_global": 1,
+          "countries_iso": 1,
+          "countries": 1
+        },
+        "inTransaction": false
+      }
+    ],
+    "brands": [],
+    "offers": [],
+    "activity": []
+  }
+}

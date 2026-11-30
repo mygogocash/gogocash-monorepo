@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/commerce/checkout/session",
+    "body": {}
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "140",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8c-FV5+AdzVv38+4C9EDWEV60pcpP4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Idempotency-Key header is required",
+      "timestamp": "2099-04-05T04:00:00.000Z",
+      "path": "/commerce/checkout/session"
+    }
+  },
+  "effects": {
+    "activity": [],
+    "banners": [],
+    "brands": [],
+    "products": [],
+    "carts": [],
+    "orders": [],
+    "attempts": [],
+    "reservations": [],
+    "checkouts": [],
+    "webhooks": [],
+    "uploads": [],
+    "commands": []
+  }
+}

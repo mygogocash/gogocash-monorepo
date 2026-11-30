@@ -118,7 +118,7 @@ import {
   mayFlagManualMemberRate,
   PROGRAM_FEE_FLAG_FIELDS,
 } from 'src/offer/program-fee-mode';
-import { PartnerFeedBaseline } from 'src/affiliate/schemas/partner-feed-baseline.schema';
+import { AffiliateCataloguePort } from 'src/affiliate/affiliate-catalogue.port';
 import {
   dispatchCatalogueShortListAlert,
   dispatchCatalogueVisibilityAlert,
@@ -135,6 +135,7 @@ import {
   probeInvolveTrackingHop,
   TRACKING_HOP_PROBE_CONCURRENCY,
 } from './involve-tracking-hop';
+import { offerHopPersistPort } from './involve-tracking-liveness.mongo.adapter';
 import { persistHopObservationAndMaybeHide } from './involve-tracking-liveness-persist';
 import { relinkMissingInvolveTrackingIdentities } from './involve-tracking-relink-apply';
 import { isTrackingLivenessProbesEnabled } from './involve-tracking-liveness-gate';
@@ -628,16 +629,16 @@ export class InvolveService implements OnModuleInit {
     // manual receipt, the relink repair, the brand mint circuit), and the
     // member lookup of the affiliate-AI click.
     private readonly clickWrites: InvolveClickWritePort,
+    // #6398 Part 7a: the short-list guard's baseline, the hide sweep and the
+    // cap-currency guard's writes (catalogue-visibility.ts and
+    // cap-currency-guard.ts make every store call through it). Required:
+    // InvolveModule provides it, and involve.catalogue-port.di.spec checks
+    // the service cannot boot without it.
+    private readonly affiliateCatalogue: AffiliateCataloguePort,
     @Optional() private readonly opsAlerts?: OpsAlertService,
     @Optional() private readonly mintQuota?: InvolveMintQuotaService,
-    // #3112 S1: the hide audit trail and the short-list guard's baseline.
-    // Optional only for hand-built specs: without the baseline store the guard
-    // fails closed and the sync hides nothing (involve.module.spec asserts the
-    // model is registered).
+    // #3112 S1: the hide audit trail. Optional only for hand-built specs.
     @Optional() private readonly adminActivity?: AdminActivityService,
-    @Optional()
-    @InjectModel(PartnerFeedBaseline.name)
-    private readonly feedBaselines?: Model<PartnerFeedBaseline>,
   ) {
     this.endpoint = `https://api.involve.asia/api`;
   }
@@ -3362,7 +3363,7 @@ export class InvolveService implements OnModuleInit {
           `list ${verdict.feedCount}, last good ${verdict.baselineCount ?? 'none'}, ` +
           `minimum ${verdict.minimumCount ?? 'n/a'}`,
       );
-      await recordFeedVerdict(this.feedBaselines, 'involve', verdict, now);
+      await recordFeedVerdict(this.affiliateCatalogue, 'involve', verdict, now);
       await dispatchCatalogueShortListAlert(this.opsAlerts, {
         source: 'involve',
         why: verdict.why,
@@ -3374,7 +3375,7 @@ export class InvolveService implements OnModuleInit {
       return;
     }
     if (!sweep.swept) return;
-    await recordFeedVerdict(this.feedBaselines, 'involve', verdict, now);
+    await recordFeedVerdict(this.affiliateCatalogue, 'involve', verdict, now);
     if (sweep.hidden.length === 0) return;
     const actor = catalogueSyncActor('involve');
     await auditCatalogueVisibility(this.adminActivity, {
@@ -3707,7 +3708,7 @@ export class InvolveService implements OnModuleInit {
       held,
       now: new Date(),
       // #5438 slice 3: marks each record reported once it is out.
-      offers: this.offerModel as never,
+      catalogue: this.affiliateCatalogue,
     });
   }
 
@@ -3872,7 +3873,7 @@ export class InvolveService implements OnModuleInit {
         const claimedPatch = {
           ...claimedCurrency.$set,
           ...(await settleCapCurrency(
-            this.offerModel,
+            this.affiliateCatalogue,
             claimedCurrency,
             beforeClaimed,
             heldCurrencies,
@@ -3931,7 +3932,7 @@ export class InvolveService implements OnModuleInit {
         const refreshPatch = {
           ...(intakeUpdate.$set ?? {}),
           ...(await settleCapCurrency(
-            this.offerModel,
+            this.affiliateCatalogue,
             refreshCurrency,
             beforeRefresh,
             heldCurrencies,
@@ -3993,7 +3994,10 @@ export class InvolveService implements OnModuleInit {
       // #3112 S1: "refuse to hide anything when the list is under ~80% of the
       // last good run; alert instead." The alert and the baseline write follow
       // the sync's own write (finishCatalogueSweep).
-      const baseline = await readFeedBaseline(this.feedBaselines, 'involve');
+      const baseline = await readFeedBaseline(
+        this.affiliateCatalogue,
+        'involve',
+      );
       const verdict = shortListVerdict({
         feedCount: new Set(ids).size,
         feedComplete: options?.feedComplete !== false,
@@ -4003,7 +4007,7 @@ export class InvolveService implements OnModuleInit {
       if (options?.sweep) options.sweep.verdict = verdict;
       if (ids.length > 0 && verdict.hide) {
         const hidden = await hideProgrammesMissingFromFeed({
-          offerModel: this.offerModel,
+          catalogue: this.affiliateCatalogue,
           filter: missingFromFeedUnavailableFilter(ids),
           patch: unavailableAffiliateSyncPatch(now),
           actor: catalogueSyncActor('involve'),
@@ -4059,7 +4063,7 @@ export class InvolveService implements OnModuleInit {
         row.offer_name_display || row.offer_name || row.offer_id,
       );
       const persist = await persistHopObservationAndMaybeHide({
-        offerModel: this.offerModel,
+        port: offerHopPersistPort(this.offerModel),
         offerId: row._id,
         observation,
         actor,

@@ -1,0 +1,55 @@
+{
+  "file": "quest-task-engine/quest-task-awards.mongo.adapter.ts",
+  "module": "quest-task-engine",
+  "calls": 26,
+  "inTransaction": 22,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "QuestTaskProgress",
+      "calls": 6,
+      "passingSession": 4
+    },
+    {
+      "model": "Quest",
+      "calls": 5,
+      "passingSession": 3
+    },
+    {
+      "model": "QuestConversionState",
+      "calls": 3,
+      "passingSession": 3
+    },
+    {
+      "model": "QuestEventIngestion",
+      "calls": 3,
+      "passingSession": 3
+    },
+    {
+      "model": "User",
+      "calls": 3,
+      "passingSession": 3
+    },
+    {
+      "model": "Point",
+      "calls": 2,
+      "passingSession": 2
+    },
+    {
+      "model": "QuestContribution",
+      "calls": 2,
+      "passingSession": 2
+    },
+    {
+      "model": "Membership",
+      "calls": 1,
+      "passingSession": 1
+    },
+    {
+      "model": "ReferralClaim",
+      "calls": 1,
+      "passingSession": 1
+    }
+  ]
+}

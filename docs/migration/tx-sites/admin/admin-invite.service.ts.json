@@ -1,0 +1,24 @@
+{
+  "file": "admin/admin-invite.service.ts",
+  "wrappers": [],
+  "sites": [
+    {
+      "kind": "opening",
+      "file": "admin/admin-invite.service.ts",
+      "enclosing": "AdminInviteService.resetPassword",
+      "via": "TransactionPort.run",
+      "ordinal": 1,
+      "models": [
+        "token",
+        "userAdmin"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "AdminInvitePort.consumeResetToken",
+        "AdminInvitePort.resetAdminPassword",
+        "this.appendResetActivity"
+      ],
+      "unresolved": false
+    }
+  ]
+}

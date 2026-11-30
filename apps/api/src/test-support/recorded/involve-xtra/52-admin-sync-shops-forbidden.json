@@ -1,0 +1,23 @@
+{
+  "call": {
+    "method": "POST",
+    "path": "/admin/involve-xtra/sync-shops",
+    "role": "admin"
+  },
+  "output": {
+    "status": 403,
+    "body": {
+      "message": "You don't have permission for this action. Ask an administrator if you need access.",
+      "error": "Forbidden",
+      "statusCode": 403
+    }
+  },
+  "effects": {
+    "logs": [],
+    "commands": [],
+    "shopRows": [],
+    "campaignRows": [],
+    "partnerCalls": [],
+    "analyticsCalls": []
+  }
+}

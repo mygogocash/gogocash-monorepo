@@ -1,0 +1,19 @@
+{
+  "call": {
+    "service": "QuestProvisionalScoreWorker",
+    "method": "scheduledDrain",
+    "draining": true
+  },
+  "output": {
+    "ok": true
+  },
+  "effects": {
+    "logs": [],
+    "jobs": [],
+    "leases": [],
+    "states": [],
+    "events": [],
+    "projections": [],
+    "commands": []
+  }
+}

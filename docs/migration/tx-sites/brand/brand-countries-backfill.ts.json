@@ -1,0 +1,21 @@
+{
+  "file": "brand/brand-countries-backfill.ts",
+  "wrappers": [],
+  "sites": [
+    {
+      "kind": "opening",
+      "file": "brand/brand-countries-backfill.ts",
+      "enclosing": "runBrandCountriesBackfill",
+      "via": "runInTransaction",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "backfillTx",
+        "deps.activity.insertOne",
+        "deps.port.fillCountriesIfAbsent"
+      ],
+      "unresolved": true
+    }
+  ]
+}

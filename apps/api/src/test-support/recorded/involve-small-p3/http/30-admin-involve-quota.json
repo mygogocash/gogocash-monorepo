@@ -1,0 +1,89 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/affiliate/involve-quota"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "192",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c0-654MfFSY/U2YVGhgYm+HTtPS21M\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "cap": 1000,
+      "used": 1,
+      "used_pct": 0.1,
+      "warn_pct": 70,
+      "high_water_pct": 85,
+      "rationing": false,
+      "window_days": 30,
+      "floors": {
+        "regular": 55,
+        "new": 25,
+        "top": 20
+      },
+      "used_by_tier": {
+        "new": 1,
+        "regular": 0,
+        "top": 0
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "deeplinks",
+        "pipeline": [
+          {
+            "$match": {
+              "source": {
+                "$ne": "involve_xtra_click"
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": "$user_id",
+              "merchants": {
+                "$addToSet": "$merchant_id"
+              }
+            }
+          },
+          {
+            "$project": {
+              "n": {
+                "$size": "$merchants"
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "source": {
+            "$ne": "involve_xtra_click"
+          },
+          "createdAt": {
+            "$gte": {
+              "$date": "2026-10-23T05:30:00.000Z"
+            }
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "user_id": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {}
+  }
+}

@@ -1,0 +1,209 @@
+{
+  "call": {
+    "method": "purgeDueAccountDeletions",
+    "now": "2099-01-15T18:45:00.000Z"
+  },
+  "output": 0,
+  "effects": {
+    "users": [],
+    "quest_task_activities": [],
+    "withdrawmethods": [],
+    "data-export-claim": [],
+    "referralvisits": [],
+    "notificationdeliveries": [],
+    "pushdevices": [],
+    "notificationpreferences": [],
+    "push_outbox": [],
+    "calls": [
+      {
+        "method": "closure.sweep",
+        "args": []
+      },
+      {
+        "method": "firebase.hasFirebasePrivilegedCredential",
+        "args": []
+      },
+      {
+        "method": "ops.dispatch",
+        "args": [
+          {
+            "event": "ops.account.erasure_incomplete",
+            "occurrenceId": "account-erasure:2099-01-15",
+            "batchSize": 1,
+            "vars": {
+              "count": "1",
+              "loginsPending": "0",
+              "occurredAt": "2099-01-15"
+            }
+          }
+        ]
+      }
+    ],
+    "logs": [
+      {
+        "context": "AccountDeletion",
+        "level": "error",
+        "message": "Merged account 63997b00000000000000000a is not erased tonight: reading the account it follows failed \\u2014 retrying next run (#4336)"
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "arguments": [
+          [
+            "filter",
+            [
+              [
+                "$or",
+                [
+                  [
+                    [
+                      "firebase_uids_pending_delete.0",
+                      [
+                        [
+                          "$exists",
+                          true
+                        ]
+                      ]
+                    ]
+                  ],
+                  [
+                    [
+                      "firebase_uid_pending_delete",
+                      [
+                        [
+                          "$type",
+                          "string"
+                        ]
+                      ]
+                    ]
+                  ],
+                  [
+                    [
+                      "firebase_phones_pending_lookup.0",
+                      [
+                        [
+                          "$exists",
+                          true
+                        ]
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ],
+          [
+            "projection",
+            [
+              [
+                "firebase_uids_pending_delete",
+                1
+              ],
+              [
+                "firebase_uid_pending_delete",
+                1
+              ],
+              [
+                "firebase_phones_pending_lookup",
+                1
+              ],
+              [
+                "id_firebase",
+                1
+              ],
+              [
+                "id_google",
+                1
+              ],
+              [
+                "id_facebook",
+                1
+              ],
+              [
+                "id_password",
+                1
+              ]
+            ]
+          ]
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "arguments": [
+          [
+            "filter",
+            [
+              [
+                "deletion_scheduled_for",
+                [
+                  [
+                    "$lte",
+                    {
+                      "$date": "2099-01-15T18:45:00.000Z"
+                    }
+                  ],
+                  [
+                    "$ne",
+                    null
+                  ]
+                ]
+              ],
+              [
+                "anonymized_at",
+                null
+              ]
+            ]
+          ]
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "arguments": [
+          [
+            "filter",
+            [
+              [
+                "_id",
+                [
+                  [
+                    "$in",
+                    [
+                      {
+                        "$oid": "63997b00000000000000000a"
+                      }
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ],
+          [
+            "projection",
+            [
+              [
+                "_id",
+                1
+              ],
+              [
+                "merged_into_user_id",
+                1
+              ],
+              [
+                "merged_account_ids",
+                1
+              ],
+              [
+                "deletion_follows_user_id",
+                1
+              ]
+            ]
+          ]
+        ]
+      }
+    ]
+  }
+}

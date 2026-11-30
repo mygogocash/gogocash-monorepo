@@ -1,0 +1,246 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin?search=Viewer",
+    "headers": {
+      "authorization": "Bearer <token signed with the recorded secret {\"alg\":\"HS256\",\"typ\":\"JWT\"}.{\"sub\":\"13a086000000000000000002\",\"typ\":\"admin_access\",\"session_channel\":\"web\",\"session_version\":0,\"iat\":4098510120,\"exp\":4098511020}>"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "272",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"110-xsLHh41Wg/bxl1AvkBRAMt39zj0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "13a086000000000000000003",
+          "username": "Thailand Viewer",
+          "email": "<address viewer>",
+          "role": "viewer",
+          "scope": {
+            "kind": "country",
+            "countryCodes": [
+              "TH"
+            ]
+          },
+          "session_version": 0,
+          "countrySet": [
+            "TH"
+          ]
+        }
+      ],
+      "pagination": {
+        "page": 1,
+        "limit": 10,
+        "total": 1,
+        "totalPages": 1
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "13a086000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "email": 1,
+          "username": 1,
+          "role": 1,
+          "session_version": 1,
+          "scope": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "13a086000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "email": 1,
+          "username": 1,
+          "role": 1,
+          "session_version": 1,
+          "scope": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "useradmins",
+        "pipeline": [
+          {
+            "$match": {
+              "$and": [
+                {
+                  "$or": [
+                    {
+                      "username": {
+                        "$regex": "Viewer",
+                        "$options": "i"
+                      }
+                    },
+                    {
+                      "email": {
+                        "$regex": "Viewer",
+                        "$options": "i"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "$or": [
+                    {
+                      "scope.kind": {
+                        "$exists": false
+                      }
+                    },
+                    {
+                      "scope.kind": {
+                        "$nin": [
+                          "region",
+                          "country"
+                        ]
+                      }
+                    },
+                    {
+                      "scope.kind": "country",
+                      "scope.countryCodes": {
+                        "$in": [
+                          "TH"
+                        ]
+                      }
+                    },
+                    {
+                      "scope.kind": "region",
+                      "scope.regionIds": {
+                        "$in": [
+                          "sea"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "username": {
+                    "$regex": "Viewer",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "email": {
+                    "$regex": "Viewer",
+                    "$options": "i"
+                  }
+                }
+              ]
+            },
+            {
+              "$or": [
+                {
+                  "scope.kind": {
+                    "$exists": false
+                  }
+                },
+                {
+                  "scope.kind": {
+                    "$nin": [
+                      "region",
+                      "country"
+                    ]
+                  }
+                },
+                {
+                  "scope.kind": "country",
+                  "scope.countryCodes": {
+                    "$in": [
+                      "TH"
+                    ]
+                  }
+                },
+                {
+                  "scope.kind": "region",
+                  "scope.regionIds": {
+                    "$in": [
+                      "sea"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "limit": 10,
+        "sort": null,
+        "projection": {
+          "password": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "aggregate useradmins {\"aggregate\":\"useradmins\",\"pipeline\":[{\"$match\":{\"$and\":[{\"$or\":[{\"username\":{\"$regex\":\"Viewer\",\"$options\":\"i\"}},{\"email\":{\"$regex\":\"Viewer\",\"$options\":\"i\"}}]},{\"$or\":[{\"scope.kind\":{\"$exists\":false}},{\"scope.kind\":{\"$nin\":[\"region\",\"country\"]}},{\"scope.kind\":\"country\",\"scope.countryCodes\":{\"$in\":[\"TH\"]}},{\"scope.kind\":\"region\",\"scope.regionIds\":{\"$in\":[\"sea\"]}}]}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}",
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"$and\":[{\"$or\":[{\"username\":{\"$regex\":\"Viewer\",\"$options\":\"i\"}},{\"email\":{\"$regex\":\"Viewer\",\"$options\":\"i\"}}]},{\"$or\":[{\"scope.kind\":{\"$exists\":false}},{\"scope.kind\":{\"$nin\":[\"region\",\"country\"]}},{\"scope.kind\":\"country\",\"scope.countryCodes\":{\"$in\":[\"TH\"]}},{\"scope.kind\":\"region\",\"scope.regionIds\":{\"$in\":[\"sea\"]}}]}]},\"projection\":{\"password\":0},\"skip\":0,\"limit\":10}",
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"13a086000000000000000002\"}},\"projection\":{\"email\":1,\"username\":1,\"role\":1,\"session_version\":1,\"scope\":1},\"limit\":1,\"singleBatch\":true}",
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"13a086000000000000000002\"}},\"projection\":{\"email\":1,\"username\":1,\"role\":1,\"session_version\":1,\"scope\":1},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "email": []
+  }
+}

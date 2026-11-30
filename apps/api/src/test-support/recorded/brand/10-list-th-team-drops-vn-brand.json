@@ -1,0 +1,29 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/brand?limit=5&search=Middle"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "55",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"37-sXWvKlWY84pIJWTugTbCJ1GxtrM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [],
+      "page": 1,
+      "limit": 5,
+      "total": 0,
+      "totalPages": 1
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": []
+  }
+}

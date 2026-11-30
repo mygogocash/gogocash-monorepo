@@ -30,8 +30,6 @@ const perms = vi.hoisted(() => ({
   countrySet: "all" as string | string[],
 }));
 
-const url = vi.hoisted(() => ({ params: {} as Record<string, string> }));
-
 vi.mock("@/lib/api/myCashbackUsersApi", () => ({
   listMyCashbackUsers: api.listMyCashbackUsers,
 }));
@@ -47,14 +45,10 @@ vi.mock("@/lib/axios/client", () => ({
   fetcherPost: api.fetcherPost,
 }));
 
-vi.mock("next/navigation", () => ({
-  useSearchParams: () => ({
-    get: (key: string) => url.params[key] ?? null,
-    toString: () => new URLSearchParams(url.params).toString(),
-  }),
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
-  usePathname: () => "/users/mycashback",
-}));
+vi.mock(
+  "next/navigation",
+  async () => (await import("../testing/addressHistory")).addressNavigationMock,
+);
 
 vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
@@ -75,6 +69,7 @@ import {
 } from "@/lib/linkedSearchHandoff";
 import { makeQueryClient } from "@/lib/query/queryClient";
 
+import { address, lagAddress, startAt } from "../testing/addressHistory";
 import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
 import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCards";
 import MyCashbackUsersPage from "./MyCashbackUsersPage";
@@ -117,6 +112,12 @@ const CHANIDA: McbRow = {
   createdAt: "2019-05-06T07:08:00.000Z",
   balance: [{ amount: 455.2, currency: "THB", lastUpdated: "", _id: "b4" }],
 };
+
+const LIST_PATH = "/users/mycashback";
+
+function at(query: Record<string, string>) {
+  startAt(`${LIST_PATH}?${new URLSearchParams(query)}`);
+}
 
 function listOf(rows: McbRow[], total = rows.length) {
   return {
@@ -224,7 +225,7 @@ beforeEach(() => {
   perms.role = "super_admin";
   perms.apiRole = "superadmin";
   perms.countrySet = "all";
-  url.params = {};
+  startAt(LIST_PATH);
   vi.stubEnv("TZ", "Asia/Bangkok");
   api.listMyCashbackUsers
     .mockReset()
@@ -551,7 +552,7 @@ describe("1A MyCashback users", () => {
     );
     cleanup();
 
-    url.params = { search: `  ${"b".repeat(150)}` };
+    at({ search: `  ${"b".repeat(150)}` });
     renderPage();
     await table();
     expect(lastListQuery()).toMatchObject({ search: "b".repeat(100) });
@@ -565,7 +566,7 @@ describe("1A MyCashback users", () => {
   });
 
   it("opens with the search a link to this page carries", async () => {
-    url.params = { search: "somsak.t@hotmail.com" };
+    at({ search: "somsak.t@hotmail.com" });
     renderPage();
     await table();
     expect(lastListQuery()).toMatchObject({ search: "somsak.t@hotmail.com" });
@@ -582,10 +583,10 @@ describe("1A MyCashback users", () => {
   // so the address carries only `?ref=`.
   it("opens with the search the top search handed over in memory (?ref=), never in the address", async () => {
     const href = memberListSearchHref("/users/mycashback", "nok.s@example.com");
-    url.params = Object.fromEntries(
-      new URL(href, "http://admin.test").searchParams,
+    at(Object.fromEntries(new URL(href, "http://admin.test").searchParams));
+    expect(new URLSearchParams(window.location.search).has("search")).toBe(
+      false,
     );
-    expect(url.params).not.toHaveProperty("search");
     renderPage();
     await table();
     expect(lastListQuery()).toMatchObject({ search: "nok.s@example.com" });
@@ -607,9 +608,7 @@ describe("1A MyCashback users", () => {
       "/users/mycashback",
       "mali.k@example.com",
     );
-    url.params = Object.fromEntries(
-      new URL(href, "http://admin.test").searchParams,
-    );
+    at(Object.fromEntries(new URL(href, "http://admin.test").searchParams));
     renderPage();
     await table();
     expect(lastListQuery()).toMatchObject({ search: "mali.k@example.com" });
@@ -617,9 +616,9 @@ describe("1A MyCashback users", () => {
     for (let n = 0; n < LINKED_SEARCH_PARKED_MAX; n += 1) {
       memberListSearchHref("/users", `typed${n}@example.com`);
     }
-    expect(readMemberListSearch(new URLSearchParams(url.params)).lost).toBe(
-      true,
-    );
+    expect(
+      readMemberListSearch(new URLSearchParams(window.location.search)).lost,
+    ).toBe(true);
     api.listMyCashbackUsers.mockClear();
 
     fireEvent.change(screen.getByRole("combobox", { name: "Sort" }), {
@@ -644,7 +643,7 @@ describe("1A MyCashback users", () => {
   });
 
   it("after a reload the handed-over search is gone: it lists every account and says so", async () => {
-    url.params = { ref: "0123456789abcdef" };
+    at({ ref: "0123456789abcdef" });
     renderPage();
     await table();
     expect(lastListQuery()).toMatchObject({ search: "" });
@@ -1518,7 +1517,13 @@ describe("a new filter starts at page 1", () => {
     await table();
     await toPage2(user);
 
-    url.params = { search: "aom.chanida@yahoo.com" };
+    act(() => {
+      window.history.pushState(
+        null,
+        "",
+        `${LIST_PATH}?search=aom.chanida%40yahoo.com`,
+      );
+    });
     rerenderPage();
     await waitFor(() =>
       expect(lastListQuery()).toMatchObject({
@@ -1539,7 +1544,7 @@ describe("a new filter starts at page 1", () => {
 describe("1C No match", () => {
   it("a search that matches nothing names it, and Clear search shows every account", async () => {
     const user = userEvent.setup();
-    url.params = { search: "somchai.j@" };
+    at({ search: "somchai.j@" });
     api.listMyCashbackUsers
       .mockReset()
       .mockImplementation((query) =>
@@ -2043,5 +2048,221 @@ describe("MyCashback users: stacked cards below 768px (#5707 S12)", () => {
     renderPage();
     expect(await table()).toBeTruthy();
     expect(screen.queryByRole("list", { name: "MyCashback users" })).toBeNull();
+  });
+});
+
+describe("MyCashback users keeps its view in the address (#5707 S13)", () => {
+  const SOMSAK_VIEW = "View MyCashback account of Somsak Thongdee";
+  const manyAccounts = () =>
+    api.listMyCashbackUsers
+      .mockReset()
+      .mockResolvedValue(listOf([JIRAPA, SOMSAK, CHANIDA], 48310));
+
+  it("a deep link restores the frame, the sort, the page and the size", async () => {
+    at({ status: "banned", sort: "balance", page: "2", size: "10" });
+    renderPage();
+    await table();
+    await waitFor(() =>
+      expect(lastListQuery()).toMatchObject({
+        status: "banned",
+        sort: "balance",
+        page: 2,
+        limit: 10,
+      }),
+    );
+    expect(screen.getByRole("combobox", { name: "Sort" })).toHaveValue(
+      "balance",
+    );
+    expect(address()).toBe(
+      `${LIST_PATH}?status=banned&sort=balance&page=2&size=10`,
+    );
+  });
+
+  it("a frame, Sort, Next and Show rewrite this entry; newest first and Show 25 are never written", async () => {
+    manyAccounts();
+    const user = userEvent.setup();
+    renderPage();
+    await table();
+    const before = window.history.length;
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await waitFor(() => expect(address()).toBe(`${LIST_PATH}?page=2`));
+    await user.click(
+      await screen.findByRole("button", { name: /Banned\s*118/ }),
+    );
+    await waitFor(() => expect(address()).toBe(`${LIST_PATH}?status=banned`));
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Sort" }),
+      "balance",
+    );
+    await waitFor(() =>
+      expect(address()).toBe(`${LIST_PATH}?status=banned&sort=balance`),
+    );
+    await user.selectOptions(screen.getByLabelText("Show"), "50");
+    await waitFor(() =>
+      expect(address()).toBe(`${LIST_PATH}?status=banned&sort=balance&size=50`),
+    );
+    await user.selectOptions(screen.getByLabelText("Show"), "25");
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Sort" }),
+      "newest",
+    );
+    await user.click(screen.getByRole("button", { name: /Banned\s*118/ }));
+    await waitFor(() => expect(address()).toBe(LIST_PATH));
+    expect(window.history.length).toBe(before);
+  });
+
+  it("typed search words are never written, and the handed-over search=<id> and ref= stay through every change", async () => {
+    manyAccounts();
+    const handed = `${SOMSAK._id}`;
+    at({ search: handed, ref: "abcdef0123456789", kept: "1" });
+    const user = userEvent.setup();
+    renderPage();
+    await table();
+    await user.type(
+      screen.getByRole("searchbox", { name: "Search MyCashback accounts" }),
+      "jirapa",
+    );
+    await waitFor(() =>
+      expect(lastListQuery()).toMatchObject({ search: `${handed}jirapa` }),
+    );
+    await user.click(
+      await screen.findByRole("button", { name: /Banned\s*118/ }),
+    );
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Sort" }),
+      "balance",
+    );
+    await waitFor(() =>
+      expect(address()).toBe(
+        `${LIST_PATH}?search=${handed}&ref=abcdef0123456789&kept=1&status=banned&sort=balance`,
+      ),
+    );
+    expect(address()).not.toContain("jirapa");
+  });
+
+  it("View puts the open account id in the address as a new entry, and Escape closes it", async () => {
+    at({ status: "linked" });
+    const user = userEvent.setup();
+    renderPage();
+    const list = await table();
+    const before = window.history.length;
+    await user.click(within(list).getByRole("button", { name: SOMSAK_VIEW }));
+    await screen.findByRole("dialog", { name: "Somsak Thongdee" });
+    expect(address()).toBe(`${LIST_PATH}?status=linked&open=${SOMSAK._id}`);
+    expect(window.history.length).toBe(before + 1);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(address()).toBe(`${LIST_PATH}?status=linked`));
+  });
+
+  it("a deep link opens the account from the rows on screen", async () => {
+    at({ open: SOMSAK._id });
+    renderPage();
+    expect(
+      await screen.findByRole("dialog", { name: "Somsak Thongdee" }),
+    ).toBeTruthy();
+    expect(address()).toBe(`${LIST_PATH}?open=${SOMSAK._id}`);
+  });
+
+  it("drops an open id that is not in the rows, and a malformed one, and reads no account for it", async () => {
+    at({ open: "5f7c0e93a1d4b28f6c3effff", kept: "1" });
+    renderPage();
+    await table();
+    await waitFor(() => expect(address()).toBe(`${LIST_PATH}?kept=1`));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.fetcherPost).not.toHaveBeenCalled();
+    cleanup();
+    at({ open: "somsak.t@hotmail.com" });
+    renderPage();
+    await table();
+    await waitFor(() => expect(address()).toBe(LIST_PATH));
+  });
+
+  it("an open account that a new frame no longer lists closes, and leaves the address", async () => {
+    at({ open: SOMSAK._id });
+    api.listMyCashbackUsers
+      .mockReset()
+      .mockImplementation((query) =>
+        Promise.resolve(
+          (query as { status?: string }).status === "banned"
+            ? listOf([CHANIDA])
+            : listOf([JIRAPA, SOMSAK, CHANIDA]),
+        ),
+      );
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole("dialog", { name: "Somsak Thongdee" });
+    await user.click(
+      await screen.findByRole("button", { name: /Banned\s*118/ }),
+    );
+    await waitFor(() => expect(address()).toBe(`${LIST_PATH}?status=banned`));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("a search typed on page 2 reads page 1 on its first read", async () => {
+    manyAccounts();
+    at({ page: "2" });
+    renderPage();
+    await table();
+    await waitFor(() => expect(lastListQuery()).toMatchObject({ page: 2 }));
+    lagAddress();
+    api.listMyCashbackUsers.mockClear();
+    fireEvent.change(
+      screen.getByRole("searchbox", { name: "Search MyCashback accounts" }),
+      { target: { value: "jirapa" } },
+    );
+    await waitFor(() =>
+      expect(lastListQuery()).toMatchObject({ search: "jirapa" }),
+    );
+    for (const [query] of api.listMyCashbackUsers.mock.calls) {
+      expect(query).toMatchObject({ page: 1 });
+    }
+    await act(() => pause(10));
+    expect(address()).toBe(LIST_PATH);
+  });
+
+  it("strips a bad frame, sort and size, keeps the handoff and other keys", async () => {
+    at({
+      status: "somsak",
+      sort: "name",
+      size: "15",
+      page: "1",
+      search: "abc",
+      kept: "1",
+    });
+    renderPage();
+    await table();
+    await waitFor(() =>
+      expect(address()).toBe(`${LIST_PATH}?search=abc&kept=1`),
+    );
+  });
+
+  it("a deep link past the last page steps back to page 1", async () => {
+    api.listMyCashbackUsers
+      .mockReset()
+      .mockImplementation((query) =>
+        Promise.resolve(
+          (query as { page: number }).page > 1
+            ? listOf([], 3)
+            : listOf([JIRAPA, SOMSAK, CHANIDA]),
+        ),
+      );
+    at({ page: "5", kept: "1" });
+    renderPage();
+    await waitFor(() => expect(address()).toBe(`${LIST_PATH}?kept=1`));
+    await table();
+  });
+
+  it("Clear filters drops the frame, keeps the handoff", async () => {
+    at({ status: "banned", search: "zzz", kept: "1" });
+    api.listMyCashbackUsers.mockReset().mockResolvedValue(listOf([]));
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "Show every status" }),
+    );
+    await waitFor(() =>
+      expect(address()).toBe(`${LIST_PATH}?search=zzz&kept=1`),
+    );
   });
 });

@@ -1,0 +1,220 @@
+{
+  "call": {
+    "fn": "hideProgrammesMissingFromFeed",
+    "alreadyHidden": true
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "hidden": [],
+      "row": {
+        "_id": "65e100000000000000000002",
+        "offer_id": 2002,
+        "merchant_id": 20020,
+        "offer_name": "Already Hidden",
+        "merchant_domains": [],
+        "is_require_approval": 0,
+        "tracking_period_mode": "auto",
+        "flow_type": "three_step",
+        "marketplace_store_offer": false,
+        "countries_iso": [],
+        "commissions": [],
+        "special_commissions": [],
+        "extra_point": 1,
+        "product_type": [],
+        "upsize_start_date": null,
+        "upsize_end_date": null,
+        "upsize_start_time": null,
+        "upsize_end_time": null,
+        "upsize_special_commission": null,
+        "upsize_max_cap": null,
+        "source": "optimise",
+        "partner_availability": "unavailable",
+        "partner_last_sync_state": "succeeded",
+        "partner_hidden_reason": "partner_dropped",
+        "partner_hidden_at": "2026-10-01T00:00:00.000Z",
+        "affiliate_network_id": null,
+        "deeplink_store_id": null,
+        "status": "approved",
+        "is_global": false,
+        "is_platform": false,
+        "competitor_rates": [],
+        "createdAt": "2026-11-17T05:11:00.000Z",
+        "updatedAt": "2026-11-17T05:11:00.000Z",
+        "__v": 0,
+        "partner_last_sync_error": null,
+        "partner_last_synced_at": "2026-11-17T05:11:00.000Z"
+      }
+    }
+  },
+  "effects": {
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": "optimise",
+          "offer_id": {
+            "$nin": [
+              3001,
+              2003
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "offer_id": 1,
+          "source": 1,
+          "brand_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "status": 1,
+          "disabled": 1,
+          "cashback_allowed": 1
+        }
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "source": "optimise",
+          "offer_id": {
+            "$nin": [
+              3001,
+              2003
+            ]
+          }
+        },
+        "update": {
+          "$set": {
+            "partner_availability": "unavailable",
+            "partner_last_synced_at": {
+              "$date": "2026-11-17T05:11:00.000Z"
+            },
+            "partner_last_sync_state": "succeeded",
+            "partner_last_sync_error": null,
+            "updatedAt": {
+              "$date": "2026-11-17T05:11:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "65e100000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "activityCalls": [],
+    "alertCalls": [],
+    "offerChanges": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "65e100000000000000000002"
+          },
+          "offer_id": 2002,
+          "merchant_id": 20020,
+          "offer_name": "Already Hidden",
+          "merchant_domains": [],
+          "is_require_approval": 0,
+          "tracking_period_mode": "auto",
+          "flow_type": "three_step",
+          "marketplace_store_offer": false,
+          "countries_iso": [],
+          "commissions": [],
+          "special_commissions": [],
+          "extra_point": 1,
+          "product_type": [],
+          "upsize_start_date": null,
+          "upsize_end_date": null,
+          "upsize_start_time": null,
+          "upsize_end_time": null,
+          "upsize_special_commission": null,
+          "upsize_max_cap": null,
+          "source": "optimise",
+          "partner_availability": "unavailable",
+          "partner_last_sync_state": "succeeded",
+          "partner_hidden_reason": "partner_dropped",
+          "partner_hidden_at": {
+            "$date": "2026-10-01T00:00:00.000Z"
+          },
+          "affiliate_network_id": null,
+          "deeplink_store_id": null,
+          "status": "approved",
+          "is_global": false,
+          "is_platform": false,
+          "competitor_rates": [],
+          "createdAt": {
+            "$date": "2026-11-17T05:11:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-17T05:11:00.000Z"
+          },
+          "partner_last_sync_error": null,
+          "partner_last_synced_at": {
+            "$date": "2026-11-17T05:11:00.000Z"
+          }
+        }
+      }
+    ],
+    "baselineChanges": [],
+    "offerRows": [
+      {
+        "_id": "fixed:65e100000000000000000002",
+        "offer_id": 2002,
+        "merchant_id": 20020,
+        "offer_name": "Already Hidden",
+        "merchant_domains": [],
+        "is_require_approval": 0,
+        "tracking_period_mode": "auto",
+        "flow_type": "three_step",
+        "marketplace_store_offer": false,
+        "countries_iso": [],
+        "commissions": [],
+        "special_commissions": [],
+        "extra_point": 1,
+        "product_type": [],
+        "upsize_start_date": null,
+        "upsize_end_date": null,
+        "upsize_start_time": null,
+        "upsize_end_time": null,
+        "upsize_special_commission": null,
+        "upsize_max_cap": null,
+        "source": "optimise",
+        "partner_availability": "unavailable",
+        "partner_last_sync_state": "succeeded",
+        "partner_hidden_reason": "partner_dropped",
+        "partner_hidden_at": "2026-10-01T00:00:00.000Z",
+        "affiliate_network_id": null,
+        "deeplink_store_id": null,
+        "status": "approved",
+        "is_global": false,
+        "is_platform": false,
+        "competitor_rates": [],
+        "createdAt": "2026-11-17T05:11:00.000Z",
+        "updatedAt": "2026-11-17T05:11:00.000Z",
+        "__v": 0,
+        "partner_last_sync_error": null,
+        "partner_last_synced_at": "2026-11-17T05:11:00.000Z"
+      }
+    ],
+    "baselineRows": []
+  }
+}

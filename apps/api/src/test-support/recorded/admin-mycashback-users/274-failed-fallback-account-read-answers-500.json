@@ -1,0 +1,96 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/get-mycashback-user/68650100000000000000000c"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "152",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"98-G1JkSu2tODhLfNMuujBdzb+k8CM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T09:34:00.000Z",
+      "path": "/admin/get-mycashback-user/68650100000000000000000c"
+    }
+  },
+  "effects": {
+    "wire": [
+      "find usermycashbacks {\"find\":\"usermycashbacks\",\"filter\":{\"_id\":{\"$oid\":\"68650100000000000000000c\"}},\"projection\":{\"withdrawalPassword\":0},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"68650100000000000000000c\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "usermycashbacks",
+        "filter": {
+          "_id": {
+            "$oid": "68650100000000000000000c"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "withdrawalPassword": 0
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "68650100000000000000000c"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "activity": [],
+    "userService": [
+      [
+        "getBalanceMyCashback",
+        "68650100000000000000000c",
+        {
+          "scope": {
+            "kind": "hq"
+          },
+          "countrySet": "all"
+        }
+      ]
+    ],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/get-mycashback-user/68650100000000000000000c -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "failures": [
+      {
+        "model": "UserMyCashback",
+        "method": "find",
+        "nth": 1,
+        "call": [
+          {
+            "_id": {
+              "$in": [
+                "68650200000000000000001a"
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

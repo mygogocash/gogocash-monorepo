@@ -34,6 +34,7 @@ import { MongoConversionIngestAdapter } from './conversion-ingest.mongo.adapter'
 import { FlaggedProgrammeHoldService } from './flagged-programme-hold.service';
 import { CAP_CURRENCY_MISMATCH_REASON } from './postback-attribution';
 import { Deeplink, DeeplinkSchema } from './schemas/deeplink.schema';
+import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
 
 /*
  * #5438 slice 2 against a REAL Mongo, on the writer production runs today
@@ -137,6 +138,9 @@ describeLocalMongo(
           conversionModel as never,
           undefined as never,
           undefined as never,
+          userModel as never,
+          feeRateModel as never,
+          termsModel as never,
         ),
         userModel as never,
         lifecycle,
@@ -157,6 +161,7 @@ describeLocalMongo(
         termsModel as never,
         new FlaggedProgrammeHoldService(
           offerModel as never,
+          new MongoAffiliateCatalogueAdapter(offerModel as never, {} as never),
           termsModel as never,
         ),
       );

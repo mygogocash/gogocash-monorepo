@@ -41,8 +41,7 @@ function serviceWith(rows: Array<ReturnType<typeof row>>) {
   };
   const entryModel = { find: jest.fn().mockReturnValue(query) };
   return new CountriesService(
-    new MongoCountriesAdapter(entryModel as never),
-    {} as never, // AdminRegion
+    new MongoCountriesAdapter(entryModel as never, {} as never), // AdminRegion
     {} as never, // AdminActivityService
   );
 }

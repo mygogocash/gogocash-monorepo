@@ -1,0 +1,59 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/catalog/shops?limit=1"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "153",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"99-4pgE0XOSUW0CWzNMY8Zq/KFQIK8\"",
+      "x-powered-by": "Express"
+    },
+    "body": [
+      {
+        "_id": "000000000000000000646401",
+        "brand_name": "Alpha shop",
+        "brand_slug": "alpha-brand",
+        "logo": "",
+        "logo_circle": "",
+        "banner": "",
+        "shop_slug": "alpha-shop"
+      }
+    ]
+  },
+  "effects": {
+    "activity": [],
+    "banners": [],
+    "brands": [],
+    "products": [],
+    "carts": [],
+    "orders": [],
+    "attempts": [],
+    "reservations": [],
+    "checkouts": [],
+    "webhooks": [],
+    "uploads": [],
+    "commands": [
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "brands",
+        "filter": {
+          "disabled": false,
+          "shop_visible": true,
+          "shop_status": "published"
+        },
+        "sort": [
+          [
+            "brand_name",
+            1
+          ]
+        ],
+        "limit": 1
+      }
+    ]
+  }
+}

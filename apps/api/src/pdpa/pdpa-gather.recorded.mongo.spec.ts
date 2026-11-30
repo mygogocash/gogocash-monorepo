@@ -840,6 +840,8 @@ describeLocalMongo(
         if (name === 'users_failing') continue;
         await connection.createCollection(name);
       }
+      await models.membership.createIndexes();
+      await models.enrollmentPermit.createIndexes();
       await createFailingView(connection, 'users', 'users_failing');
       userDown = connection.model('UserDown', UserSchema, 'users_failing');
     });

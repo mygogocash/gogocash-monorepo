@@ -1,12 +1,12 @@
 {
   "counts": {
-    "rows": 181,
-    "apiScripts": 147,
-    "rootScripts": 34,
-    "keepAndPort": 181,
-    "keepAndPortReadOnly": 54,
-    "keepAndPortWriting": 127,
-    "keepAndPortWritingOnlyThroughImports": 56,
+    "rows": 185,
+    "apiScripts": 150,
+    "rootScripts": 35,
+    "keepAndPort": 185,
+    "keepAndPortReadOnly": 56,
+    "keepAndPortWriting": 129,
+    "keepAndPortWritingOnlyThroughImports": 57,
     "retire": 0,
     "ask": 0
   },
@@ -863,6 +863,30 @@
       "reason": "Named by: API source or test, package script."
     },
     {
+      "file": "apps/api/scripts/gototrack-recorded-isolation.mjs",
+      "writes": false,
+      "writesBecause": [],
+      "writesOnlyThroughImports": false,
+      "callers": [
+        "API source or test"
+      ],
+      "verdict": "keep-and-port",
+      "reason": "Named by: API source or test."
+    },
+    {
+      "file": "apps/api/scripts/gototrack-recorded-probes.mjs",
+      "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
+      "writesOnlyThroughImports": false,
+      "callers": [
+        "API source or test"
+      ],
+      "verdict": "keep-and-port",
+      "reason": "Named by: API source or test."
+    },
+    {
       "file": "apps/api/scripts/ingest-impact-active-offers.ts",
       "writes": true,
       "writesBecause": [
@@ -942,6 +966,19 @@
       ],
       "verdict": "keep-and-port",
       "reason": "Named by: API source or test, package script."
+    },
+    {
+      "file": "apps/api/scripts/migrate-admin-point-grant-indexes.ts",
+      "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
+      "writesOnlyThroughImports": true,
+      "callers": [
+        "package script"
+      ],
+      "verdict": "keep-and-port",
+      "reason": "Named by: package script."
     },
     {
       "file": "apps/api/scripts/migrate-auth-provider-availability-market-index.ts",
@@ -1552,10 +1589,11 @@
       "writesOnlyThroughImports": true,
       "callers": [
         "API source or test",
+        "document",
         "package script"
       ],
       "verdict": "keep-and-port",
-      "reason": "Named by: API source or test, package script."
+      "reason": "Named by: API source or test, document, package script."
     },
     {
       "file": "apps/api/scripts/minimise-usermycashbacks.ts",
@@ -2063,6 +2101,19 @@
       "reason": "A test: it follows mongo-r2-backup.sh."
     },
     {
+      "file": "scripts/ci/mongo-specs.mjs",
+      "writes": false,
+      "writesBecause": [],
+      "writesOnlyThroughImports": false,
+      "callers": [
+        "another script",
+        "document",
+        "workflow"
+      ],
+      "verdict": "keep-and-port",
+      "reason": "Named by: another script, document, workflow."
+    },
+    {
       "file": "scripts/e2e-init-mongo-rs.sh",
       "writes": false,
       "writesBecause": [],
@@ -2380,10 +2431,11 @@
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
-        "another script"
+        "another script",
+        "document"
       ],
       "verdict": "keep-and-port",
-      "reason": "Named by: API source or test, another script."
+      "reason": "Named by: API source or test, another script, document."
     },
     {
       "file": "scripts/staging-coupon-qa.sh",

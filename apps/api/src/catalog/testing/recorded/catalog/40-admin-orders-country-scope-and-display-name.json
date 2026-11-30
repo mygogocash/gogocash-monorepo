@@ -1,0 +1,131 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/commerce/orders?status=paid&limit=2"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "600",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"258-W2KcYJHpihf4EyfJ2KXYKEBy8LM\"",
+      "x-powered-by": "Express"
+    },
+    "body": [
+      {
+        "_id": "000000000000000000646441",
+        "order_number": "GGC-RECORDING-1",
+        "user_id": "000000000000000000646431",
+        "items": [
+          {
+            "product_id": "000000000000000000646411",
+            "variant_sku": "TEA-BOX",
+            "quantity": 2,
+            "unit_amount": 120,
+            "currency": "THB",
+            "title": "Tea box"
+          }
+        ],
+        "currency": "THB",
+        "subtotal_amount": 240,
+        "total_amount": 240,
+        "admin_note": "Internal fixture note",
+        "history": [],
+        "shipping_address": {},
+        "checkout_session_id": "recorded-checkout",
+        "status": "paid",
+        "payment_status": "paid",
+        "createdAt": "2099-04-03T04:00:00.000Z",
+        "updatedAt": "2099-04-03T04:00:00.000Z",
+        "memberName": {
+          "displayName": "Tea Member",
+          "source": "username"
+        }
+      }
+    ]
+  },
+  "effects": {
+    "activity": [],
+    "banners": [],
+    "brands": [],
+    "products": [],
+    "carts": [],
+    "orders": [],
+    "attempts": [],
+    "reservations": [],
+    "checkouts": [],
+    "webhooks": [],
+    "uploads": [],
+    "commands": [
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "admin_regions",
+        "filter": {},
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ]
+      },
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "users",
+        "filter": {
+          "market": {
+            "$in": [
+              "TH",
+              null
+            ]
+          }
+        },
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "commerce_orders",
+        "filter": {
+          "status": "paid",
+          "user_id": {
+            "$in": [
+              "000000000000000000646431"
+            ]
+          }
+        },
+        "sort": [
+          [
+            "createdAt",
+            -1
+          ]
+        ],
+        "limit": 2
+      },
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "users",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "000000000000000000646431"
+              }
+            ]
+          }
+        },
+        "projection": {
+          "username": 1
+        }
+      }
+    ]
+  }
+}

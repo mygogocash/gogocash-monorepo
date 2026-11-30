@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { scrubGitEnv } from "../../../../scripts/lib/scrub-git-env.mjs";
 import {
   existsSync,
   mkdtempSync,
@@ -31,10 +32,7 @@ function runGate(...args: string[]) {
 }
 
 function git(cwd: string, ...args: string[]) {
-  const env = { ...process.env };
-  for (const key of Object.keys(env)) {
-    if (key.startsWith("GIT_")) delete env[key];
-  }
+  const env = scrubGitEnv() as NodeJS.ProcessEnv;
   return spawnSync("git", ["-C", cwd, ...args], {
     encoding: "utf8",
     env,

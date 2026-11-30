@@ -1,0 +1,35 @@
+{
+  "call": {
+    "service": "AdminInviteService",
+    "method": "invite",
+    "email": "new.admin@example.invalid",
+    "role": "super_admin",
+    "actor": {
+      "id": "synthetic-approver-17",
+      "label": "approver@example.invalid",
+      "role": "approver"
+    },
+    "scope": "<none>",
+    "access": "<HQ_ACCESS, the default>"
+  },
+  "output": {
+    "threw": "ForbiddenException",
+    "status": 403,
+    "response": {
+      "message": "You cannot invite an admin with a higher role than your own.",
+      "error": "Forbidden",
+      "statusCode": 403
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [],
+    "injected": []
+  }
+}

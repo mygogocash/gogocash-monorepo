@@ -1,0 +1,5 @@
+# Affiliate catalogue helpers delegate to Mongo adapter
+
+- Lesson: Record store calls on `catalogue-visibility` and `cap-currency-guard` in `affiliate-catalogue.recorded.mongo.spec.ts` before PR B moves all 13 model calls (the baseline `findOne` and `updateOne`, the hide sweep's `find` and three `updateMany`, the guard's `find` and six `updateOne`) into `affiliate-catalogue.mongo.adapter.ts`, and route every one through the port: the helpers take `AffiliateCataloguePort` and each caller injects it, or the port binds no production path. On hide failure steps capture `offerUpdateMany` at model init and restore spies in each step and in `seedHideWorld`.
+- Why: Recordings pin behaviour before the port; review at `796270f` showed steps 14–15 failed the first write when step 13's spy leaked (A41/A42). At `8aaf7d5` the helpers still took each caller's model and nothing injected the port (#6896 review M1); the lint lists the two helper files and refuses `InjectModel`-family references in them, not model calls.
+- Source: #6895 Fix round 1, #6398 Part 7a, #6896 fix round 1

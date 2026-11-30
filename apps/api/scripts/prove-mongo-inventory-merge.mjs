@@ -31,6 +31,7 @@ import {
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { scrubGitEnv } from '../../../scripts/lib/scrub-git-env.mjs';
 
 const SOURCE = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -52,6 +53,7 @@ function run(cmd, args, cwd) {
   const r = spawnSync(cmd, args, {
     cwd,
     encoding: 'utf8',
+    env: cmd === 'git' ? scrubGitEnv() : process.env,
     maxBuffer: 64 * 1024 * 1024,
   });
   return { code: r.status ?? 1, out: `${r.stdout ?? ''}${r.stderr ?? ''}` };

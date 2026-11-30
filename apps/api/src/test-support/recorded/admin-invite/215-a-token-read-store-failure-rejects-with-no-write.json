@@ -1,0 +1,39 @@
+{
+  "call": {
+    "service": "AdminInviteService",
+    "method": "acceptInvite",
+    "token": "<invite token 35>",
+    "email": "accept.admin@example.invalid",
+    "password": "<password A>"
+  },
+  "output": {
+    "threw": "Error",
+    "message": "mongo down"
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [],
+    "injected": [
+      {
+        "failed": "AdminToken.findOne",
+        "nth": 1,
+        "call": [
+          {
+            "tokenHash": "<sha256 of invite token 35>",
+            "purpose": "invite",
+            "usedAt": null,
+            "expiresAt": {
+              "$gt": "2099-11-15T08:35:00.000Z"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

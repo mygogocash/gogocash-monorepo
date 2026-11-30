@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 
 import { QuestPrizeConfirmationService } from './quest-prize-confirmation.service';
+import { MongoQuestProvisionalScoreQueueAdapter } from './quest-provisional-score.queue.mongo.adapter';
 import { QuestProvisionalScoreReadService } from './quest-provisional-score.read.service';
 
 const questId = new Types.ObjectId();
@@ -47,10 +48,17 @@ function build({
   const conversionModel = {
     find: jest.fn().mockReturnValue(lean(conversions)),
   };
+  // The stand-ins are wrapped in the real queue adapter (#6403 Part 5); the
+  // check reads no quest, job or lease, so those are empty.
   const service = new QuestPrizeConfirmationService(
     read,
-    stateModel as never,
-    conversionModel as never,
+    MongoQuestProvisionalScoreQueueAdapter.fromModels({
+      conversion: conversionModel,
+      quest: {},
+      job: {},
+      lease: {},
+      state: stateModel,
+    }),
   );
   return { service, read, stateModel, conversionModel };
 }

@@ -34,7 +34,6 @@ import type {
 const mocks = vi.hoisted(() => ({
   getBrandPages: vi.fn(),
   getBrandListSummary: vi.fn(),
-  searchParams: new URLSearchParams(),
   countrySet: "all" as "all" | string[],
   apiRole: "superadmin" as string | undefined,
 }));
@@ -47,11 +46,10 @@ vi.mock("@/lib/api/adminV2BrandsMarketingApi", () => ({
   getBrandListSummary: mocks.getBrandListSummary,
 }));
 
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
-  useSearchParams: () => mocks.searchParams,
-  usePathname: () => "/brands",
-}));
+vi.mock(
+  "next/navigation",
+  async () => (await import("../testing/addressHistory")).addressNavigationMock,
+);
 
 vi.mock("@/components/common/RemoteOrBlobImage", () => ({
   RemoteOrBlobImage: () => null,
@@ -65,6 +63,7 @@ vi.mock("@/hooks/usePermissions", () => ({
 }));
 
 import { FRAME_ICON_PATHS } from "../frame/frameIcons";
+import { address, lagAddress, startAt } from "../testing/addressHistory";
 import BrandsListPage from "./BrandsListPage";
 import BrandsRoute from "./BrandsRoute";
 
@@ -259,6 +258,17 @@ const tabCount = (link: HTMLElement) => {
     .map((node) => node.textContent)
     .join("");
 };
+/** The address the admin moves to, as a link or Back does. */
+function goTo(search: string) {
+  act(() => {
+    window.history.pushState(
+      null,
+      "",
+      search ? `/brands?${search}` : "/brands",
+    );
+  });
+}
+
 /** A big totals frame by its label. */
 const totalFrame = (label: string) => {
   const frame = screen.getByText(label).parentElement;
@@ -269,7 +279,7 @@ const totalFrame = (label: string) => {
 beforeEach(() => {
   mocks.getBrandPages.mockReset();
   mocks.getBrandListSummary.mockReset();
-  mocks.searchParams = new URLSearchParams();
+  startAt("/brands");
   mocks.countrySet = "all";
   mocks.apiRole = "superadmin";
 });
@@ -676,7 +686,7 @@ describe("redesign Brands list", () => {
       async ({ country }: { country: string }) =>
         country === "SG" ? new Promise(() => {}) : summaryOf(),
     );
-    mocks.searchParams = new URLSearchParams("country=SG");
+    goTo("country=SG");
     view.rerender(createElement(BrandsListPage));
 
     expect(await screen.findByText("Brands in Singapore")).toBeInTheDocument();
@@ -703,7 +713,7 @@ describe("redesign Brands list", () => {
     const view = wrap(createElement(BrandsListPage));
     await screen.findByText("9 live · 3 inactive");
 
-    mocks.searchParams = new URLSearchParams("country=SG");
+    goTo("country=SG");
     view.rerender(createElement(BrandsListPage));
     expect(await screen.findByText("Brands in Singapore")).toBeInTheDocument();
     expect(await screen.findByText("9 live · 3 inactive")).toBeInTheDocument();
@@ -713,7 +723,7 @@ describe("redesign Brands list", () => {
     mocks.getBrandListSummary.mockResolvedValue(
       summaryOf({ ...COUNTS, brands_live: 10 }),
     );
-    mocks.searchParams = new URLSearchParams("country=TH");
+    goTo("country=TH");
     view.rerender(createElement(BrandsListPage));
     expect(await screen.findByText("10 live · 3 inactive")).toBeInTheDocument();
     expect(
@@ -1037,7 +1047,7 @@ describe("redesign Brands list", () => {
       async ({ country }: { country: string }) =>
         country === "SG" ? new Promise(() => {}) : Promise.reject(refusal()),
     );
-    mocks.searchParams = new URLSearchParams("country=SG");
+    goTo("country=SG");
     second.rerender(createElement(BrandsListPage));
     expect(await screen.findByText("Brands in Singapore")).toBeInTheDocument();
     await waitFor(() =>
@@ -1432,7 +1442,7 @@ describe("redesign Brands list", () => {
   });
 
   it("opens the country in the URL, with Worldwide first and the rest under More countries", async () => {
-    mocks.searchParams = new URLSearchParams("country=sg");
+    goTo("country=sg");
     answer();
     wrap(createElement(BrandsListPage));
     await screen.findByRole("table", { name: "Brands" });
@@ -1476,7 +1486,7 @@ describe("redesign Brands list", () => {
   });
 
   it("names the country picked from More countries on its button", async () => {
-    mocks.searchParams = new URLSearchParams("country=VN");
+    goTo("country=VN");
     answer();
     wrap(createElement(BrandsListPage));
     await screen.findByRole("table", { name: "Brands" });
@@ -1487,7 +1497,7 @@ describe("redesign Brands list", () => {
   it("gives a country admin only their own countries and hides Group links", async () => {
     mocks.countrySet = ["SG", "TH"];
     mocks.apiRole = "admin";
-    mocks.searchParams = new URLSearchParams("country=GLOBAL");
+    goTo("country=GLOBAL");
     answer();
     wrap(createElement(BrandsListPage));
     await screen.findByRole("table", { name: "Brands" });
@@ -1555,7 +1565,7 @@ describe("redesign Brands route", () => {
     "view=links",
     "status=pending_review",
   ])("keeps today's page for ?%s", (search) => {
-    mocks.searchParams = new URLSearchParams(search);
+    goTo(search);
     wrap(createElement(BrandsRoute, { legacy }));
     expect(screen.getByText("Today's Brands page")).toBeInTheDocument();
     expect(mocks.getBrandPages).not.toHaveBeenCalled();
@@ -1591,5 +1601,173 @@ describe("redesign Brands list below 768px (#5707 S12)", () => {
     expect(
       within(cards[2]).getByRole("link", { name: "Open Bata TH" }),
     ).toHaveAttribute("href", "/brands/bata-offer");
+  });
+});
+
+describe("Brands keeps its view in the address (#5707 S13, 1B)", () => {
+  const search = () => screen.getByRole("searchbox", { name: "Search brands" });
+  const statusSelect = () => screen.getByRole("combobox", { name: "Status" });
+
+  it("a deep link restores the status, Programs, the page and the size, and keeps the country", async () => {
+    answer([SHOPEE, LAZADA, BATA], 60);
+    startAt("/brands?country=SG&state=live&programs=multi&page=2&size=10");
+    wrap(createElement(BrandsListPage));
+    await screen.findByRole("table", { name: "Brands" });
+    expect(statusSelect()).toHaveValue("live");
+    expect(screen.getByRole("combobox", { name: "Programs" })).toHaveValue(
+      "multi",
+    );
+    expect(screen.getByRole("combobox", { name: "Show" })).toHaveValue("10");
+    await waitFor(() =>
+      expect(lastListCall()).toEqual({
+        country: "SG",
+        page: 2,
+        limit: 10,
+        status: "live",
+        multi: "true",
+      }),
+    );
+    expect(address()).toBe(
+      "/brands?country=SG&state=live&programs=multi&page=2&size=10",
+    );
+  });
+
+  it("a frame state word restores its frame", async () => {
+    answer();
+    startAt("/brands?state=pending_review");
+    wrap(createElement(BrandsListPage));
+    expect(await frameNamed("Waiting for review")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await waitFor(() => expect(lastListCall()?.state).toBe("pending_review"));
+  });
+
+  it("the choices rewrite this entry: Status, a frame, Programs, Next and Show, and Show 25 is never written", async () => {
+    answer([SHOPEE, LAZADA, BATA], 60);
+    wrap(createElement(BrandsListPage));
+    await screen.findByText("Showing 1 to 25 of 60 results");
+    await act(async () => {});
+    const before = window.history.length;
+
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    await waitFor(() => expect(address()).toBe("/brands?page=2"));
+    fireEvent.change(statusSelect(), { target: { value: "inactive" } });
+    await waitFor(() => expect(address()).toBe("/brands?state=inactive"));
+    fireEvent.click(await frameNamed("Paused"));
+    await waitFor(() =>
+      expect(address()).toBe("/brands?state=hidden_by_partner"),
+    );
+    fireEvent.click(await frameNamed("Paused"));
+    await waitFor(() => expect(address()).toBe("/brands"));
+    fireEvent.change(screen.getByRole("combobox", { name: "Programs" }), {
+      target: { value: "multi" },
+    });
+    await waitFor(() => expect(address()).toBe("/brands?programs=multi"));
+    fireEvent.change(screen.getByRole("combobox", { name: "Show" }), {
+      target: { value: "50" },
+    });
+    await waitFor(() =>
+      expect(address()).toBe("/brands?programs=multi&size=50"),
+    );
+    fireEvent.change(screen.getByRole("combobox", { name: "Show" }), {
+      target: { value: "25" },
+    });
+    await waitFor(() => expect(address()).toBe("/brands?programs=multi"));
+    expect(window.history.length).toBe(before);
+  });
+
+  it("a search is never written to the address", async () => {
+    answer();
+    startAt("/brands?state=live&kept=1");
+    wrap(createElement(BrandsListPage));
+    await screen.findByRole("table", { name: "Brands" });
+    fireEvent.change(search(), { target: { value: "Shopee Somchai" } });
+    await waitFor(() => expect(lastListCall()?.search).toBe("Shopee Somchai"));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(address()).toBe("/brands?state=live&kept=1");
+    expect(address()).not.toContain("Shopee");
+  });
+
+  it("a search typed on page 2 asks for page 1 of the new search on its first read", async () => {
+    answer([SHOPEE, LAZADA, BATA], 60);
+    startAt("/brands?page=2");
+    wrap(createElement(BrandsListPage));
+    await waitFor(() => expect(lastListCall()?.page).toBe(2));
+    lagAddress();
+    mocks.getBrandPages.mockClear();
+    fireEvent.change(search(), { target: { value: "shop" } });
+    await waitFor(() => expect(lastListCall()?.search).toBe("shop"));
+    expect(listCalls().map((query) => query.page)).toEqual([1]);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(address()).toBe("/brands");
+  });
+
+  it("Next after a search asks for page 2 of that search", async () => {
+    answer([SHOPEE, LAZADA, BATA], 60);
+    wrap(createElement(BrandsListPage));
+    await screen.findByText("Showing 1 to 25 of 60 results");
+    fireEvent.change(search(), { target: { value: "shop" } });
+    await waitFor(() => expect(lastListCall()?.search).toBe("shop"));
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    await waitFor(() =>
+      expect(lastListCall()).toEqual({
+        country: "TH",
+        page: 2,
+        limit: 25,
+        search: "shop",
+      }),
+    );
+    expect(address()).toBe("/brands?page=2");
+  });
+
+  it("strips a bad state, programs and size, and keeps the country and other keys", async () => {
+    answer();
+    startAt("/brands?country=SG&state=bad&programs=yes&size=15&page=1&kept=1");
+    wrap(createElement(BrandsListPage));
+    await waitFor(() => expect(address()).toBe("/brands?country=SG&kept=1"));
+    expect(statusSelect()).toHaveValue("");
+    await waitFor(() =>
+      expect(lastListCall()).toEqual({ country: "SG", page: 1, limit: 25 }),
+    );
+  });
+
+  it("a deep link past the last page steps back to page 1", async () => {
+    mocks.getBrandListSummary.mockResolvedValue(summaryOf());
+    mocks.getBrandPages.mockImplementation(async (query: BrandPagesQuery) =>
+      query.page === 1 ? page([SHOPEE], 1, query) : page([], 1, query),
+    );
+    startAt("/brands?page=5&kept=1");
+    wrap(createElement(BrandsListPage));
+    await waitFor(() => expect(address()).toBe("/brands?kept=1"));
+    expect((await screen.findAllByText("Shopee TH")).length).toBeGreaterThan(0);
+  });
+
+  it("Clear filters drops the status, Programs and the search, and keeps the country", async () => {
+    answer();
+    startAt("/brands?country=SG&state=live&programs=multi&kept=1");
+    wrap(createElement(BrandsListPage));
+    await screen.findByRole("table", { name: "Brands" });
+    mocks.getBrandPages.mockImplementation(async (query: BrandPagesQuery) =>
+      page(query.search ? [] : [SHOPEE], query.search ? 0 : 1, query),
+    );
+    fireEvent.change(search(), { target: { value: "no-such-brand" } });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Clear filters" }),
+    );
+    await waitFor(() => expect(address()).toBe("/brands?country=SG&kept=1"));
+    expect(search()).toHaveValue("");
+    expect(statusSelect()).toHaveValue("");
+  });
+
+  it("another country's tab links to its own address, with none of the filters", async () => {
+    answer();
+    startAt("/brands?country=TH&state=live&programs=multi&page=2&size=10");
+    wrap(createElement(BrandsListPage));
+    await screen.findByRole("table", { name: "Brands" });
+    const nav = screen.getByRole("navigation", { name: "Country" });
+    expect(
+      within(nav).getByRole("link", { name: /^Singapore/ }),
+    ).toHaveAttribute("href", "/brands?country=SG");
   });
 });

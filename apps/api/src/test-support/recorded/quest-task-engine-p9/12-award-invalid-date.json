@@ -1,0 +1,52 @@
+{
+  "call": {
+    "call": "applyOutboxInSession",
+    "occurred_at": "not-a-date"
+  },
+  "output": {
+    "threw": {
+      "name": "Error",
+      "code": null,
+      "codeName": null,
+      "message": "Quest outbox occurred_at is invalid."
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quest_event_ingestions",
+        "filter": {
+          "source_type": "account_registration",
+          "source_event_id": "signup-bad-date"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "insert",
+        "collection": "quest_event_ingestions",
+        "document": {
+          "source_type": "account_registration",
+          "source_event_id": "signup-bad-date",
+          "status": "processing",
+          "createdAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "__v": 0
+        },
+        "inTransaction": true
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "rows": {}
+  }
+}

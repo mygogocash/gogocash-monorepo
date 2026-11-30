@@ -1,0 +1,642 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/offer",
+    "body": {
+      "brand_name": "Recorded Create",
+      "affiliate_tracking_link": "https://example.com/recorded-create",
+      "request_key": "offer-p16-create-06",
+      "logo": "https://media.example/brands/p16-logo.png"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "1677",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"68d-TAwqZa55mosR4zjgClQ16uzeYn8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "offer_id": 50660217946741,
+      "merchant_id": 50660217946741,
+      "offer_name": "Recorded Create - CPS",
+      "description": "",
+      "preview_url": "https://example.com/recorded-create",
+      "merchant_domains": [],
+      "is_require_approval": 0,
+      "currency": "THB",
+      "logo": "https://media.example/brands/p16-logo.png",
+      "lookup_value": "recorded_create",
+      "validation_terms": 30,
+      "payment_terms": 60,
+      "tracking_period_mode": "auto",
+      "flow_type": "three_step",
+      "datetime_updated": "2026-11-15T05:00:00.000Z",
+      "datetime_created": "2026-11-15T05:00:00.000Z",
+      "marketplace_store_offer": true,
+      "categories": "Shopping",
+      "categories_normalized": "shopping",
+      "countries": "Thailand",
+      "countries_iso": [
+        "TH"
+      ],
+      "commissions": [],
+      "special_commissions": [],
+      "tracking_link": "https://example.com/recorded-create",
+      "commission_tracking": "CPS",
+      "tracking_type": "link",
+      "directory_page": "https://example.com/recorded-create",
+      "logo_desktop": "https://media.example/brands/p16-logo.png",
+      "logo_mobile": "https://media.example/brands/p16-logo.png",
+      "offer_name_display": "Recorded Create",
+      "banner": "",
+      "logo_circle": "https://media.example/brands/p16-logo.png",
+      "disabled": true,
+      "commission_store": null,
+      "max_cap": null,
+      "banner_mobile": "",
+      "extra_store": false,
+      "extra_point": 1,
+      "product_type": [],
+      "upsize_start_date": null,
+      "upsize_end_date": null,
+      "upsize_start_time": null,
+      "upsize_end_time": null,
+      "upsize_special_commission": null,
+      "upsize_max_cap": null,
+      "source": "manual",
+      "partner_availability": "unknown",
+      "partner_last_sync_state": "never",
+      "affiliate_network_id": null,
+      "deeplink_store_id": null,
+      "status": "approved",
+      "is_global": false,
+      "is_platform": false,
+      "_id": "2e13404b82754772ddb56a43",
+      "competitor_rates": [],
+      "createdAt": "2026-11-15T05:00:00.000Z",
+      "updatedAt": "2026-11-15T05:00:00.000Z",
+      "__v": 0
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "policy_media_asset_registry",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "policy_media_write_commands",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "listIndexes",
+        "collection": "categories"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "offers"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "policy_integrity_states"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "policy_media_write_commands"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "policy_media_cleanup"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "policy_media_asset_registry"
+      },
+      {
+        "op": "find",
+        "collection": "policy_media_write_commands",
+        "filter": {
+          "request_key": "offer-p16-create-06"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true
+      },
+      {
+        "op": "insert",
+        "collection": "policy_media_write_commands",
+        "document": {
+          "request_key": "offer-p16-create-06",
+          "payload_hash": "a15f4244b43e2cde16ec19d67c0a996ac2f90994896bfbcbf3a32cb3fb2a3a27",
+          "owner_type": "offer",
+          "owner_id": {
+            "$oid": "2e13404b82754772ddb56a43"
+          },
+          "operation": "offer-create",
+          "status": "uploading",
+          "attempt_token": "<random uuid>",
+          "lease_expires_at": {
+            "$date": "2026-11-15T05:02:00.000Z"
+          },
+          "attempts": 1,
+          "planned_assets": [],
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "__v": 0
+        }
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_media_write_commands",
+        "filter": {
+          "request_key": "offer-p16-create-06",
+          "payload_hash": "a15f4244b43e2cde16ec19d67c0a996ac2f90994896bfbcbf3a32cb3fb2a3a27",
+          "attempt_token": "<random uuid>",
+          "status": "uploading",
+          "planned_assets": {
+            "$not": {
+              "$elemMatch": {
+                "upload_state": {
+                  "$ne": "confirmed"
+                }
+              }
+            }
+          }
+        },
+        "update": {
+          "$set": {
+            "status": "committing",
+            "lease_expires_at": {
+              "$date": "2026-11-15T05:02:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true
+      },
+      {
+        "op": "find",
+        "collection": "policy_media_write_commands",
+        "filter": {
+          "request_key": "offer-p16-create-06",
+          "payload_hash": "a15f4244b43e2cde16ec19d67c0a996ac2f90994896bfbcbf3a32cb3fb2a3a27",
+          "attempt_token": "<random uuid>",
+          "status": "committing"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "findAndModify",
+        "collection": "categories",
+        "filter": {
+          "name_normalized": "shopping",
+          "lifecycle_status": "active",
+          "revision": {
+            "$gte": 1
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "revision": 1
+          }
+        },
+        "upsert": false,
+        "new": true
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_media_asset_registry",
+        "filter": {
+          "url_hash": "cf32993ba3ae077fa7e7c29dce78e9a3c625a95ad8dad97ad88d5a4ca79f1566",
+          "url": "https://media.example/brands/p16-logo.png",
+          "state": "active"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "revision": 1
+          }
+        },
+        "upsert": false,
+        "new": true
+      },
+      {
+        "op": "insert",
+        "collection": "offers",
+        "document": {
+          "offer_id": 50660217946741,
+          "merchant_id": 50660217946741,
+          "offer_name": "Recorded Create - CPS",
+          "description": "",
+          "preview_url": "https://example.com/recorded-create",
+          "merchant_domains": [],
+          "is_require_approval": 0,
+          "currency": "THB",
+          "logo": "https://media.example/brands/p16-logo.png",
+          "lookup_value": "recorded_create",
+          "validation_terms": 30,
+          "payment_terms": 60,
+          "tracking_period_mode": "auto",
+          "flow_type": "three_step",
+          "datetime_updated": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "datetime_created": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "marketplace_store_offer": true,
+          "categories": "Shopping",
+          "categories_normalized": "shopping",
+          "countries": "Thailand",
+          "countries_iso": [
+            "TH"
+          ],
+          "commissions": [],
+          "special_commissions": [],
+          "tracking_link": "https://example.com/recorded-create",
+          "commission_tracking": "CPS",
+          "tracking_type": "link",
+          "directory_page": "https://example.com/recorded-create",
+          "logo_desktop": "https://media.example/brands/p16-logo.png",
+          "logo_mobile": "https://media.example/brands/p16-logo.png",
+          "offer_name_display": "Recorded Create",
+          "banner": "",
+          "logo_circle": "https://media.example/brands/p16-logo.png",
+          "disabled": true,
+          "commission_store": null,
+          "max_cap": null,
+          "banner_mobile": "",
+          "extra_store": false,
+          "extra_point": 1,
+          "product_type": [],
+          "upsize_start_date": null,
+          "upsize_end_date": null,
+          "upsize_start_time": null,
+          "upsize_end_time": null,
+          "upsize_special_commission": null,
+          "upsize_max_cap": null,
+          "source": "manual",
+          "partner_availability": "unknown",
+          "partner_last_sync_state": "never",
+          "affiliate_network_id": null,
+          "deeplink_store_id": null,
+          "status": "approved",
+          "is_global": false,
+          "is_platform": false,
+          "competitor_rates": [],
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "__v": 0
+        }
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_media_write_commands",
+        "filter": {
+          "request_key": "offer-p16-create-06",
+          "payload_hash": "a15f4244b43e2cde16ec19d67c0a996ac2f90994896bfbcbf3a32cb3fb2a3a27",
+          "attempt_token": "<random uuid>",
+          "status": "committing"
+        },
+        "update": {
+          "$unset": {
+            "lease_expires_at": 1,
+            "last_error": 1
+          },
+          "$set": {
+            "status": "committed",
+            "response": {
+              "owner_id": "2e13404b82754772ddb56a43"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true
+      }
+    ],
+    "offers": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "2e13404b82754772ddb56a43"
+          },
+          "offer_id": 50660217946741,
+          "merchant_id": 50660217946741,
+          "offer_name": "Recorded Create - CPS",
+          "description": "",
+          "preview_url": "https://example.com/recorded-create",
+          "merchant_domains": [],
+          "is_require_approval": 0,
+          "currency": "THB",
+          "logo": "https://media.example/brands/p16-logo.png",
+          "lookup_value": "recorded_create",
+          "validation_terms": 30,
+          "payment_terms": 60,
+          "tracking_period_mode": "auto",
+          "flow_type": "three_step",
+          "datetime_updated": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "datetime_created": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "marketplace_store_offer": true,
+          "categories": "Shopping",
+          "categories_normalized": "shopping",
+          "countries": "Thailand",
+          "countries_iso": [
+            "TH"
+          ],
+          "commissions": [],
+          "special_commissions": [],
+          "tracking_link": "https://example.com/recorded-create",
+          "commission_tracking": "CPS",
+          "tracking_type": "link",
+          "directory_page": "https://example.com/recorded-create",
+          "logo_desktop": "https://media.example/brands/p16-logo.png",
+          "logo_mobile": "https://media.example/brands/p16-logo.png",
+          "offer_name_display": "Recorded Create",
+          "banner": "",
+          "logo_circle": "https://media.example/brands/p16-logo.png",
+          "disabled": true,
+          "commission_store": null,
+          "max_cap": null,
+          "banner_mobile": "",
+          "extra_store": false,
+          "extra_point": 1,
+          "product_type": [],
+          "upsize_start_date": null,
+          "upsize_end_date": null,
+          "upsize_start_time": null,
+          "upsize_end_time": null,
+          "upsize_special_commission": null,
+          "upsize_max_cap": null,
+          "source": "manual",
+          "partner_availability": "unknown",
+          "partner_last_sync_state": "never",
+          "affiliate_network_id": null,
+          "deeplink_store_id": null,
+          "status": "approved",
+          "is_global": false,
+          "is_platform": false,
+          "competitor_rates": [],
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "categories": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "6558c37e0000000000000000"
+          },
+          "name": "Shopping",
+          "name_normalized": "shopping",
+          "lifecycle_status": "active",
+          "revision": 2,
+          "sort_order": 1,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "policy_integrity_states": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "6558c3880000000000000000"
+          },
+          "key": "category-integrity",
+          "migration_version": 2,
+          "status": "ready",
+          "write_epoch": 3,
+          "applied_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "policy_media_asset_registry": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "6558c3920000000000000000"
+          },
+          "url_hash": "cf32993ba3ae077fa7e7c29dce78e9a3c625a95ad8dad97ad88d5a4ca79f1566",
+          "url": "https://media.example/brands/p16-logo.png",
+          "state": "active",
+          "revision": 2,
+          "provider": "r2",
+          "ownership": "command-owned",
+          "owner_key": "offer-create:recorded:logo",
+          "owner_attempt_token": "recorded-attempt-logo",
+          "bucket": "media",
+          "object_key": "brands/recorded/logo/3598ce6f965b2481fe26316c06b30950c46ac7f8e7229f104aa78f579997668d.png",
+          "content_sha256": "3598ce6f965b2481fe26316c06b30950c46ac7f8e7229f104aa78f579997668d",
+          "original_name": "logo.png",
+          "content_type": "image/png",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "policy_media_write_commands": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500106040603000001"
+          },
+          "request_key": "offer-p16-create-06",
+          "payload_hash": "a15f4244b43e2cde16ec19d67c0a996ac2f90994896bfbcbf3a32cb3fb2a3a27",
+          "owner_type": "offer",
+          "owner_id": {
+            "$oid": "2e13404b82754772ddb56a43"
+          },
+          "operation": "offer-create",
+          "status": "committed",
+          "attempt_token": "<random uuid>",
+          "attempts": 1,
+          "planned_assets": [],
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "response": {
+            "owner_id": "2e13404b82754772ddb56a43"
+          }
+        }
+      }
+    ]
+  }
+}

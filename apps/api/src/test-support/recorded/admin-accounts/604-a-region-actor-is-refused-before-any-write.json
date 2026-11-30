@@ -1,0 +1,49 @@
+{
+  "call": {
+    "service": "UserAdminService",
+    "method": "register",
+    "body": {
+      "email": "new.admin@example.invalid",
+      "username": "New Synthetic Admin",
+      "password": "<password B>"
+    },
+    "actor": {
+      "id": "synthetic-manager-14",
+      "label": "manager@example.invalid",
+      "role": "superadmin"
+    },
+    "access": {
+      "scope": {
+        "kind": "region",
+        "regionIds": [
+          "sea"
+        ]
+      },
+      "countrySet": [
+        "TH",
+        "VN",
+        "PH"
+      ]
+    }
+  },
+  "output": {
+    "threw": "ForbiddenException",
+    "status": 403,
+    "response": {
+      "message": "Region leads can only invite country-scoped users.",
+      "error": "Forbidden",
+      "statusCode": 403
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [],
+    "injected": []
+  }
+}

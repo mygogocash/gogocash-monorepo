@@ -10,7 +10,9 @@ import { TermsAcceptanceGuard } from '../legal-documents/terms-acceptance.guard'
 import { NotificationModule } from '../notification/notification.module';
 import { NotificationPreferenceService } from '../notification/notification-preference.service';
 import { PushDispatcherService } from '../notification/push-dispatcher.service';
+import { MissionOrder } from '../offer/schemas/missing-order.schema';
 import { User } from '../user/schemas/user.schema';
+import { Conversion } from '../withdraw/schemas/conversion.schema';
 
 import { AdminSupportInboxNotesController } from './admin-support-inbox-notes.controller';
 import { AdminSupportInboxController } from './admin-support-inbox.controller';
@@ -26,6 +28,13 @@ import { SupportInboxListPort } from './support-inbox-list.port';
 import { MongoSupportInboxNotesAdapter } from './support-inbox-notes.mongo.adapter';
 import { SupportInboxNotesPort } from './support-inbox-notes.port';
 import { SupportInboxNotesService } from './support-inbox-notes.service';
+import { MongoSupportInboxSendAdapter } from './support-inbox-send.mongo.adapter';
+import { SupportInboxSendPort } from './support-inbox-send.port';
+import {
+  MongoSupportInboxStoreAdapter,
+  SUPPORT_INBOX_STORE_PORT_PROVIDER,
+} from './support-inbox-store.mongo.adapter';
+import { SupportInboxStorePort } from './support-inbox-store.port';
 import { MongoSupportInboxThreadAdapter } from './support-inbox-thread.mongo.adapter';
 import { SupportInboxThreadPort } from './support-inbox-thread.port';
 import { SupportInboxModule } from './support-inbox.module';
@@ -439,6 +448,74 @@ describe('SupportInboxModule wiring (S10)', () => {
         }
       ).threadPort,
     ).toBe(moduleRef.get(SupportInboxThreadPort));
+    // #6468 Part 9a: the claim, the hold, the mark and the thread note go
+    // through the send port, and the inbox service holds that one adapter.
+    expect(moduleRef.get(SupportInboxSendPort)).toBeInstanceOf(
+      MongoSupportInboxSendAdapter,
+    );
+    const sendModels = moduleRef.get(SupportInboxSendPort) as unknown as {
+      threads?: unknown;
+      messages?: unknown;
+    };
+    expect(sendModels.threads).toEqual({ __model: SupportThread.name });
+    expect(sendModels.messages).toEqual({ __model: SupportMessage.name });
+    expect(sendModels.threads).not.toBe(sendModels.messages);
+    expect(
+      (
+        moduleRef.get(SupportInboxService) as unknown as {
+          sendPort?: unknown;
+        }
+      ).sendPort,
+    ).toBe(moduleRef.get(SupportInboxSendPort));
+    // #6468 Part 9b: the chat read, the inbound and echo stores, the member
+    // export and erasure and the index build go through the store port, and
+    // the inbox service holds that one adapter and no chat or message model.
+    expect(moduleRef.get(SupportInboxStorePort)).toBeInstanceOf(
+      MongoSupportInboxStoreAdapter,
+    );
+    const storeModels = moduleRef.get(SupportInboxStorePort) as unknown as {
+      threads?: unknown;
+      messages?: unknown;
+    };
+    expect(storeModels.threads).toEqual({ __model: SupportThread.name });
+    expect(storeModels.messages).toEqual({ __model: SupportMessage.name });
+    expect(storeModels.threads).not.toBe(storeModels.messages);
+    const inbox9b = moduleRef.get(SupportInboxService) as unknown as {
+      store?: unknown;
+      threads?: unknown;
+      messages?: unknown;
+      users?: unknown;
+      conversions?: unknown;
+      missingOrders?: unknown;
+    };
+    expect(inbox9b.store).toBe(moduleRef.get(SupportInboxStorePort));
+    expect(inbox9b.threads).toBeUndefined();
+    expect(inbox9b.messages).toBeUndefined();
+    expect(inbox9b.users).toEqual({ __model: User.name });
+    expect(inbox9b.conversions).toEqual({ __model: Conversion.name });
+    expect(inbox9b.missingOrders).toEqual({ __model: MissionOrder.name });
     await moduleRef.close();
+  });
+
+  // #6468 Part 9b: the store adapter takes the thread model first and the
+  // message model second; the inbox service takes only the member,
+  // conversion and missing-order models (named exceptions until #6399,
+  // #6466 and #6403), no chat or message model.
+  it('injects the thread model first and the message model second into the store adapter, and only the three named-exception models into the inbox service', () => {
+    expect(injectedTokensOf(MongoSupportInboxStoreAdapter)).toEqual([
+      getModelToken(SupportThread.name),
+      getModelToken(SupportMessage.name),
+    ]);
+    const registered = registeredModelTokens();
+    expect(registered).toContain(getModelToken(SupportThread.name));
+    expect(registered).toContain(getModelToken(SupportMessage.name));
+    expect(injectedTokensOf(SupportInboxService)).toEqual([
+      getModelToken(User.name),
+      getModelToken(Conversion.name),
+      getModelToken(MissionOrder.name),
+    ]);
+    expect(providersOf(SupportInboxModule)).toContain(
+      SUPPORT_INBOX_STORE_PORT_PROVIDER,
+    );
   });
 });

@@ -1,0 +1,5 @@
+# Record a flag-gated lookup in the argument shape its callers send
+
+- Lesson: When a method takes an optional argument that narrows its first lookup (a field list) and a flag adds a second lookup, read what the production callers pass and record flag-on steps in that shape: one where only the second lookup finds a row, and a twin that answers "free". A change that ties the second lookup to the argument, or drops the argument once the flag is on, must then change an answer.
+- Why: In #6906 every flag-on step of `firebaseLoginHeldByAnotherAccount` used the default field list, but every caller sends `firebaseLoginFieldsToCheck(...)`, which narrows it to `id_firebase` and the field being linked when the uid is the member's own main login. "Ask the retired list only when the fields include `id_password`" (F1) and "with the flag on, ignore the caller's fields" (E1) each passed all 111 tests, command log included. Steps 111 and 112 send the narrowed list with the flag on: F1 answers "free" at 111, where the other member retired the uid, and E1 answers "held" at 112, where the other member holds only a copy in a field the caller did not name.
+- Source: #6906

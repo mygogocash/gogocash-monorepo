@@ -1,0 +1,5 @@
+# Mongoose 9's toJSON() has no id virtual: build a port's expected row with hydrate().toJSON()
+
+- Lesson: Before a port, its PR text or a test name claims what a hydrated answer holds, build it: `Model.hydrate(raw).toJSON()` on a model of `new mongoose.Mongoose()` (no connection). In Mongoose 9.11.4 it has no `id` virtual, `_id` stays an ObjectId, and it adds every schema default the stored row lacks (23 for `users`). Compare each hydrated answer with `toStrictEqual` against that row and each `lean` answer against the stored row: `toMatchObject` passes an `_id` sent as text and a store that answers no defaults.
+- Why: #6926's PR text said hydrated writes "return `toJSON()` so `id` stays" and a MongoDB-only test was named "findOne adds no field the stored row does not hold", while the port drops `id` and adds the defaults; with `toMatchObject`, A14a and A14c (an `_id` as text) passed every test (review M2, N1). Fix round 1's full-row checks kill them on both stores.
+- Source: #6926 (fix round 1, M2)

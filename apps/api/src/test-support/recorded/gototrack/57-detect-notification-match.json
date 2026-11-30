@@ -1,0 +1,262 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/gototrack/detect",
+    "body": {
+      "method": "notification",
+      "notificationText": "Shopee: your order is on the way",
+      "observedAt": "2099-11-15T05:06:11.000Z",
+      "platform": "android"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "255",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ff-/n3r1nb1hNisRRlQd/zi8Ef2Ees\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "matched": true,
+      "merchantId": "merchant-shopee",
+      "merchantName": "Shopee",
+      "brandSlug": "shopee",
+      "offerId": 5031,
+      "networkMerchantId": 103877,
+      "cashbackRate": "7.5%",
+      "confidenceScore": 0.8,
+      "recommendedAction": "activate",
+      "detectionEventId": "f448a6d00401050902000001"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "gogosense_user_settings",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_detection_events",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_activation_events",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_screenshot_jobs",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "findAndModify",
+        "collection": "rate_limit_hits",
+        "filter": {
+          "_id": "gototrack:detect-write::127.0.0.1",
+          "$expr": {
+            "$lt": [
+              {
+                "$size": {
+                  "$filter": {
+                    "input": {
+                      "$ifNull": [
+                        "$hits",
+                        []
+                      ]
+                    },
+                    "as": "h",
+                    "cond": {
+                      "$gt": [
+                        "$$h",
+                        4098401940000
+                      ]
+                    }
+                  }
+                }
+              },
+              30
+            ]
+          }
+        },
+        "update": [
+          {
+            "$set": {
+              "hits": {
+                "$concatArrays": [
+                  {
+                    "$filter": {
+                      "input": {
+                        "$ifNull": [
+                          "$hits",
+                          []
+                        ]
+                      },
+                      "as": "h",
+                      "cond": {
+                        "$gt": [
+                          "$$h",
+                          4098401940000
+                        ]
+                      }
+                    }
+                  },
+                  [
+                    4098402000000
+                  ]
+                ]
+              },
+              "expiresAt": {
+                "$date": "2099-11-15T06:00:00.000Z"
+              }
+            }
+          }
+        ],
+        "upsert": false,
+        "new": true
+      },
+      {
+        "op": "find",
+        "collection": "rate_limit_hits",
+        "filter": {
+          "_id": "gototrack:detect-write::127.0.0.1"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "insert",
+        "collection": "rate_limit_hits",
+        "document": {
+          "hits": [
+            4098402000000
+          ],
+          "expiresAt": {
+            "$date": "2099-11-15T06:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_user_settings",
+        "filter": {
+          "user_id": "64b000000000000000000001"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_merchants",
+        "filter": {
+          "enabled": true
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "insert",
+        "collection": "gogosense_detection_events",
+        "document": {
+          "user_id": "64b000000000000000000001",
+          "detection_method": "notification",
+          "merchant_id": "merchant-shopee",
+          "merchant_name": "Shopee",
+          "brand_slug": "shopee",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "cashback_rate": "7.5%",
+          "confidence_score": 0.8,
+          "matched": true,
+          "notification_text": "Shopee: your order is on the way",
+          "observed_at": {
+            "$date": "2099-11-15T05:06:11.000Z"
+          },
+          "platform": "android",
+          "recommended_action": "activate",
+          "expires_at": {
+            "$date": "2100-02-13T05:06:11.000Z"
+          },
+          "createdAt": {
+            "$date": "2099-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-11-15T05:00:00.000Z"
+          },
+          "__v": 0
+        }
+      }
+    ],
+    "AnalyticsService.capture": [
+      [
+        [
+          "gototrack_merchant_detected",
+          {
+            "platform": "api",
+            "userId": "64b000000000000000000001"
+          },
+          {
+            "merchant_id": "merchant-shopee",
+            "detection_method": "notification",
+            "confidence": 0.8
+          }
+        ]
+      ]
+    ],
+    "TrackingTapService": [],
+    "rows:gogosense_user_settings": [],
+    "rows:gogosense_detection_events": [
+      {
+        "op": "inserted",
+        "row": {
+          "user_id": "64b000000000000000000001",
+          "detection_method": "notification",
+          "merchant_id": "merchant-shopee",
+          "merchant_name": "Shopee",
+          "brand_slug": "shopee",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "cashback_rate": "7.5%",
+          "confidence_score": 0.8,
+          "matched": true,
+          "notification_text": "Shopee: your order is on the way",
+          "observed_at": {
+            "$date": "2099-11-15T05:06:11.000Z"
+          },
+          "platform": "android",
+          "recommended_action": "activate",
+          "expires_at": {
+            "$date": "2100-02-13T05:06:11.000Z"
+          },
+          "createdAt": {
+            "$date": "2099-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "rows:gogosense_activation_events": [],
+    "rows:gogosense_screenshot_jobs": []
+  }
+}

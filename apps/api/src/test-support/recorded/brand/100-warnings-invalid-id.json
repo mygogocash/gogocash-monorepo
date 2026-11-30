@@ -1,0 +1,28 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/brand/not-an-id/delete-warnings"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "151",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"97-J1M8S++1wKCcM8uKv2z1znHfbTk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The brand id you provided is not valid.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/brand/not-an-id/delete-warnings"
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": []
+  }
+}

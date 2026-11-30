@@ -1,0 +1,187 @@
+{
+  "call": {
+    "method": "gatherForUser",
+    "userId": "64a1000000000000000000a1"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "supportThreads": [
+        {
+          "channel": "in_app",
+          "status": "self_serve",
+          "createdAt": {
+            "$date": "2026-11-12T05:00:00.000Z"
+          },
+          "lastInboundAt": {
+            "$date": "2026-11-15T03:00:00.000Z"
+          },
+          "lastMessageAt": {
+            "$date": "2026-11-15T03:00:00.000Z"
+          },
+          "closedAt": null,
+          "resolvedVia": null,
+          "csat": null,
+          "supportBlockedUntil": null,
+          "block": null
+        },
+        {
+          "channel": "messenger",
+          "status": "waiting_customer",
+          "createdAt": null,
+          "lastInboundAt": {
+            "$date": "2026-11-14T23:00:00.000Z"
+          },
+          "lastMessageAt": null,
+          "closedAt": null,
+          "resolvedVia": null,
+          "csat": null,
+          "supportBlockedUntil": null,
+          "block": null
+        },
+        {
+          "channel": "line_oa",
+          "status": "closed",
+          "createdAt": {
+            "$date": "2026-11-12T05:00:00.000Z"
+          },
+          "lastInboundAt": {
+            "$date": "2026-11-15T03:00:00.000Z"
+          },
+          "lastMessageAt": {
+            "$date": "2026-11-15T03:00:00.000Z"
+          },
+          "closedAt": {
+            "$date": "2026-11-14T05:00:00.000Z"
+          },
+          "resolvedVia": "staff",
+          "csat": {
+            "score": "helpful",
+            "reason": null,
+            "at": {
+              "$date": "2026-11-14T09:00:00.000Z"
+            }
+          },
+          "supportBlockedUntil": {
+            "$date": "2026-11-20T05:00:00.000Z"
+          },
+          "block": {
+            "reason": "made up block reason",
+            "at": {
+              "$date": "2026-11-14T05:00:00.000Z"
+            }
+          }
+        }
+      ],
+      "supportMessages": [
+        {
+          "channel": "line_oa",
+          "direction": "inbound",
+          "kind": "text",
+          "body": "made up message 15",
+          "topic": null,
+          "contextType": null,
+          "outcome": null,
+          "attachmentCount": 0,
+          "createdAt": {
+            "$undefined": true
+          }
+        },
+        {
+          "channel": "in_app",
+          "direction": "outbound",
+          "kind": "text",
+          "body": "made up message 11",
+          "topic": null,
+          "contextType": null,
+          "outcome": null,
+          "attachmentCount": 0,
+          "deliveryState": "sent",
+          "createdAt": {
+            "$date": "2026-11-15T00:00:00.000Z"
+          }
+        },
+        {
+          "channel": "in_app",
+          "direction": "outbound",
+          "kind": "text",
+          "body": "made up message 12",
+          "topic": null,
+          "contextType": null,
+          "outcome": null,
+          "attachmentCount": 0,
+          "deliveryState": "pending",
+          "createdAt": {
+            "$date": "2026-11-15T00:00:00.000Z"
+          }
+        },
+        {
+          "channel": "in_app",
+          "direction": "inbound",
+          "kind": "text",
+          "body": "made up message 13",
+          "topic": "missing_cashback",
+          "contextType": null,
+          "outcome": null,
+          "attachmentCount": 0,
+          "createdAt": {
+            "$date": "2026-11-15T01:00:00.000Z"
+          }
+        },
+        {
+          "channel": "line_oa",
+          "direction": "inbound",
+          "kind": "text",
+          "body": "made up message 20",
+          "topic": null,
+          "contextType": null,
+          "outcome": null,
+          "attachmentCount": 0,
+          "createdAt": {
+            "$date": "2026-11-15T02:00:00.000Z"
+          }
+        },
+        {
+          "channel": {
+            "$undefined": true
+          },
+          "direction": "outbound",
+          "kind": "system",
+          "body": "made up message 16",
+          "topic": null,
+          "contextType": null,
+          "outcome": null,
+          "attachmentCount": 0,
+          "deliveryState": "sent",
+          "createdAt": {
+            "$date": "2026-11-15T03:00:00.000Z"
+          }
+        },
+        {
+          "channel": "messenger",
+          "direction": "outbound",
+          "kind": "text",
+          "body": "made up message 14",
+          "topic": null,
+          "contextType": "missing_order",
+          "outcome": "helped",
+          "attachmentCount": 2,
+          "deliveryState": "failed",
+          "createdAt": {
+            "$date": "2026-11-15T04:00:00.000Z"
+          }
+        }
+      ]
+    }
+  },
+  "effects": {
+    "logs": [],
+    "threads": [],
+    "messages": [],
+    "notes": [],
+    "commands": [
+      "{\"find\":\"support_threads\",\"filter\":{\"$or\":[{\"gogocash_user_id\":{\"$oid\":\"64a1000000000000000000a1\"}},{\"channel\":\"in_app\",\"channel_user_id\":\"64a1000000000000000000a1\"}]}}",
+      "{\"find\":\"support_messages\",\"filter\":{\"thread_id\":{\"$in\":[{\"$oid\":\"64c000000000000000000005\"},{\"$oid\":\"64c000000000000000000007\"},{\"$oid\":\"64c000000000000000000006\"}]}},\"sort\":{\"createdAt\":1,\"_id\":1}}"
+    ]
+  }
+}

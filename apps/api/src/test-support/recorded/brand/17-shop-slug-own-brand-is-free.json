@@ -1,0 +1,27 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/brand/shop-slug-check?slug=taken-shop&brand_id=00000000000000000000000b"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "52",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"34-v1zbbN5uEDdVVMI729C/wHCYqhU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "slug": "taken-shop",
+      "available": true,
+      "reason": null
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": []
+  }
+}

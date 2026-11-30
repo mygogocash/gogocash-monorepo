@@ -1,0 +1,5 @@
+# A pull request's Depot check runs sit on its head, not on the merge-ref commit it scanned
+
+- Lesson: To reuse a pull request's Depot result on a main push, read the check runs on the pull request head (`commits/<sha>/pulls` names it) and prove the tree through that head: main's parent is an ancestor of the head (`compare/<parent>...<head>`, `behind_by` 0), the head's tree is main's tree, and the activity log shows no force push or deletion of main since the head was made or the pull request opened, whichever is earlier (a re-run keeps the merge its first run built, and one head can belong to more than one pull request). Never look for checks on the merge-ref commit, and never take the pull request from the commit subject.
+- Why: Depot scans GitHub's merge-ref commit but posts its check runs on the head; the merge-ref commit has none (#7031: run `83t9xnm9vs` scanned `94cc8ac4`), and GitHub deletes `refs/pull/<n>/merge` at merge, so a rule written against the merge ref cannot be built with `github.token`. Also, a merge-button push to main is logged as `pr_merge`, not `push`, in the activity log.
+- Source: #7020 cut 4 (stop report and round 2, 25 Nov 2026)

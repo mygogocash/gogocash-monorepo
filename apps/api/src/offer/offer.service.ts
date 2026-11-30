@@ -18,7 +18,7 @@ import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import type { Cache } from 'cache-manager';
 import { InjectModel } from '@nestjs/mongoose';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
-import { type ClientSession, Model, type QueryFilter, Types } from 'mongoose';
+import { Model, Types } from 'mongoose';
 import { createHash, randomUUID } from 'node:crypto';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
@@ -101,6 +101,7 @@ import {
   OfferPublicCmsReadPort,
   type CuratedListRow,
 } from './offer-public-cms-read.port';
+import { OfferSearchCatalogueReadPort } from './offer-search-catalogue-read.port';
 import { OfferStoragePort } from './offer-storage.port';
 import { Coupon } from './schemas/coupon.schema';
 import { UpdateCouponDto } from './dto/update-offer.dto';
@@ -191,11 +192,9 @@ import {
   sortLandingRails,
 } from './landing-rail.contract';
 import { MISSION_ORDER_SCHEMA_VERSION } from './schemas/missing-order.schema';
-import { TrackingTap } from 'src/tracking-tap/schemas/tracking-tap.schema';
-import {
-  offerDeleteBlockedBody,
-  offerHistoryFilters,
-} from './offer-delete-guard';
+import { OfferCreatePort } from './offer-create.port';
+import { offerDeleteBlockedBody } from './offer-delete-guard';
+import { OfferDeletePort } from './offer-delete.port';
 import {
   buildMissionOrderCustomerSnapshot,
   buildMissionOrderDedupeKey,
@@ -239,7 +238,6 @@ import {
 } from './customer-offer-names';
 import { BrandNameLookupPort } from './brand-name-lookup.port';
 import {
-  MARKET_DEDUPE_BRAND_SELECT,
   type MarketDedupeBrand,
   type MarketDedupeCandidate,
   selectMarketDuplicateLosers,
@@ -544,13 +542,15 @@ function invalidCouponField(field: string): never {
  * `undefined`.
  */
 /**
- * #6463 Part 15: a coupon save's run, failed. `TransactionPort.run` reports a
- * duplicate key that leaves the run as `DuplicateKeyError` (#6557); before the
- * move the store's own error reached the caller. Neither the coupons nor the
- * activity events have a unique index today, but the cause is thrown again so
- * the caller gets the very object it got before (and the exception filter
- * logs the same line), as the policy media write does (#6462 Part 6). Any
- * other error leaves as it came.
+ * #6463 Part 15: a coupon save's run, failed (Parts 16 and 17 use it too, for
+ * the admin offer create's two runs and the programme delete's).
+ * `TransactionPort.run` reports a duplicate key that leaves the run as
+ * `DuplicateKeyError` (#6557); before the move the store's own error reached
+ * the caller. Neither the coupons nor the activity events have a unique index
+ * today (the offers do: `_id`, and `source` with `offer_id`), but the cause is
+ * thrown again so the caller gets the very object it got before (and the
+ * exception filter logs the same line), as the policy media write does
+ * (#6462 Part 6). Any other error leaves as it came.
  */
 function rethrowStoreDuplicate(error: unknown): never {
   if (error instanceof DuplicateKeyError) throw error.cause ?? error;
@@ -902,13 +902,26 @@ export class OfferService implements OnApplicationBootstrap {
   private readonly adminActivity?: AdminActivityService;
 
   /**
-   * #3112 — tap history for the programme delete guard. Property-injected for
-   * the constructor-arity reason given on `affiliateProviders`. Not
-   * @Optional(): OfferModule registers the model, and a guard that silently
-   * skipped taps would let a programme with history be deleted.
+   * The programme delete (#6463 Part 17): the offer reads, the two guarded
+   * deletes, the favorites, Top brands and search boost cascade, and the
+   * #3112 history guard's reads (orders, Shop now taps, saved links, claims).
+   * Property-injected for the constructor-arity reason given on
+   * `affiliateProviders`. Not @Optional(): OfferModule provides the port, and
+   * a guard that silently skipped a read would let a programme with history
+   * be deleted.
    */
-  @InjectModel(TrackingTap.name)
-  private readonly trackingTapModel!: Model<TrackingTap>;
+  @Inject(OfferDeletePort)
+  private readonly offerDelete!: OfferDeletePort;
+
+  /**
+   * The admin offer create (#6463 Part 16): the legacy create, the fenced
+   * create in `persist` and the owner read the durable media write sends on
+   * a replay. Property-injected for the constructor-arity reason given on
+   * `affiliateProviders`. Not @Optional(): OfferModule provides the port, so
+   * a missing one fails boot.
+   */
+  @Inject(OfferCreatePort)
+  private readonly offerCreate!: OfferCreatePort;
 
   /**
    * Live country registry for public CMS `?country=` accept. Optional so
@@ -1022,6 +1035,15 @@ export class OfferService implements OnApplicationBootstrap {
    */
   @Inject(OfferPublicCmsReadPort)
   private readonly publicCms!: OfferPublicCmsReadPort;
+
+  /**
+   * The search ranking's rule reads (blacklist, boost rules, featured terms),
+   * the featured-terms list and the market dedupe's brand read (#6463).
+   * Property-injected like `categoryRead`. OfferModule provides the port, so a
+   * missing one fails boot.
+   */
+  @Inject(OfferSearchCatalogueReadPort)
+  private readonly searchCatalogue!: OfferSearchCatalogueReadPort;
 
   private async registeredCmsCodes(): Promise<readonly string[]> {
     if (!this.countries) {
@@ -1218,13 +1240,10 @@ export class OfferService implements OnApplicationBootstrap {
       ),
     ];
     const brands = brandIds.length
-      ? ((await this.brandModel
-          .find({ _id: { $in: brandIds }, disabled: { $ne: true } } as any)
-          .select(MARKET_DEDUPE_BRAND_SELECT)
-          .lean()) as unknown as Array<MarketDedupeBrand & { _id: unknown }>)
+      ? await this.searchCatalogue.findMarketDedupeBrands(brandIds)
       : [];
     const brandById = new Map<string, MarketDedupeBrand>(
-      (brands ?? []).map((brand) => [String(brand._id), brand]),
+      brands.map((brand) => [String(brand._id), brand]),
     );
     return selectMarketDuplicateLosers(rows, country, brandById);
   }
@@ -1240,14 +1259,8 @@ export class OfferService implements OnApplicationBootstrap {
       return offers;
     }
 
-    const [blacklist, boosts, featured] = await Promise.all([
-      this.searchBlacklistModel.find().lean(),
-      this.searchBoostModel.find({ is_active: { $ne: false } }).lean(),
-      this.featuredSearchModel
-        .find({ is_active: { $ne: false } })
-        .sort({ sort_order: 1 })
-        .lean(),
-    ]);
+    const { blacklist, boosts, featured } =
+      await this.searchCatalogue.findSearchRankingRules();
 
     if (
       blacklist.some((entry) =>
@@ -1371,10 +1384,7 @@ export class OfferService implements OnApplicationBootstrap {
   }
 
   async getFeaturedSearchTerms() {
-    const data = await this.featuredSearchModel
-      .find({ is_active: { $ne: false } })
-      .sort({ sort_order: 1 })
-      .lean();
+    const data = await this.searchCatalogue.findActiveFeaturedTerms();
     return { data };
   }
 
@@ -1509,7 +1519,7 @@ export class OfferService implements OnApplicationBootstrap {
       countries?: string | null;
     } | null = null;
     if (!isHqCountrySet(access.countrySet) || actor?.id) {
-      existing = await this.offerModel.findById(id).lean();
+      existing = (await this.offerDelete.findOffer(id)) as typeof existing;
       if (!isHqCountrySet(access.countrySet)) {
         if (!existing) {
           throw new NotFoundException('Offer not found');
@@ -1519,46 +1529,28 @@ export class OfferService implements OnApplicationBootstrap {
     }
     const result = await this.categoryIntegrity.withNormalWrite({
       legacy: async () => {
-        const offerObjectId = new Types.ObjectId(id);
-        const target = await this.offerModel.findById(id).lean();
+        const target = await this.offerDelete.findOffer(id);
         if (target) {
-          await this.assertOfferMayBeDeleted(
-            offerObjectId,
-            target as unknown as Record<string, unknown>,
-          );
+          await this.assertOfferMayBeDeleted(id, target, null);
         }
-        const deletedOffer = await this.offerModel.findOneAndDelete({
-          _id: offerObjectId,
-          $nor: [
-            {
-              source: 'manual',
-              provider_offer_id: { $type: 'number' },
-              provider_merchant_id: { $type: 'number' },
-            },
-          ],
-        } as unknown as QueryFilter<Offer>);
-        if (!deletedOffer) {
-          const survivingOffer = await this.offerModel.findById(id);
-          if (!survivingOffer) {
+        // One step: the delete refuses a provider-bound programme itself, so
+        // a change after the read above cannot free a provider identity.
+        const deleted =
+          await this.offerDelete.deleteOfferUnlessProviderBound(id);
+        if (!deleted) {
+          const survives = await this.offerDelete.offerIsStored(id);
+          if (!survives) {
             throw new NotFoundException('Offer not found');
           }
           throw new ConflictException(
             'Provider-bound manual offers must be disabled, not deleted',
           );
         }
+        // Outside a transaction the three writes go together.
         await Promise.all([
-          this.favoriteOfferModel.deleteMany({ offer_id: offerObjectId }),
-          this.topBrandConfigModel.updateOne(
-            {},
-            {
-              $pull: {
-                brands: { offerId: id },
-                brandsDesktop: { offerId: id },
-                brandsMobile: { offerId: id },
-              },
-            },
-          ),
-          this.searchBoostModel.deleteMany({ offer_id: id }),
+          this.offerDelete.deleteFavorites(id, null),
+          this.offerDelete.removeFromTopBrands(id, null),
+          this.offerDelete.deleteSearchBoosts(id, null),
         ]);
         return { message: 'Offer deleted successfully' };
       },
@@ -1587,85 +1579,54 @@ export class OfferService implements OnApplicationBootstrap {
     const offerObjectId = new Types.ObjectId(id);
     const cleanupRequestKey = `offer-delete:${id}:v1`;
     try {
-      await this.categoryIntegrity.withIntegrityMutation(async (session) => {
-        const offer = await this.offerModel
-          .findById(id)
-          .session(session)
-          .lean();
-        if (!offer) return;
-        await this.assertOfferMayBeDeleted(
-          offerObjectId,
-          offer as unknown as Record<string, unknown>,
-          session,
-        );
-        const assets = commandOwnedOfferAssets(
-          offer as unknown as Record<string, unknown>,
-        );
-        if (assets.length > 0) {
-          await this.policyMediaCleanup.journalCommandOwnedAssets(
-            {
-              owner_type: 'offer',
-              owner_id: offerObjectId,
-              request_key: cleanupRequestKey,
-              payload_hash: policyMediaWritePayloadHash({
-                operation: 'offer-delete',
-                owner_id: id,
-                assets: assets.map((asset) => ({
-                  owner_key: asset.owner_key,
-                  owner_attempt_token: asset.owner_attempt_token,
-                  object_key: asset.object_key,
-                  url: asset.url,
-                  sha256: asset.sha256,
-                })),
-              }),
-              attempt_token: cleanupRequestKey,
-              reason: 'content-delete',
-              assets,
-            },
-            session,
-          );
-        }
-        // MongoDB forbids parallel operations on one transaction session.
-        await this.favoriteOfferModel.deleteMany(
-          { offer_id: offerObjectId },
-          { session },
-        );
-        await this.topBrandConfigModel.updateOne(
-          {},
-          {
-            $pull: {
-              brands: { offerId: id },
-              brandsDesktop: { offerId: id },
-              brandsMobile: { offerId: id },
-            },
-          },
-          { session },
-        );
-        await this.searchBoostModel.deleteMany({ offer_id: id }, { session });
-        const deleted = await this.offerModel.deleteOne(
-          {
-            _id: offerObjectId,
-            $nor: [
+      // The run's rejection goes through `rethrowStoreDuplicate`: before the
+      // move the session bridge handed a store duplicate back as the store's
+      // own error, and the caller still gets that object (#6463 Part 15).
+      await this.categoryIntegrity
+        .withIntegrityMutationWithTx(async (tx) => {
+          const offer = await this.offerDelete.findOffer(id, tx);
+          if (!offer) return;
+          await this.assertOfferMayBeDeleted(id, offer, tx);
+          const assets = commandOwnedOfferAssets(offer);
+          if (assets.length > 0) {
+            await this.policyMediaCleanup.journalCommandOwnedAssets(
               {
-                source: 'manual',
-                provider_offer_id: { $type: 'number' },
-                provider_merchant_id: { $type: 'number' },
+                owner_type: 'offer',
+                owner_id: offerObjectId,
+                request_key: cleanupRequestKey,
+                payload_hash: policyMediaWritePayloadHash({
+                  operation: 'offer-delete',
+                  owner_id: id,
+                  assets: assets.map((asset) => ({
+                    owner_key: asset.owner_key,
+                    owner_attempt_token: asset.owner_attempt_token,
+                    object_key: asset.object_key,
+                    url: asset.url,
+                    sha256: asset.sha256,
+                  })),
+                }),
+                attempt_token: cleanupRequestKey,
+                reason: 'content-delete',
+                assets,
               },
-            ],
-          } as unknown as QueryFilter<Offer>,
-          { session },
-        );
-        if (deleted.deletedCount !== 1) {
-          throw new ConflictException('Offer changed; refresh and retry');
-        }
-      });
+              tx,
+            );
+          }
+          // MongoDB forbids parallel operations on one transaction session.
+          await this.offerDelete.deleteFavorites(id, tx);
+          await this.offerDelete.removeFromTopBrands(id, tx);
+          await this.offerDelete.deleteSearchBoosts(id, tx);
+          const deleted =
+            await this.offerDelete.deleteOfferUnlessProviderBoundInRun(id, tx);
+          if (!deleted) {
+            throw new ConflictException('Offer changed; refresh and retry');
+          }
+        })
+        .catch(rethrowStoreDuplicate);
     } catch (error) {
       let authoritativeOwner: unknown;
       try {
-        authoritativeOwner = await this.offerModel
-          .findById(id)
-          .read('primary')
-          .lean();
+        authoritativeOwner = await this.offerDelete.findOfferOnPrimary(id);
       } catch {
         throw new ServiceUnavailableException({
           statusCode: 503,
@@ -1707,12 +1668,15 @@ export class OfferService implements OnApplicationBootstrap {
    * programme, claims stay fileable and a partner sync does not re-add it.
    *
    * Reads run one after another: MongoDB forbids parallel operations on one
-   * transaction session. Each is a `limit 1` existence read.
+   * transaction session. Each is a `limit 1` existence read, in the run when
+   * `tx` is its token and outside any when it is null (the legacy delete). A
+   * kind of history the programme cannot have is not read (the port's rule),
+   * and a saved link is not read once a tap is found.
    */
   private async assertOfferMayBeDeleted(
-    offerObjectId: Types.ObjectId,
-    offer: Record<string, unknown>,
-    session?: ClientSession,
+    offerId: string,
+    offer: Readonly<Record<string, unknown>>,
+    tx: TransactionToken | null,
   ): Promise<void> {
     if (
       offer.source === 'manual' &&
@@ -1723,35 +1687,11 @@ export class OfferService implements OnApplicationBootstrap {
         'Provider-bound manual offers must be disabled, not deleted',
       );
     }
-    const filters = offerHistoryFilters(offerObjectId, offer);
-    const found = async (
-      query: {
-        session(value: ClientSession | null): { exec(): Promise<unknown> };
-      } | null,
-    ): Promise<boolean> =>
-      query !== null && (await query.session(session ?? null).exec()) !== null;
-    const orders = await found(
-      filters.orders &&
-        this.conversionModel.exists(filters.orders as QueryFilter<Conversion>),
-    );
+    const orders = await this.offerDelete.hasOrders(offerId, offer, tx);
     const taps =
-      (await found(
-        filters.trackingTaps &&
-          this.trackingTapModel.exists(
-            filters.trackingTaps as QueryFilter<TrackingTap>,
-          ),
-      )) ||
-      (await found(
-        filters.savedLinks &&
-          this.deeplinkModel.exists(
-            filters.savedLinks as QueryFilter<Deeplink>,
-          ),
-      ));
-    const claims = await found(
-      this.missionOrderModel.exists(
-        filters.claims as QueryFilter<MissionOrder>,
-      ),
-    );
+      (await this.offerDelete.hasTrackingTaps(offerId, offer, tx)) ||
+      (await this.offerDelete.hasSavedLinks(offerId, offer, tx));
+    const claims = await this.offerDelete.hasClaims(offerId, tx);
     if (orders || taps || claims) {
       throw new ConflictException(
         offerDeleteBlockedBody({ orders, taps, claims }),
@@ -1853,7 +1793,7 @@ export class OfferService implements OnApplicationBootstrap {
         const manualId = Date.now();
         const commissionStore = parseOptionalNumber(body.commission_store);
         const maxCap = parseOptionalNumber(body.max_cap);
-        return this.offerModel.create({
+        const fields = {
           offer_id: manualId,
           merchant_id: manualId,
           offer_name: `${brandName} - CPS`,
@@ -1915,7 +1855,8 @@ export class OfferService implements OnApplicationBootstrap {
           custom_terms: customTerms,
           note_to_user: noteToUser,
           ...trackingPeriodFields,
-        });
+        };
+        return this.offerCreate.create(fields, null);
       },
       enforced: async () => {
         await this.categoryIntegrity.assertPolicyCategoryAssignmentReady(
@@ -2009,15 +1950,20 @@ export class OfferService implements OnApplicationBootstrap {
           note_to_user: noteToUser,
           ...trackingPeriodFields,
         };
+        // The fenced create, in the run whose token it is given: the
+        // category assignment, a registry touch per payload URL, then the
+        // offer (#6463 Part 16). It runs in a `withIntegrityMutationWithTx`
+        // run or in the durable media write's commit run, which may run it
+        // more than once; it never catches a store error.
         const persist = async (
           assets: PolicyMediaWriteAssets,
-          session: import('mongoose').ClientSession,
+          tx: TransactionToken,
         ) => {
           const assignment =
-            await this.categoryIntegrity.policyCategoryAssignmentInSession(
+            await this.categoryIntegrity.policyCategoryAssignment(
               policyCategoryId,
               categories,
-              session,
+              tx,
             );
           const uploadedLogo = assets.logo;
           const uploadedBanner = assets.banner;
@@ -2051,13 +1997,9 @@ export class OfferService implements OnApplicationBootstrap {
               payload.logo_circle,
             ].filter((value): value is string => Boolean(value)),
           )) {
-            await this.policyMediaRegistry.touchAttachInSession(url, session);
+            await this.policyMediaRegistry.touchAttach(url, tx);
           }
-          const created = await this.offerModel.create(
-            [payload as unknown as Offer],
-            { session },
-          );
-          return created[0]!;
+          return this.offerCreate.create(payload, tx);
         };
 
         const uploads = [
@@ -2080,12 +2022,15 @@ export class OfferService implements OnApplicationBootstrap {
               ]
             : []),
         ];
+        // Each run's rejection goes through `rethrowStoreDuplicate`: before
+        // the move a store duplicate reached the caller as the store's own
+        // error (the session bridge and `execute`), and it still does.
         if (uploads.length === 0 && !explicitRequestKey) {
-          return this.categoryIntegrity.withIntegrityMutation((session) =>
-            persist({}, session),
-          );
+          return this.categoryIntegrity
+            .withIntegrityMutationWithTx((tx) => persist({}, tx))
+            .catch(rethrowStoreDuplicate);
         }
-        return this.policyMediaWrite.execute({
+        const written = this.policyMediaWrite.executeWithTx({
           requestKey,
           payloadHash: policyMediaWritePayloadHash({
             request_key: requestKey,
@@ -2132,10 +2077,11 @@ export class OfferService implements OnApplicationBootstrap {
           ownerId: offerOwnerId,
           operation: 'offer-create',
           uploads,
-          commit: persist,
+          commit: (assets, tx) => persist(assets, tx),
           readCommittedOwner: () =>
-            this.offerModel.findById(offerOwnerId).read('primary').exec(),
+            this.offerCreate.committedOffer(offerOwnerId.toHexString()),
         });
+        return written.catch(rethrowStoreDuplicate);
       },
     });
 
@@ -2628,12 +2574,7 @@ export class OfferService implements OnApplicationBootstrap {
       ),
     ];
     const brands = brandIds.length
-      ? await this.brandModel
-          .find({ _id: { $in: brandIds }, disabled: { $ne: true } } as any)
-          .select(
-            'brand_name logo logo_asset logo_circle logo_circle_asset banner banner_asset',
-          )
-          .lean()
+      ? await this.publicCms.findCardBrands(brandIds)
       : [];
     const brandById = new Map(
       brands.map((brand) => [String((brand as { _id: unknown })._id), brand]),
@@ -2641,7 +2582,7 @@ export class OfferService implements OnApplicationBootstrap {
     return rows.map((row) => {
       const brandId = row.brand_id;
       const brand = brandId
-        ? (brandById.get(String(brandId)) as Brand | undefined)
+        ? (brandById.get(String(brandId)) as unknown as Brand | undefined)
         : undefined;
       const candidateRow =
         options.preserveAdminPartnerFallback && !brandId

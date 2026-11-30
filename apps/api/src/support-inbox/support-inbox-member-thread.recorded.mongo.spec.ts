@@ -35,6 +35,8 @@ import {
   type SupportThreadDocument,
 } from './schemas/support-thread.schema';
 import { MongoSupportInboxListAdapter } from './support-inbox-list.mongo.adapter';
+import { MongoSupportInboxSendAdapter } from './support-inbox-send.mongo.adapter';
+import { MongoSupportInboxStoreAdapter } from './support-inbox-store.mongo.adapter';
 import { MongoSupportInboxThreadAdapter } from './support-inbox-thread.mongo.adapter';
 import { SupportInboxService } from './support-inbox.service';
 import { MongoSupportLineAutoAckAdapter } from './support-line-auto-ack.mongo.adapter';
@@ -446,14 +448,14 @@ describeLocalMongo('support inbox member chat, recorded (#6468 Part 8)', () => {
       MissionOrderSchema,
     );
     service = new SupportInboxService(
-      threads,
-      messages,
       users,
       conversions as never,
       missingOrders as never,
       new MongoSupportLineAutoAckAdapter(threads, messages, users),
       new MongoSupportInboxListAdapter(threads, users),
       new MongoSupportInboxThreadAdapter(threads, messages, users),
+      new MongoSupportInboxSendAdapter(threads, messages),
+      new MongoSupportInboxStoreAdapter(threads, messages),
     );
     // The unique fences, as production has them. Once built, the ready check
     // sends nothing, so no step records an index command.

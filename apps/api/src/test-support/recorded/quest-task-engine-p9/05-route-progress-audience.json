@@ -1,0 +1,216 @@
+{
+  "call": {
+    "route": "GET /point/quest-progress",
+    "user": "000000000000000000000001",
+    "gate": "membership_tiers"
+  },
+  "output": {
+    "ok": {
+      "eligible": [
+        {
+          "quest_id": "000000000000000000000004",
+          "reward_model": "task_v2",
+          "config_revision": 1,
+          "window": {
+            "start_at": "2026-07-01T00:00:00.000Z",
+            "end_at": "2026-07-31T16:59:59.999Z",
+            "timezone": "Asia/Bangkok"
+          },
+          "tasks": [
+            {
+              "task_key": "task_friend_referral_001",
+              "task_type": "friend_referral",
+              "points": 100,
+              "wording_en": "Refer a friend",
+              "wording_th": "Refer a friend",
+              "completion_rule": "account_created",
+              "progress": {
+                "state": "not_started",
+                "current": 0,
+                "target": null,
+                "unit": "referral",
+                "completion_count": 0,
+                "completed_at": null,
+                "award_epoch": 0,
+                "active_awarded_points": 0,
+                "cap_reached": false,
+                "cap_reason": null
+              }
+            }
+          ]
+        }
+      ],
+      "hidden": [],
+      "hiddenExpired": []
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "reward_model": "task_v2",
+          "publication_status": {
+            "$ne": "draft"
+          },
+          "status": {
+            "$ne": "close"
+          },
+          "start_date": {
+            "$lte": {
+              "$date": "2026-07-17T05:00:00.000Z"
+            }
+          },
+          "end_date": {
+            "$gte": {
+              "$date": "2026-07-17T05:00:00.000Z"
+            }
+          }
+        },
+        "limit": null,
+        "sort": {
+          "start_date": 1
+        },
+        "projection": null,
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "memberships",
+        "filter": {
+          "user_id": {
+            "$oid": "000000000000000000000001"
+          },
+          "tier_id": {
+            "$in": [
+              {
+                "$oid": "000000000000000000000008"
+              }
+            ]
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "quest_task_progress",
+        "filter": {
+          "quest_id": {
+            "$oid": "000000000000000000000004"
+          },
+          "beneficiary_user_id": {
+            "$oid": "000000000000000000000001"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "reward_model": "task_v2",
+          "publication_status": {
+            "$ne": "draft"
+          },
+          "status": {
+            "$ne": "close"
+          },
+          "start_date": {
+            "$lte": {
+              "$date": "2026-07-17T05:00:00.000Z"
+            }
+          },
+          "end_date": {
+            "$gte": {
+              "$date": "2026-07-17T05:00:00.000Z"
+            }
+          }
+        },
+        "limit": null,
+        "sort": {
+          "start_date": 1
+        },
+        "projection": null,
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "memberships",
+        "filter": {
+          "user_id": {
+            "$oid": "000000000000000000000009"
+          },
+          "tier_id": {
+            "$in": [
+              {
+                "$oid": "000000000000000000000008"
+              }
+            ]
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "reward_model": "task_v2",
+          "publication_status": {
+            "$ne": "draft"
+          },
+          "status": {
+            "$ne": "close"
+          },
+          "start_date": {
+            "$lte": {
+              "$date": "2026-07-17T05:00:00.000Z"
+            }
+          },
+          "end_date": {
+            "$gte": {
+              "$date": "2026-07-17T05:00:00.000Z"
+            }
+          }
+        },
+        "limit": null,
+        "sort": {
+          "start_date": 1
+        },
+        "projection": null,
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "memberships",
+        "filter": {
+          "user_id": {
+            "$oid": "000000000000000000000012"
+          },
+          "tier_id": {
+            "$in": [
+              {
+                "$oid": "000000000000000000000008"
+              }
+            ]
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": false
+      }
+    ],
+    "rows": {}
+  }
+}

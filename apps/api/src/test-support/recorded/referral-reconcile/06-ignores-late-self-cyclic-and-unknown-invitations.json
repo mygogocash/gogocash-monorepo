@@ -1,0 +1,425 @@
+{
+  "call": {
+    "entry": "cron",
+    "cronEnabled": "true",
+    "apply": "true",
+    "at": "2099-01-15T17:30:00.000Z"
+  },
+  "output": {
+    "$undefined": true
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "referralvisits",
+        "filter": {
+          "converted_user_id": {
+            "$ne": null
+          },
+          "referral_code": {
+            "$type": "string",
+            "$gt": ""
+          }
+        },
+        "limit": 10000,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "$or": [
+            {
+              "referred_by": {
+                "$exists": false
+              }
+            },
+            {
+              "referred_by": ""
+            },
+            {
+              "referred_by": null
+            }
+          ],
+          "_id": {
+            "$in": [
+              {
+                "$oid": "646703000000000000000003"
+              },
+              {
+                "$oid": "646703000000000000000004"
+              },
+              {
+                "$oid": "646703000000000000000006"
+              },
+              {
+                "$oid": "646703000000000000000005"
+              }
+            ]
+          }
+        },
+        "limit": 500,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "referralvisits",
+        "filter": {
+          "converted_user_id": {
+            "$oid": "646703000000000000000003"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "referral_code": "B8R3VY"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "646703000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "referred_by": 1,
+          "merged_into_user_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "646703000000000000000003"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "referred_by": 1,
+          "merged_into_user_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "referralvisits",
+        "filter": {
+          "converted_user_id": {
+            "$oid": "646703000000000000000004"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "referral_code": "C6T4XP"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "referralvisits",
+        "filter": {
+          "converted_user_id": {
+            "$oid": "646703000000000000000005"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "referralvisits",
+        "filter": {
+          "converted_user_id": {
+            "$oid": "646703000000000000000006"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "referral_code": "D3F2GY"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "distinct",
+        "collection": "referralvisits",
+        "key": "converted_user_id",
+        "filter": {
+          "converted_user_id": {
+            "$exists": true
+          }
+        }
+      },
+      {
+        "concurrent": [
+          {
+            "op": "find",
+            "collection": "affiliate_mint_reservations",
+            "filter": {
+              "status": {
+                "$in": [
+                  "provider_succeeded",
+                  "committed"
+                ]
+              },
+              "user_id": {
+                "$oid": "646703000000000000000003"
+              }
+            },
+            "limit": 1,
+            "sort": null,
+            "projection": null
+          },
+          {
+            "op": "find",
+            "collection": "conversions",
+            "filter": {
+              "conversion_status": {
+                "$in": [
+                  "approved",
+                  "paid"
+                ]
+              },
+              "user_id": {
+                "$oid": "646703000000000000000003"
+              }
+            },
+            "limit": 1,
+            "sort": null,
+            "projection": null
+          },
+          {
+            "op": "find",
+            "collection": "users",
+            "filter": {
+              "_id": {
+                "$oid": "646703000000000000000003"
+              }
+            },
+            "limit": 1,
+            "sort": null,
+            "projection": {
+              "verified_phone_e164": 1
+            }
+          }
+        ]
+      },
+      {
+        "concurrent": [
+          {
+            "op": "find",
+            "collection": "affiliate_mint_reservations",
+            "filter": {
+              "status": {
+                "$in": [
+                  "provider_succeeded",
+                  "committed"
+                ]
+              },
+              "user_id": {
+                "$oid": "646703000000000000000004"
+              }
+            },
+            "limit": 1,
+            "sort": null,
+            "projection": null
+          },
+          {
+            "op": "find",
+            "collection": "conversions",
+            "filter": {
+              "conversion_status": {
+                "$in": [
+                  "approved",
+                  "paid"
+                ]
+              },
+              "user_id": {
+                "$oid": "646703000000000000000004"
+              }
+            },
+            "limit": 1,
+            "sort": null,
+            "projection": null
+          },
+          {
+            "op": "find",
+            "collection": "users",
+            "filter": {
+              "_id": {
+                "$oid": "646703000000000000000004"
+              }
+            },
+            "limit": 1,
+            "sort": null,
+            "projection": {
+              "verified_phone_e164": 1
+            }
+          }
+        ]
+      },
+      {
+        "concurrent": [
+          {
+            "op": "find",
+            "collection": "affiliate_mint_reservations",
+            "filter": {
+              "status": {
+                "$in": [
+                  "provider_succeeded",
+                  "committed"
+                ]
+              },
+              "user_id": {
+                "$oid": "646703000000000000000005"
+              }
+            },
+            "limit": 1,
+            "sort": null,
+            "projection": null
+          },
+          {
+            "op": "find",
+            "collection": "conversions",
+            "filter": {
+              "conversion_status": {
+                "$in": [
+                  "approved",
+                  "paid"
+                ]
+              },
+              "user_id": {
+                "$oid": "646703000000000000000005"
+              }
+            },
+            "limit": 1,
+            "sort": null,
+            "projection": null
+          },
+          {
+            "op": "find",
+            "collection": "users",
+            "filter": {
+              "_id": {
+                "$oid": "646703000000000000000005"
+              }
+            },
+            "limit": 1,
+            "sort": null,
+            "projection": {
+              "verified_phone_e164": 1
+            }
+          }
+        ]
+      },
+      {
+        "concurrent": [
+          {
+            "op": "find",
+            "collection": "affiliate_mint_reservations",
+            "filter": {
+              "status": {
+                "$in": [
+                  "provider_succeeded",
+                  "committed"
+                ]
+              },
+              "user_id": {
+                "$oid": "646703000000000000000006"
+              }
+            },
+            "limit": 1,
+            "sort": null,
+            "projection": null
+          },
+          {
+            "op": "find",
+            "collection": "conversions",
+            "filter": {
+              "conversion_status": {
+                "$in": [
+                  "approved",
+                  "paid"
+                ]
+              },
+              "user_id": {
+                "$oid": "646703000000000000000006"
+              }
+            },
+            "limit": 1,
+            "sort": null,
+            "projection": null
+          },
+          {
+            "op": "find",
+            "collection": "users",
+            "filter": {
+              "_id": {
+                "$oid": "646703000000000000000006"
+              }
+            },
+            "limit": 1,
+            "sort": null,
+            "projection": {
+              "verified_phone_e164": 1
+            }
+          }
+        ]
+      }
+    ],
+    "serviceRuns": 1,
+    "logs": [
+      {
+        "level": "log",
+        "message": "Referral reconcile (apply): examined=4 pointsQueued=0 creditable=0 credited=0 unknownCode=1 selfReferral=1 referralCycle=1 alreadyReferred=0 invitations=4 | friends=4 stepsClaimed=0"
+      }
+    ],
+    "users": [],
+    "visits": [],
+    "funnels": [],
+    "claims": [],
+    "outbox": [],
+    "activations": [],
+    "conversions": []
+  }
+}

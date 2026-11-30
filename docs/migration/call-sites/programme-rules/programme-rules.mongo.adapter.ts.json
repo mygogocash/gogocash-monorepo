@@ -1,0 +1,20 @@
+{
+  "file": "programme-rules/programme-rules.mongo.adapter.ts",
+  "module": "programme-rules",
+  "calls": 6,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "ProgrammeRulesRecord",
+      "calls": 4,
+      "passingSession": 0
+    },
+    {
+      "model": "Offer",
+      "calls": 2,
+      "passingSession": 0
+    }
+  ]
+}

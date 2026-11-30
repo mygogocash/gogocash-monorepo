@@ -16,6 +16,7 @@ import { Db, MongoClient } from 'mongodb';
 import { ClientSession, Connection, Model, Types } from 'mongoose';
 
 import { AnalyticsService } from '../src/analytics/analytics.service';
+import { ACCOUNT_REGISTRATION_PORT_PROVIDER } from '../src/quest-task-engine/account-registration.mongo.adapter';
 import { AccountRegistrationService } from '../src/quest-task-engine/account-registration.service';
 import { QuestConversionLifecycleService } from '../src/quest-task-engine/conversion-lifecycle.service';
 import {
@@ -27,7 +28,12 @@ import {
   QuestFxRateProvider,
 } from '../src/quest-task-engine/quest-fx-rate.provider';
 import { QuestOutboxConsumerService } from '../src/quest-task-engine/quest-outbox-consumer.service';
+import {
+  QUEST_CONFIG_FENCE_PORT_PROVIDER,
+  QUEST_CONFIG_TRANSACTION_PORT_PROVIDER,
+} from '../src/quest-task-engine/quest-config-fence.mongo.adapter';
 import { QuestRevisionFenceService } from '../src/quest-task-engine/quest-revision-fence.service';
+import { QUEST_TASK_AWARDS_PORT_PROVIDER } from '../src/quest-task-engine/quest-task-awards.mongo.adapter';
 import { QuestTaskProgressService } from '../src/quest-task-engine/quest-task-progress.service';
 import { QuestTaskStateInspectorService } from '../src/quest-task-engine/quest-task-state-inspector.service';
 import { migrateQuestTaskIndexes } from '../src/quest-task-engine/quest-task-index.migration';
@@ -630,11 +636,15 @@ suite('Quest task-v2 — real MongoDB 8 rs0', () => {
       ],
       providers: [
         QuestTaskTransactionService,
+        QUEST_CONFIG_FENCE_PORT_PROVIDER,
+        QUEST_CONFIG_TRANSACTION_PORT_PROVIDER,
         QuestRevisionFenceService,
+        ACCOUNT_REGISTRATION_PORT_PROVIDER,
         AccountRegistrationService,
         QuestConversionLifecycleService,
         QuestOutboxConsumerService,
         QuestTaskProgressService,
+        QUEST_TASK_AWARDS_PORT_PROVIDER,
         QuestTaskStateInspectorService,
         MembershipService,
         // #6402 Part 21: the membership service's port and transaction port.
@@ -818,6 +828,9 @@ suite('Quest task-v2 — real MongoDB 8 rs0', () => {
     await processEvent(result.source_event_id!);
     await processEvent(result.source_event_id!);
     const refereeId = (result.user as { _id: Types.ObjectId })._id;
+    // The account comes back with an ObjectId `_id`, not the port row's hex
+    // string: `referral_id` is a Mixed path, so a string would match nothing.
+    expect(refereeId).toBeInstanceOf(Types.ObjectId);
     // The flat 50-point signup bonus (`action: 'referral'`) is gone for new
     // sign-ups (#2538): the inviter's only ledger row is the quest award, and a
     // replayed event must not write it twice.
@@ -861,6 +874,7 @@ suite('Quest task-v2 — real MongoDB 8 rs0', () => {
       occurred_at: new Date('2026-07-17T02:30:00.000Z'),
     });
     const refereeId = (result.user as { _id: Types.ObjectId })._id;
+    expect(refereeId).toBeInstanceOf(Types.ObjectId);
     const entered = deferred();
     const release = deferred();
     const applyOutboxInSession = progress.applyOutboxInSession.bind(progress);

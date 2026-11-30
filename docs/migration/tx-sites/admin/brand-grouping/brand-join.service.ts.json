@@ -1,0 +1,42 @@
+{
+  "file": "admin/brand-grouping/brand-join.service.ts",
+  "wrappers": [],
+  "sites": [
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/brand-grouping/brand-join.service.ts",
+      "enclosing": "BrandJoinService.join",
+      "via": "runInOneUnitWithTx",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.activity.appendRequired",
+        "this.port.claimProgram",
+        "this.port.createJoin",
+        "this.port.holdCampaignRow",
+        "this.port.touchLiveBrand",
+        "this.sessionOf"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/brand-grouping/brand-join.service.ts",
+      "enclosing": "BrandJoinService.undo",
+      "via": "runInOneUnitWithTx",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.activity.appendRequired",
+        "this.port.countRoutesToProgram",
+        "this.port.markJoinUndone",
+        "this.port.programState",
+        "this.port.releaseProgram",
+        "this.sessionOf"
+      ],
+      "unresolved": true
+    }
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/brand/resolve/empty-shop?country=Thailand"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "153",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"99-Fxaiv4eMiH7m1imfiBUuSjX7XFo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Brand has no active variants.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/brand/resolve/empty-shop?country=[redacted]"
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": []
+  }
+}

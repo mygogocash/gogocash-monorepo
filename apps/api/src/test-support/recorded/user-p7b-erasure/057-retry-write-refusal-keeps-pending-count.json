@@ -1,0 +1,353 @@
+{
+  "call": {
+    "method": "purgeDueAccountDeletions",
+    "now": "2099-01-15T18:27:00.000Z"
+  },
+  "output": 0,
+  "effects": {
+    "users": [],
+    "quest_task_activities": [],
+    "withdrawmethods": [],
+    "data-export-claim": [],
+    "referralvisits": [],
+    "notificationdeliveries": [],
+    "pushdevices": [],
+    "notificationpreferences": [],
+    "push_outbox": [],
+    "calls": [
+      {
+        "method": "closure.sweep",
+        "args": []
+      },
+      {
+        "method": "firebase.hasFirebasePrivilegedCredential",
+        "args": []
+      },
+      {
+        "method": "firebase.getAdminAuth",
+        "args": []
+      },
+      {
+        "method": "firebase.primary.getUser",
+        "args": [
+          "fixture-uid-still-queued"
+        ]
+      },
+      {
+        "method": "firebase.getAdminAuth",
+        "args": []
+      },
+      {
+        "method": "firebase.primary.deleteUser",
+        "args": [
+          "fixture-uid-still-queued"
+        ]
+      },
+      {
+        "method": "firebase.hasFirebasePrivilegedCredential",
+        "args": []
+      },
+      {
+        "method": "ops.dispatch",
+        "args": [
+          {
+            "event": "ops.account.erasure_incomplete",
+            "occurrenceId": "account-erasure:2099-01-15",
+            "batchSize": 1,
+            "vars": {
+              "count": "0",
+              "loginsPending": "1",
+              "occurredAt": "2099-01-15"
+            }
+          }
+        ]
+      }
+    ],
+    "logs": [
+      {
+        "context": "AccountDeletion",
+        "level": "error",
+        "message": "Pending login retry failed for user 63997b000000000000000014 reason=121 \\u2014 retrying next run"
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "arguments": [
+          [
+            "filter",
+            [
+              [
+                "$or",
+                [
+                  [
+                    [
+                      "firebase_uids_pending_delete.0",
+                      [
+                        [
+                          "$exists",
+                          true
+                        ]
+                      ]
+                    ]
+                  ],
+                  [
+                    [
+                      "firebase_uid_pending_delete",
+                      [
+                        [
+                          "$type",
+                          "string"
+                        ]
+                      ]
+                    ]
+                  ],
+                  [
+                    [
+                      "firebase_phones_pending_lookup.0",
+                      [
+                        [
+                          "$exists",
+                          true
+                        ]
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ],
+          [
+            "projection",
+            [
+              [
+                "firebase_uids_pending_delete",
+                1
+              ],
+              [
+                "firebase_uid_pending_delete",
+                1
+              ],
+              [
+                "firebase_phones_pending_lookup",
+                1
+              ],
+              [
+                "id_firebase",
+                1
+              ],
+              [
+                "id_google",
+                1
+              ],
+              [
+                "id_facebook",
+                1
+              ],
+              [
+                "id_password",
+                1
+              ]
+            ]
+          ]
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "arguments": [
+          [
+            "filter",
+            [
+              [
+                "$or",
+                [
+                  [
+                    [
+                      "id_firebase",
+                      [
+                        [
+                          "$eq",
+                          "fixture-uid-still-queued"
+                        ],
+                        [
+                          "$type",
+                          "string"
+                        ]
+                      ]
+                    ]
+                  ],
+                  [
+                    [
+                      "id_google",
+                      [
+                        [
+                          "$eq",
+                          "fixture-uid-still-queued"
+                        ],
+                        [
+                          "$type",
+                          "string"
+                        ]
+                      ]
+                    ]
+                  ],
+                  [
+                    [
+                      "id_facebook",
+                      [
+                        [
+                          "$eq",
+                          "fixture-uid-still-queued"
+                        ],
+                        [
+                          "$type",
+                          "string"
+                        ]
+                      ]
+                    ]
+                  ],
+                  [
+                    [
+                      "id_password",
+                      [
+                        [
+                          "$eq",
+                          "fixture-uid-still-queued"
+                        ],
+                        [
+                          "$type",
+                          "string"
+                        ]
+                      ]
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "_id",
+                [
+                  [
+                    "$ne",
+                    {
+                      "$oid": "63997b000000000000000014"
+                    }
+                  ]
+                ]
+              ],
+              [
+                "anonymized_at",
+                null
+              ]
+            ]
+          ],
+          [
+            "projection",
+            [
+              [
+                "_id",
+                1
+              ]
+            ]
+          ],
+          [
+            "limit",
+            1
+          ],
+          [
+            "singleBatch",
+            true
+          ]
+        ]
+      },
+      {
+        "op": "update",
+        "collection": "users",
+        "arguments": [
+          [
+            "updates",
+            [
+              [
+                [
+                  "q",
+                  [
+                    [
+                      "_id",
+                      {
+                        "$oid": "63997b000000000000000014"
+                      }
+                    ]
+                  ]
+                ],
+                [
+                  "u",
+                  [
+                    [
+                      "$set",
+                      [
+                        [
+                          "updatedAt",
+                          {
+                            "$date": "2099-01-15T18:27:00.000Z"
+                          }
+                        ]
+                      ]
+                    ],
+                    [
+                      "$unset",
+                      [
+                        [
+                          "firebase_uid_pending_delete",
+                          ""
+                        ],
+                        [
+                          "firebase_uids_pending_delete",
+                          ""
+                        ]
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ],
+          [
+            "ordered",
+            true
+          ]
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "arguments": [
+          [
+            "filter",
+            [
+              [
+                "deletion_scheduled_for",
+                [
+                  [
+                    "$lte",
+                    {
+                      "$date": "2099-01-15T18:27:00.000Z"
+                    }
+                  ],
+                  [
+                    "$ne",
+                    null
+                  ]
+                ]
+              ],
+              [
+                "anonymized_at",
+                null
+              ]
+            ]
+          ]
+        ]
+      }
+    ]
+  }
+}

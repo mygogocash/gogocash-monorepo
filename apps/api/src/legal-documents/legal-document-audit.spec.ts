@@ -4,29 +4,29 @@ import {
   legalContentSha256,
 } from './legal-document.service';
 
+jest.mock('src/data-access/transaction.mongo.adapter', () => ({
+  ...jest.requireActual('src/data-access/transaction.mongo.adapter'),
+  mongoSessionOf: () => ({ id: 'unit-session' }),
+}));
+
 const markdown =
-  '# Terms of Service\n\n**Version:** 2.3\n\n# เงื่อนไขการใช้งาน\n\n**เวอร์ชัน:** 2.3';
+  '# Terms of Service\n\n**Version:** 2.3\n\n# Mga Tuntunin ng Serbisyo\n\n**Bersyon:** 2.3';
 const actor = { id: 'admin-1', label: 'Editor' };
 
-function sessionHarness() {
-  const session = {
-    withTransaction: jest.fn(async (operation: () => Promise<void>) =>
-      operation(),
-    ),
-    endSession: jest.fn().mockResolvedValue(undefined),
-  };
-  return {
-    session,
-    connection: { startSession: jest.fn().mockResolvedValue(session) },
-  };
+function runTransactions() {
+  const run = jest.fn(
+    async (fn: (tx: { kind: 'transaction-token' }) => Promise<unknown>) =>
+      fn({ kind: 'transaction-token' }),
+  );
+  return { run };
 }
 
 describe('legal draft transactional audit', () => {
   it('fails the draft update transaction when its audit append fails', async () => {
-    const { session, connection } = sessionHarness();
+    const transactions = runTransactions();
     const row = {
       _id: new Types.ObjectId(),
-      slug: 'terms-of-service',
+      slug: 'terms-of-service-ph',
       type: 'terms_of_service',
       title: 'Terms',
       version: '2.3',
@@ -39,26 +39,18 @@ describe('legal draft transactional audit', () => {
         profile: true,
         footer: true,
         label_en: 'Terms',
-        label_th: 'ข้อกำหนด',
+        label_th: 'Terms',
         order: 10,
       },
-    };
-    const revisionModel = {
-      findOneAndUpdate: jest.fn().mockReturnValue({
-        lean: jest.fn().mockResolvedValue(row),
-      }),
     };
     const activity = {
       appendRequired: jest.fn().mockRejectedValue(new Error('audit down')),
     };
     const service = new LegalDocumentService(
-      {} as never,
-      revisionModel as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      connection as never,
       activity as never,
+      undefined as never,
+      { updateDraft: jest.fn(async () => row) } as never,
+      transactions as never,
     );
 
     await expect(
@@ -69,14 +61,13 @@ describe('legal draft transactional audit', () => {
         actor,
       ),
     ).rejects.toThrow('audit down');
-    expect(session.withTransaction).toHaveBeenCalledTimes(1);
-    expect(session.endSession).toHaveBeenCalledTimes(1);
+    expect(transactions.run).toHaveBeenCalledTimes(1);
   });
 
   it('fails the cloned-draft transaction when its audit append fails', async () => {
-    const { session, connection } = sessionHarness();
+    const transactions = runTransactions();
     const source = {
-      slug: 'terms-of-service',
+      slug: 'terms-of-service-ph',
       title: 'Terms',
       version: '2.2',
       effective_at: new Date('2026-08-02T00:00:00.000Z'),
@@ -84,34 +75,23 @@ describe('legal draft transactional audit', () => {
       content_sha256: legalContentSha256(markdown),
       navigation: {},
     };
-    const documentModel = {
-      findOne: jest.fn().mockReturnValue({
-        lean: jest.fn().mockResolvedValue({ type: 'terms_of_service' }),
-      }),
-    };
-    const revisionModel = {
-      findOne: jest.fn().mockReturnValue({
-        sort: jest
-          .fn()
-          .mockReturnValue({ lean: jest.fn().mockResolvedValue(source) }),
-      }),
-      create: jest
-        .fn()
-        .mockResolvedValue([
-          { _id: new Types.ObjectId(), toObject: () => ({}) },
-        ]),
-    };
     const activity = {
       appendRequired: jest.fn().mockRejectedValue(new Error('audit down')),
     };
     const service = new LegalDocumentService(
-      documentModel as never,
-      revisionModel as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      connection as never,
       activity as never,
+      undefined as never,
+      {
+        findActiveDefinition: jest.fn(async () => ({
+          type: 'terms_of_service',
+        })),
+        findLatestPublicRevision: jest.fn(async () => source),
+        insertRevision: jest.fn(async () => ({
+          _id: new Types.ObjectId(),
+          toObject: () => ({}),
+        })),
+      } as never,
+      transactions as never,
     );
 
     await expect(
@@ -121,7 +101,6 @@ describe('legal draft transactional audit', () => {
         actor,
       ),
     ).rejects.toThrow('audit down');
-    expect(session.withTransaction).toHaveBeenCalledTimes(1);
-    expect(session.endSession).toHaveBeenCalledTimes(1);
+    expect(transactions.run).toHaveBeenCalledTimes(1);
   });
 });

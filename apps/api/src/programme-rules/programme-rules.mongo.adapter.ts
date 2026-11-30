@@ -2,13 +2,24 @@ import { Injectable, type Provider } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Types, type Model } from 'mongoose';
 
+import {
+  countrySetInClause,
+  type AdminCountrySet,
+} from 'src/admin/scope/admin-geo-scope';
 import { isMongoDuplicateKey } from 'src/data-access/transaction.mongo.adapter';
+import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
+import { Offer } from 'src/offer/schemas/offer.schema';
 
 import {
   ProgrammeRulesPort,
   type ProgrammeRulesWrite,
 } from './programme-rules.port';
-import type { ProgrammeRulesRow } from './programme-rules.report';
+import {
+  PROGRAMME_RULES_OFFER_FIELDS,
+  PROGRAMME_RULES_REPORT_MAX_OFFERS,
+  type ProgrammeRulesOfferRow,
+  type ProgrammeRulesRow,
+} from './programme-rules.report';
 import {
   ProgrammeRulesRecord,
   type ProgrammeRulesKind,
@@ -25,12 +36,18 @@ import {
  *   other error is rethrown. A hex `offer_ref` is stored as an ObjectId;
  * - `history`: `find({ source, programme_id })`, sort
  *   `{ recorded_at: -1, sequence: -1 }`, `limit`, `lean()`, `exec()`.
+ * - `findLiveForReport`: `find` of the catalogue liveness filter plus the
+ *   country clause, `select` the report fields, `sort({ _id: 1 })`,
+ *   `limit` one past the cap, `lean()`, `exec()`;
+ * - `findOfferById`: `findById(id)`, the same `select`, `lean()`, `exec()`.
  */
 @Injectable()
 export class MongoProgrammeRulesAdapter extends ProgrammeRulesPort {
   constructor(
     @InjectModel(ProgrammeRulesRecord.name)
     private readonly records: Model<ProgrammeRulesRecord>,
+    @InjectModel(Offer.name)
+    private readonly offers: Model<Offer>,
   ) {
     super();
   }
@@ -80,6 +97,30 @@ export class MongoProgrammeRulesAdapter extends ProgrammeRulesPort {
       .limit(limit)
       .lean()
       .exec()) as ProgrammeRulesRow[];
+  }
+
+  async findLiveForReport(
+    countrySet: AdminCountrySet,
+  ): Promise<ProgrammeRulesOfferRow[]> {
+    const filter = {
+      ...ACTIVE_OFFER_FILTER,
+      ...(countrySetInClause(countrySet) ?? {}),
+    };
+    return (await this.offers
+      .find(filter)
+      .select(PROGRAMME_RULES_OFFER_FIELDS)
+      .sort({ _id: 1 })
+      .limit(PROGRAMME_RULES_REPORT_MAX_OFFERS + 1)
+      .lean()
+      .exec()) as ProgrammeRulesOfferRow[];
+  }
+
+  async findOfferById(id: string): Promise<ProgrammeRulesOfferRow | null> {
+    return (await this.offers
+      .findById(id)
+      .select(PROGRAMME_RULES_OFFER_FIELDS)
+      .lean()
+      .exec()) as ProgrammeRulesOfferRow | null;
   }
 
   /**

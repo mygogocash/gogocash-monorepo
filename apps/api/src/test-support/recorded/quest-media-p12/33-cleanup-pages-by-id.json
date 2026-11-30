@@ -1,0 +1,732 @@
+{
+  "call": {
+    "at": "2026-11-29T05:33:00.000Z",
+    "operation": "runForKey",
+    "cleanupKey": "synthetic-media-p12"
+  },
+  "output": {
+    "ok": null
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"find\":\"quest_media_cleanup\",\"filter\":{\"cleanup_key\":\"synthetic-media-p12\",\"status\":\"pending\"},\"sort\":{\"_id\":1},\"limit\":100}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"64031200000000000000012c\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000001\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"64031200000000000000012d\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000002\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"64031200000000000000012e\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000003\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"64031200000000000000012f\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000004\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000130\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000005\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000131\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000006\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000132\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000007\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000133\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000008\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000134\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000009\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000135\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000010\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000136\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000011\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000137\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000012\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000138\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000013\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000139\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000014\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"64031200000000000000013a\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000015\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"64031200000000000000013b\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000016\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"64031200000000000000013c\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000017\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"64031200000000000000013d\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000018\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"64031200000000000000013e\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000019\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"64031200000000000000013f\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000020\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000140\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000021\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000141\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000022\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000142\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000023\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000143\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000024\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000144\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000025\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000145\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000026\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000146\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000027\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000147\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000028\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000148\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000029\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000149\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000030\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"64031200000000000000014a\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000031\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"64031200000000000000014b\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000032\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"64031200000000000000014c\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000033\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"64031200000000000000014d\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000034\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"64031200000000000000014e\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000035\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"64031200000000000000014f\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000036\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000150\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000037\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000151\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000038\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000152\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000039\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000153\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000040\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000154\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000041\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000155\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000042\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000156\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000043\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000157\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000044\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000158\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000045\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000159\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000046\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"64031200000000000000015a\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000047\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"64031200000000000000015b\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000048\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"64031200000000000000015c\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000049\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"64031200000000000000015d\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000050\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"64031200000000000000015e\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000051\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"64031200000000000000015f\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000052\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000160\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000053\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000161\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000054\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000162\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000055\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000163\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000056\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000164\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000057\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000165\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000058\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000166\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000059\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000167\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000060\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000168\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000061\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000169\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000062\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"64031200000000000000016a\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000063\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"64031200000000000000016b\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000064\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"64031200000000000000016c\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000065\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"64031200000000000000016d\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000066\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"64031200000000000000016e\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000067\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"64031200000000000000016f\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000068\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000170\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000069\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000171\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000070\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000172\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000071\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000173\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000072\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000174\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000073\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000175\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000074\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000176\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000075\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000177\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000076\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000178\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000077\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000179\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000078\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"64031200000000000000017a\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000079\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"64031200000000000000017b\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000080\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"64031200000000000000017c\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000081\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"64031200000000000000017d\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000082\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"64031200000000000000017e\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000083\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"64031200000000000000017f\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000084\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000180\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000085\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000181\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000086\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000182\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000087\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000183\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000088\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000184\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000089\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000185\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000090\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000186\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000091\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000187\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000092\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000188\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000093\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000189\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000094\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"64031200000000000000018a\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000095\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"64031200000000000000018b\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000096\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"64031200000000000000018c\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000097\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"64031200000000000000018d\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000098\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"64031200000000000000018e\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000099\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"64031200000000000000018f\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000100\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"find\":\"quest_media_cleanup\",\"filter\":{\"cleanup_key\":\"synthetic-media-p12\",\"status\":\"pending\",\"_id\":{\"$gt\":{\"$oid\":\"64031200000000000000018f\"}}},\"sort\":{\"_id\":1},\"limit\":100}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"640312000000000000000190\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000101\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"find\":\"quest_media_write_commands\",\"filter\":{\"request_key\":\"synthetic-media-p12\",\"attempt_token\":\"synthetic-prior-attempt\",\"planned_assets\":{\"$elemMatch\":{\"asset.object_key\":\"quests/synthetic-prior-attempt/paged-100.png\",\"asset.url\":\"https://media.example/quests/synthetic-prior-attempt/paged-100.png\"}}},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"$or\":[{\"banner_en\":\"https://media.example/quests/synthetic-prior-attempt/paged-100.png\"},{\"banner_assets.banner_en.url\":\"https://media.example/quests/synthetic-prior-attempt/paged-100.png\"},{\"banner_th\":\"https://media.example/quests/synthetic-prior-attempt/paged-100.png\"},{\"banner_assets.banner_th.url\":\"https://media.example/quests/synthetic-prior-attempt/paged-100.png\"},{\"sub_banner_en\":\"https://media.example/quests/synthetic-prior-attempt/paged-100.png\"},{\"banner_assets.sub_banner_en.url\":\"https://media.example/quests/synthetic-prior-attempt/paged-100.png\"},{\"sub_banner_th\":\"https://media.example/quests/synthetic-prior-attempt/paged-100.png\"},{\"banner_assets.sub_banner_th.url\":\"https://media.example/quests/synthetic-prior-attempt/paged-100.png\"},{\"sub_banner_right_en\":\"https://media.example/quests/synthetic-prior-attempt/paged-100.png\"},{\"banner_assets.sub_banner_right_en.url\":\"https://media.example/quests/synthetic-prior-attempt/paged-100.png\"},{\"sub_banner_right_th\":\"https://media.example/quests/synthetic-prior-attempt/paged-100.png\"},{\"banner_assets.sub_banner_right_th.url\":\"https://media.example/quests/synthetic-prior-attempt/paged-100.png\"},{\"card_banner_en\":\"https://media.example/quests/synthetic-prior-attempt/paged-100.png\"},{\"banner_assets.card_banner_en.url\":\"https://media.example/quests/synthetic-prior-attempt/paged-100.png\"},{\"card_banner_th\":\"https://media.example/quests/synthetic-prior-attempt/paged-100.png\"},{\"banner_assets.card_banner_th.url\":\"https://media.example/quests/synthetic-prior-attempt/paged-100.png\"}]},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "update",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"update\":\"quest_media_cleanup\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"640312000000000000000190\"},\"status\":\"pending\",\"worker_token\":\"00000000-0000-4000-8000-000000000101\"},\"u\":{\"$unset\":{\"worker_token\":1,\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"deleted\",\"deleted_at\":{\"$date\":\"2026-11-29T05:33:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:33:00.000Z\"}}}}],\"ordered\":true}"
+      }
+    ],
+    "rows": {
+      "quests": [],
+      "quest_media_write_commands": [],
+      "quest_media_cleanup": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640312000000000000000190"
+            },
+            "cleanup_key": "synthetic-media-p12",
+            "quest_id": {
+              "$oid": "640312000000000000000001"
+            },
+            "replacement_revision": 1,
+            "reason": "replaced-after-commit",
+            "status": "deleted",
+            "attempts": 1,
+            "payload_hash": "1a43ebbf979bb28e7b5dc16c4b78c69634645586e6c69d69be472a08b839bf40",
+            "asset": {
+              "provider": "r2",
+              "ownership": "command-owned",
+              "owner_key": "synthetic-media-p12",
+              "owner_attempt_token": "synthetic-prior-attempt",
+              "url": "https://media.example/quests/synthetic-prior-attempt/paged-100.png",
+              "bucket": "synthetic-quest-media",
+              "object_key": "quests/synthetic-prior-attempt/paged-100.png",
+              "sha256": "c0c292af805ab2ba23f14954bee07134b77cefba8f7a5386a74a6e20ccf74be8",
+              "original_name": "banner_en.png",
+              "content_type": "image/png"
+            },
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:33:00.000Z"
+            },
+            "deleted_at": {
+              "$date": "2026-11-29T05:33:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "media": [
+      [
+        "deleteCommandOwnedStrict",
+        {
+          "provider": "r2",
+          "ownership": "command-owned",
+          "owner_key": "synthetic-media-p12",
+          "owner_attempt_token": "synthetic-prior-attempt",
+          "url": "https://media.example/quests/synthetic-prior-attempt/paged-100.png",
+          "bucket": "synthetic-quest-media",
+          "object_key": "quests/synthetic-prior-attempt/paged-100.png",
+          "sha256": "c0c292af805ab2ba23f14954bee07134b77cefba8f7a5386a74a6e20ccf74be8",
+          "original_name": "banner_en.png",
+          "content_type": "image/png"
+        },
+        "quests",
+        15000
+      ],
+      [
+        "verifyCommandOwnedAbsentStrict",
+        {
+          "provider": "r2",
+          "ownership": "command-owned",
+          "owner_key": "synthetic-media-p12",
+          "owner_attempt_token": "synthetic-prior-attempt",
+          "url": "https://media.example/quests/synthetic-prior-attempt/paged-100.png",
+          "bucket": "synthetic-quest-media",
+          "object_key": "quests/synthetic-prior-attempt/paged-100.png",
+          "sha256": "c0c292af805ab2ba23f14954bee07134b77cefba8f7a5386a74a6e20ccf74be8",
+          "original_name": "banner_en.png",
+          "content_type": "image/png"
+        },
+        "quests",
+        15000
+      ]
+    ],
+    "fence": [],
+    "logs": []
+  }
+}

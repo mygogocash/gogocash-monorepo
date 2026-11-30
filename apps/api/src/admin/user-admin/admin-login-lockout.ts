@@ -6,10 +6,9 @@ import {
   Logger,
   OnModuleInit,
 } from '@nestjs/common';
-import { InjectConnection } from '@nestjs/mongoose';
-import { Connection } from 'mongoose';
 
 import { normalizeAdminEmail } from '../normalize-admin-email';
+import { AdminLoginLockoutPort } from './admin-login-lockout.port';
 
 export const ADMIN_LOGIN_FAILURES_COLLECTION = 'admin_login_failures';
 
@@ -30,20 +29,6 @@ const STREAK_TTL_MS = 24 * 60 * 60_000;
 /** Compare-and-swap retries before giving up on a contended streak. */
 const MAX_RESERVE_ATTEMPTS = 5;
 
-type AdminLoginFailureDoc = {
-  /**
-   * Account streak: sha256 of the normalized email. Client streak:
-   * `<account>:<sha256(client key)>`. Never the address or IP itself.
-   */
-  _id: string;
-  /** Set on client streaks, so a password reset can clear them all. */
-  account?: string;
-  /** Attempts since the last success, counted before the password check. */
-  failures: number;
-  lockedUntil: Date | null;
-  expiresAt: Date;
-};
-
 /** 429 while an account is backed off. Generic: it never says if it exists. */
 export class AdminLoginLockedException extends HttpException {
   constructor(readonly retryAfterSeconds: number) {
@@ -57,15 +42,6 @@ export class AdminLoginLockedException extends HttpException {
       429,
     );
   }
-}
-
-function isDuplicateKey(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'code' in error &&
-    (error as { code: unknown }).code === 11000
-  );
 }
 
 function backoffMs(failures: number, freeAttempts: number): number {
@@ -111,12 +87,13 @@ function clientStreakId(account: string, clientKey: string): string {
 export class AdminLoginLockout implements OnModuleInit {
   private readonly logger = new Logger(AdminLoginLockout.name);
 
-  constructor(@InjectConnection() private readonly connection: Connection) {}
+  // #6402 Part 16: the streaks, behind the data-access layer
+  // (MongoAdminLoginLockoutAdapter on MongoDB).
+  constructor(private readonly store: AdminLoginLockoutPort) {}
 
   async onModuleInit(): Promise<void> {
     try {
-      await this.col().createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
-      await this.col().createIndex({ account: 1 });
+      await this.store.ensureIndexes();
     } catch (error) {
       this.logger.warn(
         `admin login lockout indexes skipped: ${
@@ -160,19 +137,19 @@ export class AdminLoginLockout implements OnModuleInit {
 
   async recordSuccess(email: string, clientKey: string): Promise<void> {
     const account = this.accountKey(email);
-    await this.col().deleteOne({ _id: clientStreakId(account, clientKey) });
-    await this.col().deleteOne({ _id: account });
+    await this.store.deleteStreak(clientStreakId(account, clientKey));
+    await this.store.deleteStreak(account);
   }
 
   /** Lift every streak on the account (after a successful password reset). */
   async clearAccount(email: string): Promise<void> {
     const account = this.accountKey(email);
-    await this.col().deleteOne({ _id: account });
-    await this.col().deleteMany({ account });
+    await this.store.deleteStreak(account);
+    await this.store.deleteAccountStreaks(account);
   }
 
   private async assertNotLocked(_id: string, now: number): Promise<void> {
-    const current = await this.col().findOne({ _id });
+    const current = await this.store.findStreak(_id);
     const lockedUntil = current?.lockedUntil?.getTime() ?? 0;
     if (lockedUntil > now) {
       throw new AdminLoginLockedException(
@@ -189,7 +166,7 @@ export class AdminLoginLockout implements OnModuleInit {
     account?: string,
   ): Promise<number> {
     for (let attempt = 0; attempt < MAX_RESERVE_ATTEMPTS; attempt += 1) {
-      const current = await this.col().findOne({ _id });
+      const current = await this.store.findStreak(_id);
       const lockedUntil = current?.lockedUntil?.getTime() ?? 0;
       if (lockedUntil > now) {
         throw new AdminLoginLockedException(
@@ -207,20 +184,16 @@ export class AdminLoginLockout implements OnModuleInit {
       };
 
       if (!current) {
-        try {
-          await this.col().insertOne({ _id, ...next });
+        // 'duplicate': a rival attempt stored this streak first; read it
+        // again. Any other store failure propagates.
+        if ((await this.store.insertStreak(_id, next)) === 'created') {
           return failures;
-        } catch (error) {
-          if (!isDuplicateKey(error)) throw error;
-          continue;
         }
+        continue;
       }
 
-      const swapped = await this.col().updateOne(
-        { _id, failures: current.failures },
-        { $set: next },
-      );
-      if (swapped.matchedCount === 1) return failures;
+      const swapped = await this.store.swapStreak(_id, current.failures, next);
+      if (swapped) return failures;
     }
     // Still contended after every retry: a burst is racing this streak.
     throw new AdminLoginLockedException(Math.ceil(BASE_BACKOFF_MS / 1000));
@@ -228,11 +201,5 @@ export class AdminLoginLockout implements OnModuleInit {
 
   private accountKey(email: string): string {
     return sha256(normalizeAdminEmail(String(email)));
-  }
-
-  private col() {
-    return this.connection.collection<AdminLoginFailureDoc>(
-      ADMIN_LOGIN_FAILURES_COLLECTION,
-    );
   }
 }

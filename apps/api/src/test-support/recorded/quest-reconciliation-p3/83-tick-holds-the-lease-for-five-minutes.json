@@ -1,0 +1,287 @@
+{
+  "call": {
+    "method": "scheduledReconcile"
+  },
+  "output": {
+    "ok": {
+      "$undefined": true
+    }
+  },
+  "effects": {
+    "readiness": [
+      [
+        "assertReady"
+      ],
+      [
+        "assertReady"
+      ]
+    ],
+    "lifecycle": [
+      [
+        {
+          "payload": {
+            "conversion_id": "order-1",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-1",
+            "source": "involve"
+          },
+          "options": {
+            "adapter": "reconciliation",
+            "authoritative": true,
+            "occurred_at": {
+              "$date": "2026-07-16T02:00:00.000Z"
+            }
+          },
+          "answered": {
+            "conversion_at": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "event_type": "approved",
+            "from_status": "pending",
+            "high_water_version": 2,
+            "outcome": "applied",
+            "source_event_id": "conversion:involve:default:order-1:transition:v2",
+            "to_status": "approved",
+            "transition_version": 2
+          }
+        }
+      ]
+    ],
+    "logs": [],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "quest_reconciliation_cursors",
+        "filter": {
+          "_id": "quest-task-v2:outbox-reconciliation:v1",
+          "$or": [
+            {
+              "lease_expires_at": {
+                "$lte": {
+                  "$date": "2026-07-17T06:23:00.000Z"
+                }
+              }
+            },
+            {
+              "lease_expires_at": {
+                "$exists": false
+              }
+            }
+          ]
+        },
+        "update": {
+          "$set": {
+            "owner_token": "00000000-0000-4000-8000-000000000001",
+            "lease_expires_at": {
+              "$date": "2026-07-17T06:28:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "new": true,
+        "sort": null,
+        "fields": null,
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "quest_account_transitions",
+        "filter": {
+          "_id": {
+            "$lt": {
+              "$oid": "6a59c9cc0000000000000000"
+            }
+          }
+        },
+        "limit": 100,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null,
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "quest_conversion_transitions",
+        "filter": {
+          "quarantined": {
+            "$ne": true
+          },
+          "_id": {
+            "$lt": {
+              "$oid": "6a59c9cc0000000000000000"
+            }
+          }
+        },
+        "limit": 100,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null,
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "quest_conversion_quarantine",
+        "filter": {
+          "status": "pending",
+          "authoritative_payload": {
+            "$type": "object"
+          },
+          "authoritative_verified_at": {
+            "$type": "date"
+          }
+        },
+        "limit": 25,
+        "sort": {
+          "createdAt": 1
+        },
+        "projection": null,
+        "inTransaction": false
+      },
+      {
+        "op": "insert",
+        "collection": "lifecycle_stand_in_marks",
+        "document": {
+          "ingested": 1,
+          "provider_conversion_id": "order-1"
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "insert",
+        "collection": "lifecycle_stand_in_marks",
+        "document": {
+          "lease_ms_left": 300000
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "update",
+        "collection": "quest_conversion_quarantine",
+        "filter": {
+          "_id": {
+            "$oid": "64030000000000000000d001"
+          },
+          "status": "pending"
+        },
+        "update": {
+          "$set": {
+            "status": "resolved",
+            "resolved_at": {
+              "$date": "2026-07-17T06:23:00.000Z"
+            },
+            "resolution_transition_id": "conversion:involve:default:order-1:transition:v2",
+            "updatedAt": {
+              "$date": "2026-07-17T06:23:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": false
+      },
+      {
+        "op": "update",
+        "collection": "quest_reconciliation_cursors",
+        "filter": {
+          "_id": "quest-task-v2:outbox-reconciliation:v1",
+          "owner_token": "00000000-0000-4000-8000-000000000001"
+        },
+        "update": {
+          "$set": {
+            "lease_expires_at": {
+              "$date": "2026-07-17T06:23:00.000Z"
+            }
+          },
+          "$unset": {
+            "owner_token": 1
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": false
+      }
+    ],
+    "rows": {
+      "quest_reconciliation_cursors": [
+        {
+          "_id": "quest-task-v2:outbox-reconciliation:v1",
+          "lease_expires_at": {
+            "$date": "2026-07-17T06:23:00.000Z"
+          }
+        }
+      ],
+      "quest_conversion_quarantine": [
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000d001"
+          },
+          "ambiguity_key": "ambiguity-1",
+          "authoritative_payload": {
+            "conversion_id": "order-1",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-1",
+            "source": "involve"
+          },
+          "authoritative_source": "involve_pull",
+          "authoritative_verified_at": {
+            "$date": "2026-07-16T02:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-15T00:01:00.000Z"
+          },
+          "observed_high_water_version": 1,
+          "payload": {
+            "conversion_id": "order-1",
+            "conversion_status": "pending",
+            "payout": 40,
+            "provider_account": "default",
+            "provider_conversion_id": "order-1",
+            "source": "involve"
+          },
+          "provider_account": "default",
+          "provider_conversion_id": "order-1",
+          "reason": "provider_order_ambiguous",
+          "resolution_transition_id": "conversion:involve:default:order-1:transition:v2",
+          "resolved_at": {
+            "$date": "2026-07-17T06:23:00.000Z"
+          },
+          "source": "involve",
+          "status": "resolved",
+          "updatedAt": {
+            "$date": "2026-07-17T06:23:00.000Z"
+          }
+        }
+      ],
+      "lifecycle_stand_in_marks": [
+        {
+          "_id": {
+            "$oid": "6a59ca440102030405000001"
+          },
+          "ingested": 1,
+          "provider_conversion_id": "order-1"
+        },
+        {
+          "_id": {
+            "$oid": "6a59ca440102030405000002"
+          },
+          "lease_ms_left": 300000
+        }
+      ]
+    }
+  }
+}

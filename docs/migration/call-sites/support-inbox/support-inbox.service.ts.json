@@ -1,0 +1,25 @@
+{
+  "file": "support-inbox/support-inbox.service.ts",
+  "module": "support-inbox",
+  "calls": 5,
+  "inTransaction": 0,
+  "moved": false,
+  "locked": false,
+  "models": [
+    {
+      "model": "User",
+      "calls": 3,
+      "passingSession": 0
+    },
+    {
+      "model": "Conversion",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "MissionOrder",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

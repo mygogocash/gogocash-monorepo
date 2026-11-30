@@ -1,0 +1,242 @@
+{
+  "call": {
+    "service": "AdminInviteService",
+    "method": "acceptInvite",
+    "token": "<invite token 72>",
+    "email": "accept.admin@example.invalid",
+    "password": "<password A>"
+  },
+  "output": {
+    "answered": {
+      "message": "Account created. You can now sign in."
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admintokens",
+        "filter": {
+          "tokenHash": "<sha256 of invite token 72>",
+          "purpose": "invite",
+          "usedAt": null,
+          "expiresAt": {
+            "$gt": {
+              "$date": "2099-11-15T08:41:00.000Z"
+            }
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_invite_states",
+        "filter": {
+          "email": "accept.admin@example.invalid"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "email": "accept.admin@example.invalid"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "password": 0
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "useradmins",
+        "document": {
+          "username": "accept.admin",
+          "password": "<bcrypt, cost 10, of password A>",
+          "email": "accept.admin@example.invalid",
+          "session_version": 0,
+          "role": "editor",
+          "scope": {
+            "kind": "country",
+            "regionIds": [],
+            "countryCodes": [
+              "TH"
+            ]
+          },
+          "createdAt": {
+            "$date": "2099-11-15T08:41:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-11-15T08:41:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "admintokens",
+        "filter": {
+          "_id": {
+            "$oid": "17a002000000000000000048"
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2099-11-15T08:41:00.000Z"
+            },
+            "usedAt": {
+              "$date": "2099-11-15T08:41:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2099-11-15T08:41:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "f448da9c01030a0103000001",
+          "actor_label": "accept.admin@example.invalid",
+          "action": "admin_user.accepted_invite",
+          "entity_type": "admin_user",
+          "entity_id": "f448da9c01030a0103000001",
+          "summary": "Activated admin user accept.admin@example.invalid",
+          "metadata": {
+            "email": "accept.admin@example.invalid",
+            "role": "editor",
+            "scope": {
+              "kind": "country",
+              "countryCodes": [
+                "TH"
+              ]
+            }
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find admin_invite_states {\"find\":\"admin_invite_states\",\"filter\":{\"email\":\"accept.admin@example.invalid\"},\"limit\":1,\"singleBatch\":true}",
+      "find admintokens {\"find\":\"admintokens\",\"filter\":{\"tokenHash\":\"<sha256 of invite token 72>\",\"purpose\":\"invite\",\"usedAt\":null,\"expiresAt\":{\"$gt\":{\"$date\":\"2099-11-15T08:41:00.000Z\"}}},\"limit\":1,\"singleBatch\":true}",
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"email\":\"accept.admin@example.invalid\"},\"projection\":{\"password\":0},\"limit\":1,\"singleBatch\":true,\"collation\":{\"locale\":\"en\",\"strength\":2}}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T08:41:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"f448da9c01030a0103000001\",\"actor_label\":\"accept.admin@example.invalid\",\"action\":\"admin_user.accepted_invite\",\"entity_type\":\"admin_user\",\"entity_id\":\"f448da9c01030a0103000001\",\"summary\":\"Activated admin user accept.admin@example.invalid\",\"metadata\":{\"email\":\"accept.admin@example.invalid\",\"role\":\"editor\",\"scope\":{\"kind\":\"country\",\"countryCodes\":[\"TH\"]}},\"_id\":{\"$oid\":\"f448da9c01030a0103000002\"},\"__v\":0}],\"ordered\":true}",
+      "insert useradmins {\"insert\":\"useradmins\",\"documents\":[{\"username\":\"accept.admin\",\"password\":\"<bcrypt, cost 10, of password A>\",\"email\":\"accept.admin@example.invalid\",\"session_version\":0,\"role\":\"editor\",\"scope\":{\"kind\":\"country\",\"regionIds\":[],\"countryCodes\":[\"TH\"]},\"_id\":{\"$oid\":\"f448da9c01030a0103000001\"},\"createdAt\":{\"$date\":\"2099-11-15T08:41:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T08:41:00.000Z\"},\"__v\":0}],\"ordered\":true}",
+      "update admintokens {\"update\":\"admintokens\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"17a002000000000000000048\"}},\"u\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T08:41:00.000Z\"},\"usedAt\":{\"$date\":\"2099-11-15T08:41:00.000Z\"}}}}],\"ordered\":true}"
+    ],
+    "rows": {
+      "useradmins": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f448da9c01030a0103000001"
+            },
+            "createdAt": {
+              "$date": "2099-11-15T08:41:00.000Z"
+            },
+            "email": "accept.admin@example.invalid",
+            "password": "<bcrypt, cost 10, of password A>",
+            "role": "editor",
+            "scope": {
+              "countryCodes": [
+                "TH"
+              ],
+              "kind": "country",
+              "regionIds": []
+            },
+            "session_version": 0,
+            "updatedAt": {
+              "$date": "2099-11-15T08:41:00.000Z"
+            },
+            "username": "accept.admin"
+          }
+        }
+      ],
+      "admintokens": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "17a002000000000000000048"
+            },
+            "createdAt": {
+              "$date": "2099-11-01T05:00:00.000Z"
+            },
+            "email": "accept.admin@example.invalid",
+            "expiresAt": {
+              "$date": "2099-11-21T08:41:00.000Z"
+            },
+            "purpose": "invite",
+            "role": "editor",
+            "scope": {
+              "countryCodes": [
+                "TH"
+              ],
+              "kind": "country"
+            },
+            "tokenHash": "<sha256 of invite token 72>",
+            "updatedAt": {
+              "$date": "2099-11-15T08:41:00.000Z"
+            },
+            "usedAt": {
+              "$date": "2099-11-15T08:41:00.000Z"
+            }
+          }
+        }
+      ],
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f448da9c01030a0103000002"
+            },
+            "action": "admin_user.accepted_invite",
+            "actor_id": "f448da9c01030a0103000001",
+            "actor_label": "accept.admin@example.invalid",
+            "actor_type": "admin",
+            "entity_id": "f448da9c01030a0103000001",
+            "entity_type": "admin_user",
+            "metadata": {
+              "email": "accept.admin@example.invalid",
+              "role": "editor",
+              "scope": {
+                "countryCodes": [
+                  "TH"
+                ],
+                "kind": "country"
+              }
+            },
+            "occurred_at": {
+              "$date": "2099-11-15T08:41:00.000Z"
+            },
+            "summary": "Activated admin user accept.admin@example.invalid"
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [],
+    "injected": []
+  }
+}

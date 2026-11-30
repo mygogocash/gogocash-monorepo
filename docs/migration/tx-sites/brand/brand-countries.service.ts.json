@@ -1,0 +1,19 @@
+{
+  "file": "brand/brand-countries.service.ts",
+  "wrappers": [],
+  "sites": [
+    {
+      "kind": "wrapper-caller",
+      "file": "brand/brand-countries.service.ts",
+      "enclosing": "BrandCountriesService.setCountries > enforced",
+      "via": "withIntegrityMutation",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "write"
+      ],
+      "unresolved": true
+    }
+  ]
+}

@@ -47,8 +47,11 @@ import { OFFER_CATALOGUE_READ_PORT_PROVIDER } from './offer-catalogue-read.mongo
 import { OFFER_CATEGORY_READ_PORT_PROVIDER } from './offer-category-read.mongo.adapter';
 import { OFFER_COUPON_READ_PORT_PROVIDER } from './offer-coupon-read.mongo.adapter';
 import { OFFER_COUPON_WRITE_PORT_PROVIDER } from './offer-coupon-write.mongo.adapter';
+import { OFFER_CREATE_PORT_PROVIDER } from './offer-create.mongo.adapter';
+import { OFFER_DELETE_PORT_PROVIDER } from './offer-delete.mongo.adapter';
 import { OFFER_FAVORITE_PORT_PROVIDER } from './offer-favorite.mongo.adapter';
 import { OFFER_PUBLIC_CMS_READ_PORT_PROVIDER } from './offer-public-cms-read.mongo.adapter';
+import { OFFER_SEARCH_CATALOGUE_READ_PORT_PROVIDER } from './offer-search-catalogue-read.mongo.adapter';
 import { OFFER_STORAGE_PORT_PROVIDER } from './offer-storage.mongo.adapter';
 import { SpecificPageBannerMarketIndexReporter } from './specific-page-banner-market-index.reporter';
 import { AffiliateModule } from 'src/affiliate/affiliate.module';
@@ -197,9 +200,19 @@ import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.ada
     // The coupon create, edit and archive, each in one transaction with its
     // Platform activity event (#6463 Part 15, #3960).
     OFFER_COUPON_WRITE_PORT_PROVIDER,
+    // The programme delete: the offer reads, the guarded deletes, the
+    // cascade and the history guard reads, in the fenced run or before the
+    // latch outside any (#6463 Part 17, #3112).
+    OFFER_DELETE_PORT_PROVIDER,
+    // The admin offer create: the legacy create, the fenced create in its
+    // run and the durable media write's owner read (#6463 Part 16).
+    OFFER_CREATE_PORT_PROVIDER,
     // The public home CMS: the banners, the curated top brands and landing
     // rails with their cards, and the conversion ranking (#6463 Part 8).
     OFFER_PUBLIC_CMS_READ_PORT_PROVIDER,
+    // The search ranking's blacklist, boost-rule and featured-term reads and
+    // the market dedupe's brand read (#6463).
+    OFFER_SEARCH_CATALOGUE_READ_PORT_PROVIDER,
     TRANSACTION_PORT_PROVIDER,
     LandingRailMarketIndexReporter,
     SpecificPageBannerMarketIndexReporter,

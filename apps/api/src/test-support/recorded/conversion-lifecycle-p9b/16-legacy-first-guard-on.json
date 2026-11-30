@@ -1,0 +1,156 @@
+{
+  "call": {
+    "input": {
+      "conversion_id": 640301,
+      "source": "involve",
+      "provider_account": "default",
+      "provider_conversion_id": "fixture-conversion",
+      "offer_id": 10,
+      "offer_name": "Fixture shop",
+      "merchant_id": 77,
+      "aff_sub1": "user_id:000000000000000000000643",
+      "conversion_status": "approved",
+      "datetime_conversion": "2026-11-25T09:00:00.000Z",
+      "currency": "THB",
+      "sale_amount": 1000,
+      "payout": 12.34
+    },
+    "options": {
+      "adapter": "postback"
+    },
+    "durable": false,
+    "legacyGuard": "1"
+  },
+  "output": {
+    "outcome": "legacy_applied"
+  },
+  "effects": {
+    "commands": [
+      {
+        "command": "find",
+        "body": {
+          "find": "conversions",
+          "filter": {
+            "conversion_id": 640301
+          },
+          "limit": 1,
+          "singleBatch": true
+        }
+      },
+      {
+        "command": "findAndModify",
+        "body": {
+          "findAndModify": "conversions",
+          "query": {
+            "conversion_id": 640301
+          },
+          "remove": false,
+          "new": false,
+          "upsert": true,
+          "update": {
+            "$setOnInsert": {
+              "conversion_id": 640301,
+              "offer_name": "Fixture shop",
+              "conversion_status": "approved",
+              "datetime_conversion": {
+                "$date": "2026-11-25T09:00:00Z"
+              },
+              "currency": "THB",
+              "sale_amount": 1000,
+              "payout": 12.34,
+              "source": "involve",
+              "provider_account": "default",
+              "provider_conversion_id": "fixture-conversion",
+              "offer_id": 10,
+              "merchant_id": 77,
+              "user_id": {
+                "$oid": "000000000000000000000643"
+              },
+              "aff_sub1": "user_id:000000000000000000000643",
+              "createdAt": {
+                "$date": "2026-11-29T12:00:00Z"
+              },
+              "updatedAt": {
+                "$date": "2026-11-29T12:00:00Z"
+              },
+              "__v": 0,
+              "base_payout": 0,
+              "bonus_payout": 0,
+              "flagged": false,
+              "lifecycle_transition_version": 0,
+              "quest_synthetic_reward": false
+            }
+          }
+        }
+      }
+    ],
+    "rows": {
+      "conversions": [
+        {
+          "_id": {
+            "fixture_row": "conversions/[\"involve\",\"default\",\"fixture-conversion\",640301]"
+          },
+          "conversion_id": 640301,
+          "__v": 0,
+          "aff_sub1": "user_id:000000000000000000000643",
+          "base_payout": 0,
+          "bonus_payout": 0,
+          "conversion_status": "approved",
+          "createdAt": {
+            "$date": "2026-11-29T12:00:00Z"
+          },
+          "currency": "THB",
+          "datetime_conversion": {
+            "$date": "2026-11-25T09:00:00Z"
+          },
+          "flagged": false,
+          "lifecycle_transition_version": 0,
+          "merchant_id": 77,
+          "offer_id": 10,
+          "offer_name": "Fixture shop",
+          "payout": 12.34,
+          "provider_account": "default",
+          "provider_conversion_id": "fixture-conversion",
+          "quest_synthetic_reward": false,
+          "sale_amount": 1000,
+          "source": "involve",
+          "updatedAt": {
+            "$date": "2026-11-29T12:00:00Z"
+          },
+          "user_id": {
+            "$oid": "000000000000000000000643"
+          }
+        }
+      ],
+      "quest_conversion_transitions": [],
+      "quest_conversion_quarantine": [],
+      "quest_outbox": [],
+      "conversion_merchant_order_claims": [],
+      "quests": [
+        {
+          "_id": {
+            "$oid": "000000000000000000000642"
+          },
+          "reward_model": "task_v2",
+          "publication_status": "published",
+          "config_revision": 7,
+          "start_date": {
+            "$date": "2026-11-01T00:00:00Z"
+          },
+          "end_date": {
+            "$date": "2026-11-30T00:00:00Z"
+          }
+        }
+      ],
+      "quest_source_config_fence": [
+        {
+          "_id": "task-v2-source-config-v1",
+          "fence_key": "task-v2-source-config-v1",
+          "revision": 0
+        }
+      ],
+      "conversion_lifecycle_fixture_hooks": []
+    },
+    "warnings": []
+  }
+}

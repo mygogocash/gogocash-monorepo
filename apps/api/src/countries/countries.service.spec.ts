@@ -243,16 +243,10 @@ describe('CountriesService on its port (#6395 Part 3 review)', () => {
       findByIso2: jest.fn().mockResolvedValue(null),
       insert: jest.fn().mockResolvedValue('duplicate'),
       insertMissing: jest.fn(),
+      addCountryToRegion: jest.fn(),
     } satisfies Record<keyof CountriesPort, jest.Mock>;
-    const regionModel = {
-      updateOne: jest.fn().mockReturnValue({ exec: jest.fn() }),
-    };
     const activity = { append: jest.fn().mockResolvedValue(undefined) };
-    const service = new CountriesService(
-      registry,
-      regionModel as never,
-      activity as never,
-    );
+    const service = new CountriesService(registry, activity as never);
 
     const created = service.create(
       {
@@ -270,7 +264,72 @@ describe('CountriesService on its port (#6395 Part 3 review)', () => {
     await expect(created).rejects.toThrow(COUNTRY_ALREADY_EXISTS_MESSAGE);
     expect(registry.findByIso2).toHaveBeenCalledWith('BN');
     expect(registry.insert).toHaveBeenCalledTimes(1);
-    expect(regionModel.updateOne).not.toHaveBeenCalled();
+    expect(registry.addCountryToRegion).not.toHaveBeenCalled();
+    expect(activity.append).not.toHaveBeenCalled();
+  });
+
+  it('create > given a new country > then the Southeast Asia region gets its code after the row is stored and before the audit row', async () => {
+    const calls: string[] = [];
+    const registry = {
+      listByIso2: jest.fn().mockResolvedValue([]),
+      findByIso2: jest.fn().mockResolvedValue(null),
+      insert: jest.fn().mockImplementation(async () => {
+        calls.push('insert');
+        return 'inserted';
+      }),
+      insertMissing: jest.fn(),
+      addCountryToRegion: jest.fn().mockImplementation(async () => {
+        calls.push('region');
+      }),
+    } satisfies Record<keyof CountriesPort, jest.Mock>;
+    const activity = {
+      append: jest.fn().mockImplementation(async () => {
+        calls.push('activity');
+      }),
+    };
+    const service = new CountriesService(registry, activity as never);
+
+    await service.create(
+      {
+        iso2: 'bn',
+        name: 'Brunei',
+        timezone: 'Asia/Brunei',
+        locale_ids: ['en'],
+        payout_rails: ['crypto'],
+        fee_lane: 'USD',
+      },
+      ACTOR,
+    );
+
+    expect(registry.addCountryToRegion).toHaveBeenCalledTimes(1);
+    expect(registry.addCountryToRegion).toHaveBeenCalledWith('sea', 'BN');
+    expect(calls).toEqual(['insert', 'region', 'activity']);
+  });
+
+  it('create > given the region write fails > then the error reaches the caller and no audit row is written', async () => {
+    const registry = {
+      listByIso2: jest.fn().mockResolvedValue([]),
+      findByIso2: jest.fn().mockResolvedValue(null),
+      insert: jest.fn().mockResolvedValue('inserted'),
+      insertMissing: jest.fn(),
+      addCountryToRegion: jest.fn().mockRejectedValue(new Error('region down')),
+    } satisfies Record<keyof CountriesPort, jest.Mock>;
+    const activity = { append: jest.fn().mockResolvedValue(undefined) };
+    const service = new CountriesService(registry, activity as never);
+
+    await expect(
+      service.create(
+        {
+          iso2: 'bn',
+          name: 'Brunei',
+          timezone: 'Asia/Brunei',
+          locale_ids: ['en'],
+          payout_rails: ['crypto'],
+          fee_lane: 'USD',
+        },
+        ACTOR,
+      ),
+    ).rejects.toThrow('region down');
     expect(activity.append).not.toHaveBeenCalled();
   });
 });

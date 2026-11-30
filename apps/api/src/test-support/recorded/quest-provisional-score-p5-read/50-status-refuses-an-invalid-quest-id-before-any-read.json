@@ -1,0 +1,21 @@
+{
+  "call": {
+    "method": "adminStatus",
+    "questId": "not-an-object-id"
+  },
+  "output": {
+    "thrown": {
+      "name": "BadRequestException",
+      "message": "Invalid quest id",
+      "status": 400
+    }
+  },
+  "effects": {
+    "commands": [],
+    "logs": [],
+    "jobs": [],
+    "states": [],
+    "events": [],
+    "projections": []
+  }
+}

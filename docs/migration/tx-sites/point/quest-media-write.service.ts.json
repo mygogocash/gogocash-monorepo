@@ -1,0 +1,21 @@
+{
+  "file": "point/quest-media-write.service.ts",
+  "wrappers": [],
+  "sites": [
+    {
+      "kind": "wrapper-caller",
+      "file": "point/quest-media-write.service.ts",
+      "enclosing": "QuestMediaWriteService.execute",
+      "via": "(session work) input.commitFence",
+      "ordinal": 1,
+      "models": [
+        "questModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.commitQuest"
+      ],
+      "unresolved": false
+    }
+  ]
+}

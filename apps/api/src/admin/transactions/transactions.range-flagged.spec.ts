@@ -26,6 +26,7 @@ import { AdminActivityService } from '../activity/admin-activity.service';
 import { AdminScopeService } from '../scope/admin-scope.service';
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import { TransactionsController } from './transactions.controller';
+import { MongoTransactionsAdapter } from './transactions.mongo.adapter';
 import { TransactionsService } from './transactions.service';
 
 /**
@@ -550,10 +551,13 @@ function harness(
   const accounts = modelOver(accountDocs);
   const members = modelOver(memberDocs);
   const service = new TransactionsService(
-    conversions as never,
-    withdraws as never,
+    new MongoTransactionsAdapter(
+      conversions as never,
+      withdraws as never,
+      accounts as never,
+      {} as never,
+    ),
     {} as never,
-    accounts as never,
     new MongoUserReadAdapter(members as never),
   );
   return { service, conversions, withdraws, accounts, members };

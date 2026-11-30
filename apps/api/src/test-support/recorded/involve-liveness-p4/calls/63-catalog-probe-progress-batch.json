@@ -1,0 +1,1147 @@
+{
+  "call": "drainNextRun",
+  "output": {
+    "_id": "64b200000000000000000017",
+    "kind": "catalog_probe",
+    "status": "succeeded",
+    "total": 11,
+    "completed": 11,
+    "counts": {
+      "merchant": 10,
+      "paused_interstitial": 1,
+      "hidden": 1
+    },
+    "error_code": null,
+    "actor_type": "admin",
+    "actor_id": "recorder-admin",
+    "actor_label": "recorder@example.invalid",
+    "country_set": "all",
+    "progressed_at": "2026-11-15T06:03:00.000Z",
+    "createdAt": "2026-11-15T05:00:00.000Z",
+    "updatedAt": "2026-11-15T06:03:00.000Z",
+    "started_at": "2026-11-15T06:03:00.000Z",
+    "finished_at": "2026-11-15T06:03:00.000Z"
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "update",
+        "collection": "involve_tracking_liveness_runs",
+        "filter": {
+          "status": "running",
+          "started_at": {
+            "$lt": {
+              "$date": "2026-11-15T05:43:00.000Z"
+            }
+          }
+        },
+        "update": {
+          "$set": {
+            "status": "failed",
+            "error_code": "JOB_STALE",
+            "finished_at": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            },
+            "progressed_at": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "involve_tracking_liveness_runs",
+        "filter": {
+          "status": "queued"
+        },
+        "update": {
+          "$set": {
+            "status": "running",
+            "started_at": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            },
+            "progressed_at": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": {
+            "$in": [
+              "involve",
+              "accesstrade",
+              "optimise",
+              "impact",
+              null
+            ]
+          },
+          "tracking_link": {
+            "$type": "string"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "source": 1,
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "tracking_link": 1,
+          "merchant_id": 1,
+          "provider_offer_id": 1,
+          "provider_merchant_id": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "involve_tracking_liveness_runs",
+        "filter": {
+          "_id": {
+            "$oid": "64b200000000000000000017"
+          }
+        },
+        "update": {
+          "$set": {
+            "total": 11,
+            "progressed_at": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "64b100000000000000000001"
+          }
+        },
+        "update": {
+          "$set": {
+            "tracking_hop_class": "merchant",
+            "tracking_hop_probed_at": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            },
+            "tracking_hop_status": 302,
+            "tracking_hop_host": "www.synthetic-shop.example.test",
+            "tracking_hop_error": null,
+            "tracking_hop_remap_previous_offer_id": null,
+            "tracking_hop_remap_next_offer_id": null,
+            "updatedAt": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "64b100000000000000000002"
+          }
+        },
+        "update": {
+          "$set": {
+            "tracking_hop_class": "merchant",
+            "tracking_hop_probed_at": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            },
+            "tracking_hop_status": 302,
+            "tracking_hop_host": "www.synthetic-shop.example.test",
+            "tracking_hop_error": null,
+            "tracking_hop_remap_previous_offer_id": null,
+            "tracking_hop_remap_next_offer_id": null,
+            "updatedAt": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "64b100000000000000000003"
+          }
+        },
+        "update": {
+          "$set": {
+            "tracking_hop_class": "merchant",
+            "tracking_hop_probed_at": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            },
+            "tracking_hop_status": 302,
+            "tracking_hop_host": "www.synthetic-shop.example.test",
+            "tracking_hop_error": null,
+            "tracking_hop_remap_previous_offer_id": null,
+            "tracking_hop_remap_next_offer_id": null,
+            "updatedAt": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "64b100000000000000000004"
+          },
+          "tracking_liveness_skip_auto_hide": {
+            "$ne": true
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "update": {
+          "$set": {
+            "partner_availability": "unavailable",
+            "partner_last_synced_at": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            },
+            "partner_last_sync_state": "succeeded",
+            "partner_last_sync_error": null,
+            "tracking_hop_class": "paused_interstitial",
+            "tracking_hop_probed_at": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            },
+            "tracking_hop_status": 404,
+            "tracking_hop_host": null,
+            "tracking_hop_error": null,
+            "tracking_hop_remap_previous_offer_id": null,
+            "tracking_hop_remap_next_offer_id": null,
+            "tracking_liveness_applied_by_type": "admin",
+            "tracking_liveness_applied_by_id": "recorder-admin",
+            "tracking_liveness_applied_by_label": "recorder@example.invalid",
+            "tracking_liveness_applied_at": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            },
+            "partner_hidden_reason": "link_paused",
+            "partner_hidden_at": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            },
+            "partner_hidden_by_type": "admin",
+            "partner_hidden_by_id": "recorder-admin",
+            "partner_hidden_by_label": "recorder@example.invalid",
+            "partner_hidden_was_live": true,
+            "updatedAt": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "64b100000000000000000005"
+          }
+        },
+        "update": {
+          "$set": {
+            "tracking_hop_class": "merchant",
+            "tracking_hop_probed_at": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            },
+            "tracking_hop_status": 302,
+            "tracking_hop_host": "www.synthetic-shop.example.test",
+            "tracking_hop_error": null,
+            "tracking_hop_remap_previous_offer_id": null,
+            "tracking_hop_remap_next_offer_id": null,
+            "updatedAt": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "64b100000000000000000006"
+          }
+        },
+        "update": {
+          "$set": {
+            "tracking_hop_class": "merchant",
+            "tracking_hop_probed_at": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            },
+            "tracking_hop_status": 302,
+            "tracking_hop_host": "www.synthetic-shop.example.test",
+            "tracking_hop_error": null,
+            "tracking_hop_remap_previous_offer_id": null,
+            "tracking_hop_remap_next_offer_id": null,
+            "updatedAt": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "64b100000000000000000007"
+          }
+        },
+        "update": {
+          "$set": {
+            "tracking_hop_class": "merchant",
+            "tracking_hop_probed_at": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            },
+            "tracking_hop_status": 302,
+            "tracking_hop_host": "www.synthetic-shop.example.test",
+            "tracking_hop_error": null,
+            "tracking_hop_remap_previous_offer_id": null,
+            "tracking_hop_remap_next_offer_id": null,
+            "updatedAt": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "64b100000000000000000008"
+          }
+        },
+        "update": {
+          "$set": {
+            "tracking_hop_class": "merchant",
+            "tracking_hop_probed_at": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            },
+            "tracking_hop_status": 302,
+            "tracking_hop_host": "www.synthetic-shop.example.test",
+            "tracking_hop_error": null,
+            "tracking_hop_remap_previous_offer_id": null,
+            "tracking_hop_remap_next_offer_id": null,
+            "updatedAt": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "64b100000000000000000009"
+          }
+        },
+        "update": {
+          "$set": {
+            "tracking_hop_class": "merchant",
+            "tracking_hop_probed_at": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            },
+            "tracking_hop_status": 302,
+            "tracking_hop_host": "www.synthetic-shop.example.test",
+            "tracking_hop_error": null,
+            "tracking_hop_remap_previous_offer_id": null,
+            "tracking_hop_remap_next_offer_id": null,
+            "updatedAt": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "64b100000000000000000010"
+          }
+        },
+        "update": {
+          "$set": {
+            "tracking_hop_class": "merchant",
+            "tracking_hop_probed_at": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            },
+            "tracking_hop_status": 302,
+            "tracking_hop_host": "www.synthetic-shop.example.test",
+            "tracking_hop_error": null,
+            "tracking_hop_remap_previous_offer_id": null,
+            "tracking_hop_remap_next_offer_id": null,
+            "updatedAt": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "involve_tracking_liveness_runs",
+        "filter": {
+          "_id": {
+            "$oid": "64b200000000000000000017"
+          }
+        },
+        "update": {
+          "$set": {
+            "completed": 10,
+            "counts": {
+              "merchant": 9,
+              "paused_interstitial": 1,
+              "hidden": 1
+            },
+            "progressed_at": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "64b100000000000000000011"
+          }
+        },
+        "update": {
+          "$set": {
+            "tracking_hop_class": "merchant",
+            "tracking_hop_probed_at": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            },
+            "tracking_hop_status": 302,
+            "tracking_hop_host": "www.synthetic-shop.example.test",
+            "tracking_hop_error": null,
+            "tracking_hop_remap_previous_offer_id": null,
+            "tracking_hop_remap_next_offer_id": null,
+            "updatedAt": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "involve_tracking_liveness_runs",
+        "filter": {
+          "_id": {
+            "$oid": "64b200000000000000000017"
+          }
+        },
+        "update": {
+          "$set": {
+            "completed": 11,
+            "counts": {
+              "merchant": 10,
+              "paused_interstitial": 1,
+              "hidden": 1
+            },
+            "progressed_at": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "involve_tracking_liveness_runs",
+        "filter": {
+          "_id": {
+            "$oid": "64b200000000000000000017"
+          }
+        },
+        "update": {
+          "$set": {
+            "status": "succeeded",
+            "completed": 11,
+            "total": 11,
+            "counts": {
+              "merchant": 10,
+              "paused_interstitial": 1,
+              "hidden": 1
+            },
+            "finished_at": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            },
+            "progressed_at": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            },
+            "error_code": null,
+            "updatedAt": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      }
+    ],
+    "warnings": [],
+    "rows": {
+      "offers": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64b100000000000000000001"
+            },
+            "cashback_allowed": true,
+            "commission_store": 5,
+            "countries_iso": [
+              "TH"
+            ],
+            "disabled": false,
+            "merchant_id": 7001,
+            "offer_id": 6001,
+            "offer_name": "Synthetic Brand 1",
+            "offer_name_display": "Synthetic Brand 1",
+            "partner_availability": "available",
+            "preview_url": "https://www.synthetic-shop.example.test/",
+            "product_type": [],
+            "source": "involve",
+            "status": "approved",
+            "tracking_hop_class": "merchant",
+            "tracking_hop_error": null,
+            "tracking_hop_host": "www.synthetic-shop.example.test",
+            "tracking_hop_probed_at": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            },
+            "tracking_hop_remap_next_offer_id": null,
+            "tracking_hop_remap_previous_offer_id": null,
+            "tracking_hop_status": 302,
+            "tracking_link": "https://invl.me/synthetic/track",
+            "updatedAt": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64b100000000000000000002"
+            },
+            "cashback_allowed": true,
+            "commission_store": 5,
+            "countries_iso": [
+              "TH"
+            ],
+            "disabled": false,
+            "merchant_id": 7002,
+            "offer_id": 4216,
+            "offer_name": "Synthetic Brand 2",
+            "offer_name_display": "Synthetic Brand 2",
+            "partner_availability": "unavailable",
+            "preview_url": "https://www.trip.com/",
+            "product_type": [],
+            "provider_offer_id": 4216,
+            "source": "involve",
+            "status": "approved",
+            "tracking_hop_class": "merchant",
+            "tracking_hop_error": null,
+            "tracking_hop_host": "www.synthetic-shop.example.test",
+            "tracking_hop_probed_at": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            },
+            "tracking_hop_remap_next_offer_id": null,
+            "tracking_hop_remap_previous_offer_id": null,
+            "tracking_hop_status": 302,
+            "tracking_link": "https://invl.me/synthetic/track",
+            "updatedAt": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64b100000000000000000003"
+            },
+            "cashback_allowed": true,
+            "commission_store": 5,
+            "countries_iso": [
+              "TH"
+            ],
+            "disabled": false,
+            "merchant_id": 7003,
+            "offer_id": 6003,
+            "offer_name": "Synthetic Brand 3",
+            "offer_name_display": "Synthetic Brand 3",
+            "partner_availability": "available",
+            "preview_url": "https://www.synthetic-shop.example.test/",
+            "product_type": [],
+            "source": "involve",
+            "status": "approved",
+            "tracking_hop_class": "merchant",
+            "tracking_hop_error": null,
+            "tracking_hop_host": "www.synthetic-shop.example.test",
+            "tracking_hop_probed_at": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            },
+            "tracking_hop_remap_next_offer_id": null,
+            "tracking_hop_remap_previous_offer_id": null,
+            "tracking_hop_status": 302,
+            "tracking_link": "https://invl.me/synthetic/track",
+            "updatedAt": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64b100000000000000000004"
+            },
+            "cashback_allowed": true,
+            "commission_store": 5,
+            "countries_iso": [
+              "TH"
+            ],
+            "disabled": false,
+            "merchant_id": 7004,
+            "offer_id": 6004,
+            "offer_name": "Synthetic Brand 4",
+            "offer_name_display": "Synthetic Brand 4",
+            "partner_availability": "unavailable",
+            "partner_hidden_at": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            },
+            "partner_hidden_by_id": "recorder-admin",
+            "partner_hidden_by_label": "recorder@example.invalid",
+            "partner_hidden_by_type": "admin",
+            "partner_hidden_reason": "link_paused",
+            "partner_hidden_was_live": true,
+            "partner_last_sync_error": null,
+            "partner_last_sync_state": "succeeded",
+            "partner_last_synced_at": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            },
+            "preview_url": "https://www.synthetic-shop.example.test/",
+            "product_type": [],
+            "source": "accesstrade",
+            "status": "approved",
+            "tracking_hop_class": "paused_interstitial",
+            "tracking_hop_error": null,
+            "tracking_hop_host": null,
+            "tracking_hop_probed_at": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            },
+            "tracking_hop_remap_next_offer_id": null,
+            "tracking_hop_remap_previous_offer_id": null,
+            "tracking_hop_status": 404,
+            "tracking_link": "https://atth.me/synthetic/go",
+            "tracking_liveness_applied_at": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            },
+            "tracking_liveness_applied_by_id": "recorder-admin",
+            "tracking_liveness_applied_by_label": "recorder@example.invalid",
+            "tracking_liveness_applied_by_type": "admin",
+            "updatedAt": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64b100000000000000000005"
+            },
+            "cashback_allowed": true,
+            "commission_store": 5,
+            "countries_iso": [
+              "TH"
+            ],
+            "disabled": false,
+            "merchant_id": 7005,
+            "offer_id": 6005,
+            "offer_name": "Synthetic Brand 5",
+            "offer_name_display": "Synthetic Brand 5",
+            "partner_availability": "available",
+            "preview_url": "https://www.synthetic-shop.example.test/",
+            "product_type": [],
+            "source": "involve",
+            "status": "approved",
+            "tracking_hop_class": "merchant",
+            "tracking_hop_error": null,
+            "tracking_hop_host": "www.synthetic-shop.example.test",
+            "tracking_hop_probed_at": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            },
+            "tracking_hop_remap_next_offer_id": null,
+            "tracking_hop_remap_previous_offer_id": null,
+            "tracking_hop_status": 302,
+            "tracking_link": "https://invl.me/synthetic/track",
+            "updatedAt": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64b100000000000000000006"
+            },
+            "cashback_allowed": true,
+            "commission_store": 5,
+            "countries_iso": [
+              "TH"
+            ],
+            "disabled": false,
+            "merchant_id": 7006,
+            "offer_id": 6006,
+            "offer_name": "Synthetic Brand 6",
+            "offer_name_display": "Synthetic Brand 6",
+            "partner_availability": "available",
+            "preview_url": "https://www.synthetic-shop.example.test/",
+            "product_type": [],
+            "source": "involve",
+            "status": "approved",
+            "tracking_hop_class": "merchant",
+            "tracking_hop_error": null,
+            "tracking_hop_host": "www.synthetic-shop.example.test",
+            "tracking_hop_probed_at": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            },
+            "tracking_hop_remap_next_offer_id": null,
+            "tracking_hop_remap_previous_offer_id": null,
+            "tracking_hop_status": 302,
+            "tracking_link": "https://invl.me/synthetic/track",
+            "updatedAt": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64b100000000000000000007"
+            },
+            "cashback_allowed": true,
+            "commission_store": 5,
+            "countries_iso": [
+              "TH"
+            ],
+            "disabled": false,
+            "merchant_id": 7007,
+            "offer_id": 6007,
+            "offer_name": "Synthetic Brand 7",
+            "offer_name_display": "Synthetic Brand 7",
+            "partner_availability": "available",
+            "preview_url": "https://www.synthetic-shop.example.test/",
+            "product_type": [],
+            "source": "involve",
+            "status": "approved",
+            "tracking_hop_class": "merchant",
+            "tracking_hop_error": null,
+            "tracking_hop_host": "www.synthetic-shop.example.test",
+            "tracking_hop_probed_at": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            },
+            "tracking_hop_remap_next_offer_id": null,
+            "tracking_hop_remap_previous_offer_id": null,
+            "tracking_hop_status": 302,
+            "tracking_link": "https://invl.me/synthetic/track",
+            "updatedAt": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64b100000000000000000008"
+            },
+            "cashback_allowed": true,
+            "commission_store": 5,
+            "countries_iso": [
+              "TH"
+            ],
+            "disabled": false,
+            "merchant_id": 7008,
+            "offer_id": 6008,
+            "offer_name": "Synthetic Brand 8",
+            "offer_name_display": "Synthetic Brand 8",
+            "partner_availability": "available",
+            "preview_url": "https://www.synthetic-shop.example.test/",
+            "product_type": [],
+            "source": "involve",
+            "status": "approved",
+            "tracking_hop_class": "merchant",
+            "tracking_hop_error": null,
+            "tracking_hop_host": "www.synthetic-shop.example.test",
+            "tracking_hop_probed_at": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            },
+            "tracking_hop_remap_next_offer_id": null,
+            "tracking_hop_remap_previous_offer_id": null,
+            "tracking_hop_status": 302,
+            "tracking_link": "https://invl.me/synthetic/track",
+            "updatedAt": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64b100000000000000000009"
+            },
+            "cashback_allowed": true,
+            "commission_store": 5,
+            "countries_iso": [
+              "TH"
+            ],
+            "disabled": false,
+            "merchant_id": 7009,
+            "offer_id": 6009,
+            "offer_name": "Synthetic Brand 9",
+            "offer_name_display": "Synthetic Brand 9",
+            "partner_availability": "available",
+            "preview_url": "https://www.synthetic-shop.example.test/",
+            "product_type": [],
+            "source": "involve",
+            "status": "approved",
+            "tracking_hop_class": "merchant",
+            "tracking_hop_error": null,
+            "tracking_hop_host": "www.synthetic-shop.example.test",
+            "tracking_hop_probed_at": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            },
+            "tracking_hop_remap_next_offer_id": null,
+            "tracking_hop_remap_previous_offer_id": null,
+            "tracking_hop_status": 302,
+            "tracking_link": "https://invl.me/synthetic/track",
+            "updatedAt": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64b100000000000000000010"
+            },
+            "cashback_allowed": true,
+            "commission_store": 5,
+            "countries_iso": [
+              "TH"
+            ],
+            "disabled": false,
+            "merchant_id": 7010,
+            "offer_id": 6010,
+            "offer_name": "Synthetic Brand 10",
+            "offer_name_display": "Synthetic Brand 10",
+            "partner_availability": "available",
+            "preview_url": "https://www.synthetic-shop.example.test/",
+            "product_type": [],
+            "source": "involve",
+            "status": "approved",
+            "tracking_hop_class": "merchant",
+            "tracking_hop_error": null,
+            "tracking_hop_host": "www.synthetic-shop.example.test",
+            "tracking_hop_probed_at": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            },
+            "tracking_hop_remap_next_offer_id": null,
+            "tracking_hop_remap_previous_offer_id": null,
+            "tracking_hop_status": 302,
+            "tracking_link": "https://invl.me/synthetic/track",
+            "updatedAt": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64b100000000000000000011"
+            },
+            "cashback_allowed": true,
+            "commission_store": 5,
+            "countries_iso": [
+              "TH"
+            ],
+            "disabled": false,
+            "merchant_id": 7011,
+            "offer_id": 6011,
+            "offer_name": "Synthetic Brand 11",
+            "offer_name_display": "Synthetic Brand 11",
+            "partner_availability": "available",
+            "preview_url": "https://www.synthetic-shop.example.test/",
+            "product_type": [],
+            "source": "involve",
+            "status": "approved",
+            "tracking_hop_class": "merchant",
+            "tracking_hop_error": null,
+            "tracking_hop_host": "www.synthetic-shop.example.test",
+            "tracking_hop_probed_at": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            },
+            "tracking_hop_remap_next_offer_id": null,
+            "tracking_hop_remap_previous_offer_id": null,
+            "tracking_hop_status": 302,
+            "tracking_link": "https://invl.me/synthetic/track",
+            "updatedAt": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            }
+          }
+        }
+      ],
+      "involve_tracking_liveness_runs": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64b200000000000000000017"
+            },
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "actor_type": "admin",
+            "completed": 11,
+            "country_set": "all",
+            "counts": {
+              "hidden": 1,
+              "merchant": 10,
+              "paused_interstitial": 1
+            },
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "error_code": null,
+            "finished_at": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            },
+            "kind": "catalog_probe",
+            "progressed_at": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            },
+            "started_at": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            },
+            "status": "succeeded",
+            "total": 11,
+            "updatedAt": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "audit": [
+      {
+        "op": "inserted",
+        "row": {
+          "occurred_at": {
+            "$date": "2026-11-15T06:03:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "tracking_liveness.catalog_probe",
+          "entity_type": "tracking_liveness_run",
+          "entity_id": "64b200000000000000000017",
+          "summary": "catalog_probe succeeded",
+          "metadata": {
+            "run_id": "64b200000000000000000017",
+            "hidden": 1,
+            "relinked": 0
+          }
+        }
+      }
+    ],
+    "involve": [],
+    "alerts": [
+      [
+        [
+          {
+            "event": "ops.affiliate.tracking_hop_hidden_batch",
+            "occurrenceId": "054fbc7bbc08b74113f374adcc47f931",
+            "vars": {
+              "count": "1",
+              "items": "Synthetic Brand 4",
+              "reference": "64b200000000000000000017"
+            },
+            "batchSize": 1
+          }
+        ]
+      ]
+    ],
+    "logs": [
+      {
+        "via": "Logger.prototype.log",
+        "args": [
+          "event=tracking_liveness_probe offer_id=4216 class=merchant status=302 hidden=false actor=admin"
+        ]
+      },
+      {
+        "via": "Logger.prototype.log",
+        "args": [
+          "event=tracking_liveness_probe offer_id=6003 class=merchant status=302 hidden=false actor=admin"
+        ]
+      },
+      {
+        "via": "Logger.prototype.log",
+        "args": [
+          "event=tracking_liveness_probe offer_id=6001 class=merchant status=302 hidden=false actor=admin"
+        ]
+      },
+      {
+        "via": "Logger.prototype.log",
+        "args": [
+          "event=tracking_liveness_probe offer_id=6004 class=paused_interstitial status=404 hidden=true actor=admin"
+        ]
+      },
+      {
+        "via": "Logger.prototype.log",
+        "args": [
+          "event=tracking_liveness_probe offer_id=6005 class=merchant status=302 hidden=false actor=admin"
+        ]
+      },
+      {
+        "via": "Logger.prototype.log",
+        "args": [
+          "event=tracking_liveness_probe offer_id=6006 class=merchant status=302 hidden=false actor=admin"
+        ]
+      },
+      {
+        "via": "Logger.prototype.log",
+        "args": [
+          "event=tracking_liveness_probe offer_id=6007 class=merchant status=302 hidden=false actor=admin"
+        ]
+      },
+      {
+        "via": "Logger.prototype.log",
+        "args": [
+          "event=tracking_liveness_probe offer_id=6008 class=merchant status=302 hidden=false actor=admin"
+        ]
+      },
+      {
+        "via": "Logger.prototype.log",
+        "args": [
+          "event=tracking_liveness_probe offer_id=6009 class=merchant status=302 hidden=false actor=admin"
+        ]
+      },
+      {
+        "via": "Logger.prototype.log",
+        "args": [
+          "event=tracking_liveness_probe offer_id=6010 class=merchant status=302 hidden=false actor=admin"
+        ]
+      },
+      {
+        "via": "Logger.prototype.log",
+        "args": [
+          "event=tracking_liveness_probe offer_id=6011 class=merchant status=302 hidden=false actor=admin"
+        ]
+      },
+      {
+        "via": "Logger.prototype.log",
+        "args": [
+          "event=tracking_liveness_run kind=catalog_probe status=succeeded hidden=1 duration_ms=0"
+        ]
+      }
+    ]
+  }
+}

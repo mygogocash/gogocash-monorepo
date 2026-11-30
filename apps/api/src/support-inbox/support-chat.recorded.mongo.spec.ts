@@ -45,6 +45,8 @@ import { SupportChatController } from './support-chat.controller';
 import { SUPPORT_CHAT_PORT_PROVIDER } from './support-chat.mongo.adapter';
 import { SupportChatService } from './support-chat.service';
 import { SUPPORT_INBOX_LIST_PORT_PROVIDER } from './support-inbox-list.mongo.adapter';
+import { SUPPORT_INBOX_SEND_PORT_PROVIDER } from './support-inbox-send.mongo.adapter';
+import { SUPPORT_INBOX_STORE_PORT_PROVIDER } from './support-inbox-store.mongo.adapter';
 import { SUPPORT_INBOX_THREAD_PORT_PROVIDER } from './support-inbox-thread.mongo.adapter';
 import { SUPPORT_INBOX_NOTES_PORT_PROVIDER } from './support-inbox-notes.mongo.adapter';
 import { SupportInboxNotesService } from './support-inbox-notes.service';
@@ -94,6 +96,8 @@ import { encodeSupportCursor } from './support-paging';
     SUPPORT_LINE_AUTO_ACK_PORT_PROVIDER,
     SUPPORT_INBOX_LIST_PORT_PROVIDER,
     SUPPORT_INBOX_THREAD_PORT_PROVIDER,
+    SUPPORT_INBOX_SEND_PORT_PROVIDER,
+    SUPPORT_INBOX_STORE_PORT_PROVIDER,
     SupportInboxNotesService,
     SupportInboxService,
     SupportChatContextService,

@@ -76,10 +76,23 @@ import {
   recordReferralVisitStep,
 } from './referral-visit';
 import { normalizeUserLocale, type UserLocale } from '@gogocash/contracts';
+import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
+import { MongoUserAccountAdapter } from './user-account.mongo.adapter';
+import {
+  UserAccountPort,
+  type UserAccountWriteOptions,
+} from './user-account.port';
+
+/**
+ * A member row as the account port answers it (#6399 Part 7a): the User
+ * fields as plain data, `_id` an ObjectId, never a Mongoose document.
+ */
+type UserRow = User & { _id: Types.ObjectId };
 import { Cron, CronExpression } from '@nestjs/schedule';
 import {
   getAdminAuth,
-  getSecondaryAdminAuth,
+  hasFirebasePrivilegedCredential,
+  resolvePrivilegedSecondaryAdminAuth,
 } from 'src/auth/firebase-admin.provider';
 import {
   FIREBASE_LOGIN_FIELDS,
@@ -390,7 +403,17 @@ type ErasureTally = {
   purged: number;
   loginsQueued: number;
   loginsStillPending: number;
+  /** Non-PII cause when login removal could not run (alert Cause row). */
+  loginRemovalReason?: string;
 };
+
+/**
+ * A duplicate key from the account port. Every identity write goes through
+ * the port, which turns MongoDB's 11000 and 11001 into `DuplicateKeyError`.
+ */
+function isDuplicateKey(error: unknown): boolean {
+  return error instanceof DuplicateKeyError;
+}
 
 @Injectable()
 export class UserService {
@@ -558,7 +581,75 @@ export class UserService {
     @Optional()
     @InjectModel(DataExportClaim.name)
     private readonly dataExportClaimModel?: Model<DataExportClaim>,
-  ) {}
+    /**
+     * #6399 Part 7a: the 17 member identity methods read and write through
+     * this port and never call the User model. UserModule provides it.
+     *
+     * It stays `@Optional()` only because five founder-locked specs build
+     * this service through Nest without it (`user-referral-claim-cycle`,
+     * `-claim-review`, `-inviter-bonus`, `-join-points`, which claims a
+     * phone, and `account-closure-payout-count`). A build without it, Nest's
+     * or a positional `new UserService(...)`, gets the MongoDB adapter over
+     * the User model above, which sends the same commands (#6926 fix
+     * round 1, M3). `user-account.wiring.spec.ts` pins that every method
+     * calls the port it is given, with a User model that throws.
+     */
+    @Optional()
+    @Inject(UserAccountPort)
+    userAccountPort?: UserAccountPort | null,
+  ) {
+    this.userAccountPort =
+      userAccountPort ?? new MongoUserAccountAdapter(userModel);
+  }
+
+  /** The member identity paths' store (#6399 Part 7a). */
+  private readonly userAccountPort: UserAccountPort;
+
+  /*
+   * #6926 fix round 1, L1: the port answers plain rows, never a Mongoose
+   * document or query, and these helpers say so. A caller that chains a
+   * query method, calls a document method or reads the `id` virtual on a
+   * moved method's answer no longer type-checks.
+   */
+  private readUser(filter: Record<string, unknown>): Promise<UserRow | null> {
+    return this.userAccountPort.findOne(
+      filter,
+    ) as unknown as Promise<UserRow | null>;
+  }
+
+  private readUserById(id: unknown): Promise<UserRow | null> {
+    return this.userAccountPort.findById(
+      id,
+    ) as unknown as Promise<UserRow | null>;
+  }
+
+  private writeUserById(
+    id: unknown,
+    update: object,
+    options: UserAccountWriteOptions,
+  ): Promise<UserRow | null> {
+    return this.userAccountPort.modifyById(
+      id,
+      update as Record<string, unknown>,
+      options,
+    ) as unknown as Promise<UserRow | null>;
+  }
+
+  private writeUserOne(
+    filter: Record<string, unknown>,
+    update: object,
+    options: UserAccountWriteOptions,
+  ): Promise<UserRow | null> {
+    return this.userAccountPort.modifyOne(
+      filter,
+      update as Record<string, unknown>,
+      options,
+    ) as unknown as Promise<UserRow | null>;
+  }
+
+  private duplicateKey(error: unknown): boolean {
+    return isDuplicateKey(error);
+  }
 
   /**
    * Write down that a member sent their invite link.
@@ -578,11 +669,11 @@ export class UserService {
     if (!this.referralShareModel) return;
     if (!input.userId || !Types.ObjectId.isValid(input.userId)) return;
 
-    const owner = await this.userModel
-      .findById(input.userId, { referral_code: 1 })
-      .lean<{ referral_code?: string } | null>()
-      .exec();
-    const referralCode = owner?.referral_code?.trim() ?? '';
+    const owner = await this.userAccountPort.findByIdProject(input.userId, {
+      referral_code: 1,
+    });
+    const referralCode =
+      (owner?.referral_code as string | undefined)?.trim() ?? '';
     if (!referralCode) return;
 
     await recordReferralShare(this.referralShareModel, {
@@ -988,11 +1079,10 @@ export class UserService {
     }
     const friendId = new Types.ObjectId(friendIdRaw);
 
-    const friend = await this.userModel
-      .findById(friendId)
-      .select('referred_by createdAt')
-      .lean()
-      .exec();
+    const friend = await this.userAccountPort.findByIdSelect(
+      friendId,
+      'referred_by createdAt',
+    );
 
     const resolvedInviterId = await resolveReferralCodeToUserId(
       this.userModel,
@@ -1103,11 +1193,10 @@ export class UserService {
     }
     try {
       const [member, programme] = await Promise.all([
-        this.userModel
-          .findById(new Types.ObjectId(raw))
-          .select('referral_bonus_eligible')
-          .lean()
-          .exec(),
+        this.userAccountPort.findByIdSelect(
+          new Types.ObjectId(raw),
+          'referral_bonus_eligible',
+        ),
         this.referralProgrammeModel
           .findOne()
           .select('referral_bonus_paused')
@@ -1166,12 +1255,8 @@ export class UserService {
     if (!this.referralVisitModel) return 'inviter_reported';
     try {
       const [inviter, friend, visits] = await Promise.all([
-        this.userModel
-          .findById(inviterId)
-          .select('referral_code')
-          .lean()
-          .exec(),
-        this.userModel.findById(friendId).select('createdAt').lean().exec(),
+        this.userAccountPort.findByIdSelect(inviterId, 'referral_code'),
+        this.userAccountPort.findByIdSelect(friendId, 'createdAt'),
         this.referralVisitModel
           .find({ converted_user_id: friendId })
           .select('referral_code converted_at first_seen_at')
@@ -1226,11 +1311,10 @@ export class UserService {
           : { _id: new Types.ObjectId(query.userId) };
 
     try {
-      const found = await this.userModel
-        .findOne(filter)
-        .select('_id referred_by')
-        .lean()
-        .exec();
+      const found = await this.userAccountPort.findOneSelect(
+        filter,
+        '_id referred_by',
+      );
       if (!found) return null;
       const referredBy = (found as { referred_by?: unknown }).referred_by;
       return {
@@ -1298,12 +1382,11 @@ export class UserService {
   private async findMemberByInvite(value: string): Promise<string | null> {
     try {
       const found = isValidObjectId(value)
-        ? await this.userModel.findById(value).select('_id').lean().exec()
-        : await this.userModel
-            .findOne({ referral_code: value })
-            .select('_id')
-            .lean()
-            .exec();
+        ? await this.userAccountPort.findByIdSelect(value, '_id')
+        : await this.userAccountPort.findOneSelect(
+            { referral_code: value },
+            '_id',
+          );
       return found?._id ? String(found._id) : null;
     } catch {
       return null;
@@ -1385,7 +1468,7 @@ export class UserService {
       });
     }
     // Find or create the user in the database
-    const user = await this.userModel.findOneAndUpdate(
+    const user = await this.writeUserOne(
       { id_firebase: createUserDto.id_firebase },
       withCanonicalCountry(createUserDto),
       { upsert: true, returnDocument: 'after' },
@@ -1448,13 +1531,13 @@ export class UserService {
     const scopedQuery = mergeMemberMarketScope(query, access.countrySet);
 
     const [data, total] = await Promise.all([
-      this.userModel
-        .find(scopedQuery)
-        .select(USER_LIST_PROJECTION)
-        .skip(skip)
-        .limit(limit)
-        .exec(),
-      this.userModel.countDocuments(scopedQuery).exec(),
+      this.userAccountPort.findPage(
+        scopedQuery,
+        USER_LIST_PROJECTION,
+        skip,
+        limit,
+      ),
+      this.userAccountPort.countAll(scopedQuery),
     ]);
 
     const totalPages = Math.ceil(total / limit);
@@ -1471,7 +1554,7 @@ export class UserService {
   }
 
   findOne(data: { [key: string]: string | Types.ObjectId }) {
-    return this.userModel.findOne(data);
+    return this.readUser(data);
   }
 
   /**
@@ -1501,7 +1584,7 @@ export class UserService {
     data: { [key: string]: string | Types.ObjectId },
     limit = 2,
   ): Promise<number> {
-    return this.userModel.countDocuments(data, { limit }).exec();
+    return this.userAccountPort.count(data, limit);
   }
 
   /**
@@ -1547,23 +1630,23 @@ export class UserService {
       );
     }
     const passwordId = passwordUid?.trim() ?? '';
+    const update = {
+      $set: {
+        email: normalized,
+        email_verified: true,
+        email_linked_at: now,
+        ...(passwordId ? { id_password: passwordId } : {}),
+        email_undeliverable_cleared_at: now,
+      },
+      $unset: { ...UNDELIVERABLE_MARK_UNSET },
+    };
+    const options = { returnDocument: 'after' as const, runValidators: true };
     try {
-      return await this.userModel.findByIdAndUpdate(
-        id,
-        {
-          $set: {
-            email: normalized,
-            email_verified: true,
-            email_linked_at: now,
-            ...(passwordId ? { id_password: passwordId } : {}),
-            email_undeliverable_cleared_at: now,
-          },
-          $unset: { ...UNDELIVERABLE_MARK_UNSET },
-        },
-        { returnDocument: 'after', runValidators: true },
-      );
+      // A stand-in caller passes only `userAccountPort`, so this method
+      // calls no other method of `this`.
+      return await this.userAccountPort.modifyById(id, update, options);
     } catch (error) {
-      if ((error as { code?: number })?.code === 11000) {
+      if (isDuplicateKey(error)) {
         throw new ConflictException(
           'This email is already linked to another account. Sign in with that account or use a different email.',
         );
@@ -1633,28 +1716,29 @@ export class UserService {
       addToSet.retired_password_uids = { $each: retire };
     }
     const provenAt = endSessionsAt ?? new Date();
+    const filter = { _id: id, email: expectedEmail, email_verified: true };
+    const update = {
+      $set: {
+        // email_linked_at is carried over unchanged (#3670).
+        email: normalized,
+        email_verified: true,
+        ...(passwordId ? { id_password: passwordId } : {}),
+        // #4430 item 2: the sign-out-everywhere stamp, in this same write.
+        ...(endSessionsAt ? { sessions_revoked_at: endSessionsAt } : {}),
+        // #5724 review round 1, M1: the proven address lifts any mark.
+        email_undeliverable_cleared_at: provenAt,
+      },
+      $unset: { ...UNDELIVERABLE_MARK_UNSET },
+      ...(endSessionsAt ? { $inc: { session_version: 1 } } : {}),
+      ...(Object.keys(addToSet).length > 0 ? { $addToSet: addToSet } : {}),
+    };
+    const options = { returnDocument: 'after' as const, runValidators: true };
     try {
-      return await this.userModel.findOneAndUpdate(
-        { _id: id, email: expectedEmail, email_verified: true },
-        {
-          $set: {
-            // email_linked_at is carried over unchanged (#3670).
-            email: normalized,
-            email_verified: true,
-            ...(passwordId ? { id_password: passwordId } : {}),
-            // #4430 item 2: the sign-out-everywhere stamp, in this same write.
-            ...(endSessionsAt ? { sessions_revoked_at: endSessionsAt } : {}),
-            // #5724 review round 1, M1: the proven address lifts any mark.
-            email_undeliverable_cleared_at: provenAt,
-          },
-          $unset: { ...UNDELIVERABLE_MARK_UNSET },
-          ...(endSessionsAt ? { $inc: { session_version: 1 } } : {}),
-          ...(Object.keys(addToSet).length > 0 ? { $addToSet: addToSet } : {}),
-        },
-        { returnDocument: 'after', runValidators: true },
-      );
+      // A stand-in caller passes only `userAccountPort`, so this method
+      // calls no other method of `this`.
+      return await this.userAccountPort.modifyOne(filter, update, options);
     } catch (error) {
-      if ((error as { code?: number })?.code === 11000) {
+      if (isDuplicateKey(error)) {
         throw new ConflictException({
           code: 'EMAIL_ALREADY_LINKED',
           message:
@@ -1689,7 +1773,7 @@ export class UserService {
   ) {
     const phoneLogin = phoneLoginUid?.trim();
     try {
-      const updated = await this.userModel.findByIdAndUpdate(
+      const updated = await this.writeUserById(
         id,
         {
           $set: {
@@ -1717,7 +1801,7 @@ export class UserService {
       }
       return updated;
     } catch (error) {
-      if ((error as { code?: number })?.code === 11000) {
+      if (this.duplicateKey(error)) {
         throw new ConflictException(
           'This phone number is already linked to another account. Sign in with that account or use a different phone number.',
         );
@@ -1865,7 +1949,7 @@ export class UserService {
     firebaseUid: string,
     fields: readonly FirebaseLoginField[] = FIREBASE_LOGIN_FIELDS,
   ): Promise<boolean> {
-    const holder = await this.userModel.exists({
+    const holder = await this.userAccountPort.exists({
       _id: { $ne: userId },
       $or: UserService.firebaseLoginClauses(firebaseUid, fields),
     });
@@ -1873,12 +1957,13 @@ export class UserService {
     if (!isRetiredPasswordUidsIndexReady()) return false;
     let retiredHolder: unknown;
     try {
-      retiredHolder = await this.userModel
-        .exists({
+      retiredHolder = await this.userAccountPort.exists(
+        {
           _id: { $ne: userId },
           ...retiredPasswordUidFilter(firebaseUid),
-        })
-        .hint(RETIRED_PASSWORD_UIDS_INDEX.name);
+        },
+        RETIRED_PASSWORD_UIDS_INDEX.name,
+      );
     } catch (error) {
       // The driver's message can quote the query, uid included, so only the
       // error's name is logged, as the registration lookup does.
@@ -1913,16 +1998,21 @@ export class UserService {
    * out. Until the flag is exactly `true` neither check asks the list.
    */
   async firebaseLoginHeldByAnyAccount(firebaseUid: string): Promise<boolean> {
-    const holder = await this.userModel.exists({
+    const clauses = {
       $or: UserService.firebaseLoginClauses(firebaseUid),
-    });
+    };
+    // A stand-in caller passes only `userAccountPort` (and `logger`), so
+    // this method calls no other method of `this`.
+    const holder = await this.userAccountPort.exists(clauses);
     if (holder) return true;
     if (!isRetiredPasswordUidsIndexReady()) return false;
     let retiredHolder: unknown;
     try {
-      retiredHolder = await this.userModel
-        .exists(retiredPasswordUidFilter(firebaseUid))
-        .hint(RETIRED_PASSWORD_UIDS_INDEX.name);
+      const retired = retiredPasswordUidFilter(firebaseUid);
+      retiredHolder = await this.userAccountPort.exists(
+        retired,
+        RETIRED_PASSWORD_UIDS_INDEX.name,
+      );
     } catch (error) {
       // The driver's message can quote the query, uid included, so only the
       // error's name is logged, as the order-key search does.
@@ -1953,13 +2043,13 @@ export class UserService {
     value: string,
   ) {
     try {
-      return await this.userModel.findByIdAndUpdate(
+      return await this.writeUserById(
         id,
         { $set: { [field]: value } },
         { returnDocument: 'after', runValidators: true },
       );
     } catch (error) {
-      if ((error as { code?: number })?.code === 11000) {
+      if (this.duplicateKey(error)) {
         // Same coded conflict as the pre-check. A message-only ConflictException
         // reaches the client without a code the app can branch on (#4542).
         throw new ConflictException({
@@ -1982,7 +2072,7 @@ export class UserService {
     id: Types.ObjectId | string,
     field: 'id_google' | 'id_facebook' | 'id_line' | 'id_telegram',
   ) {
-    return this.userModel.findByIdAndUpdate(
+    return this.writeUserById(
       id,
       { $unset: { [field]: '' } },
       { returnDocument: 'after' },
@@ -2006,17 +2096,14 @@ export class UserService {
   ): Promise<number | null> {
     // SEC-7: the revocation time rides on the same write as the version bump,
     // so the Firebase-token half of the revocation can never lag the JWT half.
-    const updated = await this.userModel
-      .findByIdAndUpdate(
-        id,
-        {
-          $inc: { session_version: 1 },
-          $set: { sessions_revoked_at: revokedAt },
-        },
-        { returnDocument: 'after' },
-      )
-      .lean()
-      .exec();
+    const updated = await this.writeUserById(
+      id,
+      {
+        $inc: { session_version: 1 },
+        $set: { sessions_revoked_at: revokedAt },
+      },
+      { returnDocument: 'after', lean: true },
+    );
     const next = (updated as { session_version?: unknown } | null)
       ?.session_version;
     return typeof next === 'number' && Number.isSafeInteger(next) ? next : null;
@@ -2036,7 +2123,7 @@ export class UserService {
     // #2812 — a blank email / mobile / verified_phone_e164 (for example
     // `doc.email || data.email` with both sides empty) is removed, never
     // written as '': production's UNIQUE sparse indexes treat '' as a key.
-    return this.userModel.findByIdAndUpdate(
+    return this.writeUserById(
       id,
       routeBlankContactsToUnset(
         withCanonicalCountry(updateUserDto) as Record<string, unknown>,
@@ -2067,13 +2154,13 @@ export class UserService {
     const safe = validateCanonicalSelfEditableFields(
       pickSelfEditableFields(body),
     );
-    return this.userModel.findByIdAndUpdate(id, withCanonicalCountry(safe), {
+    return this.writeUserById(id, withCanonicalCountry(safe), {
       returnDocument: 'after',
     });
   }
 
   async uploadProfileAvatar(id: Types.ObjectId, file: Express.Multer.File) {
-    const user = await this.userModel.findById(id);
+    const user = await this.readUserById(id);
     if (!user) {
       throw new UnauthorizedException('User not found');
     }
@@ -2093,15 +2180,11 @@ export class UserService {
         : undefined,
     );
 
-    return this.userModel.findByIdAndUpdate(
-      id,
-      { avatar_url },
-      { returnDocument: 'after' },
-    );
+    return this.writeUserById(id, { avatar_url }, { returnDocument: 'after' });
   }
 
   async streamProfileAvatar(id: Types.ObjectId, ref: string) {
-    const user = await this.userModel.findById(id);
+    const user = await this.readUserById(id);
     if (!user?.avatar_url || user.avatar_url !== ref.trim()) {
       throw new UnauthorizedException('Avatar not found');
     }
@@ -2186,7 +2269,7 @@ export class UserService {
   async requestAccountDeletion(id: string, now: Date = new Date()) {
     const update = accountDeletionRequestUpdate(now);
     const scheduledFor = update.deletion_scheduled_for;
-    const updated = await this.userModel.findOneAndUpdate(
+    const updated = await this.userAccountPort.modifyOne(
       // Only untouched accounts transition; a repeat request must not push
       // the purge date out indefinitely. The admin "Delete personal data"
       // action uses the same rule (#4066, account-deletion-schedule.ts).
@@ -2217,23 +2300,25 @@ export class UserService {
       // fee-free bank withdrawal. After the schedule is written; never fails it.
       await this.runAccountClosurePayout(id);
       return {
-        deletionScheduledFor: updated.deletion_scheduled_for ?? scheduledFor,
+        deletionScheduledFor:
+          (updated.deletion_scheduled_for as Date | null | undefined) ??
+          scheduledFor,
       };
     }
 
     // Already pending (or unknown id) — surface the existing schedule.
-    const existing = await this.userModel
-      .find({ _id: new Types.ObjectId(id) })
-      .limit(1)
-      .exec();
-    const pending = existing[0];
-    if (!pending?.deletion_scheduled_for) {
+    const [pending] = await this.userAccountPort.findFirst({
+      _id: new Types.ObjectId(id),
+    });
+    const pendingSchedule = pending?.deletion_scheduled_for as
+      Date | null | undefined;
+    if (!pendingSchedule) {
       throw new UnauthorizedException('User not found');
     }
     // A repeat request retries a payout that failed or was not filed yet; the
     // payout itself files at most one per account.
     await this.runAccountClosurePayout(id);
-    return { deletionScheduledFor: pending.deletion_scheduled_for };
+    return { deletionScheduledFor: pendingSchedule };
   }
 
   async cancelAccountDeletion(id: string) {
@@ -2243,7 +2328,7 @@ export class UserService {
     // takes its stamp back once it sees this account is no longer being
     // deleted, and a closed account's own deletion stays its own (founder
     // answer 3 B).
-    const restored = await this.userModel.findOneAndUpdate(
+    const restored = await this.userAccountPort.modifyOne(
       // Once purged there is nothing to restore.
       { _id: new Types.ObjectId(id), anonymized_at: null },
       { deletion_requested_at: null, deletion_scheduled_for: null },
@@ -2371,13 +2456,88 @@ export class UserService {
   }
 
   /**
+   * Logins that must survive into `firebase_uids_pending_delete` on anonymize
+   * (or be tried tonight): live fields, phone-found uids, #3664 email-change
+   * queue, and the legacy single marker. Soft-skip and the keyed removal path
+   * share this so a soft-skip cannot overwrite a queued uid.
+   */
+  private static queuedFirebaseLoginsOf(
+    user: {
+      id_firebase?: string;
+      id_google?: string;
+      id_facebook?: string;
+      id_password?: string;
+      firebase_phone_uids?: string[];
+      firebase_uids_pending_delete?: string[];
+      firebase_uid_pending_delete?: string;
+    },
+    foundByPhone: readonly string[] = [],
+  ): string[] {
+    const legacy =
+      typeof user.firebase_uid_pending_delete === 'string'
+        ? user.firebase_uid_pending_delete.trim()
+        : '';
+    return [
+      ...new Set(
+        [
+          ...UserService.firebaseLoginsOf(user),
+          ...foundByPhone,
+          ...(Array.isArray(user.firebase_uids_pending_delete)
+            ? user.firebase_uids_pending_delete
+            : []),
+          legacy,
+        ]
+          .filter((uid): uid is string => typeof uid === 'string')
+          .map((uid) => uid.trim())
+          .filter((uid) => UserService.hasFirebaseLogin(uid)),
+      ),
+    ];
+  }
+
+  /**
+   * Numbers to hold in `firebase_phones_pending_lookup`: extras from tonight
+   * (verified number on soft-skip, or a lookup that could not finish) unioned
+   * with any number already queued, so a rewrite cannot drop one.
+   */
+  private static queuedPhonesPendingLookupOf(
+    user: { firebase_phones_pending_lookup?: string[] },
+    extra: readonly string[] = [],
+  ): string[] {
+    return [
+      ...new Set(
+        [
+          ...extra,
+          ...(Array.isArray(user.firebase_phones_pending_lookup)
+            ? user.firebase_phones_pending_lookup
+            : []),
+        ]
+          .filter((phone): phone is string => typeof phone === 'string')
+          .map((phone) => phone.trim())
+          .filter((phone) => phone.length > 0),
+      ),
+    ];
+  }
+
+  /**
+   * Firebase / Admin SDK error code for logs. Non-PII: code only, never the
+   * message (messages can carry a phone number or email).
+   */
+  private static firebaseErrorCode(error: unknown): string {
+    const code = (error as { code?: string | number })?.code;
+    if (typeof code === 'string' && code.length > 0) return code;
+    if (typeof code === 'number') return String(code);
+    return error instanceof Error ? error.name : 'unknown_error';
+  }
+
+  /**
    * Removes a Firebase login. True when the login is gone — including when it
    * was already gone — so the caller can tell "done" from "try again".
    *
-   * #2798 — "not found" in the current project is not proof it is gone. During
-   * the cutover window a login may have been minted by the old project, which
-   * is the only one that can remove it. When the old project is configured it
-   * is asked too, and a failure there queues the login like any other.
+   * #2798 / GGC-774 — "not found" in the current project is not proof it is
+   * gone when a cutover secondary project is configured. That project may
+   * still hold the login; without FIREBASE_SECONDARY_SERVICE_ACCOUNT_JSON the
+   * item stays pending (reason=secondary_credential_missing). Only when no
+   * secondary project is configured does primary not-found mean done.
    */
   private async removeFirebaseLogin(
     firebaseUid: string,
@@ -2391,22 +2551,26 @@ export class UserService {
     } catch (error) {
       if (!isGone(error)) {
         this.deletionLogger.error(
-          `Firebase login removal failed for user ${userIdHex} — retrying next run`,
-          error instanceof Error ? error.stack : String(error),
+          `Firebase login removal failed for user ${userIdHex} reason=${UserService.firebaseErrorCode(error)} — retrying next run`,
         );
         return false;
       }
     }
     try {
-      const oldProject = getSecondaryAdminAuth();
-      if (!oldProject) return true;
-      await oldProject.deleteUser(firebaseUid);
+      const secondary = resolvePrivilegedSecondaryAdminAuth();
+      if (secondary.status === 'missing_credential') {
+        this.deletionLogger.error(
+          `Firebase login removal deferred for user ${userIdHex} reason=secondary_credential_missing — retrying next run`,
+        );
+        return false;
+      }
+      if (secondary.status === 'none') return true;
+      await secondary.auth.deleteUser(firebaseUid);
       return true;
     } catch (error) {
       if (isGone(error)) return true;
       this.deletionLogger.error(
-        `Firebase login removal failed in the old (cutover) project for user ${userIdHex} — retrying next run`,
-        error instanceof Error ? error.stack : String(error),
+        `Firebase login removal failed in the old (cutover) project for user ${userIdHex} reason=${UserService.firebaseErrorCode(error)} — retrying next run`,
       );
       return false;
     }
@@ -2491,7 +2655,10 @@ export class UserService {
 
   /**
    * #2803 — the number a login holds at Google, from whichever project has
-   * the login. '' when it holds none or is gone from both.
+   * the login. '' when it holds none or is gone from both. When a cutover
+   * project is configured without a privileged key, throws with
+   * reason=secondary_credential_missing so the caller keeps the item pending
+   * (GGC-774).
    */
   private async numberOnLogin(firebaseUid: string): Promise<string> {
     const isGone = (error: unknown) =>
@@ -2501,10 +2668,15 @@ export class UserService {
     } catch (error) {
       if (!isGone(error)) throw error;
     }
-    const oldProject = getSecondaryAdminAuth();
-    if (!oldProject) return '';
+    const secondary = resolvePrivilegedSecondaryAdminAuth();
+    if (secondary.status === 'missing_credential') {
+      throw Object.assign(new Error('secondary credential missing'), {
+        code: 'secondary_credential_missing',
+      });
+    }
+    if (secondary.status === 'none') return '';
     try {
-      return (await oldProject.getUser(firebaseUid)).phoneNumber ?? '';
+      return (await secondary.auth.getUser(firebaseUid)).phoneNumber ?? '';
     } catch (error) {
       if (isGone(error)) return '';
       throw error;
@@ -2552,11 +2724,6 @@ export class UserService {
     // No login can hold a number Firebase would not store.
     if (!UserService.E164_PHONE.test(phone)) return { found: [] };
 
-    // Only the error code is logged: an error here must not carry the number.
-    const failure = (error: unknown) =>
-      (error as { code?: string | number })?.code ??
-      (error instanceof Error ? error.name : 'unknown error');
-
     // An erased account releases its number. A live account that verified it
     // since signs in with the login that holds it, so that login is theirs.
     try {
@@ -2568,7 +2735,7 @@ export class UserService {
       }
     } catch (error) {
       this.deletionLogger.error(
-        `Could not check who holds the number of user ${userIdHex} (${failure(error)}) — held for the next run`,
+        `Could not check who holds the number of user ${userIdHex} reason=${UserService.firebaseErrorCode(error)} — held for the next run`,
       );
       return { found: [], phoneLeft: phone };
     }
@@ -2594,17 +2761,27 @@ export class UserService {
       if (current) found.push(current);
     } catch (error) {
       this.deletionLogger.error(
-        `Firebase phone login lookup failed for user ${userIdHex} (${failure(error)}) — held for the next run`,
+        `Firebase phone login lookup failed for user ${userIdHex} reason=${UserService.firebaseErrorCode(error)} — held for the next run`,
       );
       return { found, phoneLeft: phone };
     }
     try {
-      const oldProject = getSecondaryAdminAuth();
-      const old = oldProject ? await loginHolding(oldProject) : undefined;
-      if (old) found.push(old);
+      // GGC-774: secondary project named without a key → hold the number; the
+      // login may still live only on cutover. No secondary project → done.
+      const secondary = resolvePrivilegedSecondaryAdminAuth();
+      if (secondary.status === 'missing_credential') {
+        this.deletionLogger.error(
+          `Firebase phone login lookup deferred for user ${userIdHex} reason=secondary_credential_missing — held for the next run`,
+        );
+        return { found, phoneLeft: phone };
+      }
+      if (secondary.status === 'ready') {
+        const old = await loginHolding(secondary.auth);
+        if (old) found.push(old);
+      }
     } catch (error) {
       this.deletionLogger.error(
-        `Firebase phone login lookup failed in the old (cutover) project for user ${userIdHex} (${failure(error)}) — held for the next run`,
+        `Firebase phone login lookup failed in the old (cutover) project for user ${userIdHex} reason=${UserService.firebaseErrorCode(error)} — held for the next run`,
       );
       return { found, phoneLeft: phone };
     }
@@ -2634,25 +2811,15 @@ export class UserService {
       id_password?: string;
       firebase_phone_uids?: string[];
       firebase_uids_pending_delete?: string[];
+      firebase_uid_pending_delete?: string;
     },
     userIdHex: string,
     foundByPhone: string[],
   ): Promise<string[]> {
     const loginsLeft: string[] = [];
-    const logins = new Set([
-      ...UserService.firebaseLoginsOf(user),
-      ...foundByPhone,
-      // #3664: a login an email change queued while the account was live. The
-      // anonymize write replaces the queue with what is left here, so it is
-      // tried here too, or a failure tonight would drop it from the queue.
-      ...(Array.isArray(user.firebase_uids_pending_delete)
-        ? user.firebase_uids_pending_delete
-        : []
-      )
-        .filter((uid): uid is string => typeof uid === 'string')
-        .map((uid) => uid.trim())
-        .filter((uid) => UserService.hasFirebaseLogin(uid)),
-    ]);
+    // #3664 + legacy marker: anonymize replaces the queue with what is left
+    // here, so every already-queued uid must be tried (or kept) tonight.
+    const logins = UserService.queuedFirebaseLoginsOf(user, foundByPhone);
     for (const firebaseUid of logins) {
       let usedElsewhere: boolean;
       try {
@@ -2662,8 +2829,7 @@ export class UserService {
         );
       } catch (error) {
         this.deletionLogger.error(
-          `Could not check who else uses a login of user ${userIdHex} — queued for the next run`,
-          error instanceof Error ? error.stack : String(error),
+          `Could not check who else uses a login of user ${userIdHex} reason=${UserService.firebaseErrorCode(error)} — queued for the next run`,
         );
         loginsLeft.push(firebaseUid);
         continue;
@@ -2688,7 +2854,9 @@ export class UserService {
    * #2803 — and the numbers Google could not be asked about. The logins found
    * for a number join the queued ones, and the number is then dropped.
    */
-  private async retryPendingFirebaseLoginRemovals(): Promise<number> {
+  private async retryPendingFirebaseLoginRemovals(
+    tally?: ErasureTally,
+  ): Promise<number> {
     const pending = await this.userModel
       .find(
         {
@@ -2710,6 +2878,38 @@ export class UserService {
         },
       )
       .exec();
+
+    if (pending.length > 0 && !hasFirebasePrivilegedCredential()) {
+      // Soft-skip: money crons keep running; only login removal is disabled.
+      // Leave every pending marker untouched for the next run with a key.
+      this.deletionLogger.error(
+        `Firebase login removal skipped: FIREBASE_SERVICE_ACCOUNT_JSON unset reason=missing_credential pending_accounts=${pending.length}`,
+      );
+      if (tally) tally.loginRemovalReason = 'missing_credential';
+      let held = 0;
+      for (const user of pending) {
+        const legacy =
+          typeof user.firebase_uid_pending_delete === 'string'
+            ? user.firebase_uid_pending_delete.trim()
+            : '';
+        const queued = [
+          ...new Set(
+            [...(user.firebase_uids_pending_delete ?? []), legacy].filter(
+              (uid) => typeof uid === 'string' && uid.length > 0,
+            ),
+          ),
+        ];
+        const phones = [
+          ...new Set(
+            (user.firebase_phones_pending_lookup ?? []).filter(
+              (phone) => typeof phone === 'string' && phone.length > 0,
+            ),
+          ),
+        ];
+        held += queued.length + phones.length;
+      }
+      return held;
+    }
 
     let stillPending = 0;
     for (const user of pending) {
@@ -2764,8 +2964,7 @@ export class UserService {
             inUse = await this.loginInUseByLiveAccount(user._id, uid);
           } catch (error) {
             this.deletionLogger.error(
-              `Could not check who else uses a pending login of erased user ${userIdHex} — kept for the next run`,
-              error instanceof Error ? error.stack : String(error),
+              `Could not check who else uses a pending login of erased user ${userIdHex} reason=${UserService.firebaseErrorCode(error)} — kept for the next run`,
             );
             remaining.push(uid);
             continue;
@@ -2812,8 +3011,7 @@ export class UserService {
         // Nothing irreversible is left half-done: the next run asks again and
         // finds each login gone, owned, or still waiting.
         this.deletionLogger.error(
-          `Pending login retry failed for user ${userIdHex} — retrying next run`,
-          error instanceof Error ? error.stack : String(error),
+          `Pending login retry failed for user ${userIdHex} reason=${UserService.firebaseErrorCode(error)} — retrying next run`,
         );
         stillPending += queuedLogins.length + heldPhones.length;
       }
@@ -3121,6 +3319,7 @@ export class UserService {
         now,
         tally.due - tally.purged,
         tally.loginsStillPending + tally.loginsQueued,
+        tally.loginRemovalReason,
       );
     }
     return tally.purged;
@@ -3152,7 +3351,8 @@ export class UserService {
   ): Promise<void> {
     // Yesterday's leftovers first, so a login that failed tonight waits for the
     // next run instead of being retried seconds later against the same outage.
-    tally.loginsStillPending = await this.retryPendingFirebaseLoginRemovals();
+    tally.loginsStillPending =
+      await this.retryPendingFirebaseLoginRemovals(tally);
 
     const due = await this.userModel
       .find({
@@ -3169,6 +3369,13 @@ export class UserService {
     const plan = await this.mergedErasurePlan(due, now);
     tally.due = plan.queue.length + plan.deferred.size;
     const erasedThisRun = new Set<string>();
+    const loginRemovalReady = hasFirebasePrivilegedCredential();
+    if (!loginRemovalReady && plan.queue.length > 0) {
+      this.deletionLogger.error(
+        `Firebase login removal skipped for due erasures: FIREBASE_SERVICE_ACCOUNT_JSON unset reason=missing_credential`,
+      );
+      tally.loginRemovalReason = 'missing_credential';
+    }
 
     for (const user of plan.queue) {
       const userIdHex = String(user._id);
@@ -3192,17 +3399,34 @@ export class UserService {
       // #2803 — phone logins made before their ids were kept are found by the
       // verified number, here, before the anonymize write clears it. When
       // Google cannot be asked, only the number is held, for the retry.
-      const phoneLookup = await this.phoneLoginsOf(
-        user._id,
-        UserService.verifiedNumberOf(user),
-        userIdHex,
-      );
-      const loginsLeft = await this.removeFirebaseLoginsOf(
-        user,
-        userIdHex,
-        phoneLookup.found,
-      );
-      const phonesLeft = phoneLookup.phoneLeft ? [phoneLookup.phoneLeft] : [];
+      // Soft-skip when the Railway key is missing: queue every known login
+      // (including #3664 / legacy pending) and the verified number; do not
+      // call Firebase (ADC would fail).
+      let loginsLeft: string[];
+      let phonesLeft: string[];
+      if (!loginRemovalReady) {
+        loginsLeft = UserService.queuedFirebaseLoginsOf(user);
+        const verified = UserService.verifiedNumberOf(user);
+        phonesLeft = UserService.queuedPhonesPendingLookupOf(
+          user,
+          verified ? [verified] : [],
+        );
+      } else {
+        const phoneLookup = await this.phoneLoginsOf(
+          user._id,
+          UserService.verifiedNumberOf(user),
+          userIdHex,
+        );
+        loginsLeft = await this.removeFirebaseLoginsOf(
+          user,
+          userIdHex,
+          phoneLookup.found,
+        );
+        phonesLeft = UserService.queuedPhonesPendingLookupOf(
+          user,
+          phoneLookup.phoneLeft ? [phoneLookup.phoneLeft] : [],
+        );
+      }
 
       // Read before the write so the released grant can be logged. `find()`
       // above is unprojected, so the field is present.
@@ -3891,14 +4115,19 @@ export class UserService {
    * Before this, the only trace was an error line in the worker log, and the
    * erasure failed every night for weeks without anyone seeing it.
    *
-   * Counts only: never a name, a phone number, a user id or a login id. One
-   * alert per night — the occurrence id is the date, so a rerun cannot email
-   * twice.
+   * Counts, the night and at most one fixed reason code: never a name, a
+   * phone number, a user id or a login id. The one reason sent is
+   * `missing_credential` (no FIREBASE_SERVICE_ACCOUNT_JSON, so login removal
+   * was skipped tonight). A login held for the cutover project's key
+   * (`secondary_credential_missing`) is counted in `loginsPending` with no
+   * reason. One alert per night: the occurrence id is the date, so a rerun
+   * cannot email twice.
    */
   private async alertIncompleteErasures(
     now: Date,
     accountsNotErased: number,
     loginsPending: number,
+    reason?: string,
   ): Promise<void> {
     if (!this.opsAlerts || accountsNotErased + loginsPending === 0) return;
     const night = now.toISOString().slice(0, 10);
@@ -3910,6 +4139,7 @@ export class UserService {
         count: String(accountsNotErased),
         loginsPending: String(loginsPending),
         occurredAt: night,
+        ...(reason ? { reason } : {}),
       },
     });
   }
@@ -3937,21 +4167,24 @@ export class UserService {
       throw new BadRequestException('Invalid user id');
     }
     const normalized = normalizeUserLocale(locale);
-    const updated = await this.userModel
-      .findOneAndUpdate(
-        { _id: new Types.ObjectId(trimmed) },
-        { $set: { locale: normalized } },
-        { returnDocument: 'after' },
-      )
-      .lean();
+    const updated = await this.writeUserOne(
+      { _id: new Types.ObjectId(trimmed) },
+      { $set: { locale: normalized } },
+      { returnDocument: 'after', lean: true },
+    );
     if (!updated) {
       throw new UnauthorizedException('User not found');
     }
-    return { locale: normalizeUserLocale(updated.locale) };
+    const stored = (updated as { locale?: unknown }).locale;
+    return {
+      locale: normalizeUserLocale(
+        typeof stored === 'string' ? stored : undefined,
+      ),
+    };
   }
 
   updateCountry(updateCountryDto: UpdateCountryDto, id: string) {
-    return this.userModel.findOneAndUpdate(
+    return this.writeUserOne(
       { _id: new Types.ObjectId(id) },
       { country: toIso2Server(updateCountryDto.country) },
       { returnDocument: 'after' },
@@ -3962,7 +4195,7 @@ export class UserService {
     userId: string,
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
-    const user = await this.userModel.findOne({
+    const user = await this.userAccountPort.findOne({
       _id: new Types.ObjectId(userId),
     });
 

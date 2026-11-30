@@ -12,6 +12,8 @@ import { CommissionsXtraSyncController } from './commissions-xtra-sync.controlle
 import { CommissionsXtraSyncService } from './commissions-xtra-sync.service';
 import { ExploreController } from './explore.controller';
 import { ExploreService } from './explore.service';
+import { INVOLVE_XTRA_PORT_PROVIDER } from './involve-xtra.mongo.adapter';
+import { InvolveXtraPort } from './involve-xtra.port';
 import {
   InvolveCampaign,
   InvolveCampaignSchema,
@@ -40,12 +42,18 @@ import { InvolveShop, InvolveShopSchema } from './schemas/involve-shop.schema';
   ],
   controllers: [CommissionsXtraSyncController, ExploreController],
   providers: [
+    INVOLVE_XTRA_PORT_PROVIDER,
     CommissionsXtraSyncService,
     CommissionsXtraScheduler,
     ExploreService,
     AuthAdminGuard,
     RateLimitGuard,
   ],
-  exports: [MongooseModule, CommissionsXtraSyncService, ExploreService],
+  exports: [
+    MongooseModule,
+    InvolveXtraPort,
+    CommissionsXtraSyncService,
+    ExploreService,
+  ],
 })
 export class InvolveXtraModule {}

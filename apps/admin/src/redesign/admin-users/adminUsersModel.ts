@@ -492,17 +492,11 @@ export function refusalStatus(error: unknown): number | null {
   return status >= 400 && status < 500 ? status : null;
 }
 
-/** "<lead>: no clear answer came back." plus what to do next. */
-export function noClearAnswer(lead: string, next: string): string {
-  return `${lead}: no clear answer came back. ${next}`;
-}
-
-export const CHECK_THE_LIST =
-  "The list was read again: check it before you try again.";
-
 /**
  * Thrown before a write is sent, so its words say nothing was saved and the
- * page never reads it as an unknown outcome.
+ * page never reads it as an unknown outcome. `cause` is the failed read that
+ * stopped the write, as the client rejected it, so the error kit can say why
+ * it could not load.
  */
 export class NothingWrittenError extends Error {}
 

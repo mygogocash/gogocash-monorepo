@@ -1,10 +1,15 @@
+import { Logger } from '@nestjs/common';
 import { Types } from 'mongoose';
+
+import { HQ_ACCESS, type AdminGeoAccess } from '../admin/scope/admin-geo-scope';
 
 import { SupportChatContextService } from './support-chat-context.service';
 import { MongoSupportChatAdapter } from './support-chat.mongo.adapter';
 import { SupportChatService } from './support-chat.service';
 import { SupportInboxService } from './support-inbox.service';
 import { MongoSupportInboxListAdapter } from './support-inbox-list.mongo.adapter';
+import { MongoSupportInboxSendAdapter } from './support-inbox-send.mongo.adapter';
+import { MongoSupportInboxStoreAdapter } from './support-inbox-store.mongo.adapter';
 import { MongoSupportInboxThreadAdapter } from './support-inbox-thread.mongo.adapter';
 import { MongoSupportLineAutoAckAdapter } from './support-line-auto-ack.mongo.adapter';
 import { encodeSupportCursor } from './support-paging';
@@ -1690,6 +1695,752 @@ describe('member chat on the chat port (#6468 Part 4)', () => {
   });
 });
 
+describe('late Messenger reply (#4273 slice 3, calls 1A 2B 3A 4A)', () => {
+  const TH_ONLY: AdminGeoAccess = {
+    scope: { kind: 'country', countryCodes: ['TH'] },
+    countrySet: ['TH'],
+  };
+  const VN_ONLY: AdminGeoAccess = {
+    scope: { kind: 'country', countryCodes: ['VN'] },
+    countrySet: ['VN'],
+  };
+  const CLOSED_MESSAGE = 'Messenger 24-hour window has closed.';
+  const TEXT = 'Your order was credited yesterday';
+
+  beforeEach(() => {
+    process.env.LINE_MESSAGING_CHANNEL_TOKEN = 'line-token';
+    process.env.FACEBOOK_PAGE_ACCESS_TOKEN = 'page-token';
+  });
+  afterEach(() => {
+    for (const key of ENV_KEYS) delete process.env[key];
+    jest.restoreAllMocks();
+  });
+
+  function lateFixture(over: { member?: Row; thread?: Row } = {}) {
+    const fake = makeFakes();
+    const member = oid();
+    fake.users.push({ _id: member, market: 'TH', ...over.member });
+    const thread = fake.seedThread({
+      channel: 'messenger',
+      channel_user_id: 'PSID-late-1',
+      gogocash_user_id: member,
+      status: 'open',
+      last_inbound_at: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000),
+      ...over.thread,
+    });
+    const providers = {
+      pushLineText: jest.fn(async () => undefined),
+      sendMessengerText: jest.fn(async () => undefined),
+    };
+    const send = (
+      options: {
+        access?: AdminGeoAccess | null;
+        clientRequestId?: string;
+        threadId?: string;
+        now?: Date;
+      } = {},
+    ) =>
+      fake.inbox.sendReply(
+        options.threadId ?? String(thread._id),
+        TEXT,
+        { id: 'admin-1' },
+        {
+          providers,
+          clientRequestId: options.clientRequestId,
+          ...(options.now ? { now: options.now } : {}),
+          ...(options.access === null
+            ? {}
+            : { access: options.access ?? HQ_ACCESS }),
+        },
+      );
+    const outbound = (channel?: string) =>
+      fake.messages.filter(
+        (row) =>
+          row.direction === 'outbound' && (!channel || row.channel === channel),
+      );
+    return { fake, member, thread, providers, send, outbound };
+  }
+
+  describe('with in-app chat on', () => {
+    beforeEach(() => {
+      process.env.SUPPORT_CHAT_ENABLED = '1';
+    });
+
+    it('creates the member in-app chat, delivers there, and records the reply on the Messenger chat', async () => {
+      const { fake, member, thread, providers, send, outbound } = lateFixture();
+
+      const result = await send();
+
+      expect(result).toMatchObject({
+        ok: true,
+        duplicate: false,
+        deliveryState: 'sent',
+        deliveredVia: 'in_app',
+      });
+      const inApp = fake.threads.filter((row) => row.channel === 'in_app');
+      expect(inApp).toHaveLength(1);
+      expect(inApp[0]).toMatchObject({
+        channel_user_id: String(member),
+        gogocash_user_id: member,
+      });
+      expect(outbound('in_app')).toHaveLength(1);
+      expect(outbound('in_app')[0]).toMatchObject({
+        thread_id: inApp[0]._id,
+        body: TEXT,
+        delivery_kind: 'in_app',
+        delivery_state: 'sent',
+        sent_by_admin_id: 'admin-1',
+      });
+      expect(outbound('messenger')).toHaveLength(1);
+      expect(outbound('messenger')[0]).toMatchObject({
+        thread_id: thread._id,
+        body: TEXT,
+        delivery_kind: 'in_app',
+        delivery_state: 'sent',
+        sent_by_admin_id: 'admin-1',
+      });
+      expect(result.messageId).toBe(String(outbound('messenger')[0]._id));
+      expect(fake.threads.find((row) => row === thread)?.status).toBe(
+        'waiting_customer',
+      );
+      expect(providers.pushLineText).not.toHaveBeenCalled();
+      expect(providers.sendMessengerText).not.toHaveBeenCalled();
+      expect(fake.wakePush.notifyStaffReply).toHaveBeenCalledTimes(1);
+      expect(fake.wakePush.notifyStaffReply.mock.calls[0][0]).toMatchObject({
+        messageId: String(outbound('in_app')[0]._id),
+      });
+    });
+
+    it('delivers to the member chat that already exists, without a second one', async () => {
+      const { fake, member, send, outbound } = lateFixture();
+      const existing = fake.seedThread({
+        channel: 'in_app',
+        channel_user_id: String(member),
+        gogocash_user_id: member,
+        status: 'open',
+      });
+
+      await send();
+
+      expect(
+        fake.threads.filter((row) => row.channel === 'in_app'),
+      ).toHaveLength(1);
+      expect(String(outbound('in_app')[0].thread_id)).toBe(
+        String(existing._id),
+      );
+    });
+
+    it('a retry with the same client_request_id answers duplicate and writes, sends and pushes nothing more', async () => {
+      const { fake, send, outbound } = lateFixture();
+      const key = '0b8a4a8e-6f4e-4c1e-9d59-3f7f6c1f2a10';
+
+      const first = await send({ clientRequestId: key });
+      const again = await send({ clientRequestId: key });
+
+      expect(again).toMatchObject({
+        duplicate: true,
+        deliveredVia: 'in_app',
+        messageId: first.messageId,
+        providerMessageId: first.providerMessageId,
+      });
+      expect(outbound()).toHaveLength(2);
+      expect(fake.wakePush.notifyStaffReply).toHaveBeenCalledTimes(1);
+    });
+
+    it('follows a merged account to the kept account (3A)', async () => {
+      const kept = oid();
+      const { fake, member, send, outbound } = lateFixture();
+      fake.users.push({ _id: kept, market: 'TH' });
+      fake.users.find((row) => row._id === member)!.merged_into_user_id = kept;
+
+      const result = await send();
+
+      expect(result.deliveredVia).toBe('in_app');
+      const inApp = fake.threads.filter((row) => row.channel === 'in_app');
+      expect(inApp).toHaveLength(1);
+      expect(inApp[0]).toMatchObject({
+        channel_user_id: String(kept),
+        gogocash_user_id: kept,
+      });
+      expect(String(outbound('in_app')[0].thread_id)).toBe(
+        String(inApp[0]._id),
+      );
+    });
+
+    it('serves an admin whose market covers the member, never one that does not', async () => {
+      const covered = lateFixture();
+      await expect(covered.send({ access: TH_ONLY })).resolves.toMatchObject({
+        deliveredVia: 'in_app',
+      });
+
+      const outside = lateFixture();
+      await expect(outside.send({ access: VN_ONLY })).rejects.toMatchObject({
+        status: 403,
+        message: CLOSED_MESSAGE,
+      });
+      expect(outside.fake.messages).toEqual([]);
+      expect(
+        outside.fake.threads.filter((row) => row.channel === 'in_app'),
+      ).toEqual([]);
+    });
+
+    it.each([
+      ['an unlinked chat', { thread: { gogocash_user_id: null } }],
+      ['an erased member', { member: { anonymized_at: new Date() } }],
+      [
+        'a merge pointer that cannot be followed',
+        { member: { merged_into_user_id: 'not-an-id' } },
+      ],
+      ['a link stored as text', { thread: { gogocash_user_id: 'not-an-id' } }],
+    ])(
+      'refuses with the window 403 and writes nothing for %s',
+      async (_name, over) => {
+        const { fake, send } = lateFixture(over as never);
+
+        await expect(send()).rejects.toMatchObject({
+          status: 403,
+          message: CLOSED_MESSAGE,
+        });
+        expect(fake.messages).toEqual([]);
+        expect(fake.threads.filter((row) => row.channel === 'in_app')).toEqual(
+          [],
+        );
+        expect(fake.wakePush.notifyStaffReply).not.toHaveBeenCalled();
+      },
+    );
+
+    it('refuses with the window 403 when the caller passes no market scope', async () => {
+      const { fake, send } = lateFixture();
+
+      await expect(send({ access: null })).rejects.toMatchObject({
+        status: 403,
+        message: CLOSED_MESSAGE,
+      });
+      expect(fake.messages).toEqual([]);
+    });
+
+    it('marks nothing sent and leaves the Messenger chat waiting when the in-app write fails, and a retry delivers', async () => {
+      const { fake, thread, send, outbound } = lateFixture();
+      const key = '5f1d1c9e-8f0d-4f0e-8a54-0b3a3f6f1b22';
+      const spy = jest
+        .spyOn(fake.inbox, 'getOrCreateMemberThread')
+        .mockRejectedValueOnce(new Error('boom'));
+
+      await expect(send({ clientRequestId: key })).rejects.toThrow('boom');
+      expect(outbound('in_app')).toHaveLength(0);
+      expect(thread.status).toBe('open');
+
+      spy.mockRestore();
+      const retry = await send({ clientRequestId: key });
+
+      expect(retry).toMatchObject({ duplicate: false, deliveredVia: 'in_app' });
+      expect(outbound('in_app')).toHaveLength(1);
+      expect(outbound('messenger')).toHaveLength(1);
+      expect(outbound('messenger')[0].delivery_state).toBe('sent');
+    });
+  });
+
+  describe('with in-app chat off', () => {
+    it('pushes once to the newest linked LINE chat and records it on the Messenger chat only (4A)', async () => {
+      const { fake, member, thread, providers, send, outbound } = lateFixture();
+      const day = 24 * 60 * 60 * 1000;
+      fake.seedThread({
+        channel_user_id: 'U-line-oldest',
+        gogocash_user_id: member,
+        last_inbound_at: new Date(Date.now() - 9 * day),
+      });
+      const newest = fake.seedThread({
+        channel_user_id: 'U-line-newest',
+        gogocash_user_id: member,
+        last_inbound_at: new Date(Date.now() - 1 * day),
+      });
+      fake.seedThread({
+        channel_user_id: 'U-line-other-member',
+        gogocash_user_id: oid(),
+        last_inbound_at: new Date(),
+      });
+
+      const result = await send();
+
+      expect(result).toMatchObject({
+        ok: true,
+        duplicate: false,
+        deliveryState: 'sent',
+        deliveredVia: 'line_oa',
+      });
+      expect(providers.pushLineText).toHaveBeenCalledTimes(1);
+      expect(providers.pushLineText).toHaveBeenCalledWith(
+        expect.objectContaining({ to: 'U-line-newest', text: TEXT }),
+      );
+      expect(providers.sendMessengerText).not.toHaveBeenCalled();
+      expect(outbound()).toHaveLength(1);
+      expect(outbound()[0]).toMatchObject({
+        channel: 'messenger',
+        thread_id: thread._id,
+        delivery_kind: 'line_push',
+        delivery_state: 'sent',
+      });
+      expect(String(newest._id)).not.toBe(String(outbound()[0].thread_id));
+      expect(fake.threads.find((row) => row === thread)?.status).toBe(
+        'waiting_customer',
+      );
+      expect(fake.threads.filter((row) => row.channel === 'in_app')).toEqual(
+        [],
+      );
+    });
+
+    it('a retry answers duplicate through the same route and pushes nothing more', async () => {
+      const { fake, member, providers, send, outbound } = lateFixture();
+      fake.seedThread({
+        channel_user_id: 'U-line-1',
+        gogocash_user_id: member,
+      });
+      const key = '9c3f2c1e-7a0d-4e0e-b1a4-6d3f3f6f1c33';
+
+      const first = await send({ clientRequestId: key });
+      const again = await send({ clientRequestId: key });
+
+      expect(again).toMatchObject({
+        duplicate: true,
+        deliveredVia: 'line_oa',
+        messageId: first.messageId,
+      });
+      expect(providers.pushLineText).toHaveBeenCalledTimes(1);
+      expect(outbound()).toHaveLength(1);
+    });
+
+    it('follows a merged account to the kept account LINE chat (3A)', async () => {
+      const kept = oid();
+      const { fake, member, providers, send } = lateFixture();
+      fake.users.push({ _id: kept, market: 'TH' });
+      fake.users.find((row) => row._id === member)!.merged_into_user_id = kept;
+      fake.seedThread({
+        channel_user_id: 'U-line-old-account',
+        gogocash_user_id: member,
+      });
+      fake.seedThread({
+        channel_user_id: 'U-line-kept-account',
+        gogocash_user_id: kept,
+      });
+
+      await send();
+
+      expect(providers.pushLineText).toHaveBeenCalledTimes(1);
+      expect(providers.pushLineText).toHaveBeenCalledWith(
+        expect.objectContaining({ to: 'U-line-kept-account' }),
+      );
+    });
+
+    it('keeps the window 403 when the member has no LINE chat, and writes nothing', async () => {
+      const { fake, providers, send } = lateFixture();
+
+      await expect(send()).rejects.toMatchObject({
+        status: 403,
+        message: CLOSED_MESSAGE,
+      });
+      expect(fake.messages).toEqual([]);
+      expect(providers.pushLineText).not.toHaveBeenCalled();
+    });
+
+    it('marks the record failed and throws when the push fails, and a retry pushes again', async () => {
+      const { fake, member, providers, send, outbound } = lateFixture();
+      fake.seedThread({
+        channel_user_id: 'U-line-1',
+        gogocash_user_id: member,
+      });
+      const key = 'a1b2c3d4-7a0d-4e0e-b1a4-6d3f3f6f1c44';
+      providers.pushLineText.mockRejectedValueOnce(new Error('line down'));
+
+      await expect(send({ clientRequestId: key })).rejects.toThrow('line down');
+      expect(outbound()[0].delivery_state).toBe('failed');
+
+      const retry = await send({ clientRequestId: key });
+
+      expect(retry).toMatchObject({
+        duplicate: false,
+        deliveredVia: 'line_oa',
+      });
+      expect(providers.pushLineText).toHaveBeenCalledTimes(2);
+      expect(outbound()).toHaveLength(1);
+      expect(outbound()[0].delivery_state).toBe('sent');
+    });
+  });
+
+  describe('a retry of a failed reply goes out only the way it was claimed', () => {
+    const KEY = 'd7e8f9a0-7a0d-4e0e-b1a4-6d3f3f6f1c55';
+    const DAY = 24 * 60 * 60 * 1000;
+    const LEFT_LINE =
+      'Not sent again: the earlier try went by LINE and may have reached the member. A retry would now go another way and could reach them twice.';
+    const LEFT_MESSENGER =
+      'Not sent again: the earlier try went by Messenger and may have reached the member. A retry would now go another way and could reach them twice.';
+    const LEFT_IN_APP =
+      "Not sent again: the earlier try in the member's app chat failed, so they have not seen this reply. A retry would now go another way, so send it as a new reply.";
+    // Both inbox pages show a refusal with no code by its words. With
+    // IDEMPOTENCY_KEY_REUSED the old panel would say "submitted with
+    // different text ... Edit the reply", and an edit sends it again.
+    async function expectRouteChanged(
+      attempt: Promise<unknown>,
+      words: string,
+    ) {
+      await expect(attempt).rejects.toMatchObject({
+        status: 409,
+        message: words,
+      });
+      await expect(attempt).rejects.not.toHaveProperty('response.code');
+    }
+    const lineRetryKeys = (calls: unknown[][]) =>
+      calls.map((call) => (call[0] as { retryKey?: string }).retryKey);
+
+    it('refuses a failed LINE push retried after in-app chat was switched on, then pushes it again under its own retry key once it is off', async () => {
+      const { fake, member, thread, providers, send, outbound } = lateFixture();
+      fake.seedThread({
+        channel_user_id: 'U-line-1',
+        gogocash_user_id: member,
+      });
+      // A timeout after LINE accepted the push fails the same way.
+      providers.pushLineText.mockRejectedValueOnce(new Error('line timeout'));
+      await expect(send({ clientRequestId: KEY })).rejects.toThrow(
+        'line timeout',
+      );
+
+      process.env.SUPPORT_CHAT_ENABLED = '1';
+      await expectRouteChanged(send({ clientRequestId: KEY }), LEFT_LINE);
+
+      expect(fake.threads.filter((row) => row.channel === 'in_app')).toEqual(
+        [],
+      );
+      expect(outbound()).toHaveLength(1);
+      expect(outbound()[0]).toMatchObject({
+        channel: 'messenger',
+        delivery_kind: 'line_push',
+        delivery_state: 'failed',
+      });
+      expect(providers.pushLineText).toHaveBeenCalledTimes(1);
+      expect(fake.wakePush.notifyStaffReply).not.toHaveBeenCalled();
+      expect(thread.status).toBe('open');
+
+      delete process.env.SUPPORT_CHAT_ENABLED;
+      const retry = await send({ clientRequestId: KEY });
+      const again = await send({ clientRequestId: KEY });
+
+      expect(retry).toMatchObject({
+        duplicate: false,
+        deliveredVia: 'line_oa',
+      });
+      expect(again).toMatchObject({
+        duplicate: true,
+        deliveredVia: 'line_oa',
+        messageId: retry.messageId,
+      });
+      expect(providers.pushLineText).toHaveBeenCalledTimes(2);
+      const [first, second] = lineRetryKeys(providers.pushLineText.mock.calls);
+      expect(first).toEqual(expect.any(String));
+      expect(second).toBe(first);
+      expect(outbound()).toHaveLength(1);
+      expect(outbound()[0]).toMatchObject({
+        delivery_kind: 'line_push',
+        delivery_state: 'sent',
+      });
+
+      // A sent reply answers from its record, whatever route a send would
+      // take now: in-app chat on again is no refusal and no second send.
+      process.env.SUPPORT_CHAT_ENABLED = '1';
+      await expect(send({ clientRequestId: KEY })).resolves.toMatchObject({
+        duplicate: true,
+        deliveredVia: 'line_oa',
+        messageId: retry.messageId,
+      });
+      expect(fake.threads.filter((row) => row.channel === 'in_app')).toEqual(
+        [],
+      );
+      expect(providers.pushLineText).toHaveBeenCalledTimes(2);
+    });
+
+    it('refuses the same way when another request claimed the reply first and its failed claim is read back', async () => {
+      const { fake, member, providers, send, outbound } = lateFixture();
+      fake.seedThread({
+        channel_user_id: 'U-line-1',
+        gogocash_user_id: member,
+      });
+      providers.pushLineText.mockRejectedValueOnce(new Error('line timeout'));
+      await expect(send({ clientRequestId: KEY })).rejects.toThrow(
+        'line timeout',
+      );
+
+      process.env.SUPPORT_CHAT_ENABLED = '1';
+      // The first read misses the claim, as when another request's insert
+      // lands just after it: the insert then collides, and the claim is read
+      // back.
+      jest
+        .spyOn(MongoSupportInboxSendAdapter.prototype, 'findClaim')
+        .mockResolvedValueOnce(null);
+      await expectRouteChanged(send({ clientRequestId: KEY }), LEFT_LINE);
+
+      expect(fake.threads.filter((row) => row.channel === 'in_app')).toEqual(
+        [],
+      );
+      expect(outbound()).toHaveLength(1);
+      expect(outbound()[0]).toMatchObject({
+        delivery_kind: 'line_push',
+        delivery_state: 'failed',
+      });
+      expect(providers.pushLineText).toHaveBeenCalledTimes(1);
+    });
+
+    it('refuses a failed LINE push retried after the member wrote on Messenger again, and sends nothing there', async () => {
+      const { fake, member, thread, providers, send, outbound } = lateFixture();
+      fake.seedThread({
+        channel_user_id: 'U-line-1',
+        gogocash_user_id: member,
+      });
+      providers.pushLineText.mockRejectedValueOnce(new Error('line timeout'));
+      await expect(send({ clientRequestId: KEY })).rejects.toThrow(
+        'line timeout',
+      );
+
+      // The member writes on Messenger: the 24-hour window is open again.
+      thread.last_inbound_at = new Date();
+      await expectRouteChanged(send({ clientRequestId: KEY }), LEFT_LINE);
+
+      expect(providers.sendMessengerText).not.toHaveBeenCalled();
+      expect(providers.pushLineText).toHaveBeenCalledTimes(1);
+      expect(outbound()).toHaveLength(1);
+      expect(outbound()[0]).toMatchObject({
+        delivery_kind: 'line_push',
+        delivery_state: 'failed',
+      });
+    });
+
+    it('refuses a failed Messenger send retried after the window closed, instead of rerouting it in-app', async () => {
+      process.env.SUPPORT_CHAT_ENABLED = '1';
+      const { fake, providers, send, outbound } = lateFixture({
+        thread: { last_inbound_at: new Date() },
+      });
+      providers.sendMessengerText.mockRejectedValueOnce(
+        new Error('meta timeout'),
+      );
+      await expect(send({ clientRequestId: KEY })).rejects.toThrow(
+        'meta timeout',
+      );
+      expect(outbound()[0]).toMatchObject({
+        delivery_kind: 'messenger_send',
+        delivery_state: 'failed',
+      });
+
+      // Two days on, the 24-hour window has closed.
+      await expectRouteChanged(
+        send({ clientRequestId: KEY, now: new Date(Date.now() + 2 * DAY) }),
+        LEFT_MESSENGER,
+      );
+
+      expect(fake.threads.filter((row) => row.channel === 'in_app')).toEqual(
+        [],
+      );
+      expect(outbound()).toHaveLength(1);
+      expect(outbound()[0]).toMatchObject({
+        delivery_kind: 'messenger_send',
+        delivery_state: 'failed',
+      });
+      expect(providers.sendMessengerText).toHaveBeenCalledTimes(1);
+      expect(fake.wakePush.notifyStaffReply).not.toHaveBeenCalled();
+    });
+
+    it('refuses a failed in-app try retried after in-app chat was switched off, in words that say the member has not seen it, and a new reply then goes out once by LINE', async () => {
+      process.env.SUPPORT_CHAT_ENABLED = '1';
+      const { fake, member, providers, send, outbound } = lateFixture();
+      fake.seedThread({
+        channel_user_id: 'U-line-1',
+        gogocash_user_id: member,
+      });
+      jest
+        .spyOn(fake.inbox, 'getOrCreateMemberThread')
+        .mockRejectedValueOnce(new Error('boom'));
+      await expect(send({ clientRequestId: KEY })).rejects.toThrow('boom');
+      expect(outbound()).toHaveLength(1);
+      expect(outbound()[0]).toMatchObject({
+        channel: 'messenger',
+        delivery_kind: 'in_app',
+        delivery_state: 'failed',
+      });
+
+      delete process.env.SUPPORT_CHAT_ENABLED;
+      await expectRouteChanged(send({ clientRequestId: KEY }), LEFT_IN_APP);
+
+      expect(providers.pushLineText).not.toHaveBeenCalled();
+      expect(outbound()).toHaveLength(1);
+      expect(outbound()[0]).toMatchObject({
+        delivery_kind: 'in_app',
+        delivery_state: 'failed',
+      });
+
+      // As the words say: sent as a new reply, it goes out once, by LINE.
+      const fresh = await send({
+        clientRequestId: 'e1f2a3b4-7a0d-4e0e-b1a4-6d3f3f6f1c66',
+      });
+      expect(fresh).toMatchObject({
+        duplicate: false,
+        deliveredVia: 'line_oa',
+      });
+      expect(providers.pushLineText).toHaveBeenCalledTimes(1);
+    });
+
+    it('answers a reply still in flight as a duplicate by its own route, even when a send would now go another way', async () => {
+      process.env.SUPPORT_CHAT_ENABLED = '1';
+      const { fake, thread, providers, send, outbound } = lateFixture();
+      fake.seedMessage({
+        thread_id: thread._id,
+        channel: 'messenger',
+        provider_message_id: `out:${String(thread._id)}:${KEY}`,
+        provider_retry_key: 'retry-key-1',
+        direction: 'outbound',
+        body: TEXT,
+        kind: 'text',
+        delivery_kind: 'line_push',
+        delivery_state: 'pending',
+      });
+
+      await expect(send({ clientRequestId: KEY })).resolves.toMatchObject({
+        duplicate: true,
+        deliveryState: 'pending',
+        deliveredVia: 'line_oa',
+      });
+      expect(fake.threads.filter((row) => row.channel === 'in_app')).toEqual(
+        [],
+      );
+      expect(providers.pushLineText).not.toHaveBeenCalled();
+      expect(outbound()).toHaveLength(1);
+    });
+
+    it.each([
+      ['a kind the router no longer picks (line_reply)', 'line_reply'],
+      ['a kind this module does not know', 'sms_send'],
+      ['a kind that names an object property (constructor)', 'constructor'],
+      ['no stored kind', undefined],
+    ])(
+      'still retries a failed claim on the chat own channel when it carries %s',
+      async (_name, kind) => {
+        const fake = makeFakes();
+        const providers = {
+          pushLineText: jest.fn(async () => undefined),
+          sendMessengerText: jest.fn(async () => undefined),
+        };
+        const line = fake.seedThread({ channel_user_id: 'U-line-retry' });
+        fake.seedMessage({
+          thread_id: line._id,
+          channel: 'line_oa',
+          provider_message_id: `out:${String(line._id)}:${KEY}`,
+          provider_retry_key: 'retry-key-1',
+          direction: 'outbound',
+          body: TEXT,
+          kind: 'text',
+          ...(kind ? { delivery_kind: kind } : {}),
+          delivery_state: 'failed',
+        });
+
+        const result = await fake.inbox.sendReply(
+          String(line._id),
+          TEXT,
+          { id: 'admin-1' },
+          { providers, clientRequestId: KEY, access: HQ_ACCESS },
+        );
+
+        expect(result).toMatchObject({
+          duplicate: false,
+          deliveryState: 'sent',
+        });
+        expect(result.deliveredVia).toBeUndefined();
+        expect(providers.pushLineText).toHaveBeenCalledTimes(1);
+        expect(providers.pushLineText).toHaveBeenCalledWith(
+          expect.objectContaining({
+            to: 'U-line-retry',
+            retryKey: 'retry-key-1',
+          }),
+        );
+      },
+    );
+  });
+
+  it('keeps the window 403 for a Messenger chat with a closed window when nothing can carry the reply, flag on or off', async () => {
+    const { fake, send } = lateFixture({ thread: { gogocash_user_id: null } });
+
+    await expect(send()).rejects.toMatchObject({
+      status: 403,
+      message: CLOSED_MESSAGE,
+    });
+    expect(fake.messages).toEqual([]);
+  });
+
+  describe('deliveredVia on ordinary sends', () => {
+    it('is absent when the reply goes to the chat own channel, so today answer is unchanged', async () => {
+      process.env.SUPPORT_CHAT_ENABLED = '1';
+      const fake = makeFakes();
+      const member = oid();
+      const providers = {
+        pushLineText: jest.fn(async () => undefined),
+        sendMessengerText: jest.fn(async () => undefined),
+      };
+      const messenger = fake.seedThread({
+        channel: 'messenger',
+        channel_user_id: 'PSID-open',
+        gogocash_user_id: member,
+        last_inbound_at: new Date(),
+      });
+      const line = fake.seedThread({ channel_user_id: 'U-line-open' });
+      const inApp = fake.seedThread({
+        channel: 'in_app',
+        channel_user_id: String(member),
+        gogocash_user_id: member,
+      });
+      const via = async (thread: Row) =>
+        (
+          await fake.inbox.sendReply(
+            String(thread._id),
+            TEXT,
+            { id: 'admin-1' },
+            { providers, access: HQ_ACCESS },
+          )
+        ).deliveredVia;
+
+      await expect(via(messenger)).resolves.toBeUndefined();
+      await expect(via(line)).resolves.toBeUndefined();
+      await expect(via(inApp)).resolves.toBeUndefined();
+      expect(providers.sendMessengerText).toHaveBeenCalledTimes(1);
+      expect(providers.pushLineText).toHaveBeenCalledTimes(1);
+      expect(
+        fake.threads.filter((row) => row.channel === 'in_app'),
+      ).toHaveLength(1);
+    });
+  });
+
+  it('logs no message words and no LINE or Messenger id', async () => {
+    process.env.SUPPORT_CHAT_ENABLED = '1';
+    const lines: string[] = [];
+    for (const level of ['log', 'warn', 'error', 'debug', 'verbose'] as const) {
+      jest
+        .spyOn(Logger.prototype, level)
+        .mockImplementation((message: unknown) => {
+          lines.push(String(message));
+        });
+    }
+    const inApp = lateFixture();
+    await inApp.send();
+    delete process.env.SUPPORT_CHAT_ENABLED;
+    const line = lateFixture();
+    line.fake.seedThread({
+      channel_user_id: 'U-line-logged',
+      gogocash_user_id: line.member,
+    });
+    await line.send();
+
+    const all = lines.join('\n');
+    expect(all).toContain('support.late_messenger_reply');
+    expect(all).not.toContain(TEXT);
+    expect(all).not.toContain('credited');
+    expect(all).not.toContain('PSID-late-1');
+    expect(all).not.toContain('U-line-logged');
+  });
+});
+
 describe('admin close / read (SupportInboxService)', () => {
   afterEach(() => {
     for (const name of ENV_KEYS) delete process.env[name];
@@ -2051,8 +2802,6 @@ function makeFakes(options: { failIndexes?: boolean } = {}) {
   };
 
   const inbox = new SupportInboxService(
-    threadModel as never,
-    messageModel as never,
     userModel as never,
     conversionModel as never,
     missingOrderModel as never,
@@ -2066,6 +2815,14 @@ function makeFakes(options: { failIndexes?: boolean } = {}) {
       threadModel as never,
       messageModel as never,
       userModel as never,
+    ),
+    new MongoSupportInboxSendAdapter(
+      threadModel as never,
+      messageModel as never,
+    ),
+    new MongoSupportInboxStoreAdapter(
+      threadModel as never,
+      messageModel as never,
     ),
     wakePush as never,
   );

@@ -46,6 +46,8 @@ import {
   SupportThreadSchema,
 } from './schemas/support-thread.schema';
 import { SUPPORT_INBOX_LIST_PORT_PROVIDER } from './support-inbox-list.mongo.adapter';
+import { SUPPORT_INBOX_SEND_PORT_PROVIDER } from './support-inbox-send.mongo.adapter';
+import { SUPPORT_INBOX_STORE_PORT_PROVIDER } from './support-inbox-store.mongo.adapter';
 import { SUPPORT_INBOX_THREAD_PORT_PROVIDER } from './support-inbox-thread.mongo.adapter';
 import { SUPPORT_INBOX_NOTES_PORT_PROVIDER } from './support-inbox-notes.mongo.adapter';
 import { SupportInboxNotesService } from './support-inbox-notes.service';
@@ -112,6 +114,8 @@ import { SUPPORT_LINE_AUTO_ACK_PORT_PROVIDER } from './support-line-auto-ack.mon
     SUPPORT_LINE_AUTO_ACK_PORT_PROVIDER,
     SUPPORT_INBOX_LIST_PORT_PROVIDER,
     SUPPORT_INBOX_THREAD_PORT_PROVIDER,
+    SUPPORT_INBOX_SEND_PORT_PROVIDER,
+    SUPPORT_INBOX_STORE_PORT_PROVIDER,
     SupportInboxNotesService,
     SupportInboxService,
     AdminActivityService,

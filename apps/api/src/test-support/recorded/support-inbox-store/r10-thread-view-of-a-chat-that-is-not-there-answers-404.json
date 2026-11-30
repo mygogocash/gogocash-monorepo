@@ -1,0 +1,27 @@
+{
+  "call": {
+    "method": "getThread",
+    "threadId": "64c000000000000000000078"
+  },
+  "output": {
+    "ok": false,
+    "error": {
+      "name": "NotFoundException",
+      "status": 404,
+      "response": {
+        "message": "Support thread not found.",
+        "error": "Not Found",
+        "statusCode": 404
+      }
+    }
+  },
+  "effects": {
+    "logs": [],
+    "threads": [],
+    "messages": [],
+    "notes": [],
+    "commands": [
+      "{\"find\":\"support_threads\",\"filter\":{\"_id\":{\"$oid\":\"64c000000000000000000078\"}},\"limit\":1,\"singleBatch\":true}"
+    ]
+  }
+}

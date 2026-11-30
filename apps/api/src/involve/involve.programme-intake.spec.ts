@@ -3,6 +3,7 @@ import { MongoInvolveStorageIndexAdapter } from './involve-storage-index.mongo.a
 import { MongoInvolveClickWriteAdapter } from './involve-click-write.mongo.adapter';
 import { MongoInvolveReadAdapter } from './involve-read.mongo.adapter';
 import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
+import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
 
 type Row = Record<string, unknown>;
 
@@ -90,10 +91,13 @@ function setup(input: {
       {} as never,
       {} as never,
     ),
+    new MongoAffiliateCatalogueAdapter(
+      offerModel as never,
+      feedBaselines as never,
+    ),
     opsAlerts as never,
     undefined,
     adminActivity as never,
-    feedBaselines as never,
   );
   jest.spyOn(service, 'getOfferAll').mockResolvedValue(
     feedPage(

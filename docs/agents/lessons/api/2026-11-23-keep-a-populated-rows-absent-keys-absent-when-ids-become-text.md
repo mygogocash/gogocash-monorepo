@@ -1,0 +1,5 @@
+# Keep a populated row's absent keys absent when its ids become text
+
+- Lesson: When an adapter turns a lean, populated read into plain rows, convert only the id values in place (`plainRows` in `offer/offer-plain-rows.ts`) and never rebuild the populated object with named keys (`{ _id: String(m._id), email: m.email }`): a service that tests `'email' in row.user_id` reads a member with no stored email differently once the key exists with `undefined`. Mongoose leaves a missing ref path missing and sets a ref with no row to `null`; pin all three shapes (a member with no email, a member with no row, a link with no member field) in the port's contract on both stores.
+- Why: On #6402 Part 31 the tracking-links list answers `user_id: '[object Object]'` and `email: ''` for a member row without `email`, because `toListRow` falls back when the key is absent; a rebuilt `{ _id, email }` would have answered the member's hex id instead. The contract's member-row cases and the old-versus-new probe kept the answer byte-identical.
+- Source: #6402 Part 31 (`apps/api/src/admin/tracking-links/tracking-links.port.contract.ts`)

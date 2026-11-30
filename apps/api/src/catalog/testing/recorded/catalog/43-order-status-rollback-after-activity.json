@@ -1,0 +1,137 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/commerce/orders/000000000000000000646441/status",
+    "body": {
+      "status": "processing",
+      "admin_note": "Roll back this change"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "155",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9b-Dw23/mJhgQW0JE6fF1VJjGX7fU8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-04-05T04:00:00.000Z",
+      "path": "/admin/commerce/orders/000000000000000000646441/status"
+    }
+  },
+  "effects": {
+    "activity": [],
+    "banners": [],
+    "brands": [],
+    "products": [],
+    "carts": [],
+    "orders": [],
+    "attempts": [],
+    "reservations": [],
+    "checkouts": [],
+    "webhooks": [],
+    "uploads": [],
+    "commands": [
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "admin_regions",
+        "filter": {},
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ]
+      },
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "commerce_orders",
+        "filter": {
+          "_id": {
+            "$oid": "000000000000000000646441"
+          }
+        },
+        "limit": 1,
+        "singleBatch": true
+      },
+      {
+        "op": "findAndModify",
+        "inTransaction": true,
+        "startsTransaction": true,
+        "findAndModify": "commerce_orders",
+        "query": {
+          "_id": {
+            "$oid": "000000000000000000646441"
+          }
+        },
+        "remove": false,
+        "new": true,
+        "upsert": false,
+        "update": {
+          "$push": {
+            "history": {
+              "step": "packing",
+              "at": {
+                "$date": "2099-04-05T04:00:00Z"
+              },
+              "actor": {
+                "kind": "admin",
+                "admin_id": "catalog-recorder",
+                "label": "Catalog Recorder"
+              },
+              "note": "Roll back this change"
+            }
+          },
+          "$set": {
+            "status": "processing",
+            "admin_note": "Roll back this change",
+            "updatedAt": {
+              "$date": "2099-04-05T04:00:00Z"
+            }
+          }
+        }
+      },
+      {
+        "op": "insert",
+        "inTransaction": true,
+        "startsTransaction": false,
+        "insert": "admin_activity_events",
+        "documents": [
+          {
+            "occurred_at": {
+              "$date": "2099-04-05T04:00:00Z"
+            },
+            "actor_type": "admin",
+            "actor_id": "catalog-recorder",
+            "actor_label": "Catalog Recorder",
+            "action": "commerce.order.status_changed",
+            "entity_type": "commerce_order",
+            "entity_id": "000000000000000000646441",
+            "summary": "Changed store order status to processing",
+            "metadata": {
+              "previous_status": "paid",
+              "status": "processing",
+              "step": "packing",
+              "admin_note": "Roll back this change"
+            },
+            "_id": {
+              "$oid": "f32148c00604060400000001"
+            },
+            "__v": 0
+          }
+        ],
+        "ordered": true
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ]
+  }
+}

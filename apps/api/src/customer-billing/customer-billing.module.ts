@@ -25,6 +25,7 @@ import {
 } from './customer-billing.types';
 import { RevenueCatApiEntitlementProvider } from './revenuecat-entitlement.provider';
 import { RevenueCatWebhookController } from './revenuecat-webhook.controller';
+import { REVENUECAT_WEBHOOK_INBOX_PORT_PROVIDER } from './revenuecat-webhook-inbox.mongo.adapter';
 import { RevenueCatWebhookService } from './revenuecat-webhook.service';
 import {
   RevenueCatWebhookInbox,
@@ -40,6 +41,7 @@ import {
 } from './schemas/gogopass-enrollment-permit.schema';
 import { REVENUECAT_ENTITLEMENT_PROVIDER } from './revenuecat.types';
 import { StripeCustomerBillingProvider } from './stripe-customer-billing.provider';
+import { REVENUECAT_ENTITLEMENT_REFRESH_PORT_PROVIDER } from './revenuecat-entitlement-refresh.mongo.adapter';
 import { RevenueCatEntitlementRefreshService } from './revenuecat-entitlement-refresh.service';
 import { RevenueCatConfigurationModule } from './revenuecat-configuration.module';
 import { QuestTaskEngineModule } from 'src/quest-task-engine/quest-task-engine.module';
@@ -78,9 +80,13 @@ import { Quest, QuestSchema } from 'src/point/schemas/quest.schema';
     // #6404 Part 6: the entitlement service's 29 store calls, on MongoDB.
     CUSTOMER_ENTITLEMENT_PORT_PROVIDER,
     RevenueCatWebhookService,
+    // #6404 Part 5: the webhook's seven inbox calls, on MongoDB.
+    REVENUECAT_WEBHOOK_INBOX_PORT_PROVIDER,
     GoGoPassBillingLedgerService,
     GOGOPASS_BILLING_LEDGER_PORT_PROVIDER,
     RevenueCatEntitlementRefreshService,
+    // #6404 Part 5: the hourly refresh's two reads, on MongoDB.
+    REVENUECAT_ENTITLEMENT_REFRESH_PORT_PROVIDER,
     RateLimitGuard,
     JwtService,
     {

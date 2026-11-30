@@ -6,10 +6,10 @@
     "unresolved": "A site where no model and no raw collection is visible in the transaction's work (the callback, a hook, or a function of the same file passed by name), nor, one step on, in a method or function of the same file that the work hands the session to. `sessionPassedTo` names real destinations only: a call that is given the session; a function passed as the work; `name (work passed in)` for work the enclosing function received as a parameter; and `callee (no session)` for a call the work makes when it never uses the session itself. In a `TransactionPort.run` callback a call on a port with the token is read through the same method of the port's MongoDB adapter (the one `*.mongo.adapter.ts` class that extends the port and imports it from the same file as the service); `Port.method (no adapter found)`, `Port.method (more than one adapter)` and `Port.method (no adapter method found)` say why one is not, and list no models. A receiver is read from its own class or function; one with no declaration there (a call result, an alias, a subclass type) is not followed."
   },
   "counts": {
-    "opening": 58,
-    "wrapper": 46,
-    "wrapper-caller": 92,
-    "unresolved": 69
+    "opening": 54,
+    "wrapper": 47,
+    "wrapper-caller": 101,
+    "unresolved": 99
   },
   "wrappers": [
     {
@@ -21,11 +21,6 @@
       "name": "inOneUnit",
       "file": "admin/brand-grouping/brand-grouping.service.ts",
       "reach": "private"
-    },
-    {
-      "name": "runInOneUnit",
-      "file": "admin/brand-grouping/brand-grouping.unit.ts",
-      "reach": "function"
     },
     {
       "name": "runInOneUnitWithTx",
@@ -103,11 +98,6 @@
       "reach": "public"
     },
     {
-      "name": "inTransaction",
-      "file": "flash-sale/flash-sale-admin.service.ts",
-      "reach": "private"
-    },
-    {
       "name": "attachClaimMemberToUnattributedConversion",
       "file": "involve/conversion-ingest.service.ts",
       "reach": "public"
@@ -140,6 +130,11 @@
     {
       "name": "upsertWithAttributionReceipt",
       "file": "involve/conversion-ingest.service.ts",
+      "reach": "private"
+    },
+    {
+      "name": "inTransaction",
+      "file": "legal-documents/legal-document.service.ts",
       "reach": "private"
     },
     {
@@ -208,6 +203,16 @@
       "reach": "public"
     },
     {
+      "name": "executeWithTx",
+      "file": "policy/policy-media-write.service.ts",
+      "reach": "public"
+    },
+    {
+      "name": "run",
+      "file": "quest-provisional-score/quest-provisional-score.engine.mongo.adapter.ts",
+      "reach": "public"
+    },
+    {
       "name": "ingest",
       "file": "quest-task-engine/conversion-lifecycle.service.ts",
       "reach": "public"
@@ -228,15 +233,17 @@
       "kind": "opening",
       "file": "admin/admin-invite.service.ts",
       "enclosing": "AdminInviteService.resetPassword",
-      "via": "withTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
-        "tokenModel",
-        "userAdminModel"
+        "token",
+        "userAdmin"
       ],
       "collections": [],
       "sessionPassedTo": [
-        "this.adminActivity.appendRequired"
+        "AdminInvitePort.consumeResetToken",
+        "AdminInvitePort.resetAdminPassword",
+        "this.appendResetActivity"
       ],
       "unresolved": false
     },
@@ -369,70 +376,67 @@
       "kind": "wrapper-caller",
       "file": "admin/admin.service.ts",
       "enclosing": "AdminService.acceptOfferPartnerCurrency > enforced",
-      "via": "withIntegrityMutation",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 1,
-      "models": [
-        "offerModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
         "save"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
       "file": "admin/admin.service.ts",
       "enclosing": "AdminService.updateOfferWithIntegrity",
-      "via": "execute",
+      "via": "executeWithTx",
       "ordinal": 1,
-      "models": [
-        "offerModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
         "save",
-        "this.categoryIntegrity.policyCategoryAssignmentInSession"
+        "this.categoryIntegrity.policyCategoryAssignment",
+        "this.offerSave.committedProgramme (no session)",
+        "this.offerSave.programmeCategories"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
       "file": "admin/admin.service.ts",
       "enclosing": "AdminService.updateOfferWithIntegrity",
-      "via": "withPolicyCategoryAssignment",
+      "via": "withPolicyCategoryAssignmentWithTx",
       "ordinal": 1,
-      "models": [
-        "brandTermsVersionModel",
-        "offerModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
         "save",
-        "this.adminActivity.appendRequired",
+        "storedOffer",
+        "this.appendActivityInRun",
         "this.offerProgrammeBefore",
+        "this.offerSave.acceptPartnerCurrency",
+        "this.offerSave.editProgramme",
+        "this.offerSave.programmeCategories",
+        "this.offerSave.programmeInRun",
         "this.policyMediaCleanup.journalLegacyReplacements",
-        "this.policyMediaRegistry.touchAttachInSession",
+        "this.policyMediaRegistry.touchAttach",
         "this.recordOfferProgrammeActivity",
-        "this.recordOfferTermsVersion",
-        "writePartnerCurrencyAccept"
+        "this.recordOfferTermsVersion"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
       "file": "admin/admin.service.ts",
       "enclosing": "AdminService.updateOfferWithIntegrity",
-      "via": "withIntegrityMutation",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 1,
-      "models": [
-        "offerModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
         "save"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
@@ -440,15 +444,14 @@
       "enclosing": "AdminService.updateCategoryWithIntegrity",
       "via": "execute",
       "ordinal": 1,
-      "models": [
-        "categoryModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.categoryIntegrity.reserveLegacyCategoryRenameInSession",
-        "this.policyMediaCleanup.journalLegacyReplacements"
+        "mongoTokenFor",
+        "this.adminCategory.committedCategory (no session)",
+        "this.categoryIntegrity.reserveLegacyCategoryRenameInSession"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
@@ -542,19 +545,6 @@
     {
       "kind": "wrapper",
       "file": "admin/brand-grouping/brand-grouping.unit.ts",
-      "enclosing": "runInOneUnit > enforced",
-      "via": "withIntegrityMutation",
-      "ordinal": 1,
-      "models": [],
-      "collections": [],
-      "sessionPassedTo": [
-        "work"
-      ],
-      "unresolved": true
-    },
-    {
-      "kind": "wrapper",
-      "file": "admin/brand-grouping/brand-grouping.unit.ts",
       "enclosing": "runInOneUnitWithTx > enforced",
       "via": "withIntegrityMutationWithTx",
       "ordinal": 1,
@@ -569,48 +559,50 @@
       "kind": "wrapper-caller",
       "file": "admin/brand-grouping/brand-join.service.ts",
       "enclosing": "BrandJoinService.join",
-      "via": "runInOneUnit",
+      "via": "runInOneUnitWithTx",
       "ordinal": 1,
-      "models": [
-        "brandModel",
-        "joinModel",
-        "offerModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.activity.appendRequired"
+        "this.activity.appendRequired",
+        "this.port.claimProgram",
+        "this.port.createJoin",
+        "this.port.holdCampaignRow",
+        "this.port.touchLiveBrand",
+        "this.sessionOf"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
       "file": "admin/brand-grouping/brand-join.service.ts",
       "enclosing": "BrandJoinService.undo",
-      "via": "runInOneUnit",
+      "via": "runInOneUnitWithTx",
       "ordinal": 1,
-      "models": [
-        "joinModel",
-        "offerModel",
-        "routeModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.activity.appendRequired"
+        "this.activity.appendRequired",
+        "this.port.countRoutesToProgram",
+        "this.port.markJoinUndone",
+        "this.port.programState",
+        "this.port.releaseProgram",
+        "this.sessionOf"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
       "file": "admin/brand-pages/brand-pages.service.ts",
       "enclosing": "BrandPagesService.writeInfo > enforced",
-      "via": "withIntegrityMutation",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 1,
-      "models": [
-        "offerModel"
-      ],
+      "models": [],
       "collections": [],
-      "sessionPassedTo": [],
-      "unresolved": false
+      "sessionPassedTo": [
+        "this.port.writeBrandInfo"
+      ],
+      "unresolved": true
     },
     {
       "kind": "opening",
@@ -839,14 +831,16 @@
       "kind": "opening",
       "file": "admin/partner-lists/partner-lists.service.ts",
       "enclosing": "PartnerListsService.accept",
-      "via": "withTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
         "baselines"
       ],
       "collections": [],
       "sessionPassedTo": [
-        "this.acceptInSession"
+        "PartnerListsPort.acceptRefusedList",
+        "PartnerListsPort.readBaseline",
+        "this.acceptInRun"
       ],
       "unresolved": false
     },
@@ -1105,14 +1099,15 @@
       "kind": "opening",
       "file": "admin/shop-links/shop-links-xtra-import.service.ts",
       "enclosing": "ShopLinksXtraImportService.apply",
-      "via": "withTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
         "shopLinkModel"
       ],
       "collections": [],
       "sessionPassedTo": [
-        "this.activity.appendRequired",
+        "ShopLinksPort.importXtraShops",
+        "this.appendImportActivity",
         "this.write"
       ],
       "unresolved": false
@@ -1231,13 +1226,14 @@
       "kind": "opening",
       "file": "admin/user-admin/user-admin-service.ts",
       "enclosing": "UserAdminService.changeOwnPassword",
-      "via": "withTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
         "userAdmin"
       ],
       "collections": [],
       "sessionPassedTo": [
+        "AdminAccountsPort.changeAdminPassword",
         "this.adminActivity.appendRequired"
       ],
       "unresolved": false
@@ -1363,6 +1359,87 @@
       "unresolved": false
     },
     {
+      "kind": "wrapper-caller",
+      "file": "affiliate/affiliate-catalogue.port.contract.ts",
+      "enclosing": "describeAffiliateCataloguePortContract",
+      "via": "(session work) h.abortedTransaction",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "h.port().hideProgrammesMissingFromFeed"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "affiliate/affiliate-catalogue.port.contract.ts",
+      "enclosing": "describeAffiliateCataloguePortContract",
+      "via": "(session work) h.abortedTransaction",
+      "ordinal": 2,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "expect",
+        "h.patchOffer",
+        "h.port().hideProgrammesMissingFromFeed",
+        "storedOffer"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "affiliate/affiliate-catalogue.port.contract.ts",
+      "enclosing": "describeAffiliateCataloguePortContract",
+      "via": "(session work) h.abortedTransaction",
+      "ordinal": 3,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "h.port().clearPartnerCurrencyHeld"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "affiliate/affiliate-catalogue.port.contract.ts",
+      "enclosing": "describeAffiliateCataloguePortContract",
+      "via": "(session work) h.abortedTransaction",
+      "ordinal": 4,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "h.port().writeGuardedCurrency"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "affiliate/affiliate-catalogue.port.contract.ts",
+      "enclosing": "describeAffiliateCataloguePortContract",
+      "via": "(session work) h.abortedTransaction",
+      "ordinal": 5,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "h.port().recordCapCurrency"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "affiliate/affiliate-catalogue.port.contract.ts",
+      "enclosing": "describeAffiliateCataloguePortContract",
+      "via": "(session work) h.abortedTransaction",
+      "ordinal": 6,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "h.port().recordPartnerCurrencyHeld"
+      ],
+      "unresolved": true
+    },
+    {
       "kind": "opening",
       "file": "auth-provider-availability/auth-provider-availability.service.ts",
       "enclosing": "AuthProviderAvailabilityService.writeCells",
@@ -1383,14 +1460,14 @@
       "enclosing": "runBrandCountriesBackfill",
       "via": "runInTransaction",
       "ordinal": 1,
-      "models": [
-        "brandModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "deps.activity.insertOne"
+        "backfillTx",
+        "deps.activity.insertOne",
+        "deps.port.fillCountriesIfAbsent"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
@@ -1398,14 +1475,12 @@
       "enclosing": "BrandCountriesService.setCountries > enforced",
       "via": "withIntegrityMutation",
       "ordinal": 1,
-      "models": [
-        "brandModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
         "write"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper",
@@ -1672,34 +1747,41 @@
       "unresolved": true
     },
     {
-      "kind": "wrapper-caller",
+      "kind": "opening",
       "file": "flash-sale/flash-sale-admin.service.ts",
       "enclosing": "FlashSaleAdminService.create",
-      "via": "inTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
-        "campaignModel",
-        "lockModel"
+        "campaigns",
+        "locks"
       ],
       "collections": [],
       "sessionPassedTo": [
+        "FlashSalePort.bumpMarketLock",
+        "FlashSalePort.findEnabledOverlap",
+        "FlashSalePort.insertCampaign",
         "this.activity.appendRequired",
         "this.assertNoOverlap"
       ],
       "unresolved": false
     },
     {
-      "kind": "wrapper-caller",
+      "kind": "opening",
       "file": "flash-sale/flash-sale-admin.service.ts",
       "enclosing": "FlashSaleAdminService.update",
-      "via": "inTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
-        "campaignModel",
-        "lockModel"
+        "campaigns",
+        "locks"
       ],
       "collections": [],
       "sessionPassedTo": [
+        "FlashSalePort.bumpMarketLock",
+        "FlashSalePort.findCampaignById",
+        "FlashSalePort.findEnabledOverlap",
+        "FlashSalePort.replaceCampaign",
         "this.activity.appendRequired",
         "this.assertNoOverlap",
         "this.findExisting"
@@ -1707,33 +1789,22 @@
       "unresolved": false
     },
     {
-      "kind": "wrapper-caller",
+      "kind": "opening",
       "file": "flash-sale/flash-sale-admin.service.ts",
       "enclosing": "FlashSaleAdminService.remove",
-      "via": "inTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
-        "campaignModel"
+        "campaigns"
       ],
       "collections": [],
       "sessionPassedTo": [
+        "FlashSalePort.deleteCampaign",
+        "FlashSalePort.findCampaignById",
         "this.activity.appendRequired",
         "this.findExisting"
       ],
       "unresolved": false
-    },
-    {
-      "kind": "wrapper",
-      "file": "flash-sale/flash-sale-admin.service.ts",
-      "enclosing": "FlashSaleAdminService.inTransaction",
-      "via": "withTransaction",
-      "ordinal": 1,
-      "models": [],
-      "collections": [],
-      "sessionPassedTo": [
-        "work"
-      ],
-      "unresolved": true
     },
     {
       "kind": "opening",
@@ -1968,142 +2039,145 @@
       "unresolved": false
     },
     {
-      "kind": "opening",
+      "kind": "wrapper",
+      "file": "legal-documents/legal-document.service.ts",
+      "enclosing": "LegalDocumentService.inTransaction",
+      "via": "TransactionPort.run",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "fn (work passed in)"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
       "file": "legal-documents/legal-document.service.ts",
       "enclosing": "LegalDocumentService.createDocument",
-      "via": "withTransaction",
+      "via": "inTransaction",
       "ordinal": 1,
-      "models": [
-        "documentModel",
-        "revisionModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.activity.appendRequired"
+        "this.activity.appendRequired",
+        "this.legalPort().insertDefinition",
+        "this.legalPort().insertRevision"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
-      "kind": "opening",
+      "kind": "wrapper-caller",
       "file": "legal-documents/legal-document.service.ts",
       "enclosing": "LegalDocumentService.createNextDraft",
-      "via": "withTransaction",
+      "via": "inTransaction",
       "ordinal": 1,
-      "models": [
-        "revisionModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.activity.appendRequired"
+        "this.activity.appendRequired",
+        "this.legalPort().insertRevision"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
-      "kind": "opening",
+      "kind": "wrapper-caller",
       "file": "legal-documents/legal-document.service.ts",
       "enclosing": "LegalDocumentService.updateDraft",
-      "via": "withTransaction",
+      "via": "inTransaction",
       "ordinal": 1,
-      "models": [
-        "revisionModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.activity.appendRequired"
+        "this.activity.appendRequired",
+        "this.legalPort().updateDraft"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
-      "kind": "opening",
+      "kind": "wrapper-caller",
       "file": "legal-documents/legal-document.service.ts",
       "enclosing": "LegalDocumentService.publishDraft",
-      "via": "withTransaction",
+      "via": "inTransaction",
       "ordinal": 1,
-      "models": [
-        "revisionModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.activity.appendRequired"
+        "this.activity.appendRequired",
+        "this.legalPort().publishDraft"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
-      "kind": "opening",
+      "kind": "wrapper-caller",
       "file": "legal-documents/legal-document.service.ts",
       "enclosing": "LegalDocumentService.cancelScheduled",
-      "via": "withTransaction",
+      "via": "inTransaction",
       "ordinal": 1,
-      "models": [
-        "revisionModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.activity.appendRequired"
+        "this.activity.appendRequired",
+        "this.legalPort().cancelScheduled"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
-      "kind": "opening",
+      "kind": "wrapper-caller",
       "file": "legal-documents/legal-document.service.ts",
       "enclosing": "LegalDocumentService.archiveDocument",
-      "via": "withTransaction",
+      "via": "inTransaction",
       "ordinal": 1,
-      "models": [
-        "documentModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.activity.appendRequired"
+        "this.activity.appendRequired",
+        "this.legalPort().archiveDocument"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
-      "kind": "opening",
+      "kind": "wrapper-caller",
       "file": "legal-documents/legal-document.service.ts",
       "enclosing": "LegalDocumentService.acceptTerms",
-      "via": "withTransaction",
+      "via": "inTransaction",
       "ordinal": 1,
-      "models": [
-        "acceptanceModel",
-        "decisionModel",
-        "userModel"
-      ],
+      "models": [],
       "collections": [],
-      "sessionPassedTo": [],
-      "unresolved": false
+      "sessionPassedTo": [
+        "this.legalPort().appendTermsDecision",
+        "this.legalPort().markMemberTermsAccepted",
+        "this.legalPort().recordTermsAcceptance"
+      ],
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
       "file": "offer/offer.service.ts",
       "enclosing": "OfferService.removeOfferWithIntegrity",
-      "via": "withIntegrityMutation",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 1,
-      "models": [
-        "conversionModel",
-        "deeplinkModel",
-        "favoriteOfferModel",
-        "missionOrderModel",
-        "offerModel",
-        "searchBoostModel",
-        "topBrandConfigModel",
-        "trackingTapModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
         "this.assertOfferMayBeDeleted",
+        "this.offerDelete.deleteFavorites",
+        "this.offerDelete.deleteOfferUnlessProviderBoundInRun",
+        "this.offerDelete.deleteSearchBoosts",
+        "this.offerDelete.findOffer",
+        "this.offerDelete.removeFromTopBrands",
         "this.policyMediaCleanup.journalCommandOwnedAssets"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
       "file": "offer/offer.service.ts",
       "enclosing": "OfferService.createAdminOffer > enforced",
-      "via": "withIntegrityMutation",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 1,
       "models": [
-        "offerModel"
+        "offerCreate"
       ],
       "collections": [],
       "sessionPassedTo": [
@@ -2115,15 +2189,15 @@
       "kind": "wrapper-caller",
       "file": "offer/offer.service.ts",
       "enclosing": "OfferService.createAdminOffer > enforced",
-      "via": "execute",
+      "via": "executeWithTx",
       "ordinal": 1,
       "models": [
-        "offerModel"
+        "offerCreate"
       ],
       "collections": [],
       "sessionPassedTo": [
-        "this.categoryIntegrity.policyCategoryAssignmentInSession",
-        "this.policyMediaRegistry.touchAttachInSession"
+        "persist",
+        "this.offerCreate.committedOffer (no session)"
       ],
       "unresolved": false
     },
@@ -2552,59 +2626,53 @@
       "kind": "wrapper-caller",
       "file": "policy/policy-aggregate.service.ts",
       "enclosing": "PolicyAggregateService.recoverExpiredCommands",
-      "via": "withIntegrityMutation",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 1,
-      "models": [
-        "commandModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
         "this.moveExpiredToCompensating"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
       "file": "policy/policy-aggregate.service.ts",
       "enclosing": "PolicyAggregateService.recoverExpiredCommands",
-      "via": "withIntegrityMutation",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 2,
-      "models": [
-        "commandModel"
-      ],
+      "models": [],
       "collections": [],
-      "sessionPassedTo": [],
-      "unresolved": false
+      "sessionPassedTo": [
+        "this.store.failExpiredAttempt"
+      ],
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
       "file": "policy/policy-aggregate.service.ts",
       "enclosing": "PolicyAggregateService.recoverExpiredCommands",
-      "via": "withIntegrityMutation",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 3,
-      "models": [
-        "commandModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
         "this.renewExpiredCompensation"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
       "file": "policy/policy-aggregate.service.ts",
       "enclosing": "PolicyAggregateService.claimCommand",
-      "via": "withIntegrityMutation",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 1,
-      "models": [
-        "commandModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
         "this.claimCommandStep"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "opening",
@@ -2641,34 +2709,28 @@
       "enclosing": "PolicyAggregateService.commitAggregate",
       "via": "withTransaction",
       "ordinal": 1,
-      "models": [
-        "categoryModel",
-        "commandModel",
-        "policyModel",
-        "sourceModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.assertSourceIdentityAvailable",
         "this.categoryIntegrity.fenceReady",
-        "this.findDuplicateCategory",
+        "this.commitToken",
         "this.mediaCleanup.journalCommandOwnedAssets",
         "this.mediaRegistry.touchAttachInSession"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
       "file": "policy/policy-aggregate.service.ts",
       "enclosing": "PolicyAggregateService.beginCompensation",
-      "via": "withIntegrityMutation",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 1,
-      "models": [
-        "commandModel"
-      ],
+      "models": [],
       "collections": [],
-      "sessionPassedTo": [],
-      "unresolved": false
+      "sessionPassedTo": [
+        "this.store.beginCompensation"
+      ],
+      "unresolved": true
     },
     {
       "kind": "wrapper",
@@ -2837,7 +2899,7 @@
       "unresolved": true
     },
     {
-      "kind": "wrapper-caller",
+      "kind": "wrapper",
       "file": "policy/policy-media-write.service.ts",
       "enclosing": "PolicyMediaWriteService.executeWithTx",
       "via": "commit",
@@ -2941,7 +3003,7 @@
       "kind": "wrapper-caller",
       "file": "policy/policy.controller.ts",
       "enclosing": "PolicyController.upsert > enforced",
-      "via": "withPolicyContentMutation",
+      "via": "withPolicyContentMutationWithTx",
       "ordinal": 1,
       "models": [],
       "collections": [],
@@ -2951,10 +3013,23 @@
       "unresolved": true
     },
     {
+      "kind": "wrapper",
+      "file": "quest-provisional-score/quest-provisional-score.engine.mongo.adapter.ts",
+      "enclosing": "ProjectionDbTransactions.run",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "fn"
+      ],
+      "unresolved": true
+    },
+    {
       "kind": "opening",
       "file": "quest-provisional-score/quest-provisional-score.service.ts",
       "enclosing": "QuestProvisionalScoreService.refreshPointDerivedProjection",
-      "via": "withTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
         "pointModel",
@@ -2964,6 +3039,12 @@
       ],
       "collections": [],
       "sessionPassedTo": [
+        "QuestProvisionalScoreEnginePort.findPointById",
+        "QuestProvisionalScoreEnginePort.findQuestById",
+        "QuestProvisionalScoreEnginePort.findStates",
+        "QuestProvisionalScoreEnginePort.upsertProjection",
+        "sessionShaped",
+        "this.rebuildInToken",
         "this.rebuildUserProjectionInSession"
       ],
       "unresolved": false
@@ -2972,13 +3053,15 @@
       "kind": "opening",
       "file": "quest-provisional-score/quest-provisional-score.worker.ts",
       "enclosing": "QuestProvisionalScoreWorker.drainOne",
-      "via": "withTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
         "jobModel"
       ],
       "collections": [],
       "sessionPassedTo": [
+        "QuestProvisionalScoreQueuePort.completeJobInTransaction",
+        "QuestProvisionalScoreQueuePort.findOwnedJob",
         "this.scoreService.applyPreparedInSession"
       ],
       "unresolved": false
@@ -2990,14 +3073,11 @@
       "via": "withTransaction",
       "ordinal": 1,
       "models": [
-        "accountTransitionModel",
-        "outboxModel",
-        "termsAcceptanceModel",
         "userModel"
       ],
       "collections": [],
       "sessionPassedTo": [
-        "this.recordRegistrationTermsAcceptance",
+        "mongoTokenFor",
         "this.resolveEligibleReferral",
         "this.revisionFence.freezeMatchingInSession"
       ],
@@ -3010,12 +3090,11 @@
       "via": "withTransaction",
       "ordinal": 1,
       "models": [
-        "termsAcceptanceModel",
         "userModel"
       ],
       "collections": [],
       "sessionPassedTo": [
-        "this.recordRegistrationTermsAcceptance",
+        "mongoTokenFor",
         "this.resolveEligibleReferral"
       ],
       "unresolved": false
@@ -3072,17 +3151,22 @@
       "kind": "wrapper",
       "file": "quest-task-engine/quest-task-state-inspector.service.ts",
       "enclosing": "QuestTaskStateInspectorService.withTaskConfigEditFence",
-      "via": "withTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
-        "accountTransitionModel",
-        "conversionTransitionModel",
-        "pointModel",
-        "progressModel",
-        "questModel"
+        "accountTransitions",
+        "conversionTransitions",
+        "points",
+        "progress",
+        "quests"
       ],
       "collections": [],
       "sessionPassedTo": [
+        "QuestConfigFencePort.hasAccountSource",
+        "QuestConfigFencePort.hasAward",
+        "QuestConfigFencePort.hasConversionSource",
+        "QuestConfigFencePort.hasProgress",
+        "QuestConfigFencePort.readConfigWindow",
         "operation",
         "this.revisionFence.touchSourceConfigFenceInSession"
       ],

@@ -44,6 +44,7 @@ import { ConversionIngestService } from '../conversion-ingest.service';
 import { MongoConversionIngestAdapter } from '../conversion-ingest.mongo.adapter';
 import { FlaggedProgrammeHoldService } from '../flagged-programme-hold.service';
 import { Deeplink, DeeplinkSchema } from '../schemas/deeplink.schema';
+import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
 
 /**
  * The shared harness of the conversion ingest recorded suites (#6466). Part 1
@@ -1006,6 +1007,9 @@ export function useIngestRig(options: IngestRigOptions) {
           models.conversions as never,
           models.activations as never,
           models.walletadjustments as never,
+          models.users as never,
+          models.feerates as never,
+          models.brandtermsversions as never,
         ),
         models.users as never,
         (kind === 'bare' ? undefined : lifecycle(kind === 'v2')) as never,
@@ -1037,6 +1041,10 @@ export function useIngestRig(options: IngestRigOptions) {
         models.brandtermsversions as never,
         new FlaggedProgrammeHoldService(
           models.offers as never,
+          new MongoAffiliateCatalogueAdapter(
+            models.offers as never,
+            {} as never,
+          ),
           models.brandtermsversions as never,
         ),
       );

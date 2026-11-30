@@ -13,6 +13,8 @@ import { SupportChatContextService } from './support-chat-context.service';
 import { MongoSupportChatAdapter } from './support-chat.mongo.adapter';
 import { SupportChatService } from './support-chat.service';
 import { MongoSupportInboxListAdapter } from './support-inbox-list.mongo.adapter';
+import { MongoSupportInboxSendAdapter } from './support-inbox-send.mongo.adapter';
+import { MongoSupportInboxStoreAdapter } from './support-inbox-store.mongo.adapter';
 import { MongoSupportInboxThreadAdapter } from './support-inbox-thread.mongo.adapter';
 import { MongoSupportInboxNotesAdapter } from './support-inbox-notes.mongo.adapter';
 import { SupportInboxNotesService } from './support-inbox-notes.service';
@@ -925,8 +927,6 @@ describe('SupportInboxService PDPA export and erasure (S14, T5)', () => {
     const fake = makeFakes();
     const { member } = seedMember(fake);
     const unwired = new SupportInboxService(
-      fake.models.threadModel as never,
-      fake.models.messageModel as never,
       fake.models.userModel as never,
       fakeModel([], {}) as never,
       fakeModel([], {}) as never,
@@ -939,6 +939,14 @@ describe('SupportInboxService PDPA export and erasure (S14, T5)', () => {
         fake.models.threadModel as never,
         fake.models.messageModel as never,
         fake.models.userModel as never,
+      ),
+      new MongoSupportInboxSendAdapter(
+        fake.models.threadModel as never,
+        fake.models.messageModel as never,
+      ),
+      new MongoSupportInboxStoreAdapter(
+        fake.models.threadModel as never,
+        fake.models.messageModel as never,
       ),
     );
     await expect(
@@ -2530,8 +2538,6 @@ function makeFakes() {
   const replyModel = fakeModel([], collections);
 
   const inbox = new SupportInboxService(
-    threadModel as never,
-    messageModel as never,
     userModel as never,
     conversionModel as never,
     missingOrderModel as never,
@@ -2545,6 +2551,14 @@ function makeFakes() {
       threadModel as never,
       messageModel as never,
       userModel as never,
+    ),
+    new MongoSupportInboxSendAdapter(
+      threadModel as never,
+      messageModel as never,
+    ),
+    new MongoSupportInboxStoreAdapter(
+      threadModel as never,
+      messageModel as never,
     ),
     undefined,
     new SupportInboxNotesService(

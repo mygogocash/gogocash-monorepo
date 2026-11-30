@@ -1,0 +1,15 @@
+{
+  "file": "ops-alert/ops-alert-delivery.mongo.adapter.ts",
+  "module": "ops-alert",
+  "calls": 1,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "OpsAlertDelivery",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}
