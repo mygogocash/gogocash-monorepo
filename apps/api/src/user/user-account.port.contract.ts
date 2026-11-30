@@ -220,9 +220,19 @@ export function describeUserAccountPortContract(
       });
 
       it('reads due accounts through the inclusive cut-off in stored order, with legacy fields', async () => {
+        const atCutoff = row(OTHER, {
+          deletion_scheduled_for: at,
+          id_card: 'legacy-id',
+          firebase_uids_pending_delete: 'fixture-legacy-queued-login',
+          verified_phone_e164: 66000000011,
+        });
+        const beforeCutoff = row(THIRD, {
+          deletion_scheduled_for: before,
+          anonymized_at: null,
+        });
         await seedAll(
-          row(OTHER, { deletion_scheduled_for: at, id_card: 'legacy-id' }),
-          row(THIRD, { deletion_scheduled_for: before, anonymized_at: null }),
+          atCutoff,
+          beforeCutoff,
           row(MEMBER, { deletion_scheduled_for: after }),
           row(NOBODY, { deletion_scheduled_for: null }),
           row(new Types.ObjectId(), {
@@ -233,20 +243,17 @@ export function describeUserAccountPortContract(
         );
         const found = await harness.port().findMany(due);
         expectPlainRow(found);
-        expect(found.map((account) => account._id)).toStrictEqual([
-          OTHER,
-          THIRD,
+        expect(found).toStrictEqual([
+          hydratedRow(atCutoff),
+          hydratedRow(beforeCutoff),
         ]);
-        expect(found[0]).toMatchObject({
-          id_card: 'legacy-id',
-          deletion_scheduled_for: at,
-        });
       });
 
       it('reads only listed, non-anonymized closed accounts', async () => {
+        const member = row(MEMBER);
         await seedAll(
           row(THIRD),
-          row(MEMBER),
+          member,
           row(OTHER, { anonymized_at: before }),
         );
         const found = await harness.port().findMany({
@@ -254,7 +261,7 @@ export function describeUserAccountPortContract(
           anonymized_at: null,
         });
         expectPlainRow(found);
-        expect(found.map((account) => account._id)).toStrictEqual([MEMBER]);
+        expect(found).toStrictEqual([hydratedRow(member)]);
       });
 
       it.each([
@@ -288,6 +295,23 @@ export function describeUserAccountPortContract(
           expect(found).toStrictEqual([projected]);
         },
       );
+
+      it('hydrates the retry projection for a row matched by its legacy login marker', async () => {
+        const projected = row(MEMBER, {
+          firebase_uid_pending_delete: 'fixture-legacy-login',
+          firebase_phones_pending_lookup: 'fixture-queued-phone',
+        });
+        await harness.seed({ ...projected, id_card: 'outside-projection' });
+
+        const found = await harness.port().findMany(retry, retryProjection);
+        const expected = OfflineUser.hydrate(structuredCopy(projected), {
+          _id: 1,
+          ...retryProjection,
+        }).toObject();
+
+        expectPlainRow(found);
+        expect(found).toStrictEqual([expected]);
+      });
 
       it('reads every due merge link as stored, including the last malformed pointer', async () => {
         await seedAll(
