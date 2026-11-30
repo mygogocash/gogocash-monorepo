@@ -2093,5 +2093,26 @@ describeLocalMongo(
         return expectInFlightTimeout(input);
       });
     }
+
+    step('114-economic-zero-config-moved', async () => {
+      await raw(QUESTS).insertOne(
+        quest({
+          campaign_revision: 0,
+          config_revision: 4,
+          publication_status: 'draft',
+        }),
+      );
+      return execute(
+        await writeInput({
+          expectedRevision: 0,
+          expectedConfigRevision: 0,
+          economicChange: true,
+          requireDraftPublication: true,
+          taskV2EconomicChange: true,
+          commitFence: fence('commit'),
+        }),
+        409,
+      );
+    });
   },
 );
