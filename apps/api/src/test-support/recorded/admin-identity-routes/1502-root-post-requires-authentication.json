@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin",
+    "body": {}
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "101",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"65-/lTLv0FDej27aHs57t1uB+gUFK0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "token not found",
+      "timestamp": "2099-11-16T06:02:00.000Z",
+      "path": "/admin"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin -> 401: token not found",
+          "UnauthorizedException: token not found"
+        ]
+      }
+    ],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "email": []
+  }
+}

@@ -1,0 +1,97 @@
+{
+  "call": {
+    "service": "OtpService",
+    "method": "createOtp"
+  },
+  "output": {
+    "result": {
+      "issued": true
+    }
+  },
+  "effects": {
+    "otpRows": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "665f0c0ffee0000000000001"
+          },
+          "email": "member-address-fixture",
+          "otpHash": "$2b$04$......................NfWCpnLfkR7phxTC16jgAy3lmqZhyIi",
+          "expiresAt": {
+            "$date": "2099-01-01T00:05:00.000Z"
+          },
+          "attempts": 0,
+          "failedTotal": 0,
+          "lockedUntil": null,
+          "verified": false,
+          "updatedAt": {
+            "$date": "2099-01-01T00:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "proofRows": [],
+    "buckets": [],
+    "warnings": [],
+    "errors": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "emailotpverifications",
+        "filter": {
+          "email": "member-address-fixture"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "emailotpverifications",
+        "filter": {
+          "email": "member-address-fixture",
+          "verified": false,
+          "expiresAt": {
+            "$gt": {
+              "$date": "2099-01-01T00:00:00.000Z"
+            }
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "findAndModify",
+        "collection": "emailotpverifications",
+        "filter": {
+          "email": "member-address-fixture"
+        },
+        "update": {
+          "$setOnInsert": {
+            "createdAt": {
+              "$date": "2099-01-01T00:00:00.000Z"
+            },
+            "__v": 0
+          },
+          "$set": {
+            "otpHash": "$2b$04$......................NfWCpnLfkR7phxTC16jgAy3lmqZhyIi",
+            "expiresAt": {
+              "$date": "2099-01-01T00:05:00.000Z"
+            },
+            "attempts": 0,
+            "verified": false,
+            "failedTotal": 0,
+            "lockedUntil": null,
+            "updatedAt": {
+              "$date": "2099-01-01T00:00:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "new": true
+      }
+    ]
+  }
+}

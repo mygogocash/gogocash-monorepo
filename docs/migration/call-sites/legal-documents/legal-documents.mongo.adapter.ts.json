@@ -1,8 +1,8 @@
 {
   "file": "legal-documents/legal-documents.mongo.adapter.ts",
   "module": "legal-documents",
-  "calls": 16,
-  "inTransaction": 6,
+  "calls": 20,
+  "inTransaction": 9,
   "moved": true,
   "locked": false,
   "models": [
@@ -15,6 +15,21 @@
       "model": "LegalDocument",
       "calls": 5,
       "passingSession": 2
+    },
+    {
+      "model": "TermsDecision",
+      "calls": 2,
+      "passingSession": 1
+    },
+    {
+      "model": "TermsAcceptance",
+      "calls": 1,
+      "passingSession": 1
+    },
+    {
+      "model": "User",
+      "calls": 1,
+      "passingSession": 1
     }
   ]
 }

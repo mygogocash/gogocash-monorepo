@@ -1,6 +1,7 @@
 import mongoose, { Types } from 'mongoose';
 import type { RevenueCatOptions } from './revenuecat.types';
 import { MembershipSchema } from 'src/admin/membership/schemas/membership.schema';
+import { MongoRevenueCatEntitlementRefreshAdapter } from './revenuecat-entitlement-refresh.mongo.adapter';
 import { RevenueCatEntitlementRefreshService } from './revenuecat-entitlement-refresh.service';
 
 function query<T>(value: T) {
@@ -59,8 +60,10 @@ describe('RevenueCatEntitlementRefreshService', () => {
         .mockRejectedValueOnce(new Error('provider unavailable')),
     };
     const service = new RevenueCatEntitlementRefreshService(
-      membershipModel as never,
-      noPendingPermits() as never,
+      new MongoRevenueCatEntitlementRefreshAdapter(
+        membershipModel as never,
+        noPendingPermits() as never,
+      ),
       entitlements as never,
       options,
     );
@@ -95,8 +98,10 @@ describe('RevenueCatEntitlementRefreshService', () => {
       syncByAppUserIds: jest.fn().mockResolvedValue([{}]),
     };
     const service = new RevenueCatEntitlementRefreshService(
-      membershipModel as never,
-      noPendingPermits() as never,
+      new MongoRevenueCatEntitlementRefreshAdapter(
+        membershipModel as never,
+        noPendingPermits() as never,
+      ),
       entitlements as never,
       options,
     );
@@ -146,8 +151,10 @@ describe('RevenueCatEntitlementRefreshService', () => {
       syncByAppUserIds: jest.fn().mockResolvedValue([{}]),
     };
     const service = new RevenueCatEntitlementRefreshService(
-      membershipModel as never,
-      permitModel as never,
+      new MongoRevenueCatEntitlementRefreshAdapter(
+        membershipModel as never,
+        permitModel as never,
+      ),
       entitlements as never,
       options,
     );
@@ -222,8 +229,10 @@ describe('RevenueCatEntitlementRefreshService', () => {
   it('casts the scan tier filter to the configured tier ObjectId on the Membership schema (#2867)', async () => {
     const membershipModel = { find: jest.fn().mockReturnValue(query([])) };
     const service = new RevenueCatEntitlementRefreshService(
-      membershipModel as never,
-      noPendingPermits() as never,
+      new MongoRevenueCatEntitlementRefreshAdapter(
+        membershipModel as never,
+        noPendingPermits() as never,
+      ),
       {
         reconcilePurchaseStartedAppUserId: jest.fn(),
         syncByAppUserIds: jest.fn(),
@@ -258,8 +267,10 @@ describe('RevenueCatEntitlementRefreshService', () => {
       syncByAppUserIds: jest.fn(),
     };
     const service = new RevenueCatEntitlementRefreshService(
-      membershipModel as never,
-      noPendingPermits() as never,
+      new MongoRevenueCatEntitlementRefreshAdapter(
+        membershipModel as never,
+        noPendingPermits() as never,
+      ),
       entitlements as never,
       { ...options, enabled: false },
     );
@@ -282,8 +293,10 @@ describe('RevenueCatEntitlementRefreshService', () => {
       find: jest.fn().mockReturnValue(query(pending) as never),
     };
     const service = new RevenueCatEntitlementRefreshService(
-      membershipModel as never,
-      noPendingPermits() as never,
+      new MongoRevenueCatEntitlementRefreshAdapter(
+        membershipModel as never,
+        noPendingPermits() as never,
+      ),
       {
         reconcilePurchaseStartedAppUserId: jest.fn(),
         syncByAppUserIds: jest.fn(),

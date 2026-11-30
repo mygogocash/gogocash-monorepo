@@ -1,0 +1,531 @@
+{
+  "call": {
+    "method": "purgeDueAccountDeletions",
+    "now": "2099-01-15T18:26:00.000Z"
+  },
+  "output": 0,
+  "effects": {
+    "users": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "63997b000000000000000014"
+          },
+          "id_firebase": "line_fixture-63997b000000000000000014",
+          "createdAt": {
+            "$date": "2099-01-01T00:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-01-15T18:26:00.000Z"
+          },
+          "id_google": "fixture-uid-own-again"
+        }
+      }
+    ],
+    "quest_task_activities": [],
+    "withdrawmethods": [],
+    "data-export-claim": [],
+    "referralvisits": [],
+    "notificationdeliveries": [],
+    "pushdevices": [],
+    "notificationpreferences": [],
+    "push_outbox": [],
+    "calls": [
+      {
+        "method": "closure.sweep",
+        "args": []
+      },
+      {
+        "method": "firebase.hasFirebasePrivilegedCredential",
+        "args": []
+      },
+      {
+        "method": "firebase.getAdminAuth",
+        "args": []
+      },
+      {
+        "method": "firebase.primary.getUser",
+        "args": [
+          "fixture-uid-phone-in-use"
+        ]
+      },
+      {
+        "method": "firebase.hasFirebasePrivilegedCredential",
+        "args": []
+      }
+    ],
+    "logs": [
+      {
+        "context": "AccountDeletion",
+        "level": "warn",
+        "message": "A pending login of user 63997b000000000000000014 is that account's own login again, left in place and no longer queued"
+      },
+      {
+        "context": "AccountDeletion",
+        "level": "warn",
+        "message": "A pending login for erased user 63997b000000000000000014 now belongs to a live account \\u2014 left in place, no longer queued"
+      },
+      {
+        "context": "AccountDeletion",
+        "level": "warn",
+        "message": "A pending login for erased user 63997b000000000000000014 now belongs to a live account \\u2014 left in place, no longer queued"
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "arguments": [
+          [
+            "filter",
+            [
+              [
+                "$or",
+                [
+                  [
+                    [
+                      "firebase_uids_pending_delete.0",
+                      [
+                        [
+                          "$exists",
+                          true
+                        ]
+                      ]
+                    ]
+                  ],
+                  [
+                    [
+                      "firebase_uid_pending_delete",
+                      [
+                        [
+                          "$type",
+                          "string"
+                        ]
+                      ]
+                    ]
+                  ],
+                  [
+                    [
+                      "firebase_phones_pending_lookup.0",
+                      [
+                        [
+                          "$exists",
+                          true
+                        ]
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ],
+          [
+            "projection",
+            [
+              [
+                "firebase_uids_pending_delete",
+                1
+              ],
+              [
+                "firebase_uid_pending_delete",
+                1
+              ],
+              [
+                "firebase_phones_pending_lookup",
+                1
+              ],
+              [
+                "id_firebase",
+                1
+              ],
+              [
+                "id_google",
+                1
+              ],
+              [
+                "id_facebook",
+                1
+              ],
+              [
+                "id_password",
+                1
+              ]
+            ]
+          ]
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "arguments": [
+          [
+            "filter",
+            [
+              [
+                "$or",
+                [
+                  [
+                    [
+                      "id_firebase",
+                      [
+                        [
+                          "$eq",
+                          "fixture-uid-in-use"
+                        ],
+                        [
+                          "$type",
+                          "string"
+                        ]
+                      ]
+                    ]
+                  ],
+                  [
+                    [
+                      "id_google",
+                      [
+                        [
+                          "$eq",
+                          "fixture-uid-in-use"
+                        ],
+                        [
+                          "$type",
+                          "string"
+                        ]
+                      ]
+                    ]
+                  ],
+                  [
+                    [
+                      "id_facebook",
+                      [
+                        [
+                          "$eq",
+                          "fixture-uid-in-use"
+                        ],
+                        [
+                          "$type",
+                          "string"
+                        ]
+                      ]
+                    ]
+                  ],
+                  [
+                    [
+                      "id_password",
+                      [
+                        [
+                          "$eq",
+                          "fixture-uid-in-use"
+                        ],
+                        [
+                          "$type",
+                          "string"
+                        ]
+                      ]
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "_id",
+                [
+                  [
+                    "$ne",
+                    {
+                      "$oid": "63997b000000000000000014"
+                    }
+                  ]
+                ]
+              ],
+              [
+                "anonymized_at",
+                null
+              ]
+            ]
+          ],
+          [
+            "projection",
+            [
+              [
+                "_id",
+                1
+              ]
+            ]
+          ],
+          [
+            "limit",
+            1
+          ],
+          [
+            "singleBatch",
+            true
+          ]
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "arguments": [
+          [
+            "filter",
+            [
+              [
+                "$or",
+                [
+                  [
+                    [
+                      "id_firebase",
+                      [
+                        [
+                          "$eq",
+                          "fixture-uid-phone-in-use"
+                        ],
+                        [
+                          "$type",
+                          "string"
+                        ]
+                      ]
+                    ]
+                  ],
+                  [
+                    [
+                      "id_google",
+                      [
+                        [
+                          "$eq",
+                          "fixture-uid-phone-in-use"
+                        ],
+                        [
+                          "$type",
+                          "string"
+                        ]
+                      ]
+                    ]
+                  ],
+                  [
+                    [
+                      "id_facebook",
+                      [
+                        [
+                          "$eq",
+                          "fixture-uid-phone-in-use"
+                        ],
+                        [
+                          "$type",
+                          "string"
+                        ]
+                      ]
+                    ]
+                  ],
+                  [
+                    [
+                      "id_password",
+                      [
+                        [
+                          "$eq",
+                          "fixture-uid-phone-in-use"
+                        ],
+                        [
+                          "$type",
+                          "string"
+                        ]
+                      ]
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "_id",
+                [
+                  [
+                    "$ne",
+                    {
+                      "$oid": "63997b000000000000000014"
+                    }
+                  ]
+                ]
+              ],
+              [
+                "anonymized_at",
+                null
+              ]
+            ]
+          ],
+          [
+            "projection",
+            [
+              [
+                "_id",
+                1
+              ]
+            ]
+          ],
+          [
+            "limit",
+            1
+          ],
+          [
+            "singleBatch",
+            true
+          ]
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "arguments": [
+          [
+            "filter",
+            [
+              [
+                "$or",
+                [
+                  [
+                    [
+                      "verified_phone_e164",
+                      "+66000000011"
+                    ]
+                  ],
+                  [
+                    [
+                      "mobile",
+                      [
+                        [
+                          "$in",
+                          [
+                            "+66000000011",
+                            "0000000011"
+                          ]
+                        ]
+                      ]
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "_id",
+                [
+                  [
+                    "$ne",
+                    {
+                      "$oid": "63997b000000000000000014"
+                    }
+                  ]
+                ]
+              ],
+              [
+                "anonymized_at",
+                null
+              ]
+            ]
+          ],
+          [
+            "projection",
+            [
+              [
+                "_id",
+                1
+              ]
+            ]
+          ],
+          [
+            "limit",
+            1
+          ],
+          [
+            "singleBatch",
+            true
+          ]
+        ]
+      },
+      {
+        "op": "update",
+        "collection": "users",
+        "arguments": [
+          [
+            "updates",
+            [
+              [
+                [
+                  "q",
+                  [
+                    [
+                      "_id",
+                      {
+                        "$oid": "63997b000000000000000014"
+                      }
+                    ]
+                  ]
+                ],
+                [
+                  "u",
+                  [
+                    [
+                      "$set",
+                      [
+                        [
+                          "updatedAt",
+                          {
+                            "$date": "2099-01-15T18:26:00.000Z"
+                          }
+                        ]
+                      ]
+                    ],
+                    [
+                      "$unset",
+                      [
+                        [
+                          "firebase_uid_pending_delete",
+                          ""
+                        ],
+                        [
+                          "firebase_uids_pending_delete",
+                          ""
+                        ]
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ],
+          [
+            "ordered",
+            true
+          ]
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "arguments": [
+          [
+            "filter",
+            [
+              [
+                "deletion_scheduled_for",
+                [
+                  [
+                    "$lte",
+                    {
+                      "$date": "2099-01-15T18:26:00.000Z"
+                    }
+                  ],
+                  [
+                    "$ne",
+                    null
+                  ]
+                ]
+              ],
+              [
+                "anonymized_at",
+                null
+              ]
+            ]
+          ]
+        ]
+      }
+    ]
+  }
+}

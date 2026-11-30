@@ -1,0 +1,98 @@
+{
+  "call": {
+    "method": "POST",
+    "path": "/user/referral-inviter",
+    "body": {
+      "code": "K7M2QX"
+    },
+    "member": "646702000000000000000002"
+  },
+  "output": {
+    "named": false,
+    "reason": "already_referred"
+  },
+  "effects": {
+    "users": [],
+    "referralclaims": [],
+    "referralcodeentries": [
+      {
+        "op": "inserted",
+        "row": {
+          "user_id": {
+            "$oid": "646702000000000000000002"
+          },
+          "typed": "K7M2QX",
+          "resolved_inviter_id": {
+            "$oid": "646702000000000000000001"
+          },
+          "source": "named_after",
+          "createdAt": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "quest_outbox": [],
+    "terms_acceptances": [],
+    "terms_decisions": [],
+    "quest_account_transitions": [],
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "646702000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "referred_by": 1,
+          "createdAt": 1
+        },
+        "phase": "outside transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "referral_code": "K7M2QX"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "merged_into_user_id": 1
+        },
+        "phase": "outside transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "referralcodeentries",
+        "document": {
+          "user_id": {
+            "$oid": "646702000000000000000002"
+          },
+          "typed": "K7M2QX",
+          "resolved_inviter_id": {
+            "$oid": "646702000000000000000001"
+          },
+          "source": "named_after",
+          "createdAt": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          },
+          "__v": 0
+        },
+        "phase": "outside transaction"
+      }
+    ]
+  }
+}

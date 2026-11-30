@@ -1,0 +1,77 @@
+{
+  "call": {
+    "method": "GET",
+    "path": "/user/referral-claim",
+    "member": "646702000000000000000001"
+  },
+  "output": {
+    "reports": [
+      {
+        "at": "2026-11-29T05:00:00.001Z",
+        "masked": "member details withheld",
+        "status": "pending"
+      },
+      {
+        "at": "2026-11-29T05:00:00.000Z",
+        "masked": "member details withheld",
+        "status": "approved"
+      },
+      {
+        "at": "2026-11-20T05:00:00.000Z",
+        "masked": "",
+        "status": "not_found"
+      },
+      {
+        "at": "2026-11-19T05:00:00.000Z",
+        "masked": "member details withheld",
+        "status": "pending"
+      },
+      {
+        "at": null,
+        "masked": "member details withheld",
+        "status": "not_found"
+      }
+    ]
+  },
+  "effects": {
+    "users": [],
+    "referralclaims": [],
+    "referralcodeentries": [],
+    "quest_outbox": [],
+    "terms_acceptances": [],
+    "terms_decisions": [],
+    "quest_account_transitions": [],
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "referralclaims",
+        "filter": {
+          "inviter_id": {
+            "$oid": "646702000000000000000001"
+          },
+          "named_by": {
+            "$in": [
+              "email",
+              "phone",
+              "user_id"
+            ]
+          }
+        },
+        "limit": 50,
+        "sort": [
+          [
+            "createdAt",
+            -1
+          ]
+        ],
+        "projection": {
+          "createdAt": 1,
+          "masked": 1,
+          "status": 1
+        },
+        "phase": "outside transaction"
+      }
+    ]
+  }
+}
