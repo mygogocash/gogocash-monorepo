@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 
+import { activeQuestFilter } from 'src/point/quest-active-filter';
 import { captureEveryLog } from 'src/test-support/capture-every-log';
 import { expectPlainRow } from 'src/test-support/mongo-port-contract';
 
@@ -31,23 +32,68 @@ import {
  * to a call is a missing method and fails. The fake keeps the unique
  * `{ source, offer_id }` pair the real collection has, reads filters as
  * MongoDB does, and throws on a filter operator it does not know.
+ *
+ * The quests and the member's links (#6463 Part 18) are two more fakes in
+ * `browse` mode, which add `findOne`, `skip`, `limit`, a sort by a date or by
+ * `_id`, and documents for a read that never called `lean()`.
  */
+const idAt = (n: number) => n.toString(16).padStart(24, '0');
+const HEX_ID = /^[a-f0-9]{24}$/i;
+
+/** A quest as the store keeps it: `_id` and each task's `offer` as ObjectIds. */
+function storedQuest(doc: Record<string, unknown>): Record<string, unknown> {
+  const row = storedWithObjectIds(doc, []);
+  if (Array.isArray(row.tasks)) {
+    row.tasks = row.tasks.map((task: Record<string, unknown>) =>
+      typeof task.offer === 'string' && HEX_ID.test(task.offer)
+        ? { ...task, offer: new Types.ObjectId(task.offer) }
+        : task,
+    );
+  }
+  return row;
+}
+
 describe('MongoOfferCatalogueReadAdapter on the fake store (CI)', () => {
   const store = fakeOfferStore({ uniqueKeys: [['source', 'offer_id']] });
+  const quests = fakeOfferStore({ browse: true });
+  const links = fakeOfferStore({ browse: true });
+  /** The adapter over the offers it is given and the quest and link fakes. */
+  const adapterOver = (offers: unknown = store.model) =>
+    new MongoOfferCatalogueReadAdapter(
+      offers as never,
+      quests.model as never,
+      links.model as never,
+    );
+  const brokenAdapter = () =>
+    new MongoOfferCatalogueReadAdapter(
+      brokenOfferStore() as never,
+      brokenOfferStore() as never,
+      brokenOfferStore() as never,
+    );
 
   describeOfferCatalogueReadPortContract('fake store', () => ({
-    port: () => new MongoOfferCatalogueReadAdapter(store.model as never),
-    reset: async () => store.clear(),
+    port: () => adapterOver(),
+    reset: async () => {
+      store.clear();
+      quests.clear();
+      links.clear();
+    },
     insertOffers: async (docs) =>
       store.insert(docs.map((doc) => storedWithObjectIds(doc, ['brand_id']))),
-    idAt: (n: number) => n.toString(16).padStart(24, '0'),
-    brokenPort: () =>
-      new MongoOfferCatalogueReadAdapter(brokenOfferStore() as never),
+    insertQuests: async (docs) => quests.insert(docs.map(storedQuest)),
+    insertLinks: async (docs) =>
+      links.insert(docs.map((doc) => storedWithObjectIds(doc, ['user_id']))),
+    idAt,
+    brokenPort: brokenAdapter,
   }));
 
   describe('the queries the adapter sends', () => {
-    beforeEach(() => store.clear());
-    const port = () => new MongoOfferCatalogueReadAdapter(store.model as never);
+    beforeEach(() => {
+      store.clear();
+      quests.clear();
+      links.clear();
+    });
+    const port = () => adapterOver();
 
     it('sends the extra-store read with the customer rule, the public fields and the extra_store_sort order', async () => {
       await port().findExtraStoreOffers();
@@ -153,6 +199,43 @@ describe('MongoOfferCatalogueReadAdapter on the fake store (CI)', () => {
       ]);
     });
 
+    it('sends the quest read as one lean findOne: the live GoGoQuest rule at the time given, the latest start first, then the greater _id', async () => {
+      const now = new Date('2026-11-15T05:00:00.000Z');
+
+      await port().findCurrentGgqQuest(now);
+
+      expect(quests.calls).toEqual([
+        {
+          method: 'findOne',
+          filter: activeQuestFilter(now, { questType: 'ggq' }),
+          sort: { start_date: -1, _id: -1 },
+          lean: true,
+        },
+      ]);
+      expect(store.calls).toEqual([]);
+      expect(links.calls).toEqual([]);
+    });
+
+    it("sends the links read as one lean find: the member's id as an ObjectId, newest first, then the skip and the limit", async () => {
+      await port().findMemberLinks('64c000000000000000000001', {
+        skip: 20,
+        limit: 10,
+      });
+
+      expect(links.calls).toEqual([
+        {
+          method: 'find',
+          filter: { user_id: new Types.ObjectId('64c000000000000000000001') },
+          sort: { _id: -1 },
+          skip: 20,
+          limit: 10,
+          lean: true,
+        },
+      ]);
+      expect(store.calls).toEqual([]);
+      expect(quests.calls).toEqual([]);
+    });
+
     it('reads the names lean: one lean find, and plain rows with hex ids', async () => {
       // A store that answers a document to a read that never called lean().
       const browse = fakeOfferStore({
@@ -171,9 +254,9 @@ describe('MongoOfferCatalogueReadAdapter on the fake store (CI)', () => {
         ),
       ]);
 
-      const rows = await new MongoOfferCatalogueReadAdapter(
-        browse.model as never,
-      ).findNamesByProviderOfferIds([7]);
+      const rows = await adapterOver(browse.model).findNamesByProviderOfferIds([
+        7,
+      ]);
 
       expect(browse.calls).toEqual([
         {
@@ -195,9 +278,7 @@ describe('MongoOfferCatalogueReadAdapter on the fake store (CI)', () => {
     });
 
     it('logs nothing for the names read, on success or on a store failure', async () => {
-      const broken = new MongoOfferCatalogueReadAdapter(
-        brokenOfferStore() as never,
-      );
+      const broken = brokenAdapter();
       const capture = captureEveryLog();
       try {
         await port().findNamesByProviderOfferIds([7]);
@@ -217,9 +298,7 @@ describe('MongoOfferCatalogueReadAdapter on the fake store (CI)', () => {
     // a TypeError from a chain method the broken store lacks, so the store's
     // own error is pinned here, for every read of the port (#6463 Part 12).
     it('fails every read with the store error, never a TypeError from a method the broken store lacks', async () => {
-      const broken = new MongoOfferCatalogueReadAdapter(
-        brokenOfferStore() as never,
-      );
+      const broken = brokenAdapter();
       const reads: Record<string, () => Promise<unknown>> = {
         findExtraStoreOffers: () => broken.findExtraStoreOffers(),
         findClaimBrandOffers: () => broken.findClaimBrandOffers(undefined),
@@ -236,6 +315,13 @@ describe('MongoOfferCatalogueReadAdapter on the fake store (CI)', () => {
           }),
         findNamesByProviderOfferIds: () =>
           broken.findNamesByProviderOfferIds([7]),
+        findCurrentGgqQuest: () =>
+          broken.findCurrentGgqQuest(new Date('2026-11-15T05:00:00.000Z')),
+        findMemberLinks: () =>
+          broken.findMemberLinks('64c000000000000000000001', {
+            skip: 0,
+            limit: 10,
+          }),
       };
 
       const ends: Record<string, string> = {};

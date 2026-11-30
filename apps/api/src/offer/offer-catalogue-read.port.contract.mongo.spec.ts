@@ -1,5 +1,7 @@
 import mongoose, { type Connection, type Model } from 'mongoose';
 
+import { Deeplink, DeeplinkSchema } from 'src/involve/schemas/deeplink.schema';
+import { Quest, QuestSchema } from 'src/point/schemas/quest.schema';
 import {
   localMongoDatabaseUri,
   optionalLocalMongoUri,
@@ -21,6 +23,9 @@ import { Offer, OfferSchema } from './schemas/offer.schema';
  * The slow store is a view that sleeps one second for each row it reads, over
  * more rows than the counts' five seconds allow, so `maxTimeMS` has to stop
  * each count.
+ *
+ * #6463 Part 18 adds the quests and the member's links, each with the
+ * server's own indexes and a failing view for the broken store.
  */
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 const describeLocalMongo = baseMongoUri ? describe : describe.skip;
@@ -38,7 +43,11 @@ describeLocalMongo(
     const database = `data_access_offer_catalogue_read_6463_${process.pid}_${Date.now()}`;
     let connection: Connection;
     let offers: Model<Offer>;
+    let quests: Model<Quest>;
+    let links: Model<Deeplink>;
     let brokenOffers: Model<Offer>;
+    let brokenQuests: Model<Quest>;
+    let brokenLinks: Model<Deeplink>;
     let slowOffers: Model<Offer>;
 
     beforeAll(async () => {
@@ -49,11 +58,17 @@ describeLocalMongo(
         })
         .asPromise();
       offers = connection.model(Offer.name, OfferSchema);
-      await offers.createCollection();
-      // The server's own unique `{ source, offer_id }` index refuses an offer
-      // the real collection could not hold.
-      await offers.createIndexes();
+      quests = connection.model(Quest.name, QuestSchema);
+      links = connection.model(Deeplink.name, DeeplinkSchema);
+      for (const model of [offers, quests, links]) {
+        await model.createCollection();
+        // The server's own unique indexes refuse a row the real collection
+        // could not hold (the offers' `{ source, offer_id }`).
+        await model.createIndexes();
+      }
       expect(offers.collection.name).toBe('offers');
+      expect(quests.collection.name).toBe('quests');
+      expect(links.collection.name).toBe('deeplinks');
 
       await createFailingView(
         connection,
@@ -64,6 +79,26 @@ describeLocalMongo(
         `${Offer.name}Failing`,
         OfferSchema,
         'offers_failing',
+      );
+      await createFailingView(
+        connection,
+        quests.collection.name,
+        'quests_failing',
+      );
+      brokenQuests = connection.model(
+        `${Quest.name}Failing`,
+        QuestSchema,
+        'quests_failing',
+      );
+      await createFailingView(
+        connection,
+        links.collection.name,
+        'deeplinks_failing',
+      );
+      brokenLinks = connection.model(
+        `${Deeplink.name}Failing`,
+        DeeplinkSchema,
+        'deeplinks_failing',
       );
       // The slow store reads its own rows, so the contract's reset of the
       // real store does not empty it.
@@ -98,28 +133,62 @@ describeLocalMongo(
     });
 
     describeOfferCatalogueReadPortContract('MongoDB', () => ({
-      port: () => new MongoOfferCatalogueReadAdapter(offers),
+      port: () => new MongoOfferCatalogueReadAdapter(offers, quests, links),
       reset: async () => {
-        await offers.deleteMany({});
+        await Promise.all([
+          offers.deleteMany({}),
+          quests.deleteMany({}),
+          links.deleteMany({}),
+        ]);
       },
       insertOffers: async (docs) => {
-        await offers.collection.insertMany(docs.map(stored));
+        await offers.collection.insertMany(docs.map((doc) => stored(doc)));
+      },
+      insertQuests: async (docs) => {
+        await quests.collection.insertMany(docs.map(storedQuest));
+      },
+      insertLinks: async (docs) => {
+        await links.collection.insertMany(
+          docs.map((doc) => stored(doc, ['_id', 'user_id'])),
+        );
       },
       idAt: (n: number) => n.toString(16).padStart(24, '0'),
-      brokenPort: () => new MongoOfferCatalogueReadAdapter(brokenOffers),
-      slowPort: () => new MongoOfferCatalogueReadAdapter(slowOffers),
+      brokenPort: () =>
+        new MongoOfferCatalogueReadAdapter(
+          brokenOffers,
+          brokenQuests,
+          brokenLinks,
+        ),
+      slowPort: () =>
+        new MongoOfferCatalogueReadAdapter(slowOffers, quests, links),
       isTimeLimitError: isMaxTimeMSExpired,
     }));
   },
 );
 
-function stored(doc: Record<string, unknown>): Record<string, unknown> {
+function stored(
+  doc: Record<string, unknown>,
+  idFields: readonly string[] = ['_id', 'brand_id'],
+): Record<string, unknown> {
   const out: Record<string, unknown> = { ...doc };
-  for (const field of ['_id', 'brand_id']) {
+  for (const field of idFields) {
     const value = out[field];
     if (typeof value === 'string' && HEX_ID.test(value)) {
       out[field] = new mongoose.Types.ObjectId(value);
     }
+  }
+  return out;
+}
+
+/** A quest as the store keeps it: `_id` and each task's `offer` as ObjectIds. */
+function storedQuest(doc: Record<string, unknown>): Record<string, unknown> {
+  const out = stored(doc, ['_id']);
+  if (Array.isArray(out.tasks)) {
+    out.tasks = out.tasks.map((task: Record<string, unknown>) =>
+      typeof task.offer === 'string' && HEX_ID.test(task.offer)
+        ? { ...task, offer: new mongoose.Types.ObjectId(task.offer) }
+        : task,
+    );
   }
   return out;
 }

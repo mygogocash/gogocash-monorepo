@@ -5,8 +5,9 @@ import { mongoFilterMatches } from 'src/test-support/mongo-filter-match';
 import { MissionOrderSchema } from '../schemas/missing-order.schema';
 
 /**
- * In-memory stand-ins for the four models `MongoMissingOrderClaimAdapter`
- * holds, for the claims port's contract on a store CI can run (#6463 Part 12).
+ * In-memory stand-ins for the five models `MongoMissingOrderClaimAdapter`
+ * holds, for the claims port's contract on a store CI can run (#6463 Part 12;
+ * Part 18 adds the conversions and the member read).
  * The real MongoDB specs skip in CI.
  *
  * Each model answers exactly the calls the adapter sends, and a call or option
@@ -23,20 +24,25 @@ import { MissionOrderSchema } from '../schemas/missing-order.schema';
  *   every stored field, as a document's does, and the model carries the claim
  *   schema.
  * - `Offer`: `findById` and `find` with `select` and `lean`.
- * - `User`: `find` with `select` and `lean`.
+ * - `User`: `find` and `findOne` with `select` and `lean`.
  * - `TrackingTap`: `findOne` with `sort`, `select`, `maxTimeMS` and `lean`.
+ * - `Conversion`: `find` with `select`, `limit` and `lean`.
  *
  * Filters run through `mongoFilterMatches`, which reads values as MongoDB does
  * and throws on an operator it does not know. An `_id` named as text is read as
  * the ObjectId Mongoose casts it to; text that is not an id fails the query, as
- * Mongoose's cast does. Every query is recorded in `calls`, in the order it
- * was sent, with the options it was given.
+ * Mongoose's cast does. A `find` holds at most its `limit` (zero is no limit,
+ * as on the server). Every query is recorded in `calls` when it is built, with
+ * the options it was given, and in `started` each time its answer is asked
+ * for (`then`): each `then` sends a Mongoose query, and Mongoose 9 refuses a
+ * second send ("Query was already executed"), so a read sent twice shows here
+ * twice.
  */
 
 type Row = Record<string, unknown>;
 
 export type FakeClaimCall = {
-  model: 'MissionOrder' | 'Offer' | 'User' | 'TrackingTap';
+  model: 'MissionOrder' | 'Offer' | 'User' | 'TrackingTap' | 'Conversion';
   method: 'save' | 'find' | 'findOne' | 'findById' | 'countDocuments';
   filter?: Row;
   document?: Row;
@@ -67,14 +73,21 @@ export type FakeClaimStores = {
   offerModel: unknown;
   userModel: unknown;
   trackingTapModel: unknown;
+  conversionModel: unknown;
   /** Every query and write since the last `clear`, in the order sent. */
   calls: FakeClaimCall[];
+  /**
+   * Every send since the last `clear`, in order: one entry each time a query's
+   * answer is asked for (`then`), which is when a Mongoose query is sent.
+   */
+  started: FakeClaimCall[];
   clear(): void;
   /** Store rows outside the models, as they are. */
   insertClaims(rows: readonly Row[]): void;
   insertOffers(rows: readonly Row[]): void;
   insertUsers(rows: readonly Row[]): void;
   insertTaps(rows: readonly Row[]): void;
+  insertConversions(rows: readonly Row[]): void;
   claims(): Row[];
 };
 
@@ -101,10 +114,12 @@ function duplicateKeyError(index: string): Error {
 
 export function fakeClaimStores(): FakeClaimStores {
   const calls: FakeClaimCall[] = [];
+  const started: FakeClaimCall[] = [];
   const claims: Row[] = [];
   const offers: Row[] = [];
   const users: Row[] = [];
   const taps: Row[] = [];
+  const conversions: Row[] = [];
 
   const castId = (value: unknown): unknown => {
     if (typeof value !== 'string') return value;
@@ -166,8 +181,10 @@ export function fakeClaimStores(): FakeClaimStores {
         call.lean = true;
         return q;
       },
-      then: (onFulfilled, onRejected) =>
-        Promise.resolve().then(answer).then(onFulfilled, onRejected),
+      then: (onFulfilled, onRejected) => {
+        started.push(call);
+        return Promise.resolve().then(answer).then(onFulfilled, onRejected);
+      },
     };
     return q;
   }
@@ -280,9 +297,12 @@ export function fakeClaimStores(): FakeClaimStores {
     if (methods.includes('find')) {
       model.find = (filter: Row) => {
         const call: FakeClaimCall = { model: name, method: 'find', filter };
-        return query(call, () =>
-          matching(rows, filter).map((row) => project(row, call.select)),
-        );
+        return query(call, () => {
+          const found = matching(rows, filter);
+          const page =
+            call.limit && call.limit > 0 ? found.slice(0, call.limit) : found;
+          return page.map((row) => project(row, call.select));
+        });
       };
     }
     if (methods.includes('findById')) {
@@ -324,24 +344,30 @@ export function fakeClaimStores(): FakeClaimStores {
 
   return {
     calls,
+    started,
     missionOrderModel: FakeMissionOrderModel,
     offerModel: readModel('Offer', offers, ['find', 'findById']),
-    userModel: readModel('User', users, ['find']),
+    userModel: readModel('User', users, ['find', 'findOne']),
     trackingTapModel: readModel('TrackingTap', taps, ['findOne']),
+    conversionModel: readModel('Conversion', conversions, ['find']),
     clear() {
-      for (const rows of [claims, offers, users, taps]) rows.length = 0;
+      for (const rows of [claims, offers, users, taps, conversions]) {
+        rows.length = 0;
+      }
       calls.length = 0;
+      started.length = 0;
     },
     insertClaims: insertInto(claims),
     insertOffers: insertInto(offers),
     insertUsers: insertInto(users),
     insertTaps: insertInto(taps),
+    insertConversions: insertInto(conversions),
     claims: () => claims.map((row) => clonePlain(row) as Row),
   };
 }
 
 /**
- * Four models whose every read and write fails, as a database that is down.
+ * Five models whose every read and write fails, as a database that is down.
  * The failure is one error, `BROKEN_CLAIM_STORE_MESSAGE`, so a contract can
  * tell the store's own failure from any other, a `TypeError` from a missing
  * method included. Every chain method exists for the same reason.
@@ -353,6 +379,7 @@ export function brokenClaimStores(): {
   offerModel: unknown;
   userModel: unknown;
   trackingTapModel: unknown;
+  conversionModel: unknown;
 } {
   const failure = () => Promise.reject(new Error(BROKEN_CLAIM_STORE_MESSAGE));
   const brokenQuery = () => {
@@ -386,8 +413,9 @@ export function brokenClaimStores(): {
   return {
     missionOrderModel: BrokenMissionOrderModel,
     offerModel: { find: brokenQuery, findById: brokenQuery },
-    userModel: { find: brokenQuery },
+    userModel: { find: brokenQuery, findOne: brokenQuery },
     trackingTapModel: { findOne: brokenQuery },
+    conversionModel: { find: brokenQuery },
   };
 }
 

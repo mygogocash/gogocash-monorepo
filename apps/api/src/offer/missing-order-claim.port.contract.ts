@@ -3,13 +3,20 @@ import {
   expectPlainRow,
 } from 'src/test-support/mongo-port-contract';
 
+import { MERCHANT_ORDER_ADV_SUB_FIELDS } from 'src/quest-task-engine/merchant-order-claim';
+
 import {
+  CLAIM_MEMBER_FIELDS,
   CLAIM_OFFER_FIELDS,
   type ClaimListQuery,
   type ClaimTapLookup,
   type MissingOrderClaimPort,
   type NewMissingOrderClaim,
 } from './missing-order-claim.port';
+import {
+  MISSING_ORDER_TRACKED_LOOKUP_LIMIT,
+  TRACKED_ORDER_PROJECTION,
+} from './missing-order-tracked-order';
 
 /**
  * The contract every `MissingOrderClaimPort` adapter keeps (#6463 Part 12). The
@@ -31,7 +38,7 @@ type Row = Record<string, unknown>;
 
 export interface MissingOrderClaimContractHarness {
   port(): MissingOrderClaimPort;
-  /** Empties the claims, the offers, the members and the taps. */
+  /** Empties the claims, the offers, the members, the taps and the conversions. */
   reset(): Promise<void>;
   /**
    * Stores claim rows outside the port. `_id`, `user_id`, `offer_id` and
@@ -44,10 +51,18 @@ export interface MissingOrderClaimContractHarness {
   storedClaims(): Promise<Row[]>;
   /** Stores offer rows outside the port. `_id` and `brand_id` are hex. */
   insertOffers(rows: Row[]): Promise<void>;
-  /** Stores member rows outside the port. `_id` is hex. */
+  /**
+   * Stores member rows outside the port. `_id` and `merged_into_user_id` are
+   * hex.
+   */
   insertUsers(rows: Row[]): Promise<void>;
   /** Stores tap rows outside the port. `_id` and `user_id` are hex. */
   insertTaps(rows: Row[]): Promise<void>;
+  /**
+   * Stores conversion rows outside the port (#6463 Part 18). `_id` and
+   * `user_id` are hex.
+   */
+  insertConversions(rows: Row[]): Promise<void>;
   /** 24-hex id, zero-padded, so numeric order and byte order agree. */
   idAt(n: number): string;
   /** A port whose database fails every read and every write. */
@@ -202,6 +217,72 @@ export function describeMissingOrderClaimPortContract(
       });
     });
 
+    describe('findClaimMember', () => {
+      it('answers the member with the member fields it stores and its id, and no other field', async () => {
+        await h.insertUsers([
+          member(1, {
+            phone: '+66812345678',
+            merged_into_user_id: h.idAt(3),
+            id_firebase: 'firebase-uid-1',
+            mycashback_linked_ids: ['MC-1'],
+            createdAt: STAMP,
+          }),
+        ]);
+
+        const row = await h.port().findClaimMember(MEMBER());
+
+        expectExactPortRow(row, ['_id', ...CLAIM_MEMBER_FIELDS]);
+        expect(row).toEqual({
+          _id: MEMBER(),
+          username: 'member-1',
+          name: 'Member 1',
+          email: 'member1@example.com',
+          mobile: '0812345678',
+          phone: '+66812345678',
+          merged_into_user_id: h.idAt(3),
+        });
+      });
+
+      it('names the member: answers the member asked for, not the ones directly below and above it, stored first', async () => {
+        await h.insertUsers([member(4), member(6), member(5)]);
+
+        await expect(h.port().findClaimMember(h.idAt(5))).resolves.toEqual(
+          expect.objectContaining({ _id: h.idAt(5), name: 'Member 5' }),
+        );
+      });
+
+      it('answers null for a member that is not stored, between two stored ids', async () => {
+        await h.insertUsers([member(4), member(6)]);
+
+        await expect(h.port().findClaimMember(h.idAt(5))).resolves.toBeNull();
+      });
+
+      it('leaves out a field the member does not store', async () => {
+        await h.insertUsers([{ _id: MEMBER(), username: 'only-a-username' }]);
+
+        await expect(h.port().findClaimMember(MEMBER())).resolves.toEqual({
+          _id: MEMBER(),
+          username: 'only-a-username',
+        });
+      });
+
+      it('throws for an id that is not an id', async () => {
+        const failure = await failureOf(() =>
+          h.port().findClaimMember(NOT_AN_ID),
+        );
+
+        expect(failure).toBeInstanceOf(Error);
+      });
+
+      it('throws when the store is down, and never answers null for it', async () => {
+        const failure = await failureOf(() =>
+          h.brokenPort().findClaimMember(MEMBER()),
+        );
+
+        expect(h.isStoreDownError(failure)).toBe(true);
+      });
+    });
+
     describe('hasOpenClaimForOrder', () => {
       it('is true for a member claim of the order number and false for a number with no claim', async () => {
         await h.insertClaims([claim(1, MEMBER(), 'ORD-1')]);
@@ -331,6 +412,161 @@ export function describeMissingOrderClaimPortContract(
             () => undefined,
             (error: unknown) => error,
           );
+
+        expect(h.isStoreDownError(failure)).toBe(true);
+      });
+    });
+
+    describe('findTrackedOrderCandidates', () => {
+      const PROJECTED = TRACKED_ORDER_PROJECTION.split(' ');
+
+      /** A conversion of `owner` that holds no order number unless given. */
+      const conversion = (n: number, owner: string, extra: Row = {}): Row => ({
+        _id: h.idAt(400 + n),
+        user_id: owner,
+        merchant_id: 601,
+        offer_name: 'Recorded Shop',
+        conversion_id: `conv-${n}`,
+        conversion_status: 'pending',
+        datetime_conversion: STAMP,
+        ...extra,
+      });
+      const candidates = (owner: string, orderNumber: string) =>
+        h.port().findTrackedOrderCandidates(owner, orderNumber);
+
+      it.each(MERCHANT_ORDER_ADV_SUB_FIELDS.map((field) => [field]))(
+        'finds a conversion that holds the number in %s alone, and not one whose same field holds another number',
+        async (field) => {
+          await h.insertConversions([
+            conversion(2, MEMBER(), { [field]: 'ORD-2002' }),
+            conversion(1, MEMBER(), { [field]: 'ORD-1001' }),
+          ]);
+
+          expect(ids(await candidates(MEMBER(), 'ORD-1001'))).toEqual([
+            h.idAt(401),
+          ]);
+        },
+      );
+
+      it("names the member: another member's conversion of the same order is not read", async () => {
+        await h.insertConversions([
+          conversion(1, OTHER(), { adv_sub2: 'ORD-1001' }),
+        ]);
+
+        await expect(candidates(MEMBER(), 'ORD-1001')).resolves.toEqual([]);
+        expect(ids(await candidates(OTHER(), 'ORD-1001'))).toEqual([
+          h.idAt(401),
+        ]);
+      });
+
+      it('reads the number as the whole value or one whole |-separated part, in any case, with spaces around it ignored', async () => {
+        await h.insertConversions([
+          conversion(1, MEMBER(), { adv_sub2: 'ord-1001' }),
+          conversion(2, MEMBER(), { adv_sub2: '  ORD-1001  ' }),
+          conversion(3, MEMBER(), { adv_sub1: 'CHK-9|ORD-1001' }),
+          conversion(4, MEMBER(), { adv_sub1: 'ORD-1001|LINE-2' }),
+          conversion(5, MEMBER(), { adv_sub1: 'A | ORD-1001 | B' }),
+          // Other orders: the number is only the start, the end or the inside
+          // of a longer value.
+          conversion(6, MEMBER(), { adv_sub2: 'ORD-10012' }),
+          conversion(7, MEMBER(), { adv_sub2: 'XORD-1001' }),
+          conversion(8, MEMBER(), { adv_sub2: 'CHK-ORD-1001' }),
+          conversion(9, MEMBER(), { adv_sub2: 'ORD-1001 2' }),
+        ]);
+
+        expect(sorted(ids(await candidates(MEMBER(), 'ORD-1001')))).toEqual(
+          [1, 2, 3, 4, 5].map((n) => h.idAt(400 + n)),
+        );
+      });
+
+      it('reads every character of the number as text: a dot stands for itself, not for any character', async () => {
+        await h.insertConversions([
+          conversion(1, MEMBER(), { adv_sub2: 'ORD.1001' }),
+          conversion(2, MEMBER(), { adv_sub2: 'ORDX1001' }),
+        ]);
+
+        expect(ids(await candidates(MEMBER(), 'ORD.1001'))).toEqual([
+          h.idAt(401),
+        ]);
+      });
+
+      it(`answers at most ${MISSING_ORDER_TRACKED_LOOKUP_LIMIT} conversions when one more holds the number`, async () => {
+        const stored = Array.from(
+          { length: MISSING_ORDER_TRACKED_LOOKUP_LIMIT + 1 },
+          (_, index) =>
+            conversion(index + 1, MEMBER(), { adv_sub2: 'ORD-1001' }),
+        );
+        await h.insertConversions(stored);
+
+        const rows = await candidates(MEMBER(), 'ORD-1001');
+
+        expect(rows).toHaveLength(MISSING_ORDER_TRACKED_LOOKUP_LIMIT);
+        expect(
+          ids(rows).every((id) => stored.some((row) => row._id === id)),
+        ).toBe(true);
+      });
+
+      it('answers each conversion with its id and the fields the guard reads, as stored, and no other field', async () => {
+        await h.insertConversions([
+          conversion(1, MEMBER(), {
+            adv_sub1: 'CHK-9|ORD-1001',
+            adv_sub2: 'ORD-1001',
+            adv_sub3: 'SKU-1',
+            adv_sub4: 'x',
+            adv_sub5: 'y',
+            provider_conversion_id: 'prov-1',
+            quest_synthetic_reward: false,
+            reward_idempotency_key: 'reward-1',
+            quest_payout_key: 'payout-1',
+            // Fields the guard never reads.
+            commission: 12.5,
+            tracking_link: 'https://track.example/secret',
+            offer_id: 501,
+          }),
+        ]);
+
+        const [row] = await candidates(MEMBER(), 'ORD-1001');
+
+        expectExactPortRow(row, ['_id', ...PROJECTED]);
+        expect(row).toEqual({
+          _id: h.idAt(401),
+          merchant_id: 601,
+          offer_name: 'Recorded Shop',
+          adv_sub1: 'CHK-9|ORD-1001',
+          adv_sub2: 'ORD-1001',
+          adv_sub3: 'SKU-1',
+          adv_sub4: 'x',
+          adv_sub5: 'y',
+          conversion_id: 'conv-1',
+          provider_conversion_id: 'prov-1',
+          quest_synthetic_reward: false,
+          reward_idempotency_key: 'reward-1',
+          quest_payout_key: 'payout-1',
+          conversion_status: 'pending',
+          datetime_conversion: STAMP,
+        });
+      });
+
+      it('answers an empty list when no conversion holds the number', async () => {
+        await h.insertConversions([
+          conversion(1, MEMBER(), { adv_sub2: 'ORD-2002' }),
+        ]);
+
+        await expect(candidates(MEMBER(), 'ORD-1001')).resolves.toEqual([]);
+      });
+
+      it('throws for an id that is not an id', async () => {
+        const failure = await failureOf(() =>
+          h.port().findTrackedOrderCandidates(NOT_AN_ID, 'ORD-1001'),
+        );
+
+        expect(failure).toBeInstanceOf(Error);
+      });
+
+      it('throws when the store is down, and never answers an empty list for it', async () => {
+        const failure = await failureOf(() =>
+          h.brokenPort().findTrackedOrderCandidates(MEMBER(), 'ORD-1001'),
+        );
 
         expect(h.isStoreDownError(failure)).toBe(true);
       });

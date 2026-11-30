@@ -278,6 +278,33 @@ describe('skip and limit in browse mode', () => {
   });
 });
 
+describe('the sort a findOne is given in browse mode (#6463 Part 18)', () => {
+  const dated = (n: number, day: number | null): Row =>
+    shop(n, day === null ? {} : { start: new Date(Date.UTC(2026, 10, day)) });
+  const first = async (query: Query) =>
+    ((await query.lean()) as Row | null)?.offer_id;
+
+  it('answers the first row of the sort, not the first row stored', async () => {
+    const store = fakeOfferStore({ browse: true });
+    store.insert([dated(1, 3), dated(2, 9), dated(3, 5)]);
+    const model = modelOf(store);
+
+    expect(await first(model.findOne({}).sort({ start: -1 }))).toBe(2);
+    expect(await first(model.findOne({}).sort({ start: 1 }))).toBe(1);
+    expect(await first(model.findOne({}))).toBe(1);
+  });
+
+  it('puts a missing value first ascending and last descending, and breaks a tie by the next key, else keeps the stored order', async () => {
+    const store = fakeOfferStore({ browse: true });
+    store.insert([dated(5, null), dated(4, 7), dated(6, 7)]);
+    const model = modelOf(store);
+
+    expect(await first(model.findOne({}).sort({ start: 1 }))).toBe(5);
+    expect(await first(model.findOne({}).sort({ start: -1, _id: -1 }))).toBe(6);
+    expect(await first(model.findOne({}).sort({ start: -1 }))).toBe(4);
+  });
+});
+
 describe('the broken offer store', () => {
   const STORE_DOWN = 'Error: database unavailable';
   const model = brokenOfferStore() as Model;

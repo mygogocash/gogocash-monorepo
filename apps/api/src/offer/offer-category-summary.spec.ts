@@ -247,7 +247,12 @@ function makeService(categories: Row[] = CATEGORIES, offers: Row[] = OFFERS) {
     categoryModel,
     offerModel,
     categoryRead: new MongoOfferCategoryReadAdapter(categoryModel as never),
-    catalogueRead: new MongoOfferCatalogueReadAdapter(offerModel as never),
+    // The quest and link models (#6463 Part 18) are never read here.
+    catalogueRead: new MongoOfferCatalogueReadAdapter(
+      offerModel as never,
+      {} as never,
+      {} as never,
+    ),
     browseRead: new MongoOfferBrowseReadAdapter(offerModel as never),
   });
   return { service, categoryModel, offerModel };

@@ -15,13 +15,12 @@
  * exception is `findClaimTapSnapshot`, whose caller has always saved the
  * claim without a tap when the tap log cannot answer. Nothing here logs.
  *
- * Two reads in the service stay on the service because the models belong to
- * other modules and keep their named exceptions: the member's own row
- * (`User`, #6399) and the conversions that already hold an order
- * (`Conversion`, #6405). The adapter does hold `TrackingTap` (#6398), for the
- * tap a claim copies, and `User`, for the member name and e-mail the list
- * reads beside each claim. Both are named exceptions, to be moved by their own
- * tickets.
+ * The member a claim is filed for and the member beside each claim in the
+ * list (`User`, #6399), the conversions that may already hold the claimed
+ * order (`Conversion`, #6405) and the tap a claim copies (`TrackingTap`,
+ * #6398) are records of other modules. They are read here by the founder's
+ * rule for such records (#6402 question 2, option A); the first two moved in
+ * from the service in #6463 Part 18.
  */
 import type { MissionOrderStatus } from './schemas/missing-order.schema';
 
@@ -41,6 +40,33 @@ export const CLAIM_OFFER_FIELDS = [
 ] as const;
 export type ClaimOfferRow = { _id: string } & Partial<
   Record<(typeof CLAIM_OFFER_FIELDS)[number], unknown>
+>;
+
+/**
+ * The fields a claim reads of the member it is filed for (#6463 Part 18): the
+ * ones its customer snapshot copies, and the merge pointer that refuses a
+ * closed account. The member's `_id` is always there. A field the member does
+ * not store is not there.
+ */
+export const CLAIM_MEMBER_FIELDS = [
+  'username',
+  'name',
+  'email',
+  'mobile',
+  'phone',
+  'merged_into_user_id',
+] as const;
+export type ClaimMemberRow = { _id: string } & Partial<
+  Record<(typeof CLAIM_MEMBER_FIELDS)[number], unknown>
+>;
+
+/**
+ * A conversion of the member's that may hold the claimed order: its `_id` and
+ * the fields of `TRACKED_ORDER_PROJECTION` that it stores, and no other.
+ */
+export type TrackedOrderCandidateRow = { _id: string } & Record<
+  string,
+  unknown
 >;
 
 /**
@@ -158,6 +184,43 @@ export abstract class MissingOrderClaimPort {
    * reads nothing.
    */
   abstract findClaimOffer(offerId: string): Promise<ClaimOfferRow | null>;
+
+  /**
+   * The member a claim is filed for (#6463 Part 18), with the fields of
+   * `CLAIM_MEMBER_FIELDS` that the member stores and its `_id`, and no other
+   * field. `null` for a member that is not stored.
+   *
+   * The read is prepared at the call and sent only when its answer is first
+   * asked for (`then`, `await`, or a `Promise.all` that takes it), once,
+   * however often it is asked for. A failure while it is prepared, an id
+   * that is not an id among them, throws at the call and sends nothing. The
+   * service prepares it before it calls `findClaimOffer` and hands both to
+   * one `Promise.all`: so a member read that cannot be prepared stops the
+   * offer read from starting, and the offer read is sent first, as when the
+   * service sent both itself.
+   */
+  abstract findClaimMember(userId: string): Promise<ClaimMemberRow | null>;
+
+  /**
+   * The member's own conversions that may hold this order number (#3094,
+   * #6463 Part 18): each conversion of this member in which one of the
+   * merchant-order fields (`MERCHANT_ORDER_ADV_SUB_FIELDS`) holds the number as
+   * its whole value or as one whole `|`-separated part, in any case, with
+   * spaces around it ignored. Every character of the number is literal.
+   * Another member's conversion is never read. At most
+   * `MISSING_ORDER_TRACKED_LOOKUP_LIMIT` rows, in no promised order. A
+   * narrowing read only: the service decides with `trackedOrderIdentity`.
+   *
+   * Prepared at the call and sent when first asked for, as
+   * `findClaimMember` is. The service hands it to one `Promise.all` before
+   * `hasOpenClaimForOrder`, which sends its read at the call: so the open
+   * claim read is sent first, as it always was, and a conversion read that
+   * cannot be prepared stops the open claim read from starting.
+   */
+  abstract findTrackedOrderCandidates(
+    userId: string,
+    orderNumber: string,
+  ): Promise<TrackedOrderCandidateRow[]>;
 
   /**
    * The tap a new claim copies: the member's newest successful tap on this
