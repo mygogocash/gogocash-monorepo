@@ -503,6 +503,24 @@ const STEPS: Step[] = [
     400,
     'partial-stock-cart',
   ],
+  [
+    '54-head-office-products-by-shop-slug',
+    get('/admin/catalog/products?shop_slug=Zulu%20Shop'),
+    200,
+  ],
+  [
+    '55-head-office-orders-across-markets',
+    get('/admin/commerce/orders?status=paid'),
+    200,
+    'paid',
+  ],
+  ['56-published-shops-search', get('/catalog/shops?search=zulu'), 200],
+  [
+    '57-head-office-brands-search',
+    get('/admin/catalog/brands?search=alpha'),
+    200,
+  ],
+  ['58-product-by-slug-with-separator', get('/catalog/products/Tea_Box'), 200],
 ];
 
 describeMongo(
