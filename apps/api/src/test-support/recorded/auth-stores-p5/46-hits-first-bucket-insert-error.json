@@ -1,0 +1,112 @@
+{
+  "call": {
+    "service": "MongoRateLimitHitStore",
+    "method": "tryConsume",
+    "max": 1
+  },
+  "output": {
+    "error": {
+      "name": "MongoServerError",
+      "message": "Document failed validation",
+      "code": 121
+    }
+  },
+  "effects": {
+    "otpRows": [],
+    "proofRows": [],
+    "buckets": [],
+    "warnings": [],
+    "errors": [],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "rate_limit_hits",
+        "filter": {
+          "_id": "route:member-fixture",
+          "$expr": {
+            "$lt": [
+              {
+                "$size": {
+                  "$filter": {
+                    "input": {
+                      "$ifNull": [
+                        "$hits",
+                        []
+                      ]
+                    },
+                    "as": "h",
+                    "cond": {
+                      "$gt": [
+                        "$$h",
+                        4070908740000
+                      ]
+                    }
+                  }
+                }
+              },
+              1
+            ]
+          }
+        },
+        "update": [
+          {
+            "$set": {
+              "hits": {
+                "$concatArrays": [
+                  {
+                    "$filter": {
+                      "input": {
+                        "$ifNull": [
+                          "$hits",
+                          []
+                        ]
+                      },
+                      "as": "h",
+                      "cond": {
+                        "$gt": [
+                          "$$h",
+                          4070908740000
+                        ]
+                      }
+                    }
+                  },
+                  [
+                    4070908800000
+                  ]
+                ]
+              },
+              "expiresAt": {
+                "$date": "2099-01-01T01:00:00.000Z"
+              }
+            }
+          }
+        ],
+        "upsert": false,
+        "new": true
+      },
+      {
+        "op": "find",
+        "collection": "rate_limit_hits",
+        "filter": {
+          "_id": "route:member-fixture"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "insert",
+        "collection": "rate_limit_hits",
+        "document": {
+          "hits": [
+            4070908800000
+          ],
+          "expiresAt": {
+            "$date": "2099-01-01T01:00:00.000Z"
+          }
+        },
+        "key": "route:member-fixture"
+      }
+    ]
+  }
+}

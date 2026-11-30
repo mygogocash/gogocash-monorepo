@@ -7,6 +7,7 @@ import { CustomerEntitlementService } from './customer-entitlement.service';
 import { GOGOPASS_BILLING_LEDGER_PORT_PROVIDER } from './gogopass-billing-ledger.mongo.adapter';
 import { GoGoPassBillingLedgerService } from './gogopass-billing-ledger.service';
 import { GoGoPassIndexReadinessService } from './gogopass-index-readiness.service';
+import { REVENUECAT_WEBHOOK_INBOX_PORT_PROVIDER } from './revenuecat-webhook-inbox.mongo.adapter';
 import { RevenueCatWebhookService } from './revenuecat-webhook.service';
 import { GoGoPassBillingEvent } from './schemas/gogopass-billing-ledger.schema';
 import { RevenueCatWebhookInbox } from './schemas/revenuecat-webhook-inbox.schema';
@@ -40,6 +41,7 @@ describe('customer billing wiring (#4069)', () => {
     const moduleRef = await Test.createTestingModule({
       providers: [
         RevenueCatWebhookService,
+        REVENUECAT_WEBHOOK_INBOX_PORT_PROVIDER,
         GoGoPassBillingLedgerService,
         GOGOPASS_BILLING_LEDGER_PORT_PROVIDER,
         { provide: REVENUECAT_OPTIONS, useValue: {} },

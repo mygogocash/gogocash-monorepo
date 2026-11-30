@@ -1,0 +1,348 @@
+{
+  "call": {
+    "input": {
+      "conversion_id": 640301,
+      "source": "involve",
+      "provider_account": "default",
+      "provider_conversion_id": "fixture-conversion",
+      "offer_id": 10,
+      "offer_name": "Fixture shop",
+      "merchant_id": 77,
+      "aff_sub1": "user_id:000000000000000000000645",
+      "conversion_status": "approved",
+      "datetime_conversion": "2026-11-25T09:00:00.000Z",
+      "currency": "THB",
+      "sale_amount": 1000,
+      "payout": 12.34
+    },
+    "options": {
+      "adapter": "postback",
+      "provider_transition_version": 2
+    },
+    "durable": true
+  },
+  "output": {
+    "outcome": "quarantined",
+    "high_water_version": 1
+  },
+  "effects": {
+    "commands": [
+      {
+        "command": "find",
+        "body": {
+          "find": "conversions",
+          "filter": {
+            "source": "involve",
+            "provider_account": "default",
+            "provider_conversion_id": "fixture-conversion"
+          },
+          "limit": 1,
+          "singleBatch": true,
+          "autocommit": false,
+          "startTransaction": true
+        }
+      },
+      {
+        "command": "update",
+        "body": {
+          "update": "quest_conversion_quarantine",
+          "updates": [
+            {
+              "q": {
+                "ambiguity_key": {
+                  "fixture_digest": "immutable_attribution_conflict"
+                }
+              },
+              "u": {
+                "$set": {
+                  "updatedAt": {
+                    "$date": "2026-11-29T12:00:00Z"
+                  }
+                },
+                "$setOnInsert": {
+                  "ambiguity_key": {
+                    "fixture_digest": "immutable_attribution_conflict"
+                  },
+                  "source": "involve",
+                  "provider_account": "default",
+                  "provider_conversion_id": "fixture-conversion",
+                  "reason": "immutable_attribution_conflict",
+                  "observed_high_water_version": 1,
+                  "payload": {
+                    "conversion_id": 640301,
+                    "source": "involve",
+                    "provider_account": "default",
+                    "provider_conversion_id": "fixture-conversion",
+                    "offer_id": 10,
+                    "offer_name": "Fixture shop",
+                    "merchant_id": 77,
+                    "aff_sub1": "user_id:000000000000000000000645",
+                    "conversion_status": "approved",
+                    "datetime_conversion": {
+                      "$date": "2026-11-25T09:00:00Z"
+                    },
+                    "currency": "THB",
+                    "sale_amount": 1000,
+                    "payout": 12.34
+                  },
+                  "status": "pending",
+                  "__v": 0,
+                  "createdAt": {
+                    "$date": "2026-11-29T12:00:00Z"
+                  }
+                }
+              },
+              "upsert": true
+            }
+          ],
+          "ordered": true,
+          "autocommit": false
+        }
+      },
+      {
+        "command": "commitTransaction",
+        "body": {
+          "commitTransaction": 1,
+          "autocommit": false
+        }
+      }
+    ],
+    "rows": {
+      "conversions": [
+        {
+          "_id": {
+            "fixture_row": "conversions/[\"involve\",\"default\",\"fixture-conversion\",640301]"
+          },
+          "source": "involve",
+          "provider_account": "default",
+          "provider_conversion_id": "fixture-conversion",
+          "__v": 0,
+          "aff_sub1": "user_id:000000000000000000000643",
+          "base_payout": 0,
+          "bonus_payout": 0,
+          "conversion_id": 640301,
+          "conversion_status": "pending",
+          "createdAt": {
+            "$date": "2026-11-29T12:00:00Z"
+          },
+          "currency": "THB",
+          "datetime_conversion": {
+            "$date": "2026-11-25T09:00:00Z"
+          },
+          "flagged": false,
+          "lifecycle_occurred_at": {
+            "$date": "2026-11-25T09:00:00Z"
+          },
+          "lifecycle_ordering_key": "2026-11-25T09:00:00.000Z:e946ea708823f058aaf837280a6758c38afd268f803d0aac5ec15bc30a9ce88c",
+          "lifecycle_payload_hash": "e946ea708823f058aaf837280a6758c38afd268f803d0aac5ec15bc30a9ce88c",
+          "lifecycle_transition_id": "conversion:involve:default:fixture-conversion:transition:v1",
+          "lifecycle_transition_version": 1,
+          "merchant_id": 77,
+          "offer_id": 10,
+          "offer_name": "Fixture shop",
+          "payout": 12.34,
+          "quest_synthetic_reward": false,
+          "sale_amount": 1000,
+          "updatedAt": {
+            "$date": "2026-11-29T12:00:00Z"
+          },
+          "user_id": {
+            "$oid": "000000000000000000000643"
+          }
+        }
+      ],
+      "quest_conversion_transitions": [
+        {
+          "_id": {
+            "$oid": "6b0c13c06403090b00000001"
+          },
+          "transition_id": "conversion:involve:default:fixture-conversion:transition:v1",
+          "source": "involve",
+          "provider_account": "default",
+          "provider_conversion_id": "fixture-conversion",
+          "transition_version": 1,
+          "to_status": "pending",
+          "event_type": "pending",
+          "occurred_at": {
+            "$date": "2026-11-25T09:00:00Z"
+          },
+          "ordering_key": "2026-11-25T09:00:00.000Z:e946ea708823f058aaf837280a6758c38afd268f803d0aac5ec15bc30a9ce88c",
+          "payload_hash": "e946ea708823f058aaf837280a6758c38afd268f803d0aac5ec15bc30a9ce88c",
+          "current": {
+            "source": "involve",
+            "provider_account": "default",
+            "provider_conversion_id": "fixture-conversion",
+            "conversion_id": 640301,
+            "offer_id": 10,
+            "offer_name": "Fixture shop",
+            "merchant_id": 77,
+            "user_id": {
+              "$oid": "000000000000000000000643"
+            },
+            "aff_sub1": "user_id:000000000000000000000643",
+            "conversion_status": "pending",
+            "datetime_conversion": {
+              "$date": "2026-11-25T09:00:00Z"
+            },
+            "currency": "THB",
+            "sale_amount": 1000,
+            "payout": 12.34,
+            "base_payout": 0,
+            "bonus_payout": 0,
+            "quest_synthetic_reward": false
+          },
+          "quarantined": false,
+          "createdAt": {
+            "$date": "2026-11-29T12:00:00Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-29T12:00:00Z"
+          },
+          "__v": 0
+        }
+      ],
+      "quest_conversion_quarantine": [
+        {
+          "_id": {
+            "fixture_row": "quest_conversion_quarantine/immutable_attribution_conflict"
+          },
+          "ambiguity_key": {
+            "fixture_digest": "immutable_attribution_conflict"
+          },
+          "__v": 0,
+          "createdAt": {
+            "$date": "2026-11-29T12:00:00Z"
+          },
+          "observed_high_water_version": 1,
+          "payload": {
+            "conversion_id": 640301,
+            "source": "involve",
+            "provider_account": "default",
+            "provider_conversion_id": "fixture-conversion",
+            "offer_id": 10,
+            "offer_name": "Fixture shop",
+            "merchant_id": 77,
+            "aff_sub1": "user_id:000000000000000000000645",
+            "conversion_status": "approved",
+            "datetime_conversion": {
+              "$date": "2026-11-25T09:00:00Z"
+            },
+            "currency": "THB",
+            "sale_amount": 1000,
+            "payout": 12.34
+          },
+          "provider_account": "default",
+          "provider_conversion_id": "fixture-conversion",
+          "reason": "immutable_attribution_conflict",
+          "source": "involve",
+          "status": "pending",
+          "updatedAt": {
+            "$date": "2026-11-29T12:00:00Z"
+          }
+        }
+      ],
+      "quest_outbox": [
+        {
+          "_id": {
+            "$oid": "6b0c13c06403090b00000002"
+          },
+          "source_type": "affiliate_conversion",
+          "source_event_id": "conversion:involve:default:fixture-conversion:transition:v1",
+          "aggregate_id": "involve:default:fixture-conversion",
+          "event_type": "pending",
+          "transition_version": 1,
+          "occurred_at": {
+            "$date": "2026-11-25T09:00:00Z"
+          },
+          "payload": {
+            "transition_id": "conversion:involve:default:fixture-conversion:transition:v1",
+            "source": "involve",
+            "provider_account": "default",
+            "provider_conversion_id": "fixture-conversion",
+            "transition_version": 1,
+            "to_status": "pending",
+            "event_type": "pending",
+            "occurred_at": {
+              "$date": "2026-11-25T09:00:00Z"
+            },
+            "ordering_key": "2026-11-25T09:00:00.000Z:e946ea708823f058aaf837280a6758c38afd268f803d0aac5ec15bc30a9ce88c",
+            "payload_hash": "e946ea708823f058aaf837280a6758c38afd268f803d0aac5ec15bc30a9ce88c",
+            "current": {
+              "source": "involve",
+              "provider_account": "default",
+              "provider_conversion_id": "fixture-conversion",
+              "conversion_id": 640301,
+              "offer_id": 10,
+              "offer_name": "Fixture shop",
+              "merchant_id": 77,
+              "user_id": {
+                "$oid": "000000000000000000000643"
+              },
+              "aff_sub1": "user_id:000000000000000000000643",
+              "conversion_status": "pending",
+              "datetime_conversion": {
+                "$date": "2026-11-25T09:00:00Z"
+              },
+              "currency": "THB",
+              "sale_amount": 1000,
+              "payout": 12.34,
+              "base_payout": 0,
+              "bonus_payout": 0,
+              "quest_synthetic_reward": false
+            },
+            "quarantined": false
+          },
+          "status": "pending",
+          "attempts": 0,
+          "available_at": {
+            "$date": "2026-11-25T09:00:00Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-29T12:00:00Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-29T12:00:00Z"
+          },
+          "__v": 0
+        }
+      ],
+      "conversion_merchant_order_claims": [],
+      "quests": [
+        {
+          "_id": {
+            "$oid": "000000000000000000000642"
+          },
+          "reward_model": "task_v2",
+          "publication_status": "published",
+          "config_revision": 7,
+          "start_date": {
+            "$date": "2026-11-01T00:00:00Z"
+          },
+          "end_date": {
+            "$date": "2026-11-30T00:00:00Z"
+          },
+          "task_v2_state_frozen_at": {
+            "$date": "2026-11-29T12:00:00Z"
+          },
+          "task_v2_state_frozen_reason": "outbox",
+          "task_v2_state_frozen_revision": 7,
+          "updatedAt": {
+            "$date": "2026-11-29T12:00:00Z"
+          }
+        }
+      ],
+      "quest_source_config_fence": [
+        {
+          "_id": "task-v2-source-config-v1",
+          "fence_key": "task-v2-source-config-v1",
+          "revision": 1,
+          "updatedAt": {
+            "$date": "2026-11-29T12:00:00Z"
+          }
+        }
+      ],
+      "conversion_lifecycle_fixture_hooks": []
+    },
+    "warnings": []
+  }
+}

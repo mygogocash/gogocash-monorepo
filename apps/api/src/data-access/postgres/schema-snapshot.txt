@@ -1011,6 +1011,91 @@ table gogopass_benefit_redemptions
   index gogopass_benefit_redemptions_pkey CREATE UNIQUE INDEX gogopass_benefit_redemptions_pkey ON <schema>.gogopass_benefit_redemptions USING btree (id)
   index uniq_gogopass_monthly_benefit_slot CREATE UNIQUE INDEX uniq_gogopass_monthly_benefit_slot ON <schema>.gogopass_benefit_redemptions USING btree (user_id, benefit_key, period_start, slot) NULLS NOT DISTINCT
   index uniq_gogopass_withdraw_benefit CREATE UNIQUE INDEX uniq_gogopass_withdraw_benefit ON <schema>.gogopass_benefit_redemptions USING btree (withdraw_id, benefit_key) NULLS NOT DISTINCT
+table gogopass_billing_events
+  column id text COLLATE "C" NOT NULL
+  column provider text COLLATE "C"
+  column verification text COLLATE "C"
+  column event_id text COLLATE "C" NOT NULL
+  column provider_event_type text COLLATE "C"
+  column event_type text COLLATE "C"
+  column store text COLLATE "C"
+  column store_transaction_id text COLLATE "C"
+  column original_transaction_id text COLLATE "C"
+  column product_id text COLLATE "C"
+  column new_product_id text COLLATE "C"
+  column period_type text COLLATE "C"
+  column environment text COLLATE "C"
+  column price_minor exact_decimal
+  column currency text COLLATE "C"
+  column reason text COLLATE "C"
+  column is_family_share boolean
+  column purchased_at timestamp with time zone
+  column expires_at timestamp with time zone
+  column observed_at timestamp with time zone
+  column received_at timestamp with time zone
+  column app_user_id text COLLATE "C"
+  column user_id text COLLATE "C"
+  column created_at timestamp with time zone
+  column version integer
+  column user_id_is_null boolean
+  column price_minor_is_null boolean
+  column environment_is_null boolean
+  column purchased_at_is_null boolean
+  constraint gogopass_billing_currency_check CHECK (currency ~ '^[A-Z]{3}$'::text)
+  constraint gogopass_billing_events_event_id_not_null NOT NULL event_id
+  constraint gogopass_billing_events_id_not_null NOT NULL id
+  constraint gogopass_billing_events_pkey PRIMARY KEY (id)
+  constraint gogopass_billing_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint gogopass_billing_null_fields CHECK (((user_id_is_null IS NULL OR user_id_is_null AND user_id IS NULL) AND (price_minor_is_null IS NULL OR price_minor_is_null AND price_minor IS NULL) AND (environment_is_null IS NULL OR environment_is_null AND environment IS NULL) AND (purchased_at_is_null IS NULL OR purchased_at_is_null AND purchased_at IS NULL)) IS TRUE)
+  constraint gogopass_billing_period_type_check CHECK (period_type = ANY (ARRAY['trial'::text, 'intro'::text, 'normal'::text, 'promotional'::text, 'prepaid'::text]))
+  constraint gogopass_billing_provider_check CHECK (provider = 'revenuecat'::text)
+  constraint gogopass_billing_reason_check CHECK (reason ~ '^[a-z0-9_]{1,64}$'::text)
+  constraint gogopass_billing_store_check CHECK (store ~ '^[a-z0-9_]{1,32}$'::text)
+  constraint gogopass_billing_user_id_objectid CHECK (user_id ~ '^[0-9a-f]{24}$'::text)
+  constraint gogopass_billing_verification_check CHECK (verification = 'reported'::text)
+  index gogopass_billing_app_user CREATE INDEX gogopass_billing_app_user ON <schema>.gogopass_billing_events USING btree (app_user_id) WHERE (app_user_id IS NOT NULL)
+  index gogopass_billing_events_pkey CREATE UNIQUE INDEX gogopass_billing_events_pkey ON <schema>.gogopass_billing_events USING btree (id)
+  index gogopass_billing_user_events CREATE INDEX gogopass_billing_user_events ON <schema>.gogopass_billing_events USING btree (user_id, event_type, observed_at NULLS FIRST) WHERE (user_id IS NOT NULL)
+  index uniq_gogopass_billing_event_id CREATE UNIQUE INDEX uniq_gogopass_billing_event_id ON <schema>.gogopass_billing_events USING btree (event_id) NULLS NOT DISTINCT
+  index uniq_gogopass_billing_store_transaction_event CREATE UNIQUE INDEX uniq_gogopass_billing_store_transaction_event ON <schema>.gogopass_billing_events USING btree (store, store_transaction_id, event_type) NULLS NOT DISTINCT WHERE (event_type = ANY (ARRAY['initial'::text, 'renewal'::text, 'refund'::text, 'refund_reversed'::text]))
+table gogopass_enrollment_permits
+  column id text COLLATE "C" NOT NULL
+  column slot exact_decimal
+  column status text COLLATE "C"
+  column user_id text COLLATE "C"
+  column user_id_kind text COLLATE "C"
+  column app_user_id text COLLATE "C"
+  column app_user_id_number exact_decimal
+  column reserved_until timestamp with time zone
+  column reservation_attempt_id text COLLATE "C"
+  column activated_at timestamp with time zone
+  column purchase_started_at timestamp with time zone
+  column provider_inactive_observations exact_decimal
+  column last_provider_inactive_at timestamp with time zone
+  column last_provider_inactive_at_is_null boolean
+  column last_provider_status text COLLATE "C"
+  column reconciliation_history jsonb
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  column version integer
+  column extra_fields jsonb
+  constraint gogopass_enrollment_permits_id_not_null NOT NULL id
+  constraint gogopass_enrollment_permits_pkey PRIMARY KEY (id)
+  constraint gogopass_permit_app_user_type CHECK (app_user_id IS NULL OR app_user_id_number IS NULL)
+  constraint gogopass_permit_extra_object CHECK (jsonb_typeof(extra_fields) = 'object'::text)
+  constraint gogopass_permit_history_array CHECK (jsonb_typeof(reconciliation_history) = ANY (ARRAY['array'::text, 'null'::text]))
+  constraint gogopass_permit_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint gogopass_permit_last_inactive_null CHECK ((last_provider_inactive_at_is_null IS NULL OR last_provider_inactive_at_is_null AND last_provider_inactive_at IS NULL) IS TRUE)
+  constraint gogopass_permit_slot_min CHECK (slot::numeric >= 1::numeric)
+  constraint gogopass_permit_status_check CHECK (status = ANY (ARRAY['available'::text, 'reserved'::text, 'purchase_started'::text, 'activated'::text]))
+  constraint gogopass_permit_user_id_kind CHECK ((user_id IS NULL AND (user_id_kind IS NULL OR user_id_kind = 'null'::text) OR user_id IS NOT NULL AND (user_id_kind = ANY (ARRAY['objectid'::text, 'string'::text]))) IS TRUE)
+  constraint gogopass_permit_user_id_objectid CHECK (user_id_kind IS DISTINCT FROM 'objectid'::text OR user_id ~ '^[0-9a-f]{24}$'::text)
+  index gogopass_enrollment_permits_pkey CREATE UNIQUE INDEX gogopass_enrollment_permits_pkey ON <schema>.gogopass_enrollment_permits USING btree (id)
+  index gogopass_permit_status_expiry CREATE INDEX gogopass_permit_status_expiry ON <schema>.gogopass_enrollment_permits USING btree (status, reserved_until NULLS FIRST)
+  index gogopass_purchase_started_reconciliation CREATE INDEX gogopass_purchase_started_reconciliation ON <schema>.gogopass_enrollment_permits USING btree (status, purchase_started_at NULLS FIRST, id)
+  index uniq_gogopass_permit_app_user CREATE UNIQUE INDEX uniq_gogopass_permit_app_user ON <schema>.gogopass_enrollment_permits USING btree (app_user_id) NULLS NOT DISTINCT WHERE (app_user_id > ''::text)
+  index uniq_gogopass_permit_slot CREATE UNIQUE INDEX uniq_gogopass_permit_slot ON <schema>.gogopass_enrollment_permits USING btree (slot) NULLS NOT DISTINCT
+  index uniq_gogopass_permit_user CREATE UNIQUE INDEX uniq_gogopass_permit_user ON <schema>.gogopass_enrollment_permits USING btree (user_id, user_id_kind) NULLS NOT DISTINCT WHERE (user_id_kind = 'objectid'::text)
 table gogosense_activation_events
   column id text COLLATE "C" NOT NULL
   column user_id text COLLATE "C"

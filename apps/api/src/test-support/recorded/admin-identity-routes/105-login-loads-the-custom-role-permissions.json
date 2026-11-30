@@ -1,0 +1,394 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/login",
+    "body": {
+      "email": "<address other-market>",
+      "password": "<initial password>"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "638",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"27e-FZpMSVgx4pI5cgr7RMaQQ9JSmoQ\"",
+      "set-cookie": [
+        "admin_refresh_token=<token signed with the recorded secret {\"alg\":\"HS256\",\"typ\":\"JWT\"}.{\"sub\":\"13a086000000000000000004\",\"typ\":\"admin_refresh\",\"session_channel\":\"web\",\"session_version\":0,\"remember\":false,\"jti\":\"13a00000-0000-4000-8000-000000000002\",\"chain\":\"13a00000-0000-4000-8000-000000000001\",\"chain_persisted\":false,\"iat\":4098408300,\"exp\":4099013100}>; Max-Age=2592000; Path=/admin/session; Expires=Tue, 15 Dec 2099 06:45:00 GMT; HttpOnly; SameSite=Strict"
+      ],
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "13a086000000000000000004",
+      "username": "Vietnam Viewer",
+      "email": "<address other-market>",
+      "role": "catalog_reader",
+      "scope": {
+        "kind": "country",
+        "countryCodes": [
+          "VN"
+        ]
+      },
+      "session_version": 0,
+      "countrySet": [
+        "VN"
+      ],
+      "token": "<token signed with the recorded secret {\"alg\":\"HS256\",\"typ\":\"JWT\"}.{\"sub\":\"13a086000000000000000004\",\"typ\":\"admin_access\",\"session_channel\":\"web\",\"email\":\"<address other-market>\",\"username\":\"Vietnam Viewer\",\"role\":\"catalog_reader\",\"session_version\":0,\"iat\":4098408300,\"exp\":4099013100}>",
+      "permissions": [
+        "dashboard:view"
+      ]
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "rate_limit_hits",
+        "filter": {
+          "_id": "/admin/login::subject:82a7e74f368915f142f0826a::client:127.0.0.1",
+          "$expr": {
+            "$lt": [
+              {
+                "$size": {
+                  "$filter": {
+                    "input": {
+                      "$ifNull": [
+                        "$hits",
+                        []
+                      ]
+                    },
+                    "as": "h",
+                    "cond": {
+                      "$gt": [
+                        "$$h",
+                        4098408240000
+                      ]
+                    }
+                  }
+                }
+              },
+              5
+            ]
+          }
+        },
+        "update": [
+          {
+            "$set": {
+              "hits": {
+                "$concatArrays": [
+                  {
+                    "$filter": {
+                      "input": {
+                        "$ifNull": [
+                          "$hits",
+                          []
+                        ]
+                      },
+                      "as": "h",
+                      "cond": {
+                        "$gt": [
+                          "$$h",
+                          4098408240000
+                        ]
+                      }
+                    }
+                  },
+                  [
+                    4098408300000
+                  ]
+                ]
+              },
+              "expiresAt": {
+                "$date": "2099-11-15T07:45:00.000Z"
+              }
+            }
+          }
+        ],
+        "upsert": false,
+        "new": true,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "rate_limit_hits",
+        "filter": {
+          "_id": "/admin/login::subject:82a7e74f368915f142f0826a::client:127.0.0.1"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "rate_limit_hits",
+        "document": {
+          "hits": [
+            4098408300000
+          ],
+          "expiresAt": {
+            "$date": "2099-11-15T07:45:00.000Z"
+          }
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "rate_limit_hits",
+        "filter": {
+          "_id": "/admin/login::client:127.0.0.1",
+          "$expr": {
+            "$lt": [
+              {
+                "$size": {
+                  "$filter": {
+                    "input": {
+                      "$ifNull": [
+                        "$hits",
+                        []
+                      ]
+                    },
+                    "as": "h",
+                    "cond": {
+                      "$gt": [
+                        "$$h",
+                        4098408240000
+                      ]
+                    }
+                  }
+                }
+              },
+              20
+            ]
+          }
+        },
+        "update": [
+          {
+            "$set": {
+              "hits": {
+                "$concatArrays": [
+                  {
+                    "$filter": {
+                      "input": {
+                        "$ifNull": [
+                          "$hits",
+                          []
+                        ]
+                      },
+                      "as": "h",
+                      "cond": {
+                        "$gt": [
+                          "$$h",
+                          4098408240000
+                        ]
+                      }
+                    }
+                  },
+                  [
+                    4098408300000
+                  ]
+                ]
+              },
+              "expiresAt": {
+                "$date": "2099-11-15T07:45:00.000Z"
+              }
+            }
+          }
+        ],
+        "upsert": false,
+        "new": true,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "rate_limit_hits",
+        "filter": {
+          "_id": "/admin/login::client:127.0.0.1"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "rate_limit_hits",
+        "document": {
+          "hits": [
+            4098408300000
+          ],
+          "expiresAt": {
+            "$date": "2099-11-15T07:45:00.000Z"
+          }
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_login_failures",
+        "filter": {
+          "_id": "<account streak of other-market>"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_login_failures",
+        "filter": {
+          "_id": "<client streak of other-market>"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_login_failures",
+        "document": {
+          "account": "<account streak of other-market>",
+          "failures": 1,
+          "lockedUntil": null,
+          "expiresAt": {
+            "$date": "2099-11-16T06:45:00.000Z"
+          }
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_login_failures",
+        "filter": {
+          "_id": "<account streak of other-market>"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_login_failures",
+        "document": {
+          "failures": 1,
+          "lockedUntil": null,
+          "expiresAt": {
+            "$date": "2099-11-16T06:45:00.000Z"
+          }
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "email": {
+            "$eq": "<address other-market>"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "delete",
+        "collection": "admin_login_failures",
+        "filter": {
+          "_id": "<client streak of other-market>"
+        },
+        "limit": 1,
+        "session": "no transaction"
+      },
+      {
+        "op": "delete",
+        "collection": "admin_login_failures",
+        "filter": {
+          "_id": "<account streak of other-market>"
+        },
+        "limit": 1,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_roles",
+        "filter": {
+          "roleId": "catalog_reader",
+          "system": false
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "delete admin_login_failures {\"delete\":\"admin_login_failures\",\"deletes\":[{\"q\":{\"_id\":\"<account streak of other-market>\"},\"limit\":1}],\"ordered\":true}",
+      "delete admin_login_failures {\"delete\":\"admin_login_failures\",\"deletes\":[{\"q\":{\"_id\":\"<client streak of other-market>\"},\"limit\":1}],\"ordered\":true}",
+      "find admin_login_failures {\"find\":\"admin_login_failures\",\"filter\":{\"_id\":\"<account streak of other-market>\"},\"limit\":1,\"singleBatch\":true}",
+      "find admin_login_failures {\"find\":\"admin_login_failures\",\"filter\":{\"_id\":\"<account streak of other-market>\"},\"limit\":1,\"singleBatch\":true}",
+      "find admin_login_failures {\"find\":\"admin_login_failures\",\"filter\":{\"_id\":\"<client streak of other-market>\"},\"limit\":1,\"singleBatch\":true}",
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}",
+      "find admin_roles {\"find\":\"admin_roles\",\"filter\":{\"roleId\":\"catalog_reader\",\"system\":false},\"limit\":1,\"singleBatch\":true}",
+      "find rate_limit_hits {\"find\":\"rate_limit_hits\",\"filter\":{\"_id\":\"/admin/login::client:127.0.0.1\"},\"limit\":1,\"singleBatch\":true}",
+      "find rate_limit_hits {\"find\":\"rate_limit_hits\",\"filter\":{\"_id\":\"/admin/login::subject:82a7e74f368915f142f0826a::client:127.0.0.1\"},\"limit\":1,\"singleBatch\":true}",
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"email\":{\"$eq\":\"<address other-market>\"}},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify rate_limit_hits {\"findAndModify\":\"rate_limit_hits\",\"query\":{\"_id\":\"/admin/login::client:127.0.0.1\",\"$expr\":{\"$lt\":[{\"$size\":{\"$filter\":{\"input\":{\"$ifNull\":[\"$hits\",[]]},\"as\":\"h\",\"cond\":{\"$gt\":[\"$$h\",4098408240000]}}}},20]}},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":[{\"$set\":{\"hits\":{\"$concatArrays\":[{\"$filter\":{\"input\":{\"$ifNull\":[\"$hits\",[]]},\"as\":\"h\",\"cond\":{\"$gt\":[\"$$h\",4098408240000]}}},[4098408300000]]},\"expiresAt\":{\"$date\":\"2099-11-15T07:45:00.000Z\"}}}]}",
+      "findAndModify rate_limit_hits {\"findAndModify\":\"rate_limit_hits\",\"query\":{\"_id\":\"/admin/login::subject:82a7e74f368915f142f0826a::client:127.0.0.1\",\"$expr\":{\"$lt\":[{\"$size\":{\"$filter\":{\"input\":{\"$ifNull\":[\"$hits\",[]]},\"as\":\"h\",\"cond\":{\"$gt\":[\"$$h\",4098408240000]}}}},5]}},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":[{\"$set\":{\"hits\":{\"$concatArrays\":[{\"$filter\":{\"input\":{\"$ifNull\":[\"$hits\",[]]},\"as\":\"h\",\"cond\":{\"$gt\":[\"$$h\",4098408240000]}}},[4098408300000]]},\"expiresAt\":{\"$date\":\"2099-11-15T07:45:00.000Z\"}}}]}",
+      "insert admin_login_failures {\"insert\":\"admin_login_failures\",\"documents\":[{\"_id\":\"<account streak of other-market>\",\"failures\":1,\"lockedUntil\":null,\"expiresAt\":{\"$date\":\"2099-11-16T06:45:00.000Z\"}}],\"ordered\":true}",
+      "insert admin_login_failures {\"insert\":\"admin_login_failures\",\"documents\":[{\"_id\":\"<client streak of other-market>\",\"account\":\"<account streak of other-market>\",\"failures\":1,\"lockedUntil\":null,\"expiresAt\":{\"$date\":\"2099-11-16T06:45:00.000Z\"}}],\"ordered\":true}",
+      "insert rate_limit_hits {\"insert\":\"rate_limit_hits\",\"documents\":[{\"_id\":\"/admin/login::client:127.0.0.1\",\"hits\":[4098408300000],\"expiresAt\":{\"$date\":\"2099-11-15T07:45:00.000Z\"}}],\"ordered\":true}",
+      "insert rate_limit_hits {\"insert\":\"rate_limit_hits\",\"documents\":[{\"_id\":\"/admin/login::subject:82a7e74f368915f142f0826a::client:127.0.0.1\",\"hits\":[4098408300000],\"expiresAt\":{\"$date\":\"2099-11-15T07:45:00.000Z\"}}],\"ordered\":true}"
+    ],
+    "rows": {
+      "rate_limit_hits": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": "/admin/login::client:127.0.0.1",
+            "expiresAt": {
+              "$date": "2099-11-15T07:45:00.000Z"
+            },
+            "hits": [
+              4098408300000
+            ]
+          }
+        },
+        {
+          "op": "inserted",
+          "row": {
+            "_id": "/admin/login::subject:82a7e74f368915f142f0826a::client:127.0.0.1",
+            "expiresAt": {
+              "$date": "2099-11-15T07:45:00.000Z"
+            },
+            "hits": [
+              4098408300000
+            ]
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "email": []
+  }
+}

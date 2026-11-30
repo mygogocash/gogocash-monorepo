@@ -1,0 +1,686 @@
+{
+  "call": {
+    "entry": "cron",
+    "cronEnabled": "true",
+    "apply": "true",
+    "at": "2099-01-16T17:30:00.000Z"
+  },
+  "output": {
+    "$undefined": true
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "referralvisits",
+        "filter": {
+          "converted_user_id": {
+            "$ne": null
+          },
+          "referral_code": {
+            "$type": "string",
+            "$gt": ""
+          }
+        },
+        "limit": 10000,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "$or": [
+            {
+              "referred_by": {
+                "$exists": false
+              }
+            },
+            {
+              "referred_by": ""
+            },
+            {
+              "referred_by": null
+            }
+          ],
+          "_id": {
+            "$in": [
+              {
+                "$oid": "646703000000000000000004"
+              },
+              {
+                "$oid": "646703000000000000000003"
+              },
+              {
+                "$oid": "646703000000000000000005"
+              }
+            ]
+          }
+        },
+        "limit": 500,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "distinct",
+        "collection": "referralvisits",
+        "key": "converted_user_id",
+        "filter": {
+          "converted_user_id": {
+            "$exists": true
+          }
+        }
+      },
+      {
+        "concurrent": [
+          {
+            "op": "find",
+            "collection": "affiliate_mint_reservations",
+            "filter": {
+              "status": {
+                "$in": [
+                  "provider_succeeded",
+                  "committed"
+                ]
+              },
+              "user_id": {
+                "$oid": "646703000000000000000003"
+              }
+            },
+            "limit": 1,
+            "sort": null,
+            "projection": null
+          },
+          {
+            "op": "find",
+            "collection": "conversions",
+            "filter": {
+              "conversion_status": {
+                "$in": [
+                  "approved",
+                  "paid"
+                ]
+              },
+              "user_id": {
+                "$oid": "646703000000000000000003"
+              }
+            },
+            "limit": 1,
+            "sort": null,
+            "projection": null
+          },
+          {
+            "op": "find",
+            "collection": "users",
+            "filter": {
+              "_id": {
+                "$oid": "646703000000000000000003"
+              }
+            },
+            "limit": 1,
+            "sort": null,
+            "projection": {
+              "verified_phone_e164": 1
+            }
+          }
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "referralvisits",
+        "filter": {
+          "converted_user_id": {
+            "$oid": "646703000000000000000003"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "update",
+        "collection": "referralvisits",
+        "filter": {
+          "converted_user_id": {
+            "$oid": "646703000000000000000003"
+          }
+        },
+        "update": {
+          "$set": {
+            "last_seen_at": {
+              "$date": "2099-01-16T17:30:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2099-01-16T17:30:00.000Z"
+            }
+          },
+          "$addToSet": {
+            "steps_reached": "phone_verified"
+          }
+        },
+        "upsert": false,
+        "multi": true
+      },
+      {
+        "op": "update",
+        "collection": "referralvisits",
+        "filter": {
+          "consent_granted": true,
+          "converted_user_id": {
+            "$oid": "646703000000000000000003"
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2099-01-16T17:30:00.000Z"
+            }
+          },
+          "$push": {
+            "trail": {
+              "$each": [
+                {
+                  "step": "phone_verified",
+                  "at": {
+                    "$date": "2099-01-16T17:30:00.000Z"
+                  }
+                }
+              ],
+              "$slice": -50
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true
+      },
+      {
+        "op": "find",
+        "collection": "referralvisits",
+        "filter": {
+          "converted_user_id": {
+            "$oid": "646703000000000000000003"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "update",
+        "collection": "referralvisits",
+        "filter": {
+          "converted_user_id": {
+            "$oid": "646703000000000000000003"
+          }
+        },
+        "update": {
+          "$set": {
+            "last_seen_at": {
+              "$date": "2099-01-16T17:30:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2099-01-16T17:30:00.000Z"
+            }
+          },
+          "$addToSet": {
+            "steps_reached": "first_activation"
+          }
+        },
+        "upsert": false,
+        "multi": true
+      },
+      {
+        "op": "update",
+        "collection": "referralvisits",
+        "filter": {
+          "consent_granted": true,
+          "converted_user_id": {
+            "$oid": "646703000000000000000003"
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2099-01-16T17:30:00.000Z"
+            }
+          },
+          "$push": {
+            "trail": {
+              "$each": [
+                {
+                  "step": "first_activation",
+                  "at": {
+                    "$date": "2099-01-16T17:30:00.000Z"
+                  }
+                }
+              ],
+              "$slice": -50
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true
+      },
+      {
+        "concurrent": [
+          {
+            "op": "find",
+            "collection": "affiliate_mint_reservations",
+            "filter": {
+              "status": {
+                "$in": [
+                  "provider_succeeded",
+                  "committed"
+                ]
+              },
+              "user_id": {
+                "$oid": "646703000000000000000004"
+              }
+            },
+            "limit": 1,
+            "sort": null,
+            "projection": null
+          },
+          {
+            "op": "find",
+            "collection": "conversions",
+            "filter": {
+              "conversion_status": {
+                "$in": [
+                  "approved",
+                  "paid"
+                ]
+              },
+              "user_id": {
+                "$oid": "646703000000000000000004"
+              }
+            },
+            "limit": 1,
+            "sort": null,
+            "projection": null
+          },
+          {
+            "op": "find",
+            "collection": "users",
+            "filter": {
+              "_id": {
+                "$oid": "646703000000000000000004"
+              }
+            },
+            "limit": 1,
+            "sort": null,
+            "projection": {
+              "verified_phone_e164": 1
+            }
+          }
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "referralvisits",
+        "filter": {
+          "converted_user_id": {
+            "$oid": "646703000000000000000004"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "update",
+        "collection": "referralvisits",
+        "filter": {
+          "converted_user_id": {
+            "$oid": "646703000000000000000004"
+          }
+        },
+        "update": {
+          "$set": {
+            "last_seen_at": {
+              "$date": "2099-01-16T17:30:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2099-01-16T17:30:00.000Z"
+            }
+          },
+          "$addToSet": {
+            "steps_reached": "first_activation"
+          }
+        },
+        "upsert": false,
+        "multi": true
+      },
+      {
+        "op": "update",
+        "collection": "referralvisits",
+        "filter": {
+          "consent_granted": true,
+          "converted_user_id": {
+            "$oid": "646703000000000000000004"
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2099-01-16T17:30:00.000Z"
+            }
+          },
+          "$push": {
+            "trail": {
+              "$each": [
+                {
+                  "step": "first_activation",
+                  "at": {
+                    "$date": "2099-01-16T17:30:00.000Z"
+                  }
+                }
+              ],
+              "$slice": -50
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true
+      },
+      {
+        "op": "find",
+        "collection": "referralvisits",
+        "filter": {
+          "converted_user_id": {
+            "$oid": "646703000000000000000004"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "update",
+        "collection": "referralvisits",
+        "filter": {
+          "converted_user_id": {
+            "$oid": "646703000000000000000004"
+          }
+        },
+        "update": {
+          "$set": {
+            "last_seen_at": {
+              "$date": "2099-01-16T17:30:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2099-01-16T17:30:00.000Z"
+            }
+          },
+          "$addToSet": {
+            "steps_reached": "first_conversion_approved"
+          }
+        },
+        "upsert": false,
+        "multi": true
+      },
+      {
+        "op": "update",
+        "collection": "referralvisits",
+        "filter": {
+          "consent_granted": true,
+          "converted_user_id": {
+            "$oid": "646703000000000000000004"
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2099-01-16T17:30:00.000Z"
+            }
+          },
+          "$push": {
+            "trail": {
+              "$each": [
+                {
+                  "step": "first_conversion_approved",
+                  "at": {
+                    "$date": "2099-01-16T17:30:00.000Z"
+                  }
+                }
+              ],
+              "$slice": -50
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true
+      },
+      {
+        "concurrent": [
+          {
+            "op": "find",
+            "collection": "affiliate_mint_reservations",
+            "filter": {
+              "status": {
+                "$in": [
+                  "provider_succeeded",
+                  "committed"
+                ]
+              },
+              "user_id": {
+                "$oid": "646703000000000000000005"
+              }
+            },
+            "limit": 1,
+            "sort": null,
+            "projection": null
+          },
+          {
+            "op": "find",
+            "collection": "conversions",
+            "filter": {
+              "conversion_status": {
+                "$in": [
+                  "approved",
+                  "paid"
+                ]
+              },
+              "user_id": {
+                "$oid": "646703000000000000000005"
+              }
+            },
+            "limit": 1,
+            "sort": null,
+            "projection": null
+          },
+          {
+            "op": "find",
+            "collection": "users",
+            "filter": {
+              "_id": {
+                "$oid": "646703000000000000000005"
+              }
+            },
+            "limit": 1,
+            "sort": null,
+            "projection": {
+              "verified_phone_e164": 1
+            }
+          }
+        ]
+      }
+    ],
+    "serviceRuns": 1,
+    "logs": [
+      {
+        "level": "log",
+        "message": "Referral reconcile (apply): examined=0 pointsQueued=0 creditable=0 credited=0 unknownCode=0 selfReferral=0 referralCycle=0 alreadyReferred=0 invitations=4 | friends=3 stepsClaimed=4"
+      }
+    ],
+    "users": [],
+    "visits": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646703000000000000000015"
+          },
+          "view_id": "fixture-view-21",
+          "referral_code": "K7M2QX",
+          "link_shape": "ref",
+          "consent_granted": false,
+          "device": "ios",
+          "first_seen_at": {
+            "$date": "2099-01-10T05:00:00.000Z"
+          },
+          "last_seen_at": {
+            "$date": "2099-01-16T17:30:00.000Z"
+          },
+          "converted_at": {
+            "$date": "2099-01-10T05:00:00.000Z"
+          },
+          "converted_user_id": {
+            "$oid": "646703000000000000000003"
+          },
+          "steps_reached": [
+            "signup_completed",
+            "phone_verified",
+            "first_activation"
+          ],
+          "trail": [],
+          "createdAt": {
+            "$date": "2099-01-10T04:59:59.999Z"
+          },
+          "updatedAt": {
+            "$date": "2099-01-16T17:30:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646703000000000000000016"
+          },
+          "view_id": "fixture-view-22",
+          "referral_code": "K7M2QX",
+          "link_shape": "ref",
+          "consent_granted": true,
+          "device": "android",
+          "first_seen_at": {
+            "$date": "2099-01-10T04:59:59.999Z"
+          },
+          "last_seen_at": {
+            "$date": "2099-01-16T17:30:00.000Z"
+          },
+          "converted_at": {
+            "$date": "2099-01-10T05:00:00.000Z"
+          },
+          "converted_user_id": {
+            "$oid": "646703000000000000000003"
+          },
+          "steps_reached": [
+            "signup_completed",
+            "phone_verified",
+            "first_activation"
+          ],
+          "trail": [
+            {
+              "step": "phone_verified",
+              "at": {
+                "$date": "2099-01-15T17:30:00.000Z"
+              }
+            },
+            {
+              "step": "first_activation",
+              "at": {
+                "$date": "2099-01-15T17:30:00.000Z"
+              }
+            },
+            {
+              "step": "phone_verified",
+              "at": {
+                "$date": "2099-01-16T17:30:00.000Z"
+              }
+            },
+            {
+              "step": "first_activation",
+              "at": {
+                "$date": "2099-01-16T17:30:00.000Z"
+              }
+            }
+          ],
+          "createdAt": {
+            "$date": "2099-01-10T04:59:59.999Z"
+          },
+          "updatedAt": {
+            "$date": "2099-01-16T17:30:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646703000000000000000017"
+          },
+          "view_id": "fixture-view-23",
+          "referral_code": "646703000000000000000002",
+          "link_shape": "referral_id",
+          "consent_granted": true,
+          "device": "android",
+          "first_seen_at": {
+            "$date": "2099-01-10T04:59:59.999Z"
+          },
+          "last_seen_at": {
+            "$date": "2099-01-16T17:30:00.000Z"
+          },
+          "converted_at": {
+            "$date": "2099-01-10T05:00:00.000Z"
+          },
+          "converted_user_id": {
+            "$oid": "646703000000000000000004"
+          },
+          "steps_reached": [
+            "signup_completed",
+            "first_activation",
+            "first_conversion_approved"
+          ],
+          "trail": [
+            {
+              "step": "first_activation",
+              "at": {
+                "$date": "2099-01-15T17:30:00.000Z"
+              }
+            },
+            {
+              "step": "first_conversion_approved",
+              "at": {
+                "$date": "2099-01-15T17:30:00.000Z"
+              }
+            },
+            {
+              "step": "first_activation",
+              "at": {
+                "$date": "2099-01-16T17:30:00.000Z"
+              }
+            },
+            {
+              "step": "first_conversion_approved",
+              "at": {
+                "$date": "2099-01-16T17:30:00.000Z"
+              }
+            }
+          ],
+          "createdAt": {
+            "$date": "2099-01-10T04:59:59.999Z"
+          },
+          "updatedAt": {
+            "$date": "2099-01-16T17:30:00.000Z"
+          }
+        }
+      }
+    ],
+    "funnels": [],
+    "claims": [],
+    "outbox": [],
+    "activations": [],
+    "conversions": []
+  }
+}
