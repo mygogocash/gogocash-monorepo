@@ -728,7 +728,7 @@ export function describeCustomerBillingPortContracts(
 
     async function seed(...extra: Row[]): Promise<void> {
       await h.storeMembers(...memberAccounts());
-      await h.prepareLedger([]);
+      await h.prepareLedger(CONTRACT_LEDGER_INDEXES);
       await h.storeLedgerRows(...Object.values(rows), ...extra);
     }
 

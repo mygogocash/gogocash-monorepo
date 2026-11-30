@@ -19,6 +19,11 @@ import { BrandTermsVersion } from 'src/withdraw/schemas/brand-terms-version.sche
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 
 import { BrandCategoryResolver } from './brand-category-resolver';
+import {
+  BRAND_COUNTRIES_PORT_PROVIDER,
+  MongoBrandCountriesAdapter,
+} from './brand-countries.mongo.adapter';
+import { BrandCountriesPort } from './brand-countries.port';
 import { BrandCountriesService } from './brand-countries.service';
 import { BrandModule } from './brand.module';
 import { BrandService } from './brand.service';
@@ -42,7 +47,11 @@ describe('Brand create gaps wiring (#4365)', () => {
       BrandModule,
     ) as unknown[];
     expect(providers).toEqual(
-      expect.arrayContaining([BrandCategoryResolver, BrandCountriesService]),
+      expect.arrayContaining([
+        BrandCategoryResolver,
+        BrandCountriesService,
+        BRAND_COUNTRIES_PORT_PROVIDER,
+      ]),
     );
   });
 
@@ -82,6 +91,7 @@ describe('Brand create gaps wiring (#4365)', () => {
         BrandService,
         BrandCategoryResolver,
         BrandCountriesService,
+        BRAND_COUNTRIES_PORT_PROVIDER,
         ...models,
         ...services,
         { provide: getModelToken(Category.name), useValue: categoryModel },
@@ -104,5 +114,17 @@ describe('Brand create gaps wiring (#4365)', () => {
     expect(
       (brandCountries as unknown as { countries: unknown }).countries,
     ).toBe(countries);
+    // #6464 Part 3: the country service reads brands through the port.
+    const port = moduleRef.get(BrandCountriesPort);
+    expect(port).toBeInstanceOf(MongoBrandCountriesAdapter);
+    expect((brandCountries as unknown as { port: unknown }).port).toBe(port);
+    // Each model token reaches its own slot (a distinct stand-in per token).
+    const injected = port as unknown as {
+      brandModel: unknown;
+      offerModel: unknown;
+    };
+    expect(injected.brandModel).toBe(moduleRef.get(getModelToken(Brand.name)));
+    expect(injected.offerModel).toBe(moduleRef.get(getModelToken(Offer.name)));
+    expect(injected.brandModel).not.toBe(injected.offerModel);
   });
 });

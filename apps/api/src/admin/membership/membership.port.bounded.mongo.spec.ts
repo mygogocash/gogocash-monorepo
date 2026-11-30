@@ -58,6 +58,7 @@ describeLocalMongo(
       for (const model of [users, tiers, memberships] as Model<unknown>[]) {
         await model.createCollection();
       }
+      await memberships.createIndexes();
       for (const n of [1, 2]) {
         const member = new Types.ObjectId();
         await users.collection.insertOne({

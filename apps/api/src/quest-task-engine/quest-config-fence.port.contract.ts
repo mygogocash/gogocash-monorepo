@@ -77,6 +77,7 @@ export function fenceFixtures(): FenceFixtures {
     points: [
       { idempotency_key: `quest:${FENCE_TEST_QUEST}:task:synthetic` },
       { idempotency_key: `old:quest:${OTHER}:task:synthetic` },
+      { idempotency_key: `quest:${OTHER}:taskx:synthetic` },
     ],
     accounts: [{ occurred_at: END }],
     conversions: [
@@ -229,14 +230,14 @@ export function describeQuestConfigFencePortContract(
       expect(await readStamps()).toEqual(stamps);
 
       for (const id of [FENCE_TEST_QUEST, EXPLICIT_NULL]) {
-        await expect(freeze(id, 4)).resolves.toBe(true);
+        await expect(freeze(id, 4, END, AFTER)).resolves.toBe(true);
         stamps.set(id, {
-          frozenAt: END,
+          frozenAt: AFTER,
           frozenRevision: 4,
           frozenReason: 'outbox',
         });
         expect(await readStamps()).toEqual(stamps);
-        await expect(freeze(id, 4, END, AFTER)).resolves.toBe(false);
+        await expect(freeze(id, 4)).resolves.toBe(false);
         expect(await readStamps()).toEqual(stamps);
       }
     });

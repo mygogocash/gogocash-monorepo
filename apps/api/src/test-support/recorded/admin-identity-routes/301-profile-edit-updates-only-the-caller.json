@@ -1,0 +1,357 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/profile",
+    "body": {
+      "username": "  Updated Operator  "
+    },
+    "headers": {
+      "authorization": "Bearer <token signed with the recorded secret {\"alg\":\"HS256\",\"typ\":\"JWT\"}.{\"sub\":\"13a086000000000000000003\",\"typ\":\"admin_access\",\"session_channel\":\"web\",\"session_version\":0,\"iat\":4098420060,\"exp\":4098420960}>"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "531",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"213-efWCe2bwd7vIKz6K+SvbGSB8Vk8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "13a086000000000000000003",
+      "username": "Updated Operator",
+      "email": "<address viewer>",
+      "role": "viewer",
+      "scope": {
+        "kind": "country",
+        "countryCodes": [
+          "TH"
+        ]
+      },
+      "session_version": 0,
+      "updatedAt": "2099-11-15T10:01:00.000Z",
+      "countrySet": [
+        "TH"
+      ],
+      "permissions": [
+        "dashboard:view",
+        "activity:view",
+        "users:view",
+        "adminUsers:view",
+        "brands:view",
+        "withdraw:view",
+        "fee:view",
+        "conversion:view",
+        "banner:view",
+        "catalog:view",
+        "inventory:view",
+        "orders:view",
+        "payments:view",
+        "coupon:view",
+        "quest:view",
+        "partner:view",
+        "inbox:view",
+        "notification:view"
+      ]
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "13a086000000000000000003"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "email": 1,
+          "username": 1,
+          "role": 1,
+          "session_version": 1,
+          "scope": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "rate_limit_hits",
+        "filter": {
+          "_id": "/admin/profile::127.0.0.1",
+          "$expr": {
+            "$lt": [
+              {
+                "$size": {
+                  "$filter": {
+                    "input": {
+                      "$ifNull": [
+                        "$hits",
+                        []
+                      ]
+                    },
+                    "as": "h",
+                    "cond": {
+                      "$gt": [
+                        "$$h",
+                        4098420000000
+                      ]
+                    }
+                  }
+                }
+              },
+              10
+            ]
+          }
+        },
+        "update": [
+          {
+            "$set": {
+              "hits": {
+                "$concatArrays": [
+                  {
+                    "$filter": {
+                      "input": {
+                        "$ifNull": [
+                          "$hits",
+                          []
+                        ]
+                      },
+                      "as": "h",
+                      "cond": {
+                        "$gt": [
+                          "$$h",
+                          4098420000000
+                        ]
+                      }
+                    }
+                  },
+                  [
+                    4098420060000
+                  ]
+                ]
+              },
+              "expiresAt": {
+                "$date": "2099-11-15T11:01:00.000Z"
+              }
+            }
+          }
+        ],
+        "upsert": false,
+        "new": true,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "rate_limit_hits",
+        "filter": {
+          "_id": "/admin/profile::127.0.0.1"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "rate_limit_hits",
+        "document": {
+          "hits": [
+            4098420060000
+          ],
+          "expiresAt": {
+            "$date": "2099-11-15T11:01:00.000Z"
+          }
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "13a086000000000000000003"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "email": 1,
+          "username": 1,
+          "role": 1,
+          "session_version": 1,
+          "scope": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "13a086000000000000000003"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "password": 0
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "13a086000000000000000003"
+          }
+        },
+        "update": {
+          "$set": {
+            "username": "Updated Operator",
+            "updatedAt": {
+              "$date": "2099-11-15T10:01:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2099-11-15T10:01:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "13a086000000000000000003",
+          "actor_label": "Thailand Viewer",
+          "action": "admin_user.profile_updated",
+          "entity_type": "admin_user",
+          "entity_id": "13a086000000000000000003",
+          "summary": "Updated display name for admin user <address viewer>",
+          "metadata": {
+            "email": "<address viewer>",
+            "previous_username": "Thailand Viewer",
+            "username": "Updated Operator"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_roles",
+        "filter": {
+          "roleId": "viewer",
+          "system": false
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}",
+      "find admin_roles {\"find\":\"admin_roles\",\"filter\":{\"roleId\":\"viewer\",\"system\":false},\"limit\":1,\"singleBatch\":true}",
+      "find rate_limit_hits {\"find\":\"rate_limit_hits\",\"filter\":{\"_id\":\"/admin/profile::127.0.0.1\"},\"limit\":1,\"singleBatch\":true}",
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"13a086000000000000000003\"}},\"projection\":{\"email\":1,\"username\":1,\"role\":1,\"session_version\":1,\"scope\":1},\"limit\":1,\"singleBatch\":true}",
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"13a086000000000000000003\"}},\"projection\":{\"email\":1,\"username\":1,\"role\":1,\"session_version\":1,\"scope\":1},\"limit\":1,\"singleBatch\":true}",
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"13a086000000000000000003\"}},\"projection\":{\"password\":0},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify rate_limit_hits {\"findAndModify\":\"rate_limit_hits\",\"query\":{\"_id\":\"/admin/profile::127.0.0.1\",\"$expr\":{\"$lt\":[{\"$size\":{\"$filter\":{\"input\":{\"$ifNull\":[\"$hits\",[]]},\"as\":\"h\",\"cond\":{\"$gt\":[\"$$h\",4098420000000]}}}},10]}},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":[{\"$set\":{\"hits\":{\"$concatArrays\":[{\"$filter\":{\"input\":{\"$ifNull\":[\"$hits\",[]]},\"as\":\"h\",\"cond\":{\"$gt\":[\"$$h\",4098420000000]}}},[4098420060000]]},\"expiresAt\":{\"$date\":\"2099-11-15T11:01:00.000Z\"}}}]}",
+      "findAndModify useradmins {\"findAndModify\":\"useradmins\",\"query\":{\"_id\":{\"$oid\":\"13a086000000000000000003\"}},\"remove\":false,\"new\":true,\"upsert\":false,\"fields\":{\"password\":0},\"update\":{\"$set\":{\"username\":\"Updated Operator\",\"updatedAt\":{\"$date\":\"2099-11-15T10:01:00.000Z\"}}}}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T10:01:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"13a086000000000000000003\",\"actor_label\":\"Thailand Viewer\",\"action\":\"admin_user.profile_updated\",\"entity_type\":\"admin_user\",\"entity_id\":\"13a086000000000000000003\",\"summary\":\"Updated display name for admin user <address viewer>\",\"metadata\":{\"email\":\"<address viewer>\",\"previous_username\":\"Thailand Viewer\",\"username\":\"Updated Operator\"},\"_id\":{\"$oid\":\"f448ed5c01030a0103000001\"},\"__v\":0}],\"ordered\":true}",
+      "insert rate_limit_hits {\"insert\":\"rate_limit_hits\",\"documents\":[{\"_id\":\"/admin/profile::127.0.0.1\",\"hits\":[4098420060000],\"expiresAt\":{\"$date\":\"2099-11-15T11:01:00.000Z\"}}],\"ordered\":true}"
+    ],
+    "rows": {
+      "useradmins": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "13a086000000000000000003"
+            },
+            "email": "<address viewer>",
+            "password": "<bcrypt cost 10 of initial password>",
+            "role": "viewer",
+            "scope": {
+              "countryCodes": [
+                "TH"
+              ],
+              "kind": "country"
+            },
+            "session_version": 0,
+            "updatedAt": {
+              "$date": "2099-11-15T10:01:00.000Z"
+            },
+            "username": "Updated Operator"
+          }
+        }
+      ],
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f448ed5c01030a0103000001"
+            },
+            "action": "admin_user.profile_updated",
+            "actor_id": "13a086000000000000000003",
+            "actor_label": "Thailand Viewer",
+            "actor_type": "admin",
+            "entity_id": "13a086000000000000000003",
+            "entity_type": "admin_user",
+            "metadata": {
+              "email": "<address viewer>",
+              "previous_username": "Thailand Viewer",
+              "username": "Updated Operator"
+            },
+            "occurred_at": {
+              "$date": "2099-11-15T10:01:00.000Z"
+            },
+            "summary": "Updated display name for admin user <address viewer>"
+          }
+        }
+      ],
+      "rate_limit_hits": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": "/admin/profile::127.0.0.1",
+            "expiresAt": {
+              "$date": "2099-11-15T11:01:00.000Z"
+            },
+            "hits": [
+              4098420060000
+            ]
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "email": []
+  }
+}
