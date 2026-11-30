@@ -1,6 +1,6 @@
 import type { PushNotificationPayload } from '@gogocash/contracts';
 import { Injectable, Logger, Optional } from '@nestjs/common';
-import webpush from 'web-push';
+import { sendNotification, type PushSubscription } from 'web-push';
 
 import {
   maskPushToken,
@@ -19,7 +19,7 @@ import {
 
 /** The one `web-push` call this adapter makes, so a spec can substitute it. */
 export type WebPushSender = (args: {
-  subscription: webpush.PushSubscription;
+  subscription: PushSubscription;
   payload: string;
   credentials: WebPushCredentials;
 }) => Promise<void>;
@@ -74,7 +74,7 @@ export class WebPushAdapter implements PushTransportAdapter {
       payload,
       credentials,
     }) => {
-      await webpush.sendNotification(subscription, payload, {
+      await sendNotification(subscription, payload, {
         TTL: DEFAULT_TTL_SECONDS,
         // Passed per call rather than through `setVapidDetails`, which mutates
         // module-level state in `web-push`: a process-wide default is a
