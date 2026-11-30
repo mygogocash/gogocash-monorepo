@@ -1,0 +1,45 @@
+{
+  "file": "user/user-erasure.mongo.adapter.ts",
+  "module": "user",
+  "calls": 7,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "DataExportClaim",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "NotificationDelivery",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "NotificationPreference",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "PushDevice",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "PushOutbox",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "QuestTaskActivity",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "WithdrawMethod",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

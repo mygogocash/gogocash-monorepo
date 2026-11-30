@@ -18,6 +18,21 @@ import { User } from './schemas/user.schema';
 import { MongoUserAccountAdapter } from './user-account.mongo.adapter';
 import { UserAccountPort } from './user-account.port';
 import { UserService } from './user.service';
+import { SpendDataErasureService } from './spend-data-erasure.service';
+import { MERGED_LIST_PROJECTION } from './merged-account';
+import { FakeUserErasure } from './user-erasure.fake';
+import { UserErasurePort } from './user-erasure.port';
+
+jest.mock('src/analytics/actor-key', () => ({
+  actorKeyForUserId: () => 'fixture-actor-key',
+}));
+jest.mock('src/auth/firebase-admin.provider', () => ({
+  ...jest.requireActual('src/auth/firebase-admin.provider'),
+  hasFirebasePrivilegedCredential: () => true,
+  getAdminAuth: () => {
+    throw new Error('Unexpected Firebase call in erasure wiring');
+  },
+}));
 
 /**
  * #6399 Part 7a, fix round 1 (M3): each of the 17 member identity methods
@@ -88,6 +103,11 @@ function recordingPort(answers: PortAnswers) {
     });
   };
   const port = {
+    findMany: answer('findMany'),
+    findManyLean: answer('findManyLean'),
+    findByIdLean: answer('findByIdLean'),
+    updateOne: answer('updateOne'),
+    updateMany: answer('updateMany'),
     findOne: answer('findOne'),
     findById: answer('findById'),
     findByIdSelect: answer('findByIdSelect'),
@@ -110,7 +130,8 @@ async function built(answers: PortAnswers = {}) {
   const media = {
     tag: 'stored-media',
     replace: jest.fn(() => Promise.resolve('local-media:new-avatar.jpg')),
-    isStoredInFolder: jest.fn(() => false),
+    isStoredInFolder: jest.fn((_avatar: unknown) => false),
+    deleteStoredInFolderStrict: jest.fn(async () => true),
     getReadableStream: jest.fn(() => Promise.resolve('avatar-stream')),
   };
   const leanQuery = (result: unknown) => ({
@@ -135,11 +156,14 @@ async function built(answers: PortAnswers = {}) {
       { provide: StoredMediaService, useValue: media },
       {
         provide: GoGoPassAccountLifecycleService,
-        useValue: { tag: 'gogopass-lifecycle' },
+        useValue: { prepareAnonymization: async () => undefined },
       },
       {
         provide: getModelToken(ReferralVisit.name),
-        useValue: { find: () => leanQuery([]) },
+        useValue: {
+          find: () => leanQuery([]),
+          deleteMany: async () => ({ deletedCount: 0 }),
+        },
       },
       {
         provide: getModelToken(ReferralShare.name),
@@ -151,6 +175,11 @@ async function built(answers: PortAnswers = {}) {
       },
       { provide: QuestOutboxPort, useValue: { tag: 'quest-outbox' } },
       { provide: UserAccountPort, useValue: port },
+      { provide: UserErasurePort, useValue: new FakeUserErasure([], []) },
+      {
+        provide: SpendDataErasureService,
+        useValue: { purgeForUser: async () => undefined },
+      },
     ],
   }).compile();
   return { service: moduleRef.get(UserService), port, calls, touched, media };
@@ -698,5 +727,159 @@ describe('UserService member identity methods call the account port only (#6399 
     const held = (service as unknown as { userAccountPort: unknown })
       .userAccountPort;
     expect(held).toBe(port);
+  });
+});
+
+describe('UserService erasure uses the account port', () => {
+  it('routes all 14 User sites through the injected account port', async () => {
+    const child = new Types.ObjectId();
+    const follower = new Types.ObjectId();
+    const otherKept = new Types.ObjectId();
+    const previous = new Types.ObjectId();
+    const avatar = 'fixture-avatar.png';
+    const phone = '+66000000011';
+    const { service, calls, touched, media } = await built({
+      findMany: [
+        [{ _id: previous, firebase_uid_pending_delete: 'uid-1' }],
+        [
+          { _id: MEMBER, avatar_url: avatar, verified_phone_e164: phone },
+          { _id: follower },
+        ],
+        [{ _id: child }],
+      ],
+      findManyLean: [
+        [
+          { _id: MEMBER, merged_account_ids: [child] },
+          {
+            _id: follower,
+            merged_into_user_id: otherKept,
+            deletion_follows_user_id: otherKept,
+          },
+        ],
+        [{ _id: child, merged_into_user_id: MEMBER }],
+      ],
+      findByIdLean: [{ deletion_scheduled_for: NOW }, null],
+      exists: [true, true, true],
+    });
+    media.isStoredInFolder.mockImplementation((url) => url === avatar);
+    const callbacks: string[] = [];
+    service.setAccountClosurePayoutSweep(async () => {
+      callbacks.push(
+        ...calls.map(([method]) => String(method)),
+        'payout sweep',
+      );
+    });
+
+    await expect(service.purgeDueAccountDeletions(NOW)).resolves.toBe(2);
+    expect(touched).toEqual([]);
+    expect(callbacks).toEqual(['payout sweep']);
+    const pending = { deletion_scheduled_for: 1, anonymized_at: 1 };
+    expect(calls).toEqual([
+      [
+        'findMany',
+        {
+          $or: [
+            { 'firebase_uids_pending_delete.0': { $exists: true } },
+            { firebase_uid_pending_delete: { $type: 'string' } },
+            { 'firebase_phones_pending_lookup.0': { $exists: true } },
+          ],
+        },
+        {
+          firebase_uids_pending_delete: 1,
+          firebase_uid_pending_delete: 1,
+          firebase_phones_pending_lookup: 1,
+          id_firebase: 1,
+          id_google: 1,
+          id_facebook: 1,
+          id_password: 1,
+        },
+      ],
+      [
+        'exists',
+        { _id: { $ne: previous }, anonymized_at: null, $or: LOGIN_CLAUSES },
+      ],
+      [
+        'updateOne',
+        { _id: previous },
+        {
+          $unset: {
+            firebase_uid_pending_delete: '',
+            firebase_uids_pending_delete: '',
+          },
+        },
+      ],
+      [
+        'findMany',
+        {
+          deletion_scheduled_for: { $lte: NOW, $ne: null },
+          anonymized_at: null,
+        },
+      ],
+      [
+        'findManyLean',
+        { _id: { $in: [MEMBER, follower] } },
+        {
+          _id: 1,
+          merged_into_user_id: 1,
+          merged_account_ids: 1,
+          deletion_follows_user_id: 1,
+        },
+      ],
+      ['findManyLean', { _id: { $in: [child] } }, MERGED_LIST_PROJECTION],
+      [
+        'updateOne',
+        { _id: child, anonymized_at: null, deletion_requested_at: null },
+        {
+          $set: {
+            deletion_requested_at: NOW,
+            deletion_scheduled_for: NOW,
+            deletion_follows_user_id: MEMBER,
+          },
+        },
+      ],
+      ['findMany', { _id: { $in: [child] }, anonymized_at: null }],
+      ['findByIdLean', MEMBER, pending],
+      ['findByIdLean', otherKept, pending],
+      [
+        'updateMany',
+        {
+          _id: { $in: [follower] },
+          anonymized_at: null,
+          deletion_follows_user_id: otherKept,
+        },
+        {
+          $set: { deletion_requested_at: null, deletion_scheduled_for: null },
+          $unset: { deletion_follows_user_id: '' },
+        },
+      ],
+      [
+        'exists',
+        {
+          _id: { $ne: MEMBER },
+          anonymized_at: null,
+          $or: [
+            { verified_phone_e164: phone },
+            { mobile: { $in: [phone, '0000000011'] } },
+          ],
+        },
+      ],
+      ['exists', { _id: { $ne: MEMBER }, avatar_url: avatar }],
+      [
+        'updateOne',
+        { _id: MEMBER },
+        expect.objectContaining({
+          $set: expect.objectContaining({ anonymized_at: NOW }),
+        }),
+        { strict: false },
+      ],
+      [
+        'updateOne',
+        { _id: child },
+        expect.objectContaining({
+          $set: expect.objectContaining({ anonymized_at: NOW }),
+        }),
+        { strict: false },
+      ],
+    ]);
   });
 });

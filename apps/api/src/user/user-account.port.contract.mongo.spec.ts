@@ -111,6 +111,8 @@ describeLocalMongo('MongoUserAccountAdapter on a real MongoDB (#6399)', () => {
         }),
         findByIdAndUpdate: reject,
         findOneAndUpdate: reject,
+        updateOne: reject,
+        updateMany: reject,
       };
       return new MongoUserAccountAdapter(model as never);
     },
@@ -182,6 +184,27 @@ describeLocalMongo('MongoUserAccountAdapter on a real MongoDB (#6399)', () => {
     const find = seen.find((command) => command.filter);
     expect(find?.projection).toBeUndefined();
     expect(find?.sort).toBeUndefined();
+  });
+
+  it('sends the erasure reads without a sort and projects only when asked', async () => {
+    const seen: Record<string, unknown>[] = [];
+    const listen = (event: { command: Record<string, unknown> }) => {
+      if (event.command.find === 'users') seen.push(event.command);
+    };
+    const filter = { deletion_scheduled_for: { $ne: null } };
+    const projection = { id_password: 1 } as const;
+    connection.on('commandStarted', listen);
+    try {
+      await port.findMany(filter);
+      await port.findMany(filter, projection);
+    } finally {
+      connection.off('commandStarted', listen);
+    }
+    expect(seen).toHaveLength(2);
+    expect(seen[0]).toMatchObject({ filter });
+    expect(seen[0]).not.toHaveProperty('projection');
+    expect(seen[1]).toMatchObject({ filter, projection });
+    for (const command of seen) expect(command).not.toHaveProperty('sort');
   });
 
   it('sends the old page and first-row options and counts without a limit', async () => {
