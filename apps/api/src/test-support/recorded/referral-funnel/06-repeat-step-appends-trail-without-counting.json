@@ -1,0 +1,139 @@
+{
+  "call": {
+    "method": "post",
+    "route": "referral-step",
+    "consentId": "c_fixture_installAlpha",
+    "userAgent": "Fixture Android Mobile",
+    "body": {
+      "value": "K7M2QX",
+      "step": "signup_started"
+    }
+  },
+  "output": {
+    "status": 202,
+    "body": {
+      "recorded": true
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "referralvisits",
+        "filter": {
+          "referral_code": "K7M2QX",
+          "view_id": "c:a5b6b4f7882d3af1e727a03fc3b81af6",
+          "converted_user_id": {
+            "$exists": false
+          }
+        },
+        "update": {
+          "$setOnInsert": {
+            "first_seen_at": {
+              "$date": "2099-01-15T17:30:00.000Z"
+            },
+            "link_shape": null,
+            "createdAt": {
+              "$date": "2099-01-15T17:30:00.000Z"
+            },
+            "__v": 0
+          },
+          "$push": {
+            "trail": {
+              "$each": [
+                {
+                  "step": "signup_started",
+                  "at": {
+                    "$date": "2099-01-15T17:30:00.000Z"
+                  }
+                }
+              ],
+              "$slice": -50
+            }
+          },
+          "$set": {
+            "consent_granted": true,
+            "device": "android",
+            "last_seen_at": {
+              "$date": "2099-01-15T17:30:00.000Z"
+            },
+            "expires_at": {
+              "$date": "2099-04-15T17:30:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2099-01-15T17:30:00.000Z"
+            }
+          },
+          "$addToSet": {
+            "steps_reached": "signup_started"
+          }
+        },
+        "upsert": true,
+        "new": false
+      }
+    ],
+    "logs": [],
+    "consent": {
+      "grantedPurposes": [
+        [
+          {
+            "consentId": "c_fixture_installAlpha"
+          }
+        ]
+      ],
+      "detach": []
+    },
+    "referrallinkopens": [],
+    "referralvisits": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "0f000000000000000000000a"
+          },
+          "view_id": "c:a5b6b4f7882d3af1e727a03fc3b81af6",
+          "referral_code": "K7M2QX",
+          "link_shape": "ref",
+          "consent_granted": true,
+          "device": "android",
+          "steps_reached": [
+            "link_opened",
+            "signup_started"
+          ],
+          "trail": [
+            {
+              "at": {
+                "$date": "2099-01-15T16:59:59.999Z"
+              },
+              "step": "link_opened"
+            },
+            {
+              "step": "signup_started",
+              "at": {
+                "$date": "2099-01-15T17:30:00.000Z"
+              }
+            }
+          ],
+          "first_seen_at": {
+            "$date": "2099-01-15T16:59:59.999Z"
+          },
+          "last_seen_at": {
+            "$date": "2099-01-15T17:30:00.000Z"
+          },
+          "expires_at": {
+            "$date": "2099-04-15T17:30:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2099-01-15T16:59:59.999Z"
+          },
+          "updatedAt": {
+            "$date": "2099-01-15T17:30:00.000Z"
+          }
+        }
+      }
+    ],
+    "referralfunneldays": [],
+    "referralshares": [],
+    "users": []
+  }
+}
