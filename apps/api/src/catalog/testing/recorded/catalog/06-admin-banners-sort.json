@@ -1,0 +1,73 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/catalog/banners?placement=home_hero&limit=2"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "636",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"27c-yrSNTjk4C9J6r71W9vgT0EhyvFM\"",
+      "x-powered-by": "Express"
+    },
+    "body": [
+      {
+        "_id": "000000000000000000646421",
+        "title": "Tea promotion",
+        "placement": "home_hero",
+        "image_url": "https://media.example.invalid/tea.webp",
+        "locale": "th",
+        "priority": 10,
+        "status": "published",
+        "createdAt": "2099-04-04T04:00:00.000Z",
+        "updatedAt": "2099-04-04T04:00:00.000Z",
+        "created_by": "fixture-editor",
+        "ends_at": "2099-04-06T04:00:00.000Z"
+      },
+      {
+        "_id": "000000000000000000646423",
+        "title": "Future banner",
+        "placement": "home_hero",
+        "image_url": "https://media.example.invalid/future.webp",
+        "locale": "th",
+        "priority": 90,
+        "status": "published",
+        "starts_at": "2099-04-06T04:00:00.000Z",
+        "createdAt": "2099-04-03T04:00:00.000Z",
+        "updatedAt": "2099-04-03T04:00:00.000Z"
+      }
+    ]
+  },
+  "effects": {
+    "activity": [],
+    "banners": [],
+    "brands": [],
+    "products": [],
+    "carts": [],
+    "orders": [],
+    "attempts": [],
+    "reservations": [],
+    "checkouts": [],
+    "webhooks": [],
+    "uploads": [],
+    "commands": [
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "catalog_banners",
+        "filter": {
+          "placement": "home_hero"
+        },
+        "sort": [
+          [
+            "updatedAt",
+            -1
+          ]
+        ],
+        "limit": 2
+      }
+    ]
+  }
+}

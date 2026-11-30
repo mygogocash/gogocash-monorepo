@@ -28,6 +28,10 @@ import {
   QuestFxRateProvider,
 } from '../src/quest-task-engine/quest-fx-rate.provider';
 import { QuestOutboxConsumerService } from '../src/quest-task-engine/quest-outbox-consumer.service';
+import {
+  QUEST_CONFIG_FENCE_PORT_PROVIDER,
+  QUEST_CONFIG_TRANSACTION_PORT_PROVIDER,
+} from '../src/quest-task-engine/quest-config-fence.mongo.adapter';
 import { QuestRevisionFenceService } from '../src/quest-task-engine/quest-revision-fence.service';
 import { QUEST_TASK_AWARDS_PORT_PROVIDER } from '../src/quest-task-engine/quest-task-awards.mongo.adapter';
 import { QuestTaskProgressService } from '../src/quest-task-engine/quest-task-progress.service';
@@ -632,6 +636,8 @@ suite('Quest task-v2 — real MongoDB 8 rs0', () => {
       ],
       providers: [
         QuestTaskTransactionService,
+        QUEST_CONFIG_FENCE_PORT_PROVIDER,
+        QUEST_CONFIG_TRANSACTION_PORT_PROVIDER,
         QuestRevisionFenceService,
         ACCOUNT_REGISTRATION_PORT_PROVIDER,
         AccountRegistrationService,

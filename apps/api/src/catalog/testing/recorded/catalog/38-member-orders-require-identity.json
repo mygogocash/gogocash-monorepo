@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/commerce/orders"
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "108",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"6c-gdhBKFhLglwnn2ahVgHsCcgo6LM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "Unauthorized",
+      "timestamp": "2099-04-05T04:00:00.000Z",
+      "path": "/commerce/orders"
+    }
+  },
+  "effects": {
+    "activity": [],
+    "banners": [],
+    "brands": [],
+    "products": [],
+    "carts": [],
+    "orders": [],
+    "attempts": [],
+    "reservations": [],
+    "checkouts": [],
+    "webhooks": [],
+    "uploads": [],
+    "commands": []
+  }
+}

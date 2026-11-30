@@ -1,0 +1,3849 @@
+{
+  "call": {
+    "at": "2026-11-29T05:28:00.000Z",
+    "operation": "recoverExpiredCommands"
+  },
+  "output": {
+    "ok": null
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"find\":\"quest_media_write_commands\",\"filter\":{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}],\"status\":{\"$in\":[\"uploading\",\"committing\",\"compensating\"]}},\"sort\":{\"_id\":1},\"limit\":100}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"640312000000000000000001\"},\"media_command_key\":\"synthetic-recovery-compensated\",\"media_attempt_token\":\"synthetic-prior-attempt\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-compensated\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-prior-attempt\",\"status\":{\"$in\":[\"uploading\",\"committing\",\"compensating\"]}},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"status\":\"compensating\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:30:00.000Z\"},\"last_error\":\"Recovered an expired quest media write\",\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "update",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"update\":\"quest_media_cleanup\",\"updates\":[{\"q\":{\"cleanup_key\":\"synthetic-recovery-compensated\",\"asset.object_key\":\"quests/synthetic-prior-attempt/banner_en.png\"},\"u\":{\"$set\":{\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}},\"$setOnInsert\":{\"quest_id\":{\"$oid\":\"640312000000000000000001\"},\"cleanup_key\":\"synthetic-recovery-compensated\",\"payload_hash\":\"5476e0d128910ab2b1ea055643af8db8d05515281821b126c65a7cad510eb5c6\",\"replacement_revision\":1,\"reason\":\"precommit-failure\",\"asset\":{\"provider\":\"r2\",\"ownership\":\"command-owned\",\"owner_key\":\"synthetic-recovery-compensated\",\"owner_attempt_token\":\"synthetic-prior-attempt\",\"url\":\"https://media.example/quests/synthetic-prior-attempt/banner_en.png\",\"bucket\":\"synthetic-quest-media\",\"object_key\":\"quests/synthetic-prior-attempt/banner_en.png\",\"sha256\":\"c0c292af805ab2ba23f14954bee07134b77cefba8f7a5386a74a6e20ccf74be8\",\"original_name\":\"banner_en.png\",\"content_type\":\"image/png\"},\"status\":\"pending\",\"attempts\":0,\"__v\":0,\"createdAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}},\"upsert\":true}],\"ordered\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-compensated\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-prior-attempt\",\"status\":\"compensating\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1},\"$set\":{\"status\":\"failed\",\"last_error\":\"Recovered an expired quest media write\",\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"find\":\"quest_media_cleanup\",\"filter\":{\"cleanup_key\":\"synthetic-recovery-compensated\",\"status\":\"pending\"},\"sort\":{\"_id\":1},\"limit\":100}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_cleanup\",\"query\":{\"$and\":[{\"$or\":[{\"lease_expires_at\":{\"$lte\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}},{\"lease_expires_at\":{\"$exists\":false}}]},{\"$or\":[{\"delete_confirm_after\":{\"$lte\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}},{\"delete_confirm_after\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"<generated-row-1>\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"attempts\":1},\"$set\":{\"worker_token\":\"00000000-0000-4000-8000-000000000001\",\"lease_expires_at\":{\"$date\":\"2026-11-29T05:29:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"find\":\"quest_media_write_commands\",\"filter\":{\"request_key\":\"synthetic-recovery-compensated\",\"attempt_token\":\"synthetic-prior-attempt\",\"planned_assets\":{\"$elemMatch\":{\"asset.object_key\":\"quests/synthetic-prior-attempt/banner_en.png\",\"asset.url\":\"https://media.example/quests/synthetic-prior-attempt/banner_en.png\"}}},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"$or\":[{\"banner_en\":\"https://media.example/quests/synthetic-prior-attempt/banner_en.png\"},{\"banner_assets.banner_en.url\":\"https://media.example/quests/synthetic-prior-attempt/banner_en.png\"},{\"banner_th\":\"https://media.example/quests/synthetic-prior-attempt/banner_en.png\"},{\"banner_assets.banner_th.url\":\"https://media.example/quests/synthetic-prior-attempt/banner_en.png\"},{\"sub_banner_en\":\"https://media.example/quests/synthetic-prior-attempt/banner_en.png\"},{\"banner_assets.sub_banner_en.url\":\"https://media.example/quests/synthetic-prior-attempt/banner_en.png\"},{\"sub_banner_th\":\"https://media.example/quests/synthetic-prior-attempt/banner_en.png\"},{\"banner_assets.sub_banner_th.url\":\"https://media.example/quests/synthetic-prior-attempt/banner_en.png\"},{\"sub_banner_right_en\":\"https://media.example/quests/synthetic-prior-attempt/banner_en.png\"},{\"banner_assets.sub_banner_right_en.url\":\"https://media.example/quests/synthetic-prior-attempt/banner_en.png\"},{\"sub_banner_right_th\":\"https://media.example/quests/synthetic-prior-attempt/banner_en.png\"},{\"banner_assets.sub_banner_right_th.url\":\"https://media.example/quests/synthetic-prior-attempt/banner_en.png\"},{\"card_banner_en\":\"https://media.example/quests/synthetic-prior-attempt/banner_en.png\"},{\"banner_assets.card_banner_en.url\":\"https://media.example/quests/synthetic-prior-attempt/banner_en.png\"},{\"card_banner_th\":\"https://media.example/quests/synthetic-prior-attempt/banner_en.png\"},{\"banner_assets.card_banner_th.url\":\"https://media.example/quests/synthetic-prior-attempt/banner_en.png\"}]},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "update",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"update\":\"quest_media_cleanup\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"<generated-row-1>\"},\"status\":\"pending\",\"worker_token\":\"00000000-0000-4000-8000-000000000001\"},\"u\":{\"$unset\":{\"worker_token\":1,\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"initial_delete_completed_at\":{\"$date\":\"2026-11-29T05:28:00.000Z\"},\"delete_confirm_after\":{\"$date\":\"2026-11-29T05:29:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}],\"ordered\":true}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"640312000000000000000190\"},\"media_command_key\":\"synthetic-recovery-key-0\",\"media_attempt_token\":\"synthetic-recovery-attempt-0\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-0\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-0\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"640312000000000000000191\"},\"media_command_key\":\"synthetic-recovery-key-1\",\"media_attempt_token\":\"synthetic-recovery-attempt-1\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-1\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-1\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"640312000000000000000192\"},\"media_command_key\":\"synthetic-recovery-key-2\",\"media_attempt_token\":\"synthetic-recovery-attempt-2\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-2\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-2\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"640312000000000000000193\"},\"media_command_key\":\"synthetic-recovery-key-3\",\"media_attempt_token\":\"synthetic-recovery-attempt-3\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-3\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-3\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"640312000000000000000194\"},\"media_command_key\":\"synthetic-recovery-key-4\",\"media_attempt_token\":\"synthetic-recovery-attempt-4\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-4\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-4\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"640312000000000000000195\"},\"media_command_key\":\"synthetic-recovery-key-5\",\"media_attempt_token\":\"synthetic-recovery-attempt-5\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-5\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-5\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"640312000000000000000196\"},\"media_command_key\":\"synthetic-recovery-key-6\",\"media_attempt_token\":\"synthetic-recovery-attempt-6\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-6\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-6\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"640312000000000000000197\"},\"media_command_key\":\"synthetic-recovery-key-7\",\"media_attempt_token\":\"synthetic-recovery-attempt-7\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-7\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-7\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"640312000000000000000198\"},\"media_command_key\":\"synthetic-recovery-key-8\",\"media_attempt_token\":\"synthetic-recovery-attempt-8\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-8\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-8\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"640312000000000000000199\"},\"media_command_key\":\"synthetic-recovery-key-9\",\"media_attempt_token\":\"synthetic-recovery-attempt-9\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-9\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-9\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"64031200000000000000019a\"},\"media_command_key\":\"synthetic-recovery-key-10\",\"media_attempt_token\":\"synthetic-recovery-attempt-10\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-10\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-10\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"64031200000000000000019b\"},\"media_command_key\":\"synthetic-recovery-key-11\",\"media_attempt_token\":\"synthetic-recovery-attempt-11\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-11\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-11\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"64031200000000000000019c\"},\"media_command_key\":\"synthetic-recovery-key-12\",\"media_attempt_token\":\"synthetic-recovery-attempt-12\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-12\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-12\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"64031200000000000000019d\"},\"media_command_key\":\"synthetic-recovery-key-13\",\"media_attempt_token\":\"synthetic-recovery-attempt-13\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-13\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-13\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"64031200000000000000019e\"},\"media_command_key\":\"synthetic-recovery-key-14\",\"media_attempt_token\":\"synthetic-recovery-attempt-14\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-14\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-14\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"64031200000000000000019f\"},\"media_command_key\":\"synthetic-recovery-key-15\",\"media_attempt_token\":\"synthetic-recovery-attempt-15\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-15\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-15\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001a0\"},\"media_command_key\":\"synthetic-recovery-key-16\",\"media_attempt_token\":\"synthetic-recovery-attempt-16\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-16\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-16\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001a1\"},\"media_command_key\":\"synthetic-recovery-key-17\",\"media_attempt_token\":\"synthetic-recovery-attempt-17\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-17\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-17\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001a2\"},\"media_command_key\":\"synthetic-recovery-key-18\",\"media_attempt_token\":\"synthetic-recovery-attempt-18\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-18\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-18\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001a3\"},\"media_command_key\":\"synthetic-recovery-key-19\",\"media_attempt_token\":\"synthetic-recovery-attempt-19\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-19\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-19\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001a4\"},\"media_command_key\":\"synthetic-recovery-key-20\",\"media_attempt_token\":\"synthetic-recovery-attempt-20\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-20\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-20\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001a5\"},\"media_command_key\":\"synthetic-recovery-key-21\",\"media_attempt_token\":\"synthetic-recovery-attempt-21\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-21\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-21\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001a6\"},\"media_command_key\":\"synthetic-recovery-key-22\",\"media_attempt_token\":\"synthetic-recovery-attempt-22\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-22\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-22\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001a7\"},\"media_command_key\":\"synthetic-recovery-key-23\",\"media_attempt_token\":\"synthetic-recovery-attempt-23\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-23\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-23\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001a8\"},\"media_command_key\":\"synthetic-recovery-key-24\",\"media_attempt_token\":\"synthetic-recovery-attempt-24\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-24\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-24\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001a9\"},\"media_command_key\":\"synthetic-recovery-key-25\",\"media_attempt_token\":\"synthetic-recovery-attempt-25\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-25\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-25\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001aa\"},\"media_command_key\":\"synthetic-recovery-key-26\",\"media_attempt_token\":\"synthetic-recovery-attempt-26\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-26\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-26\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001ab\"},\"media_command_key\":\"synthetic-recovery-key-27\",\"media_attempt_token\":\"synthetic-recovery-attempt-27\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-27\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-27\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001ac\"},\"media_command_key\":\"synthetic-recovery-key-28\",\"media_attempt_token\":\"synthetic-recovery-attempt-28\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-28\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-28\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001ad\"},\"media_command_key\":\"synthetic-recovery-key-29\",\"media_attempt_token\":\"synthetic-recovery-attempt-29\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-29\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-29\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001ae\"},\"media_command_key\":\"synthetic-recovery-key-30\",\"media_attempt_token\":\"synthetic-recovery-attempt-30\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-30\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-30\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001af\"},\"media_command_key\":\"synthetic-recovery-key-31\",\"media_attempt_token\":\"synthetic-recovery-attempt-31\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-31\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-31\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001b0\"},\"media_command_key\":\"synthetic-recovery-key-32\",\"media_attempt_token\":\"synthetic-recovery-attempt-32\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-32\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-32\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001b1\"},\"media_command_key\":\"synthetic-recovery-key-33\",\"media_attempt_token\":\"synthetic-recovery-attempt-33\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-33\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-33\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001b2\"},\"media_command_key\":\"synthetic-recovery-key-34\",\"media_attempt_token\":\"synthetic-recovery-attempt-34\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-34\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-34\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001b3\"},\"media_command_key\":\"synthetic-recovery-key-35\",\"media_attempt_token\":\"synthetic-recovery-attempt-35\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-35\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-35\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001b4\"},\"media_command_key\":\"synthetic-recovery-key-36\",\"media_attempt_token\":\"synthetic-recovery-attempt-36\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-36\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-36\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001b5\"},\"media_command_key\":\"synthetic-recovery-key-37\",\"media_attempt_token\":\"synthetic-recovery-attempt-37\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-37\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-37\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001b6\"},\"media_command_key\":\"synthetic-recovery-key-38\",\"media_attempt_token\":\"synthetic-recovery-attempt-38\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-38\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-38\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001b7\"},\"media_command_key\":\"synthetic-recovery-key-39\",\"media_attempt_token\":\"synthetic-recovery-attempt-39\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-39\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-39\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001b8\"},\"media_command_key\":\"synthetic-recovery-key-40\",\"media_attempt_token\":\"synthetic-recovery-attempt-40\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-40\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-40\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001b9\"},\"media_command_key\":\"synthetic-recovery-key-41\",\"media_attempt_token\":\"synthetic-recovery-attempt-41\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-41\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-41\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001ba\"},\"media_command_key\":\"synthetic-recovery-key-42\",\"media_attempt_token\":\"synthetic-recovery-attempt-42\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-42\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-42\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001bb\"},\"media_command_key\":\"synthetic-recovery-key-43\",\"media_attempt_token\":\"synthetic-recovery-attempt-43\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-43\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-43\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001bc\"},\"media_command_key\":\"synthetic-recovery-key-44\",\"media_attempt_token\":\"synthetic-recovery-attempt-44\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-44\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-44\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001bd\"},\"media_command_key\":\"synthetic-recovery-key-45\",\"media_attempt_token\":\"synthetic-recovery-attempt-45\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-45\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-45\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001be\"},\"media_command_key\":\"synthetic-recovery-key-46\",\"media_attempt_token\":\"synthetic-recovery-attempt-46\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-46\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-46\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001bf\"},\"media_command_key\":\"synthetic-recovery-key-47\",\"media_attempt_token\":\"synthetic-recovery-attempt-47\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-47\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-47\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001c0\"},\"media_command_key\":\"synthetic-recovery-key-48\",\"media_attempt_token\":\"synthetic-recovery-attempt-48\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-48\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-48\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001c1\"},\"media_command_key\":\"synthetic-recovery-key-49\",\"media_attempt_token\":\"synthetic-recovery-attempt-49\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-49\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-49\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001c2\"},\"media_command_key\":\"synthetic-recovery-key-50\",\"media_attempt_token\":\"synthetic-recovery-attempt-50\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-50\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-50\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001c3\"},\"media_command_key\":\"synthetic-recovery-key-51\",\"media_attempt_token\":\"synthetic-recovery-attempt-51\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-51\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-51\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001c4\"},\"media_command_key\":\"synthetic-recovery-key-52\",\"media_attempt_token\":\"synthetic-recovery-attempt-52\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-52\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-52\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001c5\"},\"media_command_key\":\"synthetic-recovery-key-53\",\"media_attempt_token\":\"synthetic-recovery-attempt-53\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-53\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-53\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001c6\"},\"media_command_key\":\"synthetic-recovery-key-54\",\"media_attempt_token\":\"synthetic-recovery-attempt-54\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-54\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-54\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001c7\"},\"media_command_key\":\"synthetic-recovery-key-55\",\"media_attempt_token\":\"synthetic-recovery-attempt-55\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-55\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-55\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001c8\"},\"media_command_key\":\"synthetic-recovery-key-56\",\"media_attempt_token\":\"synthetic-recovery-attempt-56\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-56\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-56\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001c9\"},\"media_command_key\":\"synthetic-recovery-key-57\",\"media_attempt_token\":\"synthetic-recovery-attempt-57\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-57\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-57\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001ca\"},\"media_command_key\":\"synthetic-recovery-key-58\",\"media_attempt_token\":\"synthetic-recovery-attempt-58\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-58\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-58\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001cb\"},\"media_command_key\":\"synthetic-recovery-key-59\",\"media_attempt_token\":\"synthetic-recovery-attempt-59\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-59\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-59\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001cc\"},\"media_command_key\":\"synthetic-recovery-key-60\",\"media_attempt_token\":\"synthetic-recovery-attempt-60\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-60\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-60\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001cd\"},\"media_command_key\":\"synthetic-recovery-key-61\",\"media_attempt_token\":\"synthetic-recovery-attempt-61\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-61\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-61\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001ce\"},\"media_command_key\":\"synthetic-recovery-key-62\",\"media_attempt_token\":\"synthetic-recovery-attempt-62\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-62\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-62\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001cf\"},\"media_command_key\":\"synthetic-recovery-key-63\",\"media_attempt_token\":\"synthetic-recovery-attempt-63\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-63\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-63\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001d0\"},\"media_command_key\":\"synthetic-recovery-key-64\",\"media_attempt_token\":\"synthetic-recovery-attempt-64\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-64\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-64\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001d1\"},\"media_command_key\":\"synthetic-recovery-key-65\",\"media_attempt_token\":\"synthetic-recovery-attempt-65\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-65\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-65\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001d2\"},\"media_command_key\":\"synthetic-recovery-key-66\",\"media_attempt_token\":\"synthetic-recovery-attempt-66\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-66\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-66\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001d3\"},\"media_command_key\":\"synthetic-recovery-key-67\",\"media_attempt_token\":\"synthetic-recovery-attempt-67\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-67\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-67\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001d4\"},\"media_command_key\":\"synthetic-recovery-key-68\",\"media_attempt_token\":\"synthetic-recovery-attempt-68\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-68\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-68\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001d5\"},\"media_command_key\":\"synthetic-recovery-key-69\",\"media_attempt_token\":\"synthetic-recovery-attempt-69\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-69\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-69\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001d6\"},\"media_command_key\":\"synthetic-recovery-key-70\",\"media_attempt_token\":\"synthetic-recovery-attempt-70\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-70\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-70\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001d7\"},\"media_command_key\":\"synthetic-recovery-key-71\",\"media_attempt_token\":\"synthetic-recovery-attempt-71\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-71\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-71\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001d8\"},\"media_command_key\":\"synthetic-recovery-key-72\",\"media_attempt_token\":\"synthetic-recovery-attempt-72\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-72\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-72\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001d9\"},\"media_command_key\":\"synthetic-recovery-key-73\",\"media_attempt_token\":\"synthetic-recovery-attempt-73\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-73\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-73\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001da\"},\"media_command_key\":\"synthetic-recovery-key-74\",\"media_attempt_token\":\"synthetic-recovery-attempt-74\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-74\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-74\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001db\"},\"media_command_key\":\"synthetic-recovery-key-75\",\"media_attempt_token\":\"synthetic-recovery-attempt-75\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-75\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-75\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001dc\"},\"media_command_key\":\"synthetic-recovery-key-76\",\"media_attempt_token\":\"synthetic-recovery-attempt-76\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-76\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-76\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001dd\"},\"media_command_key\":\"synthetic-recovery-key-77\",\"media_attempt_token\":\"synthetic-recovery-attempt-77\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-77\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-77\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001de\"},\"media_command_key\":\"synthetic-recovery-key-78\",\"media_attempt_token\":\"synthetic-recovery-attempt-78\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-78\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-78\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001df\"},\"media_command_key\":\"synthetic-recovery-key-79\",\"media_attempt_token\":\"synthetic-recovery-attempt-79\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-79\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-79\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001e0\"},\"media_command_key\":\"synthetic-recovery-key-80\",\"media_attempt_token\":\"synthetic-recovery-attempt-80\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-80\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-80\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001e1\"},\"media_command_key\":\"synthetic-recovery-key-81\",\"media_attempt_token\":\"synthetic-recovery-attempt-81\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-81\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-81\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001e2\"},\"media_command_key\":\"synthetic-recovery-key-82\",\"media_attempt_token\":\"synthetic-recovery-attempt-82\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-82\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-82\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001e3\"},\"media_command_key\":\"synthetic-recovery-key-83\",\"media_attempt_token\":\"synthetic-recovery-attempt-83\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-83\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-83\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001e4\"},\"media_command_key\":\"synthetic-recovery-key-84\",\"media_attempt_token\":\"synthetic-recovery-attempt-84\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-84\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-84\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001e5\"},\"media_command_key\":\"synthetic-recovery-key-85\",\"media_attempt_token\":\"synthetic-recovery-attempt-85\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-85\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-85\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001e6\"},\"media_command_key\":\"synthetic-recovery-key-86\",\"media_attempt_token\":\"synthetic-recovery-attempt-86\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-86\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-86\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001e7\"},\"media_command_key\":\"synthetic-recovery-key-87\",\"media_attempt_token\":\"synthetic-recovery-attempt-87\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-87\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-87\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001e8\"},\"media_command_key\":\"synthetic-recovery-key-88\",\"media_attempt_token\":\"synthetic-recovery-attempt-88\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-88\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-88\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001e9\"},\"media_command_key\":\"synthetic-recovery-key-89\",\"media_attempt_token\":\"synthetic-recovery-attempt-89\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-89\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-89\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001ea\"},\"media_command_key\":\"synthetic-recovery-key-90\",\"media_attempt_token\":\"synthetic-recovery-attempt-90\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-90\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-90\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001eb\"},\"media_command_key\":\"synthetic-recovery-key-91\",\"media_attempt_token\":\"synthetic-recovery-attempt-91\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-91\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-91\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001ec\"},\"media_command_key\":\"synthetic-recovery-key-92\",\"media_attempt_token\":\"synthetic-recovery-attempt-92\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-92\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-92\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001ed\"},\"media_command_key\":\"synthetic-recovery-key-93\",\"media_attempt_token\":\"synthetic-recovery-attempt-93\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-93\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-93\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001ee\"},\"media_command_key\":\"synthetic-recovery-key-94\",\"media_attempt_token\":\"synthetic-recovery-attempt-94\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-94\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-94\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001ef\"},\"media_command_key\":\"synthetic-recovery-key-95\",\"media_attempt_token\":\"synthetic-recovery-attempt-95\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-95\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-95\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001f0\"},\"media_command_key\":\"synthetic-recovery-key-96\",\"media_attempt_token\":\"synthetic-recovery-attempt-96\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-96\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-96\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001f1\"},\"media_command_key\":\"synthetic-recovery-key-97\",\"media_attempt_token\":\"synthetic-recovery-attempt-97\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-97\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-97\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403120000000000000001f2\"},\"media_command_key\":\"synthetic-recovery-key-98\",\"media_attempt_token\":\"synthetic-recovery-attempt-98\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quest_media_write_commands\",\"query\":{\"request_key\":\"synthetic-recovery-key-98\",\"payload_hash\":\"a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc\",\"attempt_token\":\"synthetic-recovery-attempt-98\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_expires_at\":1,\"last_error\":1},\"$set\":{\"status\":\"committed\",\"committed_revision\":1,\"updatedAt\":{\"$date\":\"2026-11-29T05:28:00.000Z\"}}}}"
+      }
+    ],
+    "rows": {
+      "quests": [],
+      "quest_media_write_commands": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640312000000000000000032"
+            },
+            "request_key": "synthetic-recovery-compensated",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "640312000000000000000001"
+            },
+            "expected_revision": 0,
+            "status": "failed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-prior-attempt",
+            "attempts": 1,
+            "planned_assets": [
+              {
+                "role": "banner_en",
+                "folder": "quests",
+                "asset": {
+                  "provider": "r2",
+                  "ownership": "command-owned",
+                  "owner_key": "synthetic-recovery-compensated",
+                  "owner_attempt_token": "synthetic-prior-attempt",
+                  "url": "https://media.example/quests/synthetic-prior-attempt/banner_en.png",
+                  "bucket": "synthetic-quest-media",
+                  "object_key": "quests/synthetic-prior-attempt/banner_en.png",
+                  "sha256": "c0c292af805ab2ba23f14954bee07134b77cefba8f7a5386a74a6e20ccf74be8",
+                  "original_name": "banner_en.png",
+                  "content_type": "image/png"
+                },
+                "upload_state": "confirmed"
+              }
+            ],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            },
+            "last_error": "Recovered an expired quest media write"
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640312000000000000000064"
+            },
+            "request_key": "synthetic-recovery-key-0",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "640312000000000000000190"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-0",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640312000000000000000065"
+            },
+            "request_key": "synthetic-recovery-key-1",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "640312000000000000000191"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-1",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640312000000000000000066"
+            },
+            "request_key": "synthetic-recovery-key-2",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "640312000000000000000192"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-2",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640312000000000000000067"
+            },
+            "request_key": "synthetic-recovery-key-3",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "640312000000000000000193"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-3",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640312000000000000000068"
+            },
+            "request_key": "synthetic-recovery-key-4",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "640312000000000000000194"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-4",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640312000000000000000069"
+            },
+            "request_key": "synthetic-recovery-key-5",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "640312000000000000000195"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-5",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64031200000000000000006a"
+            },
+            "request_key": "synthetic-recovery-key-6",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "640312000000000000000196"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-6",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64031200000000000000006b"
+            },
+            "request_key": "synthetic-recovery-key-7",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "640312000000000000000197"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-7",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64031200000000000000006c"
+            },
+            "request_key": "synthetic-recovery-key-8",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "640312000000000000000198"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-8",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64031200000000000000006d"
+            },
+            "request_key": "synthetic-recovery-key-9",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "640312000000000000000199"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-9",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64031200000000000000006e"
+            },
+            "request_key": "synthetic-recovery-key-10",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "64031200000000000000019a"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-10",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64031200000000000000006f"
+            },
+            "request_key": "synthetic-recovery-key-11",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "64031200000000000000019b"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-11",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640312000000000000000070"
+            },
+            "request_key": "synthetic-recovery-key-12",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "64031200000000000000019c"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-12",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640312000000000000000071"
+            },
+            "request_key": "synthetic-recovery-key-13",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "64031200000000000000019d"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-13",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640312000000000000000072"
+            },
+            "request_key": "synthetic-recovery-key-14",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "64031200000000000000019e"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-14",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640312000000000000000073"
+            },
+            "request_key": "synthetic-recovery-key-15",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "64031200000000000000019f"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-15",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640312000000000000000074"
+            },
+            "request_key": "synthetic-recovery-key-16",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001a0"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-16",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640312000000000000000075"
+            },
+            "request_key": "synthetic-recovery-key-17",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001a1"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-17",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640312000000000000000076"
+            },
+            "request_key": "synthetic-recovery-key-18",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001a2"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-18",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640312000000000000000077"
+            },
+            "request_key": "synthetic-recovery-key-19",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001a3"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-19",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640312000000000000000078"
+            },
+            "request_key": "synthetic-recovery-key-20",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001a4"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-20",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640312000000000000000079"
+            },
+            "request_key": "synthetic-recovery-key-21",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001a5"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-21",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64031200000000000000007a"
+            },
+            "request_key": "synthetic-recovery-key-22",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001a6"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-22",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64031200000000000000007b"
+            },
+            "request_key": "synthetic-recovery-key-23",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001a7"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-23",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64031200000000000000007c"
+            },
+            "request_key": "synthetic-recovery-key-24",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001a8"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-24",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64031200000000000000007d"
+            },
+            "request_key": "synthetic-recovery-key-25",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001a9"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-25",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64031200000000000000007e"
+            },
+            "request_key": "synthetic-recovery-key-26",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001aa"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-26",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64031200000000000000007f"
+            },
+            "request_key": "synthetic-recovery-key-27",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001ab"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-27",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640312000000000000000080"
+            },
+            "request_key": "synthetic-recovery-key-28",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001ac"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-28",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640312000000000000000081"
+            },
+            "request_key": "synthetic-recovery-key-29",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001ad"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-29",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640312000000000000000082"
+            },
+            "request_key": "synthetic-recovery-key-30",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001ae"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-30",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640312000000000000000083"
+            },
+            "request_key": "synthetic-recovery-key-31",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001af"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-31",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640312000000000000000084"
+            },
+            "request_key": "synthetic-recovery-key-32",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001b0"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-32",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640312000000000000000085"
+            },
+            "request_key": "synthetic-recovery-key-33",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001b1"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-33",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640312000000000000000086"
+            },
+            "request_key": "synthetic-recovery-key-34",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001b2"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-34",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640312000000000000000087"
+            },
+            "request_key": "synthetic-recovery-key-35",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001b3"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-35",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640312000000000000000088"
+            },
+            "request_key": "synthetic-recovery-key-36",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001b4"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-36",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640312000000000000000089"
+            },
+            "request_key": "synthetic-recovery-key-37",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001b5"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-37",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64031200000000000000008a"
+            },
+            "request_key": "synthetic-recovery-key-38",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001b6"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-38",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64031200000000000000008b"
+            },
+            "request_key": "synthetic-recovery-key-39",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001b7"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-39",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64031200000000000000008c"
+            },
+            "request_key": "synthetic-recovery-key-40",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001b8"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-40",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64031200000000000000008d"
+            },
+            "request_key": "synthetic-recovery-key-41",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001b9"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-41",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64031200000000000000008e"
+            },
+            "request_key": "synthetic-recovery-key-42",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001ba"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-42",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64031200000000000000008f"
+            },
+            "request_key": "synthetic-recovery-key-43",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001bb"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-43",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640312000000000000000090"
+            },
+            "request_key": "synthetic-recovery-key-44",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001bc"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-44",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640312000000000000000091"
+            },
+            "request_key": "synthetic-recovery-key-45",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001bd"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-45",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640312000000000000000092"
+            },
+            "request_key": "synthetic-recovery-key-46",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001be"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-46",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640312000000000000000093"
+            },
+            "request_key": "synthetic-recovery-key-47",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001bf"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-47",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640312000000000000000094"
+            },
+            "request_key": "synthetic-recovery-key-48",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001c0"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-48",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640312000000000000000095"
+            },
+            "request_key": "synthetic-recovery-key-49",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001c1"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-49",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640312000000000000000096"
+            },
+            "request_key": "synthetic-recovery-key-50",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001c2"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-50",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640312000000000000000097"
+            },
+            "request_key": "synthetic-recovery-key-51",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001c3"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-51",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640312000000000000000098"
+            },
+            "request_key": "synthetic-recovery-key-52",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001c4"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-52",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640312000000000000000099"
+            },
+            "request_key": "synthetic-recovery-key-53",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001c5"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-53",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64031200000000000000009a"
+            },
+            "request_key": "synthetic-recovery-key-54",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001c6"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-54",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64031200000000000000009b"
+            },
+            "request_key": "synthetic-recovery-key-55",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001c7"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-55",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64031200000000000000009c"
+            },
+            "request_key": "synthetic-recovery-key-56",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001c8"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-56",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64031200000000000000009d"
+            },
+            "request_key": "synthetic-recovery-key-57",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001c9"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-57",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64031200000000000000009e"
+            },
+            "request_key": "synthetic-recovery-key-58",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001ca"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-58",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64031200000000000000009f"
+            },
+            "request_key": "synthetic-recovery-key-59",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001cb"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-59",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6403120000000000000000a0"
+            },
+            "request_key": "synthetic-recovery-key-60",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001cc"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-60",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6403120000000000000000a1"
+            },
+            "request_key": "synthetic-recovery-key-61",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001cd"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-61",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6403120000000000000000a2"
+            },
+            "request_key": "synthetic-recovery-key-62",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001ce"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-62",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6403120000000000000000a3"
+            },
+            "request_key": "synthetic-recovery-key-63",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001cf"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-63",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6403120000000000000000a4"
+            },
+            "request_key": "synthetic-recovery-key-64",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001d0"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-64",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6403120000000000000000a5"
+            },
+            "request_key": "synthetic-recovery-key-65",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001d1"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-65",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6403120000000000000000a6"
+            },
+            "request_key": "synthetic-recovery-key-66",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001d2"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-66",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6403120000000000000000a7"
+            },
+            "request_key": "synthetic-recovery-key-67",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001d3"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-67",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6403120000000000000000a8"
+            },
+            "request_key": "synthetic-recovery-key-68",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001d4"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-68",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6403120000000000000000a9"
+            },
+            "request_key": "synthetic-recovery-key-69",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001d5"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-69",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6403120000000000000000aa"
+            },
+            "request_key": "synthetic-recovery-key-70",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001d6"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-70",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6403120000000000000000ab"
+            },
+            "request_key": "synthetic-recovery-key-71",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001d7"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-71",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6403120000000000000000ac"
+            },
+            "request_key": "synthetic-recovery-key-72",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001d8"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-72",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6403120000000000000000ad"
+            },
+            "request_key": "synthetic-recovery-key-73",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001d9"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-73",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6403120000000000000000ae"
+            },
+            "request_key": "synthetic-recovery-key-74",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001da"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-74",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6403120000000000000000af"
+            },
+            "request_key": "synthetic-recovery-key-75",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001db"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-75",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6403120000000000000000b0"
+            },
+            "request_key": "synthetic-recovery-key-76",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001dc"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-76",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6403120000000000000000b1"
+            },
+            "request_key": "synthetic-recovery-key-77",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001dd"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-77",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6403120000000000000000b2"
+            },
+            "request_key": "synthetic-recovery-key-78",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001de"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-78",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6403120000000000000000b3"
+            },
+            "request_key": "synthetic-recovery-key-79",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001df"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-79",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6403120000000000000000b4"
+            },
+            "request_key": "synthetic-recovery-key-80",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001e0"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-80",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6403120000000000000000b5"
+            },
+            "request_key": "synthetic-recovery-key-81",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001e1"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-81",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6403120000000000000000b6"
+            },
+            "request_key": "synthetic-recovery-key-82",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001e2"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-82",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6403120000000000000000b7"
+            },
+            "request_key": "synthetic-recovery-key-83",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001e3"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-83",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6403120000000000000000b8"
+            },
+            "request_key": "synthetic-recovery-key-84",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001e4"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-84",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6403120000000000000000b9"
+            },
+            "request_key": "synthetic-recovery-key-85",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001e5"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-85",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6403120000000000000000ba"
+            },
+            "request_key": "synthetic-recovery-key-86",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001e6"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-86",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6403120000000000000000bb"
+            },
+            "request_key": "synthetic-recovery-key-87",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001e7"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-87",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6403120000000000000000bc"
+            },
+            "request_key": "synthetic-recovery-key-88",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001e8"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-88",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6403120000000000000000bd"
+            },
+            "request_key": "synthetic-recovery-key-89",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001e9"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-89",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6403120000000000000000be"
+            },
+            "request_key": "synthetic-recovery-key-90",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001ea"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-90",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6403120000000000000000bf"
+            },
+            "request_key": "synthetic-recovery-key-91",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001eb"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-91",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6403120000000000000000c0"
+            },
+            "request_key": "synthetic-recovery-key-92",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001ec"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-92",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6403120000000000000000c1"
+            },
+            "request_key": "synthetic-recovery-key-93",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001ed"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-93",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6403120000000000000000c2"
+            },
+            "request_key": "synthetic-recovery-key-94",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001ee"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-94",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6403120000000000000000c3"
+            },
+            "request_key": "synthetic-recovery-key-95",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001ef"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-95",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6403120000000000000000c4"
+            },
+            "request_key": "synthetic-recovery-key-96",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001f0"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-96",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6403120000000000000000c5"
+            },
+            "request_key": "synthetic-recovery-key-97",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001f1"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-97",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6403120000000000000000c6"
+            },
+            "request_key": "synthetic-recovery-key-98",
+            "payload_hash": "a232e7acf8fd156c79b9c905e3980f7f7e9865780222e0ed41f3a00f91f1b2cc",
+            "quest_id": {
+              "$oid": "6403120000000000000001f2"
+            },
+            "expected_revision": 0,
+            "status": "committed",
+            "committed_revision": 1,
+            "attempt_token": "synthetic-recovery-attempt-98",
+            "attempts": 1,
+            "planned_assets": [],
+            "createdAt": {
+              "$date": "2026-11-28T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        }
+      ],
+      "quest_media_cleanup": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "<generated-row-1>"
+            },
+            "cleanup_key": "synthetic-recovery-compensated",
+            "asset": {
+              "provider": "r2",
+              "ownership": "command-owned",
+              "owner_key": "synthetic-recovery-compensated",
+              "owner_attempt_token": "synthetic-prior-attempt",
+              "url": "https://media.example/quests/synthetic-prior-attempt/banner_en.png",
+              "bucket": "synthetic-quest-media",
+              "object_key": "quests/synthetic-prior-attempt/banner_en.png",
+              "sha256": "c0c292af805ab2ba23f14954bee07134b77cefba8f7a5386a74a6e20ccf74be8",
+              "original_name": "banner_en.png",
+              "content_type": "image/png"
+            },
+            "attempts": 1,
+            "createdAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            },
+            "payload_hash": "5476e0d128910ab2b1ea055643af8db8d05515281821b126c65a7cad510eb5c6",
+            "quest_id": {
+              "$oid": "640312000000000000000001"
+            },
+            "reason": "precommit-failure",
+            "replacement_revision": 1,
+            "status": "pending",
+            "updatedAt": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            },
+            "delete_confirm_after": {
+              "$date": "2026-11-29T05:29:00.000Z"
+            },
+            "initial_delete_completed_at": {
+              "$date": "2026-11-29T05:28:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "media": [
+      [
+        "deleteCommandOwnedStrict",
+        {
+          "provider": "r2",
+          "ownership": "command-owned",
+          "owner_key": "synthetic-recovery-compensated",
+          "owner_attempt_token": "synthetic-prior-attempt",
+          "url": "https://media.example/quests/synthetic-prior-attempt/banner_en.png",
+          "bucket": "synthetic-quest-media",
+          "object_key": "quests/synthetic-prior-attempt/banner_en.png",
+          "sha256": "c0c292af805ab2ba23f14954bee07134b77cefba8f7a5386a74a6e20ccf74be8",
+          "original_name": "banner_en.png",
+          "content_type": "image/png"
+        },
+        "quests",
+        15000
+      ]
+    ],
+    "fence": [],
+    "logs": []
+  }
+}

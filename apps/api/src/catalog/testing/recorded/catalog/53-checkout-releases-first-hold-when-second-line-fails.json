@@ -1,0 +1,764 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/commerce/checkout/session",
+    "body": {
+      "idempotency_key": "two-line-checkout"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "128",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"80-zUdERs5NNq1c9385lo+XfwVMTwI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Insufficient inventory",
+      "timestamp": "2099-04-05T04:00:00.000Z",
+      "path": "/commerce/checkout/session"
+    }
+  },
+  "effects": {
+    "activity": [],
+    "banners": [],
+    "brands": [],
+    "products": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "000000000000000000646411"
+          },
+          "brand_id": {
+            "$oid": "000000000000000000646401"
+          },
+          "slug": "tea-box",
+          "title": "Tea box",
+          "shop_slug": "alpha-shop",
+          "status": "published",
+          "default_sku": "TEA-BOX",
+          "price_amount": 120,
+          "currency": "THB",
+          "images": [],
+          "inventory_quantity": 3,
+          "reserved_quantity": 0,
+          "published_at": {
+            "$date": "2099-04-04T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2099-04-04T04:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-04-05T04:00:00.000Z"
+          },
+          "updated_by": "fixture-editor"
+        }
+      }
+    ],
+    "carts": [],
+    "orders": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "f32148c00604060400000001"
+          },
+          "order_number": "GGC-4079044800000-000001",
+          "user_id": "000000000000000000646431",
+          "items": [
+            {
+              "product_id": {
+                "$oid": "000000000000000000646411"
+              },
+              "variant_sku": "TEA-BOX",
+              "quantity": 2,
+              "unit_amount": 120,
+              "currency": "THB",
+              "title": "Tea box"
+            },
+            {
+              "product_id": {
+                "$oid": "000000000000000000646412"
+              },
+              "variant_sku": "TIN",
+              "quantity": 5,
+              "unit_amount": 90,
+              "currency": "THB",
+              "title": "Tea tin"
+            }
+          ],
+          "currency": "THB",
+          "subtotal_amount": 690,
+          "total_amount": 690,
+          "status": "pending_payment",
+          "payment_status": "pending",
+          "payment_provider": "stripe",
+          "history": [
+            {
+              "step": "made",
+              "at": {
+                "$date": "2099-04-05T04:00:00.000Z"
+              },
+              "actor": {
+                "kind": "member",
+                "admin_id": null,
+                "label": null
+              },
+              "note": null
+            }
+          ],
+          "createdAt": {
+            "$date": "2099-04-05T04:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-04-05T04:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "attempts": [],
+    "reservations": [],
+    "checkouts": [],
+    "webhooks": [],
+    "uploads": [],
+    "commands": [
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "commerce_payment_attempts",
+        "filter": {
+          "idempotency_key": {
+            "$eq": "two-line-checkout"
+          },
+          "user_id": {
+            "$eq": "000000000000000000646431"
+          }
+        },
+        "limit": 1,
+        "singleBatch": true
+      },
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "commerce_payment_attempts",
+        "filter": {
+          "idempotency_key": {
+            "$eq": "two-line-checkout"
+          },
+          "user_id": {
+            "$ne": "000000000000000000646431"
+          }
+        },
+        "limit": 1,
+        "singleBatch": true
+      },
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "commerce_orders",
+        "filter": {
+          "user_id": "000000000000000000646431",
+          "status": "pending_payment",
+          "payment_status": {
+            "$in": [
+              "pending",
+              "unpaid"
+            ]
+          }
+        },
+        "sort": [
+          [
+            "createdAt",
+            -1
+          ]
+        ],
+        "limit": 1,
+        "singleBatch": true
+      },
+      {
+        "op": "aggregate",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "aggregate": "commerce_orders",
+        "pipeline": [
+          {
+            "$match": {
+              "user_id": "000000000000000000646431",
+              "status": "pending_payment",
+              "payment_status": {
+                "$in": [
+                  "pending",
+                  "unpaid"
+                ]
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "cursor": {}
+      },
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "commerce_carts",
+        "filter": {
+          "user_id": "000000000000000000646431",
+          "status": "active"
+        },
+        "limit": 1,
+        "singleBatch": true
+      },
+      {
+        "op": "insert",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "insert": "commerce_orders",
+        "documents": [
+          {
+            "order_number": "GGC-4079044800000-000001",
+            "user_id": "000000000000000000646431",
+            "items": [
+              {
+                "product_id": {
+                  "$oid": "000000000000000000646411"
+                },
+                "variant_sku": "TEA-BOX",
+                "quantity": 2,
+                "unit_amount": 120,
+                "currency": "THB",
+                "title": "Tea box"
+              },
+              {
+                "product_id": {
+                  "$oid": "000000000000000000646412"
+                },
+                "variant_sku": "TIN",
+                "quantity": 5,
+                "unit_amount": 90,
+                "currency": "THB",
+                "title": "Tea tin"
+              }
+            ],
+            "currency": "THB",
+            "subtotal_amount": 690,
+            "total_amount": 690,
+            "status": "pending_payment",
+            "payment_status": "pending",
+            "payment_provider": "stripe",
+            "history": [
+              {
+                "step": "made",
+                "at": {
+                  "$date": "2099-04-05T04:00:00Z"
+                },
+                "actor": {
+                  "kind": "member",
+                  "admin_id": null,
+                  "label": null
+                },
+                "note": null
+              }
+            ],
+            "_id": {
+              "$oid": "f32148c00604060400000001"
+            },
+            "createdAt": {
+              "$date": "2099-04-05T04:00:00Z"
+            },
+            "updatedAt": {
+              "$date": "2099-04-05T04:00:00Z"
+            },
+            "__v": 0
+          }
+        ],
+        "ordered": true
+      },
+      {
+        "op": "update",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "update": "catalog_products",
+        "updates": [
+          {
+            "q": {
+              "$and": [
+                {
+                  "$or": [
+                    {
+                      "scheduled_start_at": {
+                        "$exists": false
+                      }
+                    },
+                    {
+                      "scheduled_start_at": {
+                        "$lte": {
+                          "$date": "2099-04-05T04:00:00Z"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "$or": [
+                    {
+                      "scheduled_end_at": {
+                        "$exists": false
+                      }
+                    },
+                    {
+                      "scheduled_end_at": {
+                        "$gte": {
+                          "$date": "2099-04-05T04:00:00Z"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ],
+              "_id": {
+                "$oid": "000000000000000000646411"
+              },
+              "variants": {
+                "$elemMatch": {
+                  "sku": "TEA-BOX",
+                  "active": true
+                }
+              },
+              "status": "published",
+              "$expr": {
+                "$gte": [
+                  {
+                    "$let": {
+                      "vars": {
+                        "variant": {
+                          "$first": {
+                            "$filter": {
+                              "input": "$variants",
+                              "as": "variant",
+                              "cond": {
+                                "$and": [
+                                  {
+                                    "$eq": [
+                                      "$$variant.sku",
+                                      "TEA-BOX"
+                                    ]
+                                  },
+                                  {
+                                    "$eq": [
+                                      "$$variant.active",
+                                      true
+                                    ]
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "in": {
+                        "$subtract": [
+                          {
+                            "$ifNull": [
+                              "$$variant.inventory_quantity",
+                              0
+                            ]
+                          },
+                          {
+                            "$ifNull": [
+                              "$$variant.reserved_quantity",
+                              0
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  2
+                ]
+              }
+            },
+            "u": {
+              "$set": {
+                "updatedAt": {
+                  "$date": "2099-04-05T04:00:00Z"
+                }
+              },
+              "$inc": {
+                "variants.$.reserved_quantity": 2
+              }
+            }
+          }
+        ],
+        "ordered": true
+      },
+      {
+        "op": "update",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "update": "catalog_products",
+        "updates": [
+          {
+            "q": {
+              "$and": [
+                {
+                  "$or": [
+                    {
+                      "scheduled_start_at": {
+                        "$exists": false
+                      }
+                    },
+                    {
+                      "scheduled_start_at": {
+                        "$lte": {
+                          "$date": "2099-04-05T04:00:00Z"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "$or": [
+                    {
+                      "scheduled_end_at": {
+                        "$exists": false
+                      }
+                    },
+                    {
+                      "scheduled_end_at": {
+                        "$gte": {
+                          "$date": "2099-04-05T04:00:00Z"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ],
+              "_id": {
+                "$oid": "000000000000000000646411"
+              },
+              "default_sku": "TEA-BOX",
+              "variants": {
+                "$not": {
+                  "$elemMatch": {
+                    "sku": "TEA-BOX",
+                    "active": true
+                  }
+                }
+              },
+              "status": "published",
+              "$expr": {
+                "$gte": [
+                  {
+                    "$subtract": [
+                      {
+                        "$ifNull": [
+                          "$inventory_quantity",
+                          0
+                        ]
+                      },
+                      {
+                        "$ifNull": [
+                          "$reserved_quantity",
+                          0
+                        ]
+                      }
+                    ]
+                  },
+                  2
+                ]
+              }
+            },
+            "u": {
+              "$set": {
+                "updatedAt": {
+                  "$date": "2099-04-05T04:00:00Z"
+                }
+              },
+              "$inc": {
+                "reserved_quantity": 2
+              }
+            }
+          }
+        ],
+        "ordered": true
+      },
+      {
+        "op": "update",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "update": "catalog_products",
+        "updates": [
+          {
+            "q": {
+              "$and": [
+                {
+                  "$or": [
+                    {
+                      "scheduled_start_at": {
+                        "$exists": false
+                      }
+                    },
+                    {
+                      "scheduled_start_at": {
+                        "$lte": {
+                          "$date": "2099-04-05T04:00:00Z"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "$or": [
+                    {
+                      "scheduled_end_at": {
+                        "$exists": false
+                      }
+                    },
+                    {
+                      "scheduled_end_at": {
+                        "$gte": {
+                          "$date": "2099-04-05T04:00:00Z"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ],
+              "_id": {
+                "$oid": "000000000000000000646412"
+              },
+              "variants": {
+                "$elemMatch": {
+                  "sku": "TIN",
+                  "active": true
+                }
+              },
+              "status": "published",
+              "$expr": {
+                "$gte": [
+                  {
+                    "$let": {
+                      "vars": {
+                        "variant": {
+                          "$first": {
+                            "$filter": {
+                              "input": "$variants",
+                              "as": "variant",
+                              "cond": {
+                                "$and": [
+                                  {
+                                    "$eq": [
+                                      "$$variant.sku",
+                                      "TIN"
+                                    ]
+                                  },
+                                  {
+                                    "$eq": [
+                                      "$$variant.active",
+                                      true
+                                    ]
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "in": {
+                        "$subtract": [
+                          {
+                            "$ifNull": [
+                              "$$variant.inventory_quantity",
+                              0
+                            ]
+                          },
+                          {
+                            "$ifNull": [
+                              "$$variant.reserved_quantity",
+                              0
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  5
+                ]
+              }
+            },
+            "u": {
+              "$set": {
+                "updatedAt": {
+                  "$date": "2099-04-05T04:00:00Z"
+                }
+              },
+              "$inc": {
+                "variants.$.reserved_quantity": 5
+              }
+            }
+          }
+        ],
+        "ordered": true
+      },
+      {
+        "op": "update",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "update": "catalog_products",
+        "updates": [
+          {
+            "q": {
+              "$and": [
+                {
+                  "$or": [
+                    {
+                      "scheduled_start_at": {
+                        "$exists": false
+                      }
+                    },
+                    {
+                      "scheduled_start_at": {
+                        "$lte": {
+                          "$date": "2099-04-05T04:00:00Z"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "$or": [
+                    {
+                      "scheduled_end_at": {
+                        "$exists": false
+                      }
+                    },
+                    {
+                      "scheduled_end_at": {
+                        "$gte": {
+                          "$date": "2099-04-05T04:00:00Z"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ],
+              "_id": {
+                "$oid": "000000000000000000646412"
+              },
+              "default_sku": "TIN",
+              "variants": {
+                "$not": {
+                  "$elemMatch": {
+                    "sku": "TIN",
+                    "active": true
+                  }
+                }
+              },
+              "status": "published",
+              "$expr": {
+                "$gte": [
+                  {
+                    "$subtract": [
+                      {
+                        "$ifNull": [
+                          "$inventory_quantity",
+                          0
+                        ]
+                      },
+                      {
+                        "$ifNull": [
+                          "$reserved_quantity",
+                          0
+                        ]
+                      }
+                    ]
+                  },
+                  5
+                ]
+              }
+            },
+            "u": {
+              "$set": {
+                "updatedAt": {
+                  "$date": "2099-04-05T04:00:00Z"
+                }
+              },
+              "$inc": {
+                "reserved_quantity": 5
+              }
+            }
+          }
+        ],
+        "ordered": true
+      },
+      {
+        "op": "update",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "update": "catalog_products",
+        "updates": [
+          {
+            "q": {
+              "_id": {
+                "$oid": "000000000000000000646411"
+              },
+              "variants.sku": "TEA-BOX"
+            },
+            "u": {
+              "$set": {
+                "updatedAt": {
+                  "$date": "2099-04-05T04:00:00Z"
+                }
+              },
+              "$inc": {
+                "variants.$.reserved_quantity": -2
+              }
+            }
+          }
+        ],
+        "ordered": true
+      },
+      {
+        "op": "update",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "update": "catalog_products",
+        "updates": [
+          {
+            "q": {
+              "_id": {
+                "$oid": "000000000000000000646411"
+              },
+              "default_sku": "TEA-BOX"
+            },
+            "u": {
+              "$set": {
+                "updatedAt": {
+                  "$date": "2099-04-05T04:00:00Z"
+                }
+              },
+              "$inc": {
+                "reserved_quantity": -2
+              }
+            }
+          }
+        ],
+        "ordered": true
+      }
+    ]
+  }
+}

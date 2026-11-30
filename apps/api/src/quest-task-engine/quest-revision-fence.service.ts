@@ -1,36 +1,17 @@
 import { Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { ClientSession, Model } from 'mongoose';
-import { Quest, QuestDocument } from 'src/point/schemas/quest.schema';
+import type { ClientSession } from 'mongoose';
+import { mongoTokenFor } from 'src/data-access/transaction.mongo.adapter';
 
-import {
-  QuestSourceConfigFence,
-  QuestSourceConfigFenceDocument,
-} from './schemas/quest-source-config-fence.schema';
+import { QuestConfigFencePort } from './quest-config-fence.port';
 import { QUEST_TASK_V2_CANONICAL_FENCE_ID } from './quest-task-index.contract';
-
-type SourceConfigFenceRecord = {
-  _id?: unknown;
-  fence_key?: unknown;
-  revision?: unknown;
-};
 
 @Injectable()
 export class QuestRevisionFenceService {
-  constructor(
-    @InjectModel(Quest.name) private readonly questModel: Model<QuestDocument>,
-    @InjectModel(QuestSourceConfigFence.name)
-    private readonly sourceConfigFenceModel: Model<QuestSourceConfigFenceDocument>,
-  ) {}
+  constructor(private readonly fencePort: QuestConfigFencePort) {}
 
   async touchSourceConfigFenceInSession(session: ClientSession): Promise<void> {
-    const fence = (await this.sourceConfigFenceModel
-      .findOne({
-        _id: QUEST_TASK_V2_CANONICAL_FENCE_ID,
-        fence_key: QUEST_TASK_V2_CANONICAL_FENCE_ID,
-      })
-      .session(session)
-      .lean()) as unknown as SourceConfigFenceRecord | null;
+    const tx = mongoTokenFor(session);
+    const fence = await this.fencePort.readSourceFence(tx);
     if (
       !fence ||
       fence._id !== QUEST_TASK_V2_CANONICAL_FENCE_ID ||
@@ -44,16 +25,7 @@ export class QuestRevisionFenceService {
         'Quest source/config transaction fence was not acquired.',
       );
     }
-    const touched = await this.sourceConfigFenceModel.updateOne(
-      {
-        _id: QUEST_TASK_V2_CANONICAL_FENCE_ID,
-        fence_key: QUEST_TASK_V2_CANONICAL_FENCE_ID,
-        revision: fence.revision,
-      },
-      { $inc: { revision: 1 } },
-      { upsert: false, session },
-    );
-    if (touched.matchedCount !== 1 || touched.modifiedCount !== 1) {
+    if (!(await this.fencePort.advanceSourceFence(fence.revision, tx))) {
       throw new Error(
         'Quest source/config transaction fence was not acquired.',
       );
@@ -71,43 +43,23 @@ export class QuestRevisionFenceService {
     session: ClientSession,
   ): Promise<number> {
     await this.touchSourceConfigFenceInSession(session);
-    const candidates = await this.questModel.find(
-      {
-        reward_model: 'task_v2',
-        publication_status: { $ne: 'draft' },
-        start_date: { $lte: qualifyingAt },
-        end_date: { $gte: qualifyingAt },
-      },
-      '_id config_revision task_v2_state_frozen_at',
-      { session },
+    const tx = mongoTokenFor(session);
+    const candidates = await this.fencePort.findFreezeCandidates(
+      qualifyingAt,
+      tx,
     );
     let newlyFrozen = 0;
     for (const quest of candidates) {
       if (quest.task_v2_state_frozen_at) continue;
       const revision = Number(quest.config_revision ?? 0);
-      const result = await this.questModel.updateOne(
-        {
-          _id: quest._id,
-          reward_model: 'task_v2',
-          publication_status: { $ne: 'draft' },
-          config_revision: revision,
-          start_date: { $lte: qualifyingAt },
-          end_date: { $gte: qualifyingAt },
-          $or: [
-            { task_v2_state_frozen_at: { $exists: false } },
-            { task_v2_state_frozen_at: null },
-          ],
-        },
-        {
-          $set: {
-            task_v2_state_frozen_at: new Date(),
-            task_v2_state_frozen_revision: revision,
-            task_v2_state_frozen_reason: 'outbox',
-          },
-        },
-        { session },
+      const matched = await this.fencePort.freezeQuest(
+        quest._id,
+        revision,
+        qualifyingAt,
+        new Date(),
+        tx,
       );
-      if (result.matchedCount === 1) newlyFrozen += 1;
+      if (matched) newlyFrozen += 1;
     }
     return newlyFrozen;
   }

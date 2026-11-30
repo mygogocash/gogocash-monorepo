@@ -1,0 +1,61 @@
+{
+  "call": {
+    "at": "2026-11-29T06:05:00.000Z",
+    "operation": "status",
+    "requestKey": "synthetic-status.[+]"
+  },
+  "output": {
+    "ok": {
+      "request_key": "synthetic-status.[+]",
+      "command": {
+        "status": "committed",
+        "quest_id": "640312000000000000000001",
+        "attempt_token": "synthetic-prior-attempt",
+        "committed_revision": 1,
+        "qa_marker": "synthetic-qa-marker",
+        "planned_object_count": 4
+      },
+      "quest": {
+        "id": "640312000000000000000001",
+        "campaign_revision": 1,
+        "refs": [
+          "https://media.example/quests/synthetic-prior-attempt/banner_en.png",
+          "https://media.example/quests/synthetic-prior-attempt/banner_th.png",
+          "https://media.example/quests/synthetic-prior-attempt/sub_banner_en.png",
+          "https://media.example/quests/synthetic-prior-attempt/sub_banner_th.png"
+        ]
+      },
+      "pending_cleanup": 2
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"find\":\"quest_media_write_commands\",\"filter\":{\"request_key\":\"synthetic-status.[+]\"},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"640312000000000000000001\"},\"media_command_key\":\"synthetic-status.[+]\",\"media_attempt_token\":\"synthetic-prior-attempt\"},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "aggregate",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"aggregate\":\"quest_media_cleanup\",\"pipeline\":[{\"$match\":{\"$or\":[{\"cleanup_key\":\"synthetic-status.[+]\"},{\"cleanup_key\":{\"$regex\":\"^qa-cleanup:synthetic-status\\\\.\\\\[\\\\+\\\\]:\"}}],\"status\":\"pending\"}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}"
+      }
+    ],
+    "rows": {
+      "quests": [],
+      "quest_media_write_commands": [],
+      "quest_media_cleanup": []
+    },
+    "media": [],
+    "fence": [],
+    "logs": []
+  }
+}

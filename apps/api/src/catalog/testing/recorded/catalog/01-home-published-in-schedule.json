@@ -1,0 +1,199 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/catalog/home?locale=th&limit=1"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "542",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"21e-4IpGWhLnXnkn8CU4AIJtWrnzpr4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "banners": [
+        {
+          "_id": "000000000000000000646421",
+          "title": "Tea promotion",
+          "placement": "home_hero"
+        }
+      ],
+      "shops": [
+        {
+          "_id": "000000000000000000646401",
+          "brand_name": "Alpha shop",
+          "brand_slug": "alpha-brand",
+          "logo": "",
+          "logo_circle": "",
+          "banner": "",
+          "shop_slug": "alpha-shop"
+        }
+      ],
+      "products": [
+        {
+          "_id": "000000000000000000646411",
+          "title": "Tea box",
+          "slug": "tea-box",
+          "brand_id": "000000000000000000646401",
+          "shop_slug": "alpha-shop",
+          "default_sku": "TEA-BOX",
+          "price_amount": 120,
+          "currency": "THB",
+          "inventory_quantity": 3,
+          "reserved_quantity": 0,
+          "images": [],
+          "status": "published"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "activity": [],
+    "banners": [],
+    "brands": [],
+    "products": [],
+    "carts": [],
+    "orders": [],
+    "attempts": [],
+    "reservations": [],
+    "checkouts": [],
+    "webhooks": [],
+    "uploads": [],
+    "commands": [
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "brands",
+        "filter": {
+          "disabled": false,
+          "shop_visible": true,
+          "shop_status": "published"
+        },
+        "sort": [
+          [
+            "brand_name",
+            1
+          ]
+        ],
+        "limit": 1
+      },
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "catalog_banners",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "starts_at": {
+                    "$exists": false
+                  }
+                },
+                {
+                  "starts_at": {
+                    "$lte": {
+                      "$date": "2099-04-05T04:00:00Z"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "$or": [
+                {
+                  "ends_at": {
+                    "$exists": false
+                  }
+                },
+                {
+                  "ends_at": {
+                    "$gte": {
+                      "$date": "2099-04-05T04:00:00Z"
+                    }
+                  }
+                }
+              ]
+            }
+          ],
+          "status": "published",
+          "placement": "home_hero",
+          "locale": {
+            "$in": [
+              "all",
+              "th"
+            ]
+          }
+        },
+        "sort": [
+          [
+            "priority",
+            -1
+          ],
+          [
+            "createdAt",
+            -1
+          ]
+        ],
+        "limit": 1
+      },
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "catalog_products",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "scheduled_start_at": {
+                    "$exists": false
+                  }
+                },
+                {
+                  "scheduled_start_at": {
+                    "$lte": {
+                      "$date": "2099-04-05T04:00:00Z"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "$or": [
+                {
+                  "scheduled_end_at": {
+                    "$exists": false
+                  }
+                },
+                {
+                  "scheduled_end_at": {
+                    "$gte": {
+                      "$date": "2099-04-05T04:00:00Z"
+                    }
+                  }
+                }
+              ]
+            }
+          ],
+          "status": "published"
+        },
+        "sort": [
+          [
+            "published_at",
+            -1
+          ],
+          [
+            "createdAt",
+            -1
+          ]
+        ],
+        "limit": 1
+      }
+    ]
+  }
+}

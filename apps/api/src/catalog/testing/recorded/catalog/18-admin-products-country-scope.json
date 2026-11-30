@@ -1,0 +1,124 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/catalog/products?search=tea"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "758",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"2f6-Ly3+FvWIMV6+MMqwtjZhZlcxYO8\"",
+      "x-powered-by": "Express"
+    },
+    "body": [
+      {
+        "_id": "000000000000000000646411",
+        "brand_id": "000000000000000000646401",
+        "slug": "tea-box",
+        "title": "Tea box",
+        "shop_slug": "alpha-shop",
+        "status": "published",
+        "default_sku": "TEA-BOX",
+        "price_amount": 120,
+        "currency": "THB",
+        "images": [],
+        "inventory_quantity": 3,
+        "reserved_quantity": 0,
+        "published_at": "2099-04-04T04:00:00.000Z",
+        "createdAt": "2099-04-04T04:00:00.000Z",
+        "updatedAt": "2099-04-04T04:00:00.000Z",
+        "updated_by": "fixture-editor"
+      },
+      {
+        "_id": "000000000000000000646413",
+        "brand_id": "000000000000000000646401",
+        "slug": "unreleased-tea",
+        "title": "Unreleased tea",
+        "shop_slug": "alpha-shop",
+        "status": "published",
+        "scheduled_start_at": "2099-04-06T04:00:00.000Z",
+        "published_at": "2099-04-06T04:00:00.000Z",
+        "createdAt": "2099-04-03T04:00:00.000Z",
+        "updatedAt": "2099-04-03T04:00:00.000Z"
+      }
+    ]
+  },
+  "effects": {
+    "activity": [],
+    "banners": [],
+    "brands": [],
+    "products": [],
+    "carts": [],
+    "orders": [],
+    "attempts": [],
+    "reservations": [],
+    "checkouts": [],
+    "webhooks": [],
+    "uploads": [],
+    "commands": [
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "admin_regions",
+        "filter": {},
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ]
+      },
+      {
+        "op": "distinct",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "distinct": "offers",
+        "key": "brand_id",
+        "query": {
+          "$or": [
+            {
+              "is_global": true
+            },
+            {
+              "countries_iso": {
+                "$in": [
+                  "TH",
+                  "INTERNATIONAL",
+                  "GLOBAL"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "catalog_products",
+        "filter": {
+          "title": {
+            "$regex": "tea",
+            "$options": "i"
+          },
+          "brand_id": {
+            "$in": [
+              {
+                "$oid": "000000000000000000646401"
+              }
+            ]
+          }
+        },
+        "sort": [
+          [
+            "updatedAt",
+            -1
+          ]
+        ],
+        "limit": 50
+      }
+    ]
+  }
+}
