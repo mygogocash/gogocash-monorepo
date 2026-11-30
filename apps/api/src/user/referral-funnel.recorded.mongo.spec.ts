@@ -76,9 +76,16 @@ import { SpendDataErasureService } from './spend-data-erasure.service';
 import { UserController } from './user.controller';
 import { UserService } from './user.service';
 
+const mockFirebaseDeleteUser = jest.fn();
+
 jest.mock('src/auth/firebase-admin.provider', () => ({
   ...jest.requireActual('src/auth/firebase-admin.provider'),
-  hasFirebasePrivilegedCredential: jest.fn(() => false),
+  hasFirebasePrivilegedCredential: () => false,
+  getAdminAuth: () => ({
+    getUser: async () => ({}),
+    deleteUser: mockFirebaseDeleteUser,
+  }),
+  resolvePrivilegedSecondaryAdminAuth: () => ({ status: 'none' }),
 }));
 
 const MONGO_URI = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
@@ -666,7 +673,11 @@ describeMongo('referral funnel recordings (#6467 Part 1)', () => {
     await replay(
       '23-erasure-purges-only-the-members-converted-visits',
       { method: 'purgeDueAccountDeletions', args: [NOW] },
-      () => users.purgeDueAccountDeletions(NOW),
+      async () => {
+        const erased = await users.purgeDueAccountDeletions(NOW);
+        expect(mockFirebaseDeleteUser).not.toHaveBeenCalled();
+        return erased;
+      },
     );
   });
 });
