@@ -1,0 +1,183 @@
+{
+  "call": {
+    "method": "decideReferralClaim",
+    "claim": "646702000000000000000006",
+    "input": {
+      "adminId": "synthetic-admin-6467",
+      "approve": true
+    }
+  },
+  "output": {
+    "name": "MongoServerError",
+    "code": 166
+  },
+  "effects": {
+    "users": [],
+    "referralclaims": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646702000000000000000006"
+          },
+          "inviter_id": {
+            "$oid": "646702000000000000000001"
+          },
+          "claimant_id": {
+            "$oid": "646702000000000000000002"
+          },
+          "createdAt": {
+            "$date": "2026-11-20T05:00:00.000Z"
+          },
+          "named_by": "user_id",
+          "status": "pending",
+          "masked": "member details withheld",
+          "updatedAt": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "referralcodeentries": [],
+    "quest_outbox": [],
+    "terms_acceptances": [],
+    "terms_decisions": [],
+    "quest_account_transitions": [],
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "referralclaims",
+        "filter": {
+          "_id": {
+            "$oid": "646702000000000000000006"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "phase": "outside transaction"
+      },
+      {
+        "op": "find",
+        "collection": "referral_read_only_users",
+        "filter": {
+          "_id": {
+            "$oid": "646702000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "referred_by": 1
+        },
+        "phase": "outside transaction"
+      },
+      {
+        "op": "find",
+        "collection": "referral_read_only_users",
+        "filter": {
+          "_id": {
+            "$oid": "646702000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "referred_by": 1,
+          "merged_into_user_id": 1
+        },
+        "phase": "outside transaction"
+      },
+      {
+        "op": "update",
+        "collection": "referralclaims",
+        "filter": {
+          "_id": {
+            "$oid": "646702000000000000000006"
+          },
+          "status": "pending"
+        },
+        "update": {
+          "$set": {
+            "decided_at": {
+              "$date": "2026-11-29T05:00:00.000Z"
+            },
+            "decided_by": "synthetic-admin-6467",
+            "status": "approved",
+            "updatedAt": {
+              "$date": "2026-11-29T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "phase": "outside transaction"
+      },
+      {
+        "op": "update",
+        "collection": "referral_read_only_users",
+        "filter": {
+          "$or": [
+            {
+              "referred_by": {
+                "$exists": false
+              }
+            },
+            {
+              "referred_by": ""
+            },
+            {
+              "referred_by": null
+            }
+          ],
+          "_id": {
+            "$oid": "646702000000000000000002"
+          }
+        },
+        "update": {
+          "$set": {
+            "referred_by": "646702000000000000000001",
+            "updatedAt": {
+              "$date": "2026-11-29T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "phase": "outside transaction"
+      },
+      {
+        "op": "update",
+        "collection": "referralclaims",
+        "filter": {
+          "_id": {
+            "$oid": "646702000000000000000006"
+          },
+          "decided_at": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          },
+          "decided_by": "synthetic-admin-6467",
+          "status": "approved"
+        },
+        "update": {
+          "$unset": {
+            "decided_at": "",
+            "decided_by": "",
+            "decided_reason": ""
+          },
+          "$set": {
+            "status": "pending",
+            "updatedAt": {
+              "$date": "2026-11-29T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "phase": "outside transaction"
+      }
+    ]
+  }
+}

@@ -2,6 +2,8 @@ import { BadRequestException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import { GOGOPASS_BILLING_LEDGER_REQUIRED_INDEXES } from 'src/customer-billing/gogopass-billing-ledger.contract';
+import { GoGoPassBillingEventSchema } from 'src/customer-billing/schemas/gogopass-billing-ledger.schema';
+import { createFakeCollection } from 'src/user/testing/fake-gogopass-lifecycle';
 import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import { ADMIN_V2_SUMMARY_MAX_TIME_MS } from '../summary/admin-v2-summary';
@@ -11,6 +13,7 @@ import { MembershipService } from './membership.service';
 import { MongoMembershipAdapter } from './membership.mongo.adapter';
 import { MongoMembershipSummaryAdapter } from './membership-summary.mongo.adapter';
 import { MembershipSummaryService } from './membership-summary.service';
+import { MembershipSchema } from './schemas/membership.schema';
 
 /*
  * #4361 (BE-02, page 26): the Membership page's two frames for this Bangkok
@@ -194,8 +197,12 @@ function builtIndexes(): Row[] {
 
 function makeStores(stored: Stored = {}, failing?: Failing) {
   const users = stored.users ?? [];
-  const members = stored.members ?? [];
-  const ledger = stored.ledger ?? [];
+  const memberships = createFakeCollection(MembershipSchema);
+  const billing = createFakeCollection(GoGoPassBillingEventSchema);
+  for (const member of stored.members ?? []) memberships.insert(member);
+  for (const event of stored.ledger ?? []) billing.insert(event);
+  const members = memberships.rows;
+  const ledger = billing.rows;
   const userCalls: Call[] = [];
   const memberCalls: Call[] = [];
   const ledgerCalls: Call[] = [];
@@ -324,8 +331,15 @@ const cancelled = (n: number, at: Date | undefined, fields: Row = {}) =>
     ...fields,
   });
 /** A ledger row: a THB 49 renewal for member n, in production, this month. */
-const charge = (n: number | null, fields: Row = {}): Row => ({
-  event_type: 'renewal',
+const charge = (
+  n: number | null,
+  { event_type = 'renewal', ...fields }: Row = {},
+): Row => ({
+  event_id: `synthetic-event-${n}-${String(event_type)}`,
+  // An initial purchase and a renewal have separate transactions. A refund
+  // can share the renewal's transaction because its event type differs.
+  store_transaction_id: `synthetic-transaction-${n}${event_type === 'initial' ? '-initial' : ''}`,
+  event_type,
   period_type: 'normal',
   environment: 'production',
   price_minor: 4900,

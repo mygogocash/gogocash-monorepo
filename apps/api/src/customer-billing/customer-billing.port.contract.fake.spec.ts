@@ -78,7 +78,7 @@ describeCustomerBillingPortContracts('in-memory collections', () => {
       store.connection.collections.set(CONTRACT_LEDGER, listed);
     },
     storeLedgerRows: async (...rows) => {
-      store.ledger.docs.push(...rows.map((row) => ({ ...row })));
+      for (const row of rows) await store.ledger.create(row);
     },
     ledgerRows: async () =>
       store.ledger.docs.map(

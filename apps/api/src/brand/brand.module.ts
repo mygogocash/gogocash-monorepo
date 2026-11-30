@@ -35,6 +35,7 @@ import { ProgrammeRulesModule } from '../programme-rules/programme-rules.module'
 import { Category, CategorySchema } from '../offer/schemas/category.schema';
 import { CountriesModule } from '../countries/countries.module';
 import { BrandCountriesService } from './brand-countries.service';
+import { BRAND_COUNTRIES_PORT_PROVIDER } from './brand-countries.mongo.adapter';
 import { BrandCategoryResolver } from './brand-category-resolver';
 
 /**
@@ -80,6 +81,8 @@ import { BrandCategoryResolver } from './brand-category-resolver';
     // #4365: the brand country list, the shop slug check and the category
     // check, kept out of brand.service.ts.
     BrandCountriesService,
+    // #6464 Part 3: the brand countries port, on MongoDB.
+    BRAND_COUNTRIES_PORT_PROVIDER,
     BrandCategoryResolver,
     JwtService,
     AuthAdminGuard,

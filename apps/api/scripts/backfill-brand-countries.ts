@@ -21,6 +21,7 @@
 import 'dotenv/config';
 import mongoose, { Model } from 'mongoose';
 
+import { MongoBrandCountriesAdapter } from '../src/brand/brand-countries.mongo.adapter';
 import { Brand, BrandSchema } from '../src/brand/schemas/brand.schema';
 import { Offer, OfferSchema } from '../src/offer/schemas/offer.schema';
 import {
@@ -119,8 +120,12 @@ async function main() {
 
     const report = await runBrandCountriesBackfill(
       {
-        brandModel,
-        offerModel,
+        // The brand reads and the guarded write go through the port (#6464
+        // Part 3); the activity insert still takes the session.
+        port: new MongoBrandCountriesAdapter(
+          brandModel as never,
+          offerModel as never,
+        ),
         activity,
         runInTransaction,
         registry,
