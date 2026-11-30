@@ -1,14 +1,14 @@
 {
-  "file": "customer-billing/revenuecat-webhook.service.ts",
+  "file": "customer-billing/revenuecat-webhook-inbox.mongo.adapter.ts",
   "module": "customer-billing",
-  "calls": 7,
+  "calls": 5,
   "inTransaction": 0,
-  "moved": false,
+  "moved": true,
   "locked": false,
   "models": [
     {
       "model": "RevenueCatWebhookInbox",
-      "calls": 7,
+      "calls": 5,
       "passingSession": 0
     }
   ]

@@ -1,0 +1,47 @@
+{
+  "call": {
+    "method": "convertReferralVisitOnSignIn",
+    "args": {
+      "consentId": "c_fixture_installAlpha",
+      "userId": "0f0000000000000000000002",
+      "userAgent": "Fixture iPhone"
+    }
+  },
+  "output": {
+    "$undefined": true
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "0f0000000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "createdAt": 1
+        }
+      }
+    ],
+    "logs": [],
+    "consent": {
+      "grantedPurposes": [
+        [
+          {
+            "consentId": "c_fixture_installAlpha"
+          }
+        ]
+      ],
+      "detach": []
+    },
+    "referrallinkopens": [],
+    "referralvisits": [],
+    "referralfunneldays": [],
+    "referralshares": [],
+    "users": []
+  }
+}

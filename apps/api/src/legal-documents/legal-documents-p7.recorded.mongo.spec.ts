@@ -489,15 +489,15 @@ describeLocalMongo(
       service = app.get(LegalDocumentService);
       const build = (docs: any, revs: any, activityModel: any) =>
         new LegalDocumentService(
-          docs as never,
-          revs as never,
-          acceptances as never,
-          decisions as never,
-          users as never,
-          connection,
           new AdminActivityService(activityModel as never),
           usersPort,
-          new MongoLegalDocumentsAdapter(docs, revs),
+          new MongoLegalDocumentsAdapter(
+            docs,
+            revs,
+            users as never,
+            acceptances as never,
+            decisions as never,
+          ),
           new MongoTransactionAdapter(connection),
         );
       docsDown = build(downDocs, revisions, activity);

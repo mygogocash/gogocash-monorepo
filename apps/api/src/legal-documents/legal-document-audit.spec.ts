@@ -47,12 +47,6 @@ describe('legal draft transactional audit', () => {
       appendRequired: jest.fn().mockRejectedValue(new Error('audit down')),
     };
     const service = new LegalDocumentService(
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
       activity as never,
       undefined as never,
       { updateDraft: jest.fn(async () => row) } as never,
@@ -85,12 +79,6 @@ describe('legal draft transactional audit', () => {
       appendRequired: jest.fn().mockRejectedValue(new Error('audit down')),
     };
     const service = new LegalDocumentService(
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
       activity as never,
       undefined as never,
       {

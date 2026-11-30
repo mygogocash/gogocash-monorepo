@@ -1,0 +1,106 @@
+{
+  "call": {
+    "method": "claimVerifiedPhone",
+    "args": [
+      "0f0000000000000000000002",
+      "+12025550117"
+    ]
+  },
+  "output": {
+    "withdraw_lock_seq": 0,
+    "quest_task_award_lock_seq": 0,
+    "session_version": 0,
+    "address": "",
+    "id_crossmint": "",
+    "country": "TH",
+    "market": "TH",
+    "locale": "en",
+    "disabled": false,
+    "wallet_frozen": false,
+    "credit_score": 0,
+    "credit_tier": "none",
+    "email_verified": false,
+    "legal_address": "",
+    "state": "",
+    "city": "",
+    "zip": "",
+    "email_mcb": "",
+    "mycashback_linked_ids": [],
+    "avatar_url": "",
+    "deletion_requested_at": null,
+    "deletion_scheduled_for": null,
+    "anonymized_at": null,
+    "_id": "0f0000000000000000000002",
+    "id_firebase": "fixture-member-02",
+    "username": "fixture-member",
+    "createdAt": "2099-01-15T17:00:00.000Z",
+    "updatedAt": "2099-01-15T17:30:00.000Z",
+    "mobile": "+12025550117",
+    "verified_phone_e164": "+12025550117"
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "0f0000000000000000000002"
+          }
+        },
+        "update": {
+          "$set": {
+            "mobile": "+12025550117",
+            "verified_phone_e164": "+12025550117",
+            "updatedAt": {
+              "$date": "2099-01-15T17:30:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true
+      },
+      {
+        "op": "find",
+        "collection": "referralvisits",
+        "filter": {
+          "converted_user_id": {
+            "$oid": "0f0000000000000000000002"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "logs": [],
+    "consent": {
+      "grantedPurposes": [],
+      "detach": []
+    },
+    "referrallinkopens": [],
+    "referralvisits": [],
+    "referralfunneldays": [],
+    "referralshares": [],
+    "users": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "0f0000000000000000000002"
+          },
+          "id_firebase": "fixture-member-02",
+          "username": "fixture-member",
+          "createdAt": {
+            "$date": "2099-01-15T17:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-01-15T17:30:00.000Z"
+          },
+          "mobile": "+12025550117",
+          "verified_phone_e164": "+12025550117"
+        }
+      }
+    ]
+  }
+}
