@@ -67,7 +67,7 @@ GH_TOKEN="$(gh auth token --user KunanonJ)" gh project item-list 17 --owner mygo
 | Build | `card-build.js` | live check again, test-first build, Draft PR, status comment, Status In review |
 | Fresh review | workflow | Opus, rubric in section 3; with `reviewer: "auto"` the bot gate first (section 3a); report in `$CARD_SCRATCH/cards/<n>/` |
 | Fix rounds | workflow | up to 2 in `card-build.js`; more with `card-fix.js`, capped at review round 6 (`maxRound`) |
-| Merge | main session only | `closeout.sh`: our claim on the card, PASS on the reviewed head (a bots PASS also needs your own `bots-verdict.mjs` PASS on it, section 3a), `CI / CI gate` `completed success` on that head, merged with `--match-head-commit` |
+| Merge | main session only | `closeout.sh`: our claim on the card, PASS on the reviewed head (with `--reviewer bots`, closeout runs `bots-verdict.mjs` itself and needs its PASS on that head, section 3a), `CI / CI gate` `completed success` on that head, merged with `--match-head-commit` |
 | Close out | `closeout.sh` | card note once; Status In review, or Done and closed with `--close-card`; `awaiting-founder-proof` when a proof is pending; claim removed with the card's last open PR; branch and worktree cleanup |
 
 Start a card only when its Status is Ready (or Backlog with a refined spec),
@@ -99,7 +99,8 @@ Critical or Major, Greptile P0 or P1 or Qodo "Action required" on its head
 (founder decision, 1 Dec 2026). Otherwise stop at PASS and
 report. Write the card note from this template (keep every line; the
 proof check looks for the last one), then run
-`closeout.sh [--close-card] <pr> <card> <reviewedHead> <note> [<run>...]`.
+`closeout.sh --reviewer <reviewer> [--close-card] <pr> <card> <reviewedHead> <note> [<run>...]`,
+where `<reviewer>` is the result's `reviewer` (`opus` or `bots`).
 
 ```markdown
 **Merged in #<pr>** (`@MERGE@`): <what merged, in one or two lines>.
@@ -235,24 +236,27 @@ Any other PR may pass on CodeRabbit and Greptile plus the green CI gate.
   - FAIL: an open CodeRabbit Critical or Major, Greptile P0 or P1, Qodo
     "Action required", a failed secrets check, or a bot comment whose severity
     the script cannot read. The fix agent fixes it, then resolves each thread
-    it fixed (`bots-verdict.mjs --pr <n> --resolve <comment id>`). A finding
+    it fixed (`bots-verdict.mjs --pr <n> --resolve <comment id>`, which refuses
+    before a new commit and for a security finding). A finding
     it judges wrong gets a reply and stays open for the main session.
   - WAIT: a bot has not reviewed the head. The agent polls for up to about 40
     minutes, then the Opus lenses review the round.
   - PASS: nothing blocking is open. Lows (CodeRabbit Minor and Trivial,
     Greptile P2, Qodo Medium) go in the close-out note.
-- **Check it yourself before merging.** The gate agent runs on Haiku and only
-  copies what the scripts print. Before `closeout.sh` on a `reviewer: "bots"`
-  result, fetch `origin main` in the primary checkout and run
-  `node "$CARD_SCRATCH/bots-verdict.mjs" --pr <pr> --repo-dir <main>` under the
-  KunanonJ token (the same `GH_TOKEN=...` prefix as every gh call here) and go
-  on only with `PASS` and the same `head`. closeout.sh still checks the
-  green `CI / CI gate` on that head.
+- **closeout.sh checks it again.** The gate agent runs on Haiku and only
+  copies what the scripts print, so its PASS is never enough. Pass the
+  result's reviewer to `closeout.sh` (`--reviewer bots`): after the green
+  `CI / CI gate`, it fetches `origin main` in the primary checkout, runs
+  `bots-verdict.mjs` from its own folder, and merges only on `PASS` for the
+  same head (exit 3 otherwise, PR left a Draft). Never pass `--reviewer opus`
+  unless the Opus lenses passed that head.
 - CodeRabbit runs no tests, so a bots PASS has no mutant or three-time-zone
   run behind it; CI is the only test gate on those PRs.
 - An existing session folder does not have the two scripts: copy
-  `review-route.mjs` and `bots-verdict.mjs` into `$CARD_SCRATCH`, and the
-  workflows in under new names (`card-build-v2.js`), as section 0 says.
+  `review-route.mjs`, `bots-verdict.mjs` and the new `closeout.sh` into
+  `$CARD_SCRATCH` (an old `closeout.sh` stops at `--reviewer` with a usage
+  error), and the workflows in under new names (`card-build-v2.js`), as
+  section 0 says.
 
 ## 4. Parallelism and load
 

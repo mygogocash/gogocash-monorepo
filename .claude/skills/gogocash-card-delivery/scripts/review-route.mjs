@@ -16,10 +16,11 @@
  * MAX_FILES paths routes to "opus".
  *
  * Usage:
- *   node review-route.mjs --repo-dir <checkout> [--ref origin/main] --pr <n> [--repo owner/name]
- *   node review-route.mjs --repo-dir <checkout> [--ref origin/main] --files a.ts b.ts ...
- * --ref reads the rules (risk-tier and .coderabbit.yaml) from that commit instead of the
- * working tree, so a checkout parked on an old branch still routes by main's rules.
+ *   node review-route.mjs --repo-dir <checkout> [--ref <ref> | --working-tree] --pr <n> [--repo owner/name]
+ *   node review-route.mjs --repo-dir <checkout> [--ref <ref> | --working-tree] --files a.ts b.ts ...
+ * The rules (risk-tier and .coderabbit.yaml) come from --ref, origin/main by default, never
+ * from the working tree, so a checkout of a PR branch cannot steer its own route. Only
+ * --working-tree reads them from the checkout, for a local check of a rule change.
  * Prints one JSON line: {"route":"opus"|"bots","reasons":[...],"files":n}
  * Exit 0 with a route; exit 2 only for bad arguments.
  */
@@ -57,6 +58,13 @@ const SUBSTRINGS = [
   'flash-sale', 'flash_sale', 'erasure', 'pdpa', 'consent', 'privacy', 'retention',
   'auth', 'login', 'sign-in', 'signin', 'password', 'play-integrity', 'signature',
   'admin-identity', 'user-admin', 'user_admin', 'rbac',
+  // Partner money in and the code that guards every request (#7344 Greptile): partner
+  // ingest drives conversions and wallet credits, and guards decide who gets in.
+  'partner', 'ingest', 'postback', 'webhook', 'conversion', 'payment', 'transfer', 'balance',
+  'deposit', 'redeem', 'redemption', 'voucher', 'bonus', 'loyalty', 'claim', 'settle',
+  'reconcil', 'idempotency', 'currency', 'exchange-rate', 'merged-account', 'account-lock',
+  'freeze', 'frozen', 'guard', 'credential', 'api-key', 'apikey', 'api_key', 'jwt', 'oauth',
+  'permission', 'middleware', '.strategy.', 'encrypt', 'decrypt', 'cipher', 'hmac', 'kyc',
 ];
 // Whole words only, because they also occur inside unrelated words
 // ("endpoint", "generate", "operator").
@@ -64,6 +72,9 @@ const WORDS = new Set([
   'point', 'points', 'money', 'fee', 'fees', 'rate', 'rates', 'role', 'roles',
   'token', 'tokens', 'session', 'sessions', 'secret', 'secrets', 'otp', 'mint',
   'terms', 'legal', 'export', 'delete', 'erase', 'crypto',
+  // Not key, lock or hash: alone they match package-lock.json, query keys and recorded
+  // fixtures; api-key, account-lock and idempotency above name the risky ones.
+  'fx', 'pay', 'tax', 'acl', 'csrf', 'cors', 'iam',
 ]);
 const SKIP_PREFIXES = ['docs/', 'knowledge/'];
 // Files that steer the reviewers, CI or the agents. A PR that changes them is never judged
@@ -190,18 +201,23 @@ async function main(argv) {
     else if (a === '--pr') args.pr = argv[++i];
     else if (a === '--repo') args.repo = argv[++i];
     else if (a === '--ref') args.ref = argv[++i];
+    else if (a === '--working-tree') args.workingTree = true;
     else if (a === '--files') args.files = argv.slice(i + 1);
     if (a === '--files') break;
   }
-  if (!args.repoDir || (!args.pr && !args.files)) {
-    process.stderr.write('Usage: node review-route.mjs --repo-dir <checkout> [--ref <git ref>] (--pr <n> [--repo owner/name] | --files <path>...)\n');
+  if (!args.repoDir || (!args.pr && !args.files) || (args.ref && args.workingTree)) {
+    process.stderr.write('Usage: node review-route.mjs --repo-dir <checkout> [--ref <git ref> | --working-tree] (--pr <n> [--repo owner/name] | --files <path>...)\n'
+      + 'The rules come from --ref (default origin/main), never from a PR branch, unless --working-tree says so for a local check.\n');
     return 2;
   }
+  // A PR branch's checkout would let the PR steer its own route (#7344 CodeRabbit), so the
+  // rules come from origin/main unless --ref names another commit or --working-tree is given.
+  const ref = args.workingTree ? null : (args.ref ?? 'origin/main');
   let result;
   let rulesDir = null;
   try {
     const files = args.files ?? prFiles(args.pr, args.repo);
-    if (args.ref) rulesDir = rulesAtRef(args.repoDir, args.ref);
+    if (ref) rulesDir = rulesAtRef(args.repoDir, ref);
     result = await route(files, rulesDir ?? args.repoDir);
   } catch (err) {
     result = { route: 'opus', reasons: [`error: ${err?.message ?? err}`], files: 0 };

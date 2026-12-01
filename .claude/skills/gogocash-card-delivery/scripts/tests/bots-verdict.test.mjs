@@ -14,6 +14,9 @@ import {
   codeRabbitCoveredCommit,
   greptileReviewedCommit,
   preMergeFindings,
+  nextThreadsCursor,
+  resolveRefusal,
+  threadsFromCcr,
   threadsFromGraphql,
 } from '../bots-verdict.mjs';
 
@@ -139,6 +142,16 @@ test('pre-merge checks: a passing row says nothing, a failed money row sends to 
   assert.deepEqual(preMergeFindings('| Thai and Vietnamese copy | ⚠️ Warning | x |'), { opus: [], block: [] });
 });
 
+test('pre-merge checks in the image form CodeRabbit posts here: Warning is not a pass, and explanation words do not count', () => {
+  const img = (s) => `![${s}](https://storage.googleapis.com/coderabbit_public_assets/pre-merge-checks-${s.toLowerCase()}.svg)`;
+  assert.equal(preMergeFindings(`| Risk Tier And Binding Review | ${img('Warning')} | Touches sessions; no Opus line. |`).opus.length, 1);
+  assert.equal(preMergeFindings(`| Money Rule | ${img('Inconclusive')} | Could not tell. |`).opus.length, 1);
+  assert.equal(preMergeFindings(`| Money Rule | ⚠ Warning | No variation selector. |`).opus.length, 1);
+  assert.deepEqual(preMergeFindings(`| Secrets And Personal Data | ${img('Passed')} | No path fails to redact. |`), { opus: [], block: [] });
+  assert.deepEqual(preMergeFindings(`| Money Rule | ${img('Passed')} | The rule fails only on money code. |`), { opus: [], block: [] });
+  assert.deepEqual(preMergeFindings(`| Title check | ${img('Warning')} | x |`), { opus: [], block: [] });
+});
+
 test('parsers: entity-encoded coverage, Greptile commit, classifier labels', () => {
   assert.equal(codeRabbitCoveredCommit(`final_review_risk_coverage:&#123;"coveredCommitId":"${HEAD}"&#125; -->`), HEAD);
   assert.equal(codeRabbitCoveredCommit('no marker'), null);
@@ -222,4 +235,55 @@ test('Greptile request: one per head, matched on the head marker', () => {
   assert.equal(greptileAlreadyAsked([{ user: 'KunanonJ', body: greptileTriggerBody(OLD) }], HEAD), false);
   // A person's plain request names no head, so it does not stop the request for a new head.
   assert.equal(greptileAlreadyAsked([{ user: 'KunanonJ', body: '@greptileai review' }], HEAD), false);
+});
+
+// #7344 Greptile P1: a GraphQL answer with errors, or without the thread list, is a failed
+// read (the CLI exits 2, the workflow waits, then Opus), never "no threads".
+test('GraphQL errors or a missing thread list throw instead of reading as no threads', () => {
+  assert.throws(() => threadsFromGraphql({ data: null, errors: [{ message: 'API rate limit exceeded' }] }), /rate limit/);
+  assert.throws(() => threadsFromGraphql({ data: { repository: { pullRequest: null } }, errors: [{ message: 'x' }] }));
+  assert.throws(() => threadsFromGraphql({ data: { repository: { pullRequest: null } } }), /no thread list/);
+  assert.throws(() => threadsFromGraphql({}), /no thread list/);
+  assert.deepEqual(threadsFromGraphql({ data: { repository: { pullRequest: { reviewThreads: { pageInfo: {}, nodes: [] } } } } }), []);
+});
+
+// #7344 Greptile P2: the cloud's thread list takes no paging, so it is checked against the
+// review comments read page by page.
+test('ccr threads: every thread-starting comment must be in the list', () => {
+  const major = crInline('Major', 'Functional Correctness', 'Lost update');
+  const roots = [
+    { id: 11, user: CR, body: major.body, url: 'u11' },
+    { id: 12, user: GR, body: grInline('P2', false, 'x').body, url: 'u12' },
+  ];
+  const raw = [{ comment_ids: [11, 13], resolved: false }, { comment_ids: [12], resolved: true }];
+  const threads = threadsFromCcr(raw, roots);
+  assert.deepEqual(threads.map((t) => [t.commentId, t.resolved]), [[11, false], [12, true]]);
+  assert.equal(evaluate(base({ threads })).verdict, 'FAIL');
+  assert.throws(() => threadsFromCcr([raw[1]], roots), /1 thread\(s\) missing/);
+  assert.throws(() => threadsFromCcr([{ comment_ids: [99], resolved: false }], []), /no review comment 99/);
+  assert.throws(() => threadsFromCcr({ message: 'Not Found' }, roots), /not a list/);
+});
+
+// #7344 CodeRabbit: an answer without page info is a failed read, never the last page.
+test('GraphQL thread pages: only an explicit last page ends the read', () => {
+  const page = (pageInfo) => ({ data: { repository: { pullRequest: { reviewThreads: { pageInfo, nodes: [] } } } } });
+  assert.equal(nextThreadsCursor(page({ hasNextPage: false, endCursor: null })), null);
+  assert.equal(nextThreadsCursor(page({ hasNextPage: true, endCursor: 'Y3Vyc29y' })), 'Y3Vyc29y');
+  assert.throws(() => nextThreadsCursor(page(undefined)), /no usable page info/);
+  assert.throws(() => nextThreadsCursor(page({ hasNextPage: true, endCursor: null })), /no usable page info/);
+  assert.throws(() => nextThreadsCursor(page({})), /no usable page info/);
+});
+
+// #7344 CodeRabbit: a fix agent resolves a thread only after a push, and never a security one.
+test('resolve: only after a commit since the finding, and never a security finding', () => {
+  const other = 'b'.repeat(40);
+  const major = { user: CR, body: crInline('Major', 'Functional Correctness', 'Lost update').body };
+  assert.equal(resolveRefusal(major, HEAD, other), null);
+  assert.match(resolveRefusal(major, HEAD, HEAD), /no commit since this finding/);
+  assert.match(resolveRefusal(major, '', HEAD), /cannot read/);
+  assert.match(resolveRefusal(major, HEAD, 'null'), /cannot read/);
+  const sec = { user: GR, body: grInline('P2', true, 'Token leak').body };
+  assert.match(resolveRefusal(sec, HEAD, other), /security finding stays open/);
+  const crSec = { user: CR, body: crInline('Minor', 'Security & Privacy', 'Weak check').body };
+  assert.match(resolveRefusal(crSec, HEAD, other), /security finding stays open/);
 });

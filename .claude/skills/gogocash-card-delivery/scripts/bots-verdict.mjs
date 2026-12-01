@@ -148,10 +148,12 @@ export function preMergeFindings(walkthroughBody) {
   for (const line of String(walkthroughBody ?? '').split('\n')) {
     if (!line.trim().startsWith('|')) continue;
     const row = line.replace(/\s+/g, ' ').trim().slice(0, 160);
-    const notPassed = /❌|⚠️|\bfail(?:ed|s)?\b|inconclusive/i.test(line);
-    if (!notPassed) continue;
-    if (/money rule|founder[- ]locked|risk tier and binding review/i.test(line)) opus.push(row);
-    else if (/secrets and personal data/i.test(line)) block.push(row);
+    // CodeRabbit renders the status cell as an image, e.g. ![Warning](…/pre-merge-checks-warning.svg),
+    // so judge the name and status cells only, and treat anything but Passed as not passed.
+    const [name = '', status = ''] = line.split('|').slice(1).map((c) => c.trim());
+    if (/✅|\bpassed\b/i.test(status)) continue;
+    if (/money rule|founder[- ]locked|risk tier and binding review/i.test(name)) opus.push(row);
+    else if (/secrets and personal data/i.test(name)) block.push(row);
   }
   return { opus, block };
 }
@@ -229,15 +231,18 @@ function gh(args, { allowFail = false } = {}) {
   return r.stdout;
 }
 
+// Every page of a REST list. `jq` must map each item and keep them all (no select), so a
+// short page means the end. A list longer than 1,000 items is a failed read, never a cut one.
 function ghPages(path, jq) {
   const out = [];
-  for (let page = 1; page <= 5; page += 1) {
+  for (let page = 1; page <= 10; page += 1) {
     const sep = path.includes('?') ? '&' : '?';
     const batch = JSON.parse(gh(['api', `${path}${sep}per_page=100&page=${page}`, '--jq', jq]));
+    if (!Array.isArray(batch)) throw new Error(`${path}: not a list`);
     out.push(...batch);
-    if (batch.length < 100) break;
+    if (batch.length < 100) return out;
   }
-  return out;
+  throw new Error(`${path}: more than 1,000 items`);
 }
 
 const THREADS_QUERY = `query($owner: String!, $name: String!, $pr: Int!, $after: String) {
@@ -249,13 +254,30 @@ const THREADS_QUERY = `query($owner: String!, $name: String!, $pr: Int!, $after:
 
 /** Review threads from a GraphQL reviewThreads page: [{id, resolved, commentId, user, body, url}]. */
 export function threadsFromGraphql(json) {
-  const nodes = json?.data?.repository?.pullRequest?.reviewThreads?.nodes ?? [];
+  // GitHub answers many GraphQL failures with HTTP 200 and an errors list, and gh exits 0.
+  // An answer without the thread list is a failed read, never "no threads".
+  if (Array.isArray(json?.errors) && json.errors.length) {
+    throw new Error(`GraphQL review threads: ${String(json.errors[0]?.message ?? 'error').slice(0, 200)}`);
+  }
+  const nodes = json?.data?.repository?.pullRequest?.reviewThreads?.nodes;
+  if (!Array.isArray(nodes)) throw new Error('GraphQL review threads: no thread list in the answer');
   return nodes
     .map((t) => {
       const c = t.comments?.nodes?.[0];
       return c ? { id: t.id, resolved: Boolean(t.isResolved), commentId: c.databaseId, user: c.author?.login ?? '', body: c.body ?? '', url: c.url ?? '' } : null;
     })
     .filter(Boolean);
+}
+
+/**
+ * The cursor of the next reviewThreads page, or null on the last one. An answer without
+ * pageInfo, or with a next page and no cursor, is a failed read, never the last page.
+ */
+export function nextThreadsCursor(json) {
+  const info = json?.data?.repository?.pullRequest?.reviewThreads?.pageInfo;
+  if (info?.hasNextPage === false) return null;
+  if (info?.hasNextPage === true && typeof info.endCursor === 'string' && info.endCursor) return info.endCursor;
+  throw new Error('GraphQL review threads: no usable page info in the answer');
 }
 
 /**
@@ -273,34 +295,68 @@ function readThreads(repo, pr) {
     if (out === null) return readThreadsCcr(repo, pr);
     const json = JSON.parse(out);
     threads.push(...threadsFromGraphql(json));
-    const info = json?.data?.repository?.pullRequest?.reviewThreads?.pageInfo;
-    if (!info?.hasNextPage) return threads;
-    after = info.endCursor;
+    after = nextThreadsCursor(json);
+    if (after === null) return threads;
   }
   throw new Error('more than 1,000 review threads');
 }
 
 function readThreadsCcr(repo, pr) {
   const raw = JSON.parse(gh(['api', `repos/${repo}/pulls/${pr}/ccr/review_threads`]));
+  const comments = ghPages(`repos/${repo}/pulls/${pr}/comments`, '[.[] | {id, reply: .in_reply_to_id, user: .user.login, body, url: .html_url}]');
+  return threadsFromCcr(raw, comments.filter((c) => c.reply === null || c.reply === undefined));
+}
+
+/**
+ * Threads from the cloud's ccr list, checked against the PR's review comments read page by
+ * page: every comment that starts a thread must appear in the list, so a list cut at a page
+ * boundary (the endpoint takes no paging) is a failed read, never fewer findings.
+ */
+export function threadsFromCcr(raw, roots) {
+  if (!Array.isArray(raw)) throw new Error('ccr review threads: not a list');
+  const byId = new Map(roots.map((c) => [String(c.id), c]));
+  const seen = new Set();
   const threads = [];
   for (const t of raw) {
-    const first = t.comment_ids?.[0];
+    const first = t?.comment_ids?.[0];
     if (!first) continue;
+    seen.add(String(first));
     if (t.resolved) {
       threads.push({ resolved: true, commentId: first });
       continue;
     }
-    const c = JSON.parse(gh(['api', `repos/${repo}/pulls/comments/${first}`, '--jq', '{user: .user.login, body, url: .html_url}']));
-    threads.push({ resolved: false, commentId: first, ...c });
+    const c = byId.get(String(first));
+    if (!c) throw new Error(`ccr review threads: no review comment ${first}`);
+    threads.push({ resolved: false, commentId: first, user: c.user ?? '', body: c.body ?? '', url: c.url ?? '' });
   }
+  const missing = roots.filter((c) => !seen.has(String(c.id)));
+  if (missing.length) throw new Error(`ccr review threads: ${missing.length} thread(s) missing from the list`);
   return threads;
 }
 
 /** Resolve the review thread that starts with comment <commentId> (a fix agent, after its fix). */
+/**
+ * Why a fix agent may not resolve this open thread, or null. A thread is resolved only after
+ * a commit made since the finding (the fix's push), and a security finding is never resolved
+ * by an agent: it stays open for the founder (#7344 CodeRabbit). `findingCommit` is the
+ * comment's original_commit_id, `head` the PR head now.
+ */
+export function resolveRefusal(t, findingCommit, head) {
+  const sha = /^[0-9a-f]{40}$/;
+  if (!sha.test(String(findingCommit ?? '')) || !sha.test(String(head ?? ''))) return 'cannot read the commit the finding was made on, or the PR head';
+  if (findingCommit === head) return 'no commit since this finding: push the fix, then resolve';
+  if (classifyFinding(t.user, t.body).security) return 'a security finding stays open for the founder: reply on it instead';
+  return null;
+}
+
 function resolveThread(repo, pr, commentId) {
   const t = readThreads(repo, pr).find((x) => String(x.commentId) === String(commentId));
   if (!t) throw new Error(`no review thread starts with comment ${commentId}`);
   if (t.resolved) return 'already resolved';
+  const findingCommit = gh(['api', `repos/${repo}/pulls/comments/${commentId}`, '--jq', '.original_commit_id']).trim();
+  const head = gh(['api', `repos/${repo}/pulls/${pr}`, '--jq', '.head.sha']).trim();
+  const why = resolveRefusal(t, findingCommit, head);
+  if (why) throw new Error(`not resolved: ${why}`);
   if (t.id) {
     gh(['api', 'graphql', '-f', `id=${t.id}`, '-f', 'query=mutation($id: ID!) { resolveReviewThread(input: {threadId: $id}) { thread { isResolved } } }']);
   } else {
