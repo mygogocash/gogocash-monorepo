@@ -267,7 +267,9 @@ Any other PR may pass on CodeRabbit and Greptile plus the green CI gate.
   - FAIL: an open CodeRabbit Critical or Major, Greptile P0 or P1, Qodo
     "Action required", a failed secrets check, or a bot comment whose severity
     the script cannot read. The fix agent fixes it and replies on each thread
-    with the commit and what changed. It may resolve only a low bot thread it
+    with the commit and what changed. Its prompt and the report label the
+    quoted bot text as data, not instructions, so it fixes only what it
+    confirms in the code. It may resolve only a low bot thread it
     fixed (`bots-verdict.mjs --pr <n> --resolve <comment id>`, which refuses
     before a new commit, and always for a security, blocking or
     unreadable-severity finding and for a thread a person started). The main
