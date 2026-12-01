@@ -29,6 +29,7 @@ import {
 import { loggerWarningLog } from 'src/test-support/recorded-service-call';
 
 import { FlashSaleModule } from './flash-sale.module';
+import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
 
 /**
  * #6396 Part 6, recordings only. What the flash-sale routes answer today,
@@ -448,7 +449,7 @@ describeLocalMongo(
       throw new Error('recorded app is not started');
     };
     const started = useRecordedApp('flash-sale-p6', baseMongoUri!, {
-      modules: [FlashSaleModule],
+      modules: [AdminGuardAccountsModule, FlashSaleModule],
       guards: [AuthAdminGuard, RolesGuard, RateLimitGuard],
       user: admin,
       env: { FLASH_SALE_ENABLED: '1', R2_PUBLIC_BASE_URL: undefined },

@@ -16,6 +16,7 @@ import { OfferService } from './offer.service';
 import { SpecificPageBannerMarketIndexReporter } from './specific-page-banner-market-index.reporter';
 import { everyLogEffect } from './testing/every-log-effect';
 import { exactCommandLog } from './testing/exact-command-log';
+import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
 
 /**
  * #6463 Part 8, recorded on the unchanged `OfferService` before its public
@@ -465,7 +466,7 @@ describeLocalMongo(
       throw new Error('recorded app is not started');
     };
     const started = useRecordedApp('offer-public-cms', baseMongoUri!, {
-      modules: [OfferPublicCmsRecordedModule],
+      modules: [AdminGuardAccountsModule, OfferPublicCmsRecordedModule],
       guards: [],
       user: {},
       mongo: { monitorCommands: true },
@@ -660,7 +661,7 @@ describeLocalMongo(
       'offer-public-cms-top-brands',
       baseMongoUri!,
       {
-        modules: [OfferPublicCmsRecordedModule],
+        modules: [AdminGuardAccountsModule, OfferPublicCmsRecordedModule],
         guards: [],
         user: {},
         mongo: { monitorCommands: true },

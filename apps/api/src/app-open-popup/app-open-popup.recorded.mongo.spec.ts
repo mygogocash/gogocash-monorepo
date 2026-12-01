@@ -9,6 +9,7 @@ import {
 } from 'src/test-support/recorded-response';
 
 import { AppOpenPopupModule } from './app-open-popup.module';
+import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
 
 /** A popup saved without an id gets `pop-<randomUUID>`: fixed ids, in order. */
 jest.mock('node:crypto', () => {
@@ -126,7 +127,7 @@ const STEPS: Array<[string, RecordedRequest]> = [
 
 describeLocalMongo('app-open popups, recorded responses (#6395)', () => {
   const { replay } = useRecordedApp('app-open-popup', baseMongoUri!, {
-    modules: [AppOpenPopupModule],
+    modules: [AdminGuardAccountsModule, AppOpenPopupModule],
     newRowsIn: ['admin_activity_events'],
     guards: [AuthAdminGuard, RolesGuard],
     user: RECORDED_HQ_ADMIN,

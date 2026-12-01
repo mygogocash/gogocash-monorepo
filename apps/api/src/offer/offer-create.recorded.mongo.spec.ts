@@ -27,6 +27,7 @@ import { LandingRailMarketIndexReporter } from './landing-rail-market-index.repo
 import { OfferModule } from './offer.module';
 import { OfferService } from './offer.service';
 import { SpecificPageBannerMarketIndexReporter } from './specific-page-banner-market-index.reporter';
+import { withAdminGuardAccounts } from 'src/admin/user-admin/testing/with-admin-guard-accounts';
 
 /**
  * #6463 Part 16: `POST /offer` (`OfferService.createAdminOffer`) after the
@@ -301,7 +302,7 @@ describeLocalMongo(
       throw new Error('recorded app is not started');
     };
     const started = useAdminSlice('offer-create', baseMongoUri!, {
-      module: OfferCreateRecordedModule,
+      module: withAdminGuardAccounts(OfferCreateRecordedModule),
       guards: [AuthAdminGuard],
       user: caller,
       mongo: { monitorCommands: true },

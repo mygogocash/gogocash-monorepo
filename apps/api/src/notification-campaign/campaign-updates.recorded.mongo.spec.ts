@@ -16,6 +16,7 @@ import {
 
 import { encodeUpdatesCursor } from './campaign-inbox-rules';
 import { NotificationCampaignModule } from './notification-campaign.module';
+import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
 
 /**
  * #6400 Part 9: what a client sees from the member's updates feed
@@ -174,7 +175,7 @@ describeLocalMongo('campaign updates feed, recorded responses (#6400)', () => {
     'campaign-updates',
     baseMongoUri!,
     {
-      modules: [CampaignUpdatesRecordedModule],
+      modules: [AdminGuardAccountsModule, CampaignUpdatesRecordedModule],
       guards: [
         AuthAdminGuard,
         RolesGuard,

@@ -19,6 +19,7 @@ import { PolicyCategorySourceSchema } from './schemas/policy-category-source.sch
 import { PolicyMediaAssetRegistrySchema } from './schemas/policy-media-asset-registry.schema';
 import { PolicyMediaCleanupSchema } from './schemas/policy-media-cleanup.schema';
 import { PolicySchema } from './schemas/policy.schema';
+import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
 
 /** Fixed UUID sequence for command attempt and legacy-delete tokens. */
 jest.mock('node:crypto', () => {
@@ -136,7 +137,7 @@ const BANNER_BLOCK = {
 describeLocalMongo('policy routes and effects, recorded (#6462 Part 1)', () => {
   const connRef = (): Connection => connection();
   const { replay, connection } = useRecordedApp('policy', baseMongoUri!, {
-    modules: [PolicyModule],
+    modules: [AdminGuardAccountsModule, PolicyModule],
     guards: [AuthAdminGuard, RateLimitGuard],
     user: caller,
     standIns: [[MediaModule, StoredMediaStandInModule]],
