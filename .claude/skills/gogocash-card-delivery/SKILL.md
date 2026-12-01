@@ -284,9 +284,13 @@ Any other PR may pass on CodeRabbit and Greptile plus the green CI gate.
 - **Verdict**: `bots-verdict.mjs --pr <n> --repo-dir <main> --trigger-greptile`.
   It routes the head it judged again, so a push that adds a money path after
   the first route gives OPUS, and a head that moves while it reads gives WAIT.
-  Both bots must have reviewed the exact head (CodeRabbit's walkthrough
-  coverage marker or a review on that commit; Greptile's "Last reviewed
-  commit"). Greptile does not review pushes or drafts on its own here, so the
+  Both bots must have reviewed the exact head: a CodeRabbit review on that
+  commit, or CodeRabbit's walkthrough coverage marker next to its own
+  finished `CodeRabbit` check run on it; Greptile's "Last reviewed commit"
+  footer next to its finished `Greptile Review` check run on it. Only the
+  bot's app can write its check run and GitHub sets its commit, while a bot
+  body can quote PR text, commit titles and its own findings, so a marker in
+  a body never counts alone. Greptile does not review pushes or drafts on its own here, so the
   script posts `@greptileai review` once per head.
   - OPUS: the head now routes to Opus; a security or privacy finding from any
     bot (Qodo and CodeRabbit's old format are read for security wording);

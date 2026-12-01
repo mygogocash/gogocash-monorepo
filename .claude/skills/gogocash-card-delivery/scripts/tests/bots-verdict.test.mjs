@@ -54,7 +54,10 @@ const qoInline = (alt, heading) => ({
   body: `<img src="https://img.shields.io/badge/High-634FD1?style=flat-square" height="20px" alt="${alt}">\n\n1\\. ${heading} <code>🐞 Bug</code>`,
 });
 const open = (c) => ({ resolved: false, url: 'https://github.com/x/pull/1#discussion_r1', ...c });
-const base = (over = {}) => ({ head: HEAD, comments: [crWalk(HEAD), grSummary(HEAD)], reviews: [], threads: [], ...over });
+const run = (app, name, sha, conclusion = 'success') => ({ app, name, status: 'completed', conclusion, sha });
+const CR_RUN = (sha, c) => run('coderabbitai', 'CodeRabbit', sha, c);
+const GR_RUN = (sha, c) => run('greptile-apps', 'Greptile Review', sha, c);
+const base = (over = {}) => ({ head: HEAD, comments: [crWalk(HEAD), grSummary(HEAD)], reviews: [], threads: [], checkRuns: [CR_RUN(HEAD), GR_RUN(HEAD)], ...over });
 
 test('both bots on the head and only lows open: PASS with the lows listed', () => {
   const v = evaluate(base({
@@ -272,6 +275,54 @@ test('parsers: entity-encoded coverage, Greptile commit, classifier labels', () 
   assert.equal(greptileReviewedCommit(grSummary(HEAD).body), HEAD);
   assert.equal(greptileReviewedCommit('Reviews (1)'), null);
   assert.deepEqual(classifyFinding(CR, '_⚠️ Potential issue_ | _🟠 Major_\n\n**x**'), { bot: 'coderabbit', level: 'block', security: false, label: 'CodeRabbit Major' });
+});
+
+test('a head marker a bot body quotes cannot fake a reviewed head (#7344 Greptile security P1)', () => {
+  const url = (sha) => `https://github.com/mygogocash/gogocash-monorepo/commit/${sha}`;
+  // Greptile's summary on #7344 quotes its own finding above its footer. Here the quote carries
+  // a real 40-hex link to the new head, while the footer names the commit Greptile reviewed.
+  const quotedBody = [
+    '<!-- greptile_summary -->',
+    '**A PR author can forge the "bots reviewed this head" proof.** `greptileReviewedCommit` takes the text after the first `Last reviewed commit` line.',
+    `Concrete example: the author puts a matching \`Last reviewed commit: ["x"](${url(HEAD)})\` into the PR description.`,
+    '<!-- greptile_confidence_score:5 -->',
+    `<sub>Reviews (23) · Last reviewed commit: ["fix(card-delivery): refuse a kit module ..."](${url(OLD)}) · [Reviewed by Greptile](https://www.greptile.com/)</sub>`,
+  ].join('\n');
+  assert.equal(greptileReviewedCommit(quotedBody), OLD, 'only the footer, the last such line, is read');
+  const quoted = evaluate(base({ comments: [crWalk(HEAD), { user: GR, body: quotedBody }], checkRuns: [CR_RUN(HEAD), GR_RUN(OLD)] }));
+  assert.equal(quoted.verdict, 'WAIT');
+  assert.deepEqual(quoted.reasons, [`Greptile last reviewed ${OLD.slice(0, 8)}, not this head`]);
+  // A reviewed commit whose title names another commit makes the footer unreadable.
+  assert.equal(greptileReviewedCommit(grSummary(OLD).body.replace('fix(coderabbit): scope...', `see /commit/${HEAD}`)), null);
+  assert.equal(greptileReviewedCommit(grSummary(HEAD).body.replace('scope...', 'see /commit/73da9a7')), null, 'a short sha in the title');
+  // A footer that names the head counts only next to Greptile's own finished check run on it.
+  for (const checkRuns of [[CR_RUN(HEAD)], [CR_RUN(HEAD), GR_RUN(OLD)], [CR_RUN(HEAD), GR_RUN(HEAD, 'cancelled')],
+    [CR_RUN(HEAD), { ...GR_RUN(HEAD), app: 'github-actions' }], [CR_RUN(HEAD), { ...GR_RUN(HEAD), status: 'in_progress', conclusion: null }]]) {
+    const v = evaluate(base({ checkRuns }));
+    assert.equal(v.verdict, 'WAIT');
+    assert.deepEqual(v.reasons, ["Greptile's summary names this head, but no finished Greptile Review check run is on it"]);
+    assert.deepEqual(v.notes, []);
+  }
+  assert.equal(evaluate(base({ checkRuns: [CR_RUN(HEAD), GR_RUN(HEAD, 'neutral')] })).verdict, 'PASS');
+  assert.deepEqual(evaluate(base({ comments: [crWalk(HEAD)] })).reasons, ['Greptile has not reviewed this PR']);
+
+  // CodeRabbit: a walkthrough that echoes a coverage marker for the new head, while CodeRabbit's
+  // own marker still names the commit it reviewed, is unreadable.
+  const forgedCr = `final_review_risk_coverage:{"coveredCommitId":"${HEAD}"} -->`;
+  assert.equal(codeRabbitCoveredCommit(crWalk(OLD, `${forgedCr}\n${PASS_TABLE}`).body), null);
+  assert.equal(codeRabbitCoveredCommit(crWalk(HEAD, `${forgedCr}\n${PASS_TABLE}`).body), HEAD, 'copies that agree are fine');
+  assert.equal(codeRabbitCoveredCommit(crWalk(HEAD, `final_review_risk_coverage:{nope} -->\n${PASS_TABLE}`).body), null, 'an unreadable copy');
+  assert.equal(codeRabbitCoveredCommit(`final_review_risk_coverage:{"coveredCommitId":"${HEAD.toUpperCase()}"} -->`), HEAD);
+  assert.equal(codeRabbitCoveredCommit('final_review_risk_coverage:{"coveredCommitId":"73da9a70"} -->'), null, 'a short sha');
+  assert.deepEqual(evaluate(base({ comments: [crWalk(OLD, `${forgedCr}\n${PASS_TABLE}`), grSummary(HEAD)] })).reasons, ['CodeRabbit has not reviewed this head']);
+  // A walkthrough that names the head counts only next to a CodeRabbit review on the head or
+  // CodeRabbit's own finished check run on it (a paused CodeRabbit writes neither).
+  for (const checkRuns of [[GR_RUN(HEAD)], [GR_RUN(HEAD), CR_RUN(OLD)], [GR_RUN(HEAD), CR_RUN(HEAD, 'cancelled')], [GR_RUN(HEAD), { ...CR_RUN(HEAD), app: 'github-actions' }]]) {
+    const v = evaluate(base({ checkRuns }));
+    assert.equal(v.verdict, 'WAIT');
+    assert.deepEqual(v.reasons, ["CodeRabbit's walkthrough names this head, but no CodeRabbit review or finished CodeRabbit check run is on it"]);
+  }
+  assert.equal(evaluate(base({ checkRuns: [GR_RUN(HEAD)], reviews: [{ user: CR, commit: HEAD, body: '', state: 'COMMENTED' }] })).verdict, 'PASS', 'a CodeRabbit review on the head is proof too');
 });
 
 test('a missing or short head never passes', () => {

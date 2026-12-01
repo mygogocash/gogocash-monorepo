@@ -15,7 +15,8 @@
  *   FAIL  an open blocking finding: CodeRabbit Critical or Major, Greptile P0
  *         or P1, Qodo "Action required", or a failed secrets check. Fix it, or
  *         answer it and resolve the thread.
- *   WAIT  a bot has not reviewed the exact head yet.
+ *   WAIT  a bot has not reviewed the exact head yet: its own check run (or, for CodeRabbit,
+ *         a review) must be on that head, and a marker in a bot's comment never counts alone.
  *   PASS  both bots reviewed the head and nothing blocking is open. Lower
  *         findings (CodeRabbit Minor and Trivial, Greptile P2, Qodo Medium and
  *         Low) are listed as lows for the close-out note.
@@ -59,22 +60,64 @@ const GREPTILE_TRIGGER = '@greptileai review';
 
 const decodeEntities = (s) => String(s).replaceAll('&#123;', '{').replaceAll('&#125;', '}').replaceAll('&quot;', '"');
 
-/** The commit CodeRabbit's walkthrough says its last review covered, or null. */
+/**
+ * The single commit every copy of `found` names, or null when there is none, more than one,
+ * or a copy is unreadable. A bot body can quote PR text, linked issues, commit titles and its
+ * own findings, so a head marker found once more than the bot wrote it may be forged: the gate
+ * trusts a head only when every copy agrees (#7344 Greptile security P1, "Forged markers fake
+ * a bot-reviewed head").
+ */
+const oneCommit = (found) => {
+  const shas = new Set(found);
+  if (shas.size !== 1) return null;
+  const [sha] = shas;
+  return typeof sha === 'string' && /^[0-9a-f]{40}$/.test(sha) ? sha : null;
+};
+
+/** The commit CodeRabbit's walkthrough says its last review covered, or null (see oneCommit). */
 export function codeRabbitCoveredCommit(walkthroughBody) {
-  const m = /final_review_risk_coverage:(\{.*?\})\s*-->/.exec(decodeEntities(walkthroughBody ?? ''));
-  if (!m) return null;
-  try {
-    return JSON.parse(m[1]).coveredCommitId ?? null;
-  } catch {
-    return null;
+  const found = [];
+  for (const m of decodeEntities(walkthroughBody ?? '').matchAll(/final_review_risk_coverage:(\{.*?\})\s*-->/g)) {
+    try {
+      found.push(String(JSON.parse(m[1]).coveredCommitId ?? '').toLowerCase());
+    } catch {
+      return null;
+    }
   }
+  return oneCommit(found);
 }
 
-/** The commit Greptile's summary says it last reviewed, or null. */
+/**
+ * The commit Greptile's summary says it last reviewed, or null. Greptile's footer is the last
+ * line that says "Last reviewed commit"; the summary above it can quote the same words with
+ * another commit link (#7344 Greptile security P1). Every commit link on that line counts, the
+ * link text included, so a reviewed commit whose title names another commit gives null
+ * (see oneCommit).
+ */
 export function greptileReviewedCommit(summaryBody) {
-  const tail = String(summaryBody ?? '').split('Last reviewed commit').slice(1).join('');
-  const m = /\/commit\/([0-9a-f]{40})/.exec(tail);
-  return m ? m[1] : null;
+  const lines = String(summaryBody ?? '').split('\n').filter((l) => l.includes('Last reviewed commit'));
+  if (!lines.length) return null;
+  const footer = lines[lines.length - 1];
+  const found = [...footer.slice(footer.lastIndexOf('Last reviewed commit')).matchAll(/\/commit\/([0-9a-f]{7,40})(?![0-9a-f])/gi)]
+    .map((m) => m[1].toLowerCase());
+  return oneCommit(found);
+}
+
+/**
+ * The check run each bot's own GitHub App writes on a commit it reviewed. Only that app can
+ * write it and GitHub sets its head_sha, so text in a PR, a commit or a bot body cannot fake
+ * it. A body marker is trusted only next to one (#7344 Greptile security P1, "Forged markers
+ * fake a bot-reviewed head"). CodeRabbit marks a review a newer push replaced as cancelled.
+ */
+export const BOT_CHECKS = {
+  coderabbit: { app: 'coderabbitai', name: 'CodeRabbit' },
+  greptile: { app: 'greptile-apps', name: 'Greptile Review' },
+};
+/** True when that bot's check run finished on the head (success or neutral). */
+export function botCheckDone(checkRuns, head, { app, name }) {
+  return (checkRuns ?? []).some((c) => c.app === app && c.name === name
+    && String(c.sha ?? '').toLowerCase() === head && c.status === 'completed'
+    && (c.conclusion === 'success' || c.conclusion === 'neutral'));
 }
 
 /**
@@ -180,7 +223,7 @@ export function preMergeMissing(walkthroughBody) {
 
 /**
  * The pure decision. data = {head, comments:[{user, body}], reviews:[{user, commit, body, state}],
- * threads:[{resolved, user, body, url}]}.
+ * threads:[{resolved, user, body, url}], checkRuns:[{app, name, status, conclusion, sha}]}.
  */
 export function evaluate(data) {
   const head = String(data.head ?? '').toLowerCase();
@@ -195,12 +238,15 @@ export function evaluate(data) {
 
   const crWalk = [...(data.comments ?? [])].reverse().find((c) => who(c.user) === CODERABBIT && /summarize by coderabbit\.ai|walkthrough_start/.test(c.body ?? ''));
   const walkHead = codeRabbitCoveredCommit(crWalk?.body);
-  const crCovered = walkHead === head
-    || (data.reviews ?? []).some((r) => who(r.user) === CODERABBIT && String(r.commit).toLowerCase() === head);
+  // Coverage needs a server-set proof: a CodeRabbit review on the head, or CodeRabbit's check
+  // run finished on it. The walkthrough marker only says which head its pre-merge table is for.
+  const crCovered = (data.reviews ?? []).some((r) => who(r.user) === CODERABBIT && String(r.commit).toLowerCase() === head)
+    || (walkHead === head && botCheckDone(data.checkRuns, head, BOT_CHECKS.coderabbit));
   if (!crCovered) {
     waits.push(/Reviews paused/.test(crWalk?.body ?? '')
       ? 'CodeRabbit has not reviewed this head (its reviews are paused on this PR)'
-      : 'CodeRabbit has not reviewed this head');
+      : walkHead === head ? "CodeRabbit's walkthrough names this head, but no CodeRabbit review or finished CodeRabbit check run is on it"
+        : 'CodeRabbit has not reviewed this head');
   } else if (walkHead === head) {
     const missing = preMergeMissing(crWalk.body);
     if (missing.length) waits.push(`CodeRabbit's pre-merge checks on this head have no row for: ${missing.join(', ')}`);
@@ -217,9 +263,16 @@ export function evaluate(data) {
 
   const gSummary = [...(data.comments ?? [])].reverse().find((c) => who(c.user) === GREPTILE && /greptile_summary/.test(c.body ?? ''));
   const gHead = greptileReviewedCommit(gSummary?.body);
-  if (gHead !== head) waits.push(gHead ? `Greptile last reviewed ${gHead.slice(0, 8)}, not this head` : 'Greptile has not reviewed this PR');
+  const gCheck = botCheckDone(data.checkRuns, head, BOT_CHECKS.greptile);
+  if (gHead !== head) {
+    waits.push(gHead ? `Greptile last reviewed ${gHead.slice(0, 8)}, not this head`
+      : gSummary ? "Greptile's summary names no single reviewed commit"
+        : 'Greptile has not reviewed this PR');
+  } else if (!gCheck) {
+    waits.push("Greptile's summary names this head, but no finished Greptile Review check run is on it");
+  }
   const score = /greptile_confidence_score:(\d)/.exec(gSummary?.body ?? '');
-  if (score && gHead === head) notes.push(`Greptile confidence ${score[1]}/5`);
+  if (score && gHead === head && gCheck) notes.push(`Greptile confidence ${score[1]}/5`);
 
   for (const t of data.threads ?? []) {
     const f = classifyFinding(t.user, t.body);
@@ -441,7 +494,11 @@ export function collect(repo, pr) {
   const head = gh(['api', `repos/${repo}/pulls/${pr}`, '--jq', '.head.sha']).trim();
   const comments = ghPages(`repos/${repo}/issues/${pr}/comments`, '[.[] | {user: .user.login, body, created: .created_at}]');
   const reviews = ghPages(`repos/${repo}/pulls/${pr}/reviews`, '[.[] | {user: .user.login, commit: .commit_id, body, state}]');
-  return { head, comments, reviews, threads: readThreads(repo, pr) };
+  const checkRuns = Object.values(BOT_CHECKS).flatMap(({ name }) => ghPages(
+    `repos/${repo}/commits/${head}/check-runs?check_name=${encodeURIComponent(name)}`,
+    '[.check_runs[] | {app: .app.slug, name, status, conclusion, sha: .head_sha}]',
+  ));
+  return { head, comments, reviews, threads: readThreads(repo, pr), checkRuns };
 }
 
 /**
