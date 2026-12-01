@@ -226,7 +226,11 @@ Any other PR may pass on CodeRabbit and Greptile plus the green CI gate.
   amount (`KIT_OPUS_GLOBS`, by file and by name) still go to Opus, and so
   does kit or icon code whose added text sends a request, reads the session,
   stored data or the environment, or writes raw HTML (`KIT_LOGIC`), or cannot
-  be read. Opus when any file is off that
+  be read. Every SVG is read too, since the admin build compiles SVGs into
+  React components and an SVG opened on its own runs on the app's origin: a
+  script, an event handler, a `javascript:` or `data:` link, embedded HTML or
+  an entity declaration (`SVG_ACTIVE`), or an SVG that cannot be read, goes
+  to Opus. Opus when any file is off that
   list, is founder-locked or risk tier high
   (`scripts/risk-tier.mjs`); matches a `.coderabbit.yaml` path rule that asks
   for the binding Claude Opus review; steers the reviewers, CI or agents
