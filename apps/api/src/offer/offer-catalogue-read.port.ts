@@ -2,17 +2,23 @@
  * The offer reads behind the extra-store list, the extra-point list, the
  * claim-brand options and the category summary counts (#6463 Part 9):
  * `GET /offer/extra`, `GET /offer/extra-point`, `GET /offer/claim-brands` and
- * `GET /offer/admin/category/list/summary`, and the names of a member's links
- * (#6463 Part 11): `POST /offer/my-offers`. `MongoOfferCatalogueReadAdapter`
- * is the MongoDB side. Every adapter runs `offer-catalogue-read.port.contract.ts`.
+ * `GET /offer/admin/category/list/summary`, the names of a member's links
+ * (#6463 Part 11), and the extra-point list's quest and the member's links
+ * themselves (#6463 Part 18): `POST /offer/my-offers`.
+ * `MongoOfferCatalogueReadAdapter` is the MongoDB side. Every adapter runs
+ * `offer-catalogue-read.port.contract.ts`.
  *
  * "Live" is the catalogue's one rule (`ACTIVE_OFFER_FILTER`): not disabled,
  * a status other than `pending_review` and `rejected` (a row with no status
  * is live), a partner availability other than `unavailable`, and cashback not
  * switched off (`cashback_allowed` other than `false`).
  *
- * Brand presentation, the shop names, the quest read, the auto card tags and
- * the shaping of each public row stay in `OfferService`.
+ * The quest and the links are records of other modules (`Quest`, #6403;
+ * `Deeplink`, #6398), read here by the founder's rule for such records
+ * (#6402 question 2, option A).
+ *
+ * Brand presentation, the shop names, the auto card tags and the shaping of
+ * each public row stay in `OfferService`.
  *
  * Rows are plain objects. Identifiers are hex strings. Dates stay dates.
  * A store failure, or a count past its time bound, throws. An empty list is a
@@ -24,6 +30,26 @@ export type OfferCatalogueRow = Record<string, unknown>;
 
 /** A category as the summary names it: its id and its name. */
 export type OfferCategoryRef = { id: string; name: string };
+
+/**
+ * A member's link as stored (#6463 Part 18): every field it stores, its ids
+ * as hex. The fields the my-offers list reads are named with the types the
+ * link schema declares.
+ */
+export type MemberLinkRow = OfferCatalogueRow & {
+  offer_id: number;
+  source?: string;
+  deeplink?: string;
+  destination_url?: string;
+};
+
+/** Which of a member's links one page holds. */
+export interface MemberLinksPage {
+  /** How many of the member's links, newest first, come before the page. */
+  skip: number;
+  /** The most links the page holds. */
+  limit: number;
+}
 
 export abstract class OfferCatalogueReadPort {
   /**
@@ -97,4 +123,33 @@ export abstract class OfferCatalogueReadPort {
   abstract findNamesByProviderOfferIds(
     offerIds: readonly number[],
   ): Promise<OfferCatalogueRow[]>;
+
+  /**
+   * The GoGoQuest the extra-point list reads its tasks from
+   * (`GET /offer/extra-point`, #6463 Part 18): of the quests live at `now`,
+   * the one with the latest `start_date`, and of two that start together the
+   * one with the greater `_id`. A quest with no start date (none stored, or
+   * null) comes after every dated one. Live at `now` is each of:
+   * - a GoGoQuest: `quest_type` is `ggq`, null or not stored;
+   * - not a draft: `publication_status` other than `draft`, or none;
+   * - not closed: `status` other than `close`, or none;
+   * - started: no `start_date`, a null one, or one at or before `now`;
+   * - not ended: no `end_date`, a null one, or one at or after `now`.
+   * Every field the quest stores, as stored, with its ids as hex (a task's
+   * `offer` too). `null` when no quest is live.
+   */
+  abstract findCurrentGgqQuest(now: Date): Promise<OfferCatalogueRow | null>;
+
+  /**
+   * One page of a member's links (`POST /offer/my-offers`, #6463 Part 18):
+   * the links whose `user_id` is this member, newest first by `_id`, passing
+   * over `page.skip` of them and holding at most `page.limit`. Another
+   * member's link is never read. Every field a link stores, as stored, with
+   * its ids as hex. A page past the last link is `[]`. An id that is not an
+   * id throws and reads nothing.
+   */
+  abstract findMemberLinks(
+    memberId: string,
+    page: MemberLinksPage,
+  ): Promise<MemberLinkRow[]>;
 }

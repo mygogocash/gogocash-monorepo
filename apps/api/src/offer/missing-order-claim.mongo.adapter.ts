@@ -6,11 +6,14 @@ import { escapeRegexLiteral } from 'src/common/escape-regex';
 import { TrackingTap } from 'src/tracking-tap/schemas/tracking-tap.schema';
 import { readClaimTapSnapshot } from 'src/tracking-tap/tap-snapshot';
 import { User } from 'src/user/schemas/user.schema';
+import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 
 import {
+  CLAIM_MEMBER_FIELDS,
   CLAIM_OFFER_FIELDS,
   MissingOrderClaimPort,
   type ClaimListQuery,
+  type ClaimMemberRow,
   type ClaimOfferRow,
   type ClaimPage,
   type ClaimTapLookup,
@@ -18,19 +21,62 @@ import {
   type ClaimWithRefsRow,
   type MissingOrderClaimRow,
   type NewMissingOrderClaim,
+  type TrackedOrderCandidateRow,
 } from './missing-order-claim.port';
-import { claimedOrderFilter } from './missing-order-tracked-order';
+import {
+  MISSING_ORDER_TRACKED_LOOKUP_LIMIT,
+  TRACKED_ORDER_PROJECTION,
+  claimedOrderFilter,
+  trackedOrderFilter,
+} from './missing-order-tracked-order';
 import { plainRows } from './offer-plain-rows';
 import { MissionOrder } from './schemas/missing-order.schema';
 import { Offer } from './schemas/offer.schema';
 
 type Row = Record<string, unknown>;
 
+/** Convert known identifiers and preserve stored types in the other fields. */
+function withHexIds(row: object, fields: readonly string[]): Row {
+  const plain: Row = { ...row };
+  for (const field of fields) {
+    const value = plain[field];
+    if (value instanceof Types.ObjectId) plain[field] = value.toHexString();
+  }
+  return plain;
+}
+
+/**
+ * A read built now and sent when its answer is first asked for, as the
+ * Mongoose query it stands for was when the service's `Promise.all` took it,
+ * whose answer is mapped once it arrives: sent once, however often it is
+ * asked for. A read that could not be built has already thrown. The form of
+ * `mappedWhenAwaited` in `dashboard-engagement.mongo.adapter.ts` (#6402 Part
+ * 11b) and `policy-aggregate.mongo.adapter.ts` (#6462 Part 12).
+ */
+function mappedWhenAwaited<T, R>(
+  read: PromiseLike<T>,
+  map: (answer: T) => R,
+): Promise<R> {
+  let mapped: Promise<R> | undefined;
+  const answer = () => (mapped ??= Promise.resolve(read.then(map)));
+  return {
+    then: (onFulfilled, onRejected) => answer().then(onFulfilled, onRejected),
+    catch: (onRejected) => answer().catch(onRejected),
+    finally: (onFinally) => answer().finally(onFinally),
+    [Symbol.toStringTag]: 'Promise',
+  } as Promise<R>;
+}
+
 /**
  * `MissingOrderClaimPort` on MongoDB (#6463 Part 12). Each method sends the
  * commands `OfferService` sent before the move, and nothing else:
  *
  * - `findClaimOffer`: `Offer.findById(id).select(4 fields).lean()`;
+ * - `findClaimMember` (#6463 Part 18): `User.findOne({ _id }).select(6
+ *   fields).lean()`;
+ * - `findTrackedOrderCandidates` (#6463 Part 18):
+ *   `Conversion.find(trackedOrderFilter(...)).select(TRACKED_ORDER_PROJECTION)
+ *   .limit(MISSING_ORDER_TRACKED_LOOKUP_LIMIT).lean()`;
  * - `findClaimTapSnapshot`: `readClaimTapSnapshot(TrackingTap, ...)`, the same
  *   helper over the same model, so its `findOne`, its sort, its half-second
  *   limit and its rule that a tap log that cannot answer is no failure are
@@ -57,7 +103,8 @@ type Row = Record<string, unknown>;
  *
  * A store error is rethrown. An id is built here with `new Types.ObjectId`,
  * before any command, so an id that is not an id throws and sends nothing.
- * Rows leave through `plainRows`: ids are hex strings.
+ * IDs leave as hex strings. Member and tracked-order rows keep the stored
+ * types of their other fields for the snapshot and repeat-claim guard.
  *
  * `findClaimOffer` and `hasOpenClaimForOrder` are not `async` on purpose. The
  * service read each of them inside a `Promise.all` beside another read, where
@@ -65,6 +112,15 @@ type Row = Record<string, unknown>;
  * other read starts. An `async` method would turn that throw into a rejection
  * and let the other read start; these two throw at the call as the service's
  * own calls did.
+ *
+ * `findClaimMember` and `findTrackedOrderCandidates` are the other read of
+ * each of those two arrays (#6463 Part 18). The service handed `Promise.all`
+ * their unsent Mongoose queries, which went out when it took them, after the
+ * read beside them, which these two send at their call. So these two build
+ * the query at the call, and throw there as the model does, but send it only
+ * when the answer is first asked for (`mappedWhenAwaited`): an `async` method,
+ * or a `.then(map)` at the call, would send it first and change the order the
+ * recordings hold.
  */
 @Injectable()
 export class MongoMissingOrderClaimAdapter extends MissingOrderClaimPort {
@@ -77,8 +133,48 @@ export class MongoMissingOrderClaimAdapter extends MissingOrderClaimPort {
     // #6398: the tap a new claim copies.
     @InjectModel(TrackingTap.name)
     private readonly trackingTapModel: Model<TrackingTap>,
+    // #6405: the conversions that may already hold a claimed order (#3094).
+    @InjectModel(Conversion.name)
+    private readonly conversionModel: Model<Conversion>,
   ) {
     super();
+  }
+
+  findClaimMember(userId: string): Promise<ClaimMemberRow | null> {
+    return mappedWhenAwaited(
+      this.userModel
+        .findOne({ _id: new Types.ObjectId(userId) })
+        .select(CLAIM_MEMBER_FIELDS.join(' '))
+        .lean(),
+      (row) =>
+        row === null
+          ? null
+          : (withHexIds(row, ['_id', 'merged_into_user_id']) as ClaimMemberRow),
+    );
+  }
+
+  findTrackedOrderCandidates(
+    userId: string,
+    orderNumber: string,
+  ): Promise<TrackedOrderCandidateRow[]> {
+    return mappedWhenAwaited(
+      this.conversionModel
+        .find(
+          trackedOrderFilter(new Types.ObjectId(userId), orderNumber) as never,
+        )
+        .select(TRACKED_ORDER_PROJECTION)
+        .limit(MISSING_ORDER_TRACKED_LOOKUP_LIMIT)
+        .lean(),
+      (rows) =>
+        rows.map(
+          (row) =>
+            withHexIds(row, [
+              '_id',
+              'conversion_id',
+              'provider_conversion_id',
+            ]) as TrackedOrderCandidateRow,
+        ),
+    );
   }
 
   findClaimOffer(offerId: string): Promise<ClaimOfferRow | null> {

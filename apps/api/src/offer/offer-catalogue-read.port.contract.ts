@@ -16,14 +16,26 @@ import type {
  * condition and differs in that one alone (the live rule has one decoy per
  * condition). Each branch of an either-or, and each value of a list, has a
  * row that matches only through it. A bound is named by a row exactly on it.
- * The order is the order the query sorts, with no ties. A store failure, and
- * a count past its time bound, are thrown errors, never an empty answer.
+ * The order is the order the query sorts, with no ties, except where a test
+ * names the tie it breaks (the quest's `_id`). A store failure, and a count
+ * past its time bound, are thrown errors, never an empty answer.
  */
 
 export interface OfferCatalogueReadContractHarness {
   port(): OfferCatalogueReadPort;
+  /** Empties the offers, the quests and the links. */
   reset(): Promise<void>;
   insertOffers(docs: Record<string, unknown>[]): Promise<void>;
+  /**
+   * Stores quest rows outside the port (#6463 Part 18). `_id` is hex, and so
+   * is a task's `offer` given as text, each stored as the store keeps ids.
+   */
+  insertQuests(docs: Record<string, unknown>[]): Promise<void>;
+  /**
+   * Stores a member's link rows outside the port (#6463 Part 18). `_id` and
+   * `user_id` are hex, stored as the store keeps ids.
+   */
+  insertLinks(docs: Record<string, unknown>[]): Promise<void>;
   /** 24-hex id, zero-padded, so numeric order and byte order agree. */
   idAt(n: number): string;
   brokenPort(): OfferCatalogueReadPort;
@@ -717,6 +729,369 @@ export function describeOfferCatalogueReadPortContract(
       });
     });
 
+    describe('findCurrentGgqQuest', () => {
+      const NOW = new Date('2026-11-15T05:00:00.000Z');
+      const DAY = 24 * 60 * 60 * 1000;
+      const daysFromNow = (days: number) =>
+        new Date(NOW.getTime() + days * DAY);
+
+      /**
+       * A GoGoQuest live at `NOW`, started ten days before it. `extra`
+       * overrides, and `undefined` removes a field.
+       */
+      const quest = (n: number, extra: Record<string, unknown> = {}) => {
+        const row: Record<string, unknown> = {
+          _id: h.idAt(700 + n),
+          name: `Quest ${n}`,
+          quest_type: 'ggq',
+          publication_status: 'published',
+          status: 'open',
+          start_date: daysFromNow(-10),
+          end_date: daysFromNow(10),
+          ...extra,
+        };
+        for (const key of Object.keys(row)) {
+          if (row[key] === undefined) delete row[key];
+        }
+        return row;
+      };
+      const current = (now: Date = NOW) => h.port().findCurrentGgqQuest(now);
+      const idOf = (row: OfferCatalogueRow | null) =>
+        row === null ? null : row._id;
+
+      it('answers null when no quest is stored, and when no stored quest is live', async () => {
+        await expect(current()).resolves.toBeNull();
+
+        await h.insertQuests([
+          quest(1, { publication_status: 'draft' }),
+          quest(2, { status: 'close' }),
+          quest(3, { quest_type: 'sponsor' }),
+        ]);
+
+        await expect(current()).resolves.toBeNull();
+      });
+
+      it('answers the live quest that started last, though one that started before it was stored first and has the greater _id', async () => {
+        await h.insertQuests([
+          quest(2, { start_date: daysFromNow(-9) }),
+          quest(1, { start_date: daysFromNow(-5) }),
+        ]);
+
+        expect(idOf(await current())).toBe(h.idAt(701));
+      });
+
+      it('breaks a tie on the start by the greater _id, whichever of the two was stored first', async () => {
+        const start = daysFromNow(-5);
+        await h.insertQuests([
+          quest(3, { start_date: start }),
+          quest(4, { start_date: start }),
+        ]);
+        expect(idOf(await current())).toBe(h.idAt(704));
+
+        await h.reset();
+        await h.insertQuests([
+          quest(4, { start_date: start }),
+          quest(3, { start_date: start }),
+        ]);
+        expect(idOf(await current())).toBe(h.idAt(704));
+      });
+
+      it('puts a quest with no start date, none or null, after every dated one', async () => {
+        await h.insertQuests([
+          quest(1, { start_date: daysFromNow(-30) }),
+          quest(2, { start_date: undefined }),
+          quest(3, { start_date: null }),
+        ]);
+
+        expect(idOf(await current())).toBe(h.idAt(701));
+      });
+
+      it.each([
+        ['a sponsor quest', { quest_type: 'sponsor' }],
+        ['a quest with an unrecognized type', { quest_type: 'unclassified' }],
+        ['a draft', { publication_status: 'draft' }],
+        ['a closed quest', { status: 'close' }],
+        ['a quest that starts after now', { start_date: daysFromNow(1) }],
+        [
+          'a quest that ended before now',
+          { start_date: daysFromNow(-1), end_date: daysFromNow(-0.5) },
+        ],
+      ])(
+        'leaves out %s, though it starts after the live quest',
+        async (_name, refused) => {
+          await h.insertQuests([
+            quest(1),
+            quest(2, { start_date: daysFromNow(-1), ...refused }),
+          ]);
+
+          expect(idOf(await current())).toBe(h.idAt(701));
+        },
+      );
+
+      it.each([
+        ['ggq', { quest_type: 'ggq' }],
+        ['null', { quest_type: null }],
+        ['none stored', { quest_type: undefined }],
+      ])(
+        'counts a quest whose type is %s as a GoGoQuest',
+        async (_name, type) => {
+          await h.insertQuests([quest(1, type)]);
+
+          expect(idOf(await current())).toBe(h.idAt(701));
+        },
+      );
+
+      it.each([
+        ['stores no publication status', { publication_status: undefined }],
+        ['is published', { publication_status: 'published' }],
+        [
+          'has an archived publication status',
+          { publication_status: 'archived' },
+        ],
+        ['stores no status', { status: undefined }],
+        ['is scheduled', { status: 'scheduled' }],
+        ['has a stored status of paused', { status: 'paused' }],
+      ])(
+        'counts a quest that %s as live: only a draft and a closed quest are left out',
+        async (_name, field) => {
+          await h.insertQuests([quest(1, field)]);
+
+          expect(idOf(await current())).toBe(h.idAt(701));
+        },
+      );
+
+      it.each([
+        ['none stored', { start_date: undefined }],
+        ['null', { start_date: null }],
+        ['exactly now', { start_date: NOW }],
+        ['a day before now', { start_date: daysFromNow(-1) }],
+      ])(
+        'counts a quest whose start is %s as started',
+        async (_name, start) => {
+          await h.insertQuests([quest(1, start)]);
+
+          expect(idOf(await current())).toBe(h.idAt(701));
+        },
+      );
+
+      it('leaves out a quest that starts one millisecond after now', async () => {
+        await h.insertQuests([
+          quest(1, { start_date: new Date(NOW.getTime() + 1) }),
+        ]);
+
+        await expect(current()).resolves.toBeNull();
+      });
+
+      it.each([
+        ['none stored', { end_date: undefined }],
+        ['null', { end_date: null }],
+        ['exactly now', { end_date: NOW }],
+        ['a day after now', { end_date: daysFromNow(1) }],
+      ])('counts a quest whose end is %s as not ended', async (_name, end) => {
+        await h.insertQuests([quest(1, end)]);
+
+        expect(idOf(await current())).toBe(h.idAt(701));
+      });
+
+      it('leaves out a quest that ended one millisecond before now', async () => {
+        await h.insertQuests([
+          quest(1, { end_date: new Date(NOW.getTime() - 1) }),
+        ]);
+
+        await expect(current()).resolves.toBeNull();
+      });
+
+      it('reads at the time it is given, not at the clock', async () => {
+        const then = new Date('2020-01-15T00:00:00.000Z');
+        await h.insertQuests([
+          quest(1, {
+            start_date: new Date('2020-01-01T00:00:00.000Z'),
+            end_date: new Date('2020-01-31T00:00:00.000Z'),
+          }),
+        ]);
+
+        expect(idOf(await current(then))).toBe(h.idAt(701));
+        await expect(current(NOW)).resolves.toBeNull();
+      });
+
+      it('answers every field the quest stores, as stored, with its ids as hex', async () => {
+        await h.insertQuests([
+          quest(1, {
+            reward_model: 'task_v2',
+            banner_assets: { desktop: 'https://cdn.example/q.png' },
+            tasks: [
+              {
+                offer: h.idAt(11),
+                points: 5,
+                sort_order: 2,
+                enabled: true,
+                task_type: 'brand_purchase',
+                wording_en: 'Buy at Alpha',
+              },
+              { offer: h.idAt(12), extra_point: 3, enabled: false },
+            ],
+          }),
+        ]);
+
+        const row = await current();
+
+        assertPlainPortRows(row === null ? [] : [row]);
+        expect(row).toEqual({
+          _id: h.idAt(701),
+          name: 'Quest 1',
+          quest_type: 'ggq',
+          publication_status: 'published',
+          status: 'open',
+          start_date: daysFromNow(-10),
+          end_date: daysFromNow(10),
+          reward_model: 'task_v2',
+          banner_assets: { desktop: 'https://cdn.example/q.png' },
+          tasks: [
+            {
+              offer: h.idAt(11),
+              points: 5,
+              sort_order: 2,
+              enabled: true,
+              task_type: 'brand_purchase',
+              wording_en: 'Buy at Alpha',
+            },
+            { offer: h.idAt(12), extra_point: 3, enabled: false },
+          ],
+        });
+      });
+
+      it('throws the store failure, where the healthy port answers the same call', async () => {
+        await h.insertQuests([quest(1)]);
+        expect(idOf(await current())).toBe(h.idAt(701));
+
+        await expect(h.brokenPort().findCurrentGgqQuest(NOW)).rejects.toThrow();
+      });
+    });
+
+    describe('findMemberLinks', () => {
+      const STAMP = new Date('2026-11-10T05:00:00.000Z');
+      const MEMBER = () => h.idAt(1);
+      const OTHER = () => h.idAt(2);
+
+      /** A link the member minted. `undefined` removes a field. */
+      const link = (
+        n: number,
+        member: string,
+        extra: Record<string, unknown> = {},
+      ) => {
+        const row: Record<string, unknown> = {
+          _id: h.idAt(800 + n),
+          user_id: member,
+          offer_id: 500 + n,
+          merchant_id: 600 + n,
+          source: 'involve',
+          deeplink: `https://track.example/link-${n}`,
+          createdAt: STAMP,
+          updatedAt: STAMP,
+          ...extra,
+        };
+        for (const key of Object.keys(row)) {
+          if (row[key] === undefined) delete row[key];
+        }
+        return row;
+      };
+      const page = (skip: number, limit: number) => ({ skip, limit });
+
+      it("answers the member's links newest first by _id, whatever order they were stored in, and no link of another member", async () => {
+        await h.insertLinks([
+          link(2, MEMBER()),
+          link(9, OTHER()),
+          link(3, MEMBER()),
+          link(1, MEMBER()),
+        ]);
+
+        const rows = await h.port().findMemberLinks(MEMBER(), page(0, 10));
+
+        expect(ids(rows)).toEqual([h.idAt(803), h.idAt(802), h.idAt(801)]);
+      });
+
+      it('passes over skip links and holds at most limit, both counted newest first', async () => {
+        await h.insertLinks([1, 2, 3, 4, 5].map((n) => link(n, MEMBER())));
+
+        const rows = await h.port().findMemberLinks(MEMBER(), page(1, 2));
+
+        expect(ids(rows)).toEqual([h.idAt(804), h.idAt(803)]);
+      });
+
+      it('holds exactly limit links when one more is stored', async () => {
+        await h.insertLinks([1, 2, 3, 4].map((n) => link(n, MEMBER())));
+
+        const rows = await h.port().findMemberLinks(MEMBER(), page(0, 3));
+
+        expect(ids(rows)).toEqual([h.idAt(804), h.idAt(803), h.idAt(802)]);
+      });
+
+      it('answers [] for a page past the last link, and for a member with no link', async () => {
+        await h.insertLinks([link(1, MEMBER()), link(2, OTHER())]);
+
+        await expect(
+          h.port().findMemberLinks(MEMBER(), page(1, 10)),
+        ).resolves.toEqual([]);
+        await expect(
+          h.port().findMemberLinks(h.idAt(3), page(0, 10)),
+        ).resolves.toEqual([]);
+      });
+
+      it('answers every field a link stores, as stored, with its ids as hex', async () => {
+        await h.insertLinks([
+          link(1, MEMBER(), {
+            source: 'xtra_click',
+            destination_url: 'https://shop.example/p/1',
+            destination_hash: 'abc123',
+            share: { channel: 'line', count: 2 },
+          }),
+        ]);
+
+        const rows = await h.port().findMemberLinks(MEMBER(), page(0, 10));
+
+        assertPlainPortRows(rows);
+        expect(rows).toEqual([
+          {
+            _id: h.idAt(801),
+            user_id: MEMBER(),
+            offer_id: 501,
+            merchant_id: 601,
+            source: 'xtra_click',
+            deeplink: 'https://track.example/link-1',
+            destination_url: 'https://shop.example/p/1',
+            destination_hash: 'abc123',
+            share: { channel: 'line', count: 2 },
+            createdAt: STAMP,
+            updatedAt: STAMP,
+          },
+        ]);
+      });
+
+      it('throws for a member id that is not an id', async () => {
+        await h.insertLinks([link(1, MEMBER())]);
+
+        let failure: unknown;
+        try {
+          await h.port().findMemberLinks('not-an-object-id', page(0, 10));
+        } catch (error) {
+          failure = error;
+        }
+
+        expect(failure).toBeInstanceOf(Error);
+      });
+
+      it('throws the store failure, where the healthy port answers the same call', async () => {
+        await h.insertLinks([link(1, MEMBER())]);
+        await expect(
+          h.port().findMemberLinks(MEMBER(), page(0, 10)),
+        ).resolves.toHaveLength(1);
+
+        await expect(
+          h.brokenPort().findMemberLinks(MEMBER(), page(0, 10)),
+        ).rejects.toThrow();
+      });
+    });
+
     describe('when the store fails', () => {
       it('throws for every read, never an empty answer', async () => {
         const port = h.brokenPort();
@@ -728,6 +1103,10 @@ export function describeOfferCatalogueReadPortContract(
         await expect(port.countLiveBrandsInCategory('Food')).rejects.toThrow();
         await expect(
           port.countTermsBrandsOfCategory({ id: h.idAt(1), name: 'Food' }),
+        ).rejects.toThrow();
+        await expect(port.findCurrentGgqQuest(new Date())).rejects.toThrow();
+        await expect(
+          port.findMemberLinks(h.idAt(1), { skip: 0, limit: 10 }),
         ).rejects.toThrow();
       });
 
