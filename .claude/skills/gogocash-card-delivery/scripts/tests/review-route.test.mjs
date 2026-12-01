@@ -349,7 +349,11 @@ test('kit code whose name says nothing is read for requests, the session, storag
     // A string ends only at its own quote, so the other quote cannot cut the path short (#7344
     // CodeRabbit Major on 6bc08798: this read as `./Button`).
     "import { ErrorLine } from \"./Button'/../ErrorLine\";", "import { x } from `./Button\"/../../../lib/x`;",
-    "import { x } from `./${name}`;", "import x from '';"]) {
+    "import { x } from `./${name}`;", "import x from '';",
+    // A backslash line continuation, or a line end in a backtick string, cannot hide the rest of
+    // the path (#7344 binding review R6).
+    "import { cases } from '../../redesign/ui/Card\\\n/../errorCases';", 'import { cases } from "./Button\\\n";',
+    "import { x } from `./Button\n/../../../lib/x`;"]) {
     for (const k of [f, 'apps/admin/src/icons/index.tsx']) {
       const r = await route([k], REPO, { added: { [k]: code } });
       assert.equal(r.route, 'opus', `${k} ${code}`);
@@ -408,9 +412,14 @@ test('the kit import scan reads every import form and stays linear on hostile te
   // part of the path, and the allowlist refuses a path that holds one.
   assert.deepEqual(importSpecs(`import { ErrorLine } from "./Button'/../ErrorLine";`), ["./Button'/../ErrorLine"]);
   assert.deepEqual(importSpecs("import a from `./a'b`; import b from ''"), ["./a'b", '']);
+  // A backslash ends the read and stays in the spec, so a line continuation cannot hide the rest of
+  // the path; a backtick string is read across lines (#7344 binding review R6).
+  assert.deepEqual(importSpecs("import { cases } from './Button\\\n/../errorCases';"), ['./Button\\']);
+  assert.deepEqual(importSpecs('import x from `./a\n/../b`;'), ['./a\n/../b']);
+  assert.deepEqual(importSpecs("const s = 'copied from\nnext line';"), []);
   const n = 256 * 1024;
   const hostile = ['from/*'.repeat(n / 6), 'from//'.repeat(n / 6), 'from /* */ '.repeat(n / 11), 'from' + ' '.repeat(n),
-    'require(' + ' '.repeat(n), "from '".repeat(n / 6), ('from /* x */ ' + ' '.repeat(50) + '// c\nimport ').repeat(n / 80),
+    'require(' + ' '.repeat(n), "from '".repeat(n / 6), 'from `'.repeat(n / 6), 'from `\n'.repeat(n / 7), ('from /* x */ ' + ' '.repeat(50) + '// c\nimport ').repeat(n / 80),
     // Many words inside one comment, then one long run of closed comments (#7344 CodeRabbit Minor
     // on 6bc08798: every word walked the whole run, 4.5 s at 128 KB).
     '/* ' + 'from /* '.repeat(n / 16) + ' */' + ' /* x */'.repeat(n / 16),

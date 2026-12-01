@@ -206,8 +206,12 @@ export const KIT_IMPORT_PACKAGES = ['react', 'react-dom', 'react-native', 'react
  * line end is searched for once, and where a skip lands is remembered, so hostile text (many
  * unclosed comments, or many words before one long run of comments) stays linear. A string ends
  * only at its own quote: `"./Button'/../ErrorLine"` is one module string, not `./Button` (#7344
- * CodeRabbit Major). Text whose quote does not close on its line is no import (a module string
- * must be one plain string literal) and is mostly copy that ends in "from", so it is skipped. */
+ * CodeRabbit Major). A backslash ends the read there and the string is returned with it, so the
+ * allowlist refuses it: a backslash before a line end continues the string on the next line and
+ * hid the rest of the path (#7344 binding review R6). A backtick string may span lines and is
+ * read to its closing backtick, line ends included, which the allowlist also refuses. A quote or
+ * double quote that does not close on its line is no import (a module string must be one string
+ * literal) and is mostly copy that ends in "from", so it is skipped. */
 export function importSpecs(text) {
   const s = String(text);
   const out = [];
@@ -247,8 +251,9 @@ export function importSpecs(text) {
     if (i === -1 || !'\'"`'.includes(s[i])) continue;
     const quote = s[i];
     let j = i + 1;
-    while (j < s.length && s[j] !== quote && s[j] !== '\n') j += 1;
-    if (s[j] === quote) out.push(s.slice(i + 1, j));
+    while (j < s.length && s[j] !== quote && s[j] !== '\\' && (quote === '`' || s[j] !== '\n')) j += 1;
+    if (s[j] === '\\') out.push(s.slice(i + 1, j + 1));
+    else if (s[j] === quote) out.push(s.slice(i + 1, j));
   }
   return out;
 }
@@ -256,9 +261,10 @@ const ASSET_IMPORT = /\.(?:css|scss|sass|less|svg|png|jpe?g|gif|webp|ico|woff2?|
 const KIT_CODE_EXTENSIONS = ['', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'];
 function kitImportAllowed(file, spec, isKitOpus) {
   // A query or fragment picks the module before it (`x?raw.css` loads x), and an escape spells a
-  // path the check would read differently (`..` is `..`). A quote or a `$` means the string is
-  // not one plain path, and an empty string names no module (fail closed).
-  if (!spec || /[?#\\'"`$]/.test(spec)) return false;
+  // path the check would read differently (`..` is `..`) or continues it on the next line. A
+  // quote, a `$` or a line end means the string is not one plain path, and an empty string names
+  // no module (fail closed).
+  if (!spec || /[?#\\'"`$\n]/.test(spec)) return false;
   if (ASSET_IMPORT.test(spec)) return true;
   let p = null;
   if (/^\.\.?(?:\/|$)/.test(spec)) p = posix.join(posix.dirname(file), spec);

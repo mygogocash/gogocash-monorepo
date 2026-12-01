@@ -237,8 +237,9 @@ Any other PR may pass on CodeRabbit and Greptile plus the green CI gate.
   relative path or the `@/` or `@mobile/` alias, and style, image or font
   files; type-only imports count too, comments between `from` and the
   module string are skipped (`importSpecs`), a string ends only at its own
-  quote, a module string with `?`, `#`, a backslash, a quote or `$` is
-  outside, so is a package path with `.` or `..`, and so
+  quote, a module string with `?`, `#`, a backslash (a line continuation
+  included), a quote, `$` or a line end is outside, so is a package path
+  with `.` or `..`, and so
   is a kit file on `KIT_OPUS_GLOBS`;
   `kitImportsOutside`), names a
   test folder (`TEST_FOLDER_PATH`: `testing/`, `test-support/`,
