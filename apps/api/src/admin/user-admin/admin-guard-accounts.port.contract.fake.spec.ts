@@ -27,12 +27,20 @@ describeAdminGuardAccountsPortContract('in-memory stand-in (CI)', () => {
         rows.map((row) => ({ ...row, _id: new Types.ObjectId(row._id) })),
       ),
     idOf: (hex) => new Types.ObjectId(hex),
-    brokenPort: () =>
-      new MongoAdminGuardAccountsAdapter(
-        brokenAdminGuardAccountsConnection() as never,
-      ),
-    isStoreDownError: (error) =>
-      error instanceof Error &&
-      error.message === BROKEN_ADMIN_GUARD_ACCOUNTS_STORE_MESSAGE,
+    countReads: async (run) => {
+      const before = store.readCount;
+      await run();
+      return store.readCount - before;
+    },
+    observeStoreFailure: async (run) => {
+      const storeError = Object.assign(
+        new Error(BROKEN_ADMIN_GUARD_ACCOUNTS_STORE_MESSAGE),
+        { code: 2 },
+      );
+      const port = new MongoAdminGuardAccountsAdapter(
+        brokenAdminGuardAccountsConnection(storeError) as never,
+      );
+      return { result: await run(port), storeError };
+    },
   };
 });

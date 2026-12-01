@@ -24,16 +24,11 @@ import { USER_ADMIN_COLLECTION } from './schemas/user-admin.schema';
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 const describeLocalMongo = baseMongoUri ? describe : describe.skip;
 
-/** What the driver adds to every command, which the pin below leaves out. */
+/** Driver metadata excluded from the command-shape comparison. */
 const DRIVER_KEYS = new Set([
   'lsid',
   '$db',
   '$clusterTime',
-  '$readPreference',
-  'txnNumber',
-  'autocommit',
-  'startTransaction',
-  'readConcern',
   'apiVersion',
   'apiStrict',
   'apiDeprecationErrors',
@@ -46,7 +41,6 @@ describeLocalMongo(
     const database = `admin_guard_accounts_port_6402_${process.pid}_${Date.now()}`;
     let connection: Connection;
     let broken: Connection;
-    const downCodes = new Set<number>();
 
     beforeAll(async () => {
       connection = await mongoose
@@ -63,17 +57,6 @@ describeLocalMongo(
         `${USER_ADMIN_COLLECTION}_source`,
         USER_ADMIN_COLLECTION,
       );
-      const error = await broken
-        .db!.collection(USER_ADMIN_COLLECTION)
-        .findOne({ _id: new Types.ObjectId() })
-        .then(
-          () => {
-            throw new Error('the failing view answered');
-          },
-          (thrown: unknown) => thrown as { code?: unknown },
-        );
-      if (typeof error.code !== 'number') throw error;
-      downCodes.add(error.code);
     });
 
     afterAll(async () => {
@@ -99,10 +82,45 @@ describeLocalMongo(
         );
       },
       idOf: (hex) => new Types.ObjectId(hex),
-      brokenPort: () => new MongoAdminGuardAccountsAdapter(broken),
-      isStoreDownError: (error) => {
-        const code = (error as { code?: unknown } | null)?.code;
-        return typeof code === 'number' && downCodes.has(code);
+      countReads: async (run) => {
+        let reads = 0;
+        const listen = (event: {
+          commandName: string;
+          databaseName: string;
+        }) => {
+          if (event.commandName === 'find' && event.databaseName === database) {
+            reads += 1;
+          }
+        };
+        const client = connection.getClient();
+        client.on('commandStarted', listen);
+        try {
+          await run();
+          return reads;
+        } finally {
+          client.off('commandStarted', listen);
+        }
+      },
+      observeStoreFailure: async (run) => {
+        const failures: unknown[] = [];
+        const listen = (event: { commandName: string; failure: unknown }) => {
+          if (event.commandName === 'find') failures.push(event.failure);
+        };
+        const client = broken.getClient();
+        client.on('commandFailed', listen);
+        try {
+          const result = await run(new MongoAdminGuardAccountsAdapter(broken));
+          expect(failures).toHaveLength(1);
+          const [storeError] = failures;
+          expect(storeError).toBeInstanceOf(mongoose.mongo.MongoServerError);
+          expect(storeError).toHaveProperty(
+            'message',
+            expect.stringContaining("can't $divide by zero"),
+          );
+          return { result, storeError: storeError as Error };
+        } finally {
+          client.off('commandFailed', listen);
+        }
       },
     });
 

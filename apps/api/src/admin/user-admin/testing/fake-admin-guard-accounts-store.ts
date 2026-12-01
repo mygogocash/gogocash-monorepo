@@ -188,12 +188,14 @@ export function fakeAdminGuardAccountsStore() {
     return rowsByName.get(name)!;
   };
   const collectionCalls: string[] = [];
+  let readCount = 0;
   const connection = {
     collection(name: string) {
       collectionCalls.push(name);
       const rows = named(name);
       return {
         async findOne(filter: Row = {}, options: Row = {}) {
+          readCount += 1;
           for (const option of Object.keys(options)) {
             if (option !== 'projection') refuse(`option ${option}`);
           }
@@ -207,6 +209,9 @@ export function fakeAdminGuardAccountsStore() {
     connection,
     /** Each collection name the adapter asked the connection for, in order. */
     collectionCalls,
+    get readCount() {
+      return readCount;
+    },
     /** Stores rows outside the adapter, as given, in the order given. */
     insert(name: string, rows: Row[]) {
       named(name).push(...rows.map((row) => copyOf(row) as Row));
@@ -214,16 +219,16 @@ export function fakeAdminGuardAccountsStore() {
     clear() {
       rowsByName.clear();
       collectionCalls.length = 0;
+      readCount = 0;
     },
   };
 }
 
 /** A connection whose every collection read fails as a store that is down does. */
-export function brokenAdminGuardAccountsConnection() {
+export function brokenAdminGuardAccountsConnection(error: Error) {
   return {
     collection: () => ({
-      findOne: () =>
-        Promise.reject(new Error(BROKEN_ADMIN_GUARD_ACCOUNTS_STORE_MESSAGE)),
+      findOne: () => Promise.reject(error),
     }),
   };
 }

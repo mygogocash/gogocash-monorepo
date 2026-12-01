@@ -2,4 +2,4 @@
 
 - Lesson: When a guard gains a constructor dependency, every test tree that compiles a module listing that guard in its `providers` must supply the dependency, including specs that stub the guard: `overrideGuard` replaces only the route enhancer (Nest 12 `Module.replace` with `isProvider: false`), so the provider is still built with its real arguments. Find the trees with the full unit suite plus every real-MongoDB spec whose import graph reaches the guard (the `depends on <guard file>` lines of `node scripts/ci/mongo-specs.mjs plan --mode affected`), not by searching for specs that leave the guard real.
 - Why: #6402 Part 15 moved `AuthAdminGuard`'s read behind `AdminGuardAccountsPort`, provided by a global module. The Plan expected 7 specs to change; 30 modules list the guard, and 7 unit DI specs and 57 recorded MongoDB specs failed at boot with "can't resolve dependencies of the AuthAdminGuard (JwtService, Reflector, ?)", most of them specs that stub the guard.
-- Source: #6402 Part 15
+- Source: #7335 (#6402 Part 15)

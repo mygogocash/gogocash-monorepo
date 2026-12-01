@@ -44,7 +44,7 @@ const declaredDeps = (target: object) =>
     }>
   ).map((entry) => [entry.index, entry.param]);
 
-/** A module that lists the guard, as the 30 production modules do. */
+/** A module that lists the guard in its providers, as 29 production modules do. */
 @Module({
   imports: [JwtModule.register({})],
   providers: [AuthAdminGuard],

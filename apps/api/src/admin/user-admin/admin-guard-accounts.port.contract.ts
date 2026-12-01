@@ -30,10 +30,12 @@ export interface AdminGuardAccountsContractHarness {
   store(rows: SeedAccount[]): Promise<void>;
   /** The store's id for 24 hex digits (an ObjectId on MongoDB). */
   idOf(hex: string): unknown;
-  /** A port whose store fails every read. */
-  brokenPort(): AdminGuardAccountsPort;
-  /** True only for the broken store's own failure, never for another error. */
-  isStoreDownError(error: unknown): boolean;
+  /** Counts reads sent to the store while the callback runs. */
+  countReads(run: () => Promise<void>): Promise<number>;
+  /** Runs against a failing store and captures the error from that read. */
+  observeStoreFailure(
+    run: (port: AdminGuardAccountsPort) => Promise<unknown>,
+  ): Promise<{ result: unknown; storeError: Error }>;
 }
 
 /**
@@ -233,25 +235,30 @@ export function describeAdminGuardAccountsPortContract(
       it("rejects a text that is not an id's text, and the store still answers after it", async () => {
         const rows = twinAndTarget();
         await h.store(rows);
+        const port = h.port();
         for (const text of ['not-an-admin-id', 'z'.repeat(24)]) {
-          const error = await failureOf(() =>
-            h.port().findAdminForRequest(text),
-          );
-          expect(error).not.toBe(ANSWERED);
-          expect(h.isStoreDownError(error)).toBe(false);
+          const reads = await h.countReads(async () => {
+            await expect(port.findAdminForRequest(text)).rejects.toBeInstanceOf(
+              Error,
+            );
+          });
+          expect(reads).toBe(0);
         }
-        expect(await h.port().findAdminForRequest(accountHex(2))).toStrictEqual(
-          read(rows[1]),
-        );
+        const reads = await h.countReads(async () => {
+          expect(await port.findAdminForRequest(accountHex(2))).toStrictEqual(
+            read(rows[1]),
+          );
+        });
+        expect(reads).toBe(1);
       });
 
       it("rejects when the store is down, with the store's own failure, and never answers null", async () => {
         await h.store(twinAndTarget());
-        const error = await failureOf(() =>
-          h.brokenPort().findAdminForRequest(accountHex(2)),
+        const { result, storeError } = await h.observeStoreFailure((port) =>
+          failureOf(() => port.findAdminForRequest(accountHex(2))),
         );
-        expect(error).not.toBe(ANSWERED);
-        expect(h.isStoreDownError(error)).toBe(true);
+        expect(result).not.toBe(ANSWERED);
+        expect(result).toBe(storeError);
       });
     });
   });
