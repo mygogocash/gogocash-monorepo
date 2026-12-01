@@ -138,18 +138,28 @@ jobs:
             admin:
               - 'apps/admin/**'
             # Files outside apps/admin that admin tests read or import (#7345):
-            # the contract-parity tests pin lines of API source, two of them
-            # walk all of apps/api/src, and noHardcodedFirebaseSecrets walks
-            # all of apps/*/src and apps/*/lib. A change here runs admin-test
-            # only. #7330 changed a pinned line with the admin suite skipped,
-            # so main stayed green while the next admin pull request failed.
+            # the contract-parity tests pin lines of API source and two of
+            # them walk all of apps/api/src; others pin named app files and
+            # docs. The secrets test's walk of apps/*/src is left to gitleaks,
+            # except the app files .gitleaks.toml allowlists. A change here
+            # runs admin-test only. #7330 changed a pinned line with the admin
+            # suite skipped, so main stayed green while the next admin pull
+            # request failed.
             admin-reads:
               - 'apps/api/src/**'
-              - 'apps/api/lib/**'
               - 'apps/api/Dockerfile'
+              - 'apps/api/tsconfig.json'
               - 'apps/app/Dockerfile.web.railway'
-              - 'apps/app/src/**'
-              - 'apps/app/lib/**'
+              - 'apps/app/src/api/backendIntegrationScope.ts'
+              - 'apps/app/src/api/upsizeEndDate.ts'
+              - 'apps/app/src/auth/pendingReferral.ts'
+              - 'apps/app/src/components/shop/ShopCouponDeals.tsx'
+              - 'apps/app/src/design/webDesignParity.ts'
+              - 'apps/app/src/messages/mobile-overlay.en.json'
+              - 'apps/app/src/pdpa/cookieConsentStorage.ts'
+              - 'apps/app/src/theme/categoryIcons.ts'
+              - 'apps/app/src/theme/colorPalettes.ts'
+              - 'apps/app/src/theme/motion.ts'
               - 'docs/design/admin-redesign/**'
               - 'docs/design/icon-names.md'
               - 'docs/railway-env-matrix.md'

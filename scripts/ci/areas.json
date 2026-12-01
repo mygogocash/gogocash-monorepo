@@ -103,11 +103,19 @@
       "ci": true,
       "paths": [
         "apps/api/src/**",
-        "apps/api/lib/**",
         "apps/api/Dockerfile",
+        "apps/api/tsconfig.json",
         "apps/app/Dockerfile.web.railway",
-        "apps/app/src/**",
-        "apps/app/lib/**",
+        "apps/app/src/api/backendIntegrationScope.ts",
+        "apps/app/src/api/upsizeEndDate.ts",
+        "apps/app/src/auth/pendingReferral.ts",
+        "apps/app/src/components/shop/ShopCouponDeals.tsx",
+        "apps/app/src/design/webDesignParity.ts",
+        "apps/app/src/messages/mobile-overlay.en.json",
+        "apps/app/src/pdpa/cookieConsentStorage.ts",
+        "apps/app/src/theme/categoryIcons.ts",
+        "apps/app/src/theme/colorPalettes.ts",
+        "apps/app/src/theme/motion.ts",
         "docs/design/admin-redesign/**",
         "docs/design/icon-names.md",
         "docs/railway-env-matrix.md",
@@ -119,7 +127,7 @@
       "localCommands": [],
       "ciJobs": ["admin-test"],
       "shellKey": null,
-      "notes": "CI-only (#7345): files outside apps/admin that admin tests read or import. The contract-parity tests pin lines of API source and two of them walk all of apps/api/src. noHardcodedFirebaseSecrets walks every non-test file under apps/*/src and apps/*/lib, so all of apps/app/src and both lib trees (empty today) are listed; a new app with a src or lib tree adds it here. Others read the redesign tokens, docs, one cross-system e2e spec, a skill file and a shared script. A change to one runs CI's admin-test job; the push gate leaves that run to CI. packages/** and root files already reach admin-test through their own areas. An admin test that starts reading another file outside apps/admin adds it here."
+      "notes": "CI-only (#7345): files outside apps/admin that admin tests read or import. The contract-parity tests pin lines of API source and two of them walk all of apps/api/src; other tests pin named app files, the redesign tokens, docs, one cross-system e2e spec, a skill file and a shared script. noHardcodedFirebaseSecrets also walks every non-test file under apps/*/src and apps/*/lib; that walk is left to the secrets job (gitleaks on every PR), so only the four app files .gitleaks.toml allowlists are listed for it. A change to one runs CI's admin-test job; the push gate leaves that run to CI. packages/** and root files already reach admin-test through their own areas; apps/*/package.json changes usually arrive with package-lock.json. An admin test that starts reading another file outside apps/admin, or a new gitleaks allowlist entry under apps/*/src, adds it here."
     },
     {
       "id": "packages",

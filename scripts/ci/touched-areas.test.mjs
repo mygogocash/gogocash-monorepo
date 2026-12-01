@@ -206,14 +206,18 @@ test('admin-reads is CI-only: the files admin tests read outside apps/admin ligh
     // adminV2SettingsInboxStore walks every non-spec file under apps/api/src.
     'apps/api/src/brand/brand.controller.ts',
     'apps/api/Dockerfile',
+    'apps/api/tsconfig.json',
     'apps/app/src/theme/motion.ts',
-    // noHardcodedFirebaseSecrets walks every non-test file under apps/*/src, and
-    // CouponPreview.parity reads the app's coupon component and copy (#7346 review).
-    'apps/app/src/theme/appFonts.ts',
+    'apps/app/src/theme/categoryIcons.ts',
+    // CouponPreview.parity reads the app's coupon card, copy, end date and palette.
     'apps/app/src/components/shop/ShopCouponDeals.tsx',
-    // The same scan walks apps/*/lib; neither lib tree exists yet (#7346 review).
-    'apps/api/lib/keys.ts',
-    'apps/app/lib/keys.ts',
+    'apps/app/src/messages/mobile-overlay.en.json',
+    'apps/app/src/api/upsizeEndDate.ts',
+    'apps/app/src/theme/colorPalettes.ts',
+    // noHardcodedFirebaseSecrets walks apps/*/src; gitleaks covers that walk on every
+    // PR except the app files .gitleaks.toml allowlists, so those are listed.
+    'apps/app/src/auth/pendingReferral.ts',
+    'apps/app/src/pdpa/cookieConsentStorage.ts',
     'docs/design/admin-redesign/guide/tokens.json',
     // iconSweep.guard reads the icon list.
     'docs/design/icon-names.md',
@@ -239,6 +243,9 @@ test('admin-reads is CI-only: the files admin tests read outside apps/admin ligh
   );
   for (const file of [
     'apps/api/test/app.e2e-spec.ts',
+    // The secrets walk alone is left to gitleaks, so other app source does not run the admin suite.
+    'apps/app/src/theme/appFonts.ts',
+    'apps/app/lib/keys.ts',
     'apps/app/app.config.js',
     'docs/migration/money-rule.md',
     'e2e/cross-system/e2e-01-brands.spec.ts',
