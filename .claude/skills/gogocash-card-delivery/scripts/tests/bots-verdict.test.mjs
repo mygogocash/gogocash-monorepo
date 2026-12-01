@@ -2,7 +2,11 @@
 // Greptile and Qodo comments on PR #7342 (1 Dec 2026). Nothing talks to GitHub.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
+  applyRoute,
   evaluate,
   classifyFinding,
   codeRabbitCoveredCommit,
@@ -158,4 +162,41 @@ test('GraphQL threads: logins without [bot] still classify, resolved ones are sk
   const v = evaluate(base({ comments: [{ ...crWalk(HEAD), user: 'coderabbitai' }, { ...grSummary(HEAD), user: 'greptile-apps' }], threads }));
   assert.equal(v.verdict, 'FAIL');
   assert.match(v.blocking[0], /^CodeRabbit Major \(Functional Correctness\): Lost update \[comment 11\]/);
+});
+
+// #7344 Greptile P2: the verdict is bound to the route of the head it judged.
+test('applyRoute: a bots route on the same head keeps the verdict; Opus or a moved head does not', () => {
+  const v = evaluate(base());
+  assert.equal(v.verdict, 'PASS');
+  assert.equal(applyRoute(v, { route: 'bots', reasons: [], files: 3 }, HEAD), v);
+  const opus = applyRoute(v, { route: 'opus', reasons: ['money, privacy or sign-in words: withdraw'], files: 4 }, HEAD);
+  assert.equal(opus.verdict, 'OPUS');
+  assert.equal(opus.reasons[0], 'route on this head: money, privacy or sign-in words: withdraw');
+  const moved = applyRoute(v, { route: 'bots', reasons: [], files: 3 }, OLD);
+  assert.equal(moved.verdict, 'WAIT');
+  assert.match(moved.reasons[0], /^head moved while routing \(73da9a70 to c71bcc83\)/);
+  assert.equal(applyRoute(v, null, HEAD).verdict, 'OPUS');
+  // A FAIL on a head that now routes to Opus goes to Opus too.
+  const fail = evaluate(base({ threads: [open(grInline('P1', false, 'Lost write'))] }));
+  assert.equal(applyRoute(fail, { route: 'opus', reasons: ['risk tier high: x'], files: 1 }, HEAD).verdict, 'OPUS');
+});
+
+// #7344 Greptile P2: formats without a category are read for security wording.
+test('Qodo and old-format CodeRabbit security findings send the PR to Opus', () => {
+  const qodo = qoInline('Action required', 'Webhook signature is compared with == <code>⛨ Security</code>');
+  assert.equal(classifyFinding(QO, qodo.body).security, true);
+  assert.equal(evaluate(base({ threads: [open(qodo)] })).verdict, 'OPUS');
+  assert.equal(classifyFinding(QO, qoInline('Remediation recommended', 'Token is logged in plain text: a secret leak').body).security, true);
+  const oldCr = '_⚠️ Potential issue_ | _🟡 Minor_\n\n**The admin export writes personal data to the log.**';
+  assert.deepEqual(classifyFinding(CR, oldCr), { bot: 'coderabbit', level: 'low', security: true, label: 'CodeRabbit Minor' });
+  assert.equal(evaluate(base({ threads: [open({ user: CR, body: oldCr })] })).verdict, 'OPUS');
+  // No security wording: Qodo still blocks as a plain FAIL.
+  assert.equal(classifyFinding(QO, qoInline('Action required', 'Failed review checks cannot block merges').body).security, false);
+});
+
+test('CLI: the verdict needs --repo-dir, so it can route the head again', () => {
+  const cli = join(dirname(fileURLToPath(import.meta.url)), '..', 'bots-verdict.mjs');
+  const r = spawnSync(process.execPath, [cli, '--pr', '1'], { encoding: 'utf8' });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /--repo-dir <checkout>/);
 });

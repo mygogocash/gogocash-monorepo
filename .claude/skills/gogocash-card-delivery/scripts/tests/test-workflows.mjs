@@ -58,7 +58,7 @@ async function dryRun(file, scenario, extra) {
       const r = opts.label.split(' ')[2].slice(1)
       for (const must of ['REVIEWER RULES', 'GH_TOKEN="$(gh auth token --user', 'Never merge, never mark a PR ready',
         'node /sp/review-route.mjs --repo-dir /main --ref origin/main --pr 9999 --repo mygogocash/gogocash-monorepo',
-        `node /sp/bots-verdict.mjs --pr 9999 --repo mygogocash/gogocash-monorepo --wait-minutes 8 --trigger-greptile --report /sp/cards/4365/bots-r${r}.md`,
+        `node /sp/bots-verdict.mjs --pr 9999 --repo mygogocash/gogocash-monorepo --repo-dir /main --ref origin/main --wait-minutes 8 --trigger-greptile --report /sp/cards/4365/bots-r${r}.md`,
         'up to 5 runs in total', 'do not soften']) {
         if (!prompt.includes(must)) problems.push(`${opts.label} lacks "${must}"`)
       }

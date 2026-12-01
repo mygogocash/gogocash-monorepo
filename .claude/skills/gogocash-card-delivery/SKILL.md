@@ -221,14 +221,17 @@ Any other PR may pass on CodeRabbit and Greptile plus the green CI gate.
   money, privacy or sign-in word in its path (`docs/` and `knowledge/`
   excepted). An empty list, more than 300 files or any error also goes to
   Opus. The rules come from `origin/main`, never from the PR.
-- **Verdict**: `bots-verdict.mjs --pr <n> --trigger-greptile`. Both bots must
-  have reviewed the exact head (CodeRabbit's walkthrough coverage marker or a
-  review on that commit; Greptile's "Last reviewed commit"). Greptile does not
-  review pushes or drafts on its own here, so the script posts
-  `@greptileai review` once per head.
-  - OPUS: a security or privacy finding from any bot, or CodeRabbit's money,
-    founder-locked or "Risk tier and binding review" pre-merge check did not
-    pass. The Opus lenses review the same round.
+- **Verdict**: `bots-verdict.mjs --pr <n> --repo-dir <main> --trigger-greptile`.
+  It routes the head it judged again, so a push that adds a money path after
+  the first route gives OPUS, and a head that moves while it reads gives WAIT.
+  Both bots must have reviewed the exact head (CodeRabbit's walkthrough
+  coverage marker or a review on that commit; Greptile's "Last reviewed
+  commit"). Greptile does not review pushes or drafts on its own here, so the
+  script posts `@greptileai review` once per head.
+  - OPUS: the head now routes to Opus; a security or privacy finding from any
+    bot (Qodo and CodeRabbit's old format are read for security wording); or
+    CodeRabbit's money, founder-locked or "Risk tier and binding review"
+    pre-merge check did not pass. The Opus lenses review the same round.
   - FAIL: an open CodeRabbit Critical or Major, Greptile P0 or P1, Qodo
     "Action required", a failed secrets check, or a bot comment whose severity
     the script cannot read. The fix agent fixes it, then resolves each thread
@@ -240,7 +243,8 @@ Any other PR may pass on CodeRabbit and Greptile plus the green CI gate.
     Greptile P2, Qodo Medium) go in the close-out note.
 - **Check it yourself before merging.** The gate agent runs on Haiku and only
   copies what the scripts print. Before `closeout.sh` on a `reviewer: "bots"`
-  result, run `node "$CARD_SCRATCH/bots-verdict.mjs" --pr <pr>` under the
+  result, fetch `origin main` in the primary checkout and run
+  `node "$CARD_SCRATCH/bots-verdict.mjs" --pr <pr> --repo-dir <main>` under the
   KunanonJ token (the same `GH_TOKEN=...` prefix as every gh call here) and go
   on only with `PASS` and the same `head`. closeout.sh still checks the
   green `CI / CI gate` on that head.

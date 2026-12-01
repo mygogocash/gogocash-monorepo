@@ -21,9 +21,14 @@
  *         Low) are listed as lows for the close-out note.
  * A thread counts as open until it is resolved, outdated or not.
  *
+ * Before it answers, it routes the PR again with review-route.mjs on the head it judged
+ * (rules from --ref, default origin/main): a route to Opus gives OPUS, and a head that moved
+ * while the files were read gives WAIT. So a push that adds a money path after the first
+ * route never passes on the bots.
+ *
  * Usage:
- *   node bots-verdict.mjs --pr <n> [--repo owner/name] [--wait-minutes M]
- *                         [--trigger-greptile] [--report <file.md>]
+ *   node bots-verdict.mjs --pr <n> --repo-dir <checkout> [--ref origin/main] [--repo owner/name]
+ *                         [--wait-minutes M] [--trigger-greptile] [--report <file.md>]
  *   node bots-verdict.mjs --pr <n> [--repo owner/name] --resolve <comment id>
  *     resolves the review thread that starts with that comment (after a fix).
  * --wait-minutes polls every 60 s while the verdict is WAIT.
@@ -32,10 +37,11 @@
  * Prints one JSON line: {verdict, head, reasons, blocking, lows, notes}.
  * Exit 0 with a verdict, 2 for bad arguments or a failed GitHub read.
  */
-import { writeFileSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { prFiles, route, rulesAtRef } from './review-route.mjs';
 
 // Logins without the [bot] suffix: REST gives "coderabbitai[bot]", GraphQL "coderabbitai".
 const CODERABBIT = 'coderabbitai';
@@ -43,6 +49,10 @@ const GREPTILE = 'greptile-apps';
 const QODO = 'qodo-code-review';
 const who = (login) => String(login ?? '').replace(/\[bot\]$/, '');
 const GREPTILE_TRIGGER = '@greptileai review';
+
+// Security or privacy wording, read from the whole comment when a bot's format carries no
+// category (CodeRabbit's old format, Qodo). A false hit only sends the PR to Opus.
+const SECURITY_TEXT = /\b(security|vulnerab\w*|exploit\w*|injection|xss|csrf|ssrf|secrets?|credentials?|privacy|pii|personal data|sensitive data|auth(?:entication|orization)? bypass|privilege escalation)\b/i;
 
 const decodeEntities = (s) => String(s).replaceAll('&#123;', '{').replaceAll('&#125;', '}').replaceAll('&quot;', '"');
 
@@ -82,7 +92,7 @@ export function classifyFinding(login, body) {
     return {
       bot: 'coderabbit',
       level: severity === 'Critical' || severity === 'Major' ? 'block' : 'low',
-      security: /secur|privacy|secret|auth/i.test(category),
+      security: category ? /secur|privacy|secret|auth/i.test(category) : SECURITY_TEXT.test(String(body ?? '')),
       label: `CodeRabbit ${severity}${category ? ` (${category.trim()})` : ''}`,
     };
   }
@@ -99,7 +109,8 @@ export function classifyFinding(login, body) {
   }
   if (author === QODO) {
     const blocking = /alt="Action required"/i.test(head);
-    return { bot: 'qodo', level: blocking ? 'block' : 'low', security: false, label: blocking ? 'Qodo High' : 'Qodo' };
+    const security = SECURITY_TEXT.test(String(body ?? ''));
+    return { bot: 'qodo', level: blocking ? 'block' : 'low', security, label: `${blocking ? 'Qodo High' : 'Qodo'}${security ? ' security' : ''}` };
   }
   return { bot: null, level: null, security: false, label: author };
 }
@@ -301,6 +312,21 @@ export function collect(repo, pr) {
   return { head, comments, reviews, threads: readThreads(repo, pr) };
 }
 
+/**
+ * Bind the verdict to the route of the head it judged. `routed` is review-route's answer
+ * for the files read after the verdict; `headAfter` is the PR head read after those files.
+ */
+export function applyRoute(v, routed, headAfter) {
+  if (!routed || routed.route !== 'bots') {
+    const why = routed ? routed.reasons.join('; ') : 'no route';
+    return { ...v, verdict: 'OPUS', reasons: [`route on this head: ${why}`, ...v.reasons] };
+  }
+  if (headAfter !== v.head) {
+    return { ...v, verdict: 'WAIT', reasons: [`head moved while routing (${String(v.head).slice(0, 8)} to ${String(headAfter).slice(0, 8)})`, ...v.reasons] };
+  }
+  return v;
+}
+
 function triggerGreptileOnce(repo, pr, data) {
   const commitDate = gh(['api', `repos/${repo}/commits/${data.head}`, '--jq', '.commit.committer.date']).trim();
   const already = data.comments.some((c) => (c.body ?? '').trim().startsWith(GREPTILE_TRIGGER) && c.created >= commitDate);
@@ -338,9 +364,12 @@ async function main(argv) {
     else if (argv[i] === '--trigger-greptile') a.trigger = true;
     else if (argv[i] === '--report') a.report = argv[++i];
     else if (argv[i] === '--resolve') a.resolve = argv[++i];
+    else if (argv[i] === '--repo-dir') a.repoDir = argv[++i];
+    else if (argv[i] === '--ref') a.ref = argv[++i];
   }
-  if (!/^\d+$/.test(String(a.pr ?? '')) || !Number.isFinite(a.wait) || a.wait < 0) {
-    process.stderr.write('Usage: node bots-verdict.mjs --pr <n> [--repo owner/name] [--wait-minutes M] [--trigger-greptile] [--report <file.md>] | --resolve <comment id>\n');
+  if (!/^\d+$/.test(String(a.pr ?? '')) || !Number.isFinite(a.wait) || a.wait < 0 || (a.resolve === undefined && !a.repoDir)) {
+    process.stderr.write('Usage: node bots-verdict.mjs --pr <n> --repo-dir <checkout> [--ref origin/main] [--repo owner/name] [--wait-minutes M] [--trigger-greptile] [--report <file.md>]\n'
+      + '       node bots-verdict.mjs --pr <n> [--repo owner/name] --resolve <comment id>\n');
     return 2;
   }
   if (a.resolve !== undefined) {
@@ -359,10 +388,15 @@ async function main(argv) {
   const deadline = Date.now() + a.wait * 60_000;
   let v;
   let triggered = false;
+  let rulesDir = null;
   try {
+    rulesDir = rulesAtRef(a.repoDir, a.ref ?? 'origin/main');
     for (;;) {
       const data = collect(a.repo, a.pr);
       v = evaluate(data);
+      const files = prFiles(a.pr, a.repo);
+      const headAfter = gh(['api', `repos/${a.repo}/pulls/${a.pr}`, '--jq', '.head.sha']).trim();
+      v = applyRoute(v, await route(files, rulesDir), headAfter);
       if (v.verdict === 'WAIT' && a.trigger && !v.greptileReviewed && !triggered) {
         triggered = true;
         if (triggerGreptileOnce(a.repo, a.pr, data)) v.notes.push('asked Greptile to review this head');
@@ -373,6 +407,8 @@ async function main(argv) {
   } catch (err) {
     process.stderr.write(`${err?.message ?? err}\n`);
     return 2;
+  } finally {
+    if (rulesDir) rmSync(rulesDir, { recursive: true, force: true });
   }
   delete v.greptileReviewed;
   if (a.report) writeFileSync(a.report, `${reportMarkdown(a.pr, v)}\n`);
