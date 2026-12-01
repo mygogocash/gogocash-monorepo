@@ -336,18 +336,41 @@ export function describeUserAccountPortContract(
         ]);
       });
 
-      it('reads closed-account list projections without hydrating stored dates or pointers', async () => {
+      /*
+       * Fix round 2 (M2): two listed rows, and an unlisted row on each side of
+       * them whose pointer and deletion state the listed rows do not have. A
+       * read that drops the id list answers the unlisted rows, here and in
+       * the miss.
+       */
+      it('reads closed-account list projections of the listed ids only, without hydrating stored dates or pointers', async () => {
+        const later = new Types.ObjectId();
         await seedAll(
+          row(THIRD, {
+            merged_into_user_id: MEMBER,
+            deletion_requested_at: before,
+            merged_account_ids: [OTHER],
+          }),
           row(MEMBER, {
             merged_into_user_id: 'fixture-invalid-link',
             anonymized_at: at.toISOString(),
             deletion_requested_at: before.toISOString(),
             merged_account_ids: [OTHER],
           }),
+          row(OTHER, {
+            merged_into_user_id: MEMBER,
+            deletion_requested_at: null,
+          }),
+          row(later, {
+            merged_into_user_id: OTHER,
+            anonymized_at: before,
+            merged_account_ids: [MEMBER],
+          }),
         );
-        const found = await harness
-          .port()
-          .findManyLean({ _id: { $in: ids } }, MERGED_LIST_PROJECTION);
+        const port = harness.port();
+        const found = await port.findManyLean(
+          { _id: { $in: [MEMBER, OTHER] } },
+          MERGED_LIST_PROJECTION,
+        );
         expectPlainRow(found);
         expect(found).toStrictEqual([
           {
@@ -357,7 +380,18 @@ export function describeUserAccountPortContract(
             deletion_requested_at: before.toISOString(),
             merged_account_ids: [OTHER],
           },
+          {
+            _id: OTHER,
+            merged_into_user_id: MEMBER,
+            deletion_requested_at: null,
+          },
         ]);
+        expect(
+          await port.findManyLean(
+            { _id: { $in: [NOBODY] } },
+            MERGED_LIST_PROJECTION,
+          ),
+        ).toStrictEqual([]);
       });
 
       it('reads the kept account state by id without hydrating stored dates', async () => {
@@ -546,12 +580,18 @@ export function describeUserAccountPortContract(
           );
       });
 
+      /*
+       * Fix round 2 (M3): every phase also stores a live member whose
+       * verified and mobile values hold another number. A read that loses the
+       * number's `$or` finds that member and answers true in the erased and
+       * self phases.
+       */
       it.each([
         { verified_phone_e164: '+66000000011' },
         { mobile: '+66000000011' },
         { mobile: '0000000011' },
       ])(
-        'recognizes a live holder through %j, excluding self and erased accounts',
+        'recognizes a live holder through %j, excluding self, erased accounts and other numbers',
         async (claim) => {
           const filter = {
             _id: { $ne: MEMBER },
@@ -561,17 +601,21 @@ export function describeUserAccountPortContract(
               { mobile: { $in: ['+66000000011', '0000000011'] } },
             ],
           };
-          await seedAll(row(THIRD, { ...claim, anonymized_at: at }));
-          expect(await harness.port().exists(filter)).toBe(false);
-          await harness.reset();
-          await harness.seed(row(OTHER, claim));
-          expect(await harness.port().exists(filter)).toBe(true);
-          await harness.reset();
-          await harness.seed(row(MEMBER, claim));
-          expect(await harness.port().exists(filter)).toBe(false);
-          await harness.reset();
-          await harness.seed(row(THIRD, claim));
-          expect(await harness.port().exists(filter)).toBe(true);
+          const otherNumber = row(new Types.ObjectId(), {
+            verified_phone_e164: '+66000000022',
+            mobile: '0000000022',
+          });
+          const heldWith = async (holder: Row) => {
+            await harness.reset();
+            await seedAll(otherNumber, holder);
+            return harness.port().exists(filter);
+          };
+          expect(
+            await heldWith(row(THIRD, { ...claim, anonymized_at: at })),
+          ).toBe(false);
+          expect(await heldWith(row(OTHER, claim))).toBe(true);
+          expect(await heldWith(row(MEMBER, claim))).toBe(false);
+          expect(await heldWith(row(THIRD, claim))).toBe(true);
         },
       );
 

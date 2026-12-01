@@ -61,6 +61,34 @@ function fixture(method: ErasureMethod) {
   };
 }
 
+/*
+ * Fix round 2 (M4): rows whose owner field is missing or null. A delete
+ * widened to also match a null owner (on MongoDB `null` also matches a
+ * missing field) takes them with the member's rows. The production
+ * preference index (unique `user_id`) treats null and missing as one key, so
+ * preferences store each row in its own seed. The claim's key is its `_id`.
+ */
+function ownerlessSeeds(method: ErasureMethod): Array<[string, Row[]]> {
+  if (method === 'deleteDataExportClaim') return [];
+  const key = method === 'deleteQuestActivity' ? 'actor_key' : 'user_id';
+  const missing = { _id: new Types.ObjectId('639908a00000000000000022') };
+  const nulled = {
+    _id: new Types.ObjectId('639908a00000000000000027'),
+    [key]: null,
+  };
+  return method === 'deleteNotificationPreferences'
+    ? [
+        ['a row without an owner', [missing]],
+        ['a row with a null owner', [nulled]],
+      ]
+    : [
+        [
+          'a row without an owner and a row with a null owner',
+          [missing, nulled],
+        ],
+      ];
+}
+
 export function describeUserErasurePortContract(
   name: string,
   harness: UserErasureContractHarness,
@@ -84,6 +112,30 @@ export function describeUserErasurePortContract(
         expect(result).toStrictEqual({ deletedCount: targets.length });
         expect(await harness.stored(method)).toStrictEqual(decoys);
       });
+
+      const ownerless = ownerlessSeeds(method);
+      if (ownerless.length > 0) {
+        it.each(ownerless)(
+          'keeps %s beside the deleted rows',
+          async (_, rows) => {
+            await harness.reset(method);
+            await harness.seed(method, [
+              decoys[0],
+              ...rows,
+              ...targets,
+              ...decoys.slice(1),
+            ]);
+            expect(await remove(harness.port())).toStrictEqual({
+              deletedCount: targets.length,
+            });
+            expect(await harness.stored(method)).toStrictEqual([
+              decoys[0],
+              ...rows,
+              ...decoys.slice(1),
+            ]);
+          },
+        );
+      }
 
       it('is a no-op for an absent member and when a successful purge is replayed', async () => {
         const port = harness.port();
