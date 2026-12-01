@@ -230,9 +230,12 @@ Any other PR may pass on CodeRabbit and Greptile plus the green CI gate.
   navigation, or spawns a process or loads a module (`KIT_LOGIC`:
   `document.write`, an iframe `srcDoc`, `new Function`, `window.open`,
   `Linking.openURL`, `location` assignments, `child_process`,
-  `worker_threads`, `require(`, `import(`, a `node:` import), imports from a
-  module whose path names api, axios, account, auth, session, wallet, rbac or
-  `config/env` (`sensitiveImports`), names a
+  `worker_threads`, `require(`, `import(`, a `node:` import), imports from
+  outside a short UI allowlist (`KIT_IMPORT_PACKAGES`: react, react-dom,
+  react-native and its svg and safe-area packages, motion, reanimated, the
+  phosphor icons, tailwind-merge, clsx; plus files inside the kit folders by
+  relative path or the `@/` or `@mobile/` alias, and style, image or font
+  files; type-only imports are skipped; `kitImportsOutside`), names a
   test folder (`TEST_FOLDER_PATH`: `testing/`, `test-support/`,
   `__fixtures__/`, `__tests__/`, `lint-fixtures/`, which ride the list
   unread), or cannot be read. A test helper inside a kit folder is still read
@@ -245,8 +248,15 @@ Any other PR may pass on CodeRabbit and Greptile plus the green CI gate.
   presentation or geometry attributes with no namespace prefix
   (`SVG_ATTRIBUTES`), with `url()` and `href` only to a local `#id`, no `=`
   inside a value (the added text may start inside a value an unchanged line
-  opened), no character reference beyond XML's five and no markup in a comment
-  (`svgUnsafe`). Anything else, or an SVG that cannot be read, goes to Opus. Opus when any
+  opened), no character reference beyond XML's five, no markup in a comment,
+  no `script:`, `data:` or non-local `url(` anywhere in the added text (a
+  value-only added line has no `=` to read) and no more than 64 KB of it
+  (`svgUnsafe`, linear on any input). Anything else, or an SVG that cannot be
+  read, goes to Opus. Kit files that already import data, session,
+  favourites or env code (the guide's `GuideShops`, `GuideServiceTile`,
+  `useGuideFavoriteToggle`, and `designMixSamples`) are on
+  `KIT_OPUS_GLOBS`, since a new call through an import they have adds no
+  import line. Opus when any
   file is off that list, is founder-locked or risk tier high
   (`scripts/risk-tier.mjs`); matches a `.coderabbit.yaml` path rule that asks
   for the binding Claude Opus review; steers the reviewers, CI or agents

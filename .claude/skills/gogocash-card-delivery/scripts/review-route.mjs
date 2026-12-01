@@ -27,7 +27,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, posix, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const MAX_FILES = 300;
@@ -162,6 +162,10 @@ export const KIT_OPUS_GLOBS = [
   'apps/admin/src/redesign/ui/ReviewCard.*', 'apps/admin/src/redesign/ui/ErrorLine.*',
   'apps/admin/src/redesign/ui/errorCases.*', 'apps/app/src/design/designMix.*',
   'apps/app/src/design/guide/GuideBlocks.*', 'apps/app/src/design/guide/GuideAnimatedNumber.*',
+  // They already import data, session, favourites or env code, so a new call through an import
+  // they have adds no import line to read (#7344 binding review M1).
+  'apps/app/src/design/guide/GuideShops.*', 'apps/app/src/design/guide/GuideServiceTile.*',
+  'apps/app/src/design/guide/useGuideFavoriteToggle.*', 'apps/app/src/design/designMixSamples.*',
   // By name, for these and any new kit file.
   ...KIT_DIRS.map((d) => `${d}/**/*{Secret,secret,Key,Session,session,Auth,auth,SignIn,signIn,Member,member,`
     + 'Report,report,Refusal,refusal,Money,money,Amount,amount,Payout,payout,Wallet,wallet,Coupon,coupon,CountUp,countUp}*'),
@@ -187,20 +191,32 @@ export const KIT_LOGIC = new RegExp('\\b(?:fetch|axios|XMLHttpRequest|WebSocket|
   + 'child_process|worker_threads)\\b'
   + '|\\blocation(?:\\.href)?\\s*=(?!=)|\\bnew\\s+Function\\b|\\brequire\\s*\\(|\\bimport\\s*\\('
   + '|\\b(?:from|import)\\s*[\'"`]node:');
-// Kit code can also call a helper it imports from outside the kit, so an import from a module whose
-// path names one of these sends the PR to Opus (#7344, coordinator's call): api, axios, account,
-// auth, session, wallet or rbac as a word or a camelCase part (a prefix counts: auth covers authz),
-// or config/env.
-const KIT_SENSITIVE_IMPORT_WORDS = ['api', 'axios', 'account', 'auth', 'session', 'wallet', 'rbac'];
+// Kit code may import only from a short UI allowlist (#7344 binding review M1): a helper imported
+// from elsewhere can send the request, read the session or touch money that the kit file itself
+// does not name. Allowed: these packages (and their subpaths), files inside the kit folders by
+// relative path or by the app's alias (`@/` in the admin, `@mobile/` in the app), and style,
+// image or font files. A type-only import or re-export has no runtime and is skipped. Anything
+// else, bare Node modules such as `fs` or `vm` included, sends the PR to Opus.
+export const KIT_IMPORT_PACKAGES = ['react', 'react-dom', 'react-native', 'react-native-svg', 'react-native-safe-area-context',
+  'react-native-reanimated', 'motion', 'phosphor-react-native', '@phosphor-icons/react', 'tailwind-merge', 'clsx'];
 const IMPORT_SPEC = /\b(?:from|import|require)\s*\(?\s*['"`]([^'"`\n]+)['"`]/g;
-export function sensitiveImports(added) {
-  const hits = [];
-  for (const [, spec] of String(added).matchAll(IMPORT_SPEC)) {
-    const words = spec.replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2').replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-      .toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-    if (/(?:^|\/)config\/env(?:$|[/.])/.test(spec) || words.some((w) => KIT_SENSITIVE_IMPORT_WORDS.some((k) => w.startsWith(k)))) hits.push(spec);
-  }
-  return hits;
+const TYPE_ONLY_IMPORT = /\b(?:import|export)\s+type\s+(?:\{[^}]*\}|\*\s+as\s+[\w$]+|[\w$]+)\s+from\s*(['"])[^'"\n]+\1/g;
+const ASSET_IMPORT = /\.(?:css|scss|sass|less|svg|png|jpe?g|gif|webp|ico|woff2?|ttf|otf)$/i;
+function kitImportAllowed(file, spec) {
+  if (ASSET_IMPORT.test(spec)) return true;
+  let p = null;
+  if (/^\.\.?(?:\/|$)/.test(spec)) p = posix.join(posix.dirname(file), spec);
+  else if (spec.startsWith('@/')) p = file.startsWith('apps/admin/') ? `apps/admin/src/${spec.slice(2)}` : null;
+  else if (spec.startsWith('@mobile/')) p = file.startsWith('apps/app/') ? `apps/app/src/${spec.slice(8)}` : null;
+  else return KIT_IMPORT_PACKAGES.includes(spec.split('/').slice(0, spec.startsWith('@') ? 2 : 1).join('/'));
+  if (p === null) return false;
+  p = posix.normalize(p);
+  return CODE_READ_DIRS.some((d) => p === d || p.startsWith(`${d}/`));
+}
+/** The modules the text a PR adds to kit file `file` imports from outside the UI allowlist. */
+export function kitImportsOutside(file, added) {
+  const text = String(added).replace(TYPE_ONLY_IMPORT, ' ');
+  return [...text.matchAll(IMPORT_SPEC)].map((m) => m[1]).filter((spec) => !kitImportAllowed(file, spec));
 }
 // Kit or icon code that names a test folder (#7344 Greptile security P2): those folders ride the
 // bots-only list unread, so production code that imports from one would route its logic past the
@@ -235,16 +251,39 @@ export const SVG_ATTRIBUTES = new Set([
   'role', 'aria-hidden', 'aria-label', 'aria-labelledby', 'aria-describedby', 'focusable', 'xmlns', 'href',
 ]);
 const SVG_CHAR_REF = /&#|&(?!(?:amp|lt|gt|quot|apos);)[a-z]/i;
-const SVG_ATTR = /([^\s=<>"'/]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+// A name starts only after a separator, so a long run of name characters is scanned once, not once
+// per position (#7344 Greptile: the check must stay linear on hostile input).
+const SVG_ATTR = /(?<![^\s=<>"'/])([^\s=<>"'/]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+// Added SVG text over this size goes to Opus unread (#7344 Greptile).
+export const SVG_MAX_ADDED_BYTES = 64 * 1024;
+// Scheme and url() text anywhere in the added text, with whitespace dropped as a browser drops it
+// from a URL. A value-only added line (the middle of a multiline href) has no `=` to read, so the
+// attribute check alone never sees it (#7344 Greptile regression on 4d4e9940).
+const SVG_RAW_LINK = /script:|data:|url\((?!['"]?#)/i;
+
+/** True when a closed comment in `s` holds `<` or `>`. One indexOf pass: linear. An unclosed
+ * comment is refused later, with the other `<!` forms. */
+function markupInComment(s) {
+  for (let i = s.indexOf('<!--'); i !== -1; i = s.indexOf('<!--', i)) {
+    const end = s.indexOf('-->', i + 4);
+    if (end === -1) return false;
+    const body = s.slice(i + 4, end);
+    if (body.includes('<') || body.includes('>')) return true;
+    i = end + 3;
+  }
+  return false;
+}
 
 /** Why the text a PR adds to an SVG needs the Opus review, or null when it is plain drawing. */
 export function svgUnsafe(added) {
   let s = String(added);
+  if (Buffer.byteLength(s, 'utf8') > SVG_MAX_ADDED_BYTES) return 'more than 64 KB of added text';
   if (SVG_CHAR_REF.test(s)) return 'a character reference';
+  if (SVG_RAW_LINK.test(s.replace(/[\s\0]+/g, ''))) return 'script, data or url() link text';
   // The XML declaration, a public DOCTYPE with no internal subset, and closed comments of plain
   // text are inert. Markup inside a comment is not: a later PR that removes only the comment's
   // ends would add nothing but plain text and bring it to life.
-  if (/<!--(?:(?!-->)[\s\S])*[<>](?:(?!-->)[\s\S])*-->/.test(s)) return 'markup inside a comment';
+  if (markupInComment(s)) return 'markup inside a comment';
   s = s.replace(/<\?xml(?:\s+(?:version|encoding|standalone)\s*=\s*(?:"[^"]*"|'[^']*'))*\s*\?>/g, ' ')
     .replace(/<!DOCTYPE\s+svg\s+PUBLIC\s+"[^"[\]<>]*"\s+"[^"[\]<>]*"\s*>/g, ' ')
     .replace(/<!--[\s\S]*?-->/g, ' ');
@@ -426,10 +465,10 @@ export async function route(files, repoDir, { added = null } = {}) {
       reasons.push(`UI kit code adding a request, session, storage, environment or raw HTML use: ${kitLogic.slice(0, 3).join(', ')}`);
     }
     const kitImports = kit.flatMap((f) => {
-      const hits = text(f) === null ? [] : sensitiveImports(text(f));
+      const hits = text(f) === null ? [] : kitImportsOutside(f, text(f));
       return hits.length ? [`${f} (${hits.slice(0, 2).join(', ')})`] : [];
     });
-    if (kitImports.length) reasons.push(`UI kit code importing from a sensitive module: ${kitImports.slice(0, 3).join(', ')}`);
+    if (kitImports.length) reasons.push(`UI kit code importing from outside the UI allowlist: ${kitImports.slice(0, 3).join(', ')}`);
     // A helper inside a test folder may name another one; it is still read for KIT_LOGIC above.
     const kitTestPath = kit.filter((f) => !TEST_FOLDER_PATH.test(f) && text(f) !== null && TEST_FOLDER_PATH.test(text(f)));
     if (kitTestPath.length) reasons.push(`UI kit code naming a test folder: ${kitTestPath.slice(0, 3).join(', ')}`);

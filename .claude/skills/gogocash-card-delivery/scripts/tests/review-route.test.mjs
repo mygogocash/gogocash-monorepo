@@ -5,7 +5,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { addedText, keywordHits, expandBraces, opusGlobsFromCodeRabbit, prChanges, prFiles, route, rulesAtRef } from '../review-route.mjs';
+import { addedText, keywordHits, expandBraces, opusGlobsFromCodeRabbit, prChanges, prFiles, route, rulesAtRef, svgUnsafe } from '../review-route.mjs';
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', 'review-route.mjs');
 const cli = (...argv) => spawnSync(process.execPath, [CLI, ...argv], { encoding: 'utf8' });
@@ -331,27 +331,58 @@ test('kit code whose name says nothing is read for requests, the session, storag
       assert.ok(r.reasons.some((x) => x.startsWith('UI kit code adding a request')), code);
     }
   }
-  // An import from a module whose path names api, axios, account, auth, session, wallet, rbac or
-  // config/env: the helper can send the request the kit file does not (#7344, coordinator's call).
-  const sensitive = 'UI kit code importing from a sensitive module: ';
-  for (const code of ["import { postRows } from '@/lib/api/adminV2SharedApi';", "import report from '@/lib/problemReportsApi';",
-    "import { onExpired } from '@/lib/axios/sessionRedirect';", "import { useSavedItems } from '@mobile/account/useSavedItems';",
-    "import { signIn } from 'next-auth/react';", "import { geoScope } from '@/lib/rbac/geoScope';",
-    "import { env } from '@mobile/config/env';", "import { hideAmounts } from '@mobile/wallet/hideAmounts';",
-    "export * from '@/lib/authz';", "import {\n  a,\n} from \"../../lib/RBACGuard\";", "import { message } from '@/lib/getApiErrorMessage';",
-    "import { signer } from '@/lib/HTTPAuth';", "import { rows } from '@/lib/adminRows';\nimport { send } from '@/lib/walletSend';",
-    "import { refresh } from '@/lib/sessionStore';", "import http from 'axios';"]) {
+  // Kit code may import only from a short UI allowlist: react, react-dom, react-native and its svg
+  // and safe-area packages, motion, reanimated, the phosphor icons, tailwind-merge and clsx, files
+  // inside the kit (by path or alias), styles and images. Anything else (an api helper, an account
+  // hook, a bare Node module) goes to Opus: the helper can send the request the kit file does not
+  // (#7344 binding review M1).
+  const outside = 'UI kit code importing from outside the UI allowlist: ';
+  for (const code of ["import { adminApi } from '@/lib/adminApi';\nexport const send = (rows) => adminApi.post('/rows', rows);",
+    "import { useSavedItems } from '@mobile/account/useSavedItems';\nconst saved = useSavedItems();",
+    "import { patchOffer } from '@/lib/offers';", "import { readFileSync } from 'fs';", "import fs from 'fs/promises';",
+    "import vm from 'vm';", "import { request } from 'https';", "import os from 'os';", "import { createRequire } from 'module';",
+    "import { postRows } from '@/lib/api/adminV2SharedApi';", "import { onExpired } from '@/lib/axios/sessionRedirect';",
+    "import { signIn } from 'next-auth/react';", "import { env } from '@mobile/config/env';", "export * from '@/lib/authz';",
+    "import {\n  a,\n} from \"../../lib/RBACGuard\";", "import { cn } from '@/lib/utils';", "import Link from 'next/link';",
+    "import { flags } from '@mobile/config/featureFlags';", "import { brand } from '@gogocash/brand-shell';",
+    "import { Button } from './Button';\nimport { x } from '../../../lib/x';", "import { y } from 'react-native-evil';",
+    "import { z } from 'reactive';", "import { net } from '../ui-helpers/net';"]) {
     for (const k of [f, 'apps/admin/src/icons/index.tsx']) {
       const r = await route([k], REPO, { added: { [k]: code } });
       assert.equal(r.route, 'opus', `${k} ${code}`);
-      assert.ok(r.reasons.some((x) => x.startsWith(sensitive)), `${code}: ${r.reasons.join('; ')}`);
+      assert.ok(r.reasons.some((x) => x.startsWith(outside)), `${code}: ${r.reasons.join('; ')}`);
     }
   }
-  for (const code of ["import { cn } from '@/lib/utils';", "import { Envelope } from 'phosphor-react-native/src/icons/Envelope';",
-    "import { flags } from '@mobile/config/featureFlags';", "import { Button } from './Button';", 'const m = /x/.exec(s);',
-    "const label = 'import from api';", "import type { Theme } from '@/config/adminDesignMix';",
-    "import { capitalize } from '@/lib/capitalize';", "import { rapidList } from './rapidList';", "import { Envelope } from './envelope.svg';"]) {
+  for (const code of ["import React, { useState } from 'react';", "import { createPortal } from 'react-dom';",
+    "import { jsx } from 'react/jsx-runtime';", "import { View, Text } from 'react-native';", "import Svg, { Path } from 'react-native-svg';",
+    "import { useSafeAreaInsets } from 'react-native-safe-area-context';", "import Animated from 'react-native-reanimated';",
+    "import { m } from 'motion/react-m';", "import { motion } from 'motion/react';", "import { Heart } from 'phosphor-react-native/src/icons/Heart';",
+    "import { Bell } from '@phosphor-icons/react';", "import { twMerge } from 'tailwind-merge';", "import clsx from 'clsx';",
+    "import { Button } from './Button';", "import { Card } from '@/redesign/ui/Card';", "import { Badge } from '@/components/ui/badge/Badge';",
+    "import { BellIcon } from '@/icons';", "import { rapidList } from './rapidList';", "import { Envelope } from './envelope.svg';",
+    "import './button.css';", "import logo from '@/assets/logo.png';", "import type { Offer } from '@gogocash/contracts';",
+    "export type { Theme } from '@/config/adminDesignMix';", 'const m = /x/.exec(s);', "const label = 'import from api';"]) {
     assert.equal((await route([f], REPO, { added: { [f]: code } })).route, 'bots', code);
+  }
+  // The app kit imports its own folders by the @mobile alias; the rest of the app is outside.
+  const appKit = 'apps/app/src/design/StatusPill.tsx';
+  for (const code of ["import { motion } from '@mobile/theme/motion';", "import { tokens } from '@mobile/design/webDesignParity';",
+    "import { space } from '../theme/tokens';"]) {
+    assert.equal((await route([appKit], REPO, { added: { [appKit]: code } })).route, 'bots', code);
+  }
+  for (const code of ["import { useToast } from '@mobile/hooks/useToast';", "import { copy } from '@mobile/i18n/useCopy';",
+    "import { x } from '../lib/x';", "import { y } from '@/lib/y';", "import { Card } from '@/redesign/ui/Card';"]) {
+    const r = await route([appKit], REPO, { added: { [appKit]: code } });
+    assert.equal(r.route, 'opus', code);
+    assert.ok(r.reasons.some((x) => x.startsWith(outside)), code);
+  }
+  // Kit files that already import data, session, favourites or env code go to Opus on any change,
+  // since a new call through an import they already have adds no import line (#7344 binding review M1).
+  for (const k of ['apps/app/src/design/guide/GuideShops.tsx', 'apps/app/src/design/guide/GuideServiceTile.tsx',
+    'apps/app/src/design/guide/useGuideFavoriteToggle.ts', 'apps/app/src/design/designMixSamples.ts']) {
+    const r = await route([k], REPO, { added: { [k]: 'const saved = useSavedItems();' } });
+    assert.equal(r.route, 'opus', k);
+    assert.ok(r.reasons.some((x) => x.startsWith('UI kit file with secret, sign-in, request, money or member logic: ')), k);
   }
   // Plain kit code, and words that only look alike (prefetch, evaluate, a design token, a comparison
   // with location, a test word with no folder), stay on the bots.
@@ -543,12 +574,18 @@ test('an SVG stays on the bots only when it adds plain drawing; anything else go
       '<path data-x="1"/>', '<svg xmlns="http://www.w3.org/1999/xhtml">', '<![CDATA[ x ]]>', '<?xml-stylesheet href="x.css"?>',
       '<!-- unclosed comment', '  d="M0 0" onload="alert(1)"/>', '  d="M0 0 L1 1', '<path fill="&#117;rl(https://x/p.svg#a)"/>',
       // A comment's end alone, and markup inside a comment that a later PR could uncover.
-      '-->', '<!--\n<script>alert(1)</script>\n-->',
+      '-->', '<!--\n<script>alert(1)</script>\n-->', '<!-- plain -->\n<!--\n<script>alert(1)</script>\n-->',
       // CodeRabbit 4753332472: a handler at the very start of the added text (the tag sits on an
       // unchanged line above), right after a slash, and right after a quote.
       'onload="alert(1)">', '<svg/onload=alert(1)>', '"onload="alert(1)"', 'x="1"onload="alert(1)"/>',
       // Text that starts inside a value an unchanged line opened, so the real quotes pair the other way.
       'fill=" X onload=alert(1) "/>', 'z" fill=" onload=alert(1) x="y',
+      // Value-only added lines, the middle of a multiline href or style: no `=` on them to read
+      // (Greptile regression on 4d4e9940).
+      'javascript:alert(1)', '  vbscript:msgbox(1)', 'data:text/html,<b>x</b>', 'java\n  script:alert(1)', 'javascr\tipt:alert(1)', 'da\n  ta:text/html,x',
+      'url(https://x.example/p.svg#a)', '  url( https://x.example/p.png )', 'DATA:image/png;base64,AAAA',
+      // More than 64 KB of added text is not read at all.
+      '<path d="M0 0"/>\n'.repeat(4200),
     ]) {
       for (const files of [[f], [f, 'docs/runbooks/x.md']]) {
         const r = await route(files, REPO, { added: { [f]: svg } });
@@ -561,5 +598,24 @@ test('an SVG stays on the bots only when it adds plain drawing; anything else go
     assert.equal(unread.route, 'opus', f);
     assert.ok(unread.reasons.some((x) => x.startsWith('SVG whose added text cannot be read: ')), f);
     assert.equal((await route([f], REPO, { added: { [f]: '' } })).route, 'bots', f);
+    // Local url() and fills stay on the bots, with or without quotes.
+    for (const ok of ['fill="url(#g)"/>', "  style=\"fill:url('#g')\"", '<path d="M0 0"/>\n'.repeat(3000)]) {
+      assert.equal((await route([f], REPO, { added: { [f]: ok } })).route, 'bots', ok.slice(0, 40));
+    }
   }
+});
+
+test('the SVG check stays linear on hostile added text (#7344 Greptile: 12.8k chars took 82 s)', () => {
+  const n = 64 * 1024 - 16;
+  const hostile = ['<!--'.repeat(n / 4), '<!-- ' + 'a'.repeat(n - 5), 'a'.repeat(n), 'a'.repeat(n / 2) + ' '.repeat(n / 2),
+    '<path ' + 'a '.repeat((n - 6) / 2), '<?xml' + ' '.repeat(n - 5), 'a="'.repeat(n / 3), '<!--a-->'.repeat(n / 8),
+    ' a ='.repeat(n / 4), '<g a'.repeat(n / 4), '<!-- x -->'.repeat(n / 10) + '<!--'];
+  const started = Date.now();
+  for (const text of hostile) {
+    const t = Date.now();
+    svgUnsafe(text);
+    assert.ok(Date.now() - t < 1000, `${text.slice(0, 12)}: ${Date.now() - t} ms`);
+  }
+  assert.ok(Date.now() - started < 3000, `total ${Date.now() - started} ms`);
+  assert.equal(svgUnsafe('<path d="M0 0"/>'.repeat(5000)), 'more than 64 KB of added text');
 });
