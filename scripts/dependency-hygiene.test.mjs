@@ -42,6 +42,13 @@
 //                                     GHSA-wjr9-j795-jxcr / GHSA-333x-w4r6-6crp)
 //   #177 ip-address <= 10.7.3         (GHSA-rxp7-6hxx-x8q5)
 //   #190 @hono/node-server < 2.1.3    (GHSA-rmxm-3fg6-px4f)
+//   #210/#211 @hono/node-server 2.x < 2.1.6 (GHSA-jpvv-r467-5p4w /
+//                                     GHSA-qv5m-9pm6-hqp3)
+//   #212-#216 hono < 4.13.16          (GHSA-46wx-v44x-9hh2 / GHSA-4h7h-rv7c-7m2v /
+//                                     GHSA-4m76-xfj5-7975 / GHSA-h7mg-cq63-vhpq /
+//                                     GHSA-3gg2-335m-rxc6)
+//   #219 cross-spawn >= 7.0.0, < 7.1.0 (GHSA-ghv9-86vm-4v8m, command injection
+//                                     on Windows batch files)
 //   #196 minimatch >= 7.0.0, < 11.0.1 (GHSA-g3hv-75wg-m249 / CVE-2026-118764,
 //                                     globParts amplification), and glob
 //                                     10.0.0 to 14.0.2, which loads or inlines it
@@ -469,22 +476,38 @@ test("manifest > svgo > override pins the patched floor", () => {
   );
 });
 
-test("lockfile > hono > no copy below 4.13.7 (Dependabot #102/#103/#104, GHSA-hxh3-vqpv-xpqv)", () => {
+test("lockfile > hono > no copy below 4.13.16 (Dependabot #212-#216; earlier #102-#104, GHSA-hxh3-vqpv-xpqv)", () => {
   const stale = lockEntriesFor("hono").filter(
-    ({ version }) => compareVersions(version, "4.13.7") < 0,
+    ({ version }) => compareVersions(version, "4.13.16") < 0,
   );
   assert.deepEqual(
     stale,
     [],
-    "hono below 4.13.7 — restore the override and regenerate package-lock.json (see Dependabot #102/#103/#104, GHSA-hxh3-vqpv-xpqv)",
+    "hono below 4.13.16 — restore the override and regenerate package-lock.json (see Dependabot #212-#216)",
   );
 });
 
 test("manifest > hono > override pins the patched floor", () => {
-  assert.equal(
-    manifest.overrides?.hono,
-    "4.13.13",
-    "hono must be overridden so @modelcontextprotocol/sdk cannot keep 4.13.0",
+  const pin = manifest.overrides?.hono;
+  assert.ok(
+    typeof pin === "string" &&
+      /^\d+\.\d+\.\d+$/.test(pin) &&
+      compareVersions(pin, "4.13.16") >= 0 &&
+      compareVersions(pin, "5.0.0") < 0,
+    `hono must be overridden to one exact 4.x version at 4.13.16 or above (Dependabot #212-#216) so @modelcontextprotocol/sdk cannot keep an older copy, found ${JSON.stringify(pin)}`,
+  );
+});
+
+// #7340: Dependabot raised the override to 4.13.23 while that release was still
+// inside the seven-day min-release-age hold, so npm kept every lockfile copy on
+// 4.13.13 and installs kept the version the bump was meant to replace.
+test("lockfile > hono > every copy is the overridden version (#7340)", () => {
+  const pin = manifest.overrides?.hono;
+  const off = lockEntriesFor("hono").filter(({ version }) => version !== pin);
+  assert.deepEqual(
+    off,
+    [],
+    `every hono copy in package-lock.json must be the root override ${JSON.stringify(pin)}: regenerate the lockfile with npm install --package-lock-only`,
   );
 });
 
@@ -936,21 +959,34 @@ test("manifest > uuid > vulnerable legacy parents use narrow compatible override
 // transport and both MCP servers here use stdio, but the pin still moves. The
 // override is checked as a floor, not a literal, for the reason given in the
 // brace-expansion test above.
-test("lockfile > @hono/node-server > MCP HTTP transport is on all published security fixes (Dependabot #190)", () => {
+test("lockfile > @hono/node-server > MCP HTTP transport is on all published security fixes (Dependabot #190, #210/#211)", () => {
   const stale = lockEntriesFor("@hono/node-server").filter(
-    ({ version }) => compareVersions(version, "2.1.3") < 0,
+    ({ version }) => compareVersions(version, "2.1.6") < 0,
   );
   assert.deepEqual(
     stale,
     [],
-    "@hono/node-server below 2.1.3 (GHSA-rmxm-3fg6-px4f): raise the root override and regenerate package-lock.json",
+    "@hono/node-server below 2.1.6 (GHSA-jpvv-r467-5p4w / GHSA-qv5m-9pm6-hqp3): raise the root override and regenerate package-lock.json",
   );
   const pin = manifest.overrides?.["@hono/node-server"];
   assert.ok(
     typeof pin === "string" &&
-      compareVersions(pin, "2.1.3") >= 0 &&
+      compareVersions(pin, "2.1.6") >= 0 &&
       compareVersions(pin, "3.0.0") < 0,
-    `root @hono/node-server override must stay on the 2.x line at 2.1.3 or above, found ${JSON.stringify(pin)}`,
+    `root @hono/node-server override must stay on the 2.x line at 2.1.6 or above, found ${JSON.stringify(pin)}`,
+  );
+});
+
+test("lockfile > cross-spawn > no 7.x copy below 7.1.0 (Dependabot #219, GHSA-ghv9-86vm-4v8m)", () => {
+  const stale = lockEntriesFor("cross-spawn").filter(
+    ({ version }) =>
+      compareVersions(version, "7.0.0") >= 0 &&
+      compareVersions(version, "7.1.0") < 0,
+  );
+  assert.deepEqual(
+    stale,
+    [],
+    "cross-spawn 7.x below 7.1.0 (GHSA-ghv9-86vm-4v8m): regenerate package-lock.json so every copy resolves to a patched release",
   );
 });
 
