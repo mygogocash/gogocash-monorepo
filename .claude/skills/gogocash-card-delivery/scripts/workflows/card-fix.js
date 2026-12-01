@@ -223,6 +223,14 @@ for (let round = ROUND; round < ROUND + 2; round++) {
   // reviewedHead is returned only for a PASS: closeout.sh merges that exact head.
   if (rev.verdict === 'PASS') { reviewedHead = rev.head; reviewer = rev.reviewer; break }
   if (rev.mismatch) break
+  // In auto mode a bots FAIL after a fix round hands over to the main session (#7344 CodeRabbit
+  // Major, coordinator's call): a blocking thread the fix answered stays open until the main
+  // session checks the fix on the new head and resolves it, so another bots round would FAIL on
+  // that same thread and spend a round.
+  if (rev.reviewer === 'bots' && !(A.startWithReview && round === ROUND)) {
+    log(`#${N} r${round}: bots FAIL after a fix round; the main session checks each blocking fix on the head, resolves its thread, then runs card-fix.js with startWithReview`)
+    break
+  }
   report = rev.report
   findings = rev.findings
 }

@@ -158,6 +158,18 @@ export const KIT_OPUS_GLOBS = [
 ];
 const KIT_OPUS = KIT_OPUS_GLOBS.flatMap((g) => expandBraces(g));
 
+// Kit code whose name says nothing is read too (#7344 Greptile security P2): code a PR adds to
+// a kit file that sends a request, reads the session, stored data or the environment, or writes
+// raw HTML sends the PR to Opus. Money shown by a neutral name is not read for: the DataTable's
+// money column stays on the bots (coordinator's call). Tests and stories never run for a
+// member, so they are not read.
+const KIT_CODE = /\.[cm]?[jt]sx?$/;
+const KIT_TEST = /\.(?:test|spec|stories)\.[cm]?[jt]sx?$/;
+export const KIT_LOGIC = new RegExp('\\b(?:fetch|axios|XMLHttpRequest|WebSocket|EventSource|sendBeacon|useQuery|'
+  + 'useInfiniteQuery|useMutation|useSWR|apiClient|getSession|useSession|useAuth|localStorage|sessionStorage|'
+  + 'AsyncStorage|SecureStore|cookies?|process\\.env|import\\.meta\\.env|dangerouslySetInnerHTML|innerHTML|eval)\\b');
+const isKitCode = (f) => KIT_DIRS.some((d) => f.startsWith(`${d}/`)) && KIT_CODE.test(f) && !KIT_TEST.test(f);
+
 // The database's shape and the code every store goes through (#7344 Greptile): a migration
 // or a data-access change can lose or expose data whatever its file name says. Kept here, not
 // in scripts/risk-tier.*, which is a founder gate.
@@ -216,8 +228,8 @@ export function opusGlobsFromCodeRabbit(yamlText) {
 
 /**
  * `added` maps each path to the text the PR adds to it (its patch's "+" lines), or null when
- * GitHub gave no patch. It is only read for a PR that changes nothing but lessons; without it
- * such a PR goes to Opus.
+ * GitHub gave no patch. It is only read for the lessons and kit code of a PR that would
+ * otherwise go to the bots; without it such a PR goes to Opus.
  */
 export async function route(files, repoDir, { added = null } = {}) {
   const reasons = [];
@@ -263,13 +275,26 @@ export async function route(files, repoDir, { added = null } = {}) {
   const words = new Set(files.flatMap(keywordHits));
   if (words.size) reasons.push(`money, privacy or sign-in words: ${[...words].slice(0, 6).join(', ')}`);
 
-  if (files.every(isLesson)) {
-    const unread = files.filter((f) => typeof added?.[f] !== 'string');
-    // Fenced examples count here: a lesson's code is what later agents copy (#7344 CodeRabbit).
-    const worded = files.filter((f) => typeof added?.[f] === 'string' && securityWording(added[f], { keepCode: true }));
-    if (unread.length) reasons.push(`lesson-only PR whose added text cannot be read: ${unread.slice(0, 3).join(', ')}`);
-    if (worded.length) {
-      reasons.push(`lesson-only PR adding security, money, access or abuse wording: ${worded.slice(0, 3).join(', ')}`);
+  // A PR that would otherwise go to the bots is read in the text it adds to its lessons and its
+  // kit code, whatever else it changes: a second bots-only file must not skip the check (#7344
+  // Greptile security P2). Lessons never decide a route on their own, but risky wording in what
+  // they add does, fenced examples included: a lesson's code is what later agents copy (#7344
+  // CodeRabbit). Text that cannot be read sends the PR to Opus.
+  if (reasons.length === 0) {
+    const text = (f) => (typeof added?.[f] === 'string' ? added[f] : null);
+    const lessons = files.filter(isLesson);
+    const lessonUnread = lessons.filter((f) => text(f) === null);
+    const lessonWorded = lessons.filter((f) => text(f) !== null && securityWording(text(f), { keepCode: true }));
+    if (lessonUnread.length) reasons.push(`lesson whose added text cannot be read: ${lessonUnread.slice(0, 3).join(', ')}`);
+    if (lessonWorded.length) {
+      reasons.push(`lesson adding security, money, access or abuse wording: ${lessonWorded.slice(0, 3).join(', ')}`);
+    }
+    const kit = files.filter(isKitCode);
+    const kitUnread = kit.filter((f) => text(f) === null);
+    const kitLogic = kit.filter((f) => text(f) !== null && KIT_LOGIC.test(text(f)));
+    if (kitUnread.length) reasons.push(`UI kit code whose added text cannot be read: ${kitUnread.slice(0, 3).join(', ')}`);
+    if (kitLogic.length) {
+      reasons.push(`UI kit code adding a request, session, storage, environment or raw HTML use: ${kitLogic.slice(0, 3).join(', ')}`);
     }
   }
 

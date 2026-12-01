@@ -168,8 +168,20 @@ const cases = [
   ['card-finish.js', 'fail', { ...finish, reviewer: 'auto', botsAnswers: [{}] }, (r) => r.out.final === 'PASS' && r.out.reviewer === 'bots' && calls(r) === 'finish #4365,bots #4365 r1'],
   ['card-fix.js', 'fail', { pr: 9999, round: 3, startWithReview: true, reviewer: 'auto', botsAnswers: [{}] }, (r) => r.out.final === 'PASS'
     && r.out.reviewer === 'bots' && r.out.reviewedHead === sha('b0b1') && calls(r) === 'bots #4365 r3'],
+  // #7344 CodeRabbit Major (coordinator's call): in auto mode a bots FAIL after a fix round hands
+  // over to the main session, which checks each blocking fix and resolves its thread; another
+  // bots round would FAIL on the same open thread. A bots FAIL with no fix before it still gets one.
   ['card-fix.js', 'fail', { ...fixArgs, round: 2, reviewer: 'auto', botsAnswers: [{ verdict: 'FAIL' }, { verdict: 'FAIL' }] }, (r) => failedRun(r) && r.out.reviewer === null
-    && calls(r) === 'fix #4365 r1,bots #4365 r2,fix #4365 r2,bots #4365 r3'],
+    && calls(r) === 'fix #4365 r1,bots #4365 r2' && r.calls.some((c) => c.includes('r2: bots FAIL after a fix round'))],
+  ['card-fix.js', 'fail', { pr: 9999, round: 3, startWithReview: true, reviewer: 'auto', botsAnswers: [{ verdict: 'FAIL' }, { verdict: 'FAIL' }] }, (r) => failedRun(r)
+    && calls(r) === 'bots #4365 r3,fix #4365 r3,bots #4365 r4'],
+  ['card-build.js', 'fail', { reviewer: 'auto', botsAnswers: [{ verdict: 'FAIL' }, { verdict: 'FAIL' }] }, (r) => failedRun(r) && r.out.rounds.length === 2
+    && calls(r) === 'build #4365,bots #4365 r1,fix #4365 r1,bots #4365 r2' && r.calls.some((c) => c.includes('r2: bots FAIL after a fix round'))],
+  ['card-finish.js', 'fail', { ...finish, reviewer: 'auto', botsAnswers: [{ verdict: 'FAIL' }, { verdict: 'FAIL' }] }, (r) => failedRun(r)
+    && calls(r) === 'finish #4365,bots #4365 r1,fix #4365 r1,bots #4365 r2'],
+  // A bots FAIL after a fix that then routes to Opus is an Opus FAIL: the normal rounds go on.
+  ['card-build.js', 'fail', { reviewer: 'auto', botsAnswers: [{ verdict: 'FAIL' }, { route: 'opus', verdict: 'OPUS' }, { route: 'opus', verdict: 'OPUS' }] }, (r) => failedRun(r)
+    && fixes(r) === 2 && reviews(r) === 2],
   // The default stays the Opus review: no bot gate call at all.
   ['card-fix.js', 'pass', { pr: 9999, round: 3, startWithReview: true, botsAnswers: [{}] }, (r) => r.out.reviewer === 'opus' && calls(r) === 'review #4365 r3'],
 ]

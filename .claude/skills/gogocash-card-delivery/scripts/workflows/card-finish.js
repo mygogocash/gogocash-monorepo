@@ -234,6 +234,14 @@ for (let round = 1; round <= 3; round++) {
   rounds.push({ round, verdict: rev && rev.verdict, head: rev && rev.head, findings: rev && rev.findings, reviewer: rev && rev.reviewer })
   verdict = rev
   if (!rev || rev.verdict === 'PASS' || rev.mismatch || round === 3) break
+  // In auto mode a bots FAIL after a fix round hands over to the main session (#7344 CodeRabbit
+  // Major, coordinator's call): a blocking thread the fix answered stays open until the main
+  // session checks the fix on the new head and resolves it, so another bots round would FAIL on
+  // that same thread and spend a round.
+  if (rev.reviewer === 'bots' && round > 1) {
+    log(`#${N} r${round}: bots FAIL after a fix round; the main session checks each blocking fix on the head, resolves its thread, then runs card-fix.js with startWithReview`)
+    break
+  }
   const fix = await agent(fixPrompt(built.pr, round, rev.report, rev.findings), { label: `fix #${N} r${round}`, phase: 'Fix', isolation: 'worktree', model: FIX_MODEL, schema: FIX_SCHEMA })
   rounds[rounds.length - 1].fix = fix && fix.summary
   if (!fix || !fix.pushed) break

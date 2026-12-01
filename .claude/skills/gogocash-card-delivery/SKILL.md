@@ -221,7 +221,10 @@ Any other PR may pass on CodeRabbit and Greptile plus the green CI gate.
   service worker, app-link files, HTML shells and manifests go to Opus) and
   no check below fires. Kit files that show a secret,
   read the session, send a request, map a sign-in or money error, or show an
-  amount (`KIT_OPUS_GLOBS`, by file and by name) still go to Opus. Opus when any file is off that
+  amount (`KIT_OPUS_GLOBS`, by file and by name) still go to Opus, and so
+  does kit code whose added text sends a request, reads the session, stored
+  data or the environment, or writes raw HTML (`KIT_LOGIC`), or cannot be
+  read. Opus when any file is off that
   list, is founder-locked or risk tier high
   (`scripts/risk-tier.mjs`); matches a `.coderabbit.yaml` path rule that asks
   for the binding Claude Opus review; steers the reviewers, CI or agents
@@ -234,9 +237,10 @@ Any other PR may pass on CodeRabbit and Greptile plus the green CI gate.
   excepted). Bot findings whose prose names security, money, access
   control or abuse (rate limits, enumeration, denial of service) also go to
   Opus, whatever their severity. Lesson files (`docs/agents/lessons/**`)
-  never decide the route: a PR is routed on its other files, and a PR that
-  changes only lessons goes to the bots unless the text it adds has that
-  wording or cannot be read. An empty list, more than 300 files or any error also goes to
+  never decide the route: a PR is routed on its other files, and a PR whose
+  other files would go to the bots (or that changes only lessons) goes to
+  the bots only if the text its lessons add has none of that wording and
+  can be read. An empty list, more than 300 files or any error also goes to
   Opus. The rules come from `origin/main`, never from the PR.
 - **Verdict**: `bots-verdict.mjs --pr <n> --repo-dir <main> --trigger-greptile`.
   It routes the head it judged again, so a push that adds a money path after
@@ -257,7 +261,10 @@ Any other PR may pass on CodeRabbit and Greptile plus the green CI gate.
     before a new commit, and always for a security, blocking or
     unreadable-severity finding and for a thread a person started). The main
     session checks each blocking fix on the new head and resolves that thread
-    itself, so the gate stays FAIL until it has. A finding the agent judges
+    itself, so the gate stays FAIL until it has. So in auto mode a bots FAIL
+    after a fix round ends the workflow (FAIL, no reviewed head) and hands
+    over: the main session checks and resolves those threads, then runs
+    `card-fix.js` with `startWithReview`. A finding the agent judges
     wrong gets a reply and stays open for the main session.
   - WAIT: a bot has not reviewed the head, or CodeRabbit's walkthrough for
     the head does not yet show the money, founder-locked, risk tier, secrets

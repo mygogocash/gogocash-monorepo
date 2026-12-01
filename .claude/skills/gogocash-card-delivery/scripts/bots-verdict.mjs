@@ -43,7 +43,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { prChanges, route, rulesAtRef, securityWording } from './review-route.mjs';
 
-// The wording check lives in review-route.mjs, which also reads lesson-only PRs with it.
+// The wording check lives in review-route.mjs, which also reads the lessons of a bots-bound PR with it.
 export { securityWording };
 
 // Logins without the [bot] suffix: REST gives "coderabbitai[bot]", GraphQL "coderabbitai".
