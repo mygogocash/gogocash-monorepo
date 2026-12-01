@@ -216,15 +216,17 @@ Any other PR may pass on CodeRabbit and Greptile plus the green CI gate.
 - **Route**: `review-route.mjs --repo-dir <main> --ref origin/main --pr <n>`.
   Opus is the default. A PR goes to the bots only when every file is on the
   bots-only list (`BOTS_ONLY_GLOBS`: docs and markdown, tests, specs and
-  their fixtures, copy and translations, styles, images and fonts, and the
+  their fixtures, the translation catalogs (`packages/i18n/messages/**` and
+  JSON under `locales/`; the code in `apps/app/src/i18n/` fetches and stores
+  data, so it goes to Opus), styles, images and fonts, the admin icons and the
   UI kit folders; from the public folders only images and fonts, so the
   service worker, app-link files, HTML shells and manifests go to Opus) and
   no check below fires. Kit files that show a secret,
   read the session, send a request, map a sign-in or money error, or show an
   amount (`KIT_OPUS_GLOBS`, by file and by name) still go to Opus, and so
-  does kit code whose added text sends a request, reads the session, stored
-  data or the environment, or writes raw HTML (`KIT_LOGIC`), or cannot be
-  read. Opus when any file is off that
+  does kit or icon code whose added text sends a request, reads the session,
+  stored data or the environment, or writes raw HTML (`KIT_LOGIC`), or cannot
+  be read. Opus when any file is off that
   list, is founder-locked or risk tier high
   (`scripts/risk-tier.mjs`); matches a `.coderabbit.yaml` path rule that asks
   for the binding Claude Opus review; steers the reviewers, CI or agents
@@ -239,8 +241,10 @@ Any other PR may pass on CodeRabbit and Greptile plus the green CI gate.
   Opus, whatever their severity. Lesson files (`docs/agents/lessons/**`)
   never decide the route: a PR is routed on its other files, and a PR whose
   other files would go to the bots (or that changes only lessons) goes to
-  the bots only if the text its lessons add has none of that wording and
-  can be read. An empty list, more than 300 files or any error also goes to
+  the bots only if the text its lessons add has none of that wording, no
+  wording about getting round the pipeline's own guards (`PIPELINE_TEXT`:
+  closeout, bypass, skipping a gate, hook or check, force-push, `--no-verify`,
+  merging without review), and can be read. An empty list, more than 300 files or any error also goes to
   Opus. The rules come from `origin/main`, never from the PR.
 - **Verdict**: `bots-verdict.mjs --pr <n> --repo-dir <main> --trigger-greptile`.
   It routes the head it judged again, so a push that adds a money path after
@@ -250,9 +254,12 @@ Any other PR may pass on CodeRabbit and Greptile plus the green CI gate.
   commit"). Greptile does not review pushes or drafts on its own here, so the
   script posts `@greptileai review` once per head.
   - OPUS: the head now routes to Opus; a security or privacy finding from any
-    bot (Qodo and CodeRabbit's old format are read for security wording); or
+    bot (Qodo and CodeRabbit's old format are read for security wording);
     CodeRabbit's money, founder-locked or "Risk tier and binding review"
-    pre-merge check did not pass. The Opus lenses review the same round.
+    pre-merge check did not pass; an open thread a person or another app
+    started; a person's change request not since approved or dismissed; or a
+    CodeRabbit review body on the head with findings in a layout the script
+    does not read (outside the diff, duplicates, "Potential issue"). The Opus lenses review the same round.
   - FAIL: an open CodeRabbit Critical or Major, Greptile P0 or P1, Qodo
     "Action required", a failed secrets check, or a bot comment whose severity
     the script cannot read. The fix agent fixes it and replies on each thread

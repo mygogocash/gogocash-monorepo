@@ -103,8 +103,28 @@ test('an unreadable bot severity is treated as blocking', () => {
   assert.match(v.blocking[0], /treated as blocking/);
 });
 
-test('comments from people are ignored', () => {
-  assert.equal(evaluate(base({ threads: [open({ user: 'KunanonJ', body: 'Fixed in abc.' })] })).verdict, 'PASS');
+// #7344 Qodo: a thread a person (or an app the gate does not read) started is theirs to close.
+test('an open thread a person or another app started sends the PR to Opus; a resolved one does not', () => {
+  const person = evaluate(base({ threads: [open({ user: 'KunanonJ', body: 'Hold this until I check the copy.', commentId: 7 })] }));
+  assert.equal(person.verdict, 'OPUS');
+  assert.match(person.reasons[0], /^open thread started by KunanonJ: Hold this until I check the copy\. \[comment 7\]/);
+  assert.equal(evaluate(base({ threads: [open({ user: 'cursor[bot]', body: 'This drops the guard.' })] })).verdict, 'OPUS');
+  assert.equal(evaluate(base({ threads: [{ resolved: true, user: 'KunanonJ', body: 'Hold this.' }] })).verdict, 'PASS');
+});
+
+test('a change request from a person stands until they approve or it is dismissed; the bots\' review states are not read (#7344 Qodo)', () => {
+  const asks = { user: 'KunanonJ', commit: OLD, body: 'Not yet.', state: 'CHANGES_REQUESTED' };
+  const v = evaluate(base({ reviews: [asks] }));
+  assert.equal(v.verdict, 'OPUS');
+  assert.ok(v.reasons.includes('KunanonJ requested changes'));
+  // A later comment does not lift it; an approval or a dismissal does.
+  assert.equal(evaluate(base({ reviews: [asks, { user: 'KunanonJ', commit: HEAD, body: 'ok?', state: 'COMMENTED' }] })).verdict, 'OPUS');
+  assert.equal(evaluate(base({ reviews: [asks, { user: 'KunanonJ', commit: HEAD, body: '', state: 'APPROVED' }] })).verdict, 'PASS');
+  assert.equal(evaluate(base({ reviews: [{ ...asks, state: 'DISMISSED' }] })).verdict, 'PASS');
+  // Another reviewer's approval does not lift it.
+  assert.equal(evaluate(base({ reviews: [asks, { user: 'someone', commit: HEAD, body: '', state: 'APPROVED' }] })).verdict, 'OPUS');
+  // A bot's change request is read through its findings, not its state.
+  assert.equal(evaluate(base({ reviews: [{ user: CR, commit: HEAD, body: '', state: 'CHANGES_REQUESTED' }] })).verdict, 'PASS');
 });
 
 test('a bot that has not reviewed the exact head: WAIT', () => {
@@ -143,6 +163,27 @@ test('Major findings in the CodeRabbit review body on the head block; on an olde
   assert.equal(onHead.verdict, 'FAIL');
   assert.equal(onHead.lows.length, 1);
   assert.equal(evaluate(base({ reviews: [{ user: CR, commit: OLD, body }] })).verdict, 'PASS');
+});
+
+// #7344 Qodo: findings outside the diff, duplicates and "Potential issue" tags in a review body
+// are not parsed, so a head body that has them goes to Opus. None appeared on the last 60 PRs.
+test('a CodeRabbit review body in a layout the gate does not read sends the head to Opus', () => {
+  const outside = [
+    '**Actionable comments posted: 0**',
+    '> [!CAUTION]',
+    '> Some comments are outside the diff and can\'t be posted inline due to platform limitations.',
+    '> <details>',
+    '> <summary>⚠️ Outside diff range comments (1)</summary><blockquote>',
+    '> `apps/api/src/a.ts` (1)',
+    '> `12-20`: _⚠️ Potential issue_ | _🟠 Major_',
+    '> **The retry runs twice.**',
+  ].join('\n');
+  for (const body of [outside, '<summary>♻️ Duplicate comments (1)</summary>', '`3-4`: _⚠️ Potential issue_ | _🔴 Critical_']) {
+    const v = evaluate(base({ reviews: [{ user: CR, commit: HEAD, body }] }));
+    assert.equal(v.verdict, 'OPUS', body);
+    assert.ok(v.reasons.some((r) => r.startsWith('CodeRabbit review body on this head has findings in a layout the gate does not read')), body);
+    assert.equal(evaluate(base({ reviews: [{ user: CR, commit: OLD, body }] })).verdict, 'PASS', body);
+  }
 });
 
 // #7344 CodeRabbit Major: CodeRabbit can post several reviews on one head, the finding in the

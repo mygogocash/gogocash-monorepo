@@ -51,6 +51,8 @@ const CODERABBIT = 'coderabbitai';
 const GREPTILE = 'greptile-apps';
 const QODO = 'qodo-code-review';
 const who = (login) => String(login ?? '').replace(/\[bot\]$/, '');
+// CodeRabbit review-body layouts the gate does not parse (see evaluate).
+const UNREAD_BODY_LAYOUT = /Outside diff range comments|Duplicate comments|Potential issue|🟠 Major|🔴 Critical/;
 const GREPTILE_TRIGGER = '@greptileai review';
 
 const decodeEntities = (s) => String(s).replaceAll('&#123;', '{').replaceAll('&#125;', '}').replaceAll('&quot;', '"');
@@ -175,7 +177,7 @@ export function preMergeMissing(walkthroughBody) {
 }
 
 /**
- * The pure decision. data = {head, comments:[{user, body}], reviews:[{user, commit, body}],
+ * The pure decision. data = {head, comments:[{user, body}], reviews:[{user, commit, body, state}],
  * threads:[{resolved, user, body, url}]}.
  */
 export function evaluate(data) {
@@ -220,8 +222,13 @@ export function evaluate(data) {
   for (const t of data.threads ?? []) {
     if (t.resolved) continue;
     const f = classifyFinding(t.user, t.body);
-    if (!f.bot) continue;
     const ref = t.commentId ? ` [comment ${t.commentId}]` : '';
+    if (!f.bot) {
+      // A thread a person or an app the gate does not read started is theirs to close: a bots
+      // PASS never merges over it (#7344 Qodo). None was open on the last 60 PRs.
+      opus.push(`open thread started by ${f.label || 'someone'}: ${title(t.body) || 'untitled'}${ref}${t.url ? ` (${t.url})` : ''}`);
+      continue;
+    }
     const line = `${f.label}: ${title(t.body) || 'untitled'}${ref}${t.url ? ` (${t.url})` : ''}`;
     if (f.security) opus.push(`security, money or access finding open: ${line}`);
     else if (f.level === 'block') blocking.push(line);
@@ -244,6 +251,24 @@ export function evaluate(data) {
     else if (m[1] === 'Critical' || m[1] === 'Major') blocking.push(line);
     else lows.push(line);
   }
+  // CodeRabbit can also list findings in a review body under "Outside diff range comments",
+  // "Duplicate comments" or with "Potential issue" tags. No body on the last 60 PRs used that
+  // layout, so it is not guessed at: such a body goes to the Opus review (#7344 Qodo, fail closed).
+  if (crHeadBodies.some((b) => UNREAD_BODY_LAYOUT.test(b))) {
+    opus.push('CodeRabbit review body on this head has findings in a layout the gate does not read (outside the diff, duplicate or potential issue)');
+  }
+
+  // A review that asks for changes, from a person or an app the gate does not read, stands
+  // until that reviewer approves or the review is dismissed (#7344 Qodo). The three bots'
+  // findings are read above, so their review states are not.
+  const decided = new Map();
+  for (const r of data.reviews ?? []) {
+    const u = who(r.user);
+    const state = String(r.state ?? '').toUpperCase();
+    if ([CODERABBIT, GREPTILE, QODO].includes(u)) continue;
+    if (state === 'APPROVED' || state === 'CHANGES_REQUESTED' || state === 'DISMISSED') decided.set(u, state);
+  }
+  for (const [u, state] of decided) if (state === 'CHANGES_REQUESTED') opus.push(`${u} requested changes`);
 
   let verdict = 'PASS';
   let reasons = ['CodeRabbit and Greptile reviewed this head; nothing blocking is open'];
@@ -406,7 +431,7 @@ function resolveThread(repo, pr, commentId) {
 export function collect(repo, pr) {
   const head = gh(['api', `repos/${repo}/pulls/${pr}`, '--jq', '.head.sha']).trim();
   const comments = ghPages(`repos/${repo}/issues/${pr}/comments`, '[.[] | {user: .user.login, body, created: .created_at}]');
-  const reviews = ghPages(`repos/${repo}/pulls/${pr}/reviews`, '[.[] | {user: .user.login, commit: .commit_id, body}]');
+  const reviews = ghPages(`repos/${repo}/pulls/${pr}/reviews`, '[.[] | {user: .user.login, commit: .commit_id, body, state}]');
   return { head, comments, reviews, threads: readThreads(repo, pr) };
 }
 
