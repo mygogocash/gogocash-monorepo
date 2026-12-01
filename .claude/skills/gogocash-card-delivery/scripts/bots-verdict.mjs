@@ -108,9 +108,13 @@ export function classifyFinding(login, body) {
     };
   }
   if (author === QODO) {
-    const blocking = /alt="Action required"/i.test(head);
+    // Only the two badges seen on this repo are read; any other is an unreadable severity,
+    // which blocks, as for the other bots.
     const security = SECURITY_TEXT.test(String(body ?? ''));
-    return { bot: 'qodo', level: blocking ? 'block' : 'low', security, label: `${blocking ? 'Qodo High' : 'Qodo'}${security ? ' security' : ''}` };
+    const badge = /alt="(Action required|Remediation recommended)"/i.exec(head);
+    if (!badge) return { bot: 'qodo', level: null, security, label: 'unknown severity' };
+    const blocking = badge[1].toLowerCase() === 'action required';
+    return { bot: 'qodo', level: blocking ? 'block' : 'low', security, label: `${blocking ? 'Qodo High' : 'Qodo Medium'}${security ? ' security' : ''}` };
   }
   return { bot: null, level: null, security: false, label: author };
 }
@@ -327,11 +331,22 @@ export function applyRoute(v, routed, headAfter) {
   return v;
 }
 
+/** The review request for one head: the trigger line, then a marker naming the head. */
+export const greptileTriggerBody = (head) => `${GREPTILE_TRIGGER}\n\n<!-- bots-verdict greptile-request head:${head} -->`;
+
+/**
+ * True when this script already asked Greptile to review this exact head. Matched on the
+ * head marker, not on dates: a commit made before an earlier request but pushed after it
+ * still gets its own request.
+ */
+export function greptileAlreadyAsked(comments, head) {
+  const marker = `<!-- bots-verdict greptile-request head:${head} -->`;
+  return comments.some((c) => (c.body ?? '').includes(marker));
+}
+
 function triggerGreptileOnce(repo, pr, data) {
-  const commitDate = gh(['api', `repos/${repo}/commits/${data.head}`, '--jq', '.commit.committer.date']).trim();
-  const already = data.comments.some((c) => (c.body ?? '').trim().startsWith(GREPTILE_TRIGGER) && c.created >= commitDate);
-  if (already) return false;
-  gh(['api', '-X', 'POST', `repos/${repo}/issues/${pr}/comments`, '-f', `body=${GREPTILE_TRIGGER}`]);
+  if (greptileAlreadyAsked(data.comments, data.head)) return false;
+  gh(['api', '-X', 'POST', `repos/${repo}/issues/${pr}/comments`, '-f', `body=${greptileTriggerBody(data.head)}`]);
   return true;
 }
 

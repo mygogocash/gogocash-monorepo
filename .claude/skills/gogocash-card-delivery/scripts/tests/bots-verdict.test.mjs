@@ -9,6 +9,8 @@ import {
   applyRoute,
   evaluate,
   classifyFinding,
+  greptileAlreadyAsked,
+  greptileTriggerBody,
   codeRabbitCoveredCommit,
   greptileReviewedCommit,
   preMergeFindings,
@@ -199,4 +201,25 @@ test('CLI: the verdict needs --repo-dir, so it can route the head again', () => 
   const r = spawnSync(process.execPath, [cli, '--pr', '1'], { encoding: 'utf8' });
   assert.equal(r.status, 2);
   assert.match(r.stderr, /--repo-dir <checkout>/);
+});
+
+// #7344 Greptile P2: an unreadable Qodo severity blocks, as for the other bots.
+test('Qodo: an unknown badge is an unreadable severity, which blocks', () => {
+  const odd = qoInline('Needs attention', 'Something new');
+  assert.equal(classifyFinding(QO, odd.body).level, null);
+  const v = evaluate(base({ threads: [open(odd)] }));
+  assert.equal(v.verdict, 'FAIL');
+  assert.match(v.blocking[0], /treated as blocking/);
+  assert.equal(classifyFinding(QO, qoInline('Remediation recommended', 'x').body).level, 'low');
+  assert.equal(classifyFinding(QO, '1\\. No badge at all').level, null);
+});
+
+// #7344 Greptile P2: the request is matched to the head by a marker, not by dates.
+test('Greptile request: one per head, matched on the head marker', () => {
+  const body = greptileTriggerBody(HEAD);
+  assert.ok(body.startsWith('@greptileai review\n'));
+  assert.equal(greptileAlreadyAsked([{ user: 'KunanonJ', body }], HEAD), true);
+  assert.equal(greptileAlreadyAsked([{ user: 'KunanonJ', body: greptileTriggerBody(OLD) }], HEAD), false);
+  // A person's plain request names no head, so it does not stop the request for a new head.
+  assert.equal(greptileAlreadyAsked([{ user: 'KunanonJ', body: '@greptileai review' }], HEAD), false);
 });
