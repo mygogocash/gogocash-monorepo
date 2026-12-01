@@ -1402,7 +1402,7 @@ test('admin-test also runs when a file admin tests read outside apps/admin chang
   assert.equal(area.ci, true);
   assert.deepEqual(area.ciJobs, ['admin-test']);
   assert.deepEqual(area.localCommands, [], 'the push gate leaves these runs to CI');
-  for (const path of ['apps/api/src/**', 'apps/api/Dockerfile']) {
+  for (const path of ['apps/api/src/**', 'apps/api/Dockerfile', 'apps/app/src/**']) {
     assert.ok(area.paths.includes(path), `admin-reads must list ${path}`);
   }
 

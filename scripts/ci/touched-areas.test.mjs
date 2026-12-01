@@ -207,10 +207,21 @@ test('admin-reads is CI-only: the files admin tests read outside apps/admin ligh
     'apps/api/src/brand/brand.controller.ts',
     'apps/api/Dockerfile',
     'apps/app/src/theme/motion.ts',
-    'apps/app/src/theme/categoryIcons.ts',
+    // noHardcodedFirebaseSecrets walks every non-test file under apps/*/src, and
+    // CouponPreview.parity reads the app's coupon component and copy (#7346 review).
+    'apps/app/src/theme/appFonts.ts',
+    'apps/app/src/components/shop/ShopCouponDeals.tsx',
     'docs/design/admin-redesign/guide/tokens.json',
+    // iconSweep.guard reads the icon list.
+    'docs/design/icon-names.md',
     'docs/railway-env-matrix.md',
+    // MissingConversionsLabels.source pins the cross-system spec's cleanup.
+    'e2e/cross-system/e2e-08-missing-conversions.spec.ts',
     'knowledge/admin/webmcp.md',
+    // adminDesignSetBaseline imports it.
+    'scripts/lib/scrub-git-env.mjs',
+    // adminDocs.doc reads the preview-check skill.
+    '.claude/skills/gogocash-preview-check/SKILL.md',
   ]) {
     const { direct, resolved } = resolveTouchedAreas([file]);
     assert.ok(direct.includes('admin-reads'), `${file} must light admin-reads`);
@@ -223,7 +234,13 @@ test('admin-reads is CI-only: the files admin tests read outside apps/admin ligh
     ['api  · typecheck', 'api  · lint'],
     'an api change keeps its local steps; the admin tests it can break run in CI',
   );
-  for (const file of ['apps/api/test/app.e2e-spec.ts', 'apps/app/src/theme/appFonts.ts', 'docs/migration/money-rule.md']) {
+  for (const file of [
+    'apps/api/test/app.e2e-spec.ts',
+    'apps/app/app.config.js',
+    'docs/migration/money-rule.md',
+    'e2e/cross-system/e2e-01-brands.spec.ts',
+    '.claude/skills/gogocash-admin/SKILL.md',
+  ]) {
     assert.ok(!resolveTouchedAreas([file]).direct.includes('admin-reads'), `${file} must not light admin-reads`);
   }
 });

@@ -105,16 +105,19 @@
         "apps/api/src/**",
         "apps/api/Dockerfile",
         "apps/app/Dockerfile.web.railway",
-        "apps/app/src/theme/categoryIcons.ts",
-        "apps/app/src/theme/motion.ts",
+        "apps/app/src/**",
         "docs/design/admin-redesign/**",
+        "docs/design/icon-names.md",
         "docs/railway-env-matrix.md",
-        "knowledge/admin/**"
+        "e2e/cross-system/e2e-08-missing-conversions.spec.ts",
+        "knowledge/admin/**",
+        "scripts/lib/scrub-git-env.mjs",
+        ".claude/skills/gogocash-preview-check/SKILL.md"
       ],
       "localCommands": [],
       "ciJobs": ["admin-test"],
       "shellKey": null,
-      "notes": "CI-only (#7345): files outside apps/admin that admin tests read as text. The contract-parity tests pin lines of API source and two of them walk all of apps/api/src; others read the app's theme files, the redesign tokens and docs. A change to one runs CI's admin-test job; the push gate leaves that run to CI. packages/** and root files already reach admin-test through their own areas. An admin test that starts reading another file outside apps/admin adds it here."
+      "notes": "CI-only (#7345): files outside apps/admin that admin tests read or import. The contract-parity tests pin lines of API source and two of them walk all of apps/api/src. noHardcodedFirebaseSecrets walks every non-test file under apps/*/src and apps/*/lib, so all of apps/app/src is listed; a new app with a src or lib tree adds it here. Others read the redesign tokens, docs, one cross-system e2e spec, a skill file and a shared script. A change to one runs CI's admin-test job; the push gate leaves that run to CI. packages/** and root files already reach admin-test through their own areas. An admin test that starts reading another file outside apps/admin adds it here."
     },
     {
       "id": "packages",
