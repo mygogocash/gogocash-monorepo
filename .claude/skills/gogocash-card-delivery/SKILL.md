@@ -217,17 +217,21 @@ Any other PR may pass on CodeRabbit and Greptile plus the green CI gate.
   Opus is the default. A PR goes to the bots only when every file is on the
   bots-only list (`BOTS_ONLY_GLOBS`: docs and markdown, tests, specs and
   their fixtures, copy and translations, styles, images and fonts, and the
-  UI kit folders) and no check below fires. Opus when any file is off that
+  UI kit folders) and no check below fires. Kit files that show a secret,
+  read the session, send a request, map a sign-in or money error, or show an
+  amount (`KIT_OPUS_GLOBS`, by file and by name) still go to Opus. Opus when any file is off that
   list, is founder-locked or risk tier high
   (`scripts/risk-tier.mjs`); matches a `.coderabbit.yaml` path rule that asks
   for the binding Claude Opus review; steers the reviewers, CI or agents
   (`.coderabbit.yaml`, Greptile config, `.github/**`, `.depot/**`,
-  `.claude/**`, `.cursor/**`, agent hooks, `CLAUDE.md`, `AGENTS.md`); is a
+  `.claude/**`, `.cursor/**`, agent hooks, `CLAUDE.md`, `AGENTS.md`,
+  `knowledge/**`, `docs/agents/**` with the lessons); is a
   migration, `.sql` or schema file, a migration script or in
   `apps/api/src/data-access/**`; or has a money, privacy or sign-in word in
   its path (`docs/` and `knowledge/`
-  excepted). Bot findings whose prose names security, money or access
-  control also go to Opus, whatever their severity. An empty list, more than 300 files or any error also goes to
+  excepted). Bot findings whose prose names security, money, access
+  control or abuse (rate limits, enumeration, denial of service) also go to
+  Opus, whatever their severity. An empty list, more than 300 files or any error also goes to
   Opus. The rules come from `origin/main`, never from the PR.
 - **Verdict**: `bots-verdict.mjs --pr <n> --repo-dir <main> --trigger-greptile`.
   It routes the head it judged again, so a push that adds a money path after

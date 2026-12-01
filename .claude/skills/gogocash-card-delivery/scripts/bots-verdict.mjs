@@ -61,10 +61,15 @@ const SECURITY_TEXT = /\b(security|vulnerab\w*|exploit\w*|injection|xss|csrf|ssr
 const MONEY_TEXT = /\b(payouts?|withdraw\w*|wallets?|cashback|ledgers?|refund\w*|balances?|bank accounts?|bank details|payments?|money|debit\w*|double[- ]spend\w*|commissions?|exchange rates?|fx rates?|point balances?|idempoten\w*)\b/i;
 const ACCESS_TEXT = /\b(access control|authori[sz]\w*|authenticat\w*|unauthori[sz]ed|permissions?|privileges?|idor|another (?:user|member|customer)|other (?:users|members|customers)|any (?:logged[- ]in |signed[- ]in )?(?:users?|members?|admins?) can|sign[- ]?in|log[- ]?in|sessions?|tokens?|jwt|otp)\b/i;
 const GUARD_CLASS = /\b[A-Z]\w*Guard\b/;
-/** Security, privacy, money or access-control wording in a finding's prose (fenced code left out). */
+// Abuse wording counts as well (#7344 Greptile round 6): "no rate limit, so a caller can walk
+// every member id", enumeration, brute force or a denial of service. DoS is matched in its own
+// case, so a list of to-dos does not count.
+const ABUSE_TEXT = /\b(rate[- ]?limit\w*|enumerat\w*|walk(?:s|ing)? (?:through )?(?:every|all|each)|brute[- ]?forc\w*|denial[- ]of[- ]service|open redirect\w*|prototype pollution|xxe|(?:unsafe|insecure|untrusted) deserializ\w*|redos|attack(?:s|ers?)?|malicious\w*)\b/i;
+const DOS_WORD = /\b(?:DoS|DDoS|DOS)\b/;
+/** Security, privacy, money, access-control or abuse wording in a finding's prose (fenced code left out). */
 export const securityWording = (body) => {
   const text = String(body ?? '').replace(/```[\s\S]*?```/g, ' ');
-  return SECURITY_TEXT.test(text) || MONEY_TEXT.test(text) || ACCESS_TEXT.test(text) || GUARD_CLASS.test(text);
+  return [SECURITY_TEXT, MONEY_TEXT, ACCESS_TEXT, GUARD_CLASS, ABUSE_TEXT, DOS_WORD].some((re) => re.test(text));
 };
 
 const decodeEntities = (s) => String(s).replaceAll('&#123;', '{').replaceAll('&#125;', '}').replaceAll('&quot;', '"');

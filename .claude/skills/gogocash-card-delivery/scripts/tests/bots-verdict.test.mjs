@@ -350,3 +350,22 @@ test('review-body and inline findings with money or access wording go to Opus', 
   for (const t of ['skips RolesGuard', 'unauthorized callers', 'double-spend on retry', 'IDOR on the member route']) assert.ok(securityWording(t), t);
   for (const t of ['Rename the helper.', 'Add a guard clause.', 'The sort is unstable.']) assert.ok(!securityWording(t), t);
 });
+
+test('rate limit, enumeration and denial-of-service wording goes to Opus (#7344 Greptile round 6)', () => {
+  const text = 'The new search route has no rate limit, so a caller can walk every member id.';
+  const v = evaluate(base({ reviews: [{ user: CR, commit: HEAD, body: `- **Minor** — ${text}` }] }));
+  assert.equal(v.verdict, 'OPUS');
+  const inline = crInline('Minor', 'Performance', 'Unbounded page size');
+  inline.body = inline.body.replace('\n\nbody', '\n\nA caller can ask for 1e9 rows: a denial of service on the list route.');
+  assert.equal(evaluate(base({ threads: [open({ commentId: 2, ...inline })] })).verdict, 'OPUS');
+  for (const t of ['Missing rate limiting on the OTP route', 'rate-limit the resend', 'Callers can enumerate coupon codes',
+    'User enumeration through the error text', 'walks all member ids', 'brute-force the PIN', 'a denial-of-service via regex',
+    'This regex is open to DoS', 'DDoS risk on upload', 'an attacker can replay it', 'open redirect via ?next=',
+    'prototype pollution through merge', 'XXE in the parser', 'unsafe deserialization of the cookie', 'a malicious payload']) {
+    assert.ok(securityWording(t), t);
+  }
+  // "dos" in another case is not DoS; ordinary findings stay clean.
+  for (const t of ['Update the to-dos in the README.', 'Do the dos and donts list.', 'Walk the tree once.', 'Use a const here.']) {
+    assert.ok(!securityWording(t), t);
+  }
+});

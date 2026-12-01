@@ -79,20 +79,20 @@ const WORDS = new Set([
 const SKIP_PREFIXES = ['docs/', 'knowledge/'];
 // Files that steer the reviewers, CI or the agents. A PR that changes them is never judged
 // only by the bots it may reconfigure.
+// knowledge/** (AGENTS.md is generated from it) and docs/agents/** (the lessons and rules later
+// agents follow) are agent instructions too, so they sit here and not on the bots-only list.
 export const GATE_GLOBS = [
   '.coderabbit.yaml', '.coderabbit.yml', 'greptile.json', '.greptile/**', '.github/**', '.depot/**',
   '.claude/**', '.cursor/**', 'scripts/agent-hooks/**', 'scripts/risk-tier*', '**/CLAUDE.md', '**/AGENTS.md',
+  'knowledge/**', 'docs/agents/**',
 ];
-// The database's shape and the code every store goes through (#7344 Greptile): a migration
-// or a data-access change can lose or expose data whatever its file name says. Kept here, not
-// in scripts/risk-tier.*, which is a founder gate.
 // The only paths a bots-only review may cover (#7344, coordinator's call under review A):
 // Opus is the default, and a PR goes to the bots only when EVERY file is on this list and no
 // other check below finds a reason. Docs, tests and their fixtures, copy, styles, images and
 // the pure UI kit. Widen it one justified entry at a time.
 export const BOTS_ONLY_GLOBS = [
-  // Docs and notes (CLAUDE.md, AGENTS.md and anything under .claude/ still hit GATE_GLOBS).
-  'docs/**', 'knowledge/**', '**/*.{md,mdx}',
+  // Docs and notes (agent instructions still hit GATE_GLOBS).
+  'docs/**', '**/*.{md,mdx}',
   // Tests, specs and their fixtures.
   '**/*.{test,spec}.{ts,tsx,js,jsx,mjs,cjs}', '**/__tests__/**', '**/__snapshots__/**', '**/__fixtures__/**',
   '**/test-support/**', '**/testing/**', 'apps/*/e2e/**', 'apps/api/test/**', 'apps/app/.maestro/**',
@@ -106,6 +106,27 @@ export const BOTS_ONLY_GLOBS = [
 ];
 const BOTS_ONLY = BOTS_ONLY_GLOBS.flatMap((g) => expandBraces(g));
 
+// UI kit files that are not pure UI (#7344 Greptile round 6, coordinator's call): they show a
+// secret, read the sign-in session, send a request, map a sign-in, refusal or money-operation
+// error, or show, hide or animate an amount. They go to Opus although their folder is on the
+// bots-only list, and so does any new kit file whose name says it does the same.
+const KIT_DIRS = [
+  'apps/admin/src/redesign/ui', 'apps/admin/src/components/ui', 'apps/app/src/theme', 'apps/app/src/design',
+];
+export const KIT_OPUS_GLOBS = [
+  // By file, with its tests and stories (Name.*).
+  'apps/admin/src/redesign/ui/ReviewCard.*', 'apps/admin/src/redesign/ui/ErrorLine.*',
+  'apps/admin/src/redesign/ui/errorCases.*', 'apps/app/src/design/designMix.*',
+  'apps/app/src/design/guide/GuideBlocks.*', 'apps/app/src/design/guide/GuideAnimatedNumber.*',
+  // By name, for these and any new kit file.
+  ...KIT_DIRS.map((d) => `${d}/**/*{Secret,secret,Key,Session,session,Auth,auth,SignIn,signIn,Member,member,`
+    + 'Report,report,Refusal,refusal,Money,money,Amount,amount,Payout,payout,Wallet,wallet,Coupon,coupon,CountUp,countUp}*'),
+];
+const KIT_OPUS = KIT_OPUS_GLOBS.flatMap((g) => expandBraces(g));
+
+// The database's shape and the code every store goes through (#7344 Greptile): a migration
+// or a data-access change can lose or expose data whatever its file name says. Kept here, not
+// in scripts/risk-tier.*, which is a founder gate.
 export const DATA_GLOBS = [
   'apps/api/src/data-access/**', '**/migrations/**', '**/*.sql', '**/*.prisma', 'apps/api/prisma/**',
   'scripts/migration/**', 'apps/api/scripts/postgres-migrate*',
@@ -188,6 +209,11 @@ export async function route(files, repoDir) {
 
   const dataHits = files.filter((f) => DATA_GLOBS.some((g) => rt.matchGlob(g, f)));
   if (dataHits.length) reasons.push(`database schema, migration or data access: ${dataHits.slice(0, 3).join(', ')}`);
+
+  const kitHits = files.filter((f) => KIT_OPUS.some((g) => rt.matchGlob(g, f)));
+  if (kitHits.length) {
+    reasons.push(`UI kit file with secret, sign-in, request, money or member logic: ${kitHits.slice(0, 3).join(', ')}`);
+  }
 
   const outside = files.filter((f) => !BOTS_ONLY.some((g) => rt.matchGlob(g, f)));
   if (outside.length) {

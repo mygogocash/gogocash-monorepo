@@ -68,7 +68,7 @@ test('fails closed on an empty or oversized list', async () => {
 });
 
 test('routes against the real repo config', async () => {
-  assert.equal((await route(['docs/agents/lessons/CI/x.md'], REPO)).route, 'bots');
+  assert.equal((await route(['docs/runbooks/x.md'], REPO)).route, 'bots');
   assert.equal((await route(['apps/api/src/brand/brand.service.ts'], REPO)).route, 'opus');
   assert.equal((await route(['apps/api/src/customer-billing/a.ts'], REPO)).route, 'opus');
   assert.equal((await route(['apps/app/src/auth/login.tsx'], REPO)).route, 'opus');
@@ -93,12 +93,41 @@ test('routes against the real repo config', async () => {
 
 test('files that steer the reviewers, CI or agents go to Opus', async () => {
   for (const f of ['.coderabbit.yaml', 'greptile.json', '.github/workflows/x.yml', '.claude/skills/gogocash-card-delivery/scripts/bots-verdict.mjs',
-    '.claude/settings.json', 'scripts/agent-hooks/guard-bash.mjs', 'CLAUDE.md', 'apps/api/CLAUDE.md', '.cursor/rules/x.mdc']) {
+    '.claude/settings.json', 'scripts/agent-hooks/guard-bash.mjs', 'CLAUDE.md', 'apps/api/CLAUDE.md', '.cursor/rules/x.mdc',
+    // Lessons, agent conventions and knowledge/ (AGENTS.md is generated from it) steer later
+    // agents too (#7344 Greptile round 6).
+    'docs/agents/lessons/agents/x.md', 'docs/agents/LESSONS.md', 'docs/agents/claim-lock.md', 'knowledge/practice/x.md']) {
     const r = await route([f], REPO);
     assert.equal(r.route, 'opus', f);
     assert.ok(r.reasons.some((x) => x.startsWith('review, CI or agent config: ')), f);
   }
-  assert.equal((await route(['docs/agents/lessons/agents/x.md'], REPO)).route, 'bots');
+  // Other docs stay on the bots-only list.
+  assert.equal((await route(['docs/runbooks/x.md', 'docs/agents-guide.md'], REPO)).route, 'bots');
+});
+
+test('UI kit files with secret, sign-in, request, money or member logic go to Opus', async () => {
+  // Found in the kit by reading it (#7344 Greptile round 6, coordinator's call): a secret shown
+  // once, a member lookup, the problem report sender, the sign-in and refusal error lines, a
+  // payout card, amounts hidden or animated, a coupon's value. Their tests count too.
+  for (const f of ['apps/admin/src/redesign/ui/KeyShownOnce.tsx', 'apps/admin/src/redesign/ui/MemberLookupField.tsx',
+    'apps/admin/src/redesign/ui/problemReportSend.ts', 'apps/admin/src/redesign/ui/useReportAdmin.ts',
+    'apps/admin/src/redesign/ui/ErrorLine.tsx', 'apps/admin/src/redesign/ui/errorCases.ts', 'apps/admin/src/redesign/ui/refusal.ts',
+    'apps/admin/src/redesign/ui/ReviewCard.tsx', 'apps/admin/src/redesign/ui/ReviewCard.test.tsx',
+    'apps/app/src/design/guide/GuideBlocks.tsx', 'apps/app/src/design/guide/useCountUp.ts',
+    'apps/app/src/design/guide/GuideAnimatedNumber.tsx', 'apps/app/src/design/guide/GuideCouponCard.tsx',
+    'apps/app/src/design/designMix.ts',
+    // A new kit file whose name says the same.
+    'apps/admin/src/components/ui/AmountCell.tsx', 'apps/app/src/theme/sessionBanner.ts', 'apps/app/src/design/SecretField.tsx']) {
+    const r = await route([f], REPO);
+    assert.equal(r.route, 'opus', f);
+    assert.ok(r.reasons.some((x) => x.startsWith('UI kit file with secret, sign-in, request, money or member logic: ')), f);
+  }
+  // The rest of the kit stays bots-only, the DataTable's right-aligned money column included.
+  for (const f of ['apps/admin/src/redesign/ui/DataTable.tsx', 'apps/admin/src/redesign/ui/Button.tsx',
+    'apps/admin/src/redesign/ui/ConfirmDialog.tsx', 'apps/admin/src/components/ui/button/SearchBar.tsx',
+    'apps/app/src/theme/ThemeProvider.tsx', 'apps/app/src/design/designMixBank.ts', 'apps/admin/src/redesign/ui/test-support/x.ts']) {
+    assert.equal((await route([f], REPO)).route, 'bots', f);
+  }
 });
 
 test('--ref reads the rules from a commit, not the working tree', async () => {
