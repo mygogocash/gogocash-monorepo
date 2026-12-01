@@ -110,7 +110,31 @@ test('an open thread a person or another app started sends the PR to Opus; a res
   assert.equal(person.verdict, 'OPUS');
   assert.match(person.reasons[0], /^open thread started by KunanonJ: Hold this until I check the copy\. \[comment 7\]/);
   assert.equal(evaluate(base({ threads: [open({ user: 'cursor[bot]', body: 'This drops the guard.' })] })).verdict, 'OPUS');
-  assert.equal(evaluate(base({ threads: [{ resolved: true, user: 'KunanonJ', body: 'Hold this.' }] })).verdict, 'PASS');
+  // Option A (#7344 Greptile security P2): agents resolve under the same login as people, so a
+  // resolved thread a person started still goes to Opus.
+  assert.equal(evaluate(base({ threads: [{ resolved: true, user: 'KunanonJ', body: 'Hold this.' }] })).verdict, 'OPUS');
+});
+
+// #7344 Greptile security P2 "Injected agent buries security findings", option A: who resolved a
+// thread cannot be checked (one login), so what was resolved is read instead.
+test('a resolved security, person-started or unreadable-severity thread gives OPUS; a resolved bot low or blocking finding does not', () => {
+  const reason = /^resolved thread the gate does not clear \(/;
+  for (const t of [
+    grInline('P1', true, 'Token logged'), grInline('P2', true, 'Rate limit missing'),
+    { user: CR, body: '_⚠️ Potential issue_ | _🟠 Major_\n\n**Any member can read another member\'s wallet.**' },
+    { user: 'KunanonJ', body: 'Hold this until I check the copy.' }, { user: 'cursor[bot]', body: 'This drops the guard.' },
+    { user: CR, body: '**No severity line here.**' }, { user: GR, body: '**No priority badge.**' },
+  ]) {
+    const v = evaluate(base({ threads: [{ ...t, resolved: true, commentId: 5, url: 'u5' }] }));
+    assert.equal(v.verdict, 'OPUS', t.body);
+    assert.ok(v.reasons.some((r) => reason.test(r) && r.includes('[comment 5]')), t.body);
+  }
+  // A resolved bot finding that is neither keeps today's flow: blocking ones after the main
+  // session checked the fix, low ones after the fix agent's push.
+  for (const t of [crInline('Major', 'Functional Correctness', 'Lost update'), crInline('Minor', 'Maintainability', 'Rename'),
+    grInline('P1', false, 'Wrong total'), grInline('P2', false, 'Naming')]) {
+    assert.equal(evaluate(base({ threads: [{ ...t, resolved: true }] })).verdict, 'PASS', t.body);
+  }
 });
 
 test('a change request from a person stands until they approve or it is dismissed; the bots\' review states are not read (#7344 Qodo)', () => {
@@ -353,6 +377,9 @@ test('ccr threads: every thread-starting comment must be in the list', () => {
   const raw = [{ comment_ids: [11, 13], resolved: false }, { comment_ids: [12], resolved: true }];
   const threads = threadsFromCcr(raw, roots);
   assert.deepEqual(threads.map((t) => [t.commentId, t.resolved]), [[11, false], [12, true]]);
+  // A resolved thread keeps its author and body, so the gate can read what was resolved (#7344).
+  assert.deepEqual([threads[1].user, threads[1].body], [GR, roots[1].body]);
+  assert.throws(() => threadsFromCcr([{ comment_ids: [12], resolved: true }], [roots[0]]), /no review comment 12/);
   assert.equal(evaluate(base({ threads })).verdict, 'FAIL');
   assert.throws(() => threadsFromCcr([raw[1]], roots), /1 thread\(s\) missing/);
   assert.throws(() => threadsFromCcr([{ comment_ids: [99], resolved: false }], []), /no review comment 99/);

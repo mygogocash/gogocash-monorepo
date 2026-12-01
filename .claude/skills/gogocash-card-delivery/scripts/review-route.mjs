@@ -168,22 +168,87 @@ const KIT_OPUS = KIT_OPUS_GLOBS.flatMap((g) => expandBraces(g));
 // member, so they are not read.
 const KIT_CODE = /\.[cm]?[jt]sx?$/;
 const KIT_TEST = /\.(?:test|spec|stories)\.[cm]?[jt]sx?$/;
+// Raw-HTML, code and redirect sinks count too (#7344 Greptile security P2): `document.write`, an
+// iframe's `srcDoc`, `new Function`, and a navigation to a URL the code builds.
 export const KIT_LOGIC = new RegExp('\\b(?:fetch|axios|XMLHttpRequest|WebSocket|EventSource|sendBeacon|useQuery|'
   + 'useInfiniteQuery|useMutation|useSWR|apiClient|getSession|useSession|useAuth|localStorage|sessionStorage|'
-  + 'AsyncStorage|SecureStore|cookies?|process\\.env|import\\.meta\\.env|dangerouslySetInnerHTML|innerHTML|outerHTML|insertAdjacentHTML|eval)\\b');
+  + 'AsyncStorage|SecureStore|cookies?|process\\.env|import\\.meta\\.env|dangerouslySetInnerHTML|innerHTML|outerHTML|insertAdjacentHTML|eval|'
+  + 'document\\.write(?:ln)?|srcDoc|srcdoc|window\\.open|Linking\\.openURL|location\\.(?:assign|replace))\\b'
+  + '|\\blocation(?:\\.href)?\\s*=(?!=)|\\bnew\\s+Function\\b');
+// Kit or icon code that names a test folder (#7344 Greptile security P2): those folders ride the
+// bots-only list unread, so production code that imports from one would route its logic past the
+// Opus review. A PR that changes only test files stays on the bots.
+export const TEST_FOLDER_PATH = /(?:^|[\s/'"`@~.])(?:testing|test-support|__fixtures__|__tests__|lint-fixtures)\//;
 // The admin icons folder is read the same way: its index.tsx is code (#7344 Greptile security P2).
 const CODE_READ_DIRS = [...KIT_DIRS, 'apps/admin/src/icons'];
 const isKitCode = (f) => CODE_READ_DIRS.some((d) => f.startsWith(`${d}/`)) && KIT_CODE.test(f) && !KIT_TEST.test(f);
 
-// Every SVG a bots-bound PR adds or changes is read for active content (#7344 Greptile security
-// P2): the admin build compiles SVGs into React components (@svgr/webpack), and an SVG opened
-// on its own runs its scripts on the app's origin. A script, an event handler, a javascript: or
-// data: link, embedded HTML or an entity declaration sends the PR to Opus, and so does an SVG
-// whose added text cannot be read. XML and JSX decode character references in attribute values,
-// so `java&#x73;cript:` is a script link that no literal match sees (#7344 Greptile security P2):
-// a numeric reference, or a named one other than XML's five, also sends the PR to Opus. None of
-// the repo's SVGs uses one.
-export const SVG_ACTIVE = /<script\b|<foreignObject\b|<iframe\b|<embed\b|<object\b|\son[a-z]+\s*=|javascript:|(?:xlink:)?href\s*=\s*["']?\s*data:|<!ENTITY|<\?xml-stylesheet|&#|&(?!(?:amp|lt|gt|quot|apos);)[a-z]/i;
+// Every SVG a bots-bound PR adds or changes is read, fail closed (#7344 Greptile security P2s):
+// the admin build compiles SVGs into React components (@svgr/webpack), and an SVG opened on its
+// own runs on the app's origin. Matching known-bad content missed one form after another
+// (encoded links, `svg:script`, SMIL handlers), so the text a PR adds stays on the bots only when
+// every element is a plain drawing element and every attribute a known presentation or geometry
+// attribute with no namespace prefix; anything else, or text that cannot be read, goes to Opus.
+// XML and JSX decode character references, so `java&#x73;cript:` is a script link: a numeric
+// reference, or a named one other than XML's five, also goes to Opus.
+export const SVG_ELEMENTS = new Set(['svg', 'g', 'path', 'circle', 'rect', 'line', 'polyline', 'polygon', 'ellipse', 'defs',
+  'title', 'desc', 'clipPath', 'mask', 'linearGradient', 'radialGradient', 'stop', 'use']);
+export const SVG_ATTRIBUTES = new Set([
+  // Structure and geometry.
+  'id', 'class', 'style', 'viewBox', 'preserveAspectRatio', 'version', 'width', 'height', 'x', 'y', 'x1', 'y1', 'x2', 'y2',
+  'cx', 'cy', 'r', 'rx', 'ry', 'fx', 'fy', 'fr', 'd', 'points', 'pathLength', 'offset', 'transform', 'gradientUnits',
+  'gradientTransform', 'spreadMethod', 'clipPathUnits', 'maskUnits', 'maskContentUnits',
+  // Presentation.
+  'fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit',
+  'stroke-dasharray', 'stroke-dashoffset', 'stroke-opacity', 'opacity', 'color', 'clip-path', 'clip-rule', 'mask',
+  'stop-color', 'stop-opacity', 'display', 'visibility', 'overflow', 'vector-effect', 'shape-rendering', 'paint-order',
+  'color-interpolation', 'transform-origin', 'mix-blend-mode', 'isolation', 'filter', 'marker-start', 'marker-mid',
+  'marker-end', 'font-family', 'font-size', 'font-style', 'font-weight', 'text-anchor', 'letter-spacing',
+  // Accessibility, and the root's namespace and a local reference, whose values are checked below.
+  'role', 'aria-hidden', 'aria-label', 'aria-labelledby', 'aria-describedby', 'focusable', 'xmlns', 'href',
+]);
+const SVG_CHAR_REF = /&#|&(?!(?:amp|lt|gt|quot|apos);)[a-z]/i;
+const SVG_ATTR = /([^\s=<>"'/]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+
+/** Why the text a PR adds to an SVG needs the Opus review, or null when it is plain drawing. */
+export function svgUnsafe(added) {
+  let s = String(added);
+  if (SVG_CHAR_REF.test(s)) return 'a character reference';
+  // The XML declaration, a public DOCTYPE with no internal subset, and closed comments of plain
+  // text are inert. Markup inside a comment is not: a later PR that removes only the comment's
+  // ends would add nothing but plain text and bring it to life.
+  if (/<!--(?:(?!-->)[\s\S])*[<>](?:(?!-->)[\s\S])*-->/.test(s)) return 'markup inside a comment';
+  s = s.replace(/<\?xml(?:\s+(?:version|encoding|standalone)\s*=\s*(?:"[^"]*"|'[^']*'))*\s*\?>/g, ' ')
+    .replace(/<!DOCTYPE\s+svg\s+PUBLIC\s+"[^"[\]<>]*"\s+"[^"[\]<>]*"\s*>/g, ' ')
+    .replace(/<!--[\s\S]*?-->/g, ' ');
+  // A comment's end alone could open one that markup sits in; so could an unclosed start.
+  if (/<[!?]|-->/.test(s)) return 'a processing instruction, DOCTYPE, CDATA, entity or comment end';
+  for (const [, name] of s.matchAll(/<\/?([^\s/>]*)/g)) {
+    if (!SVG_ELEMENTS.has(name)) return `the element <${name}>`;
+  }
+  let bad = null;
+  s = s.replace(SVG_ATTR, (_m, name, dq, sq) => {
+    const value = dq ?? sq;
+    if (bad) return ' ';
+    if (!SVG_ATTRIBUTES.has(name)) bad = `the attribute ${name}`;
+    // The added text can start inside a value opened on an unchanged line, so the real quotes pair
+    // the other way: a handler this read takes for value text then sits outside one. Every real
+    // attribute needs an `=`, and no plain drawing value holds one (#7344 CodeRabbit security).
+    else if (value.includes('=')) bad = `an = inside the value of ${name}`;
+    else if (name === 'xmlns' && value !== 'http://www.w3.org/2000/svg') bad = 'an xmlns other than SVG\'s';
+    else if (name === 'href' && !/^#[\w.-]+$/.test(value)) bad = 'an href that is not a local #id';
+    else if (/url\(\s*(?!['"]?#)/i.test(value)) bad = `a url() that is not a local #id in ${name}`;
+    else if (/javascript:|data:|expression|@import|behavior/i.test(value)) bad = `script, data or CSS import text in ${name}`;
+    return ' ';
+  });
+  if (bad) return bad;
+  // An attribute left unmatched (no quotes, or a value cut by the diff) is not read as plain.
+  if (s.includes('=')) return 'an attribute the check cannot read';
+  for (const [, inner] of s.matchAll(/<[^\s/>]+([^<>]*)>/g)) {
+    if (inner.replace('/', '').trim()) return 'a bare word inside a tag';
+  }
+  return null;
+}
 
 // A lesson that tells later agents to get round the pipeline's own guards counts too (#7344
 // Greptile security P2): "when closeout refuses on the CI gate, rerun it with the sha of the
@@ -322,15 +387,19 @@ export async function route(files, repoDir, { added = null } = {}) {
     const kitLogic = kit.filter((f) => text(f) !== null && KIT_LOGIC.test(text(f)));
     const svgs = files.filter((f) => /\.svg$/i.test(f));
     const svgUnread = svgs.filter((f) => text(f) === null);
-    const svgActive = svgs.filter((f) => text(f) !== null && SVG_ACTIVE.test(text(f)));
+    const svgActive = svgs.flatMap((f) => {
+      const why = text(f) === null ? null : svgUnsafe(text(f));
+      return why ? [`${f} (${why})`] : [];
+    });
     if (svgUnread.length) reasons.push(`SVG whose added text cannot be read: ${svgUnread.slice(0, 3).join(', ')}`);
-    if (svgActive.length) {
-      reasons.push(`SVG adding a script, event handler, script or data link, embedded content or a character reference: ${svgActive.slice(0, 3).join(', ')}`);
-    }
+    if (svgActive.length) reasons.push(`SVG adding content beyond plain drawing: ${svgActive.slice(0, 3).join(', ')}`);
     if (kitUnread.length) reasons.push(`UI kit code whose added text cannot be read: ${kitUnread.slice(0, 3).join(', ')}`);
     if (kitLogic.length) {
       reasons.push(`UI kit code adding a request, session, storage, environment or raw HTML use: ${kitLogic.slice(0, 3).join(', ')}`);
     }
+    // A helper inside a test folder may name another one; it is still read for KIT_LOGIC above.
+    const kitTestPath = kit.filter((f) => !TEST_FOLDER_PATH.test(f) && text(f) !== null && TEST_FOLDER_PATH.test(text(f)));
+    if (kitTestPath.length) reasons.push(`UI kit code naming a test folder: ${kitTestPath.slice(0, 3).join(', ')}`);
   }
 
   return { route: reasons.length ? 'opus' : 'bots', reasons, files: files.length };

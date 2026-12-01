@@ -19,7 +19,9 @@
  *   PASS  both bots reviewed the head and nothing blocking is open. Lower
  *         findings (CodeRabbit Minor and Trivial, Greptile P2, Qodo Medium and
  *         Low) are listed as lows for the close-out note.
- * A thread counts as open until it is resolved, outdated or not.
+ * A thread counts as open until it is resolved, outdated or not. A resolved thread that is a
+ * security finding, was started by a person or another app, or has an unreadable severity
+ * still gives OPUS: no agent may resolve one, and the resolver's login cannot tell who did.
  *
  * Before it answers, it routes the PR again with review-route.mjs on the head it judged
  * (rules from --ref, default origin/main): a route to Opus gives OPUS, and a head that moved
@@ -220,9 +222,19 @@ export function evaluate(data) {
   if (score && gHead === head) notes.push(`Greptile confidence ${score[1]}/5`);
 
   for (const t of data.threads ?? []) {
-    if (t.resolved) continue;
     const f = classifyFinding(t.user, t.body);
     const ref = t.commentId ? ` [comment ${t.commentId}]` : '';
+    if (t.resolved) {
+      // Option A (#7344 Greptile security P2 "Injected agent buries security findings"): every
+      // agent and the main session resolve under one login, so who resolved a thread cannot be
+      // checked. A thread an agent may never resolve (a security finding, one a person or another
+      // app started, or one whose severity cannot be read) sends the PR to Opus even once resolved;
+      // a resolved low or blocking bot finding keeps today's flow.
+      const why = !f.bot ? `started by ${f.label || 'someone'}` : f.security ? 'security, money or access finding'
+        : f.level === null ? `${f.label}, severity unreadable` : null;
+      if (why) opus.push(`resolved thread the gate does not clear (${why}): ${title(t.body) || 'untitled'}${ref}${t.url ? ` (${t.url})` : ''}`);
+      continue;
+    }
     if (!f.bot) {
       // A thread a person or an app the gate does not read started is theirs to close: a bots
       // PASS never merges over it (#7344 Qodo). None was open on the last 60 PRs.
@@ -377,13 +389,10 @@ export function threadsFromCcr(raw, roots) {
     const first = t?.comment_ids?.[0];
     if (!first) continue;
     seen.add(String(first));
-    if (t.resolved) {
-      threads.push({ resolved: true, commentId: first });
-      continue;
-    }
+    // A resolved thread keeps its body too: the gate reads what was resolved (#7344).
     const c = byId.get(String(first));
     if (!c) throw new Error(`ccr review threads: no review comment ${first}`);
-    threads.push({ resolved: false, commentId: first, user: c.user ?? '', body: c.body ?? '', url: c.url ?? '' });
+    threads.push({ resolved: Boolean(t.resolved), commentId: first, user: c.user ?? '', body: c.body ?? '', url: c.url ?? '' });
   }
   const missing = roots.filter((c) => !seen.has(String(c.id)));
   if (missing.length) throw new Error(`ccr review threads: ${missing.length} thread(s) missing from the list`);

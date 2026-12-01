@@ -90,7 +90,8 @@ test('routes against the real repo config', async () => {
   for (const f of ['apps/api/src/scheduler-health/a.spec.ts', 'apps/admin/src/redesign/ui/Button.tsx', 'packages/i18n/messages/th.json',
     'packages/i18n/messages/vi.json', 'apps/admin/src/redesign/banners/__tests__/page.test.tsx', 'apps/admin/public/logo.svg',
     'apps/app/src/theme/colors.ts', 'README.md']) {
-    assert.equal((await route([f], REPO, { added: { [f]: 'export const gap = 8;' } })).route, 'bots', f);
+    const added = f.endsWith('.svg') ? '<path d="M0 0h24v24H0z"/>' : 'export const gap = 8;';
+    assert.equal((await route([f], REPO, { added: { [f]: added } })).route, 'bots', f);
   }
   // One file off the list sends the whole PR to Opus.
   assert.equal((await route(['docs/x.md', 'apps/app/src/screens/Home.tsx'], REPO)).route, 'opus');
@@ -249,7 +250,11 @@ test('kit code whose name says nothing is read for requests, the session, storag
     "const t = localStorage.getItem('x');", "const s = await SecureStore.getItemAsync('x');", 'const { data } = useSession();',
     'const url = process.env.NEXT_PUBLIC_API_URL;', '<div dangerouslySetInnerHTML={{ __html: text }} />', 'document.cookie = v;',
     // #7344 CodeRabbit Minor: outerHTML and insertAdjacentHTML parse and insert HTML too.
-    'node.outerHTML = markup;', "el.insertAdjacentHTML('beforeend', markup);"]) {
+    'node.outerHTML = markup;', "el.insertAdjacentHTML('beforeend', markup);",
+    // #7344 Greptile security P2 "Kit raw-HTML sinks slip through": raw HTML, code and redirect sinks.
+    'document.write(userText);', 'document.writeln(x);', '<iframe srcDoc={html} />', 'frame.srcdoc = html;',
+    'window.location.href = next;', 'location.href=next;', 'window.location = next;', 'location.assign(next);',
+    'location.replace(next);', "window.open(url, '_blank');", 'Linking.openURL(url);', "const f = new Function('a', body);"]) {
     for (const files of [[f], [f, 'docs/runbooks/x.md']]) {
       const r = await route(files, REPO, { added: { [f]: code } });
       assert.equal(r.route, 'opus', `${code} ${files}`);
@@ -268,8 +273,30 @@ test('kit code whose name says nothing is read for requests, the session, storag
   for (const t of ['apps/admin/src/redesign/ui/StateBlock.test.tsx', 'apps/admin/src/redesign/ui/Button.stories.tsx']) {
     assert.equal((await route([t], REPO, { added: { [t]: 'expect(container.innerHTML).toBe("");' } })).route, 'bots', t);
   }
-  // Plain kit code, and words that only look alike (prefetch, evaluate, a design token), stay on the bots.
-  for (const code of ['const prefetchColour = evaluate(tokens.primary);', 'export const Badge = () => <span className="badge" />;']) {
+  // #7344 Greptile security P2 "Test-folder code skips strict review": kit or icon code that names
+  // a test folder sends the PR to Opus, since those folders ride the bots-only list unread.
+  for (const code of ["import { fakeSession } from '../test-support/session';", "import { mockApi } from '@/testing/api';",
+    "const rows = require('./__fixtures__/rows.json');", "export * from '../../lint-fixtures/x';", "import x from '~/__tests__/helpers';"]) {
+    for (const k of [f, 'apps/admin/src/icons/index.tsx']) {
+      const r = await route([k], REPO, { added: { [k]: code } });
+      assert.equal(r.route, 'opus', `${k} ${code}`);
+      assert.ok(r.reasons.some((x) => x.startsWith('UI kit code naming a test folder: ')), code);
+    }
+  }
+  // A PR that changes only test files stays on the bots, whatever they import.
+  const helper = 'apps/admin/src/redesign/ui/test-support/rows.ts';
+  assert.equal((await route([helper, 'apps/admin/src/redesign/ui/__tests__/Badge.test.tsx'], REPO, {
+    added: { [helper]: "import { x } from '../testing/y';", 'apps/admin/src/redesign/ui/__tests__/Badge.test.tsx': "import { rows } from '../test-support/rows';" },
+  })).route, 'bots');
+  // A kit test helper is still read for logic: one that sends a request goes to Opus.
+  const sends = await route([helper], REPO, { added: { [helper]: "export const load = () => fetch('/admin/rows');" } });
+  assert.equal(sends.route, 'opus');
+  assert.ok(sends.reasons.some((x) => x.startsWith('UI kit code adding a request')), sends.reasons.join('; '));
+  // Plain kit code, and words that only look alike (prefetch, evaluate, a design token, a comparison
+  // with location, a test word with no folder), stay on the bots.
+  for (const code of ['const prefetchColour = evaluate(tokens.primary);', 'export const Badge = () => <span className="badge" />;',
+    'if (location.href === home) setActive(true);', 'const relocation = 2;', "const label = 'testing mode';",
+    'const fn = Function.prototype;', "const s = text.replace('a', 'b');"]) {
     assert.equal((await route([f], REPO, { added: { [f]: code } })).route, 'bots', code);
   }
 });
@@ -413,20 +440,59 @@ test('public folders: images stay bots-only, code and site config go to Opus', a
   assert.equal((await route(['apps/admin/public/logo.svg'], REPO, { added: { 'apps/admin/public/logo.svg': '<path d="M0 0h24v24H0z"/>' } })).route, 'bots');
 });
 
-test('an SVG is read for scripts, event handlers, script or data links and embedded content (#7344 Greptile security P2)', async () => {
+test('an SVG stays on the bots only when it adds plain drawing; anything else goes to Opus (#7344 Greptile security P2s)', async () => {
   const plain = '<svg viewBox="0 0 24 24"><path d="M0 0h24v24H0z" fill="currentColor" opacity="0.5" stroke-linejoin="round"/></svg>';
+  const drawing = [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">',
+    '<!-- Exported by the design tool; plain text in a comment is inert -->',
+    '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" role="img" aria-labelledby="t">',
+    '  <title id="t">Bell</title><desc>Notification bell</desc>',
+    '  <defs>',
+    '    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#0f0" stop-opacity=\'0.5\'/></linearGradient>',
+    '    <radialGradient id="h" cx="12" cy="12" r="6"><stop offset="1" stop-color="#fff"/></radialGradient>',
+    '    <clipPath id="c"><rect width="24" height="24" rx="4"/></clipPath><mask id="m"><circle cx="12" cy="12" r="10" fill="#fff"/></mask>',
+    '  </defs>',
+    '  <g clip-path="url(#c)" mask="url(#m)" transform="translate(1 1)" style="fill:url(#g)">',
+    '    <path d="M0 0h24v24H0z" fill="url(#h)" fill-rule="evenodd" clip-rule="evenodd"/><ellipse cx="12" cy="12" rx="3" ry="2"/>',
+    '    <line x1="0" y1="0" x2="24" y2="24" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+    '    <polyline points="0,0 1,1"/><polygon points="0,0 1,1 0,1"/><use href="#g"/>',
+    '  </g>',
+    '</svg>',
+  ].join('\n');
+  const reason = 'SVG adding content beyond plain drawing: ';
   for (const f of ['apps/admin/src/icons/bell.svg', 'apps/admin/public/logo.svg', 'apps/app/assets/images/badge.svg']) {
-    assert.equal((await route([f], REPO, { added: { [f]: plain } })).route, 'bots', f);
-    // XML's five named references decode to text, not to a link or markup.
-    assert.equal((await route([f], REPO, { added: { [f]: '<title>Tom &amp; Jerry &lt;3 &quot;hi&quot; &apos;x&apos; &gt;</title>' } })).route, 'bots', f);
-    for (const svg of ['<svg onload="alert(1)">', '<script>fetch("/x?" + document.cookie)</script>', '<a xlink:href="javascript:alert(1)">',
+    for (const ok of [plain, drawing, '<title>Tom &amp; Jerry &lt;3 &quot;hi&quot; &apos;x&apos; &gt;</title>', '  d="M0 0h24" fill="none"/>']) {
+      assert.equal((await route([f], REPO, { added: { [f]: ok } })).route, 'bots', `${f} ${ok}`);
+    }
+    for (const svg of [
+      // Scripts, handlers and links, the earlier literal matches.
+      '<svg onload="alert(1)">', '<script>fetch("/x?" + document.cookie)</script>', '<a xlink:href="javascript:alert(1)">',
       '<foreignObject><div>x</div></foreignObject>', '<image href="data:image/svg+xml;base64,PHN2Zz4=" />', '<!ENTITY x SYSTEM "file:///etc/passwd">',
-      '<rect ONCLICK = "go()"/>', '<a href="java&#x73;cript:alert(document.domain)">', '<a href="&#106;avascript:alert(1)">',
-      '<a href="java&#9;script:alert(1)">', '<image href="da&#116;a:text/html,x" />', '<a href="javascript&colon;alert(1)">']) {
+      '<rect ONCLICK = "go()"/>',
+      // Character references.
+      '<a href="java&#x73;cript:alert(document.domain)">', '<a href="&#106;avascript:alert(1)">', '<a href="java&#9;script:alert(1)">',
+      '<image href="da&#116;a:text/html,x" />', '<a href="javascript&colon;alert(1)">',
+      // Greptile 4753203589: a namespaced script and SMIL handlers, and what a deny list would miss next.
+      '<svg:script>alert(1)</svg:script>', '<animate onbegin="alert(1)" attributeName="x" dur="1s"/>',
+      '<set attributeName="href" to="javascript:alert(1)"/>', '<animate attributeName="href" values="javascript:alert(1)"/>',
+      '<rect onmouseover="x()"/>', '<svg onload=alert(1)>', '<path d="M0 0" onclick />', '<style>@import url(https://x)</style>',
+      '<text>Hi</text>', '<filter id="f"><feImage href="https://x/i.png"/></filter>', '<svg xmlns:xlink="http://www.w3.org/1999/xlink">',
+      '<use href="https://x/sprite.svg#a"/>', '<path fill="url(https://x/p.svg#a)"/>', '<path style="background:url(https://x)"/>', '<path style="width:expression(alert(1))"/>',
+      '<path data-x="1"/>', '<svg xmlns="http://www.w3.org/1999/xhtml">', '<![CDATA[ x ]]>', '<?xml-stylesheet href="x.css"?>',
+      '<!-- unclosed comment', '  d="M0 0" onload="alert(1)"/>', '  d="M0 0 L1 1', '<path fill="&#117;rl(https://x/p.svg#a)"/>',
+      // A comment's end alone, and markup inside a comment that a later PR could uncover.
+      '-->', '<!--\n<script>alert(1)</script>\n-->',
+      // CodeRabbit 4753332472: a handler at the very start of the added text (the tag sits on an
+      // unchanged line above), right after a slash, and right after a quote.
+      'onload="alert(1)">', '<svg/onload=alert(1)>', '"onload="alert(1)"', 'x="1"onload="alert(1)"/>',
+      // Text that starts inside a value an unchanged line opened, so the real quotes pair the other way.
+      'fill=" X onload=alert(1) "/>', 'z" fill=" onload=alert(1) x="y',
+    ]) {
       for (const files of [[f], [f, 'docs/runbooks/x.md']]) {
         const r = await route(files, REPO, { added: { [f]: svg } });
         assert.equal(r.route, 'opus', `${f} ${svg}`);
-        assert.ok(r.reasons.some((x) => x.startsWith('SVG adding a script, event handler, script or data link, embedded content or a character reference: ')), svg);
+        assert.ok(r.reasons.some((x) => x.startsWith(reason)), svg);
       }
     }
     // An SVG whose added text cannot be read goes to Opus; a removed one adds nothing.

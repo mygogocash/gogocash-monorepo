@@ -225,12 +225,23 @@ Any other PR may pass on CodeRabbit and Greptile plus the green CI gate.
   read the session, send a request, map a sign-in or money error, or show an
   amount (`KIT_OPUS_GLOBS`, by file and by name) still go to Opus, and so
   does kit or icon code whose added text sends a request, reads the session,
-  stored data or the environment, or writes raw HTML (`KIT_LOGIC`), or cannot
-  be read. Every SVG is read too, since the admin build compiles SVGs into
-  React components and an SVG opened on its own runs on the app's origin: a
-  script, an event handler, a `javascript:` or `data:` link, embedded HTML,
-  an entity declaration or a character reference that could spell one
-  (`SVG_ACTIVE`), or an SVG that cannot be read, goes to Opus. Opus when any
+  stored data or the environment, writes raw HTML or builds code or a
+  navigation (`KIT_LOGIC`: `document.write`, an iframe `srcDoc`, `new
+  Function`, `window.open`, `Linking.openURL`, `location` assignments), names a
+  test folder (`TEST_FOLDER_PATH`: `testing/`, `test-support/`,
+  `__fixtures__/`, `__tests__/`, `lint-fixtures/`, which ride the list
+  unread), or cannot be read. A test helper inside a kit folder is still read
+  for `KIT_LOGIC` but may name other test folders, so a PR that changes only
+  tests and plain helpers stays on the bots. Every SVG is read too, fail closed, since the admin build compiles
+  SVGs into React components and an SVG opened on its own runs on the app's
+  origin: it stays on the bots only when the text it adds uses plain drawing
+  elements (`SVG_ELEMENTS`: `svg`, `g`, shapes, `defs`, `title`, `desc`,
+  clip paths, masks, gradients, `stop`, `use` with a local `#id`) and known
+  presentation or geometry attributes with no namespace prefix
+  (`SVG_ATTRIBUTES`), with `url()` and `href` only to a local `#id`, no `=`
+  inside a value (the added text may start inside a value an unchanged line
+  opened), no character reference beyond XML's five and no markup in a comment
+  (`svgUnsafe`). Anything else, or an SVG that cannot be read, goes to Opus. Opus when any
   file is off that list, is founder-locked or risk tier high
   (`scripts/risk-tier.mjs`); matches a `.coderabbit.yaml` path rule that asks
   for the binding Claude Opus review; steers the reviewers, CI or agents
@@ -261,7 +272,10 @@ Any other PR may pass on CodeRabbit and Greptile plus the green CI gate.
     bot (Qodo and CodeRabbit's old format are read for security wording);
     CodeRabbit's money, founder-locked or "Risk tier and binding review"
     pre-merge check did not pass; an open thread a person or another app
-    started; a person's change request not since approved or dismissed; or a
+    started; a resolved thread that is a security finding, was started by a
+    person or another app, or has an unreadable severity (every agent resolves
+    under the same login, so the gate reads what was resolved, not who
+    resolved it); a person's change request not since approved or dismissed; or a
     CodeRabbit review body on the head with findings in a layout the script
     does not read (outside the diff, duplicates, "Potential issue"). The Opus lenses review the same round.
   - FAIL: an open CodeRabbit Critical or Major, Greptile P0 or P1, Qodo
