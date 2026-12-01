@@ -709,6 +709,8 @@ describe("FeeCouponsPage: a search that finds nothing", () => {
 
 describe("FeeCouponsPage: Clear filters lets go of the frame too (#5812 review r2, M1)", () => {
   it("a search that finds nothing under a pressed frame > Clear filters empties the search, lets go of the frame and lists every coupon", async () => {
+    // "Twenty percent" ends on 30 Nov 2026 in Bangkok: pin a day it is live.
+    freezeClock();
     api.listFeeCoupons.mockImplementation(
       async ({ search }: { search?: string }) => {
         const rows = search ? [] : ALL_ROWS;
@@ -742,6 +744,8 @@ describe("FeeCouponsPage: Clear filters lets go of the frame too (#5812 review r
 
 describe("FeeCouponsPage: a frame that matches nothing (#5812 review r3, L4)", () => {
   it("says nothing matches with Clear filters, never a header-only table, and Clear filters lets go of the frame", async () => {
+    // Which rows have ended depends on the day: pin it, so the rows stay put.
+    freezeClock();
     const notEnded = ALL_ROWS.filter((row) => !isFeeCouponEnded(row));
     expect(notEnded.length).toBeGreaterThan(0);
     listRows(notEnded);
@@ -1068,6 +1072,8 @@ describe("FeeCouponsPage below 768px (#5707 S12)", () => {
   usePhoneWindow();
 
   it("draws each fee coupon as an h2 card with what it takes off, usage, window, status and its actions", async () => {
+    // Half fee ends on 31 Dec 2026 (UTC): pin a day it reads Live.
+    freezeClock();
     renderPage();
     await screen.findByRole("list", { name: "Fee coupons" });
     const cards = expectCards("Fee coupons", /./, 2);
