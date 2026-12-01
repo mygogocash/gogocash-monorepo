@@ -9,6 +9,7 @@ import {
 } from 'src/test-support/recorded-response';
 
 import { HomeLayoutModule } from './home-layout.module';
+import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
 
 /**
  * #6395 Part 2: what clients see from the home layout routes, recorded on the
@@ -78,7 +79,7 @@ const STEPS: Array<[string, RecordedRequest]> = [
 
 describeLocalMongo('home layout, recorded responses (#6395)', () => {
   const { replay } = useRecordedApp('home-layout', baseMongoUri!, {
-    modules: [HomeLayoutModule],
+    modules: [AdminGuardAccountsModule, HomeLayoutModule],
     newRowsIn: ['admin_activity_events'],
     guards: [AuthAdminGuard, RolesGuard],
     user: RECORDED_HQ_ADMIN,

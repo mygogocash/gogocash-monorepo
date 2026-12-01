@@ -19,6 +19,7 @@ import { OfferModule } from './offer.module';
 import { OfferService } from './offer.service';
 import { SpecificPageBannerMarketIndexReporter } from './specific-page-banner-market-index.reporter';
 import { exactCommandLog } from './testing/exact-command-log';
+import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
 
 /**
  * #6463 Part 10: the offer browse, the search ranking and the detail reads,
@@ -481,7 +482,7 @@ describeLocalMongo(
       throw new Error('recorded app is not started');
     };
     const started = useRecordedApp('offer-browse', baseMongoUri!, {
-      modules: [OfferBrowseRecordedModule],
+      modules: [AdminGuardAccountsModule, OfferBrowseRecordedModule],
       guards: [AuthAdminGuard],
       user: caller,
       mongo: { monitorCommands: true },

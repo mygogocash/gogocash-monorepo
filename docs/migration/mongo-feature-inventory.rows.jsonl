@@ -60,8 +60,6 @@
 
 {"file":"apps/api/src/admin/gogopass/admin-gogopass.mongo.adapter.ts","aggregations":[{"enclosing":"MongoAdminGoGoPassAdapter.listMembers","ordinal":1,"stages":["$match","$lookup","$unwind","$project"],"nestedStages":[],"pipeline":"in call"},{"enclosing":"MongoAdminGoGoPassAdapter.pageMembers","ordinal":1,"stages":["$match","$lookup","$unwind","$match","$sort","$facet"],"nestedStages":["$count","$limit","$project","$skip"],"pipeline":"followed"}]}
 
-{"file":"apps/api/src/admin/jwt-auth-admin.guard.ts","rawDriverCalls":[{"enclosing":"AuthAdminGuard.canActivate","ordinal":1,"via":"collection()","target":"USER_ADMIN_COLLECTION"}]}
-
 {"file":"apps/api/src/admin/member-activity/member-activity.mongo.adapter.ts","aggregations":[{"enclosing":"MongoMemberActivityAdapter.eventRows","ordinal":1,"stages":["$match","$sort","$limit","$lookup","$unwind","$addFields","$addFields","$project"],"nestedStages":[],"pipeline":"followed"}],"countedUses":[{"kind":"expression-filter","enclosing":"MongoMemberActivityAdapter.conversionPipeline","count":1},{"kind":"pattern-match","enclosing":"MongoMemberActivityAdapter.filterOf","count":1}]}
 
 {"file":"apps/api/src/admin/member-merge/member-merge-late-sweep.ts","rawDriverCalls":[{"enclosing":"runMemberMergeLateSweep","ordinal":1,"via":"collection kept","target":""}],"countedUses":[{"kind":"find-and-update","enclosing":"runMemberMergeLateSweep","count":1},{"kind":"increment","enclosing":"runMemberMergeLateSweep","count":2}]}
@@ -157,6 +155,8 @@
 {"file":"apps/api/src/admin/universal-search/universal-search.mongo.adapter.ts","countedUses":[{"kind":"pattern-match","enclosing":"MongoUniversalSearchAdapter.findClaims","count":1}]}
 
 {"file":"apps/api/src/admin/user-admin/admin-accounts.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoAdminAccountsAdapter.renameAdmin","count":1},{"kind":"find-and-update","enclosing":"MongoAdminAccountsAdapter.updateAdmin","count":1},{"kind":"increment","enclosing":"MongoAdminAccountsAdapter.changeAdminPassword","count":1}]}
+
+{"file":"apps/api/src/admin/user-admin/admin-guard-accounts.mongo.adapter.ts","rawDriverCalls":[{"enclosing":"MongoAdminGuardAccountsAdapter.findAdminForRequest","ordinal":1,"via":"collection()","target":"USER_ADMIN_COLLECTION"}]}
 
 {"file":"apps/api/src/admin/user-admin/admin-login-lockout.mongo.adapter.ts","rawDriverCalls":[{"enclosing":"MongoAdminLoginLockoutAdapter.col","ordinal":1,"via":"collection()","target":"ADMIN_LOGIN_FAILURES_COLLECTION"}],"expiryIndexes":[{"enclosing":"MongoAdminLoginLockoutAdapter.ensureIndexes","ordinal":1,"on":"this.col()","fields":["expiresAt"],"time":"0","resolvedTime":"0","partialFilter":""}]}
 

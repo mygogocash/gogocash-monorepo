@@ -54,6 +54,7 @@ import {
 } from './schemas/legal-document-revision.schema';
 import { TermsAcceptance } from './schemas/terms-acceptance.schema';
 import { TermsDecision } from './schemas/terms-decision.schema';
+import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
 
 /**
  * #6396 Part 7. The draft and publish half of legal documents, recorded on
@@ -444,6 +445,7 @@ describeLocalMongo(
         imports: [
           MongooseModule.forRoot(uri, { monitorCommands: true }),
           LegalDocumentModule,
+          AdminGuardAccountsModule,
         ],
       })
         .overrideGuard(AuthAdminGuard)
