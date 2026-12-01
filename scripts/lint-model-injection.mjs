@@ -229,6 +229,10 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // #6403 Part 2b-2: one file. The daily points run (TasksService) reads and
   // writes only through DailyPointsPort; the rest of point/ has not moved.
   'point/tasksService.ts',
+  // #6403 Part 12a: one file. The quest media clean-up journal reads and
+  // writes only through QuestMediaCleanupPort; QuestMediaWriteCommand and
+  // Quest are read inside the adapter (#6402 question 2, option A).
+  'point/quest-media-cleanup.service.ts',
   // #6403 Part 9a: one file. Quest-task awards read and write only through
   // QuestTaskAwardsPort. The rest of quest-task-engine/ has not moved, and
   // quest-referral-earnings.service.ts stays founder-locked.
