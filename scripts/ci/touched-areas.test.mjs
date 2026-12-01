@@ -211,6 +211,9 @@ test('admin-reads is CI-only: the files admin tests read outside apps/admin ligh
     // CouponPreview.parity reads the app's coupon component and copy (#7346 review).
     'apps/app/src/theme/appFonts.ts',
     'apps/app/src/components/shop/ShopCouponDeals.tsx',
+    // The same scan walks apps/*/lib; neither lib tree exists yet (#7346 review).
+    'apps/api/lib/keys.ts',
+    'apps/app/lib/keys.ts',
     'docs/design/admin-redesign/guide/tokens.json',
     // iconSweep.guard reads the icon list.
     'docs/design/icon-names.md',

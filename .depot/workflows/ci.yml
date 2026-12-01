@@ -140,14 +140,16 @@ jobs:
             # Files outside apps/admin that admin tests read or import (#7345):
             # the contract-parity tests pin lines of API source, two of them
             # walk all of apps/api/src, and noHardcodedFirebaseSecrets walks
-            # all of apps/*/src. A change here runs admin-test only. #7330
-            # changed a pinned line with the admin suite skipped, so main
-            # stayed green while the next admin pull request failed.
+            # all of apps/*/src and apps/*/lib. A change here runs admin-test
+            # only. #7330 changed a pinned line with the admin suite skipped,
+            # so main stayed green while the next admin pull request failed.
             admin-reads:
               - 'apps/api/src/**'
+              - 'apps/api/lib/**'
               - 'apps/api/Dockerfile'
               - 'apps/app/Dockerfile.web.railway'
               - 'apps/app/src/**'
+              - 'apps/app/lib/**'
               - 'docs/design/admin-redesign/**'
               - 'docs/design/icon-names.md'
               - 'docs/railway-env-matrix.md'
