@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { keywordHits, expandBraces, opusGlobsFromCodeRabbit, route, rulesAtRef } from '../review-route.mjs';
+import { keywordHits, expandBraces, opusGlobsFromCodeRabbit, prFiles, route, rulesAtRef } from '../review-route.mjs';
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', 'review-route.mjs');
 const cli = (...argv) => spawnSync(process.execPath, [CLI, ...argv], { encoding: 'utf8' });
@@ -94,4 +94,30 @@ test('CLI: a bad ref fails closed, bad arguments exit 2', { skip: !REPO }, () =>
   assert.equal(out.route, 'opus');
   assert.match(out.reasons[0], /^error: git show no-such-ref-7f3a:/);
   assert.equal(cli('--files', 'docs/x.md').status, 2);
+});
+
+test('a renamed file is judged by its old path too (#7344 Greptile P1)', async () => {
+  const page = JSON.stringify([
+    { filename: 'apps/api/src/payments/transfer.ts', previous_filename: 'apps/api/src/withdraw/withdraw.service.ts', status: 'renamed' },
+    { filename: 'docs/x.md', status: 'modified' },
+  ]);
+  const files = prFiles(1, 'o/r', () => page);
+  assert.deepEqual([...files].sort(), ['apps/api/src/payments/transfer.ts', 'apps/api/src/withdraw/withdraw.service.ts', 'docs/x.md']);
+  if (REPO) {
+    const r = await route(files, REPO);
+    assert.equal(r.route, 'opus');
+    assert.ok(r.reasons.some((x) => x.includes('apps/api/src/withdraw/withdraw.service.ts')));
+  }
+});
+
+test('files pages: read until a short page; an unreadable page gives no list', () => {
+  const seen = [];
+  const full = JSON.stringify(Array.from({ length: 100 }, (_, i) => ({ filename: `a/${i}.ts` })));
+  const files = prFiles(1, 'o/r', (path) => { seen.push(path); return seen.length === 1 ? full : JSON.stringify([{ filename: 'b.ts' }]); });
+  assert.equal(files.length, 101);
+  assert.deepEqual(seen, ['repos/o/r/pulls/1/files?per_page=100&page=1', 'repos/o/r/pulls/1/files?per_page=100&page=2']);
+  assert.equal(prFiles(1, 'o/r', () => null), null);
+  assert.equal(prFiles(1, 'o/r', () => '{"message":"Not Found"}'), null);
+  assert.equal(prFiles(1, 'o/r', () => '[{"status":"added"}]'), null);
+  assert.throws(() => prFiles(1, 'o/r', () => 'not json'));
 });

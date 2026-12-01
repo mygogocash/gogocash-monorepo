@@ -154,20 +154,32 @@ export async function route(files, repoDir) {
   return { route: reasons.length ? 'opus' : 'bots', reasons, files: files.length };
 }
 
-function prFiles(pr, repo) {
-  const files = [];
+function ghApi(path) {
+  const r = spawnSync('gh', ['api', path], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  return r.status === 0 ? r.stdout : null;
+}
+
+/**
+ * The PR's changed paths. A rename lists its new path in `filename` and its old one in
+ * `previous_filename`; both are kept, so moving a protected file out of its folder does not
+ * skip the Opus review (scripts/risk-tier.mjs reads renames the same way). Returns null when
+ * a page cannot be read.
+ */
+export function prFiles(pr, repo, run = ghApi) {
+  const files = new Set();
   for (let page = 1; page <= 4; page += 1) {
-    const r = spawnSync(
-      'gh',
-      ['api', `repos/${repo}/pulls/${pr}/files?per_page=100&page=${page}`, '--jq', '.[].filename'],
-      { encoding: 'utf8' },
-    );
-    if (r.status !== 0) return null;
-    const batch = r.stdout.split('\n').filter(Boolean);
-    files.push(...batch);
-    if (batch.length < 100) return files;
+    const out = run(`repos/${repo}/pulls/${pr}/files?per_page=100&page=${page}`);
+    if (out === null) return null;
+    const batch = JSON.parse(out);
+    if (!Array.isArray(batch)) return null;
+    for (const f of batch) {
+      if (typeof f?.filename !== 'string' || !f.filename) return null;
+      files.add(f.filename);
+      if (typeof f.previous_filename === 'string' && f.previous_filename) files.add(f.previous_filename);
+    }
+    if (batch.length < 100) return [...files];
   }
-  return files; // 400 or more: route() fails closed on the count
+  return [...files]; // 400 or more entries: route() fails closed on the count
 }
 
 async function main(argv) {
