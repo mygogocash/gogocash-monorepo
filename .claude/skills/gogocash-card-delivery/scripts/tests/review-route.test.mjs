@@ -5,7 +5,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { addedText, keywordHits, expandBraces, opusGlobsFromCodeRabbit, prChanges, prFiles, route, rulesAtRef, svgUnsafe } from '../review-route.mjs';
+import { addedText, importSpecs, keywordHits, expandBraces, opusGlobsFromCodeRabbit, prChanges, prFiles, route, rulesAtRef, svgUnsafe } from '../review-route.mjs';
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', 'review-route.mjs');
 const cli = (...argv) => spawnSync(process.execPath, [CLI, ...argv], { encoding: 'utf8' });
@@ -338,6 +338,8 @@ test('kit code whose name says nothing is read for requests, the session, storag
   // (#7344 binding review M1).
   const outside = 'UI kit code importing from outside the UI allowlist: ';
   for (const code of ["import { adminApi } from '@/lib/adminApi';\nexport const send = (rows) => adminApi.post('/rows', rows);",
+    // CodeRabbit Major on 7609b96: a comment between `from` and the module string hid this import.
+    "import { adminApi } from /* shared */ '@/lib/adminApi';\nadminApi.post('/rows', rows);",
     "import { useSavedItems } from '@mobile/account/useSavedItems';\nconst saved = useSavedItems();",
     "import { patchOffer } from '@/lib/offers';", "import { readFileSync } from 'fs';", "import fs from 'fs/promises';",
     "import vm from 'vm';", "import { request } from 'https';", "import os from 'os';", "import { createRequire } from 'module';",
@@ -346,7 +348,24 @@ test('kit code whose name says nothing is read for requests, the session, storag
     "import {\n  a,\n} from \"../../lib/RBACGuard\";", "import { cn } from '@/lib/utils';", "import Link from 'next/link';",
     "import { flags } from '@mobile/config/featureFlags';", "import { brand } from '@gogocash/brand-shell';",
     "import { Button } from './Button';\nimport { x } from '../../../lib/x';", "import { y } from 'react-native-evil';",
-    "import { z } from 'reactive';", "import { net } from '../ui-helpers/net';"]) {
+    "import { z } from 'reactive';", "import { net } from '../ui-helpers/net';",
+    // Type-only imports are read too (coordinator's call: fail closed), so `import type {` in a
+    // comment or a string cannot hide the import after it (#7344).
+    "import type { Offer } from '@gogocash/contracts';", "export type { Theme } from '@/config/adminDesignMix';",
+    "// import type {\nimport { patchOffer } from '@/lib/offers';", "const s = 'import type {';\nimport { patchOffer } from \"@/lib/offers\";",
+    // Comments between the word and the module string are skipped like spaces (#7344).
+    "import { patchOffer } from /* x */ '@/lib/offers';", "import { patchOffer } from // x\n  '@/lib/offers';",
+    "import { patchOffer }from/**/'@/lib/offers';", "const api = require( /* x */ '@/lib/api');",
+    // A query or fragment loads the module before it, and an escape spells another path (#7344).
+    "import { patchOffer } from '@/lib/offers?x=.css';", "import { patchOffer } from '@/lib/offers#.svg';",
+    "import { patchOffer } from './\\u002e\\u002e/\\u002e\\u002e/lib/offers';", "import { Card } from './Card?raw';",
+    // A kit file on KIT_OPUS_GLOBS already sends requests or reads the session: importing it from a
+    // new kit file reaches that logic with no import of its own (#7344).
+    "import { loadProblemReportAvailability } from '@/redesign/ui/problemReportSend';", "import { refusalFor } from '@/redesign/ui/refusal';",
+    "import { ErrorLine } from '@/redesign/ui/ErrorLine';", "import { MemberLookupField } from '@/redesign/ui/MemberLookupField';",
+    "import { cases } from '../../redesign/ui/errorCases';",
+    // A package path with `..` leaves the package (#7344 binding review R2).
+    "import { post } from 'react/../../apps/admin/src/lib/api';", "import { x } from 'motion/./../../lib/x';"]) {
     for (const k of [f, 'apps/admin/src/icons/index.tsx']) {
       const r = await route([k], REPO, { added: { [k]: code } });
       assert.equal(r.route, 'opus', `${k} ${code}`);
@@ -360,8 +379,9 @@ test('kit code whose name says nothing is read for requests, the session, storag
     "import { Bell } from '@phosphor-icons/react';", "import { twMerge } from 'tailwind-merge';", "import clsx from 'clsx';",
     "import { Button } from './Button';", "import { Card } from '@/redesign/ui/Card';", "import { Badge } from '@/components/ui/badge/Badge';",
     "import { BellIcon } from '@/icons';", "import { rapidList } from './rapidList';", "import { Envelope } from './envelope.svg';",
-    "import './button.css';", "import logo from '@/assets/logo.png';", "import type { Offer } from '@gogocash/contracts';",
-    "export type { Theme } from '@/config/adminDesignMix';", 'const m = /x/.exec(s);', "const label = 'import from api';"]) {
+    "import './button.css';", "import logo from '@/assets/logo.png';", "import type { Props } from './Button';",
+    "import { Button } from /* the kit's own */ './Button';", "import React, { useState } from /* ui */ 'react';", 'const m = /x/.exec(s);', "const label = 'import from api';",
+    "const note = 'copied from'; // from here"]) {
     assert.equal((await route([f], REPO, { added: { [f]: code } })).route, 'bots', code);
   }
   // The app kit imports its own folders by the @mobile alias; the rest of the app is outside.
@@ -391,6 +411,31 @@ test('kit code whose name says nothing is read for requests, the session, storag
     'const fn = Function.prototype;', "const s = text.replace('a', 'b');"]) {
     assert.equal((await route([f], REPO, { added: { [f]: code } })).route, 'bots', code);
   }
+});
+
+test('the kit import scan reads every import form and stays linear on hostile text (#7344)', async () => {
+  assert.deepEqual(importSpecs("import a from 'x'; import 'y'; export * from \"z\"; const q = require ( /*c*/ 'w' );\n"
+    + "import(`v`); import { b } from // c\n 'u'; import{c}from/**/'t'"), ['x', 'y', 'z', 'w', 'v', 'u', 't']);
+  // An unclosed comment, a string with no end and a word with nothing after it give no module.
+  assert.deepEqual(importSpecs("from /* 'x'"), []);
+  assert.deepEqual(importSpecs("from 'x"), []);
+  assert.deepEqual(importSpecs('const label = "copied from"; // from here'), []);
+  const n = 256 * 1024;
+  const hostile = ['from/*'.repeat(n / 6), 'from//'.repeat(n / 6), 'from /* */ '.repeat(n / 11), 'from' + ' '.repeat(n),
+    'require(' + ' '.repeat(n), "from '".repeat(n / 6), ('from /* x */ ' + ' '.repeat(50) + '// c\nimport ').repeat(n / 80)];
+  const started = Date.now();
+  for (const text of hostile) {
+    const t = Date.now();
+    importSpecs(text);
+    assert.ok(Date.now() - t < 1000, `${text.slice(0, 12)}: ${Date.now() - t} ms`);
+  }
+  assert.ok(Date.now() - started < 3000, `total ${Date.now() - started} ms`);
+  // `import type {` with no closing brace made the old type-only skip quadratic (2 s at 256 KB,
+  // 34 s at 1 MB on 7609b96); the whole route now reads it in milliseconds.
+  const kit = 'apps/admin/src/components/ui/SyncBadge.tsx';
+  const t = Date.now();
+  await route([kit], REPO, { added: { [kit]: 'import type {'.repeat(n / 13) } });
+  assert.ok(Date.now() - t < 1000, `import type { x ${n / 13}: ${Date.now() - t} ms`);
 });
 
 test('--ref reads the rules from a commit, not the working tree', async () => {

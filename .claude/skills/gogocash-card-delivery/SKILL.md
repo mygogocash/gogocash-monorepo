@@ -235,7 +235,11 @@ Any other PR may pass on CodeRabbit and Greptile plus the green CI gate.
   react-native and its svg and safe-area packages, motion, reanimated, the
   phosphor icons, tailwind-merge, clsx; plus files inside the kit folders by
   relative path or the `@/` or `@mobile/` alias, and style, image or font
-  files; type-only imports are skipped; `kitImportsOutside`), names a
+  files; type-only imports count too, comments between `from` and the
+  module string are skipped (`importSpecs`), a module string with `?`, `#`
+  or a backslash is outside, so is a package path with `.` or `..`, and so
+  is a kit file on `KIT_OPUS_GLOBS`;
+  `kitImportsOutside`), names a
   test folder (`TEST_FOLDER_PATH`: `testing/`, `test-support/`,
   `__fixtures__/`, `__tests__/`, `lint-fixtures/`, which ride the list
   unread), or cannot be read. A test helper inside a kit folder is still read
