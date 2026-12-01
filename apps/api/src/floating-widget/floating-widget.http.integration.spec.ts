@@ -13,6 +13,7 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
+import { ADMIN_GUARD_ACCOUNTS_PORT_PROVIDER } from 'src/admin/user-admin/admin-guard-accounts.mongo.adapter';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
@@ -53,6 +54,7 @@ describe('floating-widget HTTP boundary', () => {
       providers: [
         Reflector,
         AuthAdminGuard,
+        ADMIN_GUARD_ACCOUNTS_PORT_PROVIDER,
         RolesGuard,
         RateLimitGuard,
         {

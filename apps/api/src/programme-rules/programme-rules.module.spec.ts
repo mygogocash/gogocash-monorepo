@@ -17,6 +17,7 @@ import { MongoProgrammeRulesAdapter } from './programme-rules.mongo.adapter';
 import { ProgrammeRulesPort } from './programme-rules.port';
 import { ProgrammeRulesService } from './programme-rules.service';
 import { ProgrammeRulesRecord } from './schemas/programme-rules-record.schema';
+import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
 
 /** The Mongo connection the app's `MongooseModule.forRoot` makes global. */
 @Global()
@@ -53,7 +54,11 @@ function modelTokens(): string[] {
 describe('ProgrammeRulesModule wiring (#3130 slice D)', () => {
   it('resolves the service and the admin controller', async () => {
     let builder = Test.createTestingModule({
-      imports: [FakeConnectionModule, ProgrammeRulesModule],
+      imports: [
+        FakeConnectionModule,
+        AdminGuardAccountsModule,
+        ProgrammeRulesModule,
+      ],
     })
       .overrideProvider(EmailService)
       .useValue({ sendEmail: jest.fn() });
@@ -76,7 +81,11 @@ describe('ProgrammeRulesModule wiring (#3130 slice D)', () => {
     const records = { token: 'records' };
     const offers = { token: 'offers' };
     let builder = Test.createTestingModule({
-      imports: [FakeConnectionModule, ProgrammeRulesModule],
+      imports: [
+        FakeConnectionModule,
+        AdminGuardAccountsModule,
+        ProgrammeRulesModule,
+      ],
     })
       .overrideProvider(EmailService)
       .useValue({ sendEmail: jest.fn() });

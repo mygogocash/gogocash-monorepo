@@ -16,6 +16,7 @@ import { changedRowsIn } from 'src/test-support/recorded-rows';
 import { summarizeMongoCommand } from 'src/test-support/recorded-service-call';
 
 import { PartnerListsModule } from './partner-lists.module';
+import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
 
 /**
  * #6402 Part 29: what `/admin/partner-lists` answers, which rows it changes
@@ -280,7 +281,7 @@ describeLocalMongo(
       'admin-partner-lists',
       baseMongoUri!,
       {
-        modules: [PartnerListsModule],
+        modules: [AdminGuardAccountsModule, PartnerListsModule],
         guards: [AuthAdminGuard],
         user: caller,
         env: { JWT_ADMIN_SECRET: 'recorded-secret' },

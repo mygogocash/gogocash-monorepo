@@ -713,3 +713,9 @@ Web `posthog-js` sets `api_host: "/ingest"`. **Do not** add an equivalent proxy 
 - **Partner Program**: after setting `OPTIMISE_POSTBACK_SECRET` / `ACCESSTRADE_POSTBACK_SECRET`, append `?token=<secret>` (or `&token=`) on the vendor postback URL in each network's portal. `PARTNER_SIGNING_KEK` is required only for HMAC signing-secret envelope encrypt/decrypt; leave unset to keep that path unavailable. Per-partner kill switch is exact-string `PARTNER_<KEY>_ENABLED=false` (e.g. `PARTNER_MINIPAY_ENABLED=false`).
 - **Admin "boots ≠ works"**: without `NEXTAUTH_SECRET` the Next.js server binds the port (looks deployed) but
   every protected route redirects to `/signin` — the admin is unusable.
+
+## Services this matrix does not cover
+
+This matrix covers `gogocash-api`, `gogocash-worker`, `gogocash-admin` and `app-web`. The Railway project also holds the `mongo-backup` cron service and, in the preview environment, `gogocash-api-preview`, `gogocash-admin-preview`, `gogocash-app-preview` (deployed from a GHCR image) and `mongo-preview`. In Railway, and in the drift and lane scripts, the customer web service is named `@gogocash/mobile`.
+
+The [Railway exit dependency register](./railway-exit-register.md) (S1, docs only) maps each of those services: start command, Dockerfile, config file, docs, CI paths and variable names (names only, read from code). It also lists the Railway-injected names and reference variables, and marks what is pending. It is a record and not a source for setting values: this matrix stays the place for what a variable does.

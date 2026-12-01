@@ -49,6 +49,7 @@ import {
   type Around,
   type Row,
 } from './testing/activity-recording-kit';
+import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
 
 /**
  * #6402 Part 2: what `AdminActivityService` returns, writes, logs and tells
@@ -475,6 +476,7 @@ describeLocalMongo(
             { retryAttempts: 0, monitorCommands: true },
           ),
           AdminActivityModule,
+          AdminGuardAccountsModule,
         ],
       })
         .overrideGuard(AuthAdminGuard)

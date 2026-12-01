@@ -23,6 +23,12 @@
  *   error. A missing row is null.
  */
 
+import type { Types } from 'mongoose';
+
+import type { User } from './schemas/user.schema';
+
+export type UserAccountReadRow = Partial<User> & { _id: Types.ObjectId };
+
 export type UserAccountWriteOptions = {
   upsert?: boolean;
   returnDocument?: 'before' | 'after';
@@ -33,6 +39,37 @@ export type UserAccountWriteOptions = {
 export type UserAccountProjection = Readonly<Record<string, 1>>;
 
 export abstract class UserAccountPort {
+  /** All hydrated matches in store order, as plain rows. */
+  abstract findMany(
+    filter: Record<string, unknown>,
+    projection?: UserAccountProjection,
+  ): Promise<UserAccountReadRow[]>;
+
+  /** All projected matches as stored, including legacy field types. */
+  abstract findManyLean(
+    filter: Record<string, unknown>,
+    projection: UserAccountProjection,
+  ): Promise<Record<string, unknown>[]>;
+
+  /** The projected account as stored, or null when absent. */
+  abstract findByIdLean(
+    id: unknown,
+    projection: UserAccountProjection,
+  ): Promise<Record<string, unknown> | null>;
+
+  /** Update the first match, preserving store errors and ignoring a miss. */
+  abstract updateOne(
+    filter: Record<string, unknown>,
+    update: Record<string, unknown>,
+    options?: { strict: false },
+  ): Promise<void>;
+
+  /** Update all matches, preserving store errors and ignoring a miss. */
+  abstract updateMany(
+    filter: Record<string, unknown>,
+    update: Record<string, unknown>,
+  ): Promise<void>;
+
   /** `findOne(filter)`, unprojected. */
   abstract findOne(
     filter: Record<string, unknown>,

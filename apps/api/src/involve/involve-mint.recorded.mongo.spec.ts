@@ -38,6 +38,7 @@ import { TrackingTapService } from 'src/tracking-tap/tracking-tap.service';
 import { involveGeneralDestinationHash } from './involve-general-destination';
 import { InvolveModule } from './involve.module';
 import { InvolveService } from './involve.service';
+import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
 
 /**
  * randomUUID names the mint reservation's owner and attempt (two draws per
@@ -2056,7 +2057,11 @@ describeLocalMongo(
 
     const caller: Record<string, unknown> = { sub: MEMBER.toHexString() };
     const started = useRecordedApp('involve-mint', baseMongoUri!, {
-      modules: [InvolveModule, AnalyticsStandInModule],
+      modules: [
+        AdminGuardAccountsModule,
+        InvolveModule,
+        AnalyticsStandInModule,
+      ],
       guards: [
         FirebaseAuthGuard,
         TermsAcceptanceGuard,

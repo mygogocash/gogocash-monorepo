@@ -28,6 +28,7 @@ import { AdminRegion } from '../../scope/admin-region.schema';
 import { UserAdmin } from '../../user-admin/schemas/user-admin.schema';
 import { AdminActivityModule } from '../admin-activity.module';
 import { AdminActivityEvent } from '../schemas/admin-activity-event.schema';
+import { withAdminGuardAccounts } from 'src/admin/user-admin/testing/with-admin-guard-accounts';
 
 /**
  * #6402 Part 2: the ids, rows and effects the three recorded specs of the
@@ -496,7 +497,7 @@ export function useActivityRoutes(
   ];
   const auditLog = () => [collectionOf(AdminActivityEvent.name)];
   const { replay, connection, server } = useAdminSlice(name, mongoUri, {
-    module: AdminActivityModule,
+    module: withAdminGuardAccounts(AdminActivityModule),
     guards: [AuthAdminGuard],
     user: caller,
     providers: options.providers,
