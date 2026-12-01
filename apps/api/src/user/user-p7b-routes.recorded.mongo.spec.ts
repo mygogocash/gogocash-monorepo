@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { MongooseModule, getModelToken } from '@nestjs/mongoose';
 import mongoose, { Types, type Connection } from 'mongoose';
 
+import { ADMIN_ACTIVITY_PORT_PROVIDER } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -584,6 +585,7 @@ function attachClosureHandlers(
   providers: [
     UserService,
     AdminActivityService,
+    ADMIN_ACTIVITY_PORT_PROVIDER,
     analyticsProvider,
     ...sharedProviders,
   ],
@@ -609,6 +611,7 @@ class UserP7bRoutesRecordedModule {
   providers: [
     UserService,
     AdminActivityService,
+    ADMIN_ACTIVITY_PORT_PROVIDER,
     analyticsProvider,
     ...sharedProviders,
   ],
@@ -629,7 +632,12 @@ class UserP7bRoutesWithoutOptionalModule {
     ]),
   ],
   controllers: [UserController],
-  providers: [UserService, AdminActivityService, ...sharedProviders],
+  providers: [
+    UserService,
+    AdminActivityService,
+    ADMIN_ACTIVITY_PORT_PROVIDER,
+    ...sharedProviders,
+  ],
 })
 class UserP7bRoutesWithoutClaimModule {
   constructor(private readonly userService: UserService) {

@@ -4,6 +4,7 @@ import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import mongoose, { Types, type Connection } from 'mongoose';
 
+import { ADMIN_ACTIVITY_PORT_PROVIDER } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -59,7 +60,12 @@ import { StuckReservationAdminService } from './stuck-reservation-admin.service'
     AdminScopeModule,
   ],
   controllers: [StuckReservationAdminController],
-  providers: [StuckReservationAdminService, AdminActivityService, RolesGuard],
+  providers: [
+    StuckReservationAdminService,
+    AdminActivityService,
+    ADMIN_ACTIVITY_PORT_PROVIDER,
+    RolesGuard,
+  ],
 })
 class StuckReservationRecordedModule {}
 

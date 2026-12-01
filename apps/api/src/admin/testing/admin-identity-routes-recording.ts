@@ -28,6 +28,7 @@ import type {
 } from 'src/test-support/recorded-response';
 import { UserService } from 'src/user/user.service';
 import { JobService } from 'src/withdraw/cronjob/job.service';
+import { ADMIN_ACTIVITY_PORT_PROVIDER } from '../activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -287,6 +288,7 @@ const unusedDependencies = [
     AdminService,
     UserAdminService,
     AdminActivityService,
+    ADMIN_ACTIVITY_PORT_PROVIDER,
     AdminInviteService,
     AdminLoginLockout,
     AdminRoleService,

@@ -2,7 +2,7 @@
 
 {"file":"apps/api/src/accesstrade/accesstrade.port.contract.ts","countedUses":[{"kind":"upsert","enclosing":"syncUpdate","count":1}]}
 
-{"file":"apps/api/src/admin/activity/admin-activity.service.ts","countedUses":[{"kind":"pattern-match","enclosing":"AdminActivityService.buildFilter","count":3}]}
+{"file":"apps/api/src/admin/activity/admin-activity.mongo.adapter.ts","countedUses":[{"kind":"pattern-match","enclosing":"eventsFilter","count":3}]}
 
 {"file":"apps/api/src/admin/activity/schemas/admin-activity-event.schema.ts","expiryIndexes":[{"enclosing":"(module)","ordinal":1,"on":"AdminActivityEventSchema","fields":["expire_at"],"time":"0","resolvedTime":"0","partialFilter":""}],"countedUses":[{"kind":"free-form-field","enclosing":"AdminActivityEvent","count":1}]}
 

@@ -1,6 +1,7 @@
 import { HttpException } from '@nestjs/common';
 import mongoose, { type Connection, type Model, Types } from 'mongoose';
 
+import { MongoAdminActivityAdapter } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -115,7 +116,9 @@ describeLocalMongo(
         unused as never, // conversion: a plain credit reads none
         unused as never, // withdraw
         walletAdjustmentModel as never,
-        new AdminActivityService(activityModel as never),
+        new AdminActivityService(
+          new MongoAdminActivityAdapter(activityModel as never),
+        ),
         unused as never, // withdrawService: only a debit checks the balance
         connection as never,
         undefined, // offerModel: a plain credit names no order

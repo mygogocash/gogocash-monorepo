@@ -3,6 +3,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 import mongoose, { type Connection } from 'mongoose';
 import request from 'supertest';
 
+import { ADMIN_ACTIVITY_PORT_PROVIDER } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -158,6 +159,7 @@ const reads = partnerRereadStandIn(() => conversionRows());
   providers: [
     AdminMoneyOperationsService,
     AdminActivityService,
+    ADMIN_ACTIVITY_PORT_PROVIDER,
     RolesGuard,
     captured.provider,
     { provide: AdminService, useValue: {} },

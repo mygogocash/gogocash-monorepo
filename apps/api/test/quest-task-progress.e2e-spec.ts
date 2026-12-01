@@ -103,6 +103,7 @@ import {
   AdminRegion,
   AdminRegionSchema,
 } from '../src/admin/scope/admin-region.schema';
+import { ADMIN_ACTIVITY_PORT_PROVIDER } from '../src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from '../src/admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -651,6 +652,7 @@ suite('Quest task-v2 — real MongoDB 8 rs0', () => {
         MEMBERSHIP_PORT_PROVIDER,
         TRANSACTION_PORT_PROVIDER,
         AdminActivityService,
+        ADMIN_ACTIVITY_PORT_PROVIDER,
         CountriesService,
         COUNTRIES_PORT_PROVIDER,
         MARKET_AVAILABILITY_PORT_PROVIDER,

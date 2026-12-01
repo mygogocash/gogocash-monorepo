@@ -2,6 +2,7 @@ import { BadRequestException, Logger } from '@nestjs/common';
 import { MAINTENANCE_WRITES_FROZEN_ENV } from 'src/common/maintenance-gate';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
+import { ADMIN_ACTIVITY_PORT_PROVIDER } from './admin-activity.mongo.adapter';
 import { AdminActivityService } from './admin-activity.service';
 import { AdminActivityEvent } from './schemas/admin-activity-event.schema';
 
@@ -34,6 +35,7 @@ describe('AdminActivityService', () => {
     const moduleRef: TestingModule = await Test.createTestingModule({
       providers: [
         AdminActivityService,
+        ADMIN_ACTIVITY_PORT_PROVIDER,
         {
           provide: getModelToken(AdminActivityEvent.name),
           useValue: activityModel,

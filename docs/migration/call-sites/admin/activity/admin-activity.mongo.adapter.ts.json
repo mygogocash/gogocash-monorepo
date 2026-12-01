@@ -1,14 +1,14 @@
 {
-  "file": "admin/activity/admin-activity.service.ts",
+  "file": "admin/activity/admin-activity.mongo.adapter.ts",
   "module": "admin/activity",
-  "calls": 10,
+  "calls": 9,
   "inTransaction": 1,
-  "moved": false,
+  "moved": true,
   "locked": false,
   "models": [
     {
       "model": "AdminActivityEvent",
-      "calls": 10,
+      "calls": 9,
       "passingSession": 1
     }
   ]

@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import mongoose, { type Connection, type Model, Types } from 'mongoose';
 
+import { MongoAdminActivityAdapter } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -188,7 +189,9 @@ describeLocalMongo(
         withdrawModel,
         userModel,
         connection,
-        adminActivity: new AdminActivityService(activityModel as never),
+        adminActivity: new AdminActivityService(
+          new MongoAdminActivityAdapter(activityModel as never),
+        ),
         gogopassBenefitRedemptionModel: gogopass,
         withdrawFeeCouponRedemptionModel: couponRedemptions,
         withdrawFeeCouponModel: coupons,

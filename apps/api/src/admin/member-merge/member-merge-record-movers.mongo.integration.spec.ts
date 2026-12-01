@@ -51,6 +51,7 @@ import {
   WithdrawMethod,
   WithdrawMethodSchema,
 } from 'src/withdraw/schemas/withdrawMethod.schema';
+import { MongoAdminActivityAdapter } from '../activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -177,7 +178,9 @@ describeWithMongo(
         memberMergeModel: models.merges,
         withdrawModel: models.withdraws,
         membershipModel: models.memberships,
-        adminActivity: new AdminActivityService(models.activity),
+        adminActivity: new AdminActivityService(
+          new MongoAdminActivityAdapter(models.activity),
+        ),
         movers: [...movers, cStandIn],
         moverModels,
       };
@@ -1275,7 +1278,9 @@ describeWithMongo(
             conversions: models.conversions,
             walletAdjustments: models.walletAdjustments,
           },
-          adminActivity: new AdminActivityService(models.activity),
+          adminActivity: new AdminActivityService(
+            new MongoAdminActivityAdapter(models.activity),
+          ),
         },
         new Date(NOW.getTime() + MEMBER_MERGE_LATE_SWEEP_SETTLE_MS + 60_000),
       );
@@ -1321,7 +1326,9 @@ describeWithMongo(
             conversions: models.conversions,
             walletAdjustments: models.walletAdjustments,
           },
-          adminActivity: new AdminActivityService(models.activity),
+          adminActivity: new AdminActivityService(
+            new MongoAdminActivityAdapter(models.activity),
+          ),
         },
         new Date(NOW.getTime() + MEMBER_MERGE_LATE_SWEEP_SETTLE_MS + 60_000),
       );
@@ -1453,7 +1460,9 @@ describeWithMongo(
               conversions: overrides.conversions ?? models.conversions,
               walletAdjustments: models.walletAdjustments,
             },
-            adminActivity: new AdminActivityService(models.activity),
+            adminActivity: new AdminActivityService(
+              new MongoAdminActivityAdapter(models.activity),
+            ),
             batchSize: overrides.batchSize,
           },
           now,

@@ -12,6 +12,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { map } from 'rxjs';
 import mongoose, { Types, type Connection, type Model } from 'mongoose';
 
+import { ADMIN_ACTIVITY_PORT_PROVIDER } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -152,6 +153,7 @@ class SortedStatusKeys implements NestInterceptor {
     TRANSACTION_PORT_PROVIDER,
     MissingOrderPartnerTracer,
     AdminActivityService,
+    ADMIN_ACTIVITY_PORT_PROVIDER,
     RolesGuard,
     { provide: APP_INTERCEPTOR, useClass: SortedStatusKeys },
   ],

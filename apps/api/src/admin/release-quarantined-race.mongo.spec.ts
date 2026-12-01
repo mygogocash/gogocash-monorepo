@@ -30,6 +30,7 @@ import {
   ConversionSchema,
 } from 'src/withdraw/schemas/conversion.schema';
 
+import { MongoAdminActivityAdapter } from './activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from './activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -169,7 +170,9 @@ describeLocalMongo(
       Object.assign(service as unknown as Record<string, unknown>, {
         conversionModel,
         conversionIngest: ingest,
-        adminActivity: new AdminActivityService(activityModel as never),
+        adminActivity: new AdminActivityService(
+          new MongoAdminActivityAdapter(activityModel as never),
+        ),
         logger: { warn: jest.fn(), log: jest.fn(), error: jest.fn() },
       });
       return service;
@@ -399,7 +402,9 @@ describeLocalMongo(
         adminService,
         ingest,
         unused as never,
-        new AdminActivityService(activityModel as never),
+        new AdminActivityService(
+          new MongoAdminActivityAdapter(activityModel as never),
+        ),
         unused as never,
       );
       const realIngest = lifecycle.ingest.bind(lifecycle);

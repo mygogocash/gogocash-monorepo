@@ -424,6 +424,11 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // modules that list the guard; the connection is injected only inside the
   // adapter (admin/user-admin, already listed). No named exception.
   'admin/jwt-auth-admin.guard.ts',
+  // #6402 Part 3: the admin audit log. AdminActivityService reads and writes
+  // the log only through AdminActivityPort; AdminActivityEvent is injected
+  // only inside the adapter. A caller's MongoDB session reaches the port as
+  // a token (open transaction) or as the session the insert goes on (idle).
+  'admin/activity',
 ]);
 
 /**
