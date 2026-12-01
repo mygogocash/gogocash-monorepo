@@ -34,6 +34,7 @@ import {
   accountDeletionRequestFilter,
   accountDeletionRequestUpdate,
 } from './account-deletion-schedule';
+import { MERGED_LIST_PROJECTION } from './merged-account';
 import { RETIRED_PASSWORD_UIDS_INDEX } from './retired-password-uids-index.migration';
 import { User, UserSchema } from './schemas/user.schema';
 import type {
@@ -176,6 +177,532 @@ export function describeUserAccountPortContract(
 
   describe(`UserAccountPort (${name})`, () => {
     beforeEach(() => harness.reset());
+
+    describe('Part 7b-2 account erasure', () => {
+      const at = new Date('2099-01-15T17:30:00.000Z');
+      const before = new Date(at.getTime() - 1);
+      const after = new Date(at.getTime() + 1);
+      const ids = [THIRD, MEMBER, OTHER];
+      const due = {
+        deletion_scheduled_for: { $lte: at, $ne: null },
+        anonymized_at: null,
+      };
+      const retry = {
+        $or: [
+          { 'firebase_uids_pending_delete.0': { $exists: true } },
+          { firebase_uid_pending_delete: { $type: 'string' } },
+          { 'firebase_phones_pending_lookup.0': { $exists: true } },
+        ],
+      };
+      const retryProjection = {
+        firebase_uids_pending_delete: 1,
+        firebase_uid_pending_delete: 1,
+        firebase_phones_pending_lookup: 1,
+        id_firebase: 1,
+        id_google: 1,
+        id_facebook: 1,
+        id_password: 1,
+      } as const;
+      const links = {
+        _id: 1,
+        merged_into_user_id: 1,
+        merged_account_ids: 1,
+        deletion_follows_user_id: 1,
+      } as const;
+      const deletionState = {
+        deletion_scheduled_for: 1,
+        anonymized_at: 1,
+      } as const;
+      const row = (_id: Types.ObjectId, fields: Row = {}): Row => ({
+        _id,
+        id_firebase: `fixture-${String(_id)}`,
+        ...fields,
+      });
+
+      it('reads due accounts through the inclusive cut-off in stored order, with legacy fields', async () => {
+        const atCutoff = row(OTHER, {
+          deletion_scheduled_for: at,
+          id_card: 'legacy-id',
+          firebase_uids_pending_delete: 'fixture-legacy-queued-login',
+          verified_phone_e164: 66000000011,
+        });
+        const beforeCutoff = row(THIRD, {
+          deletion_scheduled_for: before,
+          anonymized_at: null,
+        });
+        await seedAll(
+          atCutoff,
+          beforeCutoff,
+          row(MEMBER, { deletion_scheduled_for: after }),
+          row(NOBODY, { deletion_scheduled_for: null }),
+          row(new Types.ObjectId(), {
+            deletion_scheduled_for: before,
+            anonymized_at: before,
+          }),
+          row(new Types.ObjectId()),
+        );
+        const found = await harness.port().findMany(due);
+        expectPlainRow(found);
+        expect(found).toStrictEqual([
+          hydratedRow(atCutoff),
+          hydratedRow(beforeCutoff),
+        ]);
+      });
+
+      it('reads only listed, non-anonymized closed accounts', async () => {
+        const member = row(MEMBER);
+        await seedAll(
+          row(THIRD),
+          member,
+          row(OTHER, { anonymized_at: before }),
+        );
+        const found = await harness.port().findMany({
+          _id: { $in: [MEMBER, OTHER] },
+          anonymized_at: null,
+        });
+        expectPlainRow(found);
+        expect(found).toStrictEqual([hydratedRow(member)]);
+      });
+
+      it.each([
+        { firebase_uids_pending_delete: ['queued-login'] },
+        { firebase_uid_pending_delete: 'legacy-login' },
+        { firebase_phones_pending_lookup: ['queued-phone'] },
+      ])(
+        'retries a row matching only %j and keeps the seven-field projection',
+        async (pending) => {
+          const projected = {
+            _id: MEMBER,
+            id_firebase: 'primary-login',
+            id_google: 'google-login',
+            id_facebook: 'facebook-login',
+            id_password: 'password-login',
+            firebase_uids_pending_delete: [],
+            firebase_uid_pending_delete: null,
+            firebase_phones_pending_lookup: [],
+            ...pending,
+          };
+          await seedAll(
+            row(THIRD, {
+              firebase_uids_pending_delete: [],
+              firebase_uid_pending_delete: 4,
+            }),
+            { ...projected, id_card: 'outside-projection' },
+            row(OTHER, { firebase_phones_pending_lookup: [] }),
+          );
+          const found = await harness.port().findMany(retry, retryProjection);
+          expectPlainRow(found);
+          expect(found).toStrictEqual([projected]);
+        },
+      );
+
+      it('hydrates the retry projection for a row matched by its legacy login marker', async () => {
+        const projected = row(MEMBER, {
+          firebase_uid_pending_delete: 'fixture-legacy-login',
+          firebase_phones_pending_lookup: 'fixture-queued-phone',
+        });
+        await harness.seed({ ...projected, id_card: 'outside-projection' });
+
+        const found = await harness.port().findMany(retry, retryProjection);
+        const expected = OfflineUser.hydrate(structuredCopy(projected), {
+          _id: 1,
+          ...retryProjection,
+        }).toObject();
+
+        expectPlainRow(found);
+        expect(found).toStrictEqual([expected]);
+      });
+
+      it('reads every due merge link as stored, including the last malformed pointer', async () => {
+        await seedAll(
+          row(THIRD),
+          row(MEMBER, { merged_account_ids: [THIRD] }),
+          row(OTHER, {
+            merged_into_user_id: 'fixture-invalid-link',
+            deletion_follows_user_id: String(MEMBER),
+          }),
+        );
+        const found = await harness
+          .port()
+          .findManyLean({ _id: { $in: [MEMBER, OTHER] } }, links);
+        expectPlainRow(found);
+        expect(found).toStrictEqual([
+          { _id: MEMBER, merged_account_ids: [THIRD] },
+          {
+            _id: OTHER,
+            merged_into_user_id: 'fixture-invalid-link',
+            deletion_follows_user_id: String(MEMBER),
+          },
+        ]);
+      });
+
+      /*
+       * Fix round 2 (M2): two listed rows, and an unlisted row on each side of
+       * them whose pointer and deletion state the listed rows do not have. A
+       * read that drops the id list answers the unlisted rows, here and in
+       * the miss.
+       */
+      it('reads closed-account list projections of the listed ids only, without hydrating stored dates or pointers', async () => {
+        const later = new Types.ObjectId();
+        await seedAll(
+          row(THIRD, {
+            merged_into_user_id: MEMBER,
+            deletion_requested_at: before,
+            merged_account_ids: [OTHER],
+          }),
+          row(MEMBER, {
+            merged_into_user_id: 'fixture-invalid-link',
+            anonymized_at: at.toISOString(),
+            deletion_requested_at: before.toISOString(),
+            merged_account_ids: [OTHER],
+          }),
+          row(OTHER, {
+            merged_into_user_id: MEMBER,
+            deletion_requested_at: null,
+          }),
+          row(later, {
+            merged_into_user_id: OTHER,
+            anonymized_at: before,
+            merged_account_ids: [MEMBER],
+          }),
+        );
+        const port = harness.port();
+        const found = await port.findManyLean(
+          { _id: { $in: [MEMBER, OTHER] } },
+          MERGED_LIST_PROJECTION,
+        );
+        expectPlainRow(found);
+        expect(found).toStrictEqual([
+          {
+            _id: MEMBER,
+            merged_into_user_id: 'fixture-invalid-link',
+            anonymized_at: at.toISOString(),
+            deletion_requested_at: before.toISOString(),
+            merged_account_ids: [OTHER],
+          },
+          {
+            _id: OTHER,
+            merged_into_user_id: MEMBER,
+            deletion_requested_at: null,
+          },
+        ]);
+        expect(
+          await port.findManyLean(
+            { _id: { $in: [NOBODY] } },
+            MERGED_LIST_PROJECTION,
+          ),
+        ).toStrictEqual([]);
+      });
+
+      it('reads the kept account state by id without hydrating stored dates', async () => {
+        await seedAll(
+          row(THIRD),
+          row(OTHER),
+          row(MEMBER, {
+            deletion_scheduled_for: at.toISOString(),
+            anonymized_at: before.toISOString(),
+          }),
+        );
+        const found = await harness.port().findByIdLean(MEMBER, deletionState);
+        expectPlainRow(found);
+        expect(found).toStrictEqual({
+          _id: MEMBER,
+          deletion_scheduled_for: at.toISOString(),
+          anonymized_at: before.toISOString(),
+        });
+      });
+
+      it.each([true, false])(
+        'replaces or clears the pending login list (remaining=%s)',
+        async (remaining) => {
+          const fields = {
+            firebase_uids_pending_delete: ['old'],
+            firebase_uid_pending_delete: 'legacy',
+          };
+          await seedAll(...ids.map((id) => row(id, fields)));
+          const update = remaining
+            ? {
+                $set: { firebase_uids_pending_delete: ['still-waiting'] },
+                $unset: { firebase_uid_pending_delete: '' },
+              }
+            : {
+                $unset: {
+                  firebase_uids_pending_delete: '',
+                  firebase_uid_pending_delete: '',
+                },
+              };
+          const result = await write(async (port) => {
+            expect(
+              await port.updateOne({ _id: MEMBER }, update),
+            ).toBeUndefined();
+            return null;
+          });
+          expectCommitted(
+            rowOf(result.rows, MEMBER),
+            row(
+              MEMBER,
+              remaining
+                ? { firebase_uids_pending_delete: ['still-waiting'] }
+                : {},
+            ),
+            result,
+          );
+          expect(rowOf(result.rows, THIRD)).toStrictEqual(row(THIRD, fields));
+          expect(rowOf(result.rows, OTHER)).toStrictEqual(row(OTHER, fields));
+        },
+      );
+
+      it.each(['anonymized_at', 'deletion_requested_at'])(
+        'does not stamp a member already marked by %s',
+        async (field) => {
+          const filter = {
+            _id: MEMBER,
+            anonymized_at: null,
+            deletion_requested_at: null,
+          };
+          const update = {
+            $set: {
+              deletion_requested_at: at,
+              deletion_scheduled_for: at,
+              deletion_follows_user_id: OTHER,
+            },
+          };
+          const blocked = [
+            row(THIRD),
+            row(MEMBER, { [field]: before }),
+            row(OTHER),
+          ];
+          await seedAll(...blocked);
+          await harness.port().updateOne(filter, update);
+          expect(await harness.stored()).toStrictEqual(blocked);
+          await harness.reset();
+          await seedAll(...ids.map((id) => row(id)));
+          const result = await write(async (port) => {
+            await port.updateOne(filter, update);
+            return null;
+          });
+          expectCommitted(
+            rowOf(result.rows, MEMBER),
+            row(MEMBER, update.$set),
+            result,
+          );
+          expect(rowOf(result.rows, THIRD)).toStrictEqual(row(THIRD));
+          expect(rowOf(result.rows, OTHER)).toStrictEqual(row(OTHER));
+        },
+      );
+
+      it.each([true, false])(
+        'anonymizes and releases the grant with legacy removal controlled by strict=false (%s)',
+        async (strictFalse) => {
+          const provenance = {
+            mycashback_linked_at: before,
+            mycashback_linked_by: 'synthetic-operation',
+          };
+          const legacy = { id_card: 'legacy-id', passport: 'legacy-passport' };
+          await seedAll(
+            row(THIRD, legacy),
+            row(MEMBER, {
+              ...provenance,
+              ...legacy,
+              mycashback_linked_ids: [NOBODY],
+              id_password: 'login',
+            }),
+            row(OTHER, legacy),
+          );
+          const update = {
+            $set: {
+              anonymized_at: at,
+              mycashback_linked_ids: [],
+              mycashback_link_released_at: at,
+            },
+            $unset: { id_card: '', passport: '', id_password: '' },
+          };
+          const result = await write(async (port) => {
+            if (strictFalse)
+              await port.updateOne({ _id: MEMBER }, update, { strict: false });
+            else await port.updateOne({ _id: MEMBER }, update);
+            return null;
+          });
+          expectCommitted(
+            rowOf(result.rows, MEMBER),
+            row(MEMBER, {
+              ...provenance,
+              ...update.$set,
+              ...(strictFalse ? {} : legacy),
+            }),
+            result,
+          );
+          expect(rowOf(result.rows, THIRD)).toStrictEqual(row(THIRD, legacy));
+          expect(rowOf(result.rows, OTHER)).toStrictEqual(row(OTHER, legacy));
+        },
+      );
+
+      const takeBack = {
+        $set: { deletion_requested_at: null, deletion_scheduled_for: null },
+        $unset: { deletion_follows_user_id: '' },
+      };
+
+      it('takes back every listed live follower of this kept account only', async () => {
+        const stamped = {
+          deletion_requested_at: at,
+          deletion_scheduled_for: at,
+          deletion_follows_user_id: OTHER,
+        };
+        const untouched = [
+          row(THIRD, stamped),
+          row(NOBODY, { ...stamped, anonymized_at: before }),
+          row(OTHER, { ...stamped, deletion_follows_user_id: THIRD }),
+        ];
+        const later = new Types.ObjectId();
+        await seedAll(...untouched, row(MEMBER, stamped), row(later, stamped));
+        const result = await write(async (port) => {
+          expect(
+            await port.updateMany(
+              {
+                _id: { $in: [MEMBER, NOBODY, OTHER, later] },
+                anonymized_at: null,
+                deletion_follows_user_id: OTHER,
+              },
+              takeBack,
+            ),
+          ).toBeUndefined();
+          return null;
+        });
+        for (const id of [MEMBER, later])
+          expectCommitted(
+            rowOf(result.rows, id),
+            row(id, takeBack.$set),
+            result,
+          );
+        for (const decoy of untouched)
+          expect(rowOf(result.rows, decoy._id as Types.ObjectId)).toStrictEqual(
+            decoy,
+          );
+      });
+
+      /*
+       * Fix round 2 (M3): every phase also stores a live member whose
+       * verified and mobile values hold another number. A read that loses the
+       * number's `$or` finds that member and answers true in the erased and
+       * self phases.
+       */
+      it.each([
+        { verified_phone_e164: '+66000000011' },
+        { mobile: '+66000000011' },
+        { mobile: '0000000011' },
+      ])(
+        'recognizes a live holder through %j, excluding self, erased accounts and other numbers',
+        async (claim) => {
+          const filter = {
+            _id: { $ne: MEMBER },
+            anonymized_at: null,
+            $or: [
+              { verified_phone_e164: '+66000000011' },
+              { mobile: { $in: ['+66000000011', '0000000011'] } },
+            ],
+          };
+          const otherNumber = row(new Types.ObjectId(), {
+            verified_phone_e164: '+66000000022',
+            mobile: '0000000022',
+          });
+          const heldWith = async (holder: Row) => {
+            await harness.reset();
+            await seedAll(otherNumber, holder);
+            return harness.port().exists(filter);
+          };
+          expect(
+            await heldWith(row(THIRD, { ...claim, anonymized_at: at })),
+          ).toBe(false);
+          expect(await heldWith(row(OTHER, claim))).toBe(true);
+          expect(await heldWith(row(MEMBER, claim))).toBe(false);
+          expect(await heldWith(row(THIRD, claim))).toBe(true);
+        },
+      );
+
+      it.each(LOGIN_FIELDS)(
+        'does not count self or an erased holder for %s',
+        async (field) => {
+          const filter = {
+            _id: { $ne: MEMBER },
+            anonymized_at: null,
+            $or: LOGIN_FIELDS.map((key) => ({ [key]: 'fixture-shared-login' })),
+          };
+          await seedAll(row(MEMBER, { [field]: 'fixture-shared-login' }));
+          expect(await harness.port().exists(filter)).toBe(false);
+          await harness.reset();
+          await harness.seed(
+            row(THIRD, { [field]: 'fixture-shared-login', anonymized_at: at }),
+          );
+          expect(await harness.port().exists(filter)).toBe(false);
+          await harness.reset();
+          await harness.seed(row(OTHER, { [field]: 'fixture-shared-login' }));
+          expect(await harness.port().exists(filter)).toBe(true);
+        },
+      );
+
+      it('excludes self and recognizes the same avatar on a legacy erased holder', async () => {
+        const filter = { _id: { $ne: MEMBER }, avatar_url: 'fixture-avatar' };
+        await seedAll(
+          row(MEMBER, { avatar_url: 'fixture-avatar' }),
+          row(OTHER, { avatar_url: 'different-avatar' }),
+        );
+        expect(await harness.port().exists(filter)).toBe(false);
+        await harness.seed(
+          row(THIRD, { avatar_url: 'fixture-avatar', anonymized_at: at }),
+        );
+        expect(await harness.port().exists(filter)).toBe(true);
+      });
+
+      const missing = { _id: NOBODY };
+      const schedule = { $set: { deletion_scheduled_for: at } };
+
+      it('answers empty reads and leaves rows untouched when there is no match', async () => {
+        const original = ids.map((id) => row(id));
+        await seedAll(...original);
+        const port = harness.port();
+        expect(await port.findMany(missing)).toStrictEqual([]);
+        expect(await port.findManyLean(missing, links)).toStrictEqual([]);
+        expect(await port.findByIdLean(NOBODY, deletionState)).toBeNull();
+        expect(await port.exists(missing)).toBe(false);
+        expect(await port.updateOne(missing, schedule)).toBeUndefined();
+        expect(await port.updateMany(missing, schedule)).toBeUndefined();
+        expect(await harness.stored()).toStrictEqual(original);
+      });
+
+      const failures: Array<
+        [string, (port: UserAccountPort) => Promise<unknown>]
+      > = [
+        ['findMany', (port) => port.findMany(due, retryProjection)],
+        ['findManyLean', (port) => port.findManyLean(missing, links)],
+        ['findByIdLean', (port) => port.findByIdLean(NOBODY, deletionState)],
+        ['exists', (port) => port.exists(missing)],
+        [
+          'updateOne',
+          (port) => port.updateOne(missing, schedule, { strict: false }),
+        ],
+        ['updateMany', (port) => port.updateMany(missing, schedule)],
+      ];
+      it.each(failures)('%s propagates the store error', async (_, run) => {
+        await expect(run(harness.brokenPort())).rejects.toMatchObject({
+          name: 'MongoServerError',
+          message: 'users store is down',
+        });
+      });
+
+      it.each(['updateOne', 'updateMany'] as const)(
+        '%s propagates a refused write and leaves the row intact',
+        async (method) => {
+          const original = row(MEMBER);
+          await harness.seed(original);
+          await harness.refuseScheduleWrites(async () => {
+            await expect(
+              harness.port()[method]({ _id: MEMBER }, schedule),
+            ).rejects.toMatchObject({ name: 'MongoServerError', code: 121 });
+          });
+          expect(await harness.stored()).toStrictEqual([original]);
+        },
+      );
+    });
 
     describe('Part 7b-1 account routes', () => {
       const member = {

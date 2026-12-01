@@ -74,6 +74,7 @@ import { UserMyCashback } from './schemas/user-my-cashback.schema';
 import { User, UserSchema } from './schemas/user.schema';
 import { SpendDataErasureService } from './spend-data-erasure.service';
 import { USER_ACCOUNT_PORT_PROVIDER } from './user-account.mongo.adapter';
+import { USER_ERASURE_PORT_PROVIDER } from './user-erasure.mongo.adapter';
 import { UserIdentityService } from './user-identity.service';
 import { UserService } from './user.service';
 
@@ -384,6 +385,7 @@ describeMongo('UserService account erasure before the Part 7b move', () => {
     const common = [
       UserService,
       USER_ACCOUNT_PORT_PROVIDER,
+      USER_ERASURE_PORT_PROVIDER,
       ...models.map((model) => ({
         provide: getModelToken(model.modelName),
         useValue: model,
