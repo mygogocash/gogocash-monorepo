@@ -217,7 +217,9 @@ Any other PR may pass on CodeRabbit and Greptile plus the green CI gate.
   Opus is the default. A PR goes to the bots only when every file is on the
   bots-only list (`BOTS_ONLY_GLOBS`: docs and markdown, tests, specs and
   their fixtures, copy and translations, styles, images and fonts, and the
-  UI kit folders) and no check below fires. Kit files that show a secret,
+  UI kit folders; from the public folders only images and fonts, so the
+  service worker, app-link files, HTML shells and manifests go to Opus) and
+  no check below fires. Kit files that show a secret,
   read the session, send a request, map a sign-in or money error, or show an
   amount (`KIT_OPUS_GLOBS`, by file and by name) still go to Opus. Opus when any file is off that
   list, is founder-locked or risk tier high

@@ -296,3 +296,20 @@ test('migrations, data access and schema files go to Opus', async () => {
   // Migration notes under docs/ stay with the bots, as all docs do.
   assert.equal((await route(['docs/migration/call-sites/user/user-account.mongo.adapter.ts.json'], REPO)).route, 'bots');
 });
+
+// #7344 Greptile P1 "Security code skips Opus": the public folders ship as they are, so only
+// their images and fonts are bots-only. The service worker (safeInAppPath keeps push taps
+// in the app), the app-link files, the HTML shells and the manifests go to Opus.
+test('public folders: images stay bots-only, code and site config go to Opus', async () => {
+  for (const f of ['apps/app/public/sw.js', 'apps/app/public/index.html', 'apps/app/public/device-frame.html',
+    'apps/app/public/.well-known/assetlinks.json', 'apps/app/public/.well-known/apple-app-site-association',
+    'apps/app/public/site.webmanifest', 'apps/admin/public/site.webmanifest', 'apps/admin/public/new-script.js']) {
+    const r = await route([f], REPO);
+    assert.equal(r.route, 'opus', f);
+    assert.ok(r.reasons.some((x) => x.startsWith('not on the bots-only list: ')), f);
+  }
+  for (const f of ['apps/app/public/logo.png', 'apps/admin/public/logo.svg', 'apps/app/public/icons/app.webp',
+    'apps/admin/public/favicon.ico', 'apps/app/assets/images/hero.jpg']) {
+    assert.equal((await route([f], REPO)).route, 'bots', f);
+  }
+});
