@@ -1,5 +1,6 @@
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
 import type { TransactionToken } from 'src/data-access/transaction.port';
+import { expectPlainRow } from 'src/test-support/mongo-port-contract';
 
 import type {
   CatalogueProgrammeRow,
@@ -31,6 +32,9 @@ export type InvolveCatalogueSyncContractHarness = {
   seedFeeRates(rows: readonly SeedRow[]): Promise<void>;
   /** Every programme as stored, in `_id` order. */
   storedOffers(): Promise<StoredRow[]>;
+  /** The store's native ID for a seeded offer. */
+  offerId(id: string): unknown;
+  isStoreDuplicate(error: unknown): boolean;
   /** One transaction: a throw from `fn` rolls back its writes and reaches the caller. */
   run<T>(fn: (tx: TransactionToken) => Promise<T>): Promise<T>;
 };
@@ -50,18 +54,6 @@ function hex(value: unknown): string {
     return (value as { toHexString: () => string }).toHexString();
   }
   return String(value);
-}
-
-/** An answered row with its `_id` as hex, every other value as answered. */
-function plain(row: CatalogueProgrammeRow | null): StoredRow | null {
-  if (!row) return null;
-  return { ...row, _id: hex(row._id) } as StoredRow;
-}
-
-function plainList(rows: readonly CatalogueProgrammeRow[]): StoredRow[] {
-  return rows
-    .map((row) => plain(row)!)
-    .sort((a, b) => a._id.localeCompare(b._id));
 }
 
 function pick(
@@ -119,13 +111,17 @@ async function duplicateEndsRun(
 }
 
 /** Outside a run, the write meets a unique key: the store's own error, not `DuplicateKeyError`. */
-async function rawDuplicate(write: Promise<unknown>): Promise<void> {
+async function rawDuplicate(
+  harness: InvolveCatalogueSyncContractHarness,
+  write: Promise<unknown>,
+): Promise<void> {
   const refused = await write.then(
     () => 'no refusal',
     (error: unknown) => error,
   );
   expect(refused).toBeInstanceOf(Error);
   expect(refused).not.toBeInstanceOf(DuplicateKeyError);
+  expect(harness.isStoreDuplicate(refused)).toBe(true);
 }
 
 /** A stored programme holding the provider identity `ext-1`, which a second Involve programme may not take. */
@@ -147,8 +143,40 @@ const F = idOf(0xa6);
 const G = idOf(0xa7);
 const H = idOf(0xa8);
 const I = idOf(0xa9);
+const J = idOf(0xaa);
+const K = idOf(0xab);
 
 const SELECT = '_id offer_name currency max_cap';
+
+// The fields the sync selects for commercial history, fee flags and cap checks.
+const COMMERCIAL_FIELDS = {
+  brand_id: 'shop-brand',
+  offer_name: 'Shop',
+  offer_name_display: 'Shop TH',
+  currency: 'THB',
+  source: 'involve',
+  offer_id: 1,
+  commissions: [{ sale: '12%' }],
+  special_commissions: [{ sale: '18%' }],
+  commission_tracking: 'Partner tracking',
+  tracking_type: 'sale',
+  validation_terms: 'Valid orders',
+  payment_terms: 'Monthly',
+  tracking_days: 5,
+  confirm_days: 30,
+  commission_store: '8%',
+  max_cap: 50,
+  fee_mode: 'manual',
+  product_type: 'Goods',
+  upsize_special_commission: '10%',
+  upsize_product_types: ['Shoes'],
+  countries_iso: ['TH'],
+  countries: ['Thailand'],
+  upsize_max_cap: 75,
+  cap_currency: 'THB',
+  partner_currency_held: 'USD',
+};
+const COMMERCIAL_SELECT = ['_id', ...Object.keys(COMMERCIAL_FIELDS)].join(' ');
 
 export function describeInvolveCatalogueSyncPortContract(
   name: string,
@@ -158,6 +186,20 @@ export function describeInvolveCatalogueSyncPortContract(
     let harness: InvolveCatalogueSyncContractHarness;
     let port: InvolveCatalogueSyncPort;
     const feeSwitch = process.env[FEE_SWITCH];
+
+    function plain(row: CatalogueProgrammeRow | null): StoredRow | null {
+      if (row === null) return null;
+      expectPlainRow(row);
+      const id = hex(row._id);
+      expect(row._id).toStrictEqual(harness.offerId(id));
+      return { ...row, _id: id };
+    }
+
+    function plainList(rows: readonly CatalogueProgrammeRow[]): StoredRow[] {
+      return rows
+        .map((row) => plain(row)!)
+        .sort((a, b) => a._id.localeCompare(b._id));
+    }
 
     beforeEach(async () => {
       harness = makeHarness();
@@ -277,6 +319,17 @@ export function describeInvolveCatalogueSyncPortContract(
         ).resolves.toBe('exists');
         await expect(
           port.insertImportedOffer(6000, fields, null),
+        ).resolves.toBe('exists');
+        expect(await harness.storedOffers()).toStrictEqual(before);
+      });
+
+      it('answers exists for an explicit-null source and keeps the legacy row', async () => {
+        await harness.seedOffers([
+          { id: A, source: null, offer_id: 5116, offer_name: 'Legacy' },
+        ]);
+        const before = await harness.storedOffers();
+        await expect(
+          port.insertImportedOffer(5116, fields, null),
         ).resolves.toBe('exists');
         expect(await harness.storedOffers()).toStrictEqual(before);
       });
@@ -582,6 +635,13 @@ export function describeInvolveCatalogueSyncPortContract(
         ).toStrictEqual(['old', 'new-b']);
       });
 
+      it('leaves the store unchanged when the relink row id is absent', async () => {
+        await harness.seedOffers([{ id: A, offer_id: 1, offer_name: 'Kept' }]);
+        const before = await harness.storedOffers();
+        await port.relinkTrackingIdentity(B, { tracking_link: 'new-b' }, null);
+        expect(await harness.storedOffers()).toStrictEqual(before);
+      });
+
       it('rolls back with an aborted run, and stays with a committed one', async () => {
         await harness.seedOffers([
           {
@@ -617,6 +677,7 @@ export function describeInvolveCatalogueSyncPortContract(
         ]);
         const rows = await harness.storedOffers();
         await rawDuplicate(
+          harness,
           port.relinkTrackingIdentity(
             B,
             { provider_external_id: 'ext-1' },
@@ -654,6 +715,18 @@ export function describeInvolveCatalogueSyncPortContract(
     });
 
     describe('readClaimedProgramme', () => {
+      it('reads the programme whose source is explicitly null', async () => {
+        await harness.seedOffers([
+          { id: A, source: null, offer_id: 1, offer_name: 'Legacy' },
+        ]);
+        expect(plain(await port.readClaimedProgramme(1, SELECT))).toStrictEqual(
+          {
+            _id: A,
+            offer_name: 'Legacy',
+          },
+        );
+      });
+
       it('reads the Involve programme by offer id or provider offer id, with only the fields named', async () => {
         await harness.seedOffers([
           {
@@ -731,6 +804,39 @@ export function describeInvolveCatalogueSyncPortContract(
     });
 
     describe('writeClaimedProgramme', () => {
+      it('leaves both rows unchanged when the supplied id belongs to another offer', async () => {
+        await harness.seedOffers([
+          { id: A, source: 'involve', offer_id: 5, currency: 'THB' },
+          {
+            id: B,
+            source: 'involve',
+            offer_id: 6,
+            provider_offer_id: 7,
+            currency: 'THB',
+          },
+        ]);
+        const before = await harness.storedOffers();
+        await port.writeClaimedProgramme(5, B, { currency: 'USD' }, null);
+        expect(await harness.storedOffers()).toStrictEqual(before);
+      });
+
+      it('updates a claimed programme whose source is explicitly null', async () => {
+        await harness.seedOffers([
+          {
+            id: A,
+            source: null,
+            offer_id: 9,
+            provider_offer_id: 5,
+            currency: 'THB',
+          },
+        ]);
+        const before = await harness.storedOffers();
+        await port.writeClaimedProgramme(5, A, { currency: 'USD' }, null);
+        expect(await harness.storedOffers()).toStrictEqual([
+          { ...before[0], currency: 'USD' },
+        ]);
+      });
+
       it('with a row id, writes only that row when two programmes match by either id', async () => {
         await harness.seedOffers([
           {
@@ -832,6 +938,7 @@ export function describeInvolveCatalogueSyncPortContract(
         ]);
         const rows = await harness.storedOffers();
         await rawDuplicate(
+          harness,
           port.writeClaimedProgramme(
             5,
             null,
@@ -870,6 +977,48 @@ export function describeInvolveCatalogueSyncPortContract(
     });
 
     describe('readRefreshProgramme', () => {
+      it('reads both missing and explicit-null legacy sources', async () => {
+        await harness.seedOffers([
+          { id: A, offer_id: 1, offer_name: 'Missing source' },
+          { id: B, source: null, offer_id: 2, offer_name: 'Null source' },
+        ]);
+        expect(plain(await port.readRefreshProgramme(1, SELECT))).toStrictEqual(
+          {
+            _id: A,
+            offer_name: 'Missing source',
+          },
+        );
+        expect(plain(await port.readRefreshProgramme(2, SELECT))).toStrictEqual(
+          {
+            _id: B,
+            offer_name: 'Null source',
+          },
+        );
+      });
+
+      it("sees the run's own refresh through its token and the old row after abort", async () => {
+        await harness.seedOffers([
+          { id: A, source: 'involve', offer_id: 1, offer_name: 'Before' },
+        ]);
+        let seen: StoredRow | null = null;
+        await abortedRun(harness, async (tx) => {
+          await port.refreshProgramme(
+            1,
+            { $set: { offer_name: 'Inside' } },
+            false,
+            tx,
+          );
+          seen = plain(await port.readRefreshProgramme(1, SELECT, tx));
+        });
+        expect(seen).toStrictEqual({ _id: A, offer_name: 'Inside' });
+        expect(plain(await port.readRefreshProgramme(1, SELECT))).toStrictEqual(
+          {
+            _id: A,
+            offer_name: 'Before',
+          },
+        );
+      });
+
       it('reads the Involve programme by offer id only, with only the fields named', async () => {
         await harness.seedOffers([
           {
@@ -908,6 +1057,20 @@ export function describeInvolveCatalogueSyncPortContract(
       });
     });
 
+    it.each(['readClaimedProgramme', 'readRefreshProgramme'] as const)(
+      '%s returns the requested commercial fields and omits them from an ID-only read',
+      async (method) => {
+        await harness.seedOffers([
+          { id: A, ...COMMERCIAL_FIELDS, merchant_id: 2 },
+        ]);
+        expect(plain(await port[method](1, COMMERCIAL_SELECT))).toStrictEqual({
+          _id: A,
+          ...COMMERCIAL_FIELDS,
+        });
+        expect(plain(await port[method](1, '_id'))).toStrictEqual({ _id: A });
+      },
+    );
+
     describe('refreshProgramme', () => {
       const update = {
         $set: { offer_name: 'Fresh', currency: 'USD' },
@@ -917,6 +1080,34 @@ export function describeInvolveCatalogueSyncPortContract(
           merchant_id: 42,
         },
       };
+
+      it('commits refreshes of missing and null sources without inserting or touching another network', async () => {
+        await harness.seedOffers([
+          {
+            id: A,
+            source: 'optimise',
+            offer_id: 1,
+            offer_name: 'Other network',
+          },
+          { id: B, offer_id: 1, offer_name: 'Missing source' },
+          { id: C, source: null, offer_id: 2, offer_name: 'Null source' },
+        ]);
+        const before = await harness.storedOffers();
+        await harness.run(async (tx) => {
+          for (const offerId of [1, 2]) {
+            await expect(
+              port.refreshProgramme(offerId, update, true, tx),
+            ).resolves.toStrictEqual({
+              insertedId: null,
+            });
+          }
+        });
+        expect(await harness.storedOffers()).toStrictEqual([
+          before[0],
+          { ...before[1], ...update.$set },
+          { ...before[2], ...update.$set },
+        ]);
+      });
 
       it('sets the $set fields on a stored programme, leaves the insert-only ones and inserts nothing', async () => {
         await harness.seedOffers([
@@ -1033,8 +1224,9 @@ export function describeInvolveCatalogueSyncPortContract(
           },
         ]);
         const rows = await harness.storedOffers();
-        const refused = await port
-          .refreshProgramme(
+        await rawDuplicate(
+          harness,
+          port.refreshProgramme(
             901,
             {
               $set: {
@@ -1045,13 +1237,8 @@ export function describeInvolveCatalogueSyncPortContract(
             },
             true,
             null,
-          )
-          .then(
-            () => null,
-            (error: unknown) => error,
-          );
-        expect(refused).toBeInstanceOf(Error);
-        expect(refused).not.toBeInstanceOf(DuplicateKeyError);
+          ),
+        );
         expect(await harness.storedOffers()).toStrictEqual(rows);
       });
 
@@ -1162,6 +1349,13 @@ export function describeInvolveCatalogueSyncPortContract(
             offer_name: 'Impact',
             tracking_link: link,
           },
+          {
+            id: J,
+            source: 'involve',
+            offer_id: 10,
+            tracking_link: link,
+            status: 'rejected',
+          },
         ]);
         expect(plainList(await port.listTrackedLiveProgrammes())).toStrictEqual(
           [
@@ -1181,6 +1375,95 @@ export function describeInvolveCatalogueSyncPortContract(
           ],
         );
       });
+
+      it('includes a live tracked programme whose source is explicitly null', async () => {
+        const link = 'https://t.example/legacy';
+        await harness.seedOffers([
+          { id: K, source: null, offer_id: 11, tracking_link: link },
+        ]);
+        expect(plainList(await port.listTrackedLiveProgrammes())).toStrictEqual(
+          [{ _id: K, offer_id: 11, tracking_link: link }],
+        );
+      });
+    });
+
+    describe('a caught duplicate in a run', () => {
+      const duplicateIdentity = { provider_external_id: 'ext-1' };
+      const calls: Array<
+        [
+          string,
+          (
+            p: InvolveCatalogueSyncPort,
+            tx: TransactionToken,
+          ) => Promise<unknown>,
+        ]
+      > = [
+        [
+          'insertImportedOffer',
+          (p, tx) =>
+            p.insertImportedOffer(
+              901,
+              {
+                source: 'involve',
+                offer_name: 'Duplicate',
+                merchant_id: 1,
+                ...duplicateIdentity,
+              },
+              tx,
+            ),
+        ],
+        [
+          'relinkTrackingIdentity',
+          (p, tx) => p.relinkTrackingIdentity(B, duplicateIdentity, tx),
+        ],
+        [
+          'writeClaimedProgramme',
+          (p, tx) => p.writeClaimedProgramme(5, B, duplicateIdentity, tx),
+        ],
+        [
+          'refreshProgramme',
+          (p, tx) =>
+            p.refreshProgramme(5, { $set: duplicateIdentity }, false, tx),
+        ],
+      ];
+
+      it.each(calls)(
+        '%s poisons the token and rolls back earlier writes after the callback returns',
+        async (_method, refuse) => {
+          await harness.seedOffers([
+            { id: A, ...IDENTITY_HOLDER },
+            { id: B, source: 'involve', offer_id: 5, offer_name: 'Before' },
+          ]);
+          const before = await harness.storedOffers();
+          let attempts = 0;
+          let duplicate: unknown;
+          let reuseError: unknown;
+
+          const result = harness.run(async (tx) => {
+            attempts += 1;
+            if (attempts > 1)
+              throw new Error('The transaction retried a caught duplicate');
+            await port.refreshProgramme(
+              5,
+              { $set: { offer_name: 'Earlier write' } },
+              false,
+              tx,
+            );
+            duplicate = await refuse(port, tx).catch((error: unknown) => error);
+            reuseError = await port
+              .readClaimedProgramme(5, SELECT, tx)
+              .catch((error: unknown) => error);
+            return 'callback returned';
+          });
+
+          await expect(result).rejects.toBeInstanceOf(DuplicateKeyError);
+          expect(duplicate).toBeInstanceOf(DuplicateKeyError);
+          expect(reuseError).toBe(duplicate);
+          await expect(result).rejects.toBe(duplicate);
+          expect(attempts).toBe(1);
+          expect(await harness.storedOffers()).toStrictEqual(before);
+        },
+      );
     });
 
     describe('a store that refuses every command', () => {

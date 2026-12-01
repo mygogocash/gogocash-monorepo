@@ -1,6 +1,9 @@
 import { Types } from 'mongoose';
 
-import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import {
+  isMongoDuplicateKey,
+  MongoTransactionAdapter,
+} from 'src/data-access/transaction.mongo.adapter';
 
 import { MongoInvolveCatalogueSyncAdapter } from './involve-catalogue-sync.mongo.adapter';
 import {
@@ -54,5 +57,7 @@ describeInvolveCatalogueSyncPortContract('in-memory models', () => ({
   seedOffers: async (rows) => store.insertOffers(rows.map(asStored)),
   seedFeeRates: async (rows) => store.insertFeeRates(rows.map(asStored)),
   storedOffers: async () => asHex(store.offerRows()),
+  offerId: (id) => new Types.ObjectId(id),
+  isStoreDuplicate: isMongoDuplicateKey,
   run: (fn) => new MongoTransactionAdapter(store.connection as never).run(fn),
 }));

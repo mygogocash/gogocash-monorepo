@@ -44,14 +44,17 @@ describe('InvolveCatalogueSyncPort wiring (#6465 Part 9)', () => {
     expect(tokens).toContain(getModelToken(FeeRate.name));
   });
 
-  it('resolves the port to the adapter over the injected Offer model', async () => {
+  it('resolves the port with distinct Offer and FeeRate models', async () => {
     const lean = jest.fn().mockResolvedValue(null);
     const offers = { findOne: jest.fn(() => ({ lean })) };
+    const feeRates = {
+      findOne: () => ({ lean: async () => ({ system: 12 }) }),
+    };
     const moduleRef = await Test.createTestingModule({
       providers: [
         INVOLVE_CATALOGUE_SYNC_PORT_PROVIDER,
         { provide: getModelToken(Offer.name), useValue: offers },
-        { provide: getModelToken(FeeRate.name), useValue: {} },
+        { provide: getModelToken(FeeRate.name), useValue: feeRates },
       ],
     }).compile();
 
@@ -66,5 +69,15 @@ describe('InvolveCatalogueSyncPort wiring (#6465 Part 9)', () => {
       },
       expect.any(Object),
     );
+
+    const feeSwitch = process.env.PROGRAM_MANUAL_FEE_ENABLED;
+    process.env.PROGRAM_MANUAL_FEE_ENABLED = '1';
+    try {
+      await expect(port.manualFeePercent()).resolves.toBe(12);
+    } finally {
+      if (feeSwitch === undefined)
+        delete process.env.PROGRAM_MANUAL_FEE_ENABLED;
+      else process.env.PROGRAM_MANUAL_FEE_ENABLED = feeSwitch;
+    }
   });
 });

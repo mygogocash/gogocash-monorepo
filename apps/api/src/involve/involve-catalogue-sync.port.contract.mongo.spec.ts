@@ -1,6 +1,9 @@
 import mongoose, { type Connection, type Model, Types } from 'mongoose';
 
-import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import {
+  isMongoDuplicateKey,
+  MongoTransactionAdapter,
+} from 'src/data-access/transaction.mongo.adapter';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import {
   localMongoDatabaseUri,
@@ -130,6 +133,8 @@ describeLocalMongo(
         seedOffers: (rows) => insert(OFFERS, rows),
         seedFeeRates: (rows) => insert(FEE_RATES, rows),
         storedOffers: () => read(OFFERS),
+        offerId: (id) => new Types.ObjectId(id),
+        isStoreDuplicate: isMongoDuplicateKey,
         run: (fn) => new MongoTransactionAdapter(connection).run(fn),
       };
     }
