@@ -191,7 +191,7 @@ In your isolated worktree:
 - Commit with "fix(<scope>): review round ${round} findings (#${N})". End the body with "Part of #${N}" and "Co-Authored-By: ${COAUTHOR}".
 - Push, and confirm the remote head equals HEAD.
 - Post ONE PR comment listing each finding and its fix.
-- A bot gate report (bots-r<k>.md) lists open CodeRabbit, Greptile or Qodo threads, each with its [comment <id>] and link. After your push, resolve each thread your push fixed with \`${GH} node ${SCRIPTS}/bots-verdict.mjs --pr ${pr} --repo ${R} --resolve <comment id>\` (it refuses before a push and for a security finding: reply on that thread with what you changed and leave it open). A finding you judge wrong: reply on its thread with the reason and leave it open for the main session.
+- A bot gate report (bots-r<k>.md) lists open CodeRabbit, Greptile or Qodo threads, each with its [comment <id>] and link. After your push, resolve each low thread your push fixed (CodeRabbit Minor or Trivial, Greptile P2 or P3, Qodo Medium) with \`${GH} node ${SCRIPTS}/bots-verdict.mjs --pr ${pr} --repo ${R} --resolve <comment id>\`. It refuses before a push, and always for a security finding, a blocking finding (CodeRabbit Critical or Major, Greptile P0 or P1, Qodo Action required), a finding whose severity it cannot read, and a thread a person started: for those, reply on the thread with the commit and what you changed, and leave it open for the main session. A finding you judge wrong: reply on its thread with the reason and leave it open for the main session.
 Never merge or mark ready.
 RETURN: pushed true/false, the new head sha, and a summary.`
 

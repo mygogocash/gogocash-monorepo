@@ -352,14 +352,21 @@ export function threadsFromCcr(raw, roots) {
 /**
  * Why a fix agent may not resolve this open thread, or null. A thread is resolved only after
  * a commit made since the finding (the fix's push), and a security finding is never resolved
- * by an agent: it stays open for the founder (#7344 CodeRabbit). `findingCommit` is the
- * comment's original_commit_id, `head` the PR head now.
+ * by an agent: it stays open for the founder (#7344 CodeRabbit). Nor is a blocking finding,
+ * one whose severity cannot be read, or a thread a person started: security is judged from
+ * a word list, so a security finding worded outside it would otherwise be buried by any push
+ * (#7344 Greptile security P2). Those get a reply and stay open until the main session has
+ * checked the fix on the new head. `findingCommit` is the comment's original_commit_id,
+ * `head` the PR head now.
  */
 export function resolveRefusal(t, findingCommit, head) {
   const sha = /^[0-9a-f]{40}$/;
   if (!sha.test(String(findingCommit ?? '')) || !sha.test(String(head ?? ''))) return 'cannot read the commit the finding was made on, or the PR head';
   if (findingCommit === head) return 'no commit since this finding: push the fix, then resolve';
-  if (classifyFinding(t.user, t.body).security) return 'a security finding stays open for the founder: reply on it instead';
+  const f = classifyFinding(t.user, t.body);
+  if (!f.bot) return 'a thread a person started stays open for them or the main session: reply on it instead';
+  if (f.security) return 'a security finding stays open for the founder: reply on it instead';
+  if (f.level !== 'low') return 'a blocking finding stays open until the main session checks the fix: reply on it with the commit instead';
   return null;
 }
 

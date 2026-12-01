@@ -249,10 +249,14 @@ Any other PR may pass on CodeRabbit and Greptile plus the green CI gate.
     pre-merge check did not pass. The Opus lenses review the same round.
   - FAIL: an open CodeRabbit Critical or Major, Greptile P0 or P1, Qodo
     "Action required", a failed secrets check, or a bot comment whose severity
-    the script cannot read. The fix agent fixes it, then resolves each thread
-    it fixed (`bots-verdict.mjs --pr <n> --resolve <comment id>`, which refuses
-    before a new commit and for a security finding). A finding
-    it judges wrong gets a reply and stays open for the main session.
+    the script cannot read. The fix agent fixes it and replies on each thread
+    with the commit and what changed. It may resolve only a low bot thread it
+    fixed (`bots-verdict.mjs --pr <n> --resolve <comment id>`, which refuses
+    before a new commit, and always for a security, blocking or
+    unreadable-severity finding and for a thread a person started). The main
+    session checks each blocking fix on the new head and resolves that thread
+    itself, so the gate stays FAIL until it has. A finding the agent judges
+    wrong gets a reply and stays open for the main session.
   - WAIT: a bot has not reviewed the head. The agent polls for up to about 40
     minutes, then the Opus lenses review the round.
   - PASS: nothing blocking is open. Lows (CodeRabbit Minor and Trivial,

@@ -308,17 +308,38 @@ test('GraphQL thread pages: only an explicit last page ends the read', () => {
 });
 
 // #7344 CodeRabbit: a fix agent resolves a thread only after a push, and never a security one.
-test('resolve: only after a commit since the finding, and never a security finding', () => {
+// #7344 Greptile security P2 (coordinator's option A): nor a blocking finding, one whose
+// severity cannot be read, or a thread a person started. A security finding worded outside the
+// word list is still blocking, so it stays open for the main session to check.
+test('resolve: a fix agent resolves only a low bot finding, and only after a commit since it', () => {
   const other = 'b'.repeat(40);
-  const major = { user: CR, body: crInline('Major', 'Functional Correctness', 'Lost update').body };
-  assert.equal(resolveRefusal(major, HEAD, other), null);
-  assert.match(resolveRefusal(major, HEAD, HEAD), /no commit since this finding/);
-  assert.match(resolveRefusal(major, '', HEAD), /cannot read/);
-  assert.match(resolveRefusal(major, HEAD, 'null'), /cannot read/);
+  const minor = { user: CR, body: crInline('Minor', 'Functional Correctness', 'Rename the helper').body };
+  assert.equal(resolveRefusal(minor, HEAD, other), null);
+  assert.match(resolveRefusal(minor, HEAD, HEAD), /no commit since this finding/);
+  assert.match(resolveRefusal(minor, '', HEAD), /cannot read/);
+  assert.match(resolveRefusal(minor, HEAD, 'null'), /cannot read/);
+  assert.equal(resolveRefusal({ user: GR, body: grInline('P2', false, 'Typo in the log line').body }, HEAD, other), null);
+  assert.equal(resolveRefusal({ user: QO, body: qoInline('Remediation recommended', 'Missing alt text').body }, HEAD, other), null);
   const sec = { user: GR, body: grInline('P2', true, 'Token leak').body };
   assert.match(resolveRefusal(sec, HEAD, other), /security finding stays open/);
   const crSec = { user: CR, body: crInline('Minor', 'Security & Privacy', 'Weak check').body };
   assert.match(resolveRefusal(crSec, HEAD, other), /security finding stays open/);
+  // Blocking findings stay open after a push, the mislabelled security P1 included.
+  const blocking = [
+    { user: CR, body: crInline('Major', 'Functional Correctness', 'Lost update').body },
+    { user: CR, body: crInline('Critical', 'Functional Correctness', 'Data loss').body },
+    { user: GR, body: grInline('P1', false, "This shows another tenant's invoices to any member").body },
+    { user: GR, body: grInline('P0', false, 'Crash on start').body },
+    { user: QO, body: qoInline('Action required', 'Wrong total').body },
+  ];
+  for (const t of blocking) assert.match(resolveRefusal(t, HEAD, other), /blocking finding stays open/, t.body.slice(0, 80));
+  // A bot comment whose severity cannot be read is treated as blocking, as in the verdict.
+  assert.match(resolveRefusal({ user: CR, body: 'No severity marker here.' }, HEAD, other), /blocking finding stays open/);
+  assert.match(resolveRefusal({ user: GR, body: '**No priority badge**' }, HEAD, other), /blocking finding stays open/);
+  // A thread a person started (the founder's included) is never resolved by an agent.
+  for (const user of ['KunanonJ', 'someone-else', '']) {
+    assert.match(resolveRefusal({ user, body: 'Please rename this.' }, HEAD, other), /a person started/);
+  }
 });
 
 // #7344 Greptile: a finding filed under a non-security category still counts as security when
