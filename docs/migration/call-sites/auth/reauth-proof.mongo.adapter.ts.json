@@ -1,9 +1,9 @@
 {
-  "file": "auth/reauth-proof.service.ts",
+  "file": "auth/reauth-proof.mongo.adapter.ts",
   "module": "auth",
   "calls": 2,
   "inTransaction": 0,
-  "moved": false,
+  "moved": true,
   "locked": false,
   "models": [
     {

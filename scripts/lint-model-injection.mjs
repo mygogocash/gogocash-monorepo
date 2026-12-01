@@ -424,6 +424,13 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // modules that list the guard; the connection is injected only inside the
   // adapter (admin/user-admin, already listed). No named exception.
   'admin/jwt-auth-admin.guard.ts',
+  // #6399 Part 5: two files. The email OTP and re-authentication proof
+  // services read and write only through EmailOtpPort and ReauthProofPort;
+  // EmailOtpVerification and ReauthProof are injected only inside the two
+  // adapters. The rest of auth (the sign-in service, the guard and the
+  // rate-limit store) waits for its own Parts. No named exception.
+  'auth/otp.service.ts',
+  'auth/reauth-proof.service.ts',
 ]);
 
 /**

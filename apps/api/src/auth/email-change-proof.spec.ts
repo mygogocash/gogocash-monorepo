@@ -34,6 +34,7 @@ import {
 import { FirebaseAuthGuard } from './firebase-auth.guard';
 import { RATE_LIMIT_KEY, RateLimitGuard } from './rate-limit.guard';
 import { ReauthProofService } from './reauth-proof.service';
+import { MongoReauthProofAdapter } from './reauth-proof.mongo.adapter';
 import {
   currentPasswordLoginOf,
   passwordSignInRetired,
@@ -250,7 +251,9 @@ function makeHarness(options: { wireProofs?: boolean } = {}) {
   const claimVerifiedEmail = jest.fn();
 
   const proofModel = makeProofModel();
-  const proofs = new ReauthProofService(proofModel as never);
+  const proofs = new ReauthProofService(
+    new MongoReauthProofAdapter(proofModel as never),
+  );
   const config = { get: jest.fn(() => JWT_SECRET) };
   const unused = {} as never;
   const service = new AuthService(

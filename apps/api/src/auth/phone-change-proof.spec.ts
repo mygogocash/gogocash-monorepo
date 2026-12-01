@@ -32,6 +32,7 @@ import { FirebaseAuthGuard } from './firebase-auth.guard';
 import { RATE_LIMIT_KEY, RateLimitGuard } from './rate-limit.guard';
 import { setSharedRateLimitStore } from './rate-limit.store';
 import { ReauthProofService } from './reauth-proof.service';
+import { MongoReauthProofAdapter } from './reauth-proof.mongo.adapter';
 import { REAUTH_PROOF_TTL_MS } from './schemas/reauth-proof.schema';
 
 /**
@@ -152,7 +153,9 @@ function makeHarness(options: { wireProofs?: boolean } = {}) {
     },
   );
   const proofModel = makeProofModel();
-  const proofs = new ReauthProofService(proofModel as never);
+  const proofs = new ReauthProofService(
+    new MongoReauthProofAdapter(proofModel as never),
+  );
   const unused = {} as never;
   const service = new AuthService(
     unused,
