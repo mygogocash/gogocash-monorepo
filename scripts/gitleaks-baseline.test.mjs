@@ -725,9 +725,10 @@ test("#7352: a Google API key is caught whatever character follows it", () => {
 
 test("#7352: only apps/app's iOS Firebase config is muted, and only for this rule", () => {
   // GoogleService-Info.plist is iOS client config, public by design like the
-  // allowlisted google-services.json. The entry names that one file and sets
-  // targetRules, so every other rule still reads it and the same file in
-  // another folder is still reported.
+  // allowlisted google-services.json. The entry names that one file, anchored
+  // at the repository root, and sets targetRules, so every other rule still
+  // reads it and the same file in any other folder, including a nested copy
+  // of the same path, is still reported.
   const keyLine = 4;
   const jwtLine = 5;
   const plist = [
@@ -741,14 +742,20 @@ test("#7352: only apps/app's iOS Firebase config is muted, and only for this rul
     "",
   ].join("\n");
   const allowed = "apps/app/GoogleService-Info.plist";
-  const elsewhere = "apps/web/GoogleService-Info.plist";
+  const elsewhere = [
+    "apps/web/GoogleService-Info.plist",
+    "archive/apps/app/GoogleService-Info.plist",
+  ];
   const root = commitFixture("gitleaks-ios-plist-canary-", {
     [allowed]: plist,
-    [elsewhere]: plist,
+    ...Object.fromEntries(elsewhere.map((rel) => [rel, plist])),
   });
 
   for (const [mode, report] of Object.entries(scanBothModes(root))) {
-    const inFile = (rel) => report.filter((finding) => finding.File.endsWith(rel));
+    // Exact repository-relative match: archive/apps/app/... ends with the
+    // allowlisted path, so a suffix match would mix the two files up.
+    const inFile = (rel) =>
+      report.filter((finding) => finding.File.replace(/^\.\//, "") === rel);
     assert.deepEqual(
       inFile(allowed)
         .filter((finding) => finding.RuleID === "gogocash-google-api-key")
@@ -762,15 +769,17 @@ test("#7352: only apps/app's iOS Firebase config is muted, and only for this rul
       ),
       `${mode}: other rules must still read the apps/app iOS config`,
     );
-    assert.ok(
-      inFile(elsewhere).some(
-        (finding) =>
-          finding.RuleID === "gogocash-google-api-key" &&
-          finding.StartLine === keyLine &&
-          finding.Secret === "REDACTED",
-      ),
-      `${mode}: a GoogleService-Info.plist in another folder must still be reported`,
-    );
+    for (const rel of elsewhere) {
+      assert.ok(
+        inFile(rel).some(
+          (finding) =>
+            finding.RuleID === "gogocash-google-api-key" &&
+            finding.StartLine === keyLine &&
+            finding.Secret === "REDACTED",
+        ),
+        `${mode}: ${rel} must still be reported`,
+      );
+    }
   }
 });
 

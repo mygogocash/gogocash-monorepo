@@ -210,8 +210,8 @@ paths = [
 ]
 
 [[allowlists]]
-description = "#7352: gogocash-google-api-key only, on the iOS Firebase client config. Like the allowlisted google-services.json, its API key is a client identifier that ships inside the app by design and is restricted in Google Cloud, not kept secret. targetRules keeps every other rule on this file, and the path names this one file, so a GoogleService-Info.plist in any other folder is still scanned."
+description = "#7352: gogocash-google-api-key only, on the iOS Firebase client config. Like the allowlisted google-services.json, its API key is a client identifier that ships inside the app by design and is restricted in Google Cloud, not kept secret. targetRules keeps every other rule on this file, and the path is anchored at the repository root and names this one file, so a GoogleService-Info.plist in any other folder, including a nested copy such as archive/apps/app/, is still scanned."
 targetRules = ["gogocash-google-api-key"]
 paths = [
-  '''(^|/)apps/app/GoogleService-Info\.plist$''',
+  '''^apps/app/GoogleService-Info\.plist$''',
 ]
