@@ -851,8 +851,8 @@ export default function LegalManagement() {
             />
             <span className="mt-1 block text-xs text-gray-500">
               Include <code>**Version:** {newDocument.version || "1.0"}</code>{" "}
-              and <code>**เวอร์ชัน:** {newDocument.version || "1.0"}</code> in
-              the canonical bilingual body.
+              and <code>**เวอร์ชัน:** {newDocument.version || "1.0"}</code> in the
+              canonical bilingual body.
             </span>
           </label>
           <div className="mt-6 flex justify-end gap-2">
