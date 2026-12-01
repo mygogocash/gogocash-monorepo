@@ -394,7 +394,11 @@ test('kit code whose name says nothing is read for requests, the session, storag
     "import { ErrorLine } from '@/redesign/ui/ErrorLine';", "import { MemberLookupField } from '@/redesign/ui/MemberLookupField';",
     "import { cases } from '../../redesign/ui/errorCases';",
     // A package path with `..` leaves the package (#7344 binding review R2).
-    "import { post } from 'react/../../apps/admin/src/lib/api';", "import { x } from 'motion/./../../lib/x';"]) {
+    "import { post } from 'react/../../apps/admin/src/lib/api';", "import { x } from 'motion/./../../lib/x';",
+    // A string ends only at its own quote, so the other quote cannot cut the path short (#7344
+    // CodeRabbit Major on 6bc08798: this read as `./Button`).
+    "import { ErrorLine } from \"./Button'/../ErrorLine\";", "import { x } from `./Button\"/../../../lib/x`;",
+    "import { x } from `./${name}`;", "import x from '';"]) {
     for (const k of [f, 'apps/admin/src/icons/index.tsx']) {
       const r = await route([k], REPO, { added: { [k]: code } });
       assert.equal(r.route, 'opus', `${k} ${code}`);
@@ -449,9 +453,17 @@ test('the kit import scan reads every import form and stays linear on hostile te
   assert.deepEqual(importSpecs("from /* 'x'"), []);
   assert.deepEqual(importSpecs("from 'x"), []);
   assert.deepEqual(importSpecs('const label = "copied from"; // from here'), []);
+  // A string ends only at its own quote (#7344 CodeRabbit Major on 6bc08798): the other quote is
+  // part of the path, and the allowlist refuses a path that holds one.
+  assert.deepEqual(importSpecs(`import { ErrorLine } from "./Button'/../ErrorLine";`), ["./Button'/../ErrorLine"]);
+  assert.deepEqual(importSpecs("import a from `./a'b`; import b from ''"), ["./a'b", '']);
   const n = 256 * 1024;
   const hostile = ['from/*'.repeat(n / 6), 'from//'.repeat(n / 6), 'from /* */ '.repeat(n / 11), 'from' + ' '.repeat(n),
-    'require(' + ' '.repeat(n), "from '".repeat(n / 6), ('from /* x */ ' + ' '.repeat(50) + '// c\nimport ').repeat(n / 80)];
+    'require(' + ' '.repeat(n), "from '".repeat(n / 6), ('from /* x */ ' + ' '.repeat(50) + '// c\nimport ').repeat(n / 80),
+    // Many words inside one comment, then one long run of closed comments (#7344 CodeRabbit Minor
+    // on 6bc08798: every word walked the whole run, 4.5 s at 128 KB).
+    '/* ' + 'from /* '.repeat(n / 16) + ' */' + ' /* x */'.repeat(n / 16),
+    '// ' + 'from // '.repeat(n / 16) + '\n' + ' // x\n'.repeat(n / 12)];
   const started = Date.now();
   for (const text of hostile) {
     const t = Date.now();

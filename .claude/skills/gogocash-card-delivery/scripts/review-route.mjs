@@ -209,7 +209,11 @@ export const KIT_IMPORT_PACKAGES = ['react', 'react-dom', 'react-native', 'react
 /** The module strings after `from`, `import` and `require(` in `text`. JavaScript allows comments
  * between the word and the string, so they are skipped like whitespace (#7344: a block comment
  * there hid the import from a regex that allowed only spaces). One pass: each comment end and
- * line end is searched for once, so hostile text (many unclosed comments) stays linear. */
+ * line end is searched for once, and where a skip lands is remembered, so hostile text (many
+ * unclosed comments, or many words before one long run of comments) stays linear. A string ends
+ * only at its own quote: `"./Button'/../ErrorLine"` is one module string, not `./Button` (#7344
+ * CodeRabbit Major). Text whose quote does not close on its line is no import (a module string
+ * must be one plain string literal) and is mostly copy that ends in "from", so it is skipped. */
 export function importSpecs(text) {
   const s = String(text);
   const out = [];
@@ -219,22 +223,38 @@ export function importSpecs(text) {
     if (!(c[0] !== -1 && i >= c[0] && (c[1] === -1 || c[1] >= i))) { c[0] = i; c[1] = s.indexOf(needle, i); }
     return c[1];
   };
-  const gap = (i) => {
+  const landed = new Map();
+  const gap = (start) => {
+    const seen = [start];
+    let i = start;
+    let end;
     for (;;) {
-      if (i >= s.length) return -1;
+      if (landed.has(i)) { end = landed.get(i); break; }
+      if (i >= s.length) { end = -1; break; }
       if (/\s/.test(s[i])) { i += 1; continue; }
-      if (s[i] === '/' && s[i + 1] === '*') { const e = next('*/', i + 2); if (e === -1) return -1; i = e + 2; continue; }
-      if (s[i] === '/' && s[i + 1] === '/') { const e = next('\n', i + 2); if (e === -1) return -1; i = e + 1; continue; }
-      return i;
+      if (s[i] === '/' && s[i + 1] === '*') {
+        const e = next('*/', i + 2);
+        if (e === -1) { end = -1; break; }
+        i = e + 2; seen.push(i); continue;
+      }
+      if (s[i] === '/' && s[i + 1] === '/') {
+        const e = next('\n', i + 2);
+        if (e === -1) { end = -1; break; }
+        i = e + 1; seen.push(i); continue;
+      }
+      end = i; break;
     }
+    for (const k of seen) landed.set(k, end);
+    return end;
   };
   for (const m of s.matchAll(/\b(?:from|import|require)\b/g)) {
     let i = gap(m.index + m[0].length);
     if (i !== -1 && s[i] === '(') i = gap(i + 1);
     if (i === -1 || !'\'"`'.includes(s[i])) continue;
+    const quote = s[i];
     let j = i + 1;
-    while (j < s.length && !'\'"`\n'.includes(s[j])) j += 1;
-    if (j > i + 1 && j < s.length && s[j] !== '\n') out.push(s.slice(i + 1, j));
+    while (j < s.length && s[j] !== quote && s[j] !== '\n') j += 1;
+    if (s[j] === quote) out.push(s.slice(i + 1, j));
   }
   return out;
 }
@@ -242,8 +262,9 @@ const ASSET_IMPORT = /\.(?:css|scss|sass|less|svg|png|jpe?g|gif|webp|ico|woff2?|
 const KIT_CODE_EXTENSIONS = ['', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'];
 function kitImportAllowed(file, spec, isKitOpus) {
   // A query or fragment picks the module before it (`x?raw.css` loads x), and an escape spells a
-  // path the check would read differently (`..` is `..`).
-  if (/[?#\\]/.test(spec)) return false;
+  // path the check would read differently (`..` is `..`). A quote or a `$` means the string is
+  // not one plain path, and an empty string names no module (fail closed).
+  if (!spec || /[?#\\'"`$]/.test(spec)) return false;
   if (ASSET_IMPORT.test(spec)) return true;
   let p = null;
   if (/^\.\.?(?:\/|$)/.test(spec)) p = posix.join(posix.dirname(file), spec);
