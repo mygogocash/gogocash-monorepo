@@ -113,9 +113,13 @@ const SKIP_PREFIXES = ['docs/', 'knowledge/'];
 // #7344): the signed money rule, which the reviewers apply to every money path, and the legal
 // text members read, which needs the founder's go. A docs-only PR is never read for words, so
 // without them a rewrite of "cut toward zero, never round" would ride the bots.
+// The instruction files CLAUDE.md section 2 has every agent read before work sit here too:
+// CLAUDE.local.md (Claude Code loads it on its own), the contribution guides, and GEMINI.md for
+// another agent (#7344 Greptile security P1 "Plant agent instructions past review").
 export const GATE_GLOBS = [
   '.coderabbit.yaml', '.coderabbit.yml', 'greptile.json', '.greptile/**', '.github/**', '.depot/**',
   '.claude/**', '.cursor/**', 'scripts/agent-hooks/**', 'scripts/risk-tier*', '**/CLAUDE.md', '**/AGENTS.md',
+  '**/CLAUDE.local.md', '**/CONTRIBUTING.md', '**/GEMINI.md',
   'knowledge/**', 'docs/agents/**', 'docs/migration/money-rule.md', 'docs/legal/**',
 ];
 // The only paths a bots-only review may cover (#7344, coordinator's call under review A):

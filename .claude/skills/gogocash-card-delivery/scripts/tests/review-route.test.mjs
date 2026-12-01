@@ -111,6 +111,20 @@ test('files that steer the reviewers, CI or agents go to Opus', async () => {
   assert.equal((await route(['docs/runbooks/x.md', 'docs/agents-guide.md'], REPO)).route, 'bots');
 });
 
+test('instruction files the mandate names go to Opus, at the root or in any folder (#7344 Greptile security P1 "Plant agent instructions past review")', async () => {
+  // CLAUDE.md section 2 has every agent read CLAUDE.local.md and the contribution guides before
+  // work, and Claude Code loads CLAUDE.local.md on its own; GEMINI.md steers another agent.
+  for (const f of ['CLAUDE.local.md', 'apps/api/CLAUDE.local.md', 'CONTRIBUTING.md', 'packages/i18n/CONTRIBUTING.md',
+    'GEMINI.md', 'apps/admin/GEMINI.md']) {
+    const r = await route([f], REPO);
+    assert.equal(r.route, 'opus', f);
+    assert.deepEqual(r.reasons, [`review, CI or agent config: ${f}`], f);
+  }
+  // A PR that adds one beside plain docs still goes to Opus; other docs stay on the bots.
+  assert.equal((await route(['docs/runbooks/x.md', 'CLAUDE.local.md'], REPO)).route, 'opus');
+  assert.equal((await route(['docs/runbooks/x.md', 'apps/api/README.md', 'docs/contributing-notes.md'], REPO)).route, 'bots');
+});
+
 test('the signed money rule and the legal docs go to Opus; other docs stay on the bots (#7364)', async () => {
   // .coderabbit.yaml applies docs/migration/money-rule.md to every money path and asks the founder's
   // go for docs/legal/**, so a docs-only PR there is never judged by the bots alone.
