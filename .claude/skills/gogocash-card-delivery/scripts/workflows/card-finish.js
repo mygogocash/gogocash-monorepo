@@ -15,7 +15,7 @@ export const meta = {
 //   branch      its branch (required)
 //   state       one paragraph: what was done when it stopped (from git log and the run map)
 //   main, sp, claimLabel (required); scripts, lenses, avoid, repo, owner, project, ghUser,
-//   buildModel, fixModel, reviewModel, coAuthor as in card-build.js
+//   buildModel, fixModel, reviewModel, coAuthor, reviewer, botsModel as in card-build.js
 // Never edit this file while a run that may be resumed still uses it (resumeFromRunId replays
 // cached results only for the unchanged prefix of agent() calls): copy it to card-finish-v2.js.
 
@@ -27,6 +27,7 @@ if (!/^\d+$/.test(String(A.card))) throw new Error('card-finish: args.card must 
 const N = A.card
 const MAIN = A.main
 const SP = A.sp
+const SCRIPTS = A.scripts || A.sp
 const WT = A.worktree
 const CLAIM = A.claimLabel
 const R = A.repo || 'mygogocash/gogocash-monorepo'
@@ -118,6 +119,37 @@ Work ONLY in ${WT} (cd there for every command). Do not create another worktree 
    - Set Project ${PROJ} Status to In review: \`gh project item-edit ${PROJ} --owner ${PO} --url https://github.com/${R}/issues/${N} --field Status --value "In review"\`.
 RETURN: status pr_open with the PR number, branch, head sha, and a 5-line summary. Return "blocked" only if the card cannot be built now, with the reason.`
 
+// Review route (founder decision "CR review: A", 1 Dec 2026). reviewer 'opus', the default,
+// runs the Opus lens review every round. reviewer 'auto' asks the bot gate first: a PR that
+// touches no money, sign-in, security, privacy or founder-locked path may pass on CodeRabbit
+// and Greptile alone (no open Critical, Major, P0 or P1 on the exact head), and closeout.sh
+// still requires a green `CI / CI gate` on that head. Every other answer (the route says
+// Opus, a bot raised a security finding, a bot never reviewed the head, a bad head) falls
+// back to the Opus review in the same round.
+const REVIEWER = A.reviewer || 'opus'
+if (!['opus', 'auto'].includes(REVIEWER)) throw new Error(`args.reviewer must be 'opus' or 'auto', not '${REVIEWER}'`)
+const BOTS_MODEL = A.botsModel || 'haiku'
+const BOTS_SCHEMA = {
+  type: 'object',
+  properties: {
+    route: { type: 'string', enum: ['bots', 'opus'] },
+    verdict: { type: 'string', enum: ['PASS', 'FAIL', 'WAIT', 'OPUS'] },
+    head: { type: 'string' },
+    findings: { type: 'string' },
+    report: { type: 'string' },
+    reason: { type: 'string' },
+  },
+  required: ['route', 'verdict', 'head', 'findings', 'report', 'reason'],
+}
+
+const botsPrompt = (pr, round) => `You run the bot review gate, round ${round}, for Draft PR #${pr} on ${R} (card #${N}). You judge nothing yourself: two scripts decide, and you report exactly what they print.
+${REVIEW_RULES}
+- Your only GitHub write is the one the second script makes: at most one "@greptileai review" comment for this head. Post no other comment.
+1. Run \`git -C ${MAIN} fetch origin main\` (retry on a ref-lock error), then \`${GH} node ${SCRIPTS}/review-route.mjs --repo-dir ${MAIN} --ref origin/main --pr ${pr} --repo ${R}\`. It prints one JSON line. If its "route" is "opus", stop here and RETURN route "opus", verdict "OPUS", head "", findings "", report "" and its reasons joined with "; " as the reason.
+2. Run \`${GH} node ${SCRIPTS}/bots-verdict.mjs --pr ${pr} --repo ${R} --wait-minutes 8 --trigger-greptile --report ${SP}/cards/${N}/bots-r${round}.md\` with a Bash timeout of 10 minutes (create the folder first). It prints one JSON line whose verdict is PASS, FAIL, WAIT or OPUS. While the verdict is WAIT, run the same command again, up to 5 runs in total. If it exits non-zero, RETURN verdict "WAIT" with its error as the reason.
+RETURN: route "bots", the last verdict, the full 40-character "head" it printed, the report path, its "blocking" list joined with " | " as the findings ("0 blocking" when empty), and its "reasons" joined with "; " as the reason. Copy the values; do not soften or reword them.`
+
+
 const reviewPrompt = (pr, round, lens) => {
   const tag = lens ? `-${lens}` : ''
   return `You are a fresh-context ADVERSARIAL reviewer, round ${round}${lens ? `, ${lens} lens` : ''}, for Draft PR #${pr} on ${R} (card #${N}). You did not write it. Find real defects; do not rubber-stamp it.
@@ -159,10 +191,20 @@ In your isolated worktree:
 - Commit with "fix(<scope>): review round ${round} findings (#${N})". End the body with "Part of #${N}" and "Co-Authored-By: ${COAUTHOR}".
 - Push, and confirm the remote head equals HEAD.
 - Post ONE PR comment listing each finding and its fix.
+- A bot gate report (bots-r<k>.md) lists open CodeRabbit, Greptile or Qodo threads, each with its [comment <id>] and link. After your push, resolve each thread your push fixed with \`${GH} node ${SCRIPTS}/bots-verdict.mjs --pr ${pr} --repo ${R} --resolve <comment id>\`. A finding you judge wrong: reply on its thread with the reason and leave it open for the main session.
 Never merge or mark ready.
 RETURN: pushed true/false, the new head sha, and a summary.`
 
 async function review(pr, round) {
+  if (REVIEWER === 'auto') {
+    const b = await agent(botsPrompt(pr, round), { label: `bots #${N} r${round}`, phase: 'Review', model: BOTS_MODEL, schema: BOTS_SCHEMA })
+    const head = String((b && b.head) || '').trim().toLowerCase()
+    // Only a bots route with a PASS or FAIL on a full sha stands; anything else goes to Opus.
+    if (b && b.route === 'bots' && (b.verdict === 'PASS' || b.verdict === 'FAIL') && /^[0-9a-f]{40}$/.test(head)) {
+      return { verdict: b.verdict, findings: b.findings, report: b.report, head, reviewer: 'bots' }
+    }
+    log(`#${N} r${round}: Opus review (bot gate: ${b ? `${b.route} ${b.verdict} ${b.reason}` : 'no answer'})`)
+  }
   const res = await parallel(LENSES.map((lens) => () =>
     agent(reviewPrompt(pr, round, lens), { label: `review #${N} r${round}${lens ? ' ' + lens : ''}`, phase: 'Review', model: REVIEW_MODEL, schema: REVIEW_SCHEMA })))
   if (res.some((r) => !r)) return null
@@ -177,6 +219,7 @@ async function review(pr, round) {
     findings: res.map((r, i) => (LENSES[i] ? `[${LENSES[i]}] ` : '') + r.findings).join(' | '),
     report: res.map((r) => r.report).join(' '),
     head: heads[0],
+    reviewer: 'opus',
   }
 }
 
@@ -188,7 +231,7 @@ let verdict = null
 const rounds = []
 for (let round = 1; round <= 3; round++) {
   const rev = await review(built.pr, round)
-  rounds.push({ round, verdict: rev && rev.verdict, head: rev && rev.head, findings: rev && rev.findings })
+  rounds.push({ round, verdict: rev && rev.verdict, head: rev && rev.head, findings: rev && rev.findings, reviewer: rev && rev.reviewer })
   verdict = rev
   if (!rev || rev.verdict === 'PASS' || rev.mismatch || round === 3) break
   const fix = await agent(fixPrompt(built.pr, round, rev.report, rev.findings), { label: `fix #${N} r${round}`, phase: 'Fix', isolation: 'worktree', model: FIX_MODEL, schema: FIX_SCHEMA })
@@ -198,4 +241,4 @@ for (let round = 1; round <= 3; round++) {
 const passed = Boolean(verdict && verdict.verdict === 'PASS')
 // reviewedHead is returned only for a PASS: closeout.sh merges that exact head.
 if (verdict && verdict.verdict !== 'PASS') log(`#${N}: still ${verdict.verdict} after ${rounds.length} review rounds; continue with card-fix.js`)
-return { card: N, pr: built.pr, branch: built.branch, worktree: WT, final: passed ? 'PASS' : 'FAIL', reviewedHead: passed ? verdict.head : null, rounds, summary: built.summary }
+return { card: N, pr: built.pr, branch: built.branch, worktree: WT, final: passed ? 'PASS' : 'FAIL', reviewedHead: passed ? verdict.head : null, reviewer: passed ? verdict.reviewer : null, rounds, summary: built.summary }

@@ -1,0 +1,205 @@
+#!/usr/bin/env node
+/**
+ * review-route: decide whether a GoGoCash PR needs the binding Claude Opus
+ * review, or may merge on CodeRabbit + Greptile + a green CI gate.
+ *
+ * Founder decision "CR review: A" (1 Dec 2026): Opus reviews only PRs that
+ * touch money, sign-in, security, privacy or a founder-locked path. Every
+ * other PR merges on no open Critical/Major (CodeRabbit) or P0/P1 (Greptile)
+ * finding and a green `CI / CI gate` on its exact head.
+ *
+ * This script answers only the path question. The review signals that can
+ * also send a PR to Opus (a security finding, CodeRabbit's money check
+ * applying) are read by the pipeline from the PR itself; see the spec.
+ *
+ * It fails closed: any error, an empty or unreadable file list, or more than
+ * MAX_FILES paths routes to "opus".
+ *
+ * Usage:
+ *   node review-route.mjs --repo-dir <checkout> [--ref origin/main] --pr <n> [--repo owner/name]
+ *   node review-route.mjs --repo-dir <checkout> [--ref origin/main] --files a.ts b.ts ...
+ * --ref reads the rules (risk-tier and .coderabbit.yaml) from that commit instead of the
+ * working tree, so a checkout parked on an old branch still routes by main's rules.
+ * Prints one JSON line: {"route":"opus"|"bots","reasons":[...],"files":n}
+ * Exit 0 with a route; exit 2 only for bad arguments.
+ */
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { spawnSync } from 'node:child_process';
+import { dirname, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const MAX_FILES = 300;
+const RULE_FILES = ['scripts/risk-tier.mjs', 'scripts/risk-tier.config.json', '.coderabbit.yaml'];
+
+/** Copy the rule files at <ref> into a temp folder and return it. */
+export function rulesAtRef(repoDir, ref) {
+  const out = mkdtempSync(join(tmpdir(), 'review-route-'));
+  try {
+    for (const path of RULE_FILES) {
+      const r = spawnSync('git', ['-C', repoDir, 'show', `${ref}:${path}`], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+      if (r.status !== 0) throw new Error(`git show ${ref}:${path} failed`);
+      mkdirSync(dirname(join(out, path)), { recursive: true });
+      writeFileSync(join(out, path), r.stdout);
+    }
+  } catch (err) {
+    rmSync(out, { recursive: true, force: true });
+    throw err;
+  }
+  return out;
+}
+
+// Money, privacy and sign-in words. Substrings match anywhere in a path.
+const SUBSTRINGS = [
+  'withdraw', 'payout', 'wallet', 'reward', 'referral', 'cashback', 'commission',
+  'billing', 'ledger', 'gogopass', 'coupon', 'refund', 'affiliate', 'membership',
+  'quest', 'mission', 'takeback', 'take-back', 'deficit', 'offer', 'price',
+  'flash-sale', 'flash_sale', 'erasure', 'pdpa', 'consent', 'privacy', 'retention',
+  'auth', 'login', 'sign-in', 'signin', 'password', 'play-integrity', 'signature',
+  'admin-identity', 'user-admin', 'user_admin', 'rbac',
+];
+// Whole words only, because they also occur inside unrelated words
+// ("endpoint", "generate", "operator").
+const WORDS = new Set([
+  'point', 'points', 'money', 'fee', 'fees', 'rate', 'rates', 'role', 'roles',
+  'token', 'tokens', 'session', 'sessions', 'secret', 'secrets', 'otp', 'mint',
+  'terms', 'legal', 'export', 'delete', 'erase', 'crypto',
+]);
+const SKIP_PREFIXES = ['docs/', 'knowledge/'];
+// Files that steer the reviewers, CI or the agents. A PR that changes them is never judged
+// only by the bots it may reconfigure.
+export const GATE_GLOBS = [
+  '.coderabbit.yaml', '.coderabbit.yml', 'greptile.json', '.greptile/**', '.github/**', '.depot/**',
+  '.claude/**', '.cursor/**', 'scripts/agent-hooks/**', 'scripts/risk-tier*', '**/CLAUDE.md', '**/AGENTS.md',
+];
+
+export function keywordHits(path) {
+  if (SKIP_PREFIXES.some((p) => path.startsWith(p))) return [];
+  const lower = path.toLowerCase();
+  const hits = new Set(SUBSTRINGS.filter((s) => lower.includes(s)));
+  const words = path
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .split(/[\s/._-]+/)
+    .filter(Boolean);
+  for (const w of words) if (WORDS.has(w.toLowerCase())) hits.add(w.toLowerCase());
+  return [...hits].sort();
+}
+
+export function expandBraces(pattern) {
+  const m = /\{([^{}]*)\}/.exec(pattern);
+  if (!m) return [pattern];
+  const head = pattern.slice(0, m.index);
+  const tail = pattern.slice(m.index + m[0].length);
+  return m[1].split(',').flatMap((alt) => expandBraces(head + alt + tail));
+}
+
+/** Path globs of the .coderabbit.yaml path rules that ask for the Opus review. */
+export function opusGlobsFromCodeRabbit(yamlText) {
+  const globs = [];
+  let current = null;
+  let wantsOpus = false;
+  const flush = () => {
+    if (current && wantsOpus) globs.push(...expandBraces(current));
+  };
+  for (const line of yamlText.split('\n')) {
+    const m = /^\s*- path:\s*"(.*)"\s*$/.exec(line);
+    if (m) {
+      flush();
+      current = m[1];
+      wantsOpus = false;
+      continue;
+    }
+    if (current && /^\S/.test(line)) {
+      flush();
+      current = null;
+      wantsOpus = false;
+      continue;
+    }
+    if (current && line.includes('binding Claude Opus review')) wantsOpus = true;
+  }
+  flush();
+  return globs;
+}
+
+export async function route(files, repoDir) {
+  const reasons = [];
+  if (!Array.isArray(files) || files.length === 0) {
+    return { route: 'opus', reasons: ['no readable file list'], files: 0 };
+  }
+  if (files.length > MAX_FILES) {
+    return { route: 'opus', reasons: [`more than ${MAX_FILES} files`], files: files.length };
+  }
+  const rt = await import(pathToFileURL(resolve(repoDir, 'scripts/risk-tier.mjs')).href);
+  const config = rt.loadConfig(resolve(repoDir, 'scripts/risk-tier.config.json'));
+
+  const lock = rt.evaluateFounderLock(files, config);
+  if (lock.blocked) reasons.push(`founder-locked: ${(lock.locked ?? []).slice(0, 3).join(', ') || lock.reason}`);
+
+  const tier = rt.classifyPaths(files, config);
+  if (tier.tier === 'high') {
+    reasons.push(`risk tier high: ${tier.protectedHits.slice(0, 3).map((h) => h.path).join(', ')}`);
+  }
+
+  const opusGlobs = opusGlobsFromCodeRabbit(readFileSync(resolve(repoDir, '.coderabbit.yaml'), 'utf8'));
+  if (opusGlobs.length === 0) reasons.push('no Opus path rules found in .coderabbit.yaml (fail closed)');
+  const ruleHits = files.filter((f) => opusGlobs.some((g) => rt.matchGlob(g, f)));
+  if (ruleHits.length) reasons.push(`CodeRabbit Opus path: ${ruleHits.slice(0, 3).join(', ')}`);
+
+  const gateHits = files.filter((f) => GATE_GLOBS.some((g) => rt.matchGlob(g, f)));
+  if (gateHits.length) reasons.push(`review, CI or agent config: ${gateHits.slice(0, 3).join(', ')}`);
+
+  const words = new Set(files.flatMap(keywordHits));
+  if (words.size) reasons.push(`money, privacy or sign-in words: ${[...words].slice(0, 6).join(', ')}`);
+
+  return { route: reasons.length ? 'opus' : 'bots', reasons, files: files.length };
+}
+
+function prFiles(pr, repo) {
+  const files = [];
+  for (let page = 1; page <= 4; page += 1) {
+    const r = spawnSync(
+      'gh',
+      ['api', `repos/${repo}/pulls/${pr}/files?per_page=100&page=${page}`, '--jq', '.[].filename'],
+      { encoding: 'utf8' },
+    );
+    if (r.status !== 0) return null;
+    const batch = r.stdout.split('\n').filter(Boolean);
+    files.push(...batch);
+    if (batch.length < 100) return files;
+  }
+  return files; // 400 or more: route() fails closed on the count
+}
+
+async function main(argv) {
+  const args = { repo: 'mygogocash/gogocash-monorepo', files: null };
+  for (let i = 0; i < argv.length; i += 1) {
+    const a = argv[i];
+    if (a === '--repo-dir') args.repoDir = argv[++i];
+    else if (a === '--pr') args.pr = argv[++i];
+    else if (a === '--repo') args.repo = argv[++i];
+    else if (a === '--ref') args.ref = argv[++i];
+    else if (a === '--files') args.files = argv.slice(i + 1);
+    if (a === '--files') break;
+  }
+  if (!args.repoDir || (!args.pr && !args.files)) {
+    process.stderr.write('Usage: node review-route.mjs --repo-dir <checkout> [--ref <git ref>] (--pr <n> [--repo owner/name] | --files <path>...)\n');
+    return 2;
+  }
+  let result;
+  let rulesDir = null;
+  try {
+    const files = args.files ?? prFiles(args.pr, args.repo);
+    if (args.ref) rulesDir = rulesAtRef(args.repoDir, args.ref);
+    result = await route(files, rulesDir ?? args.repoDir);
+  } catch (err) {
+    result = { route: 'opus', reasons: [`error: ${err?.message ?? err}`], files: 0 };
+  } finally {
+    if (rulesDir) rmSync(rulesDir, { recursive: true, force: true });
+  }
+  process.stdout.write(`${JSON.stringify(result)}\n`);
+  return 0;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  process.exitCode = await main(process.argv.slice(2));
+}

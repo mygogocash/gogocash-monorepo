@@ -65,9 +65,9 @@ GH_TOKEN="$(gh auth token --user KunanonJ)" gh project item-list 17 --owner mygo
 | Live check | main session | `python3 card-check.py <n>...`. A board export from earlier is stale; check right before claiming. A multi-part card: `CARD_OWN_PRS=<pr>,...` lists this session's open PRs on it, which then do not make it TAKEN |
 | Claim | main session | the claim label plus Status In progress (below), then check again |
 | Build | `card-build.js` | live check again, test-first build, Draft PR, status comment, Status In review |
-| Fresh review | workflow | rubric in section 3; report in `$CARD_SCRATCH/cards/<n>/` |
+| Fresh review | workflow | Opus, rubric in section 3; with `reviewer: "auto"` the bot gate first (section 3a); report in `$CARD_SCRATCH/cards/<n>/` |
 | Fix rounds | workflow | up to 2 in `card-build.js`; more with `card-fix.js`, capped at review round 6 (`maxRound`) |
-| Merge | main session only | `closeout.sh`: our claim on the card, PASS on the reviewed head, `CI / CI gate` `completed success` on that head, merged with `--match-head-commit` |
+| Merge | main session only | `closeout.sh`: our claim on the card, PASS on the reviewed head (a bots PASS also needs your own `bots-verdict.mjs` PASS on it, section 3a), `CI / CI gate` `completed success` on that head, merged with `--match-head-commit` |
 | Close out | `closeout.sh` | card note once; Status In review, or Done and closed with `--close-card`; `awaiting-founder-proof` when a proof is pending; claim removed with the card's last open PR; branch and worktree cleanup |
 
 Start a card only when its Status is Ready (or Backlog with a refined spec),
@@ -85,13 +85,18 @@ python3 "$CARD_SCRATCH/card-check.py" <n>   # another claim appeared: remove onl
 ```
 
 Launch, with absolute paths and `main` set to the primary checkout:
-`Workflow({scriptPath: "<CARD_SCRATCH>/workflows/card-build.js", args: {card, title, main, sp: "<CARD_SCRATCH>", claimLabel}})`.
-For the next part of a multi-part card, add `ownPrs: [<this session's open PRs on it>]`.
+`Workflow({scriptPath: "<CARD_SCRATCH>/workflows/card-build.js", args: {card, title, main, sp: "<CARD_SCRATCH>", claimLabel, reviewer: "auto"}})`.
+`reviewer: "auto"` follows the founder's decision of 1 Dec 2026 ("CR review: A": Opus
+reviews only risky PRs; section 3a). Leave it out, or pass `"opus"`, for an Opus review
+every round. For the next part of a multi-part card, add `ownPrs: [<this session's open PRs on it>]`.
 Merge only under the founder's words for this run ("merge when reviews pass")
 or a standing rule in `gogocash-founder-decisions`: P0 and P1 PRs, admin
 redesign v2 PRs (R143) and skills PRs (R142) merge on a green `CI / CI gate`
 plus a fresh review with no Critical, High or Medium finding (for a skills PR,
-then one line to the founder on what was added). Otherwise stop at PASS and
+then one line to the founder on what was added). A PR the bot gate passed
+(`reviewer: "bots"`) merges on the same green gate plus no open CodeRabbit
+Critical or Major, Greptile P0 or P1 or Qodo "Action required" on its head
+(founder decision, 1 Dec 2026). Otherwise stop at PASS and
 report. Write the card note from this template (keep every line; the
 proof check looks for the last one), then run
 `closeout.sh [--close-card] <pr> <card> <reviewedHead> <note> [<run>...]`.
@@ -202,6 +207,49 @@ The prompts also attack stale cache, races, mocks unlike the API, rounded
 money, global-treated country roles and lost focus; per-page prevention lives
 in `gogocash-admin-redesign-page`.
 
+## 3a. Bot review gate (`reviewer: "auto"`)
+
+Founder decision, 1 Dec 2026 ("CR review: A"): Opus reviews only risky PRs.
+Any other PR may pass on CodeRabbit and Greptile plus the green CI gate.
+
+- **Route**: `review-route.mjs --repo-dir <main> --ref origin/main --pr <n>`.
+  Opus when any file is founder-locked or risk tier high
+  (`scripts/risk-tier.mjs`); matches a `.coderabbit.yaml` path rule that asks
+  for the binding Claude Opus review; steers the reviewers, CI or agents
+  (`.coderabbit.yaml`, Greptile config, `.github/**`, `.depot/**`,
+  `.claude/**`, `.cursor/**`, agent hooks, `CLAUDE.md`, `AGENTS.md`); or has a
+  money, privacy or sign-in word in its path (`docs/` and `knowledge/`
+  excepted). An empty list, more than 300 files or any error also goes to
+  Opus. The rules come from `origin/main`, never from the PR.
+- **Verdict**: `bots-verdict.mjs --pr <n> --trigger-greptile`. Both bots must
+  have reviewed the exact head (CodeRabbit's walkthrough coverage marker or a
+  review on that commit; Greptile's "Last reviewed commit"). Greptile does not
+  review pushes or drafts on its own here, so the script posts
+  `@greptileai review` once per head.
+  - OPUS: a security or privacy finding from any bot, or CodeRabbit's money,
+    founder-locked or "Risk tier and binding review" pre-merge check did not
+    pass. The Opus lenses review the same round.
+  - FAIL: an open CodeRabbit Critical or Major, Greptile P0 or P1, Qodo
+    "Action required", a failed secrets check, or a bot comment whose severity
+    the script cannot read. The fix agent fixes it, then resolves each thread
+    it fixed (`bots-verdict.mjs --pr <n> --resolve <comment id>`). A finding
+    it judges wrong gets a reply and stays open for the main session.
+  - WAIT: a bot has not reviewed the head. The agent polls for up to about 40
+    minutes, then the Opus lenses review the round.
+  - PASS: nothing blocking is open. Lows (CodeRabbit Minor and Trivial,
+    Greptile P2, Qodo Medium) go in the close-out note.
+- **Check it yourself before merging.** The gate agent runs on Haiku and only
+  copies what the scripts print. Before `closeout.sh` on a `reviewer: "bots"`
+  result, run `node "$CARD_SCRATCH/bots-verdict.mjs" --pr <pr>` under the
+  KunanonJ token (the same `GH_TOKEN=...` prefix as every gh call here) and go
+  on only with `PASS` and the same `head`. closeout.sh still checks the
+  green `CI / CI gate` on that head.
+- CodeRabbit runs no tests, so a bots PASS has no mutant or three-time-zone
+  run behind it; CI is the only test gate on those PRs.
+- An existing session folder does not have the two scripts: copy
+  `review-route.mjs` and `bots-verdict.mjs` into `$CARD_SCRATCH`, and the
+  workflows in under new names (`card-build-v2.js`), as section 0 says.
+
 ## 4. Parallelism and load
 
 - Keep about **12 to 16 chains** on the 18-core machine (one chain is one
@@ -209,8 +257,10 @@ in `gogocash-admin-redesign-page`.
   agents running at once in one workflow at min(16, CPUs - 2). The 3-agent limit
   in `gogocash-founder-decisions` is for the 8 GB Mac; do not run this pipeline
   there.
-- **Models** are passed per stage: Opus reviews (the merge gate) and fixes
-  (often money or sign-in paths). Builds default to Opus as feature work; pass
+- **Models** are passed per stage: Opus reviews (the merge gate; with
+  `reviewer: "auto"` only the PRs section 3a sends to Opus, and a Haiku agent
+  runs the bot gate scripts, `botsModel`) and fixes (often money or sign-in
+  paths). Builds default to Opus as feature work; pass
   `buildModel: "haiku"` for a mechanical card, as founder-decisions' "Haiku
   executes" asks.
 - **Never wait for the load to drop.** With a dozen chains it never does, and

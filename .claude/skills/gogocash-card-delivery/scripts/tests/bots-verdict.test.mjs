@@ -1,0 +1,161 @@
+// Offline tests for bots-verdict.mjs. The comment bodies are cut from real CodeRabbit,
+// Greptile and Qodo comments on PR #7342 (1 Dec 2026). Nothing talks to GitHub.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  evaluate,
+  classifyFinding,
+  codeRabbitCoveredCommit,
+  greptileReviewedCommit,
+  preMergeFindings,
+  threadsFromGraphql,
+} from '../bots-verdict.mjs';
+
+const HEAD = '73da9a70dd928f92b247e3c63721f0faad9554c5';
+const OLD = 'c71bcc830694c79063e7b5a2952a0aabaa73e2f1';
+const CR = 'coderabbitai[bot]';
+const GR = 'greptile-apps[bot]';
+const QO = 'qodo-code-review[bot]';
+
+const crWalk = (sha, extra = '') => ({
+  user: CR,
+  body: `<!-- This is an auto-generated comment: summarize by coderabbit.ai -->\n${extra}\n<!-- final_review_risk_coverage:{"sourceCommitId":"${sha}","coveredCommitId":"${sha}","kind":"reviewed"} -->`,
+});
+const grSummary = (sha) => ({
+  user: GR,
+  body: `<!-- greptile_summary -->\n<!-- greptile_confidence_score:5 -->\n<sub>Reviews (3) · Last reviewed commit: ["fix(coderabbit): scope..."](https://github.com/mygogocash/gogocash-monorepo/commit/${sha}) · [Reviewed by Greptile](https://www.greptile.com/)</sub>`,
+});
+const crInline = (severity, category, heading) => ({
+  user: CR,
+  body: `<!-- coderabbit-ai-generated:v1 -->\n\n**<picture><img src="https://storage.googleapis.com/coderabbit_public_assets/review-comment-icons-v1/major-16.svg" alt=""></picture> ${severity}** · **${category}** · **Quick win**\n\n**${heading}**\n\nbody`,
+});
+const grInline = (p, security, heading) => ({
+  user: GR,
+  body: `<a href=""><img alt="${p}" src="https://greptile-static-assets.s3.amazonaws.com/badges/${p.toLowerCase()}.svg?v=9" align="top"></a> ${security ? '<a href=""><img alt="security" src="https://greptile-static-assets.s3.amazonaws.com/badges/Security.svg?v=2" align="top"></a> ' : ''}**${heading}**\n\nbody`,
+});
+const qoInline = (alt, heading) => ({
+  user: QO,
+  body: `<img src="https://img.shields.io/badge/High-634FD1?style=flat-square" height="20px" alt="${alt}">\n\n1\\. ${heading} <code>🐞 Bug</code>`,
+});
+const open = (c) => ({ resolved: false, url: 'https://github.com/x/pull/1#discussion_r1', ...c });
+const base = (over = {}) => ({ head: HEAD, comments: [crWalk(HEAD), grSummary(HEAD)], reviews: [], threads: [], ...over });
+
+test('both bots on the head and only lows open: PASS with the lows listed', () => {
+  const v = evaluate(base({
+    threads: [
+      open(crInline('Minor', 'Functional Correctness', 'Exclude founder-locked tests from the low-risk rule.')),
+      open(grInline('P2', false, 'Signature replay exception is missing')),
+      open(qoInline('Remediation recommended', 'Commerce rate changes miss money checks')),
+    ],
+  }));
+  assert.equal(v.verdict, 'PASS');
+  assert.equal(v.lows.length, 3);
+  assert.deepEqual(v.blocking, []);
+  assert.ok(v.notes.includes('Greptile confidence 5/5'));
+});
+
+test('an open CodeRabbit Major blocks; a resolved one does not', () => {
+  const major = crInline('Major', 'Functional Correctness', 'The founder-locked check does not block merges as configured.');
+  assert.equal(evaluate(base({ threads: [open(major)] })).verdict, 'FAIL');
+  assert.equal(evaluate(base({ threads: [{ ...major, resolved: true }] })).verdict, 'PASS');
+});
+
+test('Greptile P0 and P1 block, P2 does not', () => {
+  assert.equal(evaluate(base({ threads: [open(grInline('P1', false, 'Lost write'))] })).verdict, 'FAIL');
+  assert.equal(evaluate(base({ threads: [open(grInline('P0', false, 'Data loss'))] })).verdict, 'FAIL');
+  assert.equal(evaluate(base({ threads: [open(grInline('P2', false, 'Naming'))] })).verdict, 'PASS');
+});
+
+test('a security finding at any level sends the PR to Opus, ahead of a blocker', () => {
+  const v = evaluate(base({
+    threads: [
+      open(grInline('P2', true, 'Fork PRs can steer agents')),
+      open(crInline('Major', 'Functional Correctness', 'Something else')),
+    ],
+  }));
+  assert.equal(v.verdict, 'OPUS');
+  assert.match(v.reasons[0], /security finding open: Greptile P2 security: Fork PRs can steer agents/);
+  assert.equal(evaluate(base({ threads: [open(crInline('Minor', 'Security & Privacy', 'Token in a log'))] })).verdict, 'OPUS');
+});
+
+test('Qodo "Action required" blocks', () => {
+  assert.equal(evaluate(base({ threads: [open(qoInline('Action required', 'Failed review checks cannot block merges'))] })).verdict, 'FAIL');
+});
+
+test('an unreadable bot severity is treated as blocking', () => {
+  const v = evaluate(base({ threads: [open({ user: CR, body: 'a comment in a new format' })] }));
+  assert.equal(v.verdict, 'FAIL');
+  assert.match(v.blocking[0], /treated as blocking/);
+});
+
+test('comments from people are ignored', () => {
+  assert.equal(evaluate(base({ threads: [open({ user: 'KunanonJ', body: 'Fixed in abc.' })] })).verdict, 'PASS');
+});
+
+test('a bot that has not reviewed the exact head: WAIT', () => {
+  const g = evaluate(base({ comments: [crWalk(HEAD), grSummary(OLD)] }));
+  assert.equal(g.verdict, 'WAIT');
+  assert.match(g.reasons[0], /Greptile last reviewed c71bcc83/);
+  const c = evaluate(base({ comments: [crWalk(OLD, '## Reviews paused'), grSummary(HEAD)] }));
+  assert.equal(c.verdict, 'WAIT');
+  assert.match(c.reasons[0], /paused/);
+  assert.equal(evaluate(base({ comments: [crWalk(HEAD)] })).verdict, 'WAIT');
+});
+
+test('a CodeRabbit review on the head counts as coverage without the walkthrough marker', () => {
+  const v = evaluate(base({ comments: [grSummary(HEAD)], reviews: [{ user: CR, commit: HEAD, body: '' }] }));
+  assert.equal(v.verdict, 'PASS');
+});
+
+test('a blocker beats a wait, so fixes start before the slower bot answers', () => {
+  const v = evaluate(base({ comments: [crWalk(HEAD), grSummary(OLD)], threads: [open(crInline('Critical', 'Functional Correctness', 'x'))] }));
+  assert.equal(v.verdict, 'FAIL');
+});
+
+test('Major findings in the CodeRabbit review body on the head block; on an older head they do not', () => {
+  const body = '### 🏛️ Architecture findings (1)\n\n- **Major** — The policy lets the bot write to branches.\n- **Trivial** — A note.';
+  const onHead = evaluate(base({ reviews: [{ user: CR, commit: HEAD, body }] }));
+  assert.equal(onHead.verdict, 'FAIL');
+  assert.equal(onHead.lows.length, 1);
+  assert.equal(evaluate(base({ reviews: [{ user: CR, commit: OLD, body }] })).verdict, 'PASS');
+});
+
+test('pre-merge checks: a passing row says nothing, a failed money row sends to Opus, a failed secrets row blocks', () => {
+  const table = (rows) => crWalk(HEAD, ['| Check name | Status | Explanation |', '| --- | --- | --- |', ...rows].join('\n'));
+  const pass = evaluate(base({ comments: [table(['| Money rule | ✅ Passed | Not money code. |', '| Founder-locked paths | ✅ Passed | None. |']), grSummary(HEAD)] }));
+  assert.equal(pass.verdict, 'PASS');
+  const money = evaluate(base({ comments: [table(['| Money rule | ❌ Error | Uses parseFloat on an amount. |']), grSummary(HEAD)] }));
+  assert.equal(money.verdict, 'OPUS');
+  const tier = evaluate(base({ comments: [table(['| Risk tier and binding review | ⚠️ Warning | Touches sessions; no Opus line. |']), grSummary(HEAD)] }));
+  assert.equal(tier.verdict, 'OPUS');
+  const secrets = evaluate(base({ comments: [table(['| Secrets and personal data | ❌ Error | A token in a fixture. |']), grSummary(HEAD)] }));
+  assert.equal(secrets.verdict, 'FAIL');
+  assert.deepEqual(preMergeFindings('| Thai and Vietnamese copy | ⚠️ Warning | x |'), { opus: [], block: [] });
+});
+
+test('parsers: entity-encoded coverage, Greptile commit, classifier labels', () => {
+  assert.equal(codeRabbitCoveredCommit(`final_review_risk_coverage:&#123;"coveredCommitId":"${HEAD}"&#125; -->`), HEAD);
+  assert.equal(codeRabbitCoveredCommit('no marker'), null);
+  assert.equal(greptileReviewedCommit(grSummary(HEAD).body), HEAD);
+  assert.equal(greptileReviewedCommit('Reviews (1)'), null);
+  assert.deepEqual(classifyFinding(CR, '_⚠️ Potential issue_ | _🟠 Major_\n\n**x**'), { bot: 'coderabbit', level: 'block', security: false, label: 'CodeRabbit Major' });
+});
+
+test('a missing or short head never passes', () => {
+  assert.equal(evaluate(base({ head: '73da9a70' })).verdict, 'WAIT');
+});
+
+test('GraphQL threads: logins without [bot] still classify, resolved ones are skipped', () => {
+  const major = crInline('Major', 'Functional Correctness', 'Lost update');
+  const page = { data: { repository: { pullRequest: { reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [
+    { id: 'PRRT_1', isResolved: false, comments: { nodes: [{ databaseId: 11, author: { login: 'coderabbitai' }, body: major.body, url: 'u1' }] } },
+    { id: 'PRRT_2', isResolved: true, comments: { nodes: [{ databaseId: 12, author: { login: 'greptile-apps' }, body: grInline('P1', false, 'x').body, url: 'u2' }] } },
+    { id: 'PRRT_3', isResolved: false, comments: { nodes: [] } },
+  ] } } } } };
+  const threads = threadsFromGraphql(page);
+  assert.equal(threads.length, 2);
+  assert.deepEqual(threads.map((t) => t.commentId), [11, 12]);
+  const v = evaluate(base({ comments: [{ ...crWalk(HEAD), user: 'coderabbitai' }, { ...grSummary(HEAD), user: 'greptile-apps' }], threads }));
+  assert.equal(v.verdict, 'FAIL');
+  assert.match(v.blocking[0], /^CodeRabbit Major \(Functional Correctness\): Lost update \[comment 11\]/);
+});

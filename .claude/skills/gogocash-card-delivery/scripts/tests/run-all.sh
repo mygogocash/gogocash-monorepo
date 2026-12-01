@@ -36,5 +36,15 @@ for sh in bash zsh; do
 done
 out=$(python3 -I "$HERE/test_card_check.py" "$S/card-check.py" 2>&1); summary python $? "$out"
 out=$(node "$HERE/test-workflows.mjs" "$S/workflows" 2>&1); summary node $? "$out"
+# The review route and bot gate scripts (founder decision "CR review: A", 1 Dec 2026). Each
+# file is named: Node 26 runs no test for a folder argument. REPO_DIR points the route tests
+# at this checkout's risk-tier rules and .coderabbit.yaml. No test ran counts as a failure.
+top=$(git -C "$S" rev-parse --show-toplevel 2>/dev/null || true)
+out=$(REPO_DIR=$top node --test --test-reporter=tap "$HERE/bots-verdict.test.mjs" "$HERE/review-route.test.mjs" 2>&1); st=$?
+np=$(printf '%s\n' "$out" | sed -n 's/^# pass \([0-9][0-9]*\)$/\1/p')
+nf=$(printf '%s\n' "$out" | sed -n 's/^# fail \([0-9][0-9]*\)$/\1/p')
+[ "${np:-0}" -gt 0 ] || st=1
+summary node "$st" "$(printf '%s\n' "$out" | grep -E '^[[:space:]]*not ok' | sed 's/^[[:space:]]*/FAIL  /')
+review-gate tests: ${np:-0} passed, ${nf:-unknown} failed"
 if [ "$rc" = 0 ]; then echo "ALL PASS"; else echo "SOME FAILED"; fi
 exit "$rc"
