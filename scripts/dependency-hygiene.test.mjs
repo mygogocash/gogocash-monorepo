@@ -484,9 +484,10 @@ test("manifest > hono > override pins the patched floor", () => {
   const pin = manifest.overrides?.hono;
   assert.ok(
     typeof pin === "string" &&
+      /^\d+\.\d+\.\d+$/.test(pin) &&
       compareVersions(pin, "4.13.13") >= 0 &&
       compareVersions(pin, "5.0.0") < 0,
-    `hono must be overridden on the 4.x line at 4.13.13 or above so @modelcontextprotocol/sdk cannot keep 4.13.0, found ${JSON.stringify(pin)}`,
+    `hono must be overridden to one exact 4.x version at 4.13.13 or above so @modelcontextprotocol/sdk cannot keep 4.13.0, found ${JSON.stringify(pin)}`,
   );
 });
 
