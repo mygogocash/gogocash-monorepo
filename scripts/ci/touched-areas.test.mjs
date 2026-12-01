@@ -218,6 +218,11 @@ test('admin-reads is CI-only: the files admin tests read outside apps/admin ligh
     // PR except the app files .gitleaks.toml allowlists, so those are listed.
     'apps/app/src/auth/pendingReferral.ts',
     'apps/app/src/pdpa/cookieConsentStorage.ts',
+    // .gitleaks.toml also skips every __tests__ directory, where the secrets test still
+    // reads files not named *.test.* / *.spec.* (#7346 review).
+    'apps/app/src/components/__tests__/fixtures.ts',
+    'apps/api/lib/__tests__/keys.ts',
+    'apps/app/lib/__tests__/keys.ts',
     'docs/design/admin-redesign/guide/tokens.json',
     // iconSweep.guard reads the icon list.
     'docs/design/icon-names.md',
