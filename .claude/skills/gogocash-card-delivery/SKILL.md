@@ -275,14 +275,10 @@ Any other PR may pass on CodeRabbit and Greptile plus the green CI gate.
   its path (`docs/` and `knowledge/`
   excepted). Bot findings whose prose names security, money, access
   control or abuse (rate limits, enumeration, denial of service) also go to
-  Opus, whatever their severity. Lesson files (`docs/agents/lessons/**/*.md`; any other file there is agent
-  config)
-  never decide the route: a PR is routed on its other files, and a PR whose
-  other files would go to the bots (or that changes only lessons) goes to
-  the bots only if the text its lessons add has none of that wording, no
-  wording about getting round the pipeline's own guards (`PIPELINE_TEXT`:
-  closeout, bypass, skipping a gate, hook or check, force-push, `--no-verify`,
-  merging without review), and can be read. An empty list, more than 300 files or any error also goes to
+  Opus, whatever their severity. A PR that adds or changes a lesson
+  (anything under `docs/agents/lessons/`) also goes to Opus: every agent
+  reads its area's lessons before work, so a lesson steers the reviewers
+  like any rule. An empty list, more than 300 files or any error also goes to
   Opus. The rules come from `origin/main`, never from the PR.
 - **Verdict**: `bots-verdict.mjs --pr <n> --repo-dir <main> --trigger-greptile`.
   It routes the head it judged again, so a push that adds a money path after
