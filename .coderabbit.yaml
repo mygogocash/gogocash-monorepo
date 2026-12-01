@@ -60,7 +60,9 @@ reviews:
       scripts/risk-tier.config.json, .depot/**, Postgres migrations, CI gates.
     - moderate: other API behaviour, packages/contracts, customer-visible app
       or admin behaviour.
-    - low or minimal: docs, lessons, knowledge, comments, tests only.
+    - low or minimal: docs, lessons, knowledge, comments, tests only, unless
+      a changed file matches a founderLocked or high rule above. Those rules
+      always win: a founder-locked test file is high.
     Raise the level when nothing pins the change with a test, when a default
     changes, or when the code runs on every request.
   security_risk_instructions: |
@@ -137,12 +139,16 @@ reviews:
         refusal; the per-member lock inside a transaction; refusal order replay,
         merged, closed, disabled, frozen. A changed bonus rate or rule is a
         founder decision. This PR also needs the binding Claude Opus review.
-    - path: "apps/api/src/user/merged-account-lock.ts"
+    - path: "apps/api/src/{user/merged-account-lock.ts,admin/activity/admin-activity.actor.ts}"
       instructions: |
-        The member merge lock (NOT_MERGED, refuseIfMerged) that every money
-        writer uses. A change here changes every credit, debit and payout:
-        check each caller, and the refusal order replay, merged, closed,
-        disabled, frozen. This PR also needs the binding Claude Opus review.
+        A shared money guard, founder-locked in scripts/risk-tier.config.json:
+        the member merge lock (NOT_MERGED, refuseIfMerged) or the reviewed
+        actor check on money grants. A change here changes every credit, debit
+        and payout that uses it: check each caller, the refusal order (replay,
+        merged, closed, disabled, frozen) and who may grant money. Apply
+        docs/migration/money-rule.md and
+        .claude/skills/gogocash-money-write/SKILL.md. This PR also needs the
+        binding Claude Opus review.
     - path: "packages/contracts/src/money-vectors.json"
       instructions: |
         The money rule in numbers (docs/migration/money-rule.md). Any change
@@ -311,6 +317,13 @@ reviews:
         Placeholders only. A real-looking value is a leaked secret: flag it
         without repeating it.
 
+    - path: ".coderabbit.yaml"
+      instructions: |
+        This file decides what CodeRabbit reviews. Flag any change that narrows
+        coverage: drafts off, a base branch dropped, a path rule, tool or
+        pre-merge check removed or turned off, a wider path filter, or a check
+        moved from error to warning. Keep it in step with
+        scripts/risk-tier.config.json.
     - path: "docs/agents/lessons/**"
       instructions: |
         One file per lesson at docs/agents/lessons/<area>/<YYYY-MM-DD>-<slug>.md,
@@ -325,8 +338,6 @@ reviews:
         and a concept change without the regenerated AGENTS.md.
 
   finishing_touches:
-    docstrings:
-      enabled: true
     unit_tests:
       enabled: true
     simplify:
@@ -359,6 +370,10 @@ reviews:
           apps/admin. Freeze the clock and do not depend on the machine time
           zone. Use synthetic data. Do not change production code.
 
+  # A failed "error" check is shown as failed, but CodeRabbit blocks a merge
+  # only with Automatic Approvals on, and main has no branch protection. So
+  # the pipeline's merge rule treats a failed error check as blocking.
+  # Automatic Approvals stays off: whether a bot approval counts is Fronk's call.
   pre_merge_checks:
     override_requested_reviewers_only: false
     docstrings:
@@ -382,10 +397,12 @@ reviews:
           file, or any path that matches a glob marked founderLocked: true in
           scripts/risk-tier.config.json, unless the PR description quotes or
           links Fronk's own go for this PR. Also fail, without that go, if the
-          diff weakens CI: deletes or skips a job or test, adds
+          diff weakens CI or review: deletes or skips a job or test, adds
           continue-on-error, lowers a coverage or lint threshold, widens a path
-          ignore, or adds --no-verify. Pass when none of these appear. Name each
-          matched path.
+          ignore, adds --no-verify, or edits .coderabbit.yaml to turn off draft
+          reviews, a tool, a path rule or a pre-merge check. Pass whenever no
+          failure condition above applies, including a protected change that
+          carries Fronk's go. Name each matched path.
       - name: "Money rule"
         mode: error
         instructions: |
@@ -562,13 +579,13 @@ knowledge_base:
     # repo's own rules and skills onto the code they govern.
     filePatterns:
       - files: "docs/migration/money-rule.md"
-        applyTo: "apps/api/src/{withdraw,point,customer-billing,daily-checkin,ads,quest-task-engine,affiliate,involve,admin/wallets,admin/rewards,admin/referrals}/**"
+        applyTo: "apps/api/src/{withdraw,point,customer-billing,daily-checkin,ads,quest-task-engine,quest-provisional-score,affiliate,involve,involve-xtra,impact,accesstrade,optimise,sponsor,admin/wallets,admin/rewards,admin/referrals,admin/payout*}/**"
       - files: "knowledge/ledger/*.md"
-        applyTo: "apps/api/src/{withdraw,point,customer-billing,daily-checkin,ads,quest-task-engine,affiliate,involve,admin/wallets,admin/rewards,admin/referrals}/**"
+        applyTo: "apps/api/src/{withdraw,point,customer-billing,daily-checkin,ads,quest-task-engine,quest-provisional-score,affiliate,involve,involve-xtra,impact,accesstrade,optimise,sponsor,admin/wallets,admin/rewards,admin/referrals,admin/payout*}/**"
       - files: ".claude/skills/gogocash-money-write/SKILL.md"
-        applyTo: "apps/api/src/{withdraw,point,customer-billing,daily-checkin,ads,quest-task-engine,affiliate,involve,admin/wallets,admin/rewards,admin/referrals}/**"
+        applyTo: "apps/api/src/{withdraw,point,customer-billing,daily-checkin,ads,quest-task-engine,quest-provisional-score,affiliate,involve,involve-xtra,impact,accesstrade,optimise,sponsor,admin/wallets,admin/rewards,admin/referrals,admin/payout*}/**"
       - files: "docs/agents/lessons/money/*.md"
-        applyTo: "apps/api/src/{withdraw,point,customer-billing,daily-checkin,ads,quest-task-engine,affiliate,involve,admin/wallets,admin/rewards,admin/referrals}/**"
+        applyTo: "apps/api/src/{withdraw,point,customer-billing,daily-checkin,ads,quest-task-engine,quest-provisional-score,affiliate,involve,involve-xtra,impact,accesstrade,optimise,sponsor,admin/wallets,admin/rewards,admin/referrals,admin/payout*}/**"
       - files: "knowledge/identity/*.md"
         applyTo: "apps/{api/src/auth,api/src/member-sign-in,api/src/play-integrity,app/src/auth}/**"
       - files: ".claude/skills/gogocash-identity/SKILL.md"
@@ -593,14 +610,6 @@ knowledge_base:
         applyTo: "docs/agents/lessons/**"
 
 code_generation:
-  docstrings:
-    language: en-US
-    path_instructions:
-      - path: "**/*.{ts,tsx}"
-        instructions: |
-          TSDoc. Plain English. Say why, and what a caller must know: units and
-          scale, time zone, refusals, idempotency. Do not repeat what the types
-          already say.
   unit_tests:
     path_instructions:
       - path: "apps/api/**"
