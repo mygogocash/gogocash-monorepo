@@ -266,7 +266,9 @@ Any other PR may pass on CodeRabbit and Greptile plus the green CI gate.
   for the binding Claude Opus review; steers the reviewers, CI or agents
   (`.coderabbit.yaml`, Greptile config, `.github/**`, `.depot/**`,
   `.claude/**`, `.cursor/**`, agent hooks, `CLAUDE.md`, `AGENTS.md`,
-  `knowledge/**`, agent conventions in `docs/agents/`); is a
+  `knowledge/**`, agent conventions in `docs/agents/`, and the founder-locked
+  docs `.coderabbit.yaml` names: the signed money rule
+  `docs/migration/money-rule.md` and `docs/legal/**`); is a
   migration, `.sql` or schema file, a migration script or in
   `apps/api/src/data-access/**`; or has a money, privacy or sign-in word in
   its path (`docs/` and `knowledge/`

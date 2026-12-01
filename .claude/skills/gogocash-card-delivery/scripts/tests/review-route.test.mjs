@@ -111,6 +111,21 @@ test('files that steer the reviewers, CI or agents go to Opus', async () => {
   assert.equal((await route(['docs/runbooks/x.md', 'docs/agents-guide.md'], REPO)).route, 'bots');
 });
 
+test('the signed money rule and the legal docs go to Opus; other docs stay on the bots (#7364)', async () => {
+  // .coderabbit.yaml applies docs/migration/money-rule.md to every money path and asks the founder's
+  // go for docs/legal/**, so a docs-only PR there is never judged by the bots alone.
+  for (const f of ['docs/migration/money-rule.md', 'docs/legal/terms.md', 'docs/legal/thai-alignment/drafts/privacy-th.md']) {
+    for (const files of [[f], [f, 'docs/runbooks/x.md']]) {
+      const r = await route(files, REPO);
+      assert.equal(r.route, 'opus', files.join(' '));
+      assert.ok(r.reasons.some((x) => x.startsWith('review, CI or agent config: ') && x.includes(f)), files.join(' '));
+    }
+  }
+  for (const f of ['docs/migration/money-rule-notes.md', 'docs/migration/stage-1-replan.md', 'docs/legal-review-checklist.md', 'docs/ops/x.md']) {
+    assert.equal((await route([f], REPO)).route, 'bots', f);
+  }
+});
+
 test('lessons ride on the PR\'s other files; a PR that would go to the bots is read for lesson wording', async () => {
   const lesson = 'docs/agents/lessons/api/2026-12-01-x.md';
   const plain = { [lesson]: '# Keep the sort stable\n\n- Lesson: Sort by id last.' };

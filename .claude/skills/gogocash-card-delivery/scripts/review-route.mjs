@@ -106,10 +106,14 @@ const SKIP_PREFIXES = ['docs/', 'knowledge/'];
 // knowledge/** (AGENTS.md is generated from it) and docs/agents/** (agent conventions) are agent
 // instructions too, so they sit here and not on the bots-only list. The lessons under
 // docs/agents/lessons/ are the exception: see LESSON_GLOBS.
+// The founder-locked docs that .coderabbit.yaml names sit here too (#7364, Greptile security P2 on
+// #7344): the signed money rule, which the reviewers apply to every money path, and the legal
+// text members read, which needs the founder's go. A docs-only PR is never read for words, so
+// without them a rewrite of "cut toward zero, never round" would ride the bots.
 export const GATE_GLOBS = [
   '.coderabbit.yaml', '.coderabbit.yml', 'greptile.json', '.greptile/**', '.github/**', '.depot/**',
   '.claude/**', '.cursor/**', 'scripts/agent-hooks/**', 'scripts/risk-tier*', '**/CLAUDE.md', '**/AGENTS.md',
-  'knowledge/**', 'docs/agents/**',
+  'knowledge/**', 'docs/agents/**', 'docs/migration/money-rule.md', 'docs/legal/**',
 ];
 // The only paths a bots-only review may cover (#7344, coordinator's call under review A):
 // Opus is the default, and a PR goes to the bots only when EVERY file is on this list and no
