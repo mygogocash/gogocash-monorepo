@@ -51,6 +51,7 @@ import { MarketAvailabilityModule } from './market-availability/market-availabil
 import { ProblemReportModule } from './problem-report/problem-report.module';
 import { ProductAccessModule } from './product-access/product-access.module';
 import { SupportInboxModule } from './support-inbox/support-inbox.module';
+import { SupportAiModule } from './support-ai/support-ai.module';
 import { PlayIntegrityModule } from './play-integrity/play-integrity.module';
 import { DailyCheckinModule } from './daily-checkin/daily-checkin.module';
 import { FlashSaleModule } from './flash-sale/flash-sale.module';
@@ -78,6 +79,8 @@ import { ShutdownModule } from './common/shutdown/shutdown.module';
     ProductAccessModule,
     ProblemReportModule,
     SupportInboxModule,
+    // Stage 3 inbox AI drafts; off unless SUPPORT_AI_DRAFTS_ENABLED=1.
+    SupportAiModule,
     CompareModule,
     RewardedAdsModule,
     GolinkModule,
