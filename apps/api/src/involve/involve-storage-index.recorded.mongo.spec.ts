@@ -23,6 +23,7 @@ import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
 import { InvolveService } from './involve.service';
 import { Deeplink, DeeplinkSchema } from './schemas/deeplink.schema';
 import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
+import { MongoInvolveMintReservationAdapter } from './involve-mint-reservation.mongo.adapter';
 
 /**
  * #6465 Part 3. The six storage-index routines of `InvolveService` answer no
@@ -335,6 +336,7 @@ describeLocalMongo(
           {} as never,
         ),
         new MongoAffiliateCatalogueAdapter(models.offers as never, {} as never),
+        new MongoInvolveMintReservationAdapter(models.deeplinks as never),
       );
     }
 

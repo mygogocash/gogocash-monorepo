@@ -12,6 +12,7 @@ import { MongoInvolveClickWriteAdapter } from './involve-click-write.mongo.adapt
 import { MongoInvolveReadAdapter } from './involve-read.mongo.adapter';
 import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
 import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
+import { MongoInvolveMintReservationAdapter } from './involve-mint-reservation.mongo.adapter';
 
 /**
  * #3112 S1: the Involve catalogue sync's missing-from-feed sweep, behind the
@@ -111,6 +112,7 @@ function setup(input: {
       offerModel as never,
       feedBaselines as never,
     ),
+    new MongoInvolveMintReservationAdapter({} as never),
     opsAlerts as never,
     undefined,
     adminActivity as never,

@@ -27,7 +27,6 @@ import type { Cache } from 'cache-manager';
 import { InjectModel } from '@nestjs/mongoose';
 import { Offer } from '../offer/schemas/offer.schema';
 import { isValidObjectId, Model, Types } from 'mongoose';
-import type { Collection } from 'mongoose';
 import { Deeplink } from './schemas/deeplink.schema';
 import { requireObjectId } from 'src/common/mongo-query';
 import {
@@ -52,7 +51,6 @@ import {
   resolveTrackingPeriod,
 } from 'src/offer/tracking-period.util';
 import { InvolveShop } from 'src/involve-xtra/schemas/involve-shop.schema';
-import { STUCK_RESERVATION_GRACE_MS } from 'src/ops-alert/stuck-mint-reservation-alert.service';
 import {
   isAccesstradeTrackingLink,
   isTrustedInvolveTrackingLink,
@@ -69,13 +67,16 @@ import {
   involveProgrammeForbidsCashback,
 } from 'src/offer/cashback-allowed';
 import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
-import {
-  AFFILIATE_MINT_RESERVATION_COLLECTION,
-  AFFILIATE_MINT_RESERVATION_RETENTION_MS,
-  AffiliateMintReservation,
-  type AffiliateMintReservationFailureCode,
-  type AffiliateMintReservationStatus,
+import type {
+  AffiliateMintReservationFailureCode,
+  AffiliateMintReservationStatus,
 } from './schemas/affiliate-mint-reservation.schema';
+import {
+  InvolveMintReservationPort,
+  type MintReservationHolder,
+  type MintReservationIdentity,
+  type MintReservationRow,
+} from './involve-mint-reservation.port';
 import { CategoryIntegrityService } from 'src/policy/category-integrity.service';
 import {
   buildManagedAffiliateSyncUpdate,
@@ -223,7 +224,8 @@ const AFFILIATE_SOURCE = 'involve';
 // successes. The lease moves with it — the worst bounded sequence at 20s per
 // request approaches the old 60s lease, and a lease that expires mid-sequence
 // reopens the double-mint window it exists to close.
-const MINT_LEASE_MS = 120_000;
+// The lease is MINT_RESERVATION_LEASE_MS, in involve-mint-reservation.port.ts
+// since #6465 Part 8.
 // Exported so the offer-index budget can assert it covers a full paged read.
 // A whole-read deadline smaller than one page's allowance can never be met.
 export const PROVIDER_TIMEOUT_MS = 20_000;
@@ -244,7 +246,6 @@ const INVOLVE_TOKEN_CACHE_TTL_MS = 110 * 60 * 1000;
 const RESERVATION_POLL_MS = 25;
 const RESERVATION_WAIT_MS = PROVIDER_TIMEOUT_MS + 5_000;
 const PROVIDER_RESULT_PERSIST_ATTEMPTS = 3;
-const PROVIDER_REJECTION_RETRY_COOLDOWN_MS = 30_000;
 /**
  * #2153 — recorded as `provider_status_code` when the provider answered 200 and
  * our own tracking-host allowlist refused the payload. Honest about what the
@@ -439,13 +440,29 @@ function reservationId(identity: DestinationIdentity): string {
   );
 }
 
-function isDuplicateKeyError(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'code' in error &&
-    (error as { code?: unknown }).code === 11000
-  );
+/**
+ * #6465 Part 8: the identity as `InvolveMintReservationPort` takes it, the
+ * member's id as hex. The adapter stores it as the ObjectId the service
+ * stored.
+ */
+function mintReservationIdentity(
+  identity: DestinationIdentity,
+): MintReservationIdentity {
+  return {
+    source: identity.source,
+    userId: identity.user_id.toHexString(),
+    offerId: identity.offer_id,
+    merchantId: identity.merchant_id,
+    destinationHash: identity.destination_hash,
+    destinationUrl: identity.destination_url,
+  };
+}
+
+function mintReservationHolder(
+  ownerToken: string,
+  attemptToken: string,
+): MintReservationHolder {
+  return { ownerToken, attemptToken };
 }
 
 /**
@@ -635,6 +652,11 @@ export class InvolveService implements OnModuleInit {
     // InvolveModule provides it, and involve.catalogue-port.di.spec checks
     // the service cannot boot without it.
     private readonly affiliateCatalogue: AffiliateCataloguePort,
+    // #6465 Part 8: the distributed mint reservation, the lock that lets one
+    // member mint one link for one offer and destination at a time. Every
+    // command on affiliate_mint_reservations goes through it. Required:
+    // InvolveModule provides it.
+    private readonly mintReservations: InvolveMintReservationPort,
     @Optional() private readonly opsAlerts?: OpsAlertService,
     @Optional() private readonly mintQuota?: InvolveMintQuotaService,
     // #3112 S1: the hide audit trail. Optional only for hand-built specs.
@@ -1596,12 +1618,6 @@ export class InvolveService implements OnModuleInit {
     return legacy;
   }
 
-  private mintReservationCollection(): Collection<AffiliateMintReservation> {
-    return this.deeplinkModel.db.collection<AffiliateMintReservation>(
-      AFFILIATE_MINT_RESERVATION_COLLECTION,
-    );
-  }
-
   private logAffiliateMintReservationDiagnostic(input: {
     level: 'warn' | 'error';
     identity: DestinationIdentity;
@@ -1654,12 +1670,13 @@ export class InvolveService implements OnModuleInit {
   }
 
   private assertReservationMatches(
-    reservation: AffiliateMintReservation,
+    reservation: MintReservationRow,
     identity: DestinationIdentity,
   ): void {
+    // #6465 Part 8: the port answers the member's id as lower-case hex.
     if (
       reservation.source !== identity.source ||
-      !reservation.user_id.equals(identity.user_id) ||
+      reservation.user_id !== identity.user_id.toHexString() ||
       reservation.offer_id !== identity.offer_id ||
       reservation.merchant_id !== identity.merchant_id ||
       reservation.destination_hash !== identity.destination_hash ||
@@ -1671,84 +1688,49 @@ export class InvolveService implements OnModuleInit {
     }
   }
 
-  private newReservation(
-    identity: DestinationIdentity,
-    ownerToken: string,
-    attemptToken: string,
-    now = new Date(),
-  ): AffiliateMintReservation {
-    return {
-      _id: reservationId(identity),
-      source: identity.source,
-      user_id: identity.user_id,
-      offer_id: identity.offer_id,
-      merchant_id: identity.merchant_id,
-      destination_hash: identity.destination_hash,
-      destination_url: identity.destination_url,
-      status: 'reserved',
-      owner_token: ownerToken,
-      attempt_token: attemptToken,
-      lease_expires_at: new Date(now.getTime() + MINT_LEASE_MS),
-      expires_at: new Date(
-        now.getTime() + AFFILIATE_MINT_RESERVATION_RETENTION_MS,
-      ),
-      created_at: now,
-      updated_at: now,
-    };
-  }
-
   private async acquireMintReservation(
     identity: DestinationIdentity,
     ownerToken: string,
     attemptToken: string,
-  ): Promise<AffiliateMintReservation> {
-    const collection = this.mintReservationCollection();
-    const candidate = this.newReservation(identity, ownerToken, attemptToken);
+  ): Promise<MintReservationRow> {
+    const id = reservationId(identity);
+    // #6465 Part 8: the port answers 'duplicate' when the reservation is
+    // taken, and throws the store's error otherwise, which stays the 503.
+    // The winner is read after, outside that mapping, as before: a failed
+    // winner read escapes as the store's own error.
+    let acquired: Awaited<ReturnType<InvolveMintReservationPort['acquire']>>;
     try {
-      await collection.insertOne(candidate);
-      return candidate;
-    } catch (error) {
-      if (!isDuplicateKeyError(error)) {
-        throw new ServiceUnavailableException(
-          'Affiliate mint reservation is temporarily unavailable',
-        );
-      }
-      const existing = await collection.findOne({ _id: candidate._id });
-      if (!existing) {
-        throw new ServiceUnavailableException(
-          'Affiliate mint reservation conflict',
-        );
-      }
-      this.assertReservationMatches(existing, identity);
-      return existing;
+      acquired = await this.mintReservations.acquire(
+        id,
+        mintReservationIdentity(identity),
+        mintReservationHolder(ownerToken, attemptToken),
+        new Date(),
+      );
+    } catch {
+      throw new ServiceUnavailableException(
+        'Affiliate mint reservation is temporarily unavailable',
+      );
     }
+    if (acquired.outcome === 'inserted') return acquired.row;
+    const existing = await this.mintReservations.findById(id);
+    if (!existing) {
+      throw new ServiceUnavailableException(
+        'Affiliate mint reservation conflict',
+      );
+    }
+    this.assertReservationMatches(existing, identity);
+    return existing;
   }
 
   private async reclaimExpiredUnstartedReservation(
     identity: DestinationIdentity,
     ownerToken: string,
     attemptToken: string,
-  ): Promise<AffiliateMintReservation | null> {
-    const now = new Date();
-    const reclaimed = await this.mintReservationCollection().findOneAndUpdate(
-      {
-        _id: reservationId(identity),
-        status: 'reserved',
-        lease_expires_at: { $lte: now },
-        provider_started_at: { $exists: false },
-      },
-      {
-        $set: {
-          owner_token: ownerToken,
-          attempt_token: attemptToken,
-          lease_expires_at: new Date(now.getTime() + MINT_LEASE_MS),
-          expires_at: new Date(
-            now.getTime() + AFFILIATE_MINT_RESERVATION_RETENTION_MS,
-          ),
-          updated_at: now,
-        },
-      },
-      { returnDocument: 'after' },
+  ): Promise<MintReservationRow | null> {
+    const reclaimed = await this.mintReservations.reclaimExpiredUnstarted(
+      reservationId(identity),
+      mintReservationHolder(ownerToken, attemptToken),
+      new Date(),
     );
     if (reclaimed) this.assertReservationMatches(reclaimed, identity);
     return reclaimed;
@@ -1758,31 +1740,11 @@ export class InvolveService implements OnModuleInit {
     identity: DestinationIdentity,
     ownerToken: string,
     attemptToken: string,
-  ): Promise<AffiliateMintReservation | null> {
-    const now = new Date();
-    const reclaimed = await this.mintReservationCollection().findOneAndUpdate(
-      {
-        _id: reservationId(identity),
-        status: 'pre_mint_failed',
-        provider_started_at: { $exists: false },
-      },
-      {
-        $set: {
-          status: 'reserved',
-          owner_token: ownerToken,
-          attempt_token: attemptToken,
-          lease_expires_at: new Date(now.getTime() + MINT_LEASE_MS),
-          expires_at: new Date(
-            now.getTime() + AFFILIATE_MINT_RESERVATION_RETENTION_MS,
-          ),
-          updated_at: now,
-        },
-        $unset: {
-          pre_mint_failed_at: '',
-          failure_code: '',
-        },
-      },
-      { returnDocument: 'after' },
+  ): Promise<MintReservationRow | null> {
+    const reclaimed = await this.mintReservations.reclaimPreMintFailed(
+      reservationId(identity),
+      mintReservationHolder(ownerToken, attemptToken),
+      new Date(),
     );
     if (reclaimed) this.assertReservationMatches(reclaimed, identity);
     return reclaimed;
@@ -1793,28 +1755,11 @@ export class InvolveService implements OnModuleInit {
     ownerToken: string,
     attemptToken: string,
   ): Promise<boolean> {
-    const now = new Date();
-    const result = await this.mintReservationCollection().updateOne(
-      {
-        _id: reservationId(identity),
-        status: 'reserved',
-        owner_token: ownerToken,
-        attempt_token: attemptToken,
-        provider_started_at: { $exists: false },
-      },
-      {
-        $set: {
-          status: 'pre_mint_failed',
-          pre_mint_failed_at: now,
-          failure_code: 'upstream_auth_failed',
-          expires_at: new Date(
-            now.getTime() + AFFILIATE_MINT_RESERVATION_RETENTION_MS,
-          ),
-          updated_at: now,
-        },
-      },
+    return this.mintReservations.markPreMintFailed(
+      reservationId(identity),
+      mintReservationHolder(ownerToken, attemptToken),
+      new Date(),
     );
-    return result.matchedCount === 1;
   }
 
   private async markProviderStarted(
@@ -1822,27 +1767,11 @@ export class InvolveService implements OnModuleInit {
     ownerToken: string,
     attemptToken: string,
   ): Promise<boolean> {
-    const now = new Date();
-    const result = await this.mintReservationCollection().updateOne(
-      {
-        _id: reservationId(identity),
-        status: 'reserved',
-        owner_token: ownerToken,
-        attempt_token: attemptToken,
-        lease_expires_at: { $gt: now },
-        provider_started_at: { $exists: false },
-      },
-      {
-        $set: {
-          status: 'provider_started',
-          provider_started_at: now,
-          lease_expires_at: new Date(now.getTime() + MINT_LEASE_MS),
-          updated_at: now,
-        },
-        $unset: { expires_at: '' },
-      },
+    return this.mintReservations.markProviderStarted(
+      reservationId(identity),
+      mintReservationHolder(ownerToken, attemptToken),
+      new Date(),
     );
-    return result.matchedCount === 1;
   }
 
   /**
@@ -1913,64 +1842,23 @@ export class InvolveService implements OnModuleInit {
       statusCode,
     ),
   ): Promise<boolean> {
-    const now = new Date();
-    const result = await this.mintReservationCollection().updateOne(
-      {
-        _id: reservationId(identity),
-        status: 'provider_started',
-        owner_token: ownerToken,
-        attempt_token: attemptToken,
-      },
-      {
-        $set: {
-          status: 'provider_rejected',
-          provider_rejected_at: now,
-          provider_status_code: statusCode,
-          failure_code: failureCode,
-          lease_expires_at: new Date(
-            now.getTime() + PROVIDER_REJECTION_RETRY_COOLDOWN_MS,
-          ),
-          expires_at: new Date(
-            now.getTime() + AFFILIATE_MINT_RESERVATION_RETENTION_MS,
-          ),
-          updated_at: now,
-        },
-      },
+    return this.mintReservations.markProviderRejected(
+      reservationId(identity),
+      mintReservationHolder(ownerToken, attemptToken),
+      { statusCode, failureCode },
+      new Date(),
     );
-    return result.matchedCount === 1;
   }
 
   private async reclaimProviderRejectedReservation(
     identity: DestinationIdentity,
     ownerToken: string,
     attemptToken: string,
-  ): Promise<AffiliateMintReservation | null> {
-    const now = new Date();
-    const reclaimed = await this.mintReservationCollection().findOneAndUpdate(
-      {
-        _id: reservationId(identity),
-        status: 'provider_rejected',
-        lease_expires_at: { $lte: now },
-      },
-      {
-        $set: {
-          status: 'reserved',
-          owner_token: ownerToken,
-          attempt_token: attemptToken,
-          lease_expires_at: new Date(now.getTime() + MINT_LEASE_MS),
-          expires_at: new Date(
-            now.getTime() + AFFILIATE_MINT_RESERVATION_RETENTION_MS,
-          ),
-          updated_at: now,
-        },
-        $unset: {
-          provider_started_at: '',
-          provider_rejected_at: '',
-          provider_status_code: '',
-          failure_code: '',
-        },
-      },
-      { returnDocument: 'after' },
+  ): Promise<MintReservationRow | null> {
+    const reclaimed = await this.mintReservations.reclaimProviderRejected(
+      reservationId(identity),
+      mintReservationHolder(ownerToken, attemptToken),
+      new Date(),
     );
     if (reclaimed) this.assertReservationMatches(reclaimed, identity);
     return reclaimed;
@@ -1986,7 +1874,7 @@ export class InvolveService implements OnModuleInit {
     identity: DestinationIdentity,
     ownerToken: string,
     attemptToken: string,
-  ): Promise<AffiliateMintReservation | null> {
+  ): Promise<MintReservationRow | null> {
     if (!(await this.hasDestinationIdentityIndex())) return null;
     // #6465 Part 5b: the same exact-link read, through InvolveReadPort. Only
     // whether a row is there is used; the reclaim below is unchanged.
@@ -1995,34 +1883,13 @@ export class InvolveService implements OnModuleInit {
     );
     if (cached) return null;
 
-    const now = new Date();
-    const stuckCutoff = new Date(now.getTime() - STUCK_RESERVATION_GRACE_MS);
-    const reclaimed = await this.mintReservationCollection().findOneAndUpdate(
-      {
-        _id: reservationId(identity),
-        status: 'provider_started',
-        lease_expires_at: { $lte: stuckCutoff },
-        tracked_deeplink: { $exists: false },
-        provider_status_code: { $exists: false },
-      },
-      {
-        $set: {
-          status: 'reserved',
-          owner_token: ownerToken,
-          attempt_token: attemptToken,
-          lease_expires_at: new Date(now.getTime() + MINT_LEASE_MS),
-          expires_at: new Date(
-            now.getTime() + AFFILIATE_MINT_RESERVATION_RETENTION_MS,
-          ),
-          updated_at: now,
-        },
-        $unset: {
-          provider_started_at: '',
-          ops_alerted_at: '',
-        },
-      },
-      { returnDocument: 'after' },
-    );
+    // #6465 Part 8: the port applies the stuck grace to `now`.
+    const reclaimed =
+      await this.mintReservations.reclaimExpiredUncertainProviderStarted(
+        reservationId(identity),
+        mintReservationHolder(ownerToken, attemptToken),
+        new Date(),
+      );
     if (reclaimed) this.assertReservationMatches(reclaimed, identity);
     return reclaimed;
   }
@@ -2032,7 +1899,7 @@ export class InvolveService implements OnModuleInit {
     ownerToken: string,
     attemptToken: string,
     trackedDeeplink: string,
-  ): Promise<AffiliateMintReservation> {
+  ): Promise<MintReservationRow> {
     let terminalErrorClass: AffiliateMintDiagnosticErrorClass =
       'reservation_cas_miss';
     for (
@@ -2040,27 +1907,14 @@ export class InvolveService implements OnModuleInit {
       attempt < PROVIDER_RESULT_PERSIST_ATTEMPTS;
       attempt++
     ) {
-      const now = new Date();
-      let result: AffiliateMintReservation | null;
+      let result: MintReservationRow | null;
       try {
-        result = await this.mintReservationCollection().findOneAndUpdate(
-          {
-            _id: reservationId(identity),
-            status: 'provider_started',
-            owner_token: ownerToken,
-            attempt_token: attemptToken,
-            lease_expires_at: { $gt: now },
-          },
-          {
-            $set: {
-              status: 'provider_succeeded',
-              tracked_deeplink: trackedDeeplink,
-              provider_succeeded_at: now,
-              updated_at: now,
-            },
-            $unset: { expires_at: '' },
-          },
-          { returnDocument: 'after' },
+        // Each attempt reads the clock once, as before.
+        result = await this.mintReservations.persistProviderResult(
+          reservationId(identity),
+          mintReservationHolder(ownerToken, attemptToken),
+          trackedDeeplink,
+          new Date(),
         );
       } catch {
         // Retry only the durable result write. Never repeat the provider call.
@@ -2093,8 +1947,8 @@ export class InvolveService implements OnModuleInit {
     createInvolveDto: CreateAffiliateDto,
     userId: string,
     identity: DestinationIdentity,
-    reservation: AffiliateMintReservation,
-    fence?: { ownerToken: string; attemptToken: string },
+    reservation: MintReservationRow,
+    fence?: MintReservationHolder,
   ): Promise<DeeplinkCacheRow> {
     this.assertReservationMatches(reservation, identity);
     if (
@@ -2120,17 +1974,11 @@ export class InvolveService implements OnModuleInit {
     const trackedDeeplink = trustedInvolveTrackingDestination(
       reservation.tracked_deeplink,
     );
-    const durableReservation = await this.mintReservationCollection().findOne({
-      _id: reservationId(identity),
-      status: { $in: ['provider_succeeded', 'committed'] },
-      tracked_deeplink: trackedDeeplink,
-      ...(fence
-        ? {
-            owner_token: fence.ownerToken,
-            attempt_token: fence.attemptToken,
-          }
-        : {}),
-    });
+    const durableReservation = await this.mintReservations.findDurableResult(
+      reservationId(identity),
+      trackedDeeplink,
+      fence ?? null,
+    );
     if (!durableReservation) {
       this.logAffiliateMintReservationDiagnostic({
         level: 'error',
@@ -2197,24 +2045,14 @@ export class InvolveService implements OnModuleInit {
     trackedDeeplink: string,
     reservationStatus: AffiliateMintReservationStatus,
   ): Promise<void> {
-    let result: { matchedCount: number };
+    let committed: boolean;
     try {
-      result = await this.mintReservationCollection().updateOne(
-        {
-          _id: reservationId(identity),
-          status: { $in: ['provider_succeeded', 'committed'] },
-          tracked_deeplink: trackedDeeplink,
-        },
-        {
-          $set: {
-            status: 'committed',
-            committed_at: new Date(),
-            updated_at: new Date(),
-            expires_at: new Date(
-              Date.now() + AFFILIATE_MINT_RESERVATION_RETENTION_MS,
-            ),
-          },
-        },
+      // #6465 Part 8: one `now` for `committed_at`, `updated_at` and the
+      // retention, where three clock reads gave them before.
+      committed = await this.mintReservations.markReservationCommitted(
+        reservationId(identity),
+        trackedDeeplink,
+        new Date(),
       );
     } catch {
       this.logAffiliateMintReservationDiagnostic({
@@ -2226,7 +2064,7 @@ export class InvolveService implements OnModuleInit {
       });
       return;
     }
-    if (result.matchedCount !== 1) {
+    if (!committed) {
       this.logAffiliateMintReservationDiagnostic({
         level: 'error',
         identity,
@@ -2245,29 +2083,11 @@ export class InvolveService implements OnModuleInit {
       const trackedDeeplink = trustedInvolveTrackingDestination(
         cached.deeplink,
       );
-      const now = new Date();
-      await this.mintReservationCollection().updateOne(
-        {
-          _id: reservationId(identity),
-          status: 'provider_succeeded',
-          source: identity.source,
-          user_id: identity.user_id,
-          offer_id: identity.offer_id,
-          merchant_id: identity.merchant_id,
-          destination_hash: identity.destination_hash,
-          destination_url: identity.destination_url,
-          tracked_deeplink: trackedDeeplink,
-        },
-        {
-          $set: {
-            status: 'committed',
-            committed_at: now,
-            updated_at: now,
-            expires_at: new Date(
-              now.getTime() + AFFILIATE_MINT_RESERVATION_RETENTION_MS,
-            ),
-          },
-        },
+      await this.mintReservations.reconcileProviderSucceededFromCache(
+        reservationId(identity),
+        mintReservationIdentity(identity),
+        trackedDeeplink,
+        new Date(),
       );
     } catch {
       // A valid durable cache row remains authoritative. Retry this bounded,
@@ -2660,9 +2480,9 @@ export class InvolveService implements OnModuleInit {
       }
 
       await new Promise((resolve) => setTimeout(resolve, RESERVATION_POLL_MS));
-      const refreshed = await this.mintReservationCollection().findOne({
-        _id: reservationId(identity),
-      });
+      const refreshed = await this.mintReservations.findById(
+        reservationId(identity),
+      );
       if (!refreshed) {
         throw new ServiceUnavailableException(
           'Affiliate mint reservation disappeared',
