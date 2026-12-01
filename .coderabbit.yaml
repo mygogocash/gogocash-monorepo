@@ -106,12 +106,21 @@ reviews:
            amount. Baht has 2 decimals, US dollars and the dollar tokens 6,
            points are whole numbers. Sum in whole minor units, one total per
            currency. Cut toward zero, never round; a reversal is cut the same
-           way so it cancels its line exactly. Flag Math.round, toFixed,
-           parseFloat or Number() on an amount that is then stored or compared.
+           way so it cancels its line exactly. The one exception is the
+           binary-dust guard the founder chose (option A1 in
+           docs/migration/money-rule.md): at 2 decimals, seven digits of
+           9999995 or more below the satang count as the next satang; at 6
+           decimals, more than 0.9995 of a millionth carries. Do not flag that
+           guard or suggest removing it; flag a change to it as a founder
+           decision. Flag Math.round, toFixed, parseFloat or Number() on an
+           amount that is then stored or compared.
         2. Keyed writes: a spent idempotency key replays its stored answer
-           before every refusal, merged included. Same key with another effect
-           hash is a 409. The read that decides the write is inside the
-           transaction.
+           before every refusal, merged included. The one exception is the
+           signature reservation (getSign): it keeps its frozen refusal before
+           its replay on purpose, because its replay hands out a spendable
+           payout signature. Do not suggest moving that refusal. Same key with
+           another effect hash is a 409. The read that decides the write is
+           inside the transaction.
         3. Locking: a credit, debit, reservation or payout takes the per-member
            lock ($inc of withdraw_lock_seq or quest_task_award_lock_seq with
            NOT_MERGED) inside session.withTransaction. A lean read is not a
@@ -135,18 +144,24 @@ reviews:
         This PR also needs the binding Claude Opus review. Say so in the summary.
     - path: "apps/api/src/**/*{referral,wallet}*"
       instructions: |
-        Referral or wallet code: part of the money path, founder-locked in
-        scripts/risk-tier.config.json. Apply docs/migration/money-rule.md and
+        Referral or wallet code: part of the money path. In
+        scripts/risk-tier.config.json referral code is founder-locked and
+        wallet code is high risk. Apply docs/migration/money-rule.md and
         .claude/skills/gogocash-money-write/SKILL.md: whole minor units cut
-        toward zero, never rounded; a spent idempotency key replays before any
-        refusal; the per-member lock inside a transaction; refusal order replay,
+        toward zero, never rounded except by the founder's binary-dust guard;
+        a spent idempotency key replays before any refusal (getSign keeps its
+        frozen refusal first on purpose); the per-member lock inside a
+        transaction; refusal order replay,
         merged, closed, disabled, frozen. A changed bonus rate or rule is a
         founder decision. This PR also needs the binding Claude Opus review.
     - path: "apps/api/src/{user/merged-account-lock.ts,admin/activity/admin-activity.actor.ts}"
       instructions: |
-        A shared money guard, founder-locked in scripts/risk-tier.config.json:
-        the member merge lock (NOT_MERGED, refuseIfMerged) or the reviewed
-        actor check on money grants. A change here changes every credit, debit
+        A shared money guard: the member merge lock
+        (user/merged-account-lock.ts: NOT_MERGED, refuseIfMerged) or the
+        reviewed actor check on money grants
+        (admin/activity/admin-activity.actor.ts). Only the actor check is
+        founder-locked in scripts/risk-tier.config.json; do not call the merge
+        lock founder-locked. A change to either changes every credit, debit
         and payout that uses it: check each caller, the refusal order (replay,
         merged, closed, disabled, frozen) and who may grant money. Apply
         docs/migration/money-rule.md and
@@ -157,6 +172,15 @@ reviews:
         The money rule in numbers (docs/migration/money-rule.md). Any change
         here changes what the two databases must agree on. It is a founder
         decision: flag it, and check every vector still matches the four rules.
+    - path: "apps/api/src/{brand/brand.service.ts,catalog/**}"
+      instructions: |
+        Member cashback rates (brand.service.ts) and catalog prices and stock,
+        founder-locked in scripts/risk-tier.config.json. A stored rate or price
+        is money: apply docs/migration/money-rule.md (exact decimals, whole
+        minor units, cut toward zero, no binary floating point maths on a
+        stored or compared amount). A changed rate, cap or price rule is a
+        founder decision: say so and do not suggest a value. This PR also needs
+        the binding Claude Opus review.
 
     - path: "apps/{api/src/auth,api/src/member-sign-in,api/src/auth-provider-availability,api/src/play-integrity,api/src/admin/session,app/src/auth}/**"
       instructions: |
@@ -373,10 +397,11 @@ reviews:
           apps/admin. Freeze the clock and do not depend on the machine time
           zone. Use synthetic data. Do not change production code.
 
-  # A failed "error" check is shown as failed, but CodeRabbit blocks a merge
-  # only with Automatic Approvals on, and main has no branch protection. So
-  # the pipeline's merge rule treats a failed error check as blocking.
-  # Automatic Approvals stays off: whether a bot approval counts is Fronk's call.
+  # Nothing enforces an "error" check yet. CodeRabbit blocks a merge on one
+  # only with Automatic Approvals on, which stays off (whether a bot approval
+  # counts is Fronk's call). main has no branch protection, and automerge
+  # reads GitHub check runs, which inline checks do not post. A failed error
+  # check shows in the walkthrough only; whoever merges must read it there.
   pre_merge_checks:
     override_requested_reviewers_only: false
     docstrings:
@@ -412,15 +437,18 @@ reviews:
           Applies only when the diff touches money code: wallets, withdrawals,
           payouts, points, rewards, referral bonuses, conversion ingest or
           postbacks, customer billing, check-ins, quest awards, admin wallets or
-          rewards, or packages/contracts/src/money-vectors.json. Otherwise pass.
+          rewards, member cashback rates, catalog prices, or
+          packages/contracts/src/money-vectors.json. Otherwise pass.
           Fail if: a stored or compared amount uses binary floating point maths
           (Math.round, toFixed, parseFloat, Number on a decimal string) instead
           of whole minor units or exact decimals; an amount is rounded instead of
-          cut toward zero; a keyed write does not replay a spent idempotency key
-          before its refusals; a credit, debit, reservation or payout is written
-          without the per-member lock inside a transaction; or a new fee, cap,
-          rate, bonus or refusal rule appears without a link to the founder's
-          decision. Name the file and line.
+          cut toward zero (the founder's binary-dust guard in
+          docs/migration/money-rule.md is allowed); a keyed write does not
+          replay a spent idempotency key before its refusals (getSign keeps its
+          frozen refusal first on purpose); a credit, debit, reservation or
+          payout is written without the per-member lock inside a transaction;
+          or a new fee, cap, rate, bonus or refusal rule appears without a link
+          to the founder's decision. Name the file and line.
       - name: "Risk tier and binding review"
         mode: warning
         instructions: |
@@ -583,6 +611,8 @@ knowledge_base:
     filePatterns:
       - files: "docs/migration/money-rule.md"
         applyTo: "apps/api/src/{withdraw,point,customer-billing,daily-checkin,ads,quest-task-engine,quest-provisional-score,affiliate,involve,involve-xtra,impact,accesstrade,optimise,sponsor,admin/wallets,admin/rewards,admin/referrals,admin/payout*}/**"
+      - files: "docs/migration/money-rule.md"
+        applyTo: "apps/api/src/{brand/brand.service.ts,catalog/**}"
       - files: "knowledge/ledger/*.md"
         applyTo: "apps/api/src/{withdraw,point,customer-billing,daily-checkin,ads,quest-task-engine,quest-provisional-score,affiliate,involve,involve-xtra,impact,accesstrade,optimise,sponsor,admin/wallets,admin/rewards,admin/referrals,admin/payout*}/**"
       - files: ".claude/skills/gogocash-money-write/SKILL.md"
@@ -590,9 +620,9 @@ knowledge_base:
       - files: "docs/agents/lessons/money/*.md"
         applyTo: "apps/api/src/{withdraw,point,customer-billing,daily-checkin,ads,quest-task-engine,quest-provisional-score,affiliate,involve,involve-xtra,impact,accesstrade,optimise,sponsor,admin/wallets,admin/rewards,admin/referrals,admin/payout*}/**"
       - files: "knowledge/identity/*.md"
-        applyTo: "apps/{api/src/auth,api/src/member-sign-in,api/src/play-integrity,app/src/auth}/**"
+        applyTo: "apps/{api/src/auth,api/src/member-sign-in,api/src/auth-provider-availability,api/src/play-integrity,api/src/admin/session,app/src/auth}/**"
       - files: ".claude/skills/gogocash-identity/SKILL.md"
-        applyTo: "apps/{api/src/auth,api/src/member-sign-in,api/src/play-integrity,app/src/auth}/**"
+        applyTo: "apps/{api/src/auth,api/src/member-sign-in,api/src/auth-provider-availability,api/src/play-integrity,api/src/admin/session,app/src/auth}/**"
       - files: "knowledge/practice/security-baseline.md"
         applyTo: "apps/**"
       - files: "knowledge/practice/data-access-pattern.md"
