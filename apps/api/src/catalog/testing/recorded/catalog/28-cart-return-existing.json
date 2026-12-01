@@ -1,0 +1,61 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/commerce/cart"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "348",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"15c-3EhJoF347KEgavSBgEDLDonPnt4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "000000000000000000646451",
+      "user_id": "000000000000000000646431",
+      "status": "active",
+      "items": [
+        {
+          "product_id": "000000000000000000646411",
+          "variant_sku": "TEA-BOX",
+          "quantity": 2,
+          "unit_amount": 120,
+          "currency": "THB",
+          "title": "Tea box"
+        }
+      ],
+      "subtotal_amount": 240,
+      "currency": "THB",
+      "createdAt": "2099-04-03T04:00:00.000Z",
+      "updatedAt": "2099-04-03T04:00:00.000Z"
+    }
+  },
+  "effects": {
+    "activity": [],
+    "banners": [],
+    "brands": [],
+    "products": [],
+    "carts": [],
+    "orders": [],
+    "attempts": [],
+    "reservations": [],
+    "checkouts": [],
+    "webhooks": [],
+    "uploads": [],
+    "commands": [
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "commerce_carts",
+        "filter": {
+          "user_id": "000000000000000000646431",
+          "status": "active"
+        },
+        "limit": 1,
+        "singleBatch": true
+      }
+    ]
+  }
+}

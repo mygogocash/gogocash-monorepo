@@ -234,13 +234,16 @@ function markTokensInJson(text: string): string {
 }
 
 /** Every string inside `value`, with its tokens marked. */
-function markDeep(value: unknown): unknown {
-  if (typeof value === 'string') return markTokens(value);
-  if (Array.isArray(value)) return value.map(markDeep);
+function markDeep(
+  value: unknown,
+  redact: (text: string) => string = (text) => text,
+): unknown {
+  if (typeof value === 'string') return redact(markTokens(value));
+  if (Array.isArray(value)) return value.map((item) => markDeep(item, redact));
   if (value && typeof value === 'object') {
     const out: Row = {};
     for (const [key, inner] of Object.entries(value as Row)) {
-      out[key] = markDeep(inner);
+      out[key] = markDeep(inner, redact);
     }
     return out;
   }
@@ -276,6 +279,7 @@ function tokenSafeResponses(
   server: () => Parameters<typeof request>[0],
   dir: string,
   effects: Record<string, EffectSource>,
+  redactHttp: (text: string) => string = (text) => text,
 ) {
   const record = process.env.RECORD_RESPONSES === '1' && !ANSWERS_ONLY_ROOT;
   const sources = Object.entries(effects);
@@ -293,9 +297,11 @@ function tokenSafeResponses(
       ? call
       : call.send(req.body as object));
     const json = /\bjson\b/.test(String(res.headers['content-type']));
-    const text = json ? markTokensInJson(res.text) : markTokens(res.text);
+    const text = redactHttp(
+      json ? markTokensInJson(res.text) : markTokens(res.text),
+    );
     const live: Recording = {
-      request: markDeep(req),
+      request: markDeep(req, redactHttp),
       response: {
         status: res.status,
         headers: markDeep(
@@ -305,6 +311,7 @@ function tokenSafeResponses(
               .sort()
               .map((header) => [header, res.headers[header]]),
           ),
+          redactHttp,
         ) as Record<string, unknown>,
         body: json ? JSON.parse(text) : text,
       },
@@ -342,19 +349,22 @@ function tokenSafeResponses(
   return Object.assign(replay, { unreplayed });
 }
 
-/** The wire texts with any character outside printable ASCII as `<U+XXXX>`. */
+/** Keep non-ASCII recording text visible as `<U+XXXX>`. */
+export function asciiRecordingText(text: string): string {
+  return text.replace(
+    /[^\t\n\r -~]/g,
+    (ch) =>
+      `<U+${ch.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}>`,
+  );
+}
+
+/** Keep driver wire text printable without removing any characters. */
 function asciiTexts(source: EffectSource): EffectSource {
   return {
     begin: () => source.begin(),
     async end() {
       const texts = (await source.end()) as string[];
-      return texts.map((text) =>
-        text.replace(
-          /[^\t\n\r -~]/g,
-          (ch) =>
-            `<U+${ch.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}>`,
-        ),
-      );
+      return texts.map(asciiRecordingText);
     },
   };
 }
@@ -615,6 +625,8 @@ export type IdentityAppOptions = {
    * written (the sign-in lockout writes each streak id as a verified marker).
    */
   transform?: (value: unknown) => unknown;
+  /** Redacts synthetic inputs in HTTP records after signed tokens are verified. */
+  redactHttp?: (text: string) => string;
 };
 
 export type StepOptions = {
@@ -686,7 +698,7 @@ export function useIdentityApp(
     ]),
   );
   const server = () => started!.app.getHttpServer() as http.Server;
-  const routes = tokenSafeResponses(server, dir, effects);
+  const routes = tokenSafeResponses(server, dir, effects, options.redactHttp);
   const calls = recordedServiceCalls(dir, {
     effects,
     record: process.env.RECORD_RESPONSES === '1' && !ANSWERS_ONLY_ROOT,

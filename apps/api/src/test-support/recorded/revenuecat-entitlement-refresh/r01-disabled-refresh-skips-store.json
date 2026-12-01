@@ -1,0 +1,25 @@
+{
+  "call": {
+    "service": "RevenueCatEntitlementRefreshService",
+    "method": "runRefresh",
+    "now": "2026-11-15T05:00:00.000Z"
+  },
+  "output": {
+    "returned": {
+      "failed": 0,
+      "scanned": 0,
+      "succeeded": 0
+    }
+  },
+  "effects": {
+    "commands": [],
+    "logs": [],
+    "revenuecat": [],
+    "quest": [],
+    "users": [],
+    "memberships": [],
+    "gogopass_enrollment_permits": [],
+    "revenuecat_webhook_inbox": [],
+    "gogopass_billing_events": []
+  }
+}

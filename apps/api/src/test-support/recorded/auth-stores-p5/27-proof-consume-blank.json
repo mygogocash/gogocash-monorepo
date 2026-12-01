@@ -1,0 +1,20 @@
+{
+  "call": {
+    "service": "ReauthProofService",
+    "method": "consume"
+  },
+  "output": {
+    "result": {
+      "ok": false,
+      "reason": "PROOF_INVALID"
+    }
+  },
+  "effects": {
+    "otpRows": [],
+    "proofRows": [],
+    "buckets": [],
+    "warnings": [],
+    "errors": [],
+    "commands": []
+  }
+}

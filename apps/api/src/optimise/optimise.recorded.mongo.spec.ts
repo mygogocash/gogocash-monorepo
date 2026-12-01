@@ -40,6 +40,7 @@ import { OptimisePostbackTokenGuard } from './optimise-postback-token.guard';
 import { OptimiseController } from './optimise.controller';
 import { MongoOptimiseAdapter } from './optimise.mongo.adapter';
 import { OptimiseService } from './optimise.service';
+import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
 
 /**
  * #6397 Part 3. What the two postback routes answer, and what OptimiseService
@@ -351,7 +352,7 @@ describeLocalMongo('optimise service, recorded calls (#6397 Part 3)', () => {
       new MongoOptimiseAdapter(
         offer,
         deeplink as Model<Deeplink>,
-        baseline,
+        new MongoAffiliateCatalogueAdapter(offer as never, baseline as never),
         fee,
       ),
     );

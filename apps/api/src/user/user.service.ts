@@ -76,6 +76,20 @@ import {
   recordReferralVisitStep,
 } from './referral-visit';
 import { normalizeUserLocale, type UserLocale } from '@gogocash/contracts';
+import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
+import { MongoUserAccountAdapter } from './user-account.mongo.adapter';
+import { MongoUserErasureAdapter } from './user-erasure.mongo.adapter';
+import { UserErasurePort } from './user-erasure.port';
+import {
+  UserAccountPort,
+  type UserAccountWriteOptions,
+} from './user-account.port';
+
+/**
+ * A member row as the account port answers it (#6399 Part 7a): the User
+ * fields as plain data, `_id` an ObjectId, never a Mongoose document.
+ */
+type UserRow = User & { _id: Types.ObjectId };
 import { Cron, CronExpression } from '@nestjs/schedule';
 import {
   getAdminAuth,
@@ -135,7 +149,7 @@ import {
   accountDeletionRequestFilter,
   accountDeletionRequestUpdate,
 } from './account-deletion-schedule';
-import { User, type UserDocument } from './schemas/user.schema';
+import { User } from './schemas/user.schema';
 import {
   MERGED_LIST_PROJECTION,
   closedAccountsOf,
@@ -395,6 +409,14 @@ type ErasureTally = {
   loginRemovalReason?: string;
 };
 
+/**
+ * A duplicate key from the account port. Every identity write goes through
+ * the port, which turns MongoDB's 11000 and 11001 into `DuplicateKeyError`.
+ */
+function isDuplicateKey(error: unknown): boolean {
+  return error instanceof DuplicateKeyError;
+}
+
 @Injectable()
 export class UserService {
   /** Analytics emits are fire-and-forget; a rejection must be logged, not thrown. */
@@ -404,9 +426,9 @@ export class UserService {
     @InjectModel(UserMyCashback.name)
     private userMyCashbacksModel: Model<UserMyCashback>,
     @InjectModel(QuestTaskActivity.name)
-    private questTaskActivityModel: Model<QuestTaskActivity>,
+    questTaskActivityModel: Model<QuestTaskActivity>,
     @InjectModel(WithdrawMethod.name)
-    private withdrawMethodModel: Model<WithdrawMethod>,
+    withdrawMethodModel: Model<WithdrawMethod>,
     private readonly storedMediaService: StoredMediaService,
     private readonly goGoPassAccountLifecycle: GoGoPassAccountLifecycleService,
     @Optional()
@@ -537,7 +559,7 @@ export class UserService {
      */
     @Optional()
     @InjectModel(NotificationDelivery.name)
-    private readonly notificationDeliveryModel?: Model<NotificationDelivery>,
+    notificationDeliveryModel?: Model<NotificationDelivery>,
     /**
      * #5862 review round 1, follow-up B: the member's push devices (the push
      * tokens), notification preferences and pending push retries (rendered
@@ -546,13 +568,13 @@ export class UserService {
      */
     @Optional()
     @InjectModel(PushDevice.name)
-    private readonly pushDeviceModel?: Model<PushDevice>,
+    pushDeviceModel?: Model<PushDevice>,
     @Optional()
     @InjectModel(NotificationPreference.name)
-    private readonly notificationPreferenceModel?: Model<NotificationPreference>,
+    notificationPreferenceModel?: Model<NotificationPreference>,
     @Optional()
     @InjectModel(PushOutbox.name)
-    private readonly pushOutboxModel?: Model<PushOutbox>,
+    pushOutboxModel?: Model<PushOutbox>,
     /**
      * #5862 review round 1, R1-L3: a data export claim a crash left (the
      * member id and the attempt's time), erased with the account. Optional
@@ -560,8 +582,91 @@ export class UserService {
      */
     @Optional()
     @InjectModel(DataExportClaim.name)
-    private readonly dataExportClaimModel?: Model<DataExportClaim>,
-  ) {}
+    dataExportClaimModel?: Model<DataExportClaim>,
+    /**
+     * #6399 Part 7a: the 17 member identity methods read and write through
+     * this port and never call the User model. UserModule provides it.
+     *
+     * It stays `@Optional()` only because five founder-locked specs build
+     * this service through Nest without it (`user-referral-claim-cycle`,
+     * `-claim-review`, `-inviter-bonus`, `-join-points`, which claims a
+     * phone, and `account-closure-payout-count`). A build without it, Nest's
+     * or a positional `new UserService(...)`, gets the MongoDB adapter over
+     * the User model above, which sends the same commands (#6926 fix
+     * round 1, M3). `user-account.wiring.spec.ts` pins that every method
+     * calls the port it is given, with a User model that throws.
+     */
+    @Optional()
+    @Inject(UserAccountPort)
+    userAccountPort?: UserAccountPort | null,
+    @Optional()
+    @Inject(UserErasurePort)
+    userErasurePort?: UserErasurePort | null,
+  ) {
+    this.userAccountPort =
+      userAccountPort ?? new MongoUserAccountAdapter(userModel);
+    this.userErasurePort =
+      userErasurePort ??
+      new MongoUserErasureAdapter(
+        questTaskActivityModel,
+        withdrawMethodModel,
+        dataExportClaimModel,
+        notificationDeliveryModel,
+        pushDeviceModel,
+        notificationPreferenceModel,
+        pushOutboxModel,
+      );
+  }
+
+  /** The member identity paths' store (#6399 Part 7a). */
+  private readonly userAccountPort: UserAccountPort;
+  private readonly userErasurePort: UserErasurePort;
+
+  /*
+   * #6926 fix round 1, L1: the port answers plain rows, never a Mongoose
+   * document or query, and these helpers say so. A caller that chains a
+   * query method, calls a document method or reads the `id` virtual on a
+   * moved method's answer no longer type-checks.
+   */
+  private readUser(filter: Record<string, unknown>): Promise<UserRow | null> {
+    return this.userAccountPort.findOne(
+      filter,
+    ) as unknown as Promise<UserRow | null>;
+  }
+
+  private readUserById(id: unknown): Promise<UserRow | null> {
+    return this.userAccountPort.findById(
+      id,
+    ) as unknown as Promise<UserRow | null>;
+  }
+
+  private writeUserById(
+    id: unknown,
+    update: object,
+    options: UserAccountWriteOptions,
+  ): Promise<UserRow | null> {
+    return this.userAccountPort.modifyById(
+      id,
+      update as Record<string, unknown>,
+      options,
+    ) as unknown as Promise<UserRow | null>;
+  }
+
+  private writeUserOne(
+    filter: Record<string, unknown>,
+    update: object,
+    options: UserAccountWriteOptions,
+  ): Promise<UserRow | null> {
+    return this.userAccountPort.modifyOne(
+      filter,
+      update as Record<string, unknown>,
+      options,
+    ) as unknown as Promise<UserRow | null>;
+  }
+
+  private duplicateKey(error: unknown): boolean {
+    return isDuplicateKey(error);
+  }
 
   /**
    * Write down that a member sent their invite link.
@@ -581,11 +686,11 @@ export class UserService {
     if (!this.referralShareModel) return;
     if (!input.userId || !Types.ObjectId.isValid(input.userId)) return;
 
-    const owner = await this.userModel
-      .findById(input.userId, { referral_code: 1 })
-      .lean<{ referral_code?: string } | null>()
-      .exec();
-    const referralCode = owner?.referral_code?.trim() ?? '';
+    const owner = await this.userAccountPort.findByIdProject(input.userId, {
+      referral_code: 1,
+    });
+    const referralCode =
+      (owner?.referral_code as string | undefined)?.trim() ?? '';
     if (!referralCode) return;
 
     await recordReferralShare(this.referralShareModel, {
@@ -991,11 +1096,10 @@ export class UserService {
     }
     const friendId = new Types.ObjectId(friendIdRaw);
 
-    const friend = await this.userModel
-      .findById(friendId)
-      .select('referred_by createdAt')
-      .lean()
-      .exec();
+    const friend = await this.userAccountPort.findByIdSelect(
+      friendId,
+      'referred_by createdAt',
+    );
 
     const resolvedInviterId = await resolveReferralCodeToUserId(
       this.userModel,
@@ -1106,11 +1210,10 @@ export class UserService {
     }
     try {
       const [member, programme] = await Promise.all([
-        this.userModel
-          .findById(new Types.ObjectId(raw))
-          .select('referral_bonus_eligible')
-          .lean()
-          .exec(),
+        this.userAccountPort.findByIdSelect(
+          new Types.ObjectId(raw),
+          'referral_bonus_eligible',
+        ),
         this.referralProgrammeModel
           .findOne()
           .select('referral_bonus_paused')
@@ -1169,12 +1272,8 @@ export class UserService {
     if (!this.referralVisitModel) return 'inviter_reported';
     try {
       const [inviter, friend, visits] = await Promise.all([
-        this.userModel
-          .findById(inviterId)
-          .select('referral_code')
-          .lean()
-          .exec(),
-        this.userModel.findById(friendId).select('createdAt').lean().exec(),
+        this.userAccountPort.findByIdSelect(inviterId, 'referral_code'),
+        this.userAccountPort.findByIdSelect(friendId, 'createdAt'),
         this.referralVisitModel
           .find({ converted_user_id: friendId })
           .select('referral_code converted_at first_seen_at')
@@ -1229,11 +1328,10 @@ export class UserService {
           : { _id: new Types.ObjectId(query.userId) };
 
     try {
-      const found = await this.userModel
-        .findOne(filter)
-        .select('_id referred_by')
-        .lean()
-        .exec();
+      const found = await this.userAccountPort.findOneSelect(
+        filter,
+        '_id referred_by',
+      );
       if (!found) return null;
       const referredBy = (found as { referred_by?: unknown }).referred_by;
       return {
@@ -1301,12 +1399,11 @@ export class UserService {
   private async findMemberByInvite(value: string): Promise<string | null> {
     try {
       const found = isValidObjectId(value)
-        ? await this.userModel.findById(value).select('_id').lean().exec()
-        : await this.userModel
-            .findOne({ referral_code: value })
-            .select('_id')
-            .lean()
-            .exec();
+        ? await this.userAccountPort.findByIdSelect(value, '_id')
+        : await this.userAccountPort.findOneSelect(
+            { referral_code: value },
+            '_id',
+          );
       return found?._id ? String(found._id) : null;
     } catch {
       return null;
@@ -1388,7 +1485,7 @@ export class UserService {
       });
     }
     // Find or create the user in the database
-    const user = await this.userModel.findOneAndUpdate(
+    const user = await this.writeUserOne(
       { id_firebase: createUserDto.id_firebase },
       withCanonicalCountry(createUserDto),
       { upsert: true, returnDocument: 'after' },
@@ -1451,13 +1548,13 @@ export class UserService {
     const scopedQuery = mergeMemberMarketScope(query, access.countrySet);
 
     const [data, total] = await Promise.all([
-      this.userModel
-        .find(scopedQuery)
-        .select(USER_LIST_PROJECTION)
-        .skip(skip)
-        .limit(limit)
-        .exec(),
-      this.userModel.countDocuments(scopedQuery).exec(),
+      this.userAccountPort.findPage(
+        scopedQuery,
+        USER_LIST_PROJECTION,
+        skip,
+        limit,
+      ),
+      this.userAccountPort.countAll(scopedQuery),
     ]);
 
     const totalPages = Math.ceil(total / limit);
@@ -1474,7 +1571,7 @@ export class UserService {
   }
 
   findOne(data: { [key: string]: string | Types.ObjectId }) {
-    return this.userModel.findOne(data);
+    return this.readUser(data);
   }
 
   /**
@@ -1504,7 +1601,7 @@ export class UserService {
     data: { [key: string]: string | Types.ObjectId },
     limit = 2,
   ): Promise<number> {
-    return this.userModel.countDocuments(data, { limit }).exec();
+    return this.userAccountPort.count(data, limit);
   }
 
   /**
@@ -1550,23 +1647,23 @@ export class UserService {
       );
     }
     const passwordId = passwordUid?.trim() ?? '';
+    const update = {
+      $set: {
+        email: normalized,
+        email_verified: true,
+        email_linked_at: now,
+        ...(passwordId ? { id_password: passwordId } : {}),
+        email_undeliverable_cleared_at: now,
+      },
+      $unset: { ...UNDELIVERABLE_MARK_UNSET },
+    };
+    const options = { returnDocument: 'after' as const, runValidators: true };
     try {
-      return await this.userModel.findByIdAndUpdate(
-        id,
-        {
-          $set: {
-            email: normalized,
-            email_verified: true,
-            email_linked_at: now,
-            ...(passwordId ? { id_password: passwordId } : {}),
-            email_undeliverable_cleared_at: now,
-          },
-          $unset: { ...UNDELIVERABLE_MARK_UNSET },
-        },
-        { returnDocument: 'after', runValidators: true },
-      );
+      // A stand-in caller passes only `userAccountPort`, so this method
+      // calls no other method of `this`.
+      return await this.userAccountPort.modifyById(id, update, options);
     } catch (error) {
-      if ((error as { code?: number })?.code === 11000) {
+      if (isDuplicateKey(error)) {
         throw new ConflictException(
           'This email is already linked to another account. Sign in with that account or use a different email.',
         );
@@ -1636,28 +1733,29 @@ export class UserService {
       addToSet.retired_password_uids = { $each: retire };
     }
     const provenAt = endSessionsAt ?? new Date();
+    const filter = { _id: id, email: expectedEmail, email_verified: true };
+    const update = {
+      $set: {
+        // email_linked_at is carried over unchanged (#3670).
+        email: normalized,
+        email_verified: true,
+        ...(passwordId ? { id_password: passwordId } : {}),
+        // #4430 item 2: the sign-out-everywhere stamp, in this same write.
+        ...(endSessionsAt ? { sessions_revoked_at: endSessionsAt } : {}),
+        // #5724 review round 1, M1: the proven address lifts any mark.
+        email_undeliverable_cleared_at: provenAt,
+      },
+      $unset: { ...UNDELIVERABLE_MARK_UNSET },
+      ...(endSessionsAt ? { $inc: { session_version: 1 } } : {}),
+      ...(Object.keys(addToSet).length > 0 ? { $addToSet: addToSet } : {}),
+    };
+    const options = { returnDocument: 'after' as const, runValidators: true };
     try {
-      return await this.userModel.findOneAndUpdate(
-        { _id: id, email: expectedEmail, email_verified: true },
-        {
-          $set: {
-            // email_linked_at is carried over unchanged (#3670).
-            email: normalized,
-            email_verified: true,
-            ...(passwordId ? { id_password: passwordId } : {}),
-            // #4430 item 2: the sign-out-everywhere stamp, in this same write.
-            ...(endSessionsAt ? { sessions_revoked_at: endSessionsAt } : {}),
-            // #5724 review round 1, M1: the proven address lifts any mark.
-            email_undeliverable_cleared_at: provenAt,
-          },
-          $unset: { ...UNDELIVERABLE_MARK_UNSET },
-          ...(endSessionsAt ? { $inc: { session_version: 1 } } : {}),
-          ...(Object.keys(addToSet).length > 0 ? { $addToSet: addToSet } : {}),
-        },
-        { returnDocument: 'after', runValidators: true },
-      );
+      // A stand-in caller passes only `userAccountPort`, so this method
+      // calls no other method of `this`.
+      return await this.userAccountPort.modifyOne(filter, update, options);
     } catch (error) {
-      if ((error as { code?: number })?.code === 11000) {
+      if (isDuplicateKey(error)) {
         throw new ConflictException({
           code: 'EMAIL_ALREADY_LINKED',
           message:
@@ -1692,7 +1790,7 @@ export class UserService {
   ) {
     const phoneLogin = phoneLoginUid?.trim();
     try {
-      const updated = await this.userModel.findByIdAndUpdate(
+      const updated = await this.writeUserById(
         id,
         {
           $set: {
@@ -1720,7 +1818,7 @@ export class UserService {
       }
       return updated;
     } catch (error) {
-      if ((error as { code?: number })?.code === 11000) {
+      if (this.duplicateKey(error)) {
         throw new ConflictException(
           'This phone number is already linked to another account. Sign in with that account or use a different phone number.',
         );
@@ -1868,7 +1966,7 @@ export class UserService {
     firebaseUid: string,
     fields: readonly FirebaseLoginField[] = FIREBASE_LOGIN_FIELDS,
   ): Promise<boolean> {
-    const holder = await this.userModel.exists({
+    const holder = await this.userAccountPort.exists({
       _id: { $ne: userId },
       $or: UserService.firebaseLoginClauses(firebaseUid, fields),
     });
@@ -1876,12 +1974,13 @@ export class UserService {
     if (!isRetiredPasswordUidsIndexReady()) return false;
     let retiredHolder: unknown;
     try {
-      retiredHolder = await this.userModel
-        .exists({
+      retiredHolder = await this.userAccountPort.exists(
+        {
           _id: { $ne: userId },
           ...retiredPasswordUidFilter(firebaseUid),
-        })
-        .hint(RETIRED_PASSWORD_UIDS_INDEX.name);
+        },
+        RETIRED_PASSWORD_UIDS_INDEX.name,
+      );
     } catch (error) {
       // The driver's message can quote the query, uid included, so only the
       // error's name is logged, as the registration lookup does.
@@ -1916,16 +2015,21 @@ export class UserService {
    * out. Until the flag is exactly `true` neither check asks the list.
    */
   async firebaseLoginHeldByAnyAccount(firebaseUid: string): Promise<boolean> {
-    const holder = await this.userModel.exists({
+    const clauses = {
       $or: UserService.firebaseLoginClauses(firebaseUid),
-    });
+    };
+    // A stand-in caller passes only `userAccountPort` (and `logger`), so
+    // this method calls no other method of `this`.
+    const holder = await this.userAccountPort.exists(clauses);
     if (holder) return true;
     if (!isRetiredPasswordUidsIndexReady()) return false;
     let retiredHolder: unknown;
     try {
-      retiredHolder = await this.userModel
-        .exists(retiredPasswordUidFilter(firebaseUid))
-        .hint(RETIRED_PASSWORD_UIDS_INDEX.name);
+      const retired = retiredPasswordUidFilter(firebaseUid);
+      retiredHolder = await this.userAccountPort.exists(
+        retired,
+        RETIRED_PASSWORD_UIDS_INDEX.name,
+      );
     } catch (error) {
       // The driver's message can quote the query, uid included, so only the
       // error's name is logged, as the order-key search does.
@@ -1956,13 +2060,13 @@ export class UserService {
     value: string,
   ) {
     try {
-      return await this.userModel.findByIdAndUpdate(
+      return await this.writeUserById(
         id,
         { $set: { [field]: value } },
         { returnDocument: 'after', runValidators: true },
       );
     } catch (error) {
-      if ((error as { code?: number })?.code === 11000) {
+      if (this.duplicateKey(error)) {
         // Same coded conflict as the pre-check. A message-only ConflictException
         // reaches the client without a code the app can branch on (#4542).
         throw new ConflictException({
@@ -1985,7 +2089,7 @@ export class UserService {
     id: Types.ObjectId | string,
     field: 'id_google' | 'id_facebook' | 'id_line' | 'id_telegram',
   ) {
-    return this.userModel.findByIdAndUpdate(
+    return this.writeUserById(
       id,
       { $unset: { [field]: '' } },
       { returnDocument: 'after' },
@@ -2009,17 +2113,14 @@ export class UserService {
   ): Promise<number | null> {
     // SEC-7: the revocation time rides on the same write as the version bump,
     // so the Firebase-token half of the revocation can never lag the JWT half.
-    const updated = await this.userModel
-      .findByIdAndUpdate(
-        id,
-        {
-          $inc: { session_version: 1 },
-          $set: { sessions_revoked_at: revokedAt },
-        },
-        { returnDocument: 'after' },
-      )
-      .lean()
-      .exec();
+    const updated = await this.writeUserById(
+      id,
+      {
+        $inc: { session_version: 1 },
+        $set: { sessions_revoked_at: revokedAt },
+      },
+      { returnDocument: 'after', lean: true },
+    );
     const next = (updated as { session_version?: unknown } | null)
       ?.session_version;
     return typeof next === 'number' && Number.isSafeInteger(next) ? next : null;
@@ -2039,7 +2140,7 @@ export class UserService {
     // #2812 — a blank email / mobile / verified_phone_e164 (for example
     // `doc.email || data.email` with both sides empty) is removed, never
     // written as '': production's UNIQUE sparse indexes treat '' as a key.
-    return this.userModel.findByIdAndUpdate(
+    return this.writeUserById(
       id,
       routeBlankContactsToUnset(
         withCanonicalCountry(updateUserDto) as Record<string, unknown>,
@@ -2070,13 +2171,13 @@ export class UserService {
     const safe = validateCanonicalSelfEditableFields(
       pickSelfEditableFields(body),
     );
-    return this.userModel.findByIdAndUpdate(id, withCanonicalCountry(safe), {
+    return this.writeUserById(id, withCanonicalCountry(safe), {
       returnDocument: 'after',
     });
   }
 
   async uploadProfileAvatar(id: Types.ObjectId, file: Express.Multer.File) {
-    const user = await this.userModel.findById(id);
+    const user = await this.readUserById(id);
     if (!user) {
       throw new UnauthorizedException('User not found');
     }
@@ -2096,15 +2197,11 @@ export class UserService {
         : undefined,
     );
 
-    return this.userModel.findByIdAndUpdate(
-      id,
-      { avatar_url },
-      { returnDocument: 'after' },
-    );
+    return this.writeUserById(id, { avatar_url }, { returnDocument: 'after' });
   }
 
   async streamProfileAvatar(id: Types.ObjectId, ref: string) {
-    const user = await this.userModel.findById(id);
+    const user = await this.readUserById(id);
     if (!user?.avatar_url || user.avatar_url !== ref.trim()) {
       throw new UnauthorizedException('Avatar not found');
     }
@@ -2189,7 +2286,7 @@ export class UserService {
   async requestAccountDeletion(id: string, now: Date = new Date()) {
     const update = accountDeletionRequestUpdate(now);
     const scheduledFor = update.deletion_scheduled_for;
-    const updated = await this.userModel.findOneAndUpdate(
+    const updated = await this.userAccountPort.modifyOne(
       // Only untouched accounts transition; a repeat request must not push
       // the purge date out indefinitely. The admin "Delete personal data"
       // action uses the same rule (#4066, account-deletion-schedule.ts).
@@ -2220,23 +2317,25 @@ export class UserService {
       // fee-free bank withdrawal. After the schedule is written; never fails it.
       await this.runAccountClosurePayout(id);
       return {
-        deletionScheduledFor: updated.deletion_scheduled_for ?? scheduledFor,
+        deletionScheduledFor:
+          (updated.deletion_scheduled_for as Date | null | undefined) ??
+          scheduledFor,
       };
     }
 
     // Already pending (or unknown id) — surface the existing schedule.
-    const existing = await this.userModel
-      .find({ _id: new Types.ObjectId(id) })
-      .limit(1)
-      .exec();
-    const pending = existing[0];
-    if (!pending?.deletion_scheduled_for) {
+    const [pending] = await this.userAccountPort.findFirst({
+      _id: new Types.ObjectId(id),
+    });
+    const pendingSchedule = pending?.deletion_scheduled_for as
+      Date | null | undefined;
+    if (!pendingSchedule) {
       throw new UnauthorizedException('User not found');
     }
     // A repeat request retries a payout that failed or was not filed yet; the
     // payout itself files at most one per account.
     await this.runAccountClosurePayout(id);
-    return { deletionScheduledFor: pending.deletion_scheduled_for };
+    return { deletionScheduledFor: pendingSchedule };
   }
 
   async cancelAccountDeletion(id: string) {
@@ -2246,7 +2345,7 @@ export class UserService {
     // takes its stamp back once it sees this account is no longer being
     // deleted, and a closed account's own deletion stays its own (founder
     // answer 3 B).
-    const restored = await this.userModel.findOneAndUpdate(
+    const restored = await this.userAccountPort.modifyOne(
       // Once purged there is nothing to restore.
       { _id: new Types.ObjectId(id), anonymized_at: null },
       { deletion_requested_at: null, deletion_scheduled_for: null },
@@ -2504,7 +2603,7 @@ export class UserService {
     erasedUserId: unknown,
     firebaseUid: string,
   ): Promise<boolean> {
-    const owner = await this.userModel.exists({
+    const owner = await this.userAccountPort.exists({
       _id: { $ne: erasedUserId },
       anonymized_at: null,
       $or: UserService.firebaseLoginClauses(firebaseUid),
@@ -2560,7 +2659,7 @@ export class UserService {
     erasedUserId: unknown,
     phone: string,
   ): Promise<boolean> {
-    const holder = await this.userModel.exists({
+    const holder = await this.userAccountPort.exists({
       _id: { $ne: erasedUserId },
       anonymized_at: null,
       $or: [
@@ -2775,27 +2874,25 @@ export class UserService {
   private async retryPendingFirebaseLoginRemovals(
     tally?: ErasureTally,
   ): Promise<number> {
-    const pending = await this.userModel
-      .find(
-        {
-          $or: [
-            { 'firebase_uids_pending_delete.0': { $exists: true } },
-            // Queued by #2799 before the list existed.
-            { firebase_uid_pending_delete: { $type: 'string' } },
-            { 'firebase_phones_pending_lookup.0': { $exists: true } },
-          ],
-        },
-        {
-          firebase_uids_pending_delete: 1,
-          firebase_uid_pending_delete: 1,
-          firebase_phones_pending_lookup: 1,
-          id_firebase: 1,
-          id_google: 1,
-          id_facebook: 1,
-          id_password: 1,
-        },
-      )
-      .exec();
+    const pending = await this.userAccountPort.findMany(
+      {
+        $or: [
+          { 'firebase_uids_pending_delete.0': { $exists: true } },
+          // Queued by #2799 before the list existed.
+          { firebase_uid_pending_delete: { $type: 'string' } },
+          { 'firebase_phones_pending_lookup.0': { $exists: true } },
+        ],
+      },
+      {
+        firebase_uids_pending_delete: 1,
+        firebase_uid_pending_delete: 1,
+        firebase_phones_pending_lookup: 1,
+        id_firebase: 1,
+        id_google: 1,
+        id_facebook: 1,
+        id_password: 1,
+      },
+    );
 
     if (pending.length > 0 && !hasFirebasePrivilegedCredential()) {
       // Soft-skip: money crons keep running; only login removal is disabled.
@@ -2920,7 +3017,7 @@ export class UserService {
             $unset.firebase_phones_pending_lookup = '';
           }
         }
-        await this.userModel.updateOne(
+        await this.userAccountPort.updateOne(
           { _id: user._id },
           Object.keys($set).length > 0 ? { $set, $unset } : { $unset },
         );
@@ -2961,10 +3058,10 @@ export class UserService {
    * Money records stay, as for every erasure.
    */
   private async mergedErasurePlan(
-    due: UserDocument[],
+    due: UserRow[],
     now: Date,
   ): Promise<{
-    queue: UserDocument[];
+    queue: UserRow[];
     /** Merged account id → the kept account id it must wait for tonight. */
     waitsFor: Map<string, string>;
     /** Account ids not erased tonight: a malformed pointer, or a read that failed. */
@@ -2981,24 +3078,18 @@ export class UserService {
     const deferred = new Set<string>();
     if (due.length === 0) return { queue: [], waitsFor, refused, deferred };
 
-    const links = (await this.userModel
-      .find(
-        { _id: { $in: due.map((user) => user._id) } },
-        {
-          _id: 1,
-          merged_into_user_id: 1,
-          merged_account_ids: 1,
-          deletion_follows_user_id: 1,
-        },
-        { lean: true },
-      )
-      .exec()) as unknown as (MergeLinkRow & {
-      merged_account_ids?: unknown;
-      deletion_follows_user_id?: unknown;
-    })[];
+    const links = await this.userAccountPort.findManyLean(
+      { _id: { $in: due.map((user) => user._id) } },
+      {
+        _id: 1,
+        merged_into_user_id: 1,
+        merged_account_ids: 1,
+        deletion_follows_user_id: 1,
+      },
+    );
     const linkOf = new Map(links.map((link) => [String(link._id), link]));
-    const roots: UserDocument[] = [];
-    const mergedDue: UserDocument[] = [];
+    const roots: UserRow[] = [];
+    const mergedDue: UserRow[] = [];
     for (const user of due) {
       const pointer = readMergedPointer(
         linkOf.get(String(user._id))?.merged_into_user_id,
@@ -3008,12 +3099,13 @@ export class UserService {
     const rootIds = new Set(roots.map((user) => String(user._id)));
     const dueIds = new Set(due.map((user) => String(user._id)));
     const readByIds = async (ids: Types.ObjectId[]) =>
-      (await this.userModel
-        .find({ _id: { $in: ids } }, MERGED_LIST_PROJECTION, { lean: true })
-        .exec()) as unknown as MergedListRow[];
+      (await this.userAccountPort.findManyLean(
+        { _id: { $in: ids } },
+        MERGED_LIST_PROJECTION,
+      )) as MergedListRow[];
 
     // Down the link: the closed accounts each due kept account lists.
-    const withRoot = new Map<string, UserDocument[]>();
+    const withRoot = new Map<string, UserRow[]>();
     const stamped = new Map<string, Types.ObjectId[]>();
     for (const root of roots) {
       const rootHex = String(root._id);
@@ -3033,7 +3125,7 @@ export class UserService {
         if (closed.length === 0) continue;
         for (const row of closed) {
           if (row.deletion_requested_at != null) continue;
-          await this.userModel.updateOne(
+          await this.userAccountPort.updateOne(
             { _id: row._id, anonymized_at: null, deletion_requested_at: null },
             {
               $set: {
@@ -3048,12 +3140,10 @@ export class UserService {
             new Types.ObjectId(String(row._id)),
           ]);
         }
-        const accounts = (await this.userModel
-          .find({
-            _id: { $in: closed.map((row) => row._id) },
-            anonymized_at: null,
-          })
-          .exec()) as UserDocument[];
+        const accounts = (await this.userAccountPort.findMany({
+          _id: { $in: closed.map((row) => row._id) },
+          anonymized_at: null,
+        })) as UserRow[];
         withRoot.set(rootHex, accounts);
       } catch (error) {
         // Review round 3 MR3-1: erasing the kept account now would leave a
@@ -3093,7 +3183,7 @@ export class UserService {
       }
     }
 
-    const downTheLink: UserDocument[] = [];
+    const downTheLink: UserRow[] = [];
     for (const [rootHex, accounts] of withRoot) {
       if (cancelled.has(rootHex) || deferred.has(rootHex)) continue;
       for (const account of accounts) {
@@ -3107,7 +3197,7 @@ export class UserService {
 
     // Closed accounts due themselves: as their kept account's followers, or
     // on their own (founder answer 3 B).
-    const mergedQueue: UserDocument[] = [];
+    const mergedQueue: UserRow[] = [];
     for (const user of mergedDue) {
       const userIdHex = String(user._id);
       const link = linkOf.get(userIdHex);
@@ -3139,14 +3229,10 @@ export class UserService {
       // Review round 3 MR3-2: each follower's own reads and writes fail
       // only that follower, which is refused tonight and counted.
       try {
-        const kept = (await this.userModel.findById(
-          follows,
-          { deletion_scheduled_for: 1, anonymized_at: 1 },
-          { lean: true },
-        )) as {
-          deletion_scheduled_for?: unknown;
-          anonymized_at?: unknown;
-        } | null;
+        const kept = await this.userAccountPort.findByIdLean(follows, {
+          deletion_scheduled_for: 1,
+          anonymized_at: 1,
+        });
         if (kept?.anonymized_at) {
           mergedQueue.push(user);
           continue;
@@ -3188,11 +3274,10 @@ export class UserService {
 
   /** Whether an account's deletion is still pending (not cancelled). */
   private async deletionStillPending(idHex: string): Promise<boolean> {
-    const state = (await this.userModel.findById(
+    const state = await this.userAccountPort.findByIdLean(
       new Types.ObjectId(idHex),
       { deletion_scheduled_for: 1, anonymized_at: 1 },
-      { lean: true },
-    )) as { deletion_scheduled_for?: unknown; anonymized_at?: unknown } | null;
+    );
     return Boolean(state?.deletion_scheduled_for || state?.anonymized_at);
   }
 
@@ -3206,7 +3291,7 @@ export class UserService {
     keptHex: string,
   ): Promise<void> {
     if (ids.length === 0) return;
-    await this.userModel.updateMany(
+    await this.userAccountPort.updateMany(
       {
         _id: { $in: [...ids] },
         anonymized_at: null,
@@ -3272,12 +3357,10 @@ export class UserService {
     tally.loginsStillPending =
       await this.retryPendingFirebaseLoginRemovals(tally);
 
-    const due = await this.userModel
-      .find({
-        deletion_scheduled_for: { $lte: now, $ne: null },
-        anonymized_at: null,
-      })
-      .exec();
+    const due = (await this.userAccountPort.findMany({
+      deletion_scheduled_for: { $lte: now, $ne: null },
+      anonymized_at: null,
+    })) as UserRow[];
     // #4336 slice C: the accounts merged into a due account are erased in
     // this run AFTER it, and a merged account due on its own alone (founder
     // answer 3 B). See mergedErasurePlan.
@@ -3353,9 +3436,7 @@ export class UserService {
       // First-party quest telemetry stores HMAC(actor) only — recompute and wipe.
       try {
         const actorKey = actorKeyForUserId(userIdHex);
-        const wiped = await this.questTaskActivityModel.deleteMany({
-          actor_key: actorKey,
-        });
+        const wiped = await this.userErasurePort.deleteQuestActivity(actorKey);
         if ((wiped.deletedCount ?? 0) > 0) {
           this.deletionLogger.log(
             `Purged ${wiped.deletedCount} quest_task_activities for anonymized user ${userIdHex}`,
@@ -3522,9 +3603,9 @@ export class UserService {
       // this step the numbers sat keyed to a user_id that no longer resolved
       // to a person.
       try {
-        const wipedMethods = await this.withdrawMethodModel.deleteMany({
-          user_id: user._id,
-        });
+        const wipedMethods = await this.userErasurePort.deleteWithdrawMethods(
+          user._id,
+        );
         if ((wipedMethods.deletedCount ?? 0) > 0) {
           this.deletionLogger.log(
             `Purged ${wipedMethods.deletedCount} withdraw method(s) for anonymized user ${userIdHex}`,
@@ -3559,9 +3640,9 @@ export class UserService {
       // Same retry rule as every step above. R1-L4: these steps' log lines
       // name the member by the last 6 characters of the id.
       try {
-        const wiped = await this.dataExportClaimModel?.deleteMany({
-          _id: user._id,
-        });
+        const wiped = await this.userErasurePort.deleteDataExportClaim(
+          user._id,
+        );
         if ((wiped?.deletedCount ?? 0) > 0) {
           this.deletionLogger.log(
             `Purged the data export claim for anonymized userRef=${memberLogRef(userIdHex)}`,
@@ -3591,7 +3672,7 @@ export class UserService {
             MEDIA_FOLDER.PROFILE_AVATARS,
           )
         ) {
-          const shared = await this.userModel.exists({
+          const shared = await this.userAccountPort.exists({
             _id: { $ne: user._id },
             avatar_url: avatar,
           });
@@ -3714,9 +3795,9 @@ export class UserService {
       // tab lists nothing for an erased member. Same retry rule as every step
       // above; a second, best-effort purge follows the anonymizing write.
       try {
-        const wiped = await this.notificationDeliveryModel?.deleteMany({
-          user_id: user._id,
-        });
+        const wiped = await this.userErasurePort.deleteNotificationLedger(
+          user._id,
+        );
         if ((wiped?.deletedCount ?? 0) > 0) {
           this.deletionLogger.log(
             `Purged ${wiped?.deletedCount} notification ledger row(s) for anonymized userRef=${memberLogRef(userIdHex)}`,
@@ -3742,24 +3823,20 @@ export class UserService {
       // before every channel for an erased member.
       const pushChannelSteps: ReadonlyArray<{
         what: string;
-        purge: () => Promise<{ deletedCount?: number } | undefined>;
+        purge: () => Promise<{ deletedCount: number }>;
       }> = [
         {
           what: 'push device',
-          purge: async () =>
-            this.pushDeviceModel?.deleteMany({ user_id: user._id }),
+          purge: async () => this.userErasurePort.deletePushDevices(user._id),
         },
         {
           what: 'notification preference',
           purge: async () =>
-            this.notificationPreferenceModel?.deleteMany({
-              user_id: user._id,
-            }),
+            this.userErasurePort.deleteNotificationPreferences(user._id),
         },
         {
           what: 'push retry',
-          purge: async () =>
-            this.pushOutboxModel?.deleteMany({ user_id: user._id }),
+          purge: async () => this.userErasurePort.deletePushRetries(user._id),
         },
       ];
       let pushChannelsPurged = true;
@@ -3783,7 +3860,7 @@ export class UserService {
       if (!pushChannelsPurged) continue;
 
       try {
-        await this.userModel.updateOne(
+        await this.userAccountPort.updateOne(
           { _id: user._id },
           {
             $set: {
@@ -3932,9 +4009,9 @@ export class UserService {
       // the second sign-in log purge: the account is already erased, so a
       // failure is only logged.
       try {
-        const late = await this.notificationDeliveryModel?.deleteMany({
-          user_id: user._id,
-        });
+        const late = await this.userErasurePort.deleteNotificationLedger(
+          user._id,
+        );
         if ((late?.deletedCount ?? 0) > 0) {
           this.deletionLogger.log(
             `Purged ${late?.deletedCount} late notification ledger row(s) for anonymized userRef=${memberLogRef(userIdHex)}`,
@@ -4085,21 +4162,24 @@ export class UserService {
       throw new BadRequestException('Invalid user id');
     }
     const normalized = normalizeUserLocale(locale);
-    const updated = await this.userModel
-      .findOneAndUpdate(
-        { _id: new Types.ObjectId(trimmed) },
-        { $set: { locale: normalized } },
-        { returnDocument: 'after' },
-      )
-      .lean();
+    const updated = await this.writeUserOne(
+      { _id: new Types.ObjectId(trimmed) },
+      { $set: { locale: normalized } },
+      { returnDocument: 'after', lean: true },
+    );
     if (!updated) {
       throw new UnauthorizedException('User not found');
     }
-    return { locale: normalizeUserLocale(updated.locale) };
+    const stored = (updated as { locale?: unknown }).locale;
+    return {
+      locale: normalizeUserLocale(
+        typeof stored === 'string' ? stored : undefined,
+      ),
+    };
   }
 
   updateCountry(updateCountryDto: UpdateCountryDto, id: string) {
-    return this.userModel.findOneAndUpdate(
+    return this.writeUserOne(
       { _id: new Types.ObjectId(id) },
       { country: toIso2Server(updateCountryDto.country) },
       { returnDocument: 'after' },
@@ -4110,7 +4190,7 @@ export class UserService {
     userId: string,
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
-    const user = await this.userModel.findOne({
+    const user = await this.userAccountPort.findOne({
       _id: new Types.ObjectId(userId),
     });
 

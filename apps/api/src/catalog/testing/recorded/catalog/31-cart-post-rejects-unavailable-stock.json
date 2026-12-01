@@ -1,0 +1,89 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/commerce/cart/items",
+    "body": {
+      "product_id": "000000000000000000646411",
+      "variant_sku": "TEA-BOX",
+      "quantity": 4
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "122",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7a-Usjx2+OKRA9Kel/KRsPTQQbvW+o\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Insufficient inventory",
+      "timestamp": "2099-04-05T04:00:00.000Z",
+      "path": "/commerce/cart/items"
+    }
+  },
+  "effects": {
+    "activity": [],
+    "banners": [],
+    "brands": [],
+    "products": [],
+    "carts": [],
+    "orders": [],
+    "attempts": [],
+    "reservations": [],
+    "checkouts": [],
+    "webhooks": [],
+    "uploads": [],
+    "commands": [
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "catalog_products",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "scheduled_start_at": {
+                    "$exists": false
+                  }
+                },
+                {
+                  "scheduled_start_at": {
+                    "$lte": {
+                      "$date": "2099-04-05T04:00:00Z"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "$or": [
+                {
+                  "scheduled_end_at": {
+                    "$exists": false
+                  }
+                },
+                {
+                  "scheduled_end_at": {
+                    "$gte": {
+                      "$date": "2099-04-05T04:00:00Z"
+                    }
+                  }
+                }
+              ]
+            }
+          ],
+          "_id": {
+            "$oid": "000000000000000000646411"
+          },
+          "status": "published"
+        },
+        "limit": 1,
+        "singleBatch": true
+      }
+    ]
+  }
+}

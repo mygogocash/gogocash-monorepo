@@ -12,6 +12,8 @@ import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { QuestProvisionalScoreCoordinator } from './quest-provisional-score.coordinator';
 import { QuestProvisionalScoreEnginePort } from './quest-provisional-score.engine.port';
 import { canonicalQuestScoreProjectionEvidence } from './quest-provisional-score.evidence';
+import { MongoQuestProvisionalScoreOperatorAdapter } from './quest-provisional-score.operator.mongo.adapter';
+import { QuestProvisionalScoreOperatorPort } from './quest-provisional-score.operator.port';
 import {
   QUEST_PROVISIONAL_SCORE_OPERATOR_MODELS,
   operatorModule,
@@ -1505,22 +1507,35 @@ describe('Quest provisional-score operator runtime', () => {
   });
 
   it('resolves every operator runtime dependency when only Mongoose tokens are provided', async () => {
+    const aggregate = jest.fn().mockResolvedValue([]);
+    const collection = jest.fn().mockReturnValue({
+      find: () => ({ toArray: async () => [] }),
+    });
     let builder = Test.createTestingModule({
       imports: [operatorModule('mongodb://127.0.0.1:27017/unused')],
     })
       .overrideProvider(getConnectionToken())
-      .useValue({ close: async () => {} });
+      .useValue({ db: { collection }, close: async () => {} });
     for (const model of QUEST_PROVISIONAL_SCORE_OPERATOR_MODELS) {
       builder = builder
         .overrideProvider(getModelToken(model.name))
-        .useValue({});
+        .useValue(
+          model.name === QuestUserScoreProjection.name ? { aggregate } : {},
+        );
     }
     const moduleRef = await builder.compile();
 
     try {
-      expect(
-        moduleRef.get(QuestProvisionalScoreOperatorRuntime),
-      ).toBeInstanceOf(QuestProvisionalScoreOperatorRuntime);
+      const runtime = moduleRef.get(QuestProvisionalScoreOperatorRuntime);
+      const port = moduleRef.get(QuestProvisionalScoreOperatorPort);
+      expect((runtime as unknown as { evidence: unknown }).evidence).toBe(port);
+      expect(port).toBeInstanceOf(MongoQuestProvisionalScoreOperatorAdapter);
+      await expect(port.readFallbackOffers()).resolves.toEqual([]);
+      expect(collection).toHaveBeenCalledWith('offers');
+      await expect(
+        port.readRankedProjections(new Types.ObjectId(), 1),
+      ).resolves.toEqual([]);
+      expect(aggregate).toHaveBeenCalledTimes(1);
     } finally {
       await moduleRef.close();
     }

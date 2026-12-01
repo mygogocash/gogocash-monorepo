@@ -7,6 +7,7 @@ import type { InvolveReadPort, MemberConversionRow } from './involve-read.port';
 import type { InvolveStorageIndexPort } from './involve-storage-index.port';
 import { MongoInvolveClickWriteAdapter } from './involve-click-write.mongo.adapter';
 import { InvolveService } from './involve.service';
+import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
 
 jest.mock('axios', () => {
   const post = jest.fn();
@@ -112,6 +113,7 @@ function build(
     involveRead as unknown as InvolveReadPort,
     userRead as unknown as UserReadPort,
     new MongoInvolveClickWriteAdapter({} as never, {} as never, {} as never),
+    new MongoAffiliateCatalogueAdapter({} as never, {} as never),
   );
   return { service, involveRead, userRead, cache, calls, touched };
 }

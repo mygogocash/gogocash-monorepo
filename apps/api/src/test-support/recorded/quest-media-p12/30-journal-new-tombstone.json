@@ -1,0 +1,81 @@
+{
+  "call": {
+    "at": "2026-11-29T05:30:00.000Z",
+    "operation": "journal",
+    "cleanupKey": "synthetic-media-p12",
+    "questId": "640312000000000000000001",
+    "replacementRevision": 1,
+    "reason": "replaced-after-commit",
+    "assets": [
+      {
+        "provider": "r2",
+        "ownership": "command-owned",
+        "owner_key": "synthetic-media-p12",
+        "owner_attempt_token": "synthetic-prior-attempt",
+        "url": "https://media.example/quests/synthetic-prior-attempt/banner_en.png",
+        "bucket": "synthetic-quest-media",
+        "object_key": "quests/synthetic-prior-attempt/banner_en.png",
+        "sha256": "c0c292af805ab2ba23f14954bee07134b77cefba8f7a5386a74a6e20ccf74be8",
+        "original_name": "banner_en.png",
+        "content_type": "image/png"
+      }
+    ]
+  },
+  "output": {
+    "ok": null
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "update",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"update\":\"quest_media_cleanup\",\"updates\":[{\"q\":{\"cleanup_key\":\"synthetic-media-p12\",\"asset.object_key\":\"quests/synthetic-prior-attempt/banner_en.png\"},\"u\":{\"$set\":{\"updatedAt\":{\"$date\":\"2026-11-29T05:30:00.000Z\"}},\"$setOnInsert\":{\"quest_id\":{\"$oid\":\"640312000000000000000001\"},\"cleanup_key\":\"synthetic-media-p12\",\"payload_hash\":\"77d8a427f45624ebdf64ddf050121b116467a9f6ea9979e9d78bd493c6dace4c\",\"replacement_revision\":1,\"reason\":\"replaced-after-commit\",\"asset\":{\"provider\":\"r2\",\"ownership\":\"command-owned\",\"owner_key\":\"synthetic-media-p12\",\"owner_attempt_token\":\"synthetic-prior-attempt\",\"url\":\"https://media.example/quests/synthetic-prior-attempt/banner_en.png\",\"bucket\":\"synthetic-quest-media\",\"object_key\":\"quests/synthetic-prior-attempt/banner_en.png\",\"sha256\":\"c0c292af805ab2ba23f14954bee07134b77cefba8f7a5386a74a6e20ccf74be8\",\"original_name\":\"banner_en.png\",\"content_type\":\"image/png\"},\"status\":\"pending\",\"attempts\":0,\"__v\":0,\"createdAt\":{\"$date\":\"2026-11-29T05:30:00.000Z\"}}},\"upsert\":true}],\"ordered\":true}"
+      }
+    ],
+    "rows": {
+      "quests": [],
+      "quest_media_write_commands": [],
+      "quest_media_cleanup": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "<generated-row-1>"
+            },
+            "cleanup_key": "synthetic-media-p12",
+            "asset": {
+              "provider": "r2",
+              "ownership": "command-owned",
+              "owner_key": "synthetic-media-p12",
+              "owner_attempt_token": "synthetic-prior-attempt",
+              "url": "https://media.example/quests/synthetic-prior-attempt/banner_en.png",
+              "bucket": "synthetic-quest-media",
+              "object_key": "quests/synthetic-prior-attempt/banner_en.png",
+              "sha256": "c0c292af805ab2ba23f14954bee07134b77cefba8f7a5386a74a6e20ccf74be8",
+              "original_name": "banner_en.png",
+              "content_type": "image/png"
+            },
+            "attempts": 0,
+            "createdAt": {
+              "$date": "2026-11-29T05:30:00.000Z"
+            },
+            "payload_hash": "77d8a427f45624ebdf64ddf050121b116467a9f6ea9979e9d78bd493c6dace4c",
+            "quest_id": {
+              "$oid": "640312000000000000000001"
+            },
+            "reason": "replaced-after-commit",
+            "replacement_revision": 1,
+            "status": "pending",
+            "updatedAt": {
+              "$date": "2026-11-29T05:30:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "media": [],
+    "fence": [],
+    "logs": []
+  }
+}

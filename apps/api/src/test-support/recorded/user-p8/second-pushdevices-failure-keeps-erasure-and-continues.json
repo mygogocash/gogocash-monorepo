@@ -1,0 +1,440 @@
+{
+  "call": {
+    "method": "purgeDueAccountDeletions",
+    "now": "2026-11-18T05:00:00.000Z"
+  },
+  "output": 1,
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "op": "find",
+          "collection": "users",
+          "filter": {
+            "$or": [
+              {
+                "firebase_uids_pending_delete.0": {
+                  "$exists": true
+                }
+              },
+              {
+                "firebase_uid_pending_delete": {
+                  "$type": "string"
+                }
+              },
+              {
+                "firebase_phones_pending_lookup.0": {
+                  "$exists": true
+                }
+              }
+            ]
+          },
+          "limit": null,
+          "sort": null,
+          "projection": {
+            "firebase_uids_pending_delete": 1,
+            "firebase_uid_pending_delete": 1,
+            "firebase_phones_pending_lookup": 1,
+            "id_firebase": 1,
+            "id_google": 1,
+            "id_facebook": 1,
+            "id_password": 1
+          }
+        },
+        {
+          "op": "find",
+          "collection": "users",
+          "filter": {
+            "deletion_scheduled_for": {
+              "$lte": {
+                "$date": "2026-11-18T05:00:00.000Z"
+              },
+              "$ne": null
+            },
+            "anonymized_at": null
+          },
+          "limit": null,
+          "sort": null,
+          "projection": null
+        },
+        {
+          "op": "find",
+          "collection": "users",
+          "filter": {
+            "_id": {
+              "$in": [
+                {
+                  "$oid": "639908000000000000000001"
+                }
+              ]
+            }
+          },
+          "limit": null,
+          "sort": null,
+          "projection": {
+            "_id": 1,
+            "merged_into_user_id": 1,
+            "merged_account_ids": 1,
+            "deletion_follows_user_id": 1
+          }
+        },
+        {
+          "op": "delete",
+          "collection": "data-export-claim",
+          "filter": {
+            "_id": {
+              "$oid": "639908000000000000000001"
+            }
+          },
+          "limit": 0
+        },
+        {
+          "op": "delete",
+          "collection": "notificationdeliveries",
+          "filter": {
+            "user_id": {
+              "$oid": "639908000000000000000001"
+            }
+          },
+          "limit": 0
+        },
+        {
+          "op": "delete",
+          "collection": "pushdevices",
+          "filter": {
+            "user_id": {
+              "$oid": "639908000000000000000001"
+            }
+          },
+          "limit": 0
+        },
+        {
+          "op": "delete",
+          "collection": "notificationpreferences",
+          "filter": {
+            "user_id": {
+              "$oid": "639908000000000000000001"
+            }
+          },
+          "limit": 0
+        },
+        {
+          "op": "delete",
+          "collection": "push_outbox",
+          "filter": {
+            "user_id": {
+              "$oid": "639908000000000000000001"
+            }
+          },
+          "limit": 0
+        },
+        {
+          "op": "update",
+          "collection": "users",
+          "filter": {
+            "_id": {
+              "$oid": "639908000000000000000001"
+            }
+          },
+          "update": {
+            "$unset": {
+              "email": "",
+              "email_linked_at": "",
+              "email_undeliverable_at": "",
+              "email_undeliverable_reason": "",
+              "email_undeliverable_fingerprint": "",
+              "email_undeliverable_cleared_at": "",
+              "mobile": "",
+              "membership_tier": "",
+              "revenuecat_app_user_id": "",
+              "verified_phone_e164": "",
+              "id_google": "",
+              "id_facebook": "",
+              "id_password": "",
+              "retired_password_uids": "",
+              "firebase_phone_uids": "",
+              "id_card": "",
+              "passport": ""
+            },
+            "$set": {
+              "anonymized_at": {
+                "$date": "2026-11-18T05:00:00.000Z"
+              },
+              "disabled": true,
+              "address": "",
+              "avatar_url": "",
+              "birthdate": "",
+              "city": "",
+              "credit_score": 0,
+              "credit_tier": "none",
+              "email_mcb": "",
+              "gender": "",
+              "id_crossmint": "",
+              "id_firebase": "deleted:639908000000000000000001",
+              "id_line": "",
+              "id_telegram": "",
+              "id_twitter": "",
+              "legal_address": "",
+              "state": "",
+              "username": "",
+              "zip": "",
+              "mycashback_linked_ids": [],
+              "updatedAt": {
+                "$date": "2026-11-18T05:00:00.000Z"
+              }
+            }
+          },
+          "upsert": false,
+          "multi": false
+        },
+        {
+          "op": "insert",
+          "collection": "notificationdeliveries",
+          "document": {
+            "user_id": {
+              "$oid": "639908000000000000000001"
+            }
+          }
+        },
+        {
+          "op": "insert",
+          "collection": "pushdevices",
+          "document": {
+            "user_id": {
+              "$oid": "639908000000000000000001"
+            }
+          }
+        },
+        {
+          "op": "insert",
+          "collection": "notificationpreferences",
+          "document": {
+            "user_id": {
+              "$oid": "639908000000000000000001"
+            }
+          }
+        },
+        {
+          "op": "insert",
+          "collection": "push_outbox",
+          "document": {
+            "user_id": {
+              "$oid": "639908000000000000000001"
+            }
+          }
+        },
+        {
+          "op": "delete",
+          "collection": "notificationdeliveries",
+          "filter": {
+            "user_id": {
+              "$oid": "639908000000000000000001"
+            }
+          },
+          "limit": 0
+        },
+        {
+          "op": "delete",
+          "collection": "pushdevices_broken",
+          "filter": {
+            "user_id": {
+              "$oid": "639908000000000000000001"
+            }
+          },
+          "limit": 0
+        },
+        {
+          "op": "delete",
+          "collection": "notificationpreferences",
+          "filter": {
+            "user_id": {
+              "$oid": "639908000000000000000001"
+            }
+          },
+          "limit": 0
+        },
+        {
+          "op": "delete",
+          "collection": "push_outbox",
+          "filter": {
+            "user_id": {
+              "$oid": "639908000000000000000001"
+            }
+          },
+          "limit": 0
+        }
+      ],
+      "rows": {
+        "users": [
+          {
+            "op": "updated",
+            "row": {
+              "_id": {
+                "$oid": "639908000000000000000001"
+              },
+              "username": "",
+              "deletion_scheduled_for": {
+                "$date": "2026-11-17T05:00:00.000Z"
+              },
+              "address": "",
+              "anonymized_at": {
+                "$date": "2026-11-18T05:00:00.000Z"
+              },
+              "avatar_url": "",
+              "birthdate": "",
+              "city": "",
+              "credit_score": 0,
+              "credit_tier": "none",
+              "disabled": true,
+              "email_mcb": "",
+              "gender": "",
+              "id_crossmint": "",
+              "id_firebase": "deleted:639908000000000000000001",
+              "id_line": "",
+              "id_telegram": "",
+              "id_twitter": "",
+              "legal_address": "",
+              "mycashback_linked_ids": [],
+              "state": "",
+              "updatedAt": {
+                "$date": "2026-11-18T05:00:00.000Z"
+              },
+              "zip": ""
+            }
+          }
+        ],
+        "data-export-claim": [
+          {
+            "op": "deleted",
+            "row": {
+              "_id": {
+                "$oid": "639908000000000000000001"
+              }
+            }
+          }
+        ],
+        "notificationdeliveries": [
+          {
+            "op": "deleted",
+            "row": {
+              "_id": {
+                "$oid": "639908010000000000000003"
+              },
+              "user_id": {
+                "$oid": "639908000000000000000001"
+              }
+            }
+          },
+          {
+            "op": "deleted",
+            "row": {
+              "_id": {
+                "$oid": "639908010000000000000004"
+              },
+              "user_id": {
+                "$oid": "639908000000000000000001"
+              }
+            }
+          }
+        ],
+        "pushdevices": [
+          {
+            "op": "inserted",
+            "row": {
+              "_id": {
+                "$oid": "6399080b0000000000000001"
+              },
+              "user_id": {
+                "$oid": "639908000000000000000001"
+              }
+            }
+          },
+          {
+            "op": "deleted",
+            "row": {
+              "_id": {
+                "$oid": "639908020000000000000003"
+              },
+              "user_id": {
+                "$oid": "639908000000000000000001"
+              }
+            }
+          },
+          {
+            "op": "deleted",
+            "row": {
+              "_id": {
+                "$oid": "639908020000000000000004"
+              },
+              "user_id": {
+                "$oid": "639908000000000000000001"
+              }
+            }
+          }
+        ],
+        "notificationpreferences": [
+          {
+            "op": "deleted",
+            "row": {
+              "_id": {
+                "$oid": "639908030000000000000003"
+              },
+              "user_id": {
+                "$oid": "639908000000000000000001"
+              }
+            }
+          },
+          {
+            "op": "deleted",
+            "row": {
+              "_id": {
+                "$oid": "639908030000000000000004"
+              },
+              "user_id": {
+                "$oid": "639908000000000000000001"
+              }
+            }
+          }
+        ],
+        "push_outbox": [
+          {
+            "op": "deleted",
+            "row": {
+              "_id": {
+                "$oid": "639908040000000000000003"
+              },
+              "user_id": {
+                "$oid": "639908000000000000000001"
+              }
+            }
+          },
+          {
+            "op": "deleted",
+            "row": {
+              "_id": {
+                "$oid": "639908040000000000000004"
+              },
+              "user_id": {
+                "$oid": "639908000000000000000001"
+              }
+            }
+          }
+        ]
+      },
+      "errors": [
+        "Firebase login removal skipped for due erasures: FIREBASE_SERVICE_ACCOUNT_JSON unset reason=missing_credential",
+        "The second push device purge failed for anonymized userRef=000001"
+      ],
+      "logs": [
+        "log: Purged the data export claim for anonymized userRef=000001",
+        "log: Purged 2 notification ledger row(s) for anonymized userRef=000001",
+        "log: Purged 2 push device row(s) for anonymized userRef=000001",
+        "log: Purged 2 notification preference row(s) for anonymized userRef=000001",
+        "log: Purged 2 push retry row(s) for anonymized userRef=000001",
+        "log: Purged 1 late notification ledger row(s) for anonymized userRef=000001",
+        "log: Purged 1 late notification preference row(s) for anonymized userRef=000001",
+        "log: Purged 1 late push retry row(s) for anonymized userRef=000001"
+      ]
+    }
+  }
+}

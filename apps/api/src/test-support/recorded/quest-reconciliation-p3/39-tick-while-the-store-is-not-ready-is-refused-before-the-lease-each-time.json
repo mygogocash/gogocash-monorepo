@@ -1,0 +1,38 @@
+{
+  "call": {
+    "method": "scheduledReconcile",
+    "calls": 2
+  },
+  "output": [
+    {
+      "threw": {
+        "name": "ServiceUnavailableException",
+        "code": null,
+        "codeName": null,
+        "message": "Quest task-v2 requires a MongoDB replica set or mongos; standalone topology is blocked before mutation."
+      }
+    },
+    {
+      "threw": {
+        "name": "ServiceUnavailableException",
+        "code": null,
+        "codeName": null,
+        "message": "Quest task-v2 requires a MongoDB replica set or mongos; standalone topology is blocked before mutation."
+      }
+    }
+  ],
+  "effects": {
+    "readiness": [
+      [
+        "assertReady"
+      ],
+      [
+        "assertReady"
+      ]
+    ],
+    "lifecycle": [],
+    "logs": [],
+    "commands": [],
+    "rows": {}
+  }
+}

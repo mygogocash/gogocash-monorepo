@@ -81,6 +81,8 @@ suite('Tier delete on a real replica set (#4367)', () => {
       Membership.name,
       MembershipSchema,
     );
+    await membershipModel.createCollection();
+    await membershipModel.createIndexes();
     activityModel = connection.model<AdminActivityEvent>(
       AdminActivityEvent.name,
       AdminActivityEventSchema,

@@ -2,15 +2,35 @@ jest.mock('src/auth/firebase-admin.provider', () => ({
   getAdminAuth: jest.fn(),
 }));
 
-import { MODULE_METADATA } from '@nestjs/common/constants';
+import {
+  MODULE_METADATA,
+  OPTIONAL_DEPS_METADATA,
+  SELF_DECLARED_DEPS_METADATA,
+} from '@nestjs/common/constants';
 import { JwtModule } from '@nestjs/jwt';
 import { getModelToken } from '@nestjs/mongoose';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import { TransactionPort } from 'src/data-access/transaction.port';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
+import { Point } from 'src/point/schemas/point.schema';
+import { Quest } from 'src/point/schemas/quest.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 
+import { MongoQuestConfigFenceAdapter } from './quest-config-fence.mongo.adapter';
+import {
+  QUEST_CONFIG_TRANSACTION_PORT,
+  QuestConfigFencePort,
+} from './quest-config-fence.port';
+import { QuestRevisionFenceService } from './quest-revision-fence.service';
 import { QuestTaskEngineModule } from './quest-task-engine.module';
+import { QuestTaskStateInspectorService } from './quest-task-state-inspector.service';
+import { QuestTaskTransactionService } from './quest-task-transaction.service';
+import { QuestAccountTransition } from './schemas/quest-account-transition.schema';
+import { QuestConversionTransition } from './schemas/quest-conversion-transition.schema';
+import { QuestSourceConfigFence } from './schemas/quest-source-config-fence.schema';
+import { QuestTaskProgress } from './schemas/quest-task-progress.schema';
 
 describe('QuestTaskEngineModule auth wiring', () => {
   it('owns the Firebase guard and imports the customer JWT module', () => {
@@ -63,5 +83,74 @@ describe('QuestTaskEngineModule auth wiring', () => {
         getModelToken(FeeRate.name),
       ]),
     );
+  });
+});
+
+function declaredDependencies(target: object) {
+  const deps: Array<{ index: number; param: unknown }> =
+    Reflect.getMetadata(SELF_DECLARED_DEPS_METADATA, target) ?? [];
+  return [...deps].sort((a, b) => a.index - b.index);
+}
+
+describe('QuestTaskEngineModule config fence wiring', () => {
+  it('provides the Mongo fence and the native-session config transaction', () => {
+    const providers: unknown[] = Reflect.getMetadata(
+      MODULE_METADATA.PROVIDERS,
+      QuestTaskEngineModule,
+    );
+    expect(providers).toContainEqual({
+      provide: QuestConfigFencePort,
+      useClass: MongoQuestConfigFenceAdapter,
+    });
+    expect(providers).toContainEqual({
+      provide: QUEST_CONFIG_TRANSACTION_PORT,
+      useClass: MongoTransactionAdapter,
+    });
+  });
+
+  it('injects each registered model into its own fence adapter slot', () => {
+    const tokens = [
+      Quest,
+      QuestSourceConfigFence,
+      QuestTaskProgress,
+      Point,
+      QuestAccountTransition,
+      QuestConversionTransition,
+    ].map(({ name }) => getModelToken(name));
+    expect(declaredDependencies(MongoQuestConfigFenceAdapter)).toEqual(
+      tokens.map((param, index) => ({ index, param })),
+    );
+    const imports: Array<{ providers?: Array<{ provide?: unknown }> }> =
+      Reflect.getMetadata(MODULE_METADATA.IMPORTS, QuestTaskEngineModule);
+    const registered = imports.flatMap((entry) =>
+      (entry?.providers ?? []).map((provider) => provider?.provide),
+    );
+    expect(registered).toEqual(expect.arrayContaining(tokens));
+  });
+
+  it('requires the fence port in both services and the native-session transaction in the inspector', () => {
+    expect(
+      Reflect.getMetadata('design:paramtypes', QuestRevisionFenceService),
+    ).toEqual([QuestConfigFencePort]);
+    expect(
+      Reflect.getMetadata('design:paramtypes', QuestTaskStateInspectorService),
+    ).toEqual([
+      TransactionPort,
+      QuestConfigFencePort,
+      QuestTaskTransactionService,
+      QuestRevisionFenceService,
+    ]);
+    expect(declaredDependencies(QuestRevisionFenceService)).toEqual([]);
+    expect(declaredDependencies(QuestTaskStateInspectorService)).toEqual([
+      { index: 0, param: QUEST_CONFIG_TRANSACTION_PORT },
+    ]);
+    for (const service of [
+      QuestRevisionFenceService,
+      QuestTaskStateInspectorService,
+    ]) {
+      expect(
+        Reflect.getMetadata(OPTIONAL_DEPS_METADATA, service) ?? [],
+      ).toEqual([]);
+    }
   });
 });

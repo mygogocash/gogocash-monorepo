@@ -1,0 +1,20 @@
+{
+  "file": "customer-billing/revenuecat-entitlement-refresh.mongo.adapter.ts",
+  "module": "customer-billing",
+  "calls": 2,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "GoGoPassEnrollmentPermit",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "Membership",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

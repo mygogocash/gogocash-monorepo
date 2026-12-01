@@ -1,0 +1,36 @@
+{
+  "call": {
+    "at": "2026-11-29T06:03:00.000Z",
+    "operation": "readiness"
+  },
+  "output": {
+    "ok": {
+      "contract_version": "quest-media-v3",
+      "mutation_enabled": true,
+      "required_routes": [
+        "GET /point/admin-quest-media/readiness",
+        "POST /point/create-quest",
+        "PATCH /point/admin-quest/:id/campaign",
+        "GET /point/admin-quest-media/qa-status/:requestKey",
+        "POST /point/admin-quest-media/qa-cleanup"
+      ],
+      "constraints": {
+        "role": "superadmin",
+        "new_quest_files": 4,
+        "replacement_files": 4,
+        "cleanup_scope": "exact marker + request key + nonce + attempt"
+      }
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {
+      "quests": [],
+      "quest_media_write_commands": [],
+      "quest_media_cleanup": []
+    },
+    "media": [],
+    "fence": [],
+    "logs": []
+  }
+}

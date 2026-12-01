@@ -1,0 +1,673 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+#
+# CodeRabbit review settings for gogocash-monorepo.
+#
+# This file is the source of truth. Once it is on the reviewed branch, CodeRabbit
+# uses it instead of the dashboard settings for this repository, so every
+# dashboard choice we rely on is repeated here (draft reviews in particular).
+#
+# Paths that hold money or are founder-locked come from
+# scripts/risk-tier.config.json. Keep the two in step when that file changes.
+#
+# Plan notes: custom pre-merge checks are capped at 10 on the Team plan (and on
+# the free open-source tier), so this file keeps 9 of them. Finishing-touch
+# recipes are capped at 10 on Team.
+
+language: en-US
+tone_instructions: >-
+  Plain English, short sentences. Lead with the defect and one concrete
+  failure: inputs, then the wrong result. Cite file and line. No praise or
+  filler. Call a founder decision a founder decision; do not pick a value.
+early_access: true
+
+reviews:
+  profile: assertive
+
+  high_level_summary: true
+  high_level_summary_instructions: |
+    Start with one line: the risk tier (low, medium or high) that
+    scripts/risk-tier.config.json gives the changed paths, and whether a
+    founder-locked path is hit. Then say in plain English what changes for a
+    member or an admin, and what stays the same. List every change to money,
+    sign-in, personal data, Postgres migrations or CI gates. End with how to
+    roll the change back. Keep it short.
+  review_status: true
+  review_details: true
+  collapse_walkthrough: true
+  changed_files_summary: true
+  sequence_diagrams: true
+  estimate_code_review_effort: true
+  assess_linked_issues: true
+  related_issues: true
+  related_prs: true
+  suggested_labels: true
+  auto_apply_labels: false
+  suggested_reviewers: false
+  auto_assign_reviewers: false
+  in_progress_fortune: false
+  poem: false
+  # Off: the repo is public, so anyone's fork PR is reviewed, and this block
+  # would hand text from that PR to our agents framed as instructions. Agents
+  # work from the finding itself and verify it first.
+  enable_prompt_for_ai_agents: false
+  commit_status: true
+  fail_commit_status: false
+  abort_on_close: true
+
+  merge_risk_instructions: |
+    GoGoCash is a Thai cashback app that holds real member money.
+    - critical or high: money movement (wallets, withdrawals, payouts, points,
+      rewards, referral bonuses, conversion ingest and postbacks, customer
+      billing), sign-in and sessions, personal data (PDPA, erasure, exports),
+      admin roles and country scope, kill switches, any founderLocked glob in
+      scripts/risk-tier.config.json, .depot/**, Postgres migrations, CI gates.
+    - moderate: other API behaviour, packages/contracts, customer-visible app
+      or admin behaviour.
+    - low or minimal: docs, lessons, knowledge, comments, tests only, unless
+      a changed file matches a founderLocked or high rule above. Those rules
+      always win: a founder-locked test file is high.
+    Raise the level when nothing pins the change with a test, when a default
+    changes, or when the code runs on every request.
+  security_risk_instructions: |
+    The threats that matter most here: paying or minting money twice
+    (replayed keys, races, a write outside the per-member lock), account
+    takeover (token class mix-ups, merging accounts by email), admin privilege
+    or country-scope escape, personal data leaking into logs, analytics or
+    exports (Thai PDPA), forged partner webhooks (HMAC and Bearer checks),
+    secrets in code or logs, and CI supply chain (unpinned actions,
+    pull_request_target with untrusted checkout).
+
+  auto_review:
+    enabled: true
+    # Kept from the dashboard setting of 1 Dec 2026: agents open every PR as a draft.
+    drafts: true
+    auto_incremental_review: true
+    # 0 = never pause. Fix-round commits are where regressions slip in.
+    auto_pause_after_reviewed_commits: 0
+    # Every base branch: main, preview, production and stacked PR branches.
+    base_branches:
+      - ".*"
+
+  path_filters:
+    - "!packages/contracts/src/generated/**"
+    - "!docs/migration/call-sites/**"
+    - "!docs/migration/tx-sites/**"
+    - "!docs/migration/*.rows.jsonl"
+    - "!docs/migration/*.totals.json"
+    - "!evidence/**"
+
+  path_instructions:
+    - path: "apps/api/src/{withdraw,point,customer-billing,daily-checkin,ads,quest-task-engine,quest-provisional-score,affiliate,involve,involve-xtra,impact,accesstrade,optimise,sponsor,admin/wallets,admin/rewards,admin/referrals,admin/payout*}/**"
+      instructions: |
+        Money path. Real member money; treat every defect here as at least Major.
+        Rules: docs/migration/money-rule.md, knowledge/ledger/,
+        .claude/skills/gogocash-money-write/SKILL.md. Check:
+        1. Amounts: no binary floating point maths on a stored or compared
+           amount. Baht has 2 decimals, US dollars and the dollar tokens 6,
+           points are whole numbers. Sum in whole minor units, one total per
+           currency. Cut toward zero, never round; a reversal is cut the same
+           way so it cancels its line exactly. The one exception is the
+           binary-dust guard the founder chose (option A1 in
+           docs/migration/money-rule.md): at 2 decimals, seven digits of
+           9999995 or more below the satang count as the next satang; at 6
+           decimals, more than 0.9995 of a millionth carries. Do not flag that
+           guard or suggest removing it; flag a change to it as a founder
+           decision. Flag Math.round, toFixed, parseFloat or Number() on an
+           amount that is then stored or compared.
+        2. Keyed writes: a spent idempotency key replays its stored answer
+           before every refusal, merged included. The one exception is the
+           signature reservation (getSign): it keeps its frozen refusal before
+           its replay on purpose, because its replay hands out a spendable
+           payout signature. Do not suggest moving that refusal. Same key with
+           another effect hash is a 409. The read that decides the write is
+           inside the transaction.
+        3. Locking: a credit, debit, reservation or payout takes the per-member
+           lock ($inc of withdraw_lock_seq or quest_task_award_lock_seq with
+           NOT_MERGED) inside session.withTransaction. A lean read is not a
+           lock. Money out goes through WithdrawService.runSerializedWithdraw;
+           never a second lock beside it.
+        4. Refusal order: replay, merged (409 MEMBER_ACCOUNT_MERGED), closed,
+           disabled, frozen. A refusal writes nothing. Look for sibling sites
+           that need the same change (grep NOT_MERGED, withdraw_lock_seq,
+           quest_task_award_lock_seq).
+        5. A new kind of credit or debit, a new refusal, or a changed fee, cap,
+           rate or bonus is a founder decision. Say so; do not suggest a value.
+        6. The #5453 take-back stays off in production. Flag any change that
+           turns it on or changes its default.
+        7. Tests: a real-Mongo spec (*.mongo.spec.ts or
+           *.mongo.integration.spec.ts) for transactions, locks and unique
+           keys; a test that goes red when each guard is removed; a replayed
+           key for a member merged, closed or frozen since.
+        8. Do not add writers outside the lock. The known ones are conversion
+           ingest, check-ins, referral bonus points and
+           adminAddRewardConversionForQuest.
+        This PR also needs the binding Claude Opus review. Say so in the summary.
+    - path: "apps/api/src/**/*{referral,wallet}*"
+      instructions: |
+        Referral or wallet code: part of the money path. In
+        scripts/risk-tier.config.json referral code is founder-locked and
+        wallet code is high risk. Apply docs/migration/money-rule.md and
+        .claude/skills/gogocash-money-write/SKILL.md: whole minor units cut
+        toward zero, never rounded except by the founder's binary-dust guard;
+        a spent idempotency key replays before any refusal (getSign keeps its
+        frozen refusal first on purpose); the per-member lock inside a
+        transaction; refusal order replay,
+        merged, closed, disabled, frozen. A changed bonus rate or rule is a
+        founder decision. This PR also needs the binding Claude Opus review.
+    - path: "apps/api/src/{user/merged-account-lock.ts,admin/activity/admin-activity.actor.ts}"
+      instructions: |
+        A shared money guard: the member merge lock
+        (user/merged-account-lock.ts: NOT_MERGED, refuseIfMerged) or the
+        reviewed actor check on money grants
+        (admin/activity/admin-activity.actor.ts). Only the actor check is
+        founder-locked in scripts/risk-tier.config.json; do not call the merge
+        lock founder-locked. A change to either changes every credit, debit
+        and payout that uses it: check each caller, the refusal order (replay,
+        merged, closed, disabled, frozen) and who may grant money. Apply
+        docs/migration/money-rule.md and
+        .claude/skills/gogocash-money-write/SKILL.md. This PR also needs the
+        binding Claude Opus review.
+    - path: "packages/contracts/src/money-vectors.json"
+      instructions: |
+        The money rule in numbers (docs/migration/money-rule.md). Any change
+        here changes what the two databases must agree on. It is a founder
+        decision: flag it, and check every vector still matches the four rules.
+    - path: "apps/api/src/{brand/brand.service.ts,catalog/**}"
+      instructions: |
+        Member cashback rates (brand.service.ts) and catalog prices and stock,
+        founder-locked in scripts/risk-tier.config.json. A stored rate or price
+        is money: apply docs/migration/money-rule.md (exact decimals, whole
+        minor units, cut toward zero, no binary floating point maths on a
+        stored or compared amount). A changed rate, cap or price rule is a
+        founder decision: say so and do not suggest a value. This PR also needs
+        the binding Claude Opus review.
+
+    - path: "apps/{api/src/auth,api/src/member-sign-in,api/src/auth-provider-availability,api/src/play-integrity,api/src/admin/session,app/src/auth}/**"
+      instructions: |
+        Sign-in and sessions (knowledge/identity/,
+        .claude/skills/gogocash-identity/SKILL.md). Check:
+        - API calls use the backend session JWT only. Firebase ID tokens belong
+          only in login, register, phone-claim and social-link exchanges.
+          Refresh tokens (typ 'refresh') are never accepted as access tokens.
+          On a 401 the client rotates once, then clears the session.
+        - The auth guard runs before rate limiting; never reorder them. The
+          Play Integrity guard runs last on money routes and stores no token,
+          nonce or device ID.
+        - POST /auth/log-in must not create phone or email-password accounts.
+          Never merge accounts by verified email: that is account takeover.
+        - Every sensitive route checks authorization on the server, not only
+          sign-in: role and country scope.
+        - No token, OTP, password, refresh token or personal data in logs,
+          error bodies, analytics events or fixtures.
+        - JWT checks pin the algorithm and check type and expiry. Secrets are
+          compared in constant time.
+        This PR also needs the binding Claude Opus review. Say so in the summary.
+    - path: "apps/api/src/pdpa/**"
+      instructions: |
+        Personal data under Thai PDPA. Check that erasure and export cover
+        every collection that holds the member's data, that nothing personal
+        reaches logs or analytics, that every read of personal data by an admin
+        is audited, and that a refusal or wait path writes nothing. This PR also
+        needs the binding Claude Opus review.
+
+    - path: "apps/api/src/admin/**"
+      instructions: |
+        Admin routes (.claude/skills/gogocash-admin-api-endpoint/SKILL.md). Check:
+        - The right @Roles and country gate. A region lead or country admin
+          must not change a global setting. A country-scoped Super Admin stays
+          in its country.
+        - The RBAC and route-inventory specs are updated and pinned when a
+          route is added or changed.
+        - Every error code the server can send is one the admin client shows;
+          no generic failure toast.
+        - Every read of personal data writes an audit row. Bulk and export
+          routes are rate limited.
+        - The admin mock returns the same shape as the real route.
+        - Shared reads use an index. No unbounded scan or $where on a hot path.
+
+    - path: "apps/api/src/{data-access/**,**/*.port.ts,**/*.adapter.ts,**/*.port.contract*.ts}"
+      instructions: |
+        The database move behind the data-access layer
+        (knowledge/practice/data-access-pattern.md, knowledge/platform/neon.md).
+        Check:
+        - A move keeps behaviour: the same filters, guards, version bumps and
+          error codes. A load, change and save becomes one intent method that
+          sends one write.
+        - Ports are abstract classes. Only the adapter touches the driver. No
+          InjectModel or InjectConnection outside adapters for a module listed
+          in MODULES_BEHIND_THE_LAYER.
+        - Each port contract runs against the fake and a real store, and every
+          method that returns rows passes expectPlainRow.
+        - 'stale' and missing are the same zero rows. The lost race is tested.
+        - Postgres: no Neon API key, no neon CLI session, no production
+          connection string, no child branch of production, synthetic data
+          only. A Postgres adapter states READ COMMITTED and tests it.
+        - Money columns keep the money rule: exact decimals at their scale.
+    - path: "apps/api/src/data-access/postgres/migrations/**"
+      instructions: |
+        Postgres migrations, run by our own runner. Check:
+        - Files are NNNN_slug.sql, numbered from 0001 with no gap or repeat.
+          Never edit, rename or delete a migration that has merged: add the
+          next file. Flag any change to an existing numbered file.
+        - Each file runs in one transaction with its schema_migrations row, so
+          no statement that cannot run in a transaction.
+        - Expand, then contract: no DROP, type narrowing, or NOT NULL without
+          a default on a table that will hold data, in the same change as the
+          code that stops using it.
+        - Money columns are numeric with explicit precision and scale (baht 2,
+          US dollars and tokens 6, points integer). Keyed writes have a unique
+          key on (user_id, idempotency_key).
+        - An index for every foreign key and every hot filter. Squawk runs
+          through the repo's lint script.
+
+    - path: "{**/*.spec.ts,**/*.spec.tsx,**/*.test.ts,**/*.test.tsx,**/*.test.mjs,apps/api/test/**}"
+      instructions: |
+        Tests. Check:
+        - Each test goes red when the guard or behaviour it claims to pin is
+          removed. Flag assertions that would still pass: toBeDefined on a
+          value always set, a snapshot of a mock, an expect inside a callback
+          nobody awaits.
+        - No .only. No new .skip, xit or xdescribe. No weakened assertion and
+          no deleted test without a reason in the PR.
+        - No dependency on the machine time zone or today's date: freeze the
+          clock. CI runs in UTC and the Macs in Asia/Bangkok, so a day
+          boundary must hold in both and in America/Los_Angeles.
+        - Real-Mongo specs for transactions, unique indexes and races. Mocks
+          return the real API's shape.
+        - Synthetic data only. No real secrets, members or production data.
+
+    - path: "apps/app/**"
+      instructions: |
+        Customer app (Expo: Android, iOS and web). Check:
+        - Changed English copy keeps its Thai and Vietnamese entries
+          (packages/i18n, tc(), useCopy()). Flag a dropped or stale translation.
+        - EXPO_PUBLIC_ENABLE_* flags fail open: unset means on. A new flag
+          needs a safe default in featureFlags.ts, eas.json and the Dockerfile
+          ARGs.
+        - Say whether the change can ship over the air or needs a native build
+          (a new native module, permission, config plugin or SDK).
+        - PostHog events only after consent. Never send destination URLs,
+          tokens or personal data.
+        - Shop Now and activation keep attribution intact (mint, xtra_click,
+          GoGoTrack activate events).
+        - Accessibility: labels, roles, focus order, touch target size,
+          reduced motion.
+    - path: "apps/admin/**"
+      instructions: |
+        Admin (Next.js) (knowledge/admin/). Check:
+        - Without NEXT_PUBLIC_API_URL the admin runs on an in-memory mock.
+          Flag code that only works in mock mode, and a mock that disagrees
+          with the API.
+        - Forms: 24-hour time in Asia/Bangkok, the API's real error message,
+          no generic failure toast, no silent save.
+        - Uploads send multipart FormData with the default JSON content type
+          removed.
+        - Money shows the currency's scale and is never rounded differently
+          from the server.
+        - Country-scoped roles are not global. Check role and country on every
+          action.
+        - The accessibility tree is the agent API (knowledge/admin/agent-contract.md):
+          labels, live regions and focus after an action.
+    - path: "apps/admin/src/redesign/**"
+      instructions: |
+        Admin redesign page (.claude/skills/gogocash-admin-redesign-page/SKILL.md).
+        Also check: pinned tests, the query cache after a write, races and
+        late answers, the "Waiting on the server" state, unknown outcomes after
+        a timeout, and 403s. NEXT_PUBLIC_ADMIN_DESIGN_MIX gates the new page.
+    - path: "packages/contracts/**"
+      instructions: |
+        Shared contracts between the API, the app and the admin. A change must
+        keep working for app builds already in the stores, or be versioned.
+        Flag a removed or renamed field, a narrowed type or a new required field.
+    - path: "packages/i18n/**"
+      instructions: |
+        Member-facing copy. Thai and Vietnamese stay in step with English. Legal
+        or policy wording needs Fronk's go: flag it.
+    - path: "docs/legal/**"
+      instructions: |
+        Legal text that members read. Any change needs Fronk's go: flag it first.
+
+    - path: "{.depot/**,.github/**,scripts/**}"
+      instructions: |
+        CI. .depot/** and scripts/risk-tier.* are founder-locked: any change
+        needs Fronk's go, so say that first. Flag anything that weakens CI: a
+        removed or skipped job or test, continue-on-error, a lowered threshold,
+        a wider path ignore, a removed required check, --no-verify. Actions are
+        pinned to a full commit SHA with least-privilege permissions; no
+        pull_request_target that checks out PR code; no secret in a log.
+    - path: "**/Dockerfile*"
+      instructions: |
+        Base images pinned by digest, a non-root user, no secret in ARG or ENV,
+        and the .dockerignore keeps env files and keys out of the context.
+    - path: "**/.env*.example"
+      instructions: |
+        Placeholders only. A real-looking value is a leaked secret: flag it
+        without repeating it.
+
+    - path: ".coderabbit.yaml"
+      instructions: |
+        This file decides what CodeRabbit reviews. Flag any change that narrows
+        coverage: drafts off, a base branch dropped, a path rule, tool or
+        pre-merge check removed or turned off, a wider path filter, or a check
+        moved from error to warning. Keep it in step with
+        scripts/risk-tier.config.json.
+    - path: "docs/agents/lessons/**"
+      instructions: |
+        One file per lesson at docs/agents/lessons/<area>/<YYYY-MM-DD>-<slug>.md,
+        area one of admin, api, app, money, CI, testing, agents. A title line
+        that states the rule, then exactly three bullets: Lesson, Why, Source.
+        Link skills and knowledge; do not copy them. docs/agents/LESSONS.md is a
+        read-only archive: flag any edit to it.
+    - path: "{knowledge/**,AGENTS.md}"
+      instructions: |
+        knowledge/ holds concept files with frontmatter. AGENTS.md is generated
+        from knowledge/ by `npm run knowledge:generate`: flag a hand edit to it
+        and a concept change without the regenerated AGENTS.md.
+
+  finishing_touches:
+    unit_tests:
+      enabled: true
+    simplify:
+      enabled: true
+    autofix:
+      enabled: true
+    fix_ci:
+      enabled: true
+    resolve_merge_conflict:
+      enabled: true
+    custom:
+      - name: "Lesson file"
+        enabled: true
+        instructions: |
+          Write one new file docs/agents/lessons/<area>/<YYYY-MM-DD>-<slug>.md
+          for the most reusable thing this PR's review taught. <area> is one of
+          admin, api, app, money, CI, testing, agents. <YYYY-MM-DD> is today in
+          Asia/Bangkok. <slug> is a few lowercase kebab-case words. The file is
+          a title line that states the rule, then exactly three bullets:
+          "- Lesson: ...", "- Why: ...", "- Source: #<this PR's number>".
+          Plain English. Link skills and knowledge files instead of copying
+          them. Then set the PR description's "Lessons learned" line to the new
+          path. If nothing reusable was learned, change nothing.
+      - name: "Pin the guards"
+        enabled: true
+        instructions: |
+          For each guard, refusal or branch this PR adds or changes that no test
+          pins, add the smallest test that goes red when that guard is removed.
+          Use the package's own runner: Jest in apps/api, Vitest in apps/app and
+          apps/admin. Freeze the clock and do not depend on the machine time
+          zone. Use synthetic data. Do not change production code.
+
+  # Nothing enforces an "error" check yet. CodeRabbit blocks a merge on one
+  # only with Automatic Approvals on, which stays off (whether a bot approval
+  # counts is Fronk's call). main has no branch protection, and automerge
+  # reads GitHub check runs, which inline checks do not post. A failed error
+  # check shows in the walkthrough only; whoever merges must read it there.
+  pre_merge_checks:
+    override_requested_reviewers_only: false
+    docstrings:
+      mode: "off"
+    title:
+      mode: warning
+      requirements: |
+        Conventional Commits: type(scope): summary, where type is one of feat,
+        fix, docs, test, refactor, perf, build, ci, chore or revert. Plain
+        English. When the PR works an issue or card, end with its number in
+        parentheses, as in (#1234).
+    description:
+      mode: warning
+    issue_assessment:
+      mode: warning
+    custom_checks:
+      - name: "Founder-locked paths"
+        mode: error
+        instructions: |
+          Fail if the diff changes any path under .depot/, any scripts/risk-tier.*
+          file, or any path that matches a glob marked founderLocked: true in
+          scripts/risk-tier.config.json, unless the PR description quotes or
+          links Fronk's own go for this PR. Also fail, without that go, if the
+          diff weakens CI or review: deletes or skips a job or test, adds
+          continue-on-error, lowers a coverage or lint threshold, widens a path
+          ignore, adds --no-verify, or edits .coderabbit.yaml to turn off draft
+          reviews, a tool, a path rule or a pre-merge check. Pass whenever no
+          failure condition above applies, including a protected change that
+          carries Fronk's go. Name each matched path.
+      - name: "Money rule"
+        mode: error
+        instructions: |
+          Applies only when the diff touches money code: wallets, withdrawals,
+          payouts, points, rewards, referral bonuses, conversion ingest or
+          postbacks, customer billing, check-ins, quest awards, admin wallets or
+          rewards, member cashback rates, catalog prices, or
+          packages/contracts/src/money-vectors.json. Otherwise pass.
+          Fail if: a stored or compared amount uses binary floating point maths
+          (Math.round, toFixed, parseFloat, Number on a decimal string) instead
+          of whole minor units or exact decimals; an amount is rounded instead of
+          cut toward zero (the founder's binary-dust guard in
+          docs/migration/money-rule.md is allowed); a keyed write does not
+          replay a spent idempotency key before its refusals (getSign keeps its
+          frozen refusal first on purpose); a credit, debit, reservation or
+          payout is written without the per-member lock inside a transaction;
+          or a new fee, cap, rate, bonus or refusal rule appears without a link
+          to the founder's decision. Name the file and line.
+      - name: "Risk tier and binding review"
+        mode: warning
+        instructions: |
+          Pass if the PR description's "Risk tier" section gives a suggested tier
+          (low, medium or high) and says whether a founder-locked path is hit.
+          When the diff touches money, sign-in or sessions, admin roles, personal
+          data (PDPA, erasure, exports) or a founder-locked path, the tier must be
+          high and the description must say a binding Claude Opus review is
+          required. Fail otherwise and say which part is missing.
+      - name: "Lesson recorded"
+        mode: warning
+        instructions: |
+          Pass if the PR description's "Lessons learned" section names a
+          docs/agents/lessons/<area>/<YYYY-MM-DD>-<slug>.md file that this PR
+          adds, or says none. Fail if the PR title starts with fix and the diff
+          adds no lesson file (every bug fix adds a lesson), if a named lesson
+          file is not in the diff, if a new lesson file is not a title line plus
+          exactly three bullets (Lesson, Why, Source), or if the diff edits
+          docs/agents/LESSONS.md, which is a read-only archive.
+      - name: "Test-first evidence"
+        mode: warning
+        instructions: |
+          Applies when the PR changes executable code, not only docs, knowledge,
+          lessons, comments or config. Otherwise pass. Pass if the diff adds or
+          changes a test that pins the changed behaviour and the description's
+          "Test-first evidence (RED → GREEN)" section gives a command and its
+          before and after result. Fail if tests are only deleted or skipped, if
+          .only or a new .skip, xit or xdescribe appears, or if an assertion is
+          weakened without a reason in the description.
+      - name: "Secrets and personal data"
+        mode: error
+        instructions: |
+          Fail if the diff adds a real secret, token, API key, password, private
+          key, connection string with credentials or webhook signing secret, or a
+          real member's phone number, email, national ID, bank account or
+          address, in code, tests, fixtures, logs, docs or examples. Fail if code
+          logs or sends to analytics a token, OTP, password, refresh token or
+          personal data. Env example files may hold placeholders only. Never
+          repeat a value you find; give only its file and line. Pass otherwise.
+      - name: "Neon and migrations"
+        mode: warning
+        instructions: |
+          Applies when the diff touches apps/api/src/data-access/ or a Postgres
+          migration. Otherwise pass. Fail if an existing numbered migration file
+          (NNNN_slug.sql) is edited, renamed or deleted; if a new migration's
+          number leaves a gap or repeats one; if code or docs add a Neon API key,
+          a neon CLI login, a production connection string or an operation on the
+          production branch; if a port move changes filters, guards, version
+          bumps or error codes without saying so; or if a new port has no
+          contract test that runs against both the fake and a real store.
+      - name: "Thai and Vietnamese copy"
+        mode: warning
+        instructions: |
+          Applies when the diff changes customer-visible text in apps/app or the
+          catalogs in packages/i18n. Otherwise pass. Fail if an English string is
+          added or reworded and its Thai or Vietnamese entry is missing, deleted
+          or still says the old thing, or if legal or member-facing policy text
+          changes without a link to Fronk's go.
+      - name: "Bangkok time and clocks"
+        mode: warning
+        instructions: |
+          Applies when the diff adds or changes date or time logic, or tests that
+          use dates. Otherwise pass. Fail if member-facing days, cut-offs or
+          schedules do not name Asia/Bangkok, if a test depends on the machine
+          time zone or today's date without freezing the clock, or if the admin
+          shows a time of day in 12-hour form.
+
+  tools:
+    ast-grep:
+      essential_rules: true
+    eslint:
+      enabled: true
+    oxc:
+      enabled: true
+    # The repo lints with oxlint, ESLint and Prettier. Biome's defaults disagree with them.
+    biome:
+      enabled: false
+    semgrep:
+      enabled: true
+    gitleaks:
+      enabled: true
+    trufflehog:
+      enabled: true
+    osvScanner:
+      enabled: true
+    trivy:
+      enabled: true
+    checkov:
+      enabled: true
+    hadolint:
+      enabled: true
+    actionlint:
+      enabled: true
+    zizmor:
+      enabled: true
+    shellcheck:
+      enabled: true
+    yamllint:
+      enabled: true
+    markdownlint:
+      enabled: true
+    languagetool:
+      enabled: true
+    # Squawk is the repo's Postgres migration linter. SQLFluff has no config
+    # here and would lint our Postgres with the generic dialect.
+    squawk:
+      enabled: true
+    sqlfluff:
+      enabled: false
+    prismaLint:
+      enabled: true
+    dotenvLint:
+      enabled: true
+    presidio:
+      enabled: true
+    reactDoctor:
+      enabled: true
+    stylelint:
+      enabled: true
+    htmlhint:
+      enabled: true
+    skillspector:
+      enabled: true
+    oasdiff:
+      enabled: true
+    github-checks:
+      enabled: true
+
+chat:
+  art: false
+  auto_reply: true
+  # The repo is public: only org members may drive the bot.
+  allow_non_org_members: false
+  integrations:
+    jira:
+      usage: disabled
+    linear:
+      usage: auto
+
+knowledge_base:
+  opt_out: false
+  web_search:
+    enabled: true
+  learnings:
+    scope: auto
+  issues:
+    scope: auto
+  pull_requests:
+    scope: auto
+  jira:
+    usage: disabled
+  linear:
+    usage: auto
+  mcp:
+    usage: auto
+  code_guidelines:
+    enabled: true
+    # CLAUDE.md, AGENTS.md and .cursor/rules are read by default. These map the
+    # repo's own rules and skills onto the code they govern.
+    filePatterns:
+      - files: "docs/migration/money-rule.md"
+        applyTo: "apps/api/src/{withdraw,point,customer-billing,daily-checkin,ads,quest-task-engine,quest-provisional-score,affiliate,involve,involve-xtra,impact,accesstrade,optimise,sponsor,admin/wallets,admin/rewards,admin/referrals,admin/payout*}/**"
+      - files: "docs/migration/money-rule.md"
+        applyTo: "apps/api/src/{brand/brand.service.ts,catalog/**}"
+      - files: "knowledge/ledger/*.md"
+        applyTo: "apps/api/src/{withdraw,point,customer-billing,daily-checkin,ads,quest-task-engine,quest-provisional-score,affiliate,involve,involve-xtra,impact,accesstrade,optimise,sponsor,admin/wallets,admin/rewards,admin/referrals,admin/payout*}/**"
+      - files: ".claude/skills/gogocash-money-write/SKILL.md"
+        applyTo: "apps/api/src/{withdraw,point,customer-billing,daily-checkin,ads,quest-task-engine,quest-provisional-score,affiliate,involve,involve-xtra,impact,accesstrade,optimise,sponsor,admin/wallets,admin/rewards,admin/referrals,admin/payout*}/**"
+      - files: "docs/agents/lessons/money/*.md"
+        applyTo: "apps/api/src/{withdraw,point,customer-billing,daily-checkin,ads,quest-task-engine,quest-provisional-score,affiliate,involve,involve-xtra,impact,accesstrade,optimise,sponsor,admin/wallets,admin/rewards,admin/referrals,admin/payout*}/**"
+      - files: "knowledge/identity/*.md"
+        applyTo: "apps/{api/src/auth,api/src/member-sign-in,api/src/auth-provider-availability,api/src/play-integrity,api/src/admin/session,app/src/auth}/**"
+      - files: ".claude/skills/gogocash-identity/SKILL.md"
+        applyTo: "apps/{api/src/auth,api/src/member-sign-in,api/src/auth-provider-availability,api/src/play-integrity,api/src/admin/session,app/src/auth}/**"
+      - files: "knowledge/practice/security-baseline.md"
+        applyTo: "apps/**"
+      - files: "knowledge/practice/data-access-pattern.md"
+        applyTo: "apps/api/src/**"
+      - files: "knowledge/platform/neon.md"
+        applyTo: "apps/api/src/data-access/**"
+      - files: ".claude/skills/gogocash-admin-api-endpoint/SKILL.md"
+        applyTo: "apps/api/src/admin/**"
+      - files: "knowledge/admin/*.md"
+        applyTo: "apps/admin/**"
+      - files: ".claude/skills/gogocash-admin-redesign-page/SKILL.md"
+        applyTo: "apps/admin/src/redesign/**"
+      - files: ".claude/skills/gogocash-i18n/SKILL.md"
+        applyTo: "apps/app/**"
+      - files: ".claude/skills/gogocash-feature-flags/SKILL.md"
+        applyTo: "apps/app/**"
+      - files: "docs/agents/lessons/README.md"
+        applyTo: "docs/agents/lessons/**"
+
+code_generation:
+  unit_tests:
+    path_instructions:
+      - path: "apps/api/**"
+        instructions: |
+          Jest. Put <name>.spec.ts beside the source file. Transactions, locks,
+          unique indexes and races need a real-Mongo spec named *.mongo.spec.ts
+          that uses apps/api/src/test-support helpers. Freeze the clock. Use
+          synthetic data. Follow .claude/skills/gogocash-api-testing/SKILL.md.
+      - path: "apps/app/**"
+        instructions: |
+          Vitest with apps/app/vitest.config.ts, tests under src/__tests__.
+          Never Jest in apps/app. Follow .claude/skills/gogocash-app-testing/SKILL.md.
+      - path: "apps/admin/**"
+        instructions: |
+          Vitest for units, Playwright for end to end. Redesign tests must pass
+          under TZ=UTC and TZ=America/Los_Angeles.
+
+issue_enrichment:
+  # Issues are the agents' work cards; a bot comment on each would bury the
+  # latest human comment. Planning stays available on request.
+  auto_enrich:
+    enabled: false
+  planning:
+    enabled: true
+    auto_planning:
+      enabled: false
+  labeling:
+    auto_apply_labels: false

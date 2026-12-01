@@ -1,0 +1,31 @@
+{
+  "call": {
+    "method": "post",
+    "route": "referral-link-open",
+    "consentId": "c_fixture_installAlpha",
+    "userAgent": "Fixture Android Mobile",
+    "body": {
+      "value": "!",
+      "link_shape": "ref"
+    }
+  },
+  "output": {
+    "status": 202,
+    "body": {
+      "recorded": true
+    }
+  },
+  "effects": {
+    "commands": [],
+    "logs": [],
+    "consent": {
+      "grantedPurposes": [],
+      "detach": []
+    },
+    "referrallinkopens": [],
+    "referralvisits": [],
+    "referralfunneldays": [],
+    "referralshares": [],
+    "users": []
+  }
+}

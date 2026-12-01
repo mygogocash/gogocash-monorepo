@@ -25,10 +25,10 @@
       "kind": "wrapper-caller",
       "file": "offer/offer.service.ts",
       "enclosing": "OfferService.createAdminOffer > enforced",
-      "via": "withIntegrityMutation",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 1,
       "models": [
-        "offerModel"
+        "offerCreate"
       ],
       "collections": [],
       "sessionPassedTo": [
@@ -40,15 +40,15 @@
       "kind": "wrapper-caller",
       "file": "offer/offer.service.ts",
       "enclosing": "OfferService.createAdminOffer > enforced",
-      "via": "execute",
+      "via": "executeWithTx",
       "ordinal": 1,
       "models": [
-        "offerModel"
+        "offerCreate"
       ],
       "collections": [],
       "sessionPassedTo": [
-        "this.categoryIntegrity.policyCategoryAssignmentInSession",
-        "this.policyMediaRegistry.touchAttachInSession"
+        "persist",
+        "this.offerCreate.committedOffer (no session)"
       ],
       "unresolved": false
     },

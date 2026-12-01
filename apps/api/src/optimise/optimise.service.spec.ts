@@ -5,6 +5,7 @@ import {
   OPTIMISE_CATALOG_MAX_PAGES,
   OptimiseService,
 } from './optimise.service';
+import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
 
 jest.mock('axios');
 const mockedAxios = axios as jest.Mocked<typeof axios>;
@@ -55,7 +56,10 @@ function makeService(
     new MongoOptimiseAdapter(
       offerModel as never,
       deeplinkModel as never,
-      feedBaselines as never,
+      new MongoAffiliateCatalogueAdapter(
+        offerModel as never,
+        feedBaselines as never,
+      ),
       undefined,
     ),
     adminActivity as never,

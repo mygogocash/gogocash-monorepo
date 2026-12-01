@@ -1,0 +1,58 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/catalog/media/uploads",
+    "body": "--catalog-recording-boundary\r\nContent-Disposition: form-data; name=\"folder\"\r\n\r\nproduct\r\n--catalog-recording-boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"tea.webp\"\r\nContent-Type: image/webp\r\n\r\nRIFF$\u0000\u0000\u0000WEBPVP8 recorded picture\r\n--catalog-recording-boundary--\r\n",
+    "headers": {
+      "content-type": "multipart/form-data; boundary=catalog-recording-boundary"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "72",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"48-hsnjvaiyH3DanfDqsapK0KEmiQY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "url": "https://media.example.invalid/recorded.webp",
+      "folder": "product"
+    }
+  },
+  "effects": {
+    "activity": [],
+    "banners": [],
+    "brands": [],
+    "products": [],
+    "carts": [],
+    "orders": [],
+    "attempts": [],
+    "reservations": [],
+    "checkouts": [],
+    "webhooks": [],
+    "uploads": [
+      [
+        "banner-specific-page",
+        "image/webp",
+        "tea.webp",
+        32
+      ]
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "admin_regions",
+        "filter": {},
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ]
+      }
+    ]
+  }
+}
