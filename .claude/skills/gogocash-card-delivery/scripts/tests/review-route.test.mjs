@@ -179,3 +179,19 @@ test('partner ingest, guards, API keys and FX go to Opus', async () => {
   // Lockfiles, query keys and hash routes stay with the bots.
   for (const f of ['package-lock.json', 'apps/admin/src/lib/queryKeys.ts', 'apps/app/src/hooks/useHashRoute.ts']) assert.deepEqual(keywordHits(f), [], f);
 });
+
+// #7344 Greptile: Postgres migrations, the data-access layer and schema files go to Opus.
+test('migrations, data access and schema files go to Opus', async () => {
+  for (const f of ['apps/api/src/data-access/postgres/migrations/0005_core_users.sql',
+    'apps/api/src/data-access/postgres/migrations/0010_tracking_test_orders.sql',
+    'apps/api/src/data-access/postgres/migrations/0013_scheduler_health.sql',
+    'apps/api/src/data-access/data-access.module.ts', 'apps/api/src/data-access/lease.mongo.adapter.ts',
+    'apps/api/src/data-access/postgres/schema-snapshot.txt', 'apps/api/prisma/schema.prisma',
+    'scripts/migration/prod-switches.cjs', 'apps/api/scripts/postgres-migrate.ts', 'scripts/fixtures/x/seed.sql']) {
+    const r = await route([f], REPO);
+    assert.equal(r.route, 'opus', f);
+    assert.ok(r.reasons.some((x) => x.startsWith('database schema, migration or data access: ')), `${f}: ${r.reasons.join('; ')}`);
+  }
+  // Migration notes under docs/ stay with the bots, as all docs do.
+  assert.equal((await route(['docs/migration/call-sites/user/user-account.mongo.adapter.ts.json'], REPO)).route, 'bots');
+});

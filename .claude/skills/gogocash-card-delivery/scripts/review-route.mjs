@@ -83,6 +83,13 @@ export const GATE_GLOBS = [
   '.coderabbit.yaml', '.coderabbit.yml', 'greptile.json', '.greptile/**', '.github/**', '.depot/**',
   '.claude/**', '.cursor/**', 'scripts/agent-hooks/**', 'scripts/risk-tier*', '**/CLAUDE.md', '**/AGENTS.md',
 ];
+// The database's shape and the code every store goes through (#7344 Greptile): a migration
+// or a data-access change can lose or expose data whatever its file name says. Kept here, not
+// in scripts/risk-tier.*, which is a founder gate.
+export const DATA_GLOBS = [
+  'apps/api/src/data-access/**', '**/migrations/**', '**/*.sql', '**/*.prisma', 'apps/api/prisma/**',
+  'scripts/migration/**', 'apps/api/scripts/postgres-migrate*',
+];
 
 export function keywordHits(path) {
   if (SKIP_PREFIXES.some((p) => path.startsWith(p))) return [];
@@ -158,6 +165,9 @@ export async function route(files, repoDir) {
 
   const gateHits = files.filter((f) => GATE_GLOBS.some((g) => rt.matchGlob(g, f)));
   if (gateHits.length) reasons.push(`review, CI or agent config: ${gateHits.slice(0, 3).join(', ')}`);
+
+  const dataHits = files.filter((f) => DATA_GLOBS.some((g) => rt.matchGlob(g, f)));
+  if (dataHits.length) reasons.push(`database schema, migration or data access: ${dataHits.slice(0, 3).join(', ')}`);
 
   const words = new Set(files.flatMap(keywordHits));
   if (words.size) reasons.push(`money, privacy or sign-in words: ${[...words].slice(0, 6).join(', ')}`);

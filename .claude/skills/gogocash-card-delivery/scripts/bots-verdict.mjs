@@ -50,9 +50,12 @@ const QODO = 'qodo-code-review';
 const who = (login) => String(login ?? '').replace(/\[bot\]$/, '');
 const GREPTILE_TRIGGER = '@greptileai review';
 
-// Security or privacy wording, read from the whole comment when a bot's format carries no
-// category (CodeRabbit's old format, Qodo). A false hit only sends the PR to Opus.
-const SECURITY_TEXT = /\b(security|vulnerab\w*|exploit\w*|injection|xss|csrf|ssrf|secrets?|credentials?|privacy|pii|personal data|sensitive data|auth(?:entication|orization)? bypass|privilege escalation)\b/i;
+// Security or privacy wording. Every bot finding is read for it, whatever category or badge
+// the bot gave it, since a bot can file "SQL injection" under Error Handling (#7344 Greptile).
+// Fenced code (scripts the bot ran and their output) is left out. A false hit only sends the
+// PR to Opus.
+const SECURITY_TEXT = /\b(security|vulnerab\w*|exploit\w*|injection|xss|csrf|ssrf|secrets?|credentials?|privacy|pii|personal data|sensitive data|auth(?:entication|orization)? bypass|privilege escalation|cwe-\d+)\b/i;
+export const securityWording = (body) => SECURITY_TEXT.test(String(body ?? '').replace(/```[\s\S]*?```/g, ' '));
 
 const decodeEntities = (s) => String(s).replaceAll('&#123;', '{').replaceAll('&#125;', '}').replaceAll('&quot;', '"');
 
@@ -86,19 +89,19 @@ export function classifyFinding(login, body) {
     // Old format: "_⚠️ Potential issue_ | _🟠 Major_"
     const m = /(Critical|Major|Minor|Trivial)\*\*\s*·\s*\*\*([^*]+)\*\*/.exec(head)
       ?? /_[^_]*?(Critical|Major|Minor|Trivial)_/.exec(head);
-    if (!m) return { bot: 'coderabbit', level: null, security: false, label: 'unknown severity' };
+    if (!m) return { bot: 'coderabbit', level: null, security: securityWording(body), label: 'unknown severity' };
     const severity = m[1];
     const category = m[2] ?? '';
     return {
       bot: 'coderabbit',
       level: severity === 'Critical' || severity === 'Major' ? 'block' : 'low',
-      security: category ? /secur|privacy|secret|auth/i.test(category) : SECURITY_TEXT.test(String(body ?? '')),
+      security: /secur|privacy|secret|auth/i.test(category) || securityWording(body),
       label: `CodeRabbit ${severity}${category ? ` (${category.trim()})` : ''}`,
     };
   }
   if (author === GREPTILE) {
     const p = /alt="(P[0-3])"/.exec(head);
-    const security = /alt="security"/i.test(head);
+    const security = /alt="security"/i.test(head) || securityWording(body);
     if (!p) return { bot: 'greptile', level: null, security, label: 'unknown priority' };
     return {
       bot: 'greptile',
@@ -110,7 +113,7 @@ export function classifyFinding(login, body) {
   if (author === QODO) {
     // Only the two badges seen on this repo are read; any other is an unreadable severity,
     // which blocks, as for the other bots.
-    const security = SECURITY_TEXT.test(String(body ?? ''));
+    const security = securityWording(body);
     const badge = /alt="(Action required|Remediation recommended)"/i.exec(head);
     if (!badge) return { bot: 'qodo', level: null, security, label: 'unknown severity' };
     const blocking = badge[1].toLowerCase() === 'action required';

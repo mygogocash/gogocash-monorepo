@@ -287,3 +287,31 @@ test('resolve: only after a commit since the finding, and never a security findi
   const crSec = { user: CR, body: crInline('Minor', 'Security & Privacy', 'Weak check').body };
   assert.match(resolveRefusal(crSec, HEAD, other), /security finding stays open/);
 });
+
+// #7344 Greptile: a finding filed under a non-security category still counts as security when
+// its words say so; scripts and output in fenced code do not.
+test('misfiled security findings still read as security', () => {
+  const sqli = crInline('Minor', 'Error Handling', 'Unescaped search term');
+  sqli.body = sqli.body.replace('\n\nbody', '\n\nThe search term reaches the query unescaped: SQL injection.');
+  const sq = classifyFinding(sqli.user, sqli.body);
+  assert.equal(sq.security, true);
+  assert.equal(sq.level, 'low');
+  const xss = crInline('Minor', 'Functional Correctness', 'Name rendered as HTML');
+  xss.body = xss.body.replace('\n\nbody', '\n\nRenders member names as raw HTML (XSS; CWE-79).');
+  assert.equal(classifyFinding(xss.user, xss.body).security, true);
+  const cwe = crInline('Minor', 'Functional Correctness', 'Path built from input');
+  cwe.body = cwe.body.replace('\n\nbody', '\n\nCWE-22 applies here.');
+  assert.equal(classifyFinding(cwe.user, cwe.body).security, true);
+  // An open misfiled finding sends the PR to Opus, though it is only a Minor.
+  const v = evaluate(base({ threads: [open({ commentId: 1, ...sqli })] }));
+  assert.equal(v.verdict, 'OPUS');
+  // Greptile without the security badge, and an unknown CodeRabbit format, are read the same way.
+  const gr = grInline('P2', false, 'Token in the log');
+  gr.body = gr.body.replace('\n\nbody', '\n\nThe refresh token is logged: secrets in logs.');
+  assert.equal(classifyFinding(gr.user, gr.body).security, true);
+  assert.equal(classifyFinding(CR, 'odd format, but an injection risk').security, true);
+  // Words only inside fenced code (a script the bot ran, its output) do not count.
+  const plain = crInline('Minor', 'Maintainability & Code Quality', 'Rename the helper');
+  plain.body = plain.body.replace('\n\nbody', '\n\nRename it.\n\n```bash\nrg -n credentials scripts/\nscripts/ci-reviewer/credentials.mjs:1: security\n```');
+  assert.equal(classifyFinding(plain.user, plain.body).security, false);
+});

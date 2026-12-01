@@ -218,8 +218,10 @@ Any other PR may pass on CodeRabbit and Greptile plus the green CI gate.
   (`scripts/risk-tier.mjs`); matches a `.coderabbit.yaml` path rule that asks
   for the binding Claude Opus review; steers the reviewers, CI or agents
   (`.coderabbit.yaml`, Greptile config, `.github/**`, `.depot/**`,
-  `.claude/**`, `.cursor/**`, agent hooks, `CLAUDE.md`, `AGENTS.md`); or has a
-  money, privacy or sign-in word in its path (`docs/` and `knowledge/`
+  `.claude/**`, `.cursor/**`, agent hooks, `CLAUDE.md`, `AGENTS.md`); is a
+  migration, `.sql` or schema file, a migration script or in
+  `apps/api/src/data-access/**`; or has a money, privacy or sign-in word in
+  its path (`docs/` and `knowledge/`
   excepted). An empty list, more than 300 files or any error also goes to
   Opus. The rules come from `origin/main`, never from the PR.
 - **Verdict**: `bots-verdict.mjs --pr <n> --repo-dir <main> --trigger-greptile`.
