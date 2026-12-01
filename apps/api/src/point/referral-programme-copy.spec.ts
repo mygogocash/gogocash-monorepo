@@ -27,8 +27,7 @@ const ok = {
   cash_lead_th: 'ของเงินคืนที่เพื่อนได้รับ ทุกครั้งที่เพื่อนช้อป',
   cash_body_en:
     'When a friend you invited earns cashback, you get {percent}% of what they earned.',
-  cash_body_th:
-    'เมื่อเพื่อนได้รับเงินคืน คุณจะได้ {percent}% ของยอดที่เพื่อนได้รับ',
+  cash_body_th: 'เมื่อเพื่อนได้รับเงินคืน คุณจะได้ {percent}% ของยอดที่เพื่อนได้รับ',
   cash_fine_en: 'Counts on their first {limit} approved purchases.',
   cash_fine_th: 'นับเฉพาะ {limit} คำสั่งซื้อแรกที่อนุมัติแล้วของเพื่อน',
 };

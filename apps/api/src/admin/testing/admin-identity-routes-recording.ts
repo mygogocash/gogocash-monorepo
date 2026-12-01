@@ -92,6 +92,7 @@ import {
   type Install,
   type StepOptions,
 } from './admin-identity-recording';
+import { ADMIN_GUARD_ACCOUNTS_PORT_PROVIDER } from 'src/admin/user-admin/admin-guard-accounts.mongo.adapter';
 
 export const catalogRoleId = 'catalog_reader';
 const rosterLock = 'admin_security_locks';
@@ -294,6 +295,8 @@ const unusedDependencies = [
     BrandedEmailRenderer,
     MongoRateLimitHitStore,
     ADMIN_ACCOUNTS_PORT_PROVIDER,
+    // #6402 Part 15: the auth guard reads the stored identity through its port.
+    ADMIN_GUARD_ACCOUNTS_PORT_PROVIDER,
     ADMIN_INVITE_PORT_PROVIDER,
     ADMIN_LOGIN_LOCKOUT_PORT_PROVIDER,
     ADMIN_SESSION_PORT_PROVIDER,

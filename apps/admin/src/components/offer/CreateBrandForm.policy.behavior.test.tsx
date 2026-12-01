@@ -309,16 +309,12 @@ describe("CreateBrandForm policy behavior", () => {
 
       renderForm(queryClient);
       await waitFor(() => {
-        expect(policyTextarea()).toHaveValue(
-          "ข้อกำหนดช้อปปิ้ง\n\nไม่รวมค่าส่ง",
-        );
+        expect(policyTextarea()).toHaveValue("ข้อกำหนดช้อปปิ้ง\n\nไม่รวมค่าส่ง");
       });
       const submitted = await createBrand(user);
 
       expect(submitted.get("policy_category_id")).toBe("");
-      expect(submitted.get("custom_terms")).toBe(
-        "ข้อกำหนดช้อปปิ้ง\n\nไม่รวมค่าส่ง",
-      );
+      expect(submitted.get("custom_terms")).toBe("ข้อกำหนดช้อปปิ้ง\n\nไม่รวมค่าส่ง");
     },
   );
 

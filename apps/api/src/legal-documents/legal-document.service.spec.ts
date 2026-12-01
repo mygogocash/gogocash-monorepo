@@ -376,13 +376,10 @@ describe('legal document content boundary', () => {
       }),
     ).not.toThrow();
     expect(() =>
-      assertLegalMarkdown(
-        valid.replace('**เวอร์ชัน:** 2.2', '**เวอร์ชัน:** 2.1'),
-        {
-          type: 'terms_of_service',
-          version: '2.2',
-        },
-      ),
+      assertLegalMarkdown(valid.replace('**เวอร์ชัน:** 2.2', '**เวอร์ชัน:** 2.1'), {
+        type: 'terms_of_service',
+        version: '2.2',
+      }),
     ).toThrow(/version metadata/i);
   });
 

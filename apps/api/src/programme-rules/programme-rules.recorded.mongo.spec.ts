@@ -15,6 +15,7 @@ import {
 } from 'src/test-support/recorded-response';
 
 import { ProgrammeRulesModule } from './programme-rules.module';
+import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
 
 /**
  * SchedulerHeartbeatWriter, pulled in through OpsAlertModule, reads
@@ -119,7 +120,7 @@ describeLocalMongo(
       throw new Error('connection is not ready');
     };
     const started = useRecordedApp('programme-rules', baseMongoUri!, {
-      modules: [ProgrammeRulesRecordedModule],
+      modules: [AdminGuardAccountsModule, ProgrammeRulesRecordedModule],
       guards: [AuthAdminGuard, RolesGuard],
       user: caller,
       providers: [[EmailService, { sendEmail: async () => ({ ok: true }) }]],

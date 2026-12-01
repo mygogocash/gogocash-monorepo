@@ -25,6 +25,7 @@ import {
   useIdentityApp,
   withInstalled,
 } from './testing/admin-identity-recording';
+import { ADMIN_GUARD_ACCOUNTS_PORT_PROVIDER } from './user-admin/admin-guard-accounts.mongo.adapter';
 import {
   USER_ADMIN_COLLECTION,
   UserAdmin,
@@ -157,7 +158,8 @@ class PublicGuardProbeController {
     ]),
   ],
   controllers: [GuardProbeController, PublicGuardProbeController],
-  providers: [AuthAdminGuard, RolesGuard],
+  // #6402 Part 15: the guard reads the stored identity through its port.
+  providers: [AuthAdminGuard, RolesGuard, ADMIN_GUARD_ACCOUNTS_PORT_PROVIDER],
 })
 class AdminAuthGuardRecordedModule {}
 

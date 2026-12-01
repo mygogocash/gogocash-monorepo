@@ -48,6 +48,7 @@ import {
   setStepClock,
   type Around,
 } from './testing/recording-kit';
+import { withAdminGuardAccounts } from 'src/admin/user-admin/testing/with-admin-guard-accounts';
 
 /**
  * #6402 Part 35: what the two `admin/brand-join` routes answer, recorded on
@@ -260,7 +261,7 @@ describeLocalMongo(
       'admin-brand-join',
       baseMongoUri!,
       {
-        module: BrandGroupingModule,
+        module: withAdminGuardAccounts(BrandGroupingModule),
         guards: [AuthAdminGuard],
         user: caller,
         standIns: [[MediaModule, StoredMediaStandInModule]],

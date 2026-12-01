@@ -13,6 +13,7 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
+import { ADMIN_GUARD_ACCOUNTS_PORT_PROVIDER } from 'src/admin/user-admin/admin-guard-accounts.mongo.adapter';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
 
@@ -65,6 +66,7 @@ describe('app-open-popup HTTP boundary', () => {
       providers: [
         Reflector,
         AuthAdminGuard,
+        ADMIN_GUARD_ACCOUNTS_PORT_PROVIDER,
         RolesGuard,
         {
           provide: AppOpenPopupService,

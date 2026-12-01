@@ -15,6 +15,7 @@ import { InvolveXtraModule } from './involve-xtra.module';
 import { InvolveXtraPort } from './involve-xtra.port';
 import { InvolveCampaign } from './schemas/involve-campaign.schema';
 import { InvolveShop } from './schemas/involve-shop.schema';
+import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
 
 type StubModel = {
   modelName: string;
@@ -74,7 +75,11 @@ describe('InvolveXtraModule DI compilation (#6398 Part 8)', () => {
     class FakeInvolveModule {}
 
     const moduleRef = await Test.createTestingModule({
-      imports: [GlobalBootStandIns, InvolveXtraModule],
+      imports: [
+        GlobalBootStandIns,
+        AdminGuardAccountsModule,
+        InvolveXtraModule,
+      ],
     })
       .overrideModule(InvolveModule)
       .useModule(FakeInvolveModule)

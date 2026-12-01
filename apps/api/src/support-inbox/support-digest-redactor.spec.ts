@@ -81,11 +81,7 @@ describe('redactDigestText (#4919 task 1, design doc §5.3)', () => {
     });
 
     it.each([
-      [
-        'glued to Thai',
-        'อีเมลsomchai@example.co.th ค่ะ',
-        ['somchai', 'example'],
-      ],
+      ['glued to Thai', 'อีเมลsomchai@example.co.th ค่ะ', ['somchai', 'example']],
       [
         'in capitals with a plus tag',
         'Somchai+gogo@Example.COM',
@@ -708,9 +704,7 @@ describe('redactDigestText (#4919 task 1, design doc §5.3)', () => {
     });
 
     it("cuts a name that runs on in Thai text at a name's length, not at the end of the sentence", () => {
-      const out = redactDigestText(
-        'ผมชื่อกิตติศักดิ์ขอสอบถามเรื่องเงินคืนครับ',
-      );
+      const out = redactDigestText('ผมชื่อกิตติศักดิ์ขอสอบถามเรื่องเงินคืนครับ');
       expect(out).not.toContain('กิตติศักดิ์');
       expect(out).toContain('สอบถามเรื่องเงินคืนครับ');
     });

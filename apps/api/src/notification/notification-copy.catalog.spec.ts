@@ -694,9 +694,7 @@ describe('notification copy catalog > payout-details requests (#3473)', () => {
       'th',
     );
 
-    expect(rendered.text).toContain(
-      'ก่อนที่เราจะโอนเงินที่ถอน 1,250.00 THB ให้คุณ',
-    );
+    expect(rendered.text).toContain('ก่อนที่เราจะโอนเงินที่ถอน 1,250.00 THB ให้คุณ');
     expect(rendered.text).not.toContain('ก่อนที่จะโอนเงินถอน');
   });
 });

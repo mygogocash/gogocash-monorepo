@@ -12,6 +12,7 @@ import { MongoAuthProviderAvailabilityAdapter } from './auth-provider-availabili
 import { AuthProviderAvailabilityPort } from './auth-provider-availability.port';
 import { AuthProviderAvailabilityService } from './auth-provider-availability.service';
 import { AuthProviderAvailabilityEntry } from './schemas/auth-provider-availability.schema';
+import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
 
 @Global()
 @Module({
@@ -23,7 +24,11 @@ class FakeConnectionModule {}
 describe('AuthProviderAvailabilityModule DI', () => {
   it('resolves the port to the Mongo adapter and the service', async () => {
     const moduleRef = await Test.createTestingModule({
-      imports: [FakeConnectionModule, AuthProviderAvailabilityModule],
+      imports: [
+        FakeConnectionModule,
+        AdminGuardAccountsModule,
+        AuthProviderAvailabilityModule,
+      ],
     })
       .overrideProvider(getModelToken(AuthProviderAvailabilityEntry.name))
       .useValue({})
