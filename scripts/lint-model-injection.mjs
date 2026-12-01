@@ -348,6 +348,14 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // modules and injected only inside the adapter (#6402 question 2, option
   // A). No named exception.
   'admin/tracking-links',
+  // #6402 Part 32: the admin stuck mint reservations page and its auto-clear
+  // sweep. The reservations and the cached tracking links are behind
+  // StuckReservationsPort; Deeplink and the reservations' raw collection are
+  // owned by the involve module and reached only inside the adapter (#6402
+  // question 2, option A). An adoption and a clear run on
+  // TransactionPort.run; their activity event is the one named exception
+  // below.
+  'admin/stuck-reservations',
   // #6405 Part 2: the Transactions page, its flag route and the flag-market
   // backfill. The conversions, withdrawals, MyCashback accounts and flag
   // events are behind TransactionsPort; all four models are owned by other
@@ -703,6 +711,13 @@ export const EXCEPTIONS = Object.freeze([
     call: 'mongoSessionOf(tx)',
     ticket: '#6402',
     why: "Accepting a list writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the accept's transaction (appendAcceptActivity). The admin activity module moves behind the layer in #6402 Part 3.",
+  },
+  // #6402 Part 32
+  {
+    file: 'admin/stuck-reservations/stuck-reservation-admin.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6402',
+    why: "An adoption or a clear writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the transaction of the reservation write (appendActivity). The admin activity module moves behind the layer in #6402 Part 3.",
   },
   // #6402 Part 14
   {

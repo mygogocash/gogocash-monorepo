@@ -12,18 +12,19 @@
       "kind": "opening",
       "file": "admin/stuck-reservations/stuck-reservation-admin.service.ts",
       "enclosing": "StuckReservationAdminService.adoptExistingDeeplink",
-      "via": "withTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
         "deeplinkModel"
       ],
       "collections": [],
       "sessionPassedTo": [
-        "currentWriteFence()?.assertInSession",
-        "this.adminActivity.appendRequired",
-        "this.cachedDeeplinkEvidence",
-        "this.reservations().findOne",
-        "this.reservations().updateOne"
+        "StuckReservationsPort.adoptTrackedDeeplink",
+        "StuckReservationsPort.assertWriteFence",
+        "StuckReservationsPort.findAdoptable",
+        "StuckReservationsPort.findCachedDeeplinks",
+        "this.appendActivity",
+        "this.cachedDeeplinkEvidence"
       ],
       "unresolved": false
     },
@@ -44,17 +45,18 @@
       "kind": "wrapper",
       "file": "admin/stuck-reservations/stuck-reservation-admin.service.ts",
       "enclosing": "StuckReservationAdminService.clearRows",
-      "via": "withTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
         "deeplinkModel"
       ],
       "collections": [],
       "sessionPassedTo": [
-        "this.adminActivity.appendRequired",
-        "this.cachedDeeplinkEvidence",
-        "this.reservations().findOne",
-        "this.reservations().updateOne"
+        "StuckReservationsPort.findCachedDeeplinks",
+        "StuckReservationsPort.findUnchanged",
+        "StuckReservationsPort.releaseAsRejected",
+        "this.appendActivity",
+        "this.cachedDeeplinkEvidence"
       ],
       "unresolved": false
     }
