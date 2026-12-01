@@ -371,6 +371,12 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // is behind AdminAccountsPort; the note maps belong to the involve module's
   // RejectionReasonService. No named exception.
   'admin/rejection-reasons',
+  // #6402 Part 18: the admin role catalog. AdminRoleService reads and writes
+  // the catalog and the holder counts through AdminRolesPort; only the
+  // adapter holds the AdminRoleRecord and UserAdmin models, and a catalog
+  // change runs on TransactionPort.run. The change's activity row is the one
+  // named exception below.
+  'admin/roles',
   // #6403 Part 4: one file. Registration reads and writes go through
   // AccountRegistrationPort. User stays for the referral helpers, and the
   // compensating path still reads 11000 (the exceptions below). The rest of
@@ -710,6 +716,13 @@ export const EXCEPTIONS = Object.freeze([
     call: 'mongoSessionOf(tx)',
     ticket: '#6402',
     why: "Changing one's own password writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the transaction of the password write. The admin activity module moves behind the layer in #6402 Part 3.",
+  },
+  // #6402 Part 18
+  {
+    file: 'admin/roles/admin-role.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6402',
+    why: "Creating, editing or deleting a custom role writes its activity event through the controller's recorder, AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the transaction of the catalog change (recordIn). The admin activity module moves behind the layer in #6402 Part 3.",
   },
   // #6398 Part 7 PR B: chain claims stay on PartnerChainClaim until a follow-on
   // part extends PartnerPort (Plan: four registry/ingest models only).
