@@ -1417,6 +1417,21 @@ test('admin-test also runs when a file admin tests read outside apps/admin chang
   for (const job of ['admin-typecheck', 'admin-lint']) {
     assert.doesNotMatch(ifOf(job), /admin-reads/, `${job} reads none of these files, so it keeps the narrower rule`);
   }
+
+  // Evaluate the conditions, not only their text: an admin-reads-only change
+  // runs admin-test and nothing else of the admin jobs, and the reuse still
+  // skips it (#7346 review: an AND in place of the OR passed the text checks).
+  const only = (filter, reuse = 'false') => {
+    const values = { 'needs.changes.outputs.reuse': reuse };
+    for (const name of CI_FILTERS) values[`needs.changes.outputs.${name}`] = name === filter ? 'true' : 'false';
+    return values;
+  };
+  assert.equal(ciJobRuns(ifOf('admin-test'), only('admin-reads')), true, 'an admin-reads-only change runs admin-test');
+  assert.equal(ciJobRuns(ifOf('admin-test'), only('admin-reads', 'true')), false, 'a reused main push skips admin-test');
+  assert.equal(ciJobRuns(ifOf('admin-test'), only('mutation')), false, 'an unrelated area does not run admin-test');
+  for (const job of ['admin-typecheck', 'admin-lint']) {
+    assert.equal(ciJobRuns(ifOf(job), only('admin-reads')), false, `an admin-reads-only change does not run ${job}`);
+  }
 });
 
 test('main pushes are never cancelled: concurrency keys on head_ref, falling back to the SHA', () => {
