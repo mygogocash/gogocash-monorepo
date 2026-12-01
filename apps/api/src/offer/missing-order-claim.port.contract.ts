@@ -1,3 +1,6 @@
+import { ConflictException } from '@nestjs/common';
+import { Types } from 'mongoose';
+
 import {
   expectExactPortRow,
   expectPlainRow,
@@ -17,6 +20,7 @@ import {
   MISSING_ORDER_TRACKED_LOOKUP_LIMIT,
   TRACKED_ORDER_PROJECTION,
 } from './missing-order-tracked-order';
+import { OfferService } from './offer.service';
 
 /**
  * The contract every `MissingOrderClaimPort` adapter keeps (#6463 Part 12). The
@@ -265,6 +269,20 @@ export function describeMissingOrderClaimPortContract(
           username: 'only-a-username',
         });
       });
+
+      it.each(['username', 'name', 'email', 'mobile', 'phone'] as const)(
+        'preserves an ObjectId stored in member contact field %s',
+        async (field) => {
+          const value = new Types.ObjectId(h.idAt(81));
+          await h.insertUsers([member(1, { [field]: value })]);
+
+          const row = await h.port().findClaimMember(MEMBER());
+
+          expectPlainRow(row);
+          expect(row?.[field]).toBeInstanceOf(Types.ObjectId);
+          expect(row).toMatchObject({ _id: MEMBER(), [field]: value });
+        },
+      );
 
       it('throws for an id that is not an id', async () => {
         const failure = await failureOf(() =>
@@ -555,6 +573,32 @@ export function describeMissingOrderClaimPortContract(
         await expect(candidates(MEMBER(), 'ORD-1001')).resolves.toEqual([]);
       });
 
+      it.each([
+        ...MERCHANT_ORDER_ADV_SUB_FIELDS,
+        'offer_name',
+        'reward_idempotency_key',
+        'quest_payout_key',
+      ])(
+        'preserves an ObjectId stored in conversion field %s',
+        async (field) => {
+          const value = new Types.ObjectId(h.idAt(82));
+          const matchingField = field === 'adv_sub2' ? 'adv_sub1' : 'adv_sub2';
+          await h.insertConversions([
+            conversion(1, MEMBER(), {
+              [field]: value,
+              [matchingField]: 'ORD-1001',
+            }),
+          ]);
+
+          const rows = await candidates(MEMBER(), 'ORD-1001');
+
+          expectPlainRow(rows);
+          expect(rows).toHaveLength(1);
+          expect(rows[0][field]).toBeInstanceOf(Types.ObjectId);
+          expect(rows[0]).toMatchObject({ _id: h.idAt(401), [field]: value });
+        },
+      );
+
       it('throws for an id that is not an id', async () => {
         const failure = await failureOf(() =>
           h.port().findTrackedOrderCandidates(NOT_AN_ID, 'ORD-1001'),
@@ -569,6 +613,89 @@ export function describeMissingOrderClaimPortContract(
         );
 
         expect(h.isStoreDownError(failure)).toBe(true);
+      });
+    });
+
+    describe('OfferService.saveMissingOrder with stored claim rows', () => {
+      beforeEach(async () => {
+        await h.insertOffers([offer(1)]);
+      });
+
+      const saveClaim = async (orderId: string, memberFields: Row = {}) => {
+        await h.insertUsers([{ _id: MEMBER(), ...memberFields }]);
+        const service = Object.create(OfferService.prototype) as OfferService;
+        Object.assign(service, {
+          missingOrders: h.port(),
+          logger: { log: jest.fn() },
+        });
+        return service.saveMissingOrder(
+          MEMBER(),
+          {
+            offer_id: offerId(1),
+            orderId,
+            purchaseDate: new Date(Date.now() - 2 * DAY)
+              .toISOString()
+              .slice(0, 10),
+            note: '',
+            amount: '1200',
+          },
+          [],
+        );
+      };
+
+      const insertConversion = (fields: Row) =>
+        h.insertConversions([
+          { _id: h.idAt(401), user_id: MEMBER(), merchant_id: 601, ...fields },
+        ]);
+
+      const expectTrackedRefusal = async (orderId: string) => {
+        const failure = await failureOf(() => saveClaim(orderId));
+
+        expect(failure).toBeInstanceOf(ConflictException);
+        expect((failure as ConflictException).getResponse()).toMatchObject({
+          code: 'MISSING_ORDER_ALREADY_TRACKED',
+        });
+        expect(await h.storedClaims()).toEqual([]);
+      };
+
+      it('files a claim if the selected conversion has an ObjectId instead of an order number', async () => {
+        const orderId = h.idAt(82);
+        await insertConversion({
+          adv_sub1: orderId,
+          adv_sub2: new Types.ObjectId(orderId),
+        });
+
+        await expect(saveClaim(orderId)).resolves.toMatchObject({ orderId });
+
+        expect(await h.storedClaims()).toMatchObject([{ order_id: orderId }]);
+      });
+
+      it.each(['quest_payout_key', 'reward_idempotency_key'])(
+        'refuses a tracked order even if %s stores an ObjectId',
+        async (field) => {
+          await insertConversion({
+            adv_sub2: 'ORD-1001',
+            [field]: new Types.ObjectId(h.idAt(82)),
+          });
+
+          await expectTrackedRefusal('ORD-1001');
+        },
+      );
+
+      it('refuses a tracked ASCII order when the member types full-width letters', async () => {
+        await insertConversion({ adv_sub2: 'ORD-1001' });
+
+        await expectTrackedRefusal('\uFF2F\uFF32\uFF24-1001');
+      });
+
+      it('stores null for legacy contact fields holding ObjectIds', async () => {
+        const value = new Types.ObjectId(h.idAt(81));
+
+        await saveClaim('ORD-1001', { name: value, phone: value });
+
+        expect(await h.storedClaims()).toMatchObject([
+          { customer_snapshot: { name: null, email: null, phone: null } },
+        ]);
       });
     });
 

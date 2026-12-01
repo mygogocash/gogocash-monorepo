@@ -188,7 +188,8 @@ export abstract class MissingOrderClaimPort {
   /**
    * The member a claim is filed for (#6463 Part 18), with the fields of
    * `CLAIM_MEMBER_FIELDS` that the member stores and its `_id`, and no other
-   * field. `null` for a member that is not stored.
+   * field. `null` for a member that is not stored. Contact fields keep their
+   * stored types so the snapshot can apply its text-only rule.
    *
    * The read is prepared at the call and sent only when its answer is first
    * asked for (`then`, `await`, or a `Promise.all` that takes it), once,
@@ -210,6 +211,8 @@ export abstract class MissingOrderClaimPort {
    * Another member's conversion is never read. At most
    * `MISSING_ORDER_TRACKED_LOOKUP_LIMIT` rows, in no promised order. A
    * narrowing read only: the service decides with `trackedOrderIdentity`.
+   * Only identifiers are converted to hex. Other projected fields keep
+   * their stored types for that decision.
    *
    * Prepared at the call and sent when first asked for, as
    * `findClaimMember` is. The service hands it to one `Promise.all` before

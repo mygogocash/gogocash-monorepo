@@ -494,6 +494,10 @@ describe('OfferService.saveMissingOrder files a claim through the claims port (#
         hex(USER),
         normalized,
       );
+      expect(port.findTrackedOrderCandidates).toHaveBeenCalledWith(
+        hex(USER),
+        normalized,
+      );
     },
   );
 

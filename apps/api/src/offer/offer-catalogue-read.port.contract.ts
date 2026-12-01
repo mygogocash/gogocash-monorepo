@@ -844,6 +844,10 @@ export function describeOfferCatalogueReadPortContract(
       it.each([
         ['stores no publication status', { publication_status: undefined }],
         ['is published', { publication_status: 'published' }],
+        [
+          'has an archived publication status',
+          { publication_status: 'archived' },
+        ],
         ['stores no status', { status: undefined }],
         ['is scheduled', { status: 'scheduled' }],
         ['has a stored status of paused', { status: 'paused' }],

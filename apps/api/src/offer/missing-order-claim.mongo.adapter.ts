@@ -35,6 +35,16 @@ import { Offer } from './schemas/offer.schema';
 
 type Row = Record<string, unknown>;
 
+/** Convert known identifiers and preserve stored types in the other fields. */
+function withHexIds(row: object, fields: readonly string[]): Row {
+  const plain: Row = { ...row };
+  for (const field of fields) {
+    const value = plain[field];
+    if (value instanceof Types.ObjectId) plain[field] = value.toHexString();
+  }
+  return plain;
+}
+
 /**
  * A read built now and sent when its answer is first asked for, as the
  * Mongoose query it stands for was when the service's `Promise.all` took it,
@@ -93,7 +103,8 @@ function mappedWhenAwaited<T, R>(
  *
  * A store error is rethrown. An id is built here with `new Types.ObjectId`,
  * before any command, so an id that is not an id throws and sends nothing.
- * Rows leave through `plainRows`: ids are hex strings.
+ * IDs leave as hex strings. Member and tracked-order rows keep the stored
+ * types of their other fields for the snapshot and repeat-claim guard.
  *
  * `findClaimOffer` and `hasOpenClaimForOrder` are not `async` on purpose. The
  * service read each of them inside a `Promise.all` beside another read, where
@@ -135,7 +146,10 @@ export class MongoMissingOrderClaimAdapter extends MissingOrderClaimPort {
         .findOne({ _id: new Types.ObjectId(userId) })
         .select(CLAIM_MEMBER_FIELDS.join(' '))
         .lean(),
-      (row) => (row === null ? null : (plainRows([row])[0] as ClaimMemberRow)),
+      (row) =>
+        row === null
+          ? null
+          : (withHexIds(row, ['_id', 'merged_into_user_id']) as ClaimMemberRow),
     );
   }
 
@@ -151,7 +165,15 @@ export class MongoMissingOrderClaimAdapter extends MissingOrderClaimPort {
         .select(TRACKED_ORDER_PROJECTION)
         .limit(MISSING_ORDER_TRACKED_LOOKUP_LIMIT)
         .lean(),
-      (rows) => plainRows(rows) as TrackedOrderCandidateRow[],
+      (rows) =>
+        rows.map(
+          (row) =>
+            withHexIds(row, [
+              '_id',
+              'conversion_id',
+              'provider_conversion_id',
+            ]) as TrackedOrderCandidateRow,
+        ),
     );
   }
 
