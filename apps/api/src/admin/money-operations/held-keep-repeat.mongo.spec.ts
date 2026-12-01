@@ -5,6 +5,7 @@ import mongoose, { type Connection, type Model, Types } from 'mongoose';
 import { ConversionIngestService } from 'src/involve/conversion-ingest.service';
 import { MongoConversionIngestAdapter } from 'src/involve/conversion-ingest.mongo.adapter';
 import { QuestConversionLifecycleService } from 'src/quest-task-engine/conversion-lifecycle.service';
+import { MongoConversionLifecycleAdapter } from 'src/quest-task-engine/conversion-lifecycle.mongo.adapter';
 import {
   QuestConversionQuarantine,
   QuestConversionQuarantineSchema,
@@ -234,6 +235,7 @@ describeLocalMongo('held conversion Keep, repeated (real Mongo, #5218)', () => {
     lifecycle = new QuestConversionLifecycleService(
       connection,
       conversionModel as never,
+      new MongoConversionLifecycleAdapter(conversionModel as never),
       connection.model(
         QuestConversionTransition.name,
         QuestConversionTransitionSchema,

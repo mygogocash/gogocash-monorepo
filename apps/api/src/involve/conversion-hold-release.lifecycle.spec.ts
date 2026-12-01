@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 import { projectFields } from 'src/test-support/project-fields';
 import { queryReturning } from 'src/test-support/query-returning';
 import { QuestConversionLifecycleService } from 'src/quest-task-engine/conversion-lifecycle.service';
+import { MongoConversionLifecycleAdapter } from 'src/quest-task-engine/conversion-lifecycle.mongo.adapter';
 import { isConfirmedConversion } from 'src/common/confirmed-conversion';
 
 import { ConversionIngestService } from './conversion-ingest.service';
@@ -219,6 +220,7 @@ function build(
   const lifecycle = new QuestConversionLifecycleService(
     { collection: jest.fn() } as never,
     store.model as never,
+    new MongoConversionLifecycleAdapter(store.model as never),
     { create: jest.fn() } as never,
     quarantineModel as never,
     { create: jest.fn() } as never,
