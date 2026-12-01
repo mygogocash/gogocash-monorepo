@@ -197,6 +197,37 @@ test('mutation is CI-only: in-scope API folders light it, the push gate runs not
   }
 });
 
+test('admin-reads is CI-only: the files admin tests read outside apps/admin light it, and the push gate adds no admin step (#7345)', () => {
+  for (const file of [
+    // #7330: the account erasure's withdraw-method delete, pinned by adminV2MembersQuest.
+    'apps/api/src/user/user.service.ts',
+    // #6862: the dashboard service, read by adminV2MoneyHome.insights.
+    'apps/api/src/admin/dashboard/dashboard.service.ts',
+    // adminV2SettingsInboxStore walks every non-spec file under apps/api/src.
+    'apps/api/src/brand/brand.controller.ts',
+    'apps/api/Dockerfile',
+    'apps/app/src/theme/motion.ts',
+    'apps/app/src/theme/categoryIcons.ts',
+    'docs/design/admin-redesign/guide/tokens.json',
+    'docs/railway-env-matrix.md',
+    'knowledge/admin/webmcp.md',
+  ]) {
+    const { direct, resolved } = resolveTouchedAreas([file]);
+    assert.ok(direct.includes('admin-reads'), `${file} must light admin-reads`);
+    assert.ok(!direct.includes('admin'), `${file} is not an admin change`);
+    assert.match(toShellFlags(resolved), /^ADMIN=0$/m, `${file}: the push gate runs no admin step`);
+    assert.doesNotMatch(toShellFlags(resolved), /ADMIN_READS|ADMIN-READS/);
+  }
+  assert.deepEqual(
+    stepsFor(['apps/api/src/user/user.service.ts']),
+    ['api  · typecheck', 'api  · lint'],
+    'an api change keeps its local steps; the admin tests it can break run in CI',
+  );
+  for (const file of ['apps/api/test/app.e2e-spec.ts', 'apps/app/src/theme/appFonts.ts', 'docs/migration/money-rule.md']) {
+    assert.ok(!resolveTouchedAreas([file]).direct.includes('admin-reads'), `${file} must not light admin-reads`);
+  }
+});
+
 test('gototrack is CI-only in the shell flags', () => {
   const { direct, resolved } = resolveTouchedAreas(['apps/api/src/gototrack/x.ts']);
   assert.ok(direct.includes('gototrack'));
@@ -493,5 +524,7 @@ test('a changed-file list over the 64 KB pipe buffer is read from a real pipe wi
     out.files.every((file, i) => file === paths[i]),
     'every path arrives, in order',
   );
-  assert.deepEqual(out.direct, ['admin', 'api']);
+  // The recordings sit under apps/api/src, so they light api and admin-reads (#7345); admin comes
+  // only from the last path.
+  assert.deepEqual(out.direct, ['admin', 'admin-reads', 'api']);
 });

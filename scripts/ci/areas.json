@@ -99,6 +99,24 @@
       "shellKey": "ADMIN"
     },
     {
+      "id": "admin-reads",
+      "ci": true,
+      "paths": [
+        "apps/api/src/**",
+        "apps/api/Dockerfile",
+        "apps/app/Dockerfile.web.railway",
+        "apps/app/src/theme/categoryIcons.ts",
+        "apps/app/src/theme/motion.ts",
+        "docs/design/admin-redesign/**",
+        "docs/railway-env-matrix.md",
+        "knowledge/admin/**"
+      ],
+      "localCommands": [],
+      "ciJobs": ["admin-test"],
+      "shellKey": null,
+      "notes": "CI-only (#7345): files outside apps/admin that admin tests read as text. The contract-parity tests pin lines of API source and two of them walk all of apps/api/src; others read the app's theme files, the redesign tokens and docs. A change to one runs CI's admin-test job; the push gate leaves that run to CI. packages/** and root files already reach admin-test through their own areas. An admin test that starts reading another file outside apps/admin adds it here."
+    },
+    {
       "id": "packages",
       "ci": true,
       "paths": ["packages/**"],

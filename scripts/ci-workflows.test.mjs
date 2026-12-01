@@ -1391,6 +1391,34 @@ test('ci-gate waits on both app jobs and all three admin jobs, with no serial ad
   assert.ok(!needs.includes('app-typecheck'), 'the app type check is folded back into the app job');
 });
 
+// #7345: admin tests read API source and a few shared files as text. #7330
+// changed a pinned line of user.service.ts with the admin suite skipped, so
+// main stayed green and the next admin pull request failed on a line it never
+// touched (#6862 hit the same gap on 21 Nov).
+test('admin-test also runs when a file admin tests read outside apps/admin changes (#7345)', () => {
+  const ci = read(CI);
+  const area = loadAreasManifest().areas.find((entry) => entry.id === 'admin-reads');
+  assert.ok(area, 'scripts/ci/areas.json must declare the admin-reads area');
+  assert.equal(area.ci, true);
+  assert.deepEqual(area.ciJobs, ['admin-test']);
+  assert.deepEqual(area.localCommands, [], 'the push gate leaves these runs to CI');
+  for (const path of ['apps/api/src/**', 'apps/api/Dockerfile']) {
+    assert.ok(area.paths.includes(path), `admin-reads must list ${path}`);
+  }
+
+  assert.match(
+    jobBlock(ci, 'changes'),
+    /^ {6}admin-reads: \$\{\{ steps\.filter\.outputs\.admin-reads \}\}\s*$/m,
+    'the changes job must expose the admin-reads filter',
+  );
+  const ifOf = (job) => /^ {4}if:\s*(.+?)\s*$/m.exec(jobBlock(ci, job))?.[1] ?? '';
+  assert.match(ifOf('admin-test'), /needs\.changes\.outputs\.admin-reads == 'true'/, 'admin-test must run on admin-reads');
+  assert.ok(ifOf('admin-test').startsWith(`${REUSE_SKIP} && (`), 'an identical-tree main push still reuses its result');
+  for (const job of ['admin-typecheck', 'admin-lint']) {
+    assert.doesNotMatch(ifOf(job), /admin-reads/, `${job} reads none of these files, so it keeps the narrower rule`);
+  }
+});
+
 test('main pushes are never cancelled: concurrency keys on head_ref, falling back to the SHA', () => {
   // head_ref is empty on push, so a push run's group is its own commit SHA and no
   // main commit cancels another. PR runs still key on the branch, so a newer push
@@ -7664,7 +7692,7 @@ const ciStepScript = (body, job, stepName) => {
   }
   return script.join('\n');
 };
-const CI_FILTERS = ['api', 'app', 'admin', 'packages', 'mcp', 'gototrack', 'mutation', 'knowledge', 'delivery', 'workflows', 'root'];
+const CI_FILTERS = ['api', 'app', 'admin', 'admin-reads', 'packages', 'mcp', 'gototrack', 'mutation', 'knowledge', 'delivery', 'workflows', 'root'];
 const REUSE_STEP = "Reuse the pull request's CI result (identical-tree push to main only)";
 
 // 26 Nov 2026: the step reads the accepted app list from its checkout of the
