@@ -529,9 +529,12 @@ function ghApi(path) {
   return r.status === 0 ? r.stdout : null;
 }
 
-/** The lines a unified diff adds, without their "+". */
+/** The lines a GitHub patch adds, without their "+". GitHub's `patch` field holds only `@@` hunks,
+ * never a `+++ b/file` header, so every `+` line is kept: dropping lines that start with `+++`
+ * hid any added line whose own text starts with `++` from every check that reads this text
+ * (#7344 Greptile security P1: `++<script>` in an SVG, `++i, fetch(...)` in kit code). */
 export function addedText(patch) {
-  return String(patch).split('\n').filter((l) => l.startsWith('+') && !l.startsWith('+++')).map((l) => l.slice(1)).join('\n');
+  return String(patch).split('\n').filter((l) => l.startsWith('+')).map((l) => l.slice(1)).join('\n');
 }
 
 /**
