@@ -162,6 +162,24 @@ test('lessons ride on the PR\'s other files; a PR that would go to the bots is r
   }
 });
 
+test('code under docs/ is not on the bots-only list; docs and images there stay (#7344 Greptile security P2)', async () => {
+  const lesson = 'docs/agents/lessons/api/2026-12-01-x.md';
+  const plain = '# Keep the sort stable\n\n- Lesson: Sort by id last.';
+  const script = "import { spawnSync } from 'child_process';\nspawnSync('npm', ['run', 'ingest:impact-active']);";
+  for (const ext of ['js', 'mjs', 'cjs', 'ts', 'tsx', 'jsx', 'sh', 'py']) {
+    const f = `docs/ops/scripts/ingest-my-brands.${ext}`;
+    for (const files of [[f], [f, 'docs/runbooks/x.md'], [f, lesson]]) {
+      const r = await route(files, REPO, { added: { [f]: script, [lesson]: plain, 'docs/runbooks/x.md': plain } });
+      assert.equal(r.route, 'opus', files.join(' '));
+      assert.ok(r.reasons.some((x) => x.startsWith('not on the bots-only list: ') && x.includes(f)), `${files.join(' ')}: ${r.reasons.join('; ')}`);
+    }
+  }
+  for (const f of ['docs/runbooks/x.md', 'docs/assets/flow.png', 'docs/assets/flow.svg', 'docs/notes/x.mdx', 'docs/ops/scripts/README.md']) {
+    const added = f.endsWith('.svg') ? '<path d="M0 0h1"/>' : plain;
+    assert.equal((await route([f], REPO, { added: { [f]: added } })).route, 'bots', f);
+  }
+});
+
 test('a lesson that tells agents to get round the pipeline\'s guards goes to Opus (#7344 Greptile security P2)', async () => {
   const lesson = 'docs/agents/lessons/agents/2026-12-01-x.md';
   const pipeline = "lesson adding wording about the pipeline's own guards: ";
@@ -300,6 +318,41 @@ test('kit code whose name says nothing is read for requests, the session, storag
   const sends = await route([helper], REPO, { added: { [helper]: "export const load = () => fetch('/admin/rows');" } });
   assert.equal(sends.route, 'opus');
   assert.ok(sends.reasons.some((x) => x.startsWith('UI kit code adding a request')), sends.reasons.join('; '));
+  // Process, worker and module-loading sinks: some kit files are server components (#7344 Greptile
+  // security P2 "Kit scan misses process-spawn sinks").
+  for (const code of ["import { exec } from 'node:child_process';", "const cp = require('child_process');",
+    "const { Worker } = require('worker_threads');", "const mod = await import('https://x.example/y.js');",
+    'import "node:fs";', "import { readFile } from 'node:fs/promises';", "export { x } from 'node:path';",
+    "const helper = require('./helper');", "const t = import (`./themes/${name}`);",
+    "import { spawn } from 'child_process';", "import { Worker } from 'worker_threads';"]) {
+    for (const k of [f, 'apps/admin/src/icons/index.tsx']) {
+      const r = await route([k], REPO, { added: { [k]: code } });
+      assert.equal(r.route, 'opus', `${k} ${code}`);
+      assert.ok(r.reasons.some((x) => x.startsWith('UI kit code adding a request')), code);
+    }
+  }
+  // An import from a module whose path names api, axios, account, auth, session, wallet, rbac or
+  // config/env: the helper can send the request the kit file does not (#7344, coordinator's call).
+  const sensitive = 'UI kit code importing from a sensitive module: ';
+  for (const code of ["import { postRows } from '@/lib/api/adminV2SharedApi';", "import report from '@/lib/problemReportsApi';",
+    "import { onExpired } from '@/lib/axios/sessionRedirect';", "import { useSavedItems } from '@mobile/account/useSavedItems';",
+    "import { signIn } from 'next-auth/react';", "import { geoScope } from '@/lib/rbac/geoScope';",
+    "import { env } from '@mobile/config/env';", "import { hideAmounts } from '@mobile/wallet/hideAmounts';",
+    "export * from '@/lib/authz';", "import {\n  a,\n} from \"../../lib/RBACGuard\";", "import { message } from '@/lib/getApiErrorMessage';",
+    "import { signer } from '@/lib/HTTPAuth';", "import { rows } from '@/lib/adminRows';\nimport { send } from '@/lib/walletSend';",
+    "import { refresh } from '@/lib/sessionStore';", "import http from 'axios';"]) {
+    for (const k of [f, 'apps/admin/src/icons/index.tsx']) {
+      const r = await route([k], REPO, { added: { [k]: code } });
+      assert.equal(r.route, 'opus', `${k} ${code}`);
+      assert.ok(r.reasons.some((x) => x.startsWith(sensitive)), `${code}: ${r.reasons.join('; ')}`);
+    }
+  }
+  for (const code of ["import { cn } from '@/lib/utils';", "import { Envelope } from 'phosphor-react-native/src/icons/Envelope';",
+    "import { flags } from '@mobile/config/featureFlags';", "import { Button } from './Button';", 'const m = /x/.exec(s);',
+    "const label = 'import from api';", "import type { Theme } from '@/config/adminDesignMix';",
+    "import { capitalize } from '@/lib/capitalize';", "import { rapidList } from './rapidList';", "import { Envelope } from './envelope.svg';"]) {
+    assert.equal((await route([f], REPO, { added: { [f]: code } })).route, 'bots', code);
+  }
   // Plain kit code, and words that only look alike (prefetch, evaluate, a design token, a comparison
   // with location, a test word with no folder), stay on the bots.
   for (const code of ['const prefetchColour = evaluate(tokens.primary);', 'export const Badge = () => <span className="badge" />;',

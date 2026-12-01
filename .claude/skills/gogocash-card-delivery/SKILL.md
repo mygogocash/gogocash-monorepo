@@ -219,15 +219,20 @@ Any other PR may pass on CodeRabbit and Greptile plus the green CI gate.
   their fixtures, the translation catalogs (`packages/i18n/messages/**` and
   JSON under `locales/`; the code in `apps/app/src/i18n/` fetches and stores
   data, so it goes to Opus), styles, images and fonts, the admin icons and the
-  UI kit folders; from the public folders only images and fonts, so the
+  UI kit folders; no code file under `docs/` (`BOTS_ONLY_EXCLUDE_GLOBS`:
+  js, mjs, cjs, ts, tsx, jsx, sh, py); from the public folders only images and fonts, so the
   service worker, app-link files, HTML shells and manifests go to Opus) and
   no check below fires. Kit files that show a secret,
   read the session, send a request, map a sign-in or money error, or show an
   amount (`KIT_OPUS_GLOBS`, by file and by name) still go to Opus, and so
   does kit or icon code whose added text sends a request, reads the session,
   stored data or the environment, writes raw HTML or builds code or a
-  navigation (`KIT_LOGIC`: `document.write`, an iframe `srcDoc`, `new
-  Function`, `window.open`, `Linking.openURL`, `location` assignments), names a
+  navigation, or spawns a process or loads a module (`KIT_LOGIC`:
+  `document.write`, an iframe `srcDoc`, `new Function`, `window.open`,
+  `Linking.openURL`, `location` assignments, `child_process`,
+  `worker_threads`, `require(`, `import(`, a `node:` import), imports from a
+  module whose path names api, axios, account, auth, session, wallet, rbac or
+  `config/env` (`sensitiveImports`), names a
   test folder (`TEST_FOLDER_PATH`: `testing/`, `test-support/`,
   `__fixtures__/`, `__tests__/`, `lint-fixtures/`, which ride the list
   unread), or cannot be read. A test helper inside a kit folder is still read

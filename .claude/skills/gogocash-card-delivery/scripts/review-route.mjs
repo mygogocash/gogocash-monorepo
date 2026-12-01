@@ -135,6 +135,11 @@ export const BOTS_ONLY_GLOBS = [
   'apps/admin/src/redesign/ui/**', 'apps/admin/src/components/ui/**', 'apps/app/src/theme/**', 'apps/app/src/design/**',
 ];
 const BOTS_ONLY = BOTS_ONLY_GLOBS.flatMap((g) => expandBraces(g));
+// Code is never docs, wherever it sits: docs/ops/scripts holds runnable Node scripts (a catalog
+// ingest run with database credentials), and docs/ paths skip the path-word rules, so a script
+// there would reach the bots unread (#7344 Greptile security P2). Such a file goes to Opus.
+export const BOTS_ONLY_EXCLUDE_GLOBS = ['docs/**/*.{js,mjs,cjs,ts,tsx,jsx,sh,py}'];
+const BOTS_ONLY_EXCLUDE = BOTS_ONLY_EXCLUDE_GLOBS.flatMap((g) => expandBraces(g));
 
 // Lessons are dated history notes, not live agent instructions (#7344, coordinator's call under
 // review A: every bug-fix PR adds one, and routing them as agent config left 1 PR in 80 for
@@ -175,8 +180,28 @@ const KIT_TEST = /\.(?:test|spec|stories)\.[cm]?[jt]sx?$/;
 export const KIT_LOGIC = new RegExp('\\b(?:fetch|axios|XMLHttpRequest|WebSocket|EventSource|sendBeacon|useQuery|'
   + 'useInfiniteQuery|useMutation|useSWR|apiClient|getSession|useSession|useAuth|localStorage|sessionStorage|'
   + 'AsyncStorage|SecureStore|cookies?|process\\.env|import\\.meta\\.env|dangerouslySetInnerHTML|innerHTML|outerHTML|insertAdjacentHTML|eval|'
-  + 'document\\.write(?:ln)?|srcDoc|srcdoc|window\\.open|Linking\\.openURL|location\\.(?:assign|replace))\\b'
-  + '|\\blocation(?:\\.href)?\\s*=(?!=)|\\bnew\\s+Function\\b');
+  + 'document\\.write(?:ln)?|srcDoc|srcdoc|window\\.open|Linking\\.openURL|location\\.(?:assign|replace)|'
+  // Process, worker and module-loading sinks: some kit files are server components, so added
+  // code runs on the admin server (#7344 Greptile security P2). A bare `exec(` is left out: kit
+  // files call RegExp exec.
+  + 'child_process|worker_threads)\\b'
+  + '|\\blocation(?:\\.href)?\\s*=(?!=)|\\bnew\\s+Function\\b|\\brequire\\s*\\(|\\bimport\\s*\\('
+  + '|\\b(?:from|import)\\s*[\'"`]node:');
+// Kit code can also call a helper it imports from outside the kit, so an import from a module whose
+// path names one of these sends the PR to Opus (#7344, coordinator's call): api, axios, account,
+// auth, session, wallet or rbac as a word or a camelCase part (a prefix counts: auth covers authz),
+// or config/env.
+const KIT_SENSITIVE_IMPORT_WORDS = ['api', 'axios', 'account', 'auth', 'session', 'wallet', 'rbac'];
+const IMPORT_SPEC = /\b(?:from|import|require)\s*\(?\s*['"`]([^'"`\n]+)['"`]/g;
+export function sensitiveImports(added) {
+  const hits = [];
+  for (const [, spec] of String(added).matchAll(IMPORT_SPEC)) {
+    const words = spec.replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2').replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+      .toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+    if (/(?:^|\/)config\/env(?:$|[/.])/.test(spec) || words.some((w) => KIT_SENSITIVE_IMPORT_WORDS.some((k) => w.startsWith(k)))) hits.push(spec);
+  }
+  return hits;
+}
 // Kit or icon code that names a test folder (#7344 Greptile security P2): those folders ride the
 // bots-only list unread, so production code that imports from one would route its logic past the
 // Opus review. A PR that changes only test files stays on the bots.
@@ -358,7 +383,8 @@ export async function route(files, repoDir, { added = null } = {}) {
     reasons.push(`UI kit file with secret, sign-in, request, money or member logic: ${kitHits.slice(0, 3).join(', ')}`);
   }
 
-  const outside = files.filter((f) => !BOTS_ONLY.some((g) => rt.matchGlob(g, f)));
+  const outside = files.filter((f) => !BOTS_ONLY.some((g) => rt.matchGlob(g, f))
+    || BOTS_ONLY_EXCLUDE.some((g) => rt.matchGlob(g, f)));
   if (outside.length) {
     reasons.push(`not on the bots-only list: ${outside.slice(0, 3).join(', ')}${outside.length > 3 ? ` and ${outside.length - 3} more` : ''}`);
   }
@@ -399,6 +425,11 @@ export async function route(files, repoDir, { added = null } = {}) {
     if (kitLogic.length) {
       reasons.push(`UI kit code adding a request, session, storage, environment or raw HTML use: ${kitLogic.slice(0, 3).join(', ')}`);
     }
+    const kitImports = kit.flatMap((f) => {
+      const hits = text(f) === null ? [] : sensitiveImports(text(f));
+      return hits.length ? [`${f} (${hits.slice(0, 2).join(', ')})`] : [];
+    });
+    if (kitImports.length) reasons.push(`UI kit code importing from a sensitive module: ${kitImports.slice(0, 3).join(', ')}`);
     // A helper inside a test folder may name another one; it is still read for KIT_LOGIC above.
     const kitTestPath = kit.filter((f) => !TEST_FOLDER_PATH.test(f) && text(f) !== null && TEST_FOLDER_PATH.test(text(f)));
     if (kitTestPath.length) reasons.push(`UI kit code naming a test folder: ${kitTestPath.slice(0, 3).join(', ')}`);
