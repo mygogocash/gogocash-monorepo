@@ -44,6 +44,7 @@ import {
 import { CommissionManagementController } from './commission-management.controller';
 import { COMMISSION_MANAGEMENT_PORT_PROVIDER } from './commission-management.mongo.adapter';
 import { CommissionManagementService } from './commission-management.service';
+import { withAdminGuardAccounts } from 'src/admin/user-admin/testing/with-admin-guard-accounts';
 
 /**
  * #6402 Part 36: what the four commission management routes answer, recorded
@@ -363,7 +364,7 @@ describeLocalMongo(
       'admin-commission-management',
       baseMongoUri!,
       {
-        module: CommissionManagementRecordedModule,
+        module: withAdminGuardAccounts(CommissionManagementRecordedModule),
         guards: [AuthAdminGuard, RateLimitGuard],
         user: caller,
         env: {

@@ -6,6 +6,7 @@ import { AuthModule } from './auth/auth.module';
 import { RateLimitSharedModule } from './auth/rate-limit-shared.module';
 import { AuthProviderAvailabilityModule } from './auth-provider-availability/auth-provider-availability.module';
 import { AdminModule } from './admin/admin.module';
+import { AdminGuardAccountsModule } from './admin/user-admin/admin-guard-accounts.module';
 import envConfig from './config/env.config';
 import { MongooseModule } from '@nestjs/mongoose';
 import { UserModule } from './user/user.module';
@@ -102,6 +103,9 @@ import { ShutdownModule } from './common/shutdown/shutdown.module';
     AppChromeModule,
     HomeLayoutModule,
     CountriesModule,
+    // #6402 Part 15: the admin auth guard's port, global, so each of the 30
+    // modules that list AuthAdminGuard gets it with no change of its own.
+    AdminGuardAccountsModule,
     AdminModule,
     UserModule,
     OfferModule,

@@ -86,6 +86,7 @@ import {
   UnmappedRejectionNote,
   UnmappedRejectionNoteSchema,
 } from './schemas/unmapped-rejection-note.schema';
+import { withAdminGuardAccounts } from 'src/admin/user-admin/testing/with-admin-guard-accounts';
 
 /**
  * #6398 Part 3 PR A. Driver commands the small Involve services and their
@@ -2374,7 +2375,7 @@ describeLocalMongo(
       'involve-small-p3/http',
       baseMongoUri!,
       {
-        module: InvolveSmallP3AdminRecordedModule,
+        module: withAdminGuardAccounts(InvolveSmallP3AdminRecordedModule),
         guards: [AuthAdminGuard, RolesGuard],
         user: caller,
         env: { JWT_ADMIN_SECRET: 'recorded-secret' },

@@ -9,6 +9,7 @@ import { User } from './schemas/user.schema';
 import {
   UserAccountPort,
   type UserAccountProjection,
+  type UserAccountReadRow,
   type UserAccountWriteOptions,
 } from './user-account.port';
 
@@ -99,6 +100,46 @@ export class MongoUserAccountAdapter extends UserAccountPort {
   ): Promise<Record<string, unknown>[]> {
     const rows = await this.users.find(filter).limit(1).exec();
     return rows.map((row) => this.plainRead(row));
+  }
+
+  async findMany(
+    filter: Record<string, unknown>,
+    projection?: UserAccountProjection,
+  ): Promise<UserAccountReadRow[]> {
+    const rows = projection
+      ? await this.users.find(filter, projection).exec()
+      : await this.users.find(filter).exec();
+    return rows.map((row) => this.plainRead(row) as UserAccountReadRow);
+  }
+
+  async findManyLean(
+    filter: Record<string, unknown>,
+    projection: UserAccountProjection,
+  ): Promise<Record<string, unknown>[]> {
+    return this.users.find(filter, projection, { lean: true }).exec();
+  }
+
+  async findByIdLean(
+    id: unknown,
+    projection: UserAccountProjection,
+  ): Promise<Record<string, unknown> | null> {
+    return this.users.findById(id, projection, { lean: true });
+  }
+
+  async updateOne(
+    filter: Record<string, unknown>,
+    update: Record<string, unknown>,
+    options?: { strict: false },
+  ): Promise<void> {
+    if (options) await this.users.updateOne(filter, update, options);
+    else await this.users.updateOne(filter, update);
+  }
+
+  async updateMany(
+    filter: Record<string, unknown>,
+    update: Record<string, unknown>,
+  ): Promise<void> {
+    await this.users.updateMany(filter, update);
   }
 
   private plainRead(row: HydratedDocument<User>): Record<string, unknown> {

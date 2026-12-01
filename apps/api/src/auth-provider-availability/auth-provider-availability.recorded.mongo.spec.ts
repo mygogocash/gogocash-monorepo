@@ -32,6 +32,7 @@ import {
   AuthProviderAvailabilityEntrySchema,
   type AuthProviderAvailabilityEntryDocument,
 } from './schemas/auth-provider-availability.schema';
+import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
 
 /**
  * #6396 Part 5. Records what the auth-provider-availability routes answer,
@@ -133,7 +134,7 @@ describeLocalMongo(
       'auth-provider-availability',
       baseMongoUri!,
       {
-        modules: [AuthProviderAvailabilityModule],
+        modules: [AdminGuardAccountsModule, AuthProviderAvailabilityModule],
         guards: [AuthAdminGuard, RolesGuard],
         user: { ...RECORDED_HQ_ADMIN },
         env: { JWT_ADMIN_SECRET: 'recorded-auth-provider-availability' },
