@@ -46,7 +46,10 @@ reviews:
   auto_assign_reviewers: false
   in_progress_fortune: false
   poem: false
-  enable_prompt_for_ai_agents: true
+  # Off: the repo is public, so anyone's fork PR is reviewed, and this block
+  # would hand text from that PR to our agents framed as instructions. Agents
+  # work from the finding itself and verify it first.
+  enable_prompt_for_ai_agents: false
   commit_status: true
   fail_commit_status: false
   abort_on_close: true
