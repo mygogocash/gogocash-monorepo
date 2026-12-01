@@ -10,6 +10,7 @@ import {
 } from 'src/test-support/recorded-response';
 
 import { FloatingWidgetModule } from './floating-widget.module';
+import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
 
 /** A widget saved without a widgetId gets `fw-<randomUUID>`: fixed ids, in order. */
 jest.mock('node:crypto', () => {
@@ -122,7 +123,7 @@ const STEPS: Array<[string, RecordedRequest]> = [
 
 describeLocalMongo('floating widget, recorded responses (#6395)', () => {
   const { replay } = useRecordedApp('floating-widget', baseMongoUri!, {
-    modules: [FloatingWidgetModule],
+    modules: [AdminGuardAccountsModule, FloatingWidgetModule],
     newRowsIn: ['admin_activity_events'],
     guards: [AuthAdminGuard, RolesGuard, RateLimitGuard],
     user: RECORDED_HQ_ADMIN,

@@ -5,9 +5,11 @@
  * for the saver labels of `RejectionReasonsAdminController` (#6402 Part 14).
  * Both make these reads and writes only through it, and
  * `MongoAdminAccountsAdapter` is the MongoDB side; every adapter runs
- * `admin-accounts.port.contract.ts`. The Plan moves the admin guard (Part 15)
- * and the roster methods of `admin.service.ts` (Part 19) onto this port later;
- * other admin files still read the accounts themselves until then.
+ * `admin-accounts.port.contract.ts`. The admin auth guard reads the accounts
+ * through a port of its own, `AdminGuardAccountsPort` (Part 15: a raw read,
+ * provided globally). The Plan moves the roster methods of `admin.service.ts`
+ * (Part 19) onto this port later; other admin files still read the accounts
+ * themselves until then.
  *
  * Each method is one call the service or the controller sent before the move,
  * call for call. Who may sign in, register or change an account, what a write

@@ -7,6 +7,7 @@ import { User, UserSchema } from './schemas/user.schema';
 import {
   UserAccountPort,
   type UserAccountProjection,
+  type UserAccountReadRow,
   type UserAccountWriteOptions,
 } from './user-account.port';
 
@@ -149,7 +150,10 @@ function castFilter(filter: Row): Row {
   if (!isOperatorObject(id)) return { ...filter, _id: castId(id) };
   const cast: Row = {};
   for (const [operator, operand] of Object.entries(id)) {
-    cast[operator] = castId(operand);
+    cast[operator] =
+      operator === '$in' && Array.isArray(operand)
+        ? operand.map(castId)
+        : castId(operand);
   }
   return { ...filter, _id: cast };
 }
@@ -190,12 +194,20 @@ function matches(row: Row, filter: Row): boolean {
     if (key.startsWith('$')) {
       throw new Error(`the in-memory users store has no ${key}`);
     }
-    const has = Object.prototype.hasOwnProperty.call(row, key);
-    const value = row[key];
+    const arrayFirst = key.endsWith('.0');
+    const stored = row[arrayFirst ? key.slice(0, -2) : key];
+    const has = arrayFirst
+      ? Array.isArray(stored) && stored.length > 0
+      : Object.prototype.hasOwnProperty.call(row, key);
+    const value = arrayFirst && Array.isArray(stored) ? stored[0] : stored;
     if (!isOperatorObject(wanted)) return fieldEquals(has, value, wanted);
     return Object.entries(wanted).every(([operator, operand]) => {
       if (operator === '$eq') return fieldEquals(has, value, operand);
       if (operator === '$ne') return !fieldEquals(has, value, operand);
+      if (operator === '$exists') return has === operand;
+      if (operator === '$lte' && operand instanceof Date) {
+        return value instanceof Date && value.getTime() <= operand.getTime();
+      }
       if (operator === '$in' && Array.isArray(operand)) {
         return operand.some((candidate) => fieldEquals(has, value, candidate));
       }
@@ -391,6 +403,80 @@ export class FakeUserAccount extends UserAccountPort {
           ).toObject<Row>(),
         );
     });
+  }
+
+  findMany(
+    filter: Row,
+    projection?: UserAccountProjection,
+  ): Promise<UserAccountReadRow[]> {
+    return this.answer(() => {
+      const cast = castFilter(filter);
+      return this.rows
+        .filter((row) => matches(row, cast))
+        .map((row) =>
+          OfflineUser.hydrate(
+            projection ? project(row, projection) : cloneRow(row),
+            projection && { _id: 1, ...projection },
+          ).toObject<UserAccountReadRow>(),
+        );
+    });
+  }
+
+  findManyLean(filter: Row, projection: UserAccountProjection): Promise<Row[]> {
+    return this.answer(() => {
+      const cast = castFilter(filter);
+      return this.rows
+        .filter((row) => matches(row, cast))
+        .map((row) => project(row, projection));
+    });
+  }
+
+  findByIdLean(
+    id: unknown,
+    projection: UserAccountProjection,
+  ): Promise<Row | null> {
+    return this.findByIdProject(id, projection);
+  }
+
+  updateOne(
+    filter: Row,
+    update: Row,
+    options?: { strict: false },
+  ): Promise<void> {
+    return this.answer(() => {
+      const cast = castFilter(filter);
+      const index = this.rows.findIndex((row) => matches(row, cast));
+      if (index !== -1) this.updateRow(index, update, options?.strict);
+    });
+  }
+
+  updateMany(filter: Row, update: Row): Promise<void> {
+    return this.answer(() => {
+      const cast = castFilter(filter);
+      for (const [index, row] of this.rows.entries()) {
+        if (matches(row, cast)) this.updateRow(index, update);
+      }
+    });
+  }
+
+  private updateRow(index: number, update: Row, strict?: false): void {
+    const operators = operatorsOf(update);
+    const accepted =
+      strict === false
+        ? operators
+        : Object.fromEntries(
+            Object.entries(operators).map(([operator, fields]) => [
+              operator,
+              Object.fromEntries(
+                Object.entries(fields as Row).filter(([field]) =>
+                  OfflineUser.schema.path(field),
+                ),
+              ),
+            ]),
+          );
+    const next = apply(this.rows[index], accepted, new Date(), false);
+    this.assertUnique(next, index);
+    this.rows[index] = next;
   }
 
   countAll(filter: Row): Promise<number> {

@@ -355,9 +355,8 @@ describe("TransactionalEmailsPage: drawn states (#4271)", () => {
       ).length,
     ).toBeGreaterThan(0);
     expect(
-      within(dialog).getAllByText(
-        "เราบันทึกเงินคืน 1,290.00 THB จากการซื้อของคุณแล้ว",
-      ).length,
+      within(dialog).getAllByText("เราบันทึกเงินคืน 1,290.00 THB จากการซื้อของคุณแล้ว")
+        .length,
     ).toBeGreaterThan(0);
   });
 

@@ -25,6 +25,7 @@ import { OfferModule } from './offer.module';
 import { OfferService } from './offer.service';
 import { SpecificPageBannerMarketIndexReporter } from './specific-page-banner-market-index.reporter';
 import { exactCommandLog } from './testing/exact-command-log';
+import { withAdminGuardAccounts } from 'src/admin/user-admin/testing/with-admin-guard-accounts';
 
 /**
  * #6463 Part 13: the coupon reads that open no transaction, recorded on the
@@ -401,7 +402,7 @@ describeLocalMongo(
     // own reads are not in the step's commands.
     let quiet: Connection | undefined;
     const started = useAdminSlice('offer-coupon-reads', baseMongoUri!, {
-      module: OfferCouponReadsRecordedModule,
+      module: withAdminGuardAccounts(OfferCouponReadsRecordedModule),
       guards: [AuthAdminGuard],
       user: caller,
       mongo: { monitorCommands: true },
@@ -847,7 +848,7 @@ describeLocalMongo(
     };
     let quiet: Connection | undefined;
     const started = useAdminSlice('offer-coupon-reads-tags', baseMongoUri!, {
-      module: OfferCouponReadsRecordedModule,
+      module: withAdminGuardAccounts(OfferCouponReadsRecordedModule),
       guards: [AuthAdminGuard],
       user: caller,
       mongo: { monitorCommands: true },
