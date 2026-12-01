@@ -808,6 +808,7 @@ export function describeOfferCatalogueReadPortContract(
 
       it.each([
         ['a sponsor quest', { quest_type: 'sponsor' }],
+        ['a quest with an unrecognized type', { quest_type: 'unclassified' }],
         ['a draft', { publication_status: 'draft' }],
         ['a closed quest', { status: 'close' }],
         ['a quest that starts after now', { start_date: daysFromNow(1) }],
@@ -845,6 +846,7 @@ export function describeOfferCatalogueReadPortContract(
         ['is published', { publication_status: 'published' }],
         ['stores no status', { status: undefined }],
         ['is scheduled', { status: 'scheduled' }],
+        ['has a stored status of paused', { status: 'paused' }],
       ])(
         'counts a quest that %s as live: only a draft and a closed quest are left out',
         async (_name, field) => {
