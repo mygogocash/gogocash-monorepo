@@ -81,8 +81,8 @@ description = "Google API key (AIzaSy...), whatever character follows it"
 # floor. A working key in a Maps URL (`?key=<key>&libraries=places`), a call
 # argument, a list or an XML value passed both the pre-commit hook and CI
 # (#7346 binding review L4, #7352). This is the pattern of
-# apps/admin/src/lib/noHardcodedFirebaseSecrets.test.ts, so a key that test
-# fails on is caught on the PR that adds it, in every folder.
+# scripts/no-hardcoded-google-api-keys.mjs, so a key that check fails on is
+# caught on the PR that adds it, in every folder.
 # scripts/gitleaks-baseline.test.mjs keeps the two patterns equal.
 regex = '''\bAIzaSy[A-Za-z0-9_-]{20,}\b'''
 keywords = ["aizasy"]

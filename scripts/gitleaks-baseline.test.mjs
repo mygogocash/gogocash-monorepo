@@ -21,6 +21,7 @@ import {
   validateBaselineRegister,
   validateGitleaksIgnore,
 } from "./gitleaks-baseline-validate.mjs";
+import { GOOGLE_API_KEY_PATTERN } from "./no-hardcoded-google-api-keys.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const ignorePath = resolve(repoRoot, ".gitleaksignore");
@@ -621,8 +622,9 @@ test("#1760: secret-scan fails loudly when the config is missing", () => {
 // whitespace, `;` or the end of the line, and it needs a minimum entropy. A
 // working key in a Maps URL (`?key=<key>&libraries=places`), a call argument,
 // a list or XML therefore passed the pre-commit hook and CI (#7346 binding
-// review L4). gogocash-google-api-key uses the admin secrets test's pattern, so
-// a key that test fails on is caught on the PR that adds it, in any folder.
+// review L4). gogocash-google-api-key uses the pattern of
+// scripts/no-hardcoded-google-api-keys.mjs, so a key that check fails on is
+// caught on the PR that adds it, in any folder.
 // Keys are derived at runtime, so this file never holds a scannable one.
 const syntheticGoogleKey = (label, length = 33) =>
   "AIzaSy" +
@@ -783,15 +785,10 @@ test("#7352: only apps/app's iOS Firebase config is muted, and only for this rul
   }
 });
 
-test("#7352: gogocash-google-api-key keeps the admin secrets test's pattern", () => {
+test("#7352: gogocash-google-api-key keeps the repo-wide key check's pattern", () => {
   const rule = readFileSync(configPath, "utf8").match(
     /id = "gogocash-google-api-key"[\s\S]*?\nregex = '''(.+)'''/,
   );
-  const adminTest = readFileSync(
-    resolve(repoRoot, "apps/admin/src/lib/noHardcodedFirebaseSecrets.test.ts"),
-    "utf8",
-  ).match(/const googleApiKey = \/(.+)\/g;/);
   assert.ok(rule, ".gitleaks.toml must define gogocash-google-api-key");
-  assert.ok(adminTest, "the admin secrets test must keep its googleApiKey pattern");
-  assert.equal(rule[1], adminTest[1]);
+  assert.equal(rule[1], GOOGLE_API_KEY_PATTERN);
 });
