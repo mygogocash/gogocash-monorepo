@@ -112,9 +112,19 @@ test('a bot that has not reviewed the exact head: WAIT', () => {
   assert.equal(evaluate(base({ comments: [crWalk(HEAD)] })).verdict, 'WAIT');
 });
 
-test('a CodeRabbit review on the head counts as coverage without the walkthrough marker', () => {
-  const v = evaluate(base({ comments: [grSummary(HEAD)], reviews: [{ user: CR, commit: HEAD, body: '' }] }));
-  assert.equal(v.verdict, 'PASS');
+test('a CodeRabbit review on the head counts as coverage, but its pre-merge checks must name the head too', () => {
+  // No walkthrough marker for the head: reviewed, but the pre-merge table is not this head's (#7344 CodeRabbit).
+  const none = evaluate(base({ comments: [grSummary(HEAD)], reviews: [{ user: CR, commit: HEAD, body: '' }] }));
+  assert.equal(none.verdict, 'WAIT');
+  assert.deepEqual(none.reasons, ["CodeRabbit's pre-merge checks do not name this head"]);
+  // A walkthrough for an older commit whose table failed a money row: not read, and not a pass.
+  const table = '| Check name | Status | Explanation |\n| --- | --- | --- |\n| Money rule | ❌ Error | Missing idempotency. |';
+  const stale = evaluate(base({ comments: [crWalk(OLD, table), grSummary(HEAD)], reviews: [{ user: CR, commit: HEAD, body: '' }] }));
+  assert.equal(stale.verdict, 'WAIT');
+  assert.deepEqual(stale.reasons, ["CodeRabbit's pre-merge checks are for c71bcc83, not this head"]);
+  // The walkthrough catches up: its table is read on the head.
+  assert.equal(evaluate(base({ comments: [crWalk(HEAD, table), grSummary(HEAD)] })).verdict, 'OPUS');
+  assert.equal(evaluate(base({ comments: [crWalk(HEAD), grSummary(HEAD)], reviews: [{ user: CR, commit: HEAD, body: '' }] })).verdict, 'PASS');
 });
 
 test('a blocker beats a wait, so fixes start before the slower bot answers', () => {
@@ -128,6 +138,16 @@ test('Major findings in the CodeRabbit review body on the head block; on an olde
   assert.equal(onHead.verdict, 'FAIL');
   assert.equal(onHead.lows.length, 1);
   assert.equal(evaluate(base({ reviews: [{ user: CR, commit: OLD, body }] })).verdict, 'PASS');
+});
+
+// #7344 CodeRabbit Major: CodeRabbit can post several reviews on one head, the finding in the
+// first and empty bodies after it (#7342 at 2bb4357c). Every review body on the head is read.
+test('a review-body finding counts when a later CodeRabbit review on the same head is empty', () => {
+  const body = '- **Major** — The policy lets the bot write to branches.';
+  const reviews = [{ user: CR, commit: HEAD, body }, { user: CR, commit: HEAD, body: '' }, { user: CR, commit: HEAD, body: '' }];
+  assert.equal(evaluate(base({ reviews })).verdict, 'FAIL');
+  const minors = [{ user: CR, commit: HEAD, body: '- **Minor** — Rename the helper.' }, { user: CR, commit: HEAD, body: '- **Trivial** — A note.' }];
+  assert.equal(evaluate(base({ reviews: minors })).lows.length, 2);
 });
 
 test('pre-merge checks: a passing row says nothing, a failed money row sends to Opus, a failed secrets row blocks', () => {
@@ -249,7 +269,12 @@ test('Greptile request: one per head, matched on the head marker', () => {
 // read (the CLI exits 2, the workflow waits, then Opus), never "no threads".
 test('GraphQL errors or a missing thread list throw instead of reading as no threads', () => {
   assert.throws(() => threadsFromGraphql({ data: null, errors: [{ message: 'API rate limit exceeded' }] }), /rate limit/);
-  assert.throws(() => threadsFromGraphql({ data: { repository: { pullRequest: null } }, errors: [{ message: 'x' }] }));
+  assert.throws(() => threadsFromGraphql({ data: { repository: { pullRequest: null } }, errors: [{ message: 'x' }] }), /GraphQL review threads: x/);
+  // #7344 CodeRabbit: a partial answer (a valid thread list plus errors) is still a failed read.
+  const partial = { data: { repository: { pullRequest: { reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [
+    { id: 'PRRT_1', isResolved: false, comments: { nodes: [{ databaseId: 1, author: { login: 'coderabbitai' }, body: 'x', url: 'u' }] } },
+  ] } } } }, errors: [{ message: 'partial failure' }] };
+  assert.throws(() => threadsFromGraphql(partial), /partial failure/);
   assert.throws(() => threadsFromGraphql({ data: { repository: { pullRequest: null } } }), /no thread list/);
   assert.throws(() => threadsFromGraphql({}), /no thread list/);
   assert.deepEqual(threadsFromGraphql({ data: { repository: { pullRequest: { reviewThreads: { pageInfo: {}, nodes: [] } } } } }), []);

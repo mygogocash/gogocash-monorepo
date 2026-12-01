@@ -41,7 +41,10 @@ import { rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { prFiles, route, rulesAtRef } from './review-route.mjs';
+import { prChanges, route, rulesAtRef, securityWording } from './review-route.mjs';
+
+// The wording check lives in review-route.mjs, which also reads lesson-only PRs with it.
+export { securityWording };
 
 // Logins without the [bot] suffix: REST gives "coderabbitai[bot]", GraphQL "coderabbitai".
 const CODERABBIT = 'coderabbitai';
@@ -49,28 +52,6 @@ const GREPTILE = 'greptile-apps';
 const QODO = 'qodo-code-review';
 const who = (login) => String(login ?? '').replace(/\[bot\]$/, '');
 const GREPTILE_TRIGGER = '@greptileai review';
-
-// Security or privacy wording. Every bot finding is read for it, whatever category or badge
-// the bot gave it, since a bot can file "SQL injection" under Error Handling (#7344 Greptile).
-// Fenced code (scripts the bot ran and their output) is left out. A false hit only sends the
-// PR to Opus.
-const SECURITY_TEXT = /\b(security|vulnerab\w*|exploit\w*|injection|xss|csrf|ssrf|secrets?|credentials?|privacy|pii|personal data|sensitive data|auth(?:entication|orization)? bypass|privilege escalation|cwe-\d+)\b/i;
-// Money and access-control wording counts too (#7344 Greptile): "any admin can approve
-// payouts" or "another member's bank account" is the Opus review's business, whatever the
-// bot calls it. A RolesGuard-style class name counts; a plain "guard clause" does not.
-const MONEY_TEXT = /\b(payouts?|withdraw\w*|wallets?|cashback|ledgers?|refund\w*|balances?|bank accounts?|bank details|payments?|money|debit\w*|double[- ]spend\w*|commissions?|exchange rates?|fx rates?|point balances?|idempoten\w*)\b/i;
-const ACCESS_TEXT = /\b(access control|authori[sz]\w*|authenticat\w*|unauthori[sz]ed|permissions?|privileges?|idor|another (?:user|member|customer)|other (?:users|members|customers)|any (?:logged[- ]in |signed[- ]in )?(?:users?|members?|admins?) can|sign[- ]?in|log[- ]?in|sessions?|tokens?|jwt|otp)\b/i;
-const GUARD_CLASS = /\b[A-Z]\w*Guard\b/;
-// Abuse wording counts as well (#7344 Greptile round 6): "no rate limit, so a caller can walk
-// every member id", enumeration, brute force or a denial of service. DoS is matched in its own
-// case, so a list of to-dos does not count.
-const ABUSE_TEXT = /\b(rate[- ]?limit\w*|enumerat\w*|walk(?:s|ing)? (?:through )?(?:every|all|each)|brute[- ]?forc\w*|denial[- ]of[- ]service|open redirect\w*|prototype pollution|xxe|(?:unsafe|insecure|untrusted) deserializ\w*|redos|attack(?:s|ers?)?|malicious\w*)\b/i;
-const DOS_WORD = /\b(?:DoS|DDoS|DOS)\b/;
-/** Security, privacy, money, access-control or abuse wording in a finding's prose (fenced code left out). */
-export const securityWording = (body) => {
-  const text = String(body ?? '').replace(/```[\s\S]*?```/g, ' ');
-  return [SECURITY_TEXT, MONEY_TEXT, ACCESS_TEXT, GUARD_CLASS, ABUSE_TEXT, DOS_WORD].some((re) => re.test(text));
-};
 
 const decodeEntities = (s) => String(s).replaceAll('&#123;', '{').replaceAll('&#125;', '}').replaceAll('&quot;', '"');
 
@@ -179,7 +160,7 @@ export function preMergeFindings(walkthroughBody) {
 }
 
 /**
- * The pure decision. data = {head, comments:[{user, body}], reviews:[{user, commit}],
+ * The pure decision. data = {head, comments:[{user, body}], reviews:[{user, commit, body}],
  * threads:[{resolved, user, body, url}]}.
  */
 export function evaluate(data) {
@@ -194,17 +175,23 @@ export function evaluate(data) {
   }
 
   const crWalk = [...(data.comments ?? [])].reverse().find((c) => who(c.user) === CODERABBIT && /summarize by coderabbit\.ai|walkthrough_start/.test(c.body ?? ''));
-  const crCovered = codeRabbitCoveredCommit(crWalk?.body) === head
+  const walkHead = codeRabbitCoveredCommit(crWalk?.body);
+  const crCovered = walkHead === head
     || (data.reviews ?? []).some((r) => who(r.user) === CODERABBIT && String(r.commit).toLowerCase() === head);
   if (!crCovered) {
     waits.push(/Reviews paused/.test(crWalk?.body ?? '')
       ? 'CodeRabbit has not reviewed this head (its reviews are paused on this PR)'
       : 'CodeRabbit has not reviewed this head');
-  }
-  if (crWalk && crCovered) {
+  } else if (walkHead === head) {
     const pm = preMergeFindings(crWalk.body);
     for (const row of pm.opus) opus.push(`CodeRabbit pre-merge check did not pass: ${row}`);
     for (const row of pm.block) blocking.push(`CodeRabbit pre-merge check failed: ${row}`);
+  } else {
+    // A review on the head with a walkthrough for another commit: its pre-merge table is not
+    // this head's, so it is neither read nor taken as passed (#7344 CodeRabbit).
+    waits.push(walkHead
+      ? `CodeRabbit's pre-merge checks are for ${walkHead.slice(0, 8)}, not this head`
+      : "CodeRabbit's pre-merge checks do not name this head");
   }
 
   const gSummary = [...(data.comments ?? [])].reverse().find((c) => who(c.user) === GREPTILE && /greptile_summary/.test(c.body ?? ''));
@@ -227,9 +214,13 @@ export function evaluate(data) {
 
   // Findings CodeRabbit puts in a review body rather than a thread (architecture, outside the
   // diff). The whole line is read; only the reason shown is cut. Security, money or access
-  // wording sends the PR to Opus whatever the severity (#7344 Greptile).
-  const crHeadReview = [...(data.reviews ?? [])].reverse().find((r) => who(r.user) === CODERABBIT && String(r.commit).toLowerCase() === head);
-  for (const m of String(crHeadReview?.body ?? '').matchAll(/^- \*\*(Critical|Major|Minor|Trivial)\*\* — (.*)$/gm)) {
+  // wording sends the PR to Opus whatever the severity (#7344 Greptile). CodeRabbit can post
+  // several reviews on one head with the findings only in the first, so every body is read
+  // (#7344 CodeRabbit, seen on #7342 at 2bb4357c).
+  const crHeadBodies = (data.reviews ?? [])
+    .filter((r) => who(r.user) === CODERABBIT && String(r.commit).toLowerCase() === head)
+    .map((r) => String(r.body ?? ''));
+  for (const m of crHeadBodies.join('\n').matchAll(/^- \*\*(Critical|Major|Minor|Trivial)\*\* — (.*)$/gm)) {
     const text = m[2].trim();
     const line = `CodeRabbit ${m[1]} (review body): ${text.length > 140 ? `${text.slice(0, 140)}…` : text}`;
     if (securityWording(text)) opus.push(`security, money or access finding: ${line}`);
@@ -488,9 +479,9 @@ async function main(argv) {
     for (;;) {
       const data = collect(a.repo, a.pr);
       v = evaluate(data);
-      const files = prFiles(a.pr, a.repo);
+      const changes = prChanges(a.pr, a.repo);
       const headAfter = gh(['api', `repos/${a.repo}/pulls/${a.pr}`, '--jq', '.head.sha']).trim();
-      v = applyRoute(v, await route(files, rulesDir), headAfter);
+      v = applyRoute(v, await route(changes?.files ?? null, rulesDir, { added: changes?.added }), headAfter);
       if (v.verdict === 'WAIT' && a.trigger && !v.greptileReviewed && !triggered) {
         triggered = true;
         if (triggerGreptileOnce(a.repo, a.pr, data)) v.notes.push('asked Greptile to review this head');

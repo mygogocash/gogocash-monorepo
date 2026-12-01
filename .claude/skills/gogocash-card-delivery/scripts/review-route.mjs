@@ -31,6 +31,29 @@ import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const MAX_FILES = 300;
+
+// Security or privacy wording. Every bot finding is read for it, whatever category or badge
+// the bot gave it, since a bot can file "SQL injection" under Error Handling (#7344 Greptile).
+// Fenced code (scripts the bot ran and their output) is left out. A false hit only sends the
+// PR to Opus.
+const SECURITY_TEXT = /\b(security|vulnerab\w*|exploit\w*|injection|xss|csrf|ssrf|secrets?|credentials?|privacy|pii|personal data|sensitive data|auth(?:entication|orization)? bypass|privilege escalation|cwe-\d+)\b/i;
+// Money and access-control wording counts too (#7344 Greptile): "any admin can approve
+// payouts" or "another member's bank account" is the Opus review's business, whatever the
+// bot calls it. A RolesGuard-style class name counts; a plain "guard clause" does not.
+const MONEY_TEXT = /\b(payouts?|withdraw\w*|wallets?|cashback|ledgers?|refund\w*|balances?|bank accounts?|bank details|payments?|money|debit\w*|double[- ]spend\w*|commissions?|exchange rates?|fx rates?|point balances?|idempoten\w*)\b/i;
+const ACCESS_TEXT = /\b(access control|authori[sz]\w*|authenticat\w*|unauthori[sz]ed|permissions?|privileges?|idor|another (?:user|member|customer)|other (?:users|members|customers)|any (?:logged[- ]in |signed[- ]in )?(?:users?|members?|admins?) can|sign[- ]?in|log[- ]?in|sessions?|tokens?|jwt|otp)\b/i;
+const GUARD_CLASS = /\b[A-Z]\w*Guard\b/;
+// Abuse wording counts as well (#7344 Greptile round 6): "no rate limit, so a caller can walk
+// every member id", enumeration, brute force or a denial of service. DoS is matched in its own
+// case, so a list of to-dos does not count.
+const ABUSE_TEXT = /\b(rate[- ]?limit\w*|enumerat\w*|walk(?:s|ing)? (?:through )?(?:every|all|each)|brute[- ]?forc\w*|denial[- ]of[- ]service|open redirect\w*|prototype pollution|xxe|(?:unsafe|insecure|untrusted) deserializ\w*|redos|attack(?:s|ers?)?|malicious\w*)\b/i;
+const DOS_WORD = /\b(?:DoS|DDoS|DOS)\b/;
+/** Security, privacy, money, access-control or abuse wording in a finding's prose (fenced code left out). */
+export const securityWording = (body) => {
+  const text = String(body ?? '').replace(/```[\s\S]*?```/g, ' ');
+  return [SECURITY_TEXT, MONEY_TEXT, ACCESS_TEXT, GUARD_CLASS, ABUSE_TEXT, DOS_WORD].some((re) => re.test(text));
+};
+
 const RULE_FILES = ['scripts/risk-tier.mjs', 'scripts/risk-tier.config.json', '.coderabbit.yaml'];
 
 /** Copy the rule files at <ref> into a temp folder and return it. */
@@ -79,8 +102,9 @@ const WORDS = new Set([
 const SKIP_PREFIXES = ['docs/', 'knowledge/'];
 // Files that steer the reviewers, CI or the agents. A PR that changes them is never judged
 // only by the bots it may reconfigure.
-// knowledge/** (AGENTS.md is generated from it) and docs/agents/** (the lessons and rules later
-// agents follow) are agent instructions too, so they sit here and not on the bots-only list.
+// knowledge/** (AGENTS.md is generated from it) and docs/agents/** (agent conventions) are agent
+// instructions too, so they sit here and not on the bots-only list. The lessons under
+// docs/agents/lessons/ are the exception: see LESSON_GLOBS.
 export const GATE_GLOBS = [
   '.coderabbit.yaml', '.coderabbit.yml', 'greptile.json', '.greptile/**', '.github/**', '.depot/**',
   '.claude/**', '.cursor/**', 'scripts/agent-hooks/**', 'scripts/risk-tier*', '**/CLAUDE.md', '**/AGENTS.md',
@@ -105,6 +129,13 @@ export const BOTS_ONLY_GLOBS = [
   'apps/admin/src/redesign/ui/**', 'apps/admin/src/components/ui/**', 'apps/app/src/theme/**', 'apps/app/src/design/**',
 ];
 const BOTS_ONLY = BOTS_ONLY_GLOBS.flatMap((g) => expandBraces(g));
+
+// Lessons are dated history notes, not live agent instructions (#7344, coordinator's call under
+// review A: every bug-fix PR adds one, and routing them as agent config left 1 PR in 80 for
+// the bots). A lesson never decides the route by itself: a PR is routed on its other files.
+// A PR that changes only lessons goes to the bots unless the text it adds has security, money,
+// access or abuse wording, or cannot be read.
+export const LESSON_GLOBS = ['docs/agents/lessons/**'];
 
 // UI kit files that are not pure UI (#7344 Greptile round 6, coordinator's call): they show a
 // secret, read the sign-in session, send a request, map a sign-in, refusal or money-operation
@@ -180,7 +211,12 @@ export function opusGlobsFromCodeRabbit(yamlText) {
   return globs;
 }
 
-export async function route(files, repoDir) {
+/**
+ * `added` maps each path to the text the PR adds to it (its patch's "+" lines), or null when
+ * GitHub gave no patch. It is only read for a PR that changes nothing but lessons; without it
+ * such a PR goes to Opus.
+ */
+export async function route(files, repoDir, { added = null } = {}) {
   const reasons = [];
   if (!Array.isArray(files) || files.length === 0) {
     return { route: 'opus', reasons: ['no readable file list'], files: 0 };
@@ -204,7 +240,8 @@ export async function route(files, repoDir) {
   const ruleHits = files.filter((f) => opusGlobs.some((g) => rt.matchGlob(g, f)));
   if (ruleHits.length) reasons.push(`CodeRabbit Opus path: ${ruleHits.slice(0, 3).join(', ')}`);
 
-  const gateHits = files.filter((f) => GATE_GLOBS.some((g) => rt.matchGlob(g, f)));
+  const isLesson = (f) => LESSON_GLOBS.some((g) => rt.matchGlob(g, f));
+  const gateHits = files.filter((f) => GATE_GLOBS.some((g) => rt.matchGlob(g, f)) && !isLesson(f));
   if (gateHits.length) reasons.push(`review, CI or agent config: ${gateHits.slice(0, 3).join(', ')}`);
 
   const dataHits = files.filter((f) => DATA_GLOBS.some((g) => rt.matchGlob(g, f)));
@@ -223,6 +260,15 @@ export async function route(files, repoDir) {
   const words = new Set(files.flatMap(keywordHits));
   if (words.size) reasons.push(`money, privacy or sign-in words: ${[...words].slice(0, 6).join(', ')}`);
 
+  if (files.every(isLesson)) {
+    const unread = files.filter((f) => typeof added?.[f] !== 'string');
+    const worded = files.filter((f) => typeof added?.[f] === 'string' && securityWording(added[f]));
+    if (unread.length) reasons.push(`lesson-only PR whose added text cannot be read: ${unread.slice(0, 3).join(', ')}`);
+    if (worded.length) {
+      reasons.push(`lesson-only PR adding security, money, access or abuse wording: ${worded.slice(0, 3).join(', ')}`);
+    }
+  }
+
   return { route: reasons.length ? 'opus' : 'bots', reasons, files: files.length };
 }
 
@@ -231,14 +277,20 @@ function ghApi(path) {
   return r.status === 0 ? r.stdout : null;
 }
 
+/** The lines a unified diff adds, without their "+". */
+export function addedText(patch) {
+  return String(patch).split('\n').filter((l) => l.startsWith('+') && !l.startsWith('+++')).map((l) => l.slice(1)).join('\n');
+}
+
 /**
- * The PR's changed paths. A rename lists its new path in `filename` and its old one in
- * `previous_filename`; both are kept, so moving a protected file out of its folder does not
- * skip the Opus review (scripts/risk-tier.mjs reads renames the same way). Returns null when
- * a page cannot be read.
+ * The PR's changed paths, and the text it adds to each (null when GitHub gives no patch). A
+ * rename lists its new path in `filename` and its old one in `previous_filename`; both are
+ * kept, so moving a protected file out of its folder does not skip the Opus review
+ * (scripts/risk-tier.mjs reads renames the same way). Returns null when a page cannot be read.
  */
-export function prFiles(pr, repo, run = ghApi) {
+export function prChanges(pr, repo, run = ghApi) {
   const files = new Set();
+  const added = {};
   for (let page = 1; page <= 4; page += 1) {
     const out = run(`repos/${repo}/pulls/${pr}/files?per_page=100&page=${page}`);
     if (out === null) return null;
@@ -247,11 +299,20 @@ export function prFiles(pr, repo, run = ghApi) {
     for (const f of batch) {
       if (typeof f?.filename !== 'string' || !f.filename) return null;
       files.add(f.filename);
-      if (typeof f.previous_filename === 'string' && f.previous_filename) files.add(f.previous_filename);
+      added[f.filename] = typeof f.patch === 'string' ? addedText(f.patch) : (f.status === 'removed' ? '' : null);
+      if (typeof f.previous_filename === 'string' && f.previous_filename) {
+        files.add(f.previous_filename);
+        added[f.previous_filename] ??= '';
+      }
     }
-    if (batch.length < 100) return [...files];
+    if (batch.length < 100) return { files: [...files], added };
   }
-  return [...files]; // 400 or more entries: route() fails closed on the count
+  return { files: [...files], added }; // 400 or more entries: route() fails closed on the count
+}
+
+/** The PR's changed paths only (see prChanges), or null. */
+export function prFiles(pr, repo, run = ghApi) {
+  return prChanges(pr, repo, run)?.files ?? null;
 }
 
 async function main(argv) {
@@ -277,9 +338,9 @@ async function main(argv) {
   let result;
   let rulesDir = null;
   try {
-    const files = args.files ?? prFiles(args.pr, args.repo);
+    const changes = args.files ? { files: args.files, added: null } : prChanges(args.pr, args.repo);
     if (ref) rulesDir = rulesAtRef(args.repoDir, ref);
-    result = await route(files, rulesDir ?? args.repoDir);
+    result = await route(changes?.files ?? null, rulesDir ?? args.repoDir, { added: changes?.added ?? null });
   } catch (err) {
     result = { route: 'opus', reasons: [`error: ${err?.message ?? err}`], files: 0 };
   } finally {

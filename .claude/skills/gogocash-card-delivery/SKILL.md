@@ -225,13 +225,16 @@ Any other PR may pass on CodeRabbit and Greptile plus the green CI gate.
   for the binding Claude Opus review; steers the reviewers, CI or agents
   (`.coderabbit.yaml`, Greptile config, `.github/**`, `.depot/**`,
   `.claude/**`, `.cursor/**`, agent hooks, `CLAUDE.md`, `AGENTS.md`,
-  `knowledge/**`, `docs/agents/**` with the lessons); is a
+  `knowledge/**`, agent conventions in `docs/agents/`); is a
   migration, `.sql` or schema file, a migration script or in
   `apps/api/src/data-access/**`; or has a money, privacy or sign-in word in
   its path (`docs/` and `knowledge/`
   excepted). Bot findings whose prose names security, money, access
   control or abuse (rate limits, enumeration, denial of service) also go to
-  Opus, whatever their severity. An empty list, more than 300 files or any error also goes to
+  Opus, whatever their severity. Lesson files (`docs/agents/lessons/**`)
+  never decide the route: a PR is routed on its other files, and a PR that
+  changes only lessons goes to the bots unless the text it adds has that
+  wording or cannot be read. An empty list, more than 300 files or any error also goes to
   Opus. The rules come from `origin/main`, never from the PR.
 - **Verdict**: `bots-verdict.mjs --pr <n> --repo-dir <main> --trigger-greptile`.
   It routes the head it judged again, so a push that adds a money path after
