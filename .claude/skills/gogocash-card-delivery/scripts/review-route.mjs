@@ -140,8 +140,10 @@ const BOTS_ONLY = BOTS_ONLY_GLOBS.flatMap((g) => expandBraces(g));
 // review A: every bug-fix PR adds one, and routing them as agent config left 1 PR in 80 for
 // the bots). A lesson never decides the route by itself: a PR is routed on its other files.
 // A PR that changes only lessons goes to the bots unless the text it adds has security, money,
-// access or abuse wording, or cannot be read.
-export const LESSON_GLOBS = ['docs/agents/lessons/**'];
+// access or abuse wording, or cannot be read. Only Markdown counts as a lesson: any other file
+// in the folder (a helper script next to a lesson) is agent config and goes to Opus (#7344
+// Greptile security P2).
+export const LESSON_GLOBS = ['docs/agents/lessons/**/*.md'];
 
 // UI kit files that are not pure UI (#7344 Greptile round 6, coordinator's call): they show a
 // secret, read the sign-in session, send a request, map a sign-in, refusal or money-operation

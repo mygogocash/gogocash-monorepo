@@ -152,6 +152,14 @@ test('lessons ride on the PR\'s other files; a PR that would go to the bots is r
   // Two lessons, one worded: Opus.
   const other = 'docs/agents/lessons/api/2026-12-01-y.md';
   assert.equal((await route([lesson, other], REPO, { added: { ...plain, [other]: 'Store the session token in the URL.' } })).route, 'opus');
+  // Only Markdown is a lesson: a script or other file next to one is agent config (#7344 Greptile security P2).
+  for (const f of ['docs/agents/lessons/agents/2026-12-01-helper.mjs', 'docs/agents/lessons/api/run.sh', 'docs/agents/lessons/api/x.json']) {
+    for (const files of [[f], [lesson, f], [lesson, f, 'docs/runbooks/x.md']]) {
+      const r = await route(files, REPO, { added: { [lesson]: plain[lesson], [f]: "export const run = () => 'ok';" } });
+      assert.equal(r.route, 'opus', files.join(' '));
+      assert.ok(r.reasons.some((x) => x.includes(f)), `${files.join(' ')}: ${r.reasons.join('; ')}`);
+    }
+  }
 });
 
 test('a lesson that tells agents to get round the pipeline\'s guards goes to Opus (#7344 Greptile security P2)', async () => {

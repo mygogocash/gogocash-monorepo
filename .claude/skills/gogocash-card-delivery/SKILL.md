@@ -253,7 +253,8 @@ Any other PR may pass on CodeRabbit and Greptile plus the green CI gate.
   its path (`docs/` and `knowledge/`
   excepted). Bot findings whose prose names security, money, access
   control or abuse (rate limits, enumeration, denial of service) also go to
-  Opus, whatever their severity. Lesson files (`docs/agents/lessons/**`)
+  Opus, whatever their severity. Lesson files (`docs/agents/lessons/**/*.md`; any other file there is agent
+  config)
   never decide the route: a PR is routed on its other files, and a PR whose
   other files would go to the bots (or that changes only lessons) goes to
   the bots only if the text its lessons add has none of that wording, no
