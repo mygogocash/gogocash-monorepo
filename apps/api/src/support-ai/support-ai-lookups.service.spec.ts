@@ -44,15 +44,13 @@ function setup() {
     }),
   };
   const missingOrders = {
-    listNewestClaims: jest
-      .fn()
-      .mockResolvedValue([
-        {
-          status: 'pending',
-          offer_snapshot: { name: 'Lazada' },
-          order_id: '880011223344',
-        },
-      ]),
+    listNewestClaims: jest.fn().mockResolvedValue([
+      {
+        status: 'pending',
+        offer_snapshot: { name: 'Lazada' },
+        order_id: '880011223344',
+      },
+    ]),
   };
   const service = new SupportAiLookupsService(
     withdraws as unknown as WithdrawService,
