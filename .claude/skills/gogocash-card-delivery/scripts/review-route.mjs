@@ -123,9 +123,11 @@ export const BOTS_ONLY_GLOBS = [
   'apps/app/evidence/**', 'apps/admin/lint-fixtures/**',
   // Copy and translations.
   'packages/i18n/**', 'apps/app/src/i18n/**', '**/locales/**',
-  // Styles, images, fonts and the pure UI kit.
+  // Styles, images, fonts and the pure UI kit. The public folders are on the list by file type
+  // only: they also hold a service worker (sw.js), app-link files (.well-known) and HTML
+  // (#7344 Greptile).
   '**/*.{css,scss,svg,png,jpg,jpeg,gif,webp,ico,woff,woff2,ttf,otf}', '**/*.stories.{ts,tsx,js,jsx,mdx}',
-  'apps/admin/public/**', 'apps/app/public/**', 'apps/app/assets/**', 'apps/admin/src/icons/**',
+  'apps/admin/src/icons/**',
   'apps/admin/src/redesign/ui/**', 'apps/admin/src/components/ui/**', 'apps/app/src/theme/**', 'apps/app/src/design/**',
 ];
 const BOTS_ONLY = BOTS_ONLY_GLOBS.flatMap((g) => expandBraces(g));

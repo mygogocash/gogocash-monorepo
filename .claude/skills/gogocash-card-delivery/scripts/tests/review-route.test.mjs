@@ -76,7 +76,11 @@ test('routes against the real repo config', async () => {
   // Opus is the default: code off the bots-only list goes to Opus with no other reason.
   for (const f of ['apps/api/src/scheduler-health/a.ts', 'apps/admin/src/redesign/banners/page.tsx', 'apps/api/src/common/api-csp.ts',
     'apps/api/src/main.ts', 'apps/admin/src/lib/backendProxy.ts', 'apps/admin/src/proxy.ts', 'packages/admin-mcp/src/index.ts',
-    'scripts/backup/run.sh', 'apps/api/src/admin/banners/banner.controller.ts']) {
+    'scripts/backup/run.sh', 'apps/api/src/admin/banners/banner.controller.ts',
+    // Public folders: only images and fonts are on the list, not the service worker, app-link
+    // files or HTML (#7344 Greptile).
+    'apps/app/public/sw.js', 'apps/app/public/.well-known/assetlinks.json',
+    'apps/app/public/.well-known/apple-app-site-association', 'apps/app/public/index.html', 'apps/admin/public/robots.txt']) {
     const r = await route([f], REPO);
     assert.equal(r.route, 'opus', f);
     assert.ok(r.reasons.some((x) => x.startsWith('not on the bots-only list: ')), f);
