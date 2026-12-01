@@ -259,8 +259,10 @@ Any other PR may pass on CodeRabbit and Greptile plus the green CI gate.
     session checks each blocking fix on the new head and resolves that thread
     itself, so the gate stays FAIL until it has. A finding the agent judges
     wrong gets a reply and stays open for the main session.
-  - WAIT: a bot has not reviewed the head. The agent polls for up to about 40
-    minutes, then the Opus lenses review the round.
+  - WAIT: a bot has not reviewed the head, or CodeRabbit's walkthrough for
+    the head does not yet show the money, founder-locked, risk tier, secrets
+    and Neon pre-merge rows. The agent polls for up to about 40 minutes, then
+    the Opus lenses review the round.
   - PASS: nothing blocking is open. Lows (CodeRabbit Minor and Trivial,
     Greptile P2, Qodo Medium) go in the close-out note.
 - **closeout.sh checks it again.** The gate agent runs on Haiku and only

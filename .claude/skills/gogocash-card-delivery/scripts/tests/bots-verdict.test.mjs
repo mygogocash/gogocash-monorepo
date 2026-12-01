@@ -17,6 +17,7 @@ import {
   nextThreadsCursor,
   resolveRefusal,
   securityWording,
+  preMergeMissing,
   threadsFromCcr,
   threadsFromGraphql,
 } from '../bots-verdict.mjs';
@@ -27,7 +28,11 @@ const CR = 'coderabbitai[bot]';
 const GR = 'greptile-apps[bot]';
 const QO = 'qodo-code-review[bot]';
 
-const crWalk = (sha, extra = '') => ({
+const img = (s) => `![${s}](https://storage.googleapis.com/coderabbit_public_assets/pre-merge-checks-${s.toLowerCase()}.svg)`;
+const PASS_ROWS = ['Founder-Locked Paths', 'Money Rule', 'Risk Tier And Binding Review', 'Secrets And Personal Data', 'Neon And Migrations']
+  .map((n) => `| ${n} | ${img('Passed')} | Does not apply. |`);
+const PASS_TABLE = ['| Check name | Status | Explanation |', '| --- | --- | --- |', ...PASS_ROWS].join('\n');
+const crWalk = (sha, extra = PASS_TABLE) => ({
   user: CR,
   body: `<!-- This is an auto-generated comment: summarize by coderabbit.ai -->\n${extra}\n<!-- final_review_risk_coverage:{"sourceCommitId":"${sha}","coveredCommitId":"${sha}","kind":"reviewed"} -->`,
 });
@@ -151,7 +156,9 @@ test('a review-body finding counts when a later CodeRabbit review on the same he
 });
 
 test('pre-merge checks: a passing row says nothing, a failed money row sends to Opus, a failed secrets row blocks', () => {
-  const table = (rows) => crWalk(HEAD, ['| Check name | Status | Explanation |', '| --- | --- | --- |', ...rows].join('\n'));
+  const cell = (r) => r.split('|')[1].trim().toLowerCase();
+  const table = (rows) => crWalk(HEAD, ['| Check name | Status | Explanation |', '| --- | --- | --- |', ...rows,
+    ...PASS_ROWS.filter((p) => !rows.some((r) => cell(r) === cell(p)))].join('\n'));
   const pass = evaluate(base({ comments: [table(['| Money rule | ✅ Passed | Not money code. |', '| Founder-locked paths | ✅ Passed | None. |']), grSummary(HEAD)] }));
   assert.equal(pass.verdict, 'PASS');
   const money = evaluate(base({ comments: [table(['| Money rule | ❌ Error | Uses parseFloat on an amount. |']), grSummary(HEAD)] }));
@@ -164,7 +171,6 @@ test('pre-merge checks: a passing row says nothing, a failed money row sends to 
 });
 
 test('pre-merge checks in the image form CodeRabbit posts here: Warning is not a pass, and explanation words do not count', () => {
-  const img = (s) => `![${s}](https://storage.googleapis.com/coderabbit_public_assets/pre-merge-checks-${s.toLowerCase()}.svg)`;
   assert.equal(preMergeFindings(`| Risk Tier And Binding Review | ${img('Warning')} | Touches sessions; no Opus line. |`).opus.length, 1);
   assert.equal(preMergeFindings(`| Money Rule | ${img('Inconclusive')} | Could not tell. |`).opus.length, 1);
   assert.equal(preMergeFindings(`| Money Rule | ⚠ Warning | No variation selector. |`).opus.length, 1);
@@ -178,6 +184,20 @@ test('pre-merge checks in the image form CodeRabbit posts here: Warning is not a
   assert.deepEqual(preMergeFindings('| Money Rule | ✅ Passed | x |'), { opus: [], block: [] });
   assert.deepEqual(preMergeFindings('| Money Rule | Passed | x |'), { opus: [], block: [] });
   assert.equal(preMergeFindings(`| Neon And Migrations | ${img('Warning')} | x |`).opus.length, 1);
+});
+
+// #7344 CodeRabbit Major: a head walkthrough without the gate's pre-merge rows never passes.
+test('a head walkthrough must show every gate pre-merge check, or the verdict waits', () => {
+  const none = evaluate(base({ comments: [crWalk(HEAD, ''), grSummary(HEAD)] }));
+  assert.equal(none.verdict, 'WAIT');
+  assert.deepEqual(none.reasons, ["CodeRabbit's pre-merge checks on this head have no row for: Money rule, Founder-locked paths, "
+    + 'Risk tier and binding review, Secrets and personal data, Neon and migrations']);
+  const some = evaluate(base({ comments: [crWalk(HEAD, PASS_ROWS.slice(0, 3).join('\n')), grSummary(HEAD)] }));
+  assert.deepEqual(some.reasons, ["CodeRabbit's pre-merge checks on this head have no row for: Secrets and personal data, Neon and migrations"]);
+  assert.equal(evaluate(base()).verdict, 'PASS');
+  // A failed row still wins over a missing one.
+  assert.equal(evaluate(base({ comments: [crWalk(HEAD, '| Money Rule | ❌ Error | x |'), grSummary(HEAD)] })).verdict, 'OPUS');
+  assert.deepEqual(preMergeMissing(PASS_TABLE), []);
 });
 
 test('parsers: entity-encoded coverage, Greptile commit, classifier labels', () => {

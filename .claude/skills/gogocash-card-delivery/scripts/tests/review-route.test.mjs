@@ -132,6 +132,9 @@ test('lessons ride on the PR\'s other files; a lesson-only PR is read for risky 
     assert.equal(r.route, 'opus');
     assert.ok(r.reasons.some((x) => x.startsWith('lesson-only PR whose added text cannot be read: ')));
   }
+  // A fenced example in a lesson counts too: agents copy lesson code (#7344 CodeRabbit).
+  const fenced = { [lesson]: '- Lesson: Use this.\n```ts\n@UseGuards(RolesGuard)\n```' };
+  assert.equal((await route([lesson], REPO, { added: fenced })).route, 'opus');
   // Two lessons, one worded: Opus.
   const other = 'docs/agents/lessons/api/2026-12-01-y.md';
   assert.equal((await route([lesson, other], REPO, { added: { ...plain, [other]: 'Store the session token in the URL.' } })).route, 'opus');

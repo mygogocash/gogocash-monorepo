@@ -159,6 +159,21 @@ export function preMergeFindings(walkthroughBody) {
   return { opus, block };
 }
 
+// The pre-merge checks the gate acts on. A walkthrough for the head must show every one of
+// them, or the checks have not run on it and the verdict waits (#7344 CodeRabbit).
+const REQUIRED_CHECKS = [
+  ['Money rule', /money rule/i], ['Founder-locked paths', /founder[- ]locked/i],
+  ['Risk tier and binding review', /risk tier and binding review/i],
+  ['Secrets and personal data', /secrets and personal data/i], ['Neon and migrations', /neon and migrations/i],
+];
+/** The required pre-merge checks a walkthrough has no row for. */
+export function preMergeMissing(walkthroughBody) {
+  const names = String(walkthroughBody ?? '').split('\n')
+    .filter((line) => line.trim().startsWith('|'))
+    .map((line) => (line.split('|')[1] ?? '').trim());
+  return REQUIRED_CHECKS.filter(([, re]) => !names.some((n) => re.test(n))).map(([label]) => label);
+}
+
 /**
  * The pure decision. data = {head, comments:[{user, body}], reviews:[{user, commit, body}],
  * threads:[{resolved, user, body, url}]}.
@@ -183,6 +198,8 @@ export function evaluate(data) {
       ? 'CodeRabbit has not reviewed this head (its reviews are paused on this PR)'
       : 'CodeRabbit has not reviewed this head');
   } else if (walkHead === head) {
+    const missing = preMergeMissing(crWalk.body);
+    if (missing.length) waits.push(`CodeRabbit's pre-merge checks on this head have no row for: ${missing.join(', ')}`);
     const pm = preMergeFindings(crWalk.body);
     for (const row of pm.opus) opus.push(`CodeRabbit pre-merge check did not pass: ${row}`);
     for (const row of pm.block) blocking.push(`CodeRabbit pre-merge check failed: ${row}`);

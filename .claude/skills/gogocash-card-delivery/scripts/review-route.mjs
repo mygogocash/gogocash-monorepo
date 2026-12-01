@@ -49,8 +49,9 @@ const GUARD_CLASS = /\b[A-Z]\w*Guard\b/;
 const ABUSE_TEXT = /\b(rate[- ]?limit\w*|enumerat\w*|walk(?:s|ing)? (?:through )?(?:every|all|each)|brute[- ]?forc\w*|denial[- ]of[- ]service|open redirect\w*|prototype pollution|xxe|(?:unsafe|insecure|untrusted) deserializ\w*|redos|attack(?:s|ers?)?|malicious\w*)\b/i;
 const DOS_WORD = /\b(?:DoS|DDoS|DOS)\b/;
 /** Security, privacy, money, access-control or abuse wording in a finding's prose (fenced code left out). */
-export const securityWording = (body) => {
-  const text = String(body ?? '').replace(/```[\s\S]*?```/g, ' ');
+export const securityWording = (body, { keepCode = false } = {}) => {
+  const raw = String(body ?? '');
+  const text = keepCode ? raw : raw.replace(/```[\s\S]*?```/g, ' ');
   return [SECURITY_TEXT, MONEY_TEXT, ACCESS_TEXT, GUARD_CLASS, ABUSE_TEXT, DOS_WORD].some((re) => re.test(text));
 };
 
@@ -264,7 +265,8 @@ export async function route(files, repoDir, { added = null } = {}) {
 
   if (files.every(isLesson)) {
     const unread = files.filter((f) => typeof added?.[f] !== 'string');
-    const worded = files.filter((f) => typeof added?.[f] === 'string' && securityWording(added[f]));
+    // Fenced examples count here: a lesson's code is what later agents copy (#7344 CodeRabbit).
+    const worded = files.filter((f) => typeof added?.[f] === 'string' && securityWording(added[f], { keepCode: true }));
     if (unread.length) reasons.push(`lesson-only PR whose added text cannot be read: ${unread.slice(0, 3).join(', ')}`);
     if (worded.length) {
       reasons.push(`lesson-only PR adding security, money, access or abuse wording: ${worded.slice(0, 3).join(', ')}`);
