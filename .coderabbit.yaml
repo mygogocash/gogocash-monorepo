@@ -89,7 +89,7 @@ reviews:
       - ".*"
 
   path_filters:
-    - "!**/generated/**"
+    - "!packages/contracts/src/generated/**"
     - "!docs/migration/call-sites/**"
     - "!docs/migration/tx-sites/**"
     - "!docs/migration/*.rows.jsonl"
