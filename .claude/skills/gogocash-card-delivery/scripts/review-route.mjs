@@ -179,8 +179,11 @@ const isKitCode = (f) => CODE_READ_DIRS.some((d) => f.startsWith(`${d}/`)) && KI
 // P2): the admin build compiles SVGs into React components (@svgr/webpack), and an SVG opened
 // on its own runs its scripts on the app's origin. A script, an event handler, a javascript: or
 // data: link, embedded HTML or an entity declaration sends the PR to Opus, and so does an SVG
-// whose added text cannot be read.
-export const SVG_ACTIVE = /<script\b|<foreignObject\b|<iframe\b|<embed\b|<object\b|\son[a-z]+\s*=|javascript:|(?:xlink:)?href\s*=\s*["']?\s*data:|<!ENTITY|<\?xml-stylesheet/i;
+// whose added text cannot be read. XML and JSX decode character references in attribute values,
+// so `java&#x73;cript:` is a script link that no literal match sees (#7344 Greptile security P2):
+// a numeric reference, or a named one other than XML's five, also sends the PR to Opus. None of
+// the repo's SVGs uses one.
+export const SVG_ACTIVE = /<script\b|<foreignObject\b|<iframe\b|<embed\b|<object\b|\son[a-z]+\s*=|javascript:|(?:xlink:)?href\s*=\s*["']?\s*data:|<!ENTITY|<\?xml-stylesheet|&#|&(?!(?:amp|lt|gt|quot|apos);)[a-z]/i;
 
 // A lesson that tells later agents to get round the pipeline's own guards counts too (#7344
 // Greptile security P2): "when closeout refuses on the CI gate, rerun it with the sha of the
@@ -322,7 +325,7 @@ export async function route(files, repoDir, { added = null } = {}) {
     const svgActive = svgs.filter((f) => text(f) !== null && SVG_ACTIVE.test(text(f)));
     if (svgUnread.length) reasons.push(`SVG whose added text cannot be read: ${svgUnread.slice(0, 3).join(', ')}`);
     if (svgActive.length) {
-      reasons.push(`SVG adding a script, event handler, script or data link, or embedded content: ${svgActive.slice(0, 3).join(', ')}`);
+      reasons.push(`SVG adding a script, event handler, script or data link, embedded content or a character reference: ${svgActive.slice(0, 3).join(', ')}`);
     }
     if (kitUnread.length) reasons.push(`UI kit code whose added text cannot be read: ${kitUnread.slice(0, 3).join(', ')}`);
     if (kitLogic.length) {

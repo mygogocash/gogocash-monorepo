@@ -417,13 +417,16 @@ test('an SVG is read for scripts, event handlers, script or data links and embed
   const plain = '<svg viewBox="0 0 24 24"><path d="M0 0h24v24H0z" fill="currentColor" opacity="0.5" stroke-linejoin="round"/></svg>';
   for (const f of ['apps/admin/src/icons/bell.svg', 'apps/admin/public/logo.svg', 'apps/app/assets/images/badge.svg']) {
     assert.equal((await route([f], REPO, { added: { [f]: plain } })).route, 'bots', f);
+    // XML's five named references decode to text, not to a link or markup.
+    assert.equal((await route([f], REPO, { added: { [f]: '<title>Tom &amp; Jerry &lt;3 &quot;hi&quot; &apos;x&apos; &gt;</title>' } })).route, 'bots', f);
     for (const svg of ['<svg onload="alert(1)">', '<script>fetch("/x?" + document.cookie)</script>', '<a xlink:href="javascript:alert(1)">',
       '<foreignObject><div>x</div></foreignObject>', '<image href="data:image/svg+xml;base64,PHN2Zz4=" />', '<!ENTITY x SYSTEM "file:///etc/passwd">',
-      '<rect ONCLICK = "go()"/>']) {
+      '<rect ONCLICK = "go()"/>', '<a href="java&#x73;cript:alert(document.domain)">', '<a href="&#106;avascript:alert(1)">',
+      '<a href="java&#9;script:alert(1)">', '<image href="da&#116;a:text/html,x" />', '<a href="javascript&colon;alert(1)">']) {
       for (const files of [[f], [f, 'docs/runbooks/x.md']]) {
         const r = await route(files, REPO, { added: { [f]: svg } });
         assert.equal(r.route, 'opus', `${f} ${svg}`);
-        assert.ok(r.reasons.some((x) => x.startsWith('SVG adding a script, event handler, script or data link, or embedded content: ')), svg);
+        assert.ok(r.reasons.some((x) => x.startsWith('SVG adding a script, event handler, script or data link, embedded content or a character reference: ')), svg);
       }
     }
     // An SVG whose added text cannot be read goes to Opus; a removed one adds nothing.
