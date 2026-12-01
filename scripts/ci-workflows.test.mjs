@@ -13094,6 +13094,8 @@ const CHECK_RUN_READ_EXCEPTIONS = {
   'scripts/promote-status.test.mjs': 'tests: check run fixtures and the messages they expect',
   [`${CARD_SCRIPTS}/tests/test-gate.sh`]: 'tests: stub gh fixtures',
   [`${CARD_SCRIPTS}/tests/test-closeout.sh`]: 'tests: stub gh fixtures',
+  [`${CARD_SCRIPTS}/tests/bots-verdict.test.mjs`]: 'tests: check run fixtures for the review bots',
+  [`${CARD_SCRIPTS}/bots-verdict.mjs`]: 'reads only the review bots\' own check runs (CodeRabbit, Greptile) by app slug as proof they reviewed a head; it never reads CI results, and those apps are not CI gates',
   [`${CARD_SCRIPTS}/workflows/card-build.js`]: REVIEWER_PROMPT,
   [`${CARD_SCRIPTS}/workflows/card-finish.js`]: REVIEWER_PROMPT,
   [`${CARD_SCRIPTS}/workflows/card-fix.js`]: REVIEWER_PROMPT,
