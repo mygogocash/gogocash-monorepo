@@ -86,6 +86,26 @@ export const GATE_GLOBS = [
 // The database's shape and the code every store goes through (#7344 Greptile): a migration
 // or a data-access change can lose or expose data whatever its file name says. Kept here, not
 // in scripts/risk-tier.*, which is a founder gate.
+// The only paths a bots-only review may cover (#7344, coordinator's call under review A):
+// Opus is the default, and a PR goes to the bots only when EVERY file is on this list and no
+// other check below finds a reason. Docs, tests and their fixtures, copy, styles, images and
+// the pure UI kit. Widen it one justified entry at a time.
+export const BOTS_ONLY_GLOBS = [
+  // Docs and notes (CLAUDE.md, AGENTS.md and anything under .claude/ still hit GATE_GLOBS).
+  'docs/**', 'knowledge/**', '**/*.{md,mdx}',
+  // Tests, specs and their fixtures.
+  '**/*.{test,spec}.{ts,tsx,js,jsx,mjs,cjs}', '**/__tests__/**', '**/__snapshots__/**', '**/__fixtures__/**',
+  '**/test-support/**', '**/testing/**', 'apps/*/e2e/**', 'apps/api/test/**', 'apps/app/.maestro/**',
+  'apps/app/evidence/**', 'apps/admin/lint-fixtures/**',
+  // Copy and translations.
+  'packages/i18n/**', 'apps/app/src/i18n/**', '**/locales/**',
+  // Styles, images, fonts and the pure UI kit.
+  '**/*.{css,scss,svg,png,jpg,jpeg,gif,webp,ico,woff,woff2,ttf,otf}', '**/*.stories.{ts,tsx,js,jsx,mdx}',
+  'apps/admin/public/**', 'apps/app/public/**', 'apps/app/assets/**', 'apps/admin/src/icons/**',
+  'apps/admin/src/redesign/ui/**', 'apps/admin/src/components/ui/**', 'apps/app/src/theme/**', 'apps/app/src/design/**',
+];
+const BOTS_ONLY = BOTS_ONLY_GLOBS.flatMap((g) => expandBraces(g));
+
 export const DATA_GLOBS = [
   'apps/api/src/data-access/**', '**/migrations/**', '**/*.sql', '**/*.prisma', 'apps/api/prisma/**',
   'scripts/migration/**', 'apps/api/scripts/postgres-migrate*',
@@ -168,6 +188,11 @@ export async function route(files, repoDir) {
 
   const dataHits = files.filter((f) => DATA_GLOBS.some((g) => rt.matchGlob(g, f)));
   if (dataHits.length) reasons.push(`database schema, migration or data access: ${dataHits.slice(0, 3).join(', ')}`);
+
+  const outside = files.filter((f) => !BOTS_ONLY.some((g) => rt.matchGlob(g, f)));
+  if (outside.length) {
+    reasons.push(`not on the bots-only list: ${outside.slice(0, 3).join(', ')}${outside.length > 3 ? ` and ${outside.length - 3} more` : ''}`);
+  }
 
   const words = new Set(files.flatMap(keywordHits));
   if (words.size) reasons.push(`money, privacy or sign-in words: ${[...words].slice(0, 6).join(', ')}`);

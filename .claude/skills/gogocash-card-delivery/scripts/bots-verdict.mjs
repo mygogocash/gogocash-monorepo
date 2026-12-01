@@ -55,7 +55,17 @@ const GREPTILE_TRIGGER = '@greptileai review';
 // Fenced code (scripts the bot ran and their output) is left out. A false hit only sends the
 // PR to Opus.
 const SECURITY_TEXT = /\b(security|vulnerab\w*|exploit\w*|injection|xss|csrf|ssrf|secrets?|credentials?|privacy|pii|personal data|sensitive data|auth(?:entication|orization)? bypass|privilege escalation|cwe-\d+)\b/i;
-export const securityWording = (body) => SECURITY_TEXT.test(String(body ?? '').replace(/```[\s\S]*?```/g, ' '));
+// Money and access-control wording counts too (#7344 Greptile): "any admin can approve
+// payouts" or "another member's bank account" is the Opus review's business, whatever the
+// bot calls it. A RolesGuard-style class name counts; a plain "guard clause" does not.
+const MONEY_TEXT = /\b(payouts?|withdraw\w*|wallets?|cashback|ledgers?|refund\w*|balances?|bank accounts?|bank details|payments?|money|debit\w*|double[- ]spend\w*|commissions?|exchange rates?|fx rates?|point balances?|idempoten\w*)\b/i;
+const ACCESS_TEXT = /\b(access control|authori[sz]\w*|authenticat\w*|unauthori[sz]ed|permissions?|privileges?|idor|another (?:user|member|customer)|other (?:users|members|customers)|any (?:logged[- ]in |signed[- ]in )?(?:users?|members?|admins?) can|sign[- ]?in|log[- ]?in|sessions?|tokens?|jwt|otp)\b/i;
+const GUARD_CLASS = /\b[A-Z]\w*Guard\b/;
+/** Security, privacy, money or access-control wording in a finding's prose (fenced code left out). */
+export const securityWording = (body) => {
+  const text = String(body ?? '').replace(/```[\s\S]*?```/g, ' ');
+  return SECURITY_TEXT.test(text) || MONEY_TEXT.test(text) || ACCESS_TEXT.test(text) || GUARD_CLASS.test(text);
+};
 
 const decodeEntities = (s) => String(s).replaceAll('&#123;', '{').replaceAll('&#125;', '}').replaceAll('&quot;', '"');
 
@@ -154,8 +164,10 @@ export function preMergeFindings(walkthroughBody) {
     // CodeRabbit renders the status cell as an image, e.g. ![Warning](…/pre-merge-checks-warning.svg),
     // so judge the name and status cells only, and treat anything but Passed as not passed.
     const [name = '', status = ''] = line.split('|').slice(1).map((c) => c.trim());
-    if (/✅|\bpassed\b/i.test(status)) continue;
-    if (/money rule|founder[- ]locked|risk tier and binding review/i.test(name)) opus.push(row);
+    // The whole cell must be the pass: "Passed", "✅ Passed" or an image whose alt text is
+    // exactly Passed. "Not Passed" is not a pass (#7344 CodeRabbit).
+    if (/^(?:✅\s*)?passed$|^!\[passed\]\([^)]*\)$/i.test(status)) continue;
+    if (/money rule|founder[- ]locked|risk tier and binding review|neon and migrations/i.test(name)) opus.push(row);
     else if (/secrets and personal data/i.test(name)) block.push(row);
   }
   return { opus, block };
@@ -202,19 +214,22 @@ export function evaluate(data) {
     if (!f.bot) continue;
     const ref = t.commentId ? ` [comment ${t.commentId}]` : '';
     const line = `${f.label}: ${title(t.body) || 'untitled'}${ref}${t.url ? ` (${t.url})` : ''}`;
-    if (f.security) opus.push(`security finding open: ${line}`);
+    if (f.security) opus.push(`security, money or access finding open: ${line}`);
     else if (f.level === 'block') blocking.push(line);
     else if (f.level === 'low') lows.push(line);
     else blocking.push(`${line} (severity unreadable, treated as blocking)`);
   }
 
-  // Findings CodeRabbit puts in a review body rather than a thread (architecture, outside the diff).
+  // Findings CodeRabbit puts in a review body rather than a thread (architecture, outside the
+  // diff). The whole line is read; only the reason shown is cut. Security, money or access
+  // wording sends the PR to Opus whatever the severity (#7344 Greptile).
   const crHeadReview = [...(data.reviews ?? [])].reverse().find((r) => who(r.user) === CODERABBIT && String(r.commit).toLowerCase() === head);
-  for (const m of String(crHeadReview?.body ?? '').matchAll(/^- \*\*(Critical|Major)\*\* — (.{0,140})/gm)) {
-    blocking.push(`CodeRabbit ${m[1]} (review body): ${m[2].trim()}`);
-  }
-  for (const m of String(crHeadReview?.body ?? '').matchAll(/^- \*\*(Minor|Trivial)\*\* — (.{0,140})/gm)) {
-    lows.push(`CodeRabbit ${m[1]} (review body): ${m[2].trim()}`);
+  for (const m of String(crHeadReview?.body ?? '').matchAll(/^- \*\*(Critical|Major|Minor|Trivial)\*\* — (.*)$/gm)) {
+    const text = m[2].trim();
+    const line = `CodeRabbit ${m[1]} (review body): ${text.length > 140 ? `${text.slice(0, 140)}…` : text}`;
+    if (securityWording(text)) opus.push(`security, money or access finding: ${line}`);
+    else if (m[1] === 'Critical' || m[1] === 'Major') blocking.push(line);
+    else lows.push(line);
   }
 
   let verdict = 'PASS';

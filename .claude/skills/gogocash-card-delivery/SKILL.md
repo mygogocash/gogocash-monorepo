@@ -214,7 +214,11 @@ Founder decision, 1 Dec 2026 ("CR review: A"): Opus reviews only risky PRs.
 Any other PR may pass on CodeRabbit and Greptile plus the green CI gate.
 
 - **Route**: `review-route.mjs --repo-dir <main> --ref origin/main --pr <n>`.
-  Opus when any file is founder-locked or risk tier high
+  Opus is the default. A PR goes to the bots only when every file is on the
+  bots-only list (`BOTS_ONLY_GLOBS`: docs and markdown, tests, specs and
+  their fixtures, copy and translations, styles, images and fonts, and the
+  UI kit folders) and no check below fires. Opus when any file is off that
+  list, is founder-locked or risk tier high
   (`scripts/risk-tier.mjs`); matches a `.coderabbit.yaml` path rule that asks
   for the binding Claude Opus review; steers the reviewers, CI or agents
   (`.coderabbit.yaml`, Greptile config, `.github/**`, `.depot/**`,
@@ -222,7 +226,8 @@ Any other PR may pass on CodeRabbit and Greptile plus the green CI gate.
   migration, `.sql` or schema file, a migration script or in
   `apps/api/src/data-access/**`; or has a money, privacy or sign-in word in
   its path (`docs/` and `knowledge/`
-  excepted). An empty list, more than 300 files or any error also goes to
+  excepted). Bot findings whose prose names security, money or access
+  control also go to Opus, whatever their severity. An empty list, more than 300 files or any error also goes to
   Opus. The rules come from `origin/main`, never from the PR.
 - **Verdict**: `bots-verdict.mjs --pr <n> --repo-dir <main> --trigger-greptile`.
   It routes the head it judged again, so a push that adds a money path after

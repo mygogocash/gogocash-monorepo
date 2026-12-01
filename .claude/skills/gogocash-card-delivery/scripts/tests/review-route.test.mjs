@@ -73,8 +73,22 @@ test('routes against the real repo config', async () => {
   assert.equal((await route(['apps/api/src/customer-billing/a.ts'], REPO)).route, 'opus');
   assert.equal((await route(['apps/app/src/auth/login.tsx'], REPO)).route, 'opus');
   assert.equal((await route(['.depot/workflows/ci.yml'], REPO)).route, 'opus');
-  assert.equal((await route(['apps/api/src/scheduler-health/a.ts'], REPO)).route, 'bots');
-  assert.equal((await route(['apps/admin/src/redesign/banners/page.tsx'], REPO)).route, 'bots');
+  // Opus is the default: code off the bots-only list goes to Opus with no other reason.
+  for (const f of ['apps/api/src/scheduler-health/a.ts', 'apps/admin/src/redesign/banners/page.tsx', 'apps/api/src/common/api-csp.ts',
+    'apps/api/src/main.ts', 'apps/admin/src/lib/backendProxy.ts', 'apps/admin/src/proxy.ts', 'packages/admin-mcp/src/index.ts',
+    'scripts/backup/run.sh', 'apps/api/src/admin/banners/banner.controller.ts']) {
+    const r = await route([f], REPO);
+    assert.equal(r.route, 'opus', f);
+    assert.ok(r.reasons.some((x) => x.startsWith('not on the bots-only list: ')), f);
+  }
+  // Docs, tests, copy, styles and the UI kit may go to the bots alone.
+  for (const f of ['apps/api/src/scheduler-health/a.spec.ts', 'apps/admin/src/redesign/ui/Button.tsx', 'apps/app/src/i18n/th.ts',
+    'packages/i18n/messages/vi.json', 'apps/admin/src/redesign/banners/__tests__/page.test.tsx', 'apps/admin/public/logo.svg',
+    'apps/app/src/theme/colors.ts', 'README.md']) {
+    assert.equal((await route([f], REPO)).route, 'bots', f);
+  }
+  // One file off the list sends the whole PR to Opus.
+  assert.equal((await route(['docs/x.md', 'apps/app/src/screens/Home.tsx'], REPO)).route, 'opus');
 });
 
 test('files that steer the reviewers, CI or agents go to Opus', async () => {
@@ -108,13 +122,13 @@ test('--ref reads the rules from a commit, not the working tree', async () => {
     git('commit', '-q', '-m', 'rules');
     git('update-ref', 'refs/remotes/origin/main', 'HEAD');
     writeFileSync(join(tmp, '.coderabbit.yaml'), real); // the working tree drops the extra rule
-    const file = 'apps/ref-only-7344/a.ts';
+    const file = 'apps/ref-only-7344/a.test.ts';
     assert.equal((await route([file], tmp)).route, 'bots', 'working tree has no rule for it');
     const dir = rulesAtRef(tmp, 'HEAD');
     try {
       const r = await route([file], dir);
       assert.equal(r.route, 'opus');
-      assert.match(r.reasons.join(' '), /CodeRabbit Opus path: apps\/ref-only-7344\/a\.ts/);
+      assert.match(r.reasons.join(' '), /CodeRabbit Opus path: apps\/ref-only-7344\/a\.test\.ts/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

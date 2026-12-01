@@ -16,6 +16,7 @@ import {
   preMergeFindings,
   nextThreadsCursor,
   resolveRefusal,
+  securityWording,
   threadsFromCcr,
   threadsFromGraphql,
 } from '../bots-verdict.mjs';
@@ -54,7 +55,7 @@ test('both bots on the head and only lows open: PASS with the lows listed', () =
     threads: [
       open(crInline('Minor', 'Functional Correctness', 'Exclude founder-locked tests from the low-risk rule.')),
       open(grInline('P2', false, 'Signature replay exception is missing')),
-      open(qoInline('Remediation recommended', 'Commerce rate changes miss money checks')),
+      open(qoInline('Remediation recommended', 'Commerce banner misses its alt text')),
     ],
   }));
   assert.equal(v.verdict, 'PASS');
@@ -83,7 +84,7 @@ test('a security finding at any level sends the PR to Opus, ahead of a blocker',
     ],
   }));
   assert.equal(v.verdict, 'OPUS');
-  assert.match(v.reasons[0], /security finding open: Greptile P2 security: Fork PRs can steer agents/);
+  assert.match(v.reasons[0], /security, money or access finding open: Greptile P2 security: Fork PRs can steer agents/);
   assert.equal(evaluate(base({ threads: [open(crInline('Minor', 'Security & Privacy', 'Token in a log'))] })).verdict, 'OPUS');
 });
 
@@ -150,6 +151,13 @@ test('pre-merge checks in the image form CodeRabbit posts here: Warning is not a
   assert.deepEqual(preMergeFindings(`| Secrets And Personal Data | ${img('Passed')} | No path fails to redact. |`), { opus: [], block: [] });
   assert.deepEqual(preMergeFindings(`| Money Rule | ${img('Passed')} | The rule fails only on money code. |`), { opus: [], block: [] });
   assert.deepEqual(preMergeFindings(`| Title check | ${img('Warning')} | x |`), { opus: [], block: [] });
+  // The whole status cell must be the pass (#7344 CodeRabbit): "Not Passed" is not one.
+  assert.equal(preMergeFindings('| Money Rule | Not Passed | x |').opus.length, 1);
+  assert.equal(preMergeFindings(`| Money Rule | ![Not passed](https://x/y.svg) | x |`).opus.length, 1);
+  assert.equal(preMergeFindings('| Secrets And Personal Data | ❌ Error | x |').block.length, 1);
+  assert.deepEqual(preMergeFindings('| Money Rule | ✅ Passed | x |'), { opus: [], block: [] });
+  assert.deepEqual(preMergeFindings('| Money Rule | Passed | x |'), { opus: [], block: [] });
+  assert.equal(preMergeFindings(`| Neon And Migrations | ${img('Warning')} | x |`).opus.length, 1);
 });
 
 test('parsers: entity-encoded coverage, Greptile commit, classifier labels', () => {
@@ -314,4 +322,31 @@ test('misfiled security findings still read as security', () => {
   const plain = crInline('Minor', 'Maintainability & Code Quality', 'Rename the helper');
   plain.body = plain.body.replace('\n\nbody', '\n\nRename it.\n\n```bash\nrg -n credentials scripts/\nscripts/ci-reviewer/credentials.mjs:1: security\n```');
   assert.equal(classifyFinding(plain.user, plain.body).security, false);
+});
+
+// #7344 Greptile P1: review-body findings are read whole, and security, money or access
+// wording sends the PR to Opus at any severity. Inline findings are read the same way.
+test('review-body and inline findings with money or access wording go to Opus', () => {
+  const pad = 'x'.repeat(150);
+  const review = (lines) => ({ user: CR, commit: HEAD, body: lines.map((l) => `- **Minor** — ${l}`).join('\n') });
+  for (const text of ['The admin endpoint skips RolesGuard; any admin can approve payouts.',
+    "Any logged-in user can read another member's bank account number.",
+    `${pad} and past the cut the query takes raw input: SQL injection.`]) {
+    const v = evaluate(base({ reviews: [review([text])] }));
+    assert.equal(v.verdict, 'OPUS', text);
+    assert.match(v.reasons[0], /^security, money or access finding: CodeRabbit Minor \(review body\): /);
+    assert.ok(v.reasons[0].length < 260, 'the shown reason is cut');
+  }
+  // Plain body findings stay lows (Minor) or block (Major); a "guard clause" is not a guard class.
+  const plain = evaluate(base({ reviews: [review(['Add a guard clause before the loop.'])] }));
+  assert.equal(plain.verdict, 'PASS');
+  assert.equal(plain.lows.length, 1);
+  const major = evaluate(base({ reviews: [{ user: CR, commit: HEAD, body: '- **Major** — The cache key ignores the market.' }] }));
+  assert.equal(major.verdict, 'FAIL');
+  // Inline: a Minor whose prose is about payouts or access goes to Opus too.
+  const inline = crInline('Minor', 'Functional Correctness', 'Approve path skips the role check');
+  inline.body = inline.body.replace('\n\nbody', '\n\nAny admin can approve payouts for another country.');
+  assert.equal(evaluate(base({ threads: [open({ commentId: 2, ...inline })] })).verdict, 'OPUS');
+  for (const t of ['skips RolesGuard', 'unauthorized callers', 'double-spend on retry', 'IDOR on the member route']) assert.ok(securityWording(t), t);
+  for (const t of ['Rename the helper.', 'Add a guard clause.', 'The sort is unstable.']) assert.ok(!securityWording(t), t);
 });
