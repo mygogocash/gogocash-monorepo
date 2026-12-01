@@ -423,7 +423,10 @@ test('the kit import scan reads every import form and stays linear on hostile te
     // Many words inside one comment, then one long run of closed comments (#7344 CodeRabbit Minor
     // on 6bc08798: every word walked the whole run, 4.5 s at 128 KB).
     '/* ' + 'from /* '.repeat(n / 16) + ' */' + ' /* x */'.repeat(n / 16),
-    '// ' + 'from // '.repeat(n / 16) + '\n' + ' // x\n'.repeat(n / 12)];
+    '// ' + 'from // '.repeat(n / 16) + '\n' + ' // x\n'.repeat(n / 12),
+    // Many words landing on one opening quote before a long string (#7344 Greptile P2 on 7d696c77:
+    // 3 s at 256 KB once strings ended only at their own quote).
+    '// ' + 'from /* '.repeat(n / 16) + '*/"\'' + 'a'.repeat(n / 2)];
   const started = Date.now();
   for (const text of hostile) {
     const t = Date.now();

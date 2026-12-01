@@ -203,8 +203,9 @@ export const KIT_IMPORT_PACKAGES = ['react', 'react-dom', 'react-native', 'react
 /** The module strings after `from`, `import` and `require(` in `text`. JavaScript allows comments
  * between the word and the string, so they are skipped like whitespace (#7344: a block comment
  * there hid the import from a regex that allowed only spaces). One pass: each comment end and
- * line end is searched for once, and where a skip lands is remembered, so hostile text (many
- * unclosed comments, or many words before one long run of comments) stays linear. A string ends
+ * line end is searched for once, where a skip lands is remembered and each string is read once,
+ * so hostile text (many unclosed comments, or many words before one long run of comments or one
+ * long string) stays linear. A string ends
  * only at its own quote: `"./Button'/../ErrorLine"` is one module string, not `./Button` (#7344
  * CodeRabbit Major). A backslash ends the read there and the string is returned with it, so the
  * allowlist refuses it: a backslash before a line end continues the string on the next line and
@@ -245,10 +246,15 @@ export function importSpecs(text) {
     for (const k of seen) landed.set(k, end);
     return end;
   };
+  const opened = new Set();
   for (const m of s.matchAll(/\b(?:from|import|require)\b/g)) {
     let i = gap(m.index + m[0].length);
     if (i !== -1 && s[i] === '(') i = gap(i + 1);
     if (i === -1 || !'\'"`'.includes(s[i])) continue;
+    // Many words can land on one opening quote (`// from /* from /* */"` and a long tail): read
+    // each string once, so the tail is not walked again for every word (#7344 Greptile P2).
+    if (opened.has(i)) continue;
+    opened.add(i);
     const quote = s[i];
     let j = i + 1;
     while (j < s.length && s[j] !== quote && s[j] !== '\\' && (quote === '`' || s[j] !== '\n')) j += 1;
