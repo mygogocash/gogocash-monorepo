@@ -245,7 +245,9 @@ test('kit code whose name says nothing is read for requests, the session, storag
   const f = 'apps/admin/src/components/ui/SyncBadge.tsx';
   for (const code of ["const r = await fetch('/api/v2/sync');", "import axios from 'axios';", 'const q = useQuery({ queryKey });',
     "const t = localStorage.getItem('x');", "const s = await SecureStore.getItemAsync('x');", 'const { data } = useSession();',
-    'const url = process.env.NEXT_PUBLIC_API_URL;', '<div dangerouslySetInnerHTML={{ __html: text }} />', 'document.cookie = v;']) {
+    'const url = process.env.NEXT_PUBLIC_API_URL;', '<div dangerouslySetInnerHTML={{ __html: text }} />', 'document.cookie = v;',
+    // #7344 CodeRabbit Minor: outerHTML and insertAdjacentHTML parse and insert HTML too.
+    'node.outerHTML = markup;', "el.insertAdjacentHTML('beforeend', markup);"]) {
     for (const files of [[f], [f, 'docs/runbooks/x.md']]) {
       const r = await route(files, REPO, { added: { [f]: code } });
       assert.equal(r.route, 'opus', `${code} ${files}`);

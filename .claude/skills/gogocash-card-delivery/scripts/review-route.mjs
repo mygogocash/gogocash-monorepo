@@ -170,7 +170,7 @@ const KIT_CODE = /\.[cm]?[jt]sx?$/;
 const KIT_TEST = /\.(?:test|spec|stories)\.[cm]?[jt]sx?$/;
 export const KIT_LOGIC = new RegExp('\\b(?:fetch|axios|XMLHttpRequest|WebSocket|EventSource|sendBeacon|useQuery|'
   + 'useInfiniteQuery|useMutation|useSWR|apiClient|getSession|useSession|useAuth|localStorage|sessionStorage|'
-  + 'AsyncStorage|SecureStore|cookies?|process\\.env|import\\.meta\\.env|dangerouslySetInnerHTML|innerHTML|eval)\\b');
+  + 'AsyncStorage|SecureStore|cookies?|process\\.env|import\\.meta\\.env|dangerouslySetInnerHTML|innerHTML|outerHTML|insertAdjacentHTML|eval)\\b');
 // The admin icons folder is read the same way: its index.tsx is code (#7344 Greptile security P2).
 const CODE_READ_DIRS = [...KIT_DIRS, 'apps/admin/src/icons'];
 const isKitCode = (f) => CODE_READ_DIRS.some((d) => f.startsWith(`${d}/`)) && KIT_CODE.test(f) && !KIT_TEST.test(f);
