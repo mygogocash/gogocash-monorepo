@@ -1,0 +1,50 @@
+{
+  "call": {
+    "at": "2026-11-29T06:44:00.000Z",
+    "operation": "cleanupAcceptance",
+    "request_key": "synthetic-media-p12",
+    "quest_id": "640312000000000000000001",
+    "qa_marker": "synthetic-qa-marker",
+    "cleanup_nonce": "synthetic-cleanup-nonce"
+  },
+  "output": {
+    "error": {
+      "status": 404,
+      "body": {
+        "message": "Marker-owned QA quest not found",
+        "error": "Not Found",
+        "statusCode": 404
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"find\":\"quest_media_write_commands\",\"filter\":{\"request_key\":{\"$eq\":\"synthetic-media-p12\"},\"quest_id\":{\"$eq\":{\"$oid\":\"640312000000000000000001\"}},\"status\":\"committed\",\"qa_marker\":{\"$eq\":\"synthetic-qa-marker\"}},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$eq\":{\"$oid\":\"640312000000000000000001\"}},\"qa_marker\":{\"$eq\":\"synthetic-qa-marker\"},\"media_command_key\":{\"$eq\":\"synthetic-media-p12\"},\"media_attempt_token\":\"synthetic-prior-attempt\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "find",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"find\":\"quest_media_cleanup\",\"filter\":{\"cleanup_key\":\"qa-cleanup:synthetic-media-p12:synthetic-prior-attempt\",\"quest_id\":{\"$oid\":\"640312000000000000000001\"},\"replacement_revision\":1,\"reason\":\"qa-acceptance\"}}"
+      }
+    ],
+    "rows": {
+      "quests": [],
+      "quest_media_write_commands": [],
+      "quest_media_cleanup": []
+    },
+    "media": [],
+    "fence": [],
+    "logs": []
+  }
+}

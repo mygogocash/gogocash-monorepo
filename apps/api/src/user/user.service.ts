@@ -669,11 +669,11 @@ export class UserService {
     if (!this.referralShareModel) return;
     if (!input.userId || !Types.ObjectId.isValid(input.userId)) return;
 
-    const owner = await this.userModel
-      .findById(input.userId, { referral_code: 1 })
-      .lean<{ referral_code?: string } | null>()
-      .exec();
-    const referralCode = owner?.referral_code?.trim() ?? '';
+    const owner = await this.userAccountPort.findByIdProject(input.userId, {
+      referral_code: 1,
+    });
+    const referralCode =
+      (owner?.referral_code as string | undefined)?.trim() ?? '';
     if (!referralCode) return;
 
     await recordReferralShare(this.referralShareModel, {
@@ -1079,11 +1079,10 @@ export class UserService {
     }
     const friendId = new Types.ObjectId(friendIdRaw);
 
-    const friend = await this.userModel
-      .findById(friendId)
-      .select('referred_by createdAt')
-      .lean()
-      .exec();
+    const friend = await this.userAccountPort.findByIdSelect(
+      friendId,
+      'referred_by createdAt',
+    );
 
     const resolvedInviterId = await resolveReferralCodeToUserId(
       this.userModel,
@@ -1194,11 +1193,10 @@ export class UserService {
     }
     try {
       const [member, programme] = await Promise.all([
-        this.userModel
-          .findById(new Types.ObjectId(raw))
-          .select('referral_bonus_eligible')
-          .lean()
-          .exec(),
+        this.userAccountPort.findByIdSelect(
+          new Types.ObjectId(raw),
+          'referral_bonus_eligible',
+        ),
         this.referralProgrammeModel
           .findOne()
           .select('referral_bonus_paused')
@@ -1257,12 +1255,8 @@ export class UserService {
     if (!this.referralVisitModel) return 'inviter_reported';
     try {
       const [inviter, friend, visits] = await Promise.all([
-        this.userModel
-          .findById(inviterId)
-          .select('referral_code')
-          .lean()
-          .exec(),
-        this.userModel.findById(friendId).select('createdAt').lean().exec(),
+        this.userAccountPort.findByIdSelect(inviterId, 'referral_code'),
+        this.userAccountPort.findByIdSelect(friendId, 'createdAt'),
         this.referralVisitModel
           .find({ converted_user_id: friendId })
           .select('referral_code converted_at first_seen_at')
@@ -1317,11 +1311,10 @@ export class UserService {
           : { _id: new Types.ObjectId(query.userId) };
 
     try {
-      const found = await this.userModel
-        .findOne(filter)
-        .select('_id referred_by')
-        .lean()
-        .exec();
+      const found = await this.userAccountPort.findOneSelect(
+        filter,
+        '_id referred_by',
+      );
       if (!found) return null;
       const referredBy = (found as { referred_by?: unknown }).referred_by;
       return {
@@ -1389,12 +1382,11 @@ export class UserService {
   private async findMemberByInvite(value: string): Promise<string | null> {
     try {
       const found = isValidObjectId(value)
-        ? await this.userModel.findById(value).select('_id').lean().exec()
-        : await this.userModel
-            .findOne({ referral_code: value })
-            .select('_id')
-            .lean()
-            .exec();
+        ? await this.userAccountPort.findByIdSelect(value, '_id')
+        : await this.userAccountPort.findOneSelect(
+            { referral_code: value },
+            '_id',
+          );
       return found?._id ? String(found._id) : null;
     } catch {
       return null;
@@ -1539,13 +1531,13 @@ export class UserService {
     const scopedQuery = mergeMemberMarketScope(query, access.countrySet);
 
     const [data, total] = await Promise.all([
-      this.userModel
-        .find(scopedQuery)
-        .select(USER_LIST_PROJECTION)
-        .skip(skip)
-        .limit(limit)
-        .exec(),
-      this.userModel.countDocuments(scopedQuery).exec(),
+      this.userAccountPort.findPage(
+        scopedQuery,
+        USER_LIST_PROJECTION,
+        skip,
+        limit,
+      ),
+      this.userAccountPort.countAll(scopedQuery),
     ]);
 
     const totalPages = Math.ceil(total / limit);
@@ -2277,7 +2269,7 @@ export class UserService {
   async requestAccountDeletion(id: string, now: Date = new Date()) {
     const update = accountDeletionRequestUpdate(now);
     const scheduledFor = update.deletion_scheduled_for;
-    const updated = await this.userModel.findOneAndUpdate(
+    const updated = await this.userAccountPort.modifyOne(
       // Only untouched accounts transition; a repeat request must not push
       // the purge date out indefinitely. The admin "Delete personal data"
       // action uses the same rule (#4066, account-deletion-schedule.ts).
@@ -2308,23 +2300,25 @@ export class UserService {
       // fee-free bank withdrawal. After the schedule is written; never fails it.
       await this.runAccountClosurePayout(id);
       return {
-        deletionScheduledFor: updated.deletion_scheduled_for ?? scheduledFor,
+        deletionScheduledFor:
+          (updated.deletion_scheduled_for as Date | null | undefined) ??
+          scheduledFor,
       };
     }
 
     // Already pending (or unknown id) — surface the existing schedule.
-    const existing = await this.userModel
-      .find({ _id: new Types.ObjectId(id) })
-      .limit(1)
-      .exec();
-    const pending = existing[0];
-    if (!pending?.deletion_scheduled_for) {
+    const [pending] = await this.userAccountPort.findFirst({
+      _id: new Types.ObjectId(id),
+    });
+    const pendingSchedule = pending?.deletion_scheduled_for as
+      Date | null | undefined;
+    if (!pendingSchedule) {
       throw new UnauthorizedException('User not found');
     }
     // A repeat request retries a payout that failed or was not filed yet; the
     // payout itself files at most one per account.
     await this.runAccountClosurePayout(id);
-    return { deletionScheduledFor: pending.deletion_scheduled_for };
+    return { deletionScheduledFor: pendingSchedule };
   }
 
   async cancelAccountDeletion(id: string) {
@@ -2334,7 +2328,7 @@ export class UserService {
     // takes its stamp back once it sees this account is no longer being
     // deleted, and a closed account's own deletion stays its own (founder
     // answer 3 B).
-    const restored = await this.userModel.findOneAndUpdate(
+    const restored = await this.userAccountPort.modifyOne(
       // Once purged there is nothing to restore.
       { _id: new Types.ObjectId(id), anonymized_at: null },
       { deletion_requested_at: null, deletion_scheduled_for: null },
@@ -4201,7 +4195,7 @@ export class UserService {
     userId: string,
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
-    const user = await this.userModel.findOne({
+    const user = await this.userAccountPort.findOne({
       _id: new Types.ObjectId(userId),
     });
 

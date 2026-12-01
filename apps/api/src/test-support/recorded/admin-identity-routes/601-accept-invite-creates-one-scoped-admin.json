@@ -1,0 +1,355 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/accept-invite",
+    "body": {
+      "token": "<invite input>",
+      "email": "<address invitee>",
+      "password": "<new password>"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "51",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"33-LAPqr3CuTaIQdwuwyBBNWn4fUDY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "message": "Account created. You can now sign in."
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "rate_limit_hits",
+        "filter": {
+          "_id": "/admin/accept-invite::127.0.0.1",
+          "$expr": {
+            "$lt": [
+              {
+                "$size": {
+                  "$filter": {
+                    "input": {
+                      "$ifNull": [
+                        "$hits",
+                        []
+                      ]
+                    },
+                    "as": "h",
+                    "cond": {
+                      "$gt": [
+                        "$$h",
+                        4098438000000
+                      ]
+                    }
+                  }
+                }
+              },
+              5
+            ]
+          }
+        },
+        "update": [
+          {
+            "$set": {
+              "hits": {
+                "$concatArrays": [
+                  {
+                    "$filter": {
+                      "input": {
+                        "$ifNull": [
+                          "$hits",
+                          []
+                        ]
+                      },
+                      "as": "h",
+                      "cond": {
+                        "$gt": [
+                          "$$h",
+                          4098438000000
+                        ]
+                      }
+                    }
+                  },
+                  [
+                    4098438060000
+                  ]
+                ]
+              },
+              "expiresAt": {
+                "$date": "2099-11-15T16:01:00.000Z"
+              }
+            }
+          }
+        ],
+        "upsert": false,
+        "new": true,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "rate_limit_hits",
+        "filter": {
+          "_id": "/admin/accept-invite::127.0.0.1"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "rate_limit_hits",
+        "document": {
+          "hits": [
+            4098438060000
+          ],
+          "expiresAt": {
+            "$date": "2099-11-15T16:01:00.000Z"
+          }
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admintokens",
+        "filter": {
+          "tokenHash": "<sha256 of invite input>",
+          "purpose": "invite",
+          "usedAt": null,
+          "expiresAt": {
+            "$gt": {
+              "$date": "2099-11-15T15:01:00.000Z"
+            }
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_invite_states",
+        "filter": {
+          "email": "<address invitee>"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "email": "<address invitee>"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "password": 0
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "useradmins",
+        "document": {
+          "username": "invitee",
+          "password": "<bcrypt cost 10 of new password>",
+          "email": "<address invitee>",
+          "session_version": 0,
+          "role": "viewer",
+          "scope": {
+            "kind": "country",
+            "regionIds": [],
+            "countryCodes": [
+              "TH"
+            ]
+          },
+          "createdAt": {
+            "$date": "2099-11-15T15:01:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-11-15T15:01:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "admintokens",
+        "filter": {
+          "_id": {
+            "$oid": "13a08600000000000000001f"
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2099-11-15T15:01:00.000Z"
+            },
+            "usedAt": {
+              "$date": "2099-11-15T15:01:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2099-11-15T15:01:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "f44933ac01030a0103000001",
+          "actor_label": "<address invitee>",
+          "action": "admin_user.accepted_invite",
+          "entity_type": "admin_user",
+          "entity_id": "f44933ac01030a0103000001",
+          "summary": "Activated admin user <address invitee>",
+          "metadata": {
+            "email": "<address invitee>",
+            "role": "viewer",
+            "scope": {
+              "kind": "country",
+              "countryCodes": [
+                "TH"
+              ]
+            }
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find admin_invite_states {\"find\":\"admin_invite_states\",\"filter\":{\"email\":\"<address invitee>\"},\"limit\":1,\"singleBatch\":true}",
+      "find admintokens {\"find\":\"admintokens\",\"filter\":{\"tokenHash\":\"<sha256 of invite input>\",\"purpose\":\"invite\",\"usedAt\":null,\"expiresAt\":{\"$gt\":{\"$date\":\"2099-11-15T15:01:00.000Z\"}}},\"limit\":1,\"singleBatch\":true}",
+      "find rate_limit_hits {\"find\":\"rate_limit_hits\",\"filter\":{\"_id\":\"/admin/accept-invite::127.0.0.1\"},\"limit\":1,\"singleBatch\":true}",
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"email\":\"<address invitee>\"},\"projection\":{\"password\":0},\"limit\":1,\"singleBatch\":true,\"collation\":{\"locale\":\"en\",\"strength\":2}}",
+      "findAndModify rate_limit_hits {\"findAndModify\":\"rate_limit_hits\",\"query\":{\"_id\":\"/admin/accept-invite::127.0.0.1\",\"$expr\":{\"$lt\":[{\"$size\":{\"$filter\":{\"input\":{\"$ifNull\":[\"$hits\",[]]},\"as\":\"h\",\"cond\":{\"$gt\":[\"$$h\",4098438000000]}}}},5]}},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":[{\"$set\":{\"hits\":{\"$concatArrays\":[{\"$filter\":{\"input\":{\"$ifNull\":[\"$hits\",[]]},\"as\":\"h\",\"cond\":{\"$gt\":[\"$$h\",4098438000000]}}},[4098438060000]]},\"expiresAt\":{\"$date\":\"2099-11-15T16:01:00.000Z\"}}}]}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T15:01:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"f44933ac01030a0103000001\",\"actor_label\":\"<address invitee>\",\"action\":\"admin_user.accepted_invite\",\"entity_type\":\"admin_user\",\"entity_id\":\"f44933ac01030a0103000001\",\"summary\":\"Activated admin user <address invitee>\",\"metadata\":{\"email\":\"<address invitee>\",\"role\":\"viewer\",\"scope\":{\"kind\":\"country\",\"countryCodes\":[\"TH\"]}},\"_id\":{\"$oid\":\"f44933ac01030a0103000002\"},\"__v\":0}],\"ordered\":true}",
+      "insert rate_limit_hits {\"insert\":\"rate_limit_hits\",\"documents\":[{\"_id\":\"/admin/accept-invite::127.0.0.1\",\"hits\":[4098438060000],\"expiresAt\":{\"$date\":\"2099-11-15T16:01:00.000Z\"}}],\"ordered\":true}",
+      "insert useradmins {\"insert\":\"useradmins\",\"documents\":[{\"username\":\"invitee\",\"password\":\"<bcrypt cost 10 of new password>\",\"email\":\"<address invitee>\",\"session_version\":0,\"role\":\"viewer\",\"scope\":{\"kind\":\"country\",\"regionIds\":[],\"countryCodes\":[\"TH\"]},\"_id\":{\"$oid\":\"f44933ac01030a0103000001\"},\"createdAt\":{\"$date\":\"2099-11-15T15:01:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T15:01:00.000Z\"},\"__v\":0}],\"ordered\":true}",
+      "update admintokens {\"update\":\"admintokens\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"13a08600000000000000001f\"}},\"u\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T15:01:00.000Z\"},\"usedAt\":{\"$date\":\"2099-11-15T15:01:00.000Z\"}}}}],\"ordered\":true}"
+    ],
+    "rows": {
+      "useradmins": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f44933ac01030a0103000001"
+            },
+            "createdAt": {
+              "$date": "2099-11-15T15:01:00.000Z"
+            },
+            "email": "<address invitee>",
+            "password": "<bcrypt cost 10 of new password>",
+            "role": "viewer",
+            "scope": {
+              "countryCodes": [
+                "TH"
+              ],
+              "kind": "country",
+              "regionIds": []
+            },
+            "session_version": 0,
+            "updatedAt": {
+              "$date": "2099-11-15T15:01:00.000Z"
+            },
+            "username": "invitee"
+          }
+        }
+      ],
+      "admintokens": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "13a08600000000000000001f"
+            },
+            "email": "<address invitee>",
+            "expiresAt": {
+              "$date": "2099-11-16T15:01:00.000Z"
+            },
+            "purpose": "invite",
+            "role": "viewer",
+            "scope": {
+              "countryCodes": [
+                "TH"
+              ],
+              "kind": "country"
+            },
+            "tokenHash": "<sha256 of invite input>",
+            "updatedAt": {
+              "$date": "2099-11-15T15:01:00.000Z"
+            },
+            "usedAt": {
+              "$date": "2099-11-15T15:01:00.000Z"
+            }
+          }
+        }
+      ],
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f44933ac01030a0103000002"
+            },
+            "action": "admin_user.accepted_invite",
+            "actor_id": "f44933ac01030a0103000001",
+            "actor_label": "<address invitee>",
+            "actor_type": "admin",
+            "entity_id": "f44933ac01030a0103000001",
+            "entity_type": "admin_user",
+            "metadata": {
+              "email": "<address invitee>",
+              "role": "viewer",
+              "scope": {
+                "countryCodes": [
+                  "TH"
+                ],
+                "kind": "country"
+              }
+            },
+            "occurred_at": {
+              "$date": "2099-11-15T15:01:00.000Z"
+            },
+            "summary": "Activated admin user <address invitee>"
+          }
+        }
+      ],
+      "rate_limit_hits": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": "/admin/accept-invite::127.0.0.1",
+            "expiresAt": {
+              "$date": "2099-11-15T16:01:00.000Z"
+            },
+            "hits": [
+              4098438060000
+            ]
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "email": []
+  }
+}

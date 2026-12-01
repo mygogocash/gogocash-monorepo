@@ -140,6 +140,9 @@ const REAL_TABLES = [
   // 0041 (#6411 Part 4a): the flash-sale campaigns and per-market locks.
   'flash_sale_campaigns',
   'flash_sale_market_locks',
+  // 0042 (#6419 Part 4a): GoGoPass billing and pilot enrollment.
+  'gogopass_billing_events',
+  'gogopass_enrollment_permits',
   'daily_checkins',
   'points',
   'daily_checkin_first_claim_fences',

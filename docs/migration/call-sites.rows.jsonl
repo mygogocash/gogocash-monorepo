@@ -82,7 +82,7 @@
 
 {"module":"ads","calls":20,"inTransaction":1}
 
-{"module":"affiliate","calls":21,"inTransaction":0}
+{"module":"affiliate","calls":28,"inTransaction":4}
 
 {"module":"analytics","calls":27,"inTransaction":0}
 
@@ -104,7 +104,7 @@
 
 {"module":"countries","calls":5,"inTransaction":0}
 
-{"module":"customer-billing","calls":39,"inTransaction":0}
+{"module":"customer-billing","calls":37,"inTransaction":0}
 
 {"module":"daily-checkin","calls":8,"inTransaction":4}
 
@@ -168,7 +168,7 @@
 
 {"module":"programme-rules","calls":6,"inTransaction":0}
 
-{"module":"quest-provisional-score","calls":59,"inTransaction":20}
+{"module":"quest-provisional-score","calls":58,"inTransaction":21}
 
 {"module":"quest-task-engine","calls":96,"inTransaction":52}
 
@@ -180,7 +180,7 @@
 
 {"module":"sponsor","calls":43,"inTransaction":0}
 
-{"module":"support-inbox","calls":104,"inTransaction":0}
+{"module":"support-inbox","calls":105,"inTransaction":0}
 
 {"module":"tasks","calls":18,"inTransaction":0}
 
@@ -188,7 +188,7 @@
 
 {"module":"tracking-tap","calls":11,"inTransaction":0}
 
-{"module":"user","calls":138,"inTransaction":6}
+{"module":"user","calls":116,"inTransaction":6}
 
 {"module":"withdraw","calls":199,"inTransaction":66}
 

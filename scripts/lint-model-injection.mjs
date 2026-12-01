@@ -272,22 +272,16 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'admin/find-campaign',
   'admin/affiliate-catalog',
   'admin/commission-management',
-  // #6404 Part 1b: four files. The billing service, the GoGoPass index
-  // readiness check, the ledger writer and the ledger's member reader read
-  // and write only through their ports. User is owned by another module and
-  // injected only inside the adapters (#6402 question 2, option A). The rest
-  // of customer-billing has not moved (#6404 Steps 5 and 6).
-  'customer-billing/customer-billing.service.ts',
-  'customer-billing/gogopass-index-readiness.service.ts',
-  'customer-billing/gogopass-billing-ledger.service.ts',
-  'customer-billing/gogopass-billing-member-data.service.ts',
-  // #6404 Part 6: the entitlement service (the pilot slots, the RevenueCat
-  // app user id and the paid membership) reads and writes only through
-  // CustomerEntitlementPort. User, Membership, MembershipTier and Quest are
-  // owned by other modules and injected only inside the adapter (#6402
-  // question 2, option A). The RevenueCat webhook and the entitlement
-  // refresh have not moved (#6404 Step 5).
-  'customer-billing/customer-entitlement.service.ts',
+  // #6404 Part 5: the whole customer-billing folder. Part 1b moved the
+  // billing service, the GoGoPass index readiness check, the ledger writer
+  // and the ledger's member reader; Part 6 the entitlement service (the pilot
+  // slots, the RevenueCat app user id and the paid membership); Part 5 the
+  // RevenueCat webhook's inbox and the hourly entitlement refresh's two
+  // reads. User, Membership, MembershipTier and Quest are owned by other
+  // modules and injected only inside the adapters (#6402 question 2, option
+  // A). The in-memory stand-ins under `testing/` hold only the duplicate-key
+  // code, which test support may.
+  'customer-billing',
   // #6402 Part 25b: the admin search folder. The featured terms and the
   // blacklist are behind SearchTermsPort (Part 25a), the rules behind
   // SearchRulesPort. Offer is owned by the offer module and injected only
@@ -382,6 +376,9 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // compensating path still reads 11000 (the exceptions below). The rest of
   // quest-task-engine has not moved.
   'quest-task-engine/account-registration.service.ts',
+  // #6403 Part 3 PR B, slice A: the source fence and config inspection.
+  'quest-task-engine/quest-revision-fence.service.ts',
+  'quest-task-engine/quest-task-state-inspector.service.ts',
   // #6403 Part 6: the provisional-score engine. Quest, Conversion, Point and
   // Offer are owned by other modules and injected only inside the engine
   // adapter. The read service, the worker and the prize confirmation stay
@@ -413,6 +410,14 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // which inject nothing.
   'admin/admin-invite.service.ts',
   'admin/schemas',
+  // #6464 Part 3: two files. The country save, the shop slug check and the
+  // countries backfill read and write brands and programs only through
+  // BrandCountriesPort; Brand and Offer are injected only inside the
+  // adapter. The integrity session reaches the port as a token, so no named
+  // exception is needed. The rest of brand/ waits for its own Parts (#6464
+  // Part F lists the folder).
+  'brand/brand-countries.service.ts',
+  'brand/brand-countries-backfill.ts',
 ]);
 
 /**
@@ -738,6 +743,12 @@ export const EXCEPTIONS = Object.freeze([
     call: 'mongoSessionOf(tx)',
     ticket: '#6402',
     why: "A password reset writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the reset's transaction (appendResetActivity). The admin activity module moves behind the layer in #6402 Part 3.",
+  },
+  {
+    file: 'quest-task-engine/quest-task-state-inspector.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6403',
+    why: 'The revision fence and the PointModule config mutation callback still accept the same native session. The callback must commit or roll back with the inspection, as in the PR A recordings.',
   },
   // #6403 Part 5
   {

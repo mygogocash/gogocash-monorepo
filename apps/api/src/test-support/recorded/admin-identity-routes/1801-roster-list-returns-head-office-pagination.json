@@ -1,0 +1,159 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin?page=2&limit=2",
+    "headers": {
+      "authorization": "Bearer <token signed with the recorded secret {\"alg\":\"HS256\",\"typ\":\"JWT\"}.{\"sub\":\"13a086000000000000000001\",\"typ\":\"admin_access\",\"session_channel\":\"web\",\"session_version\":0,\"iat\":4098510060,\"exp\":4098510960}>"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "486",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1e6-mRLBosdGqEanZIPTAxdPiGtwDco\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "13a086000000000000000003",
+          "username": "Thailand Viewer",
+          "email": "<address viewer>",
+          "role": "viewer",
+          "scope": {
+            "kind": "country",
+            "countryCodes": [
+              "TH"
+            ]
+          },
+          "session_version": 0,
+          "countrySet": [
+            "TH"
+          ]
+        },
+        {
+          "_id": "13a086000000000000000004",
+          "username": "Vietnam Viewer",
+          "email": "<address other-market>",
+          "role": "catalog_reader",
+          "scope": {
+            "kind": "country",
+            "countryCodes": [
+              "VN"
+            ]
+          },
+          "session_version": 0,
+          "countrySet": [
+            "VN"
+          ]
+        }
+      ],
+      "pagination": {
+        "page": 2,
+        "limit": 2,
+        "total": 5,
+        "totalPages": 3
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "13a086000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "email": 1,
+          "username": 1,
+          "role": 1,
+          "session_version": 1,
+          "scope": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "13a086000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "email": 1,
+          "username": 1,
+          "role": 1,
+          "session_version": 1,
+          "scope": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "useradmins",
+        "pipeline": [
+          {
+            "$match": {}
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {},
+        "limit": 2,
+        "sort": null,
+        "projection": {
+          "password": 0
+        },
+        "skip": 2,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "aggregate useradmins {\"aggregate\":\"useradmins\",\"pipeline\":[{\"$match\":{}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}",
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"13a086000000000000000001\"}},\"projection\":{\"email\":1,\"username\":1,\"role\":1,\"session_version\":1,\"scope\":1},\"limit\":1,\"singleBatch\":true}",
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"13a086000000000000000001\"}},\"projection\":{\"email\":1,\"username\":1,\"role\":1,\"session_version\":1,\"scope\":1},\"limit\":1,\"singleBatch\":true}",
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{},\"projection\":{\"password\":0},\"skip\":2,\"limit\":2}"
+    ],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "email": []
+  }
+}

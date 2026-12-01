@@ -1,0 +1,47 @@
+{
+  "call": {
+    "service": "OtpService",
+    "method": "createOtp"
+  },
+  "output": {
+    "error": {
+      "name": "BadRequestException",
+      "message": "Please wait 1 second(s) before asking for another code"
+    }
+  },
+  "effects": {
+    "otpRows": [],
+    "proofRows": [],
+    "buckets": [],
+    "warnings": [],
+    "errors": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "emailotpverifications",
+        "filter": {
+          "email": "member-address-fixture"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "emailotpverifications",
+        "filter": {
+          "email": "member-address-fixture",
+          "verified": false,
+          "expiresAt": {
+            "$gt": {
+              "$date": "2099-01-01T00:00:00.000Z"
+            }
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ]
+  }
+}

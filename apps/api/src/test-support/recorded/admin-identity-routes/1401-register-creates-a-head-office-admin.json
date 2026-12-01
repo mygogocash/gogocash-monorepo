@@ -1,0 +1,204 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/register",
+    "body": {
+      "email": "<address register>",
+      "username": "New Operator",
+      "password": "<new password>"
+    },
+    "headers": {
+      "authorization": "Bearer <token signed with the recorded secret {\"alg\":\"HS256\",\"typ\":\"JWT\"}.{\"sub\":\"13a086000000000000000001\",\"typ\":\"admin_access\",\"session_channel\":\"web\",\"session_version\":0,\"iat\":4098486060,\"exp\":4098486960}>"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "272",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"110-qgfX935N7fRcPNM9xCctIjgwmvg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "username": "New Operator",
+      "email": "<address register>",
+      "session_version": 0,
+      "role": "viewer",
+      "scope": {
+        "kind": "hq",
+        "regionIds": [],
+        "countryCodes": []
+      },
+      "_id": "f449ef2c01030a0103000001",
+      "createdAt": "2099-11-16T04:21:00.000Z",
+      "updatedAt": "2099-11-16T04:21:00.000Z",
+      "__v": 0
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "13a086000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "email": 1,
+          "username": 1,
+          "role": 1,
+          "session_version": 1,
+          "scope": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "13a086000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "email": 1,
+          "username": 1,
+          "role": 1,
+          "session_version": 1,
+          "scope": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "useradmins",
+        "document": {
+          "username": "New Operator",
+          "password": "<bcrypt cost 10 of new password>",
+          "email": "<address register>",
+          "session_version": 0,
+          "role": "viewer",
+          "scope": {
+            "kind": "hq",
+            "regionIds": [],
+            "countryCodes": []
+          },
+          "createdAt": {
+            "$date": "2099-11-16T04:21:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-11-16T04:21:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2099-11-16T04:21:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "13a086000000000000000001",
+          "actor_label": "Root",
+          "action": "admin_user.created",
+          "entity_type": "admin_user",
+          "entity_id": "f449ef2c01030a0103000001",
+          "summary": "Created admin user <address register>",
+          "metadata": {
+            "email": "<address register>",
+            "role": "viewer"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}",
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"13a086000000000000000001\"}},\"projection\":{\"email\":1,\"username\":1,\"role\":1,\"session_version\":1,\"scope\":1},\"limit\":1,\"singleBatch\":true}",
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"13a086000000000000000001\"}},\"projection\":{\"email\":1,\"username\":1,\"role\":1,\"session_version\":1,\"scope\":1},\"limit\":1,\"singleBatch\":true}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-16T04:21:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"13a086000000000000000001\",\"actor_label\":\"Root\",\"action\":\"admin_user.created\",\"entity_type\":\"admin_user\",\"entity_id\":\"f449ef2c01030a0103000001\",\"summary\":\"Created admin user <address register>\",\"metadata\":{\"email\":\"<address register>\",\"role\":\"viewer\"},\"_id\":{\"$oid\":\"f449ef2c01030a0103000002\"},\"__v\":0}],\"ordered\":true}",
+      "insert useradmins {\"insert\":\"useradmins\",\"documents\":[{\"username\":\"New Operator\",\"password\":\"<bcrypt cost 10 of new password>\",\"email\":\"<address register>\",\"session_version\":0,\"role\":\"viewer\",\"scope\":{\"kind\":\"hq\",\"regionIds\":[],\"countryCodes\":[]},\"_id\":{\"$oid\":\"f449ef2c01030a0103000001\"},\"createdAt\":{\"$date\":\"2099-11-16T04:21:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-16T04:21:00.000Z\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {
+      "useradmins": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f449ef2c01030a0103000001"
+            },
+            "createdAt": {
+              "$date": "2099-11-16T04:21:00.000Z"
+            },
+            "email": "<address register>",
+            "password": "<bcrypt cost 10 of new password>",
+            "role": "viewer",
+            "scope": {
+              "countryCodes": [],
+              "kind": "hq",
+              "regionIds": []
+            },
+            "session_version": 0,
+            "updatedAt": {
+              "$date": "2099-11-16T04:21:00.000Z"
+            },
+            "username": "New Operator"
+          }
+        }
+      ],
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f449ef2c01030a0103000002"
+            },
+            "action": "admin_user.created",
+            "actor_id": "13a086000000000000000001",
+            "actor_label": "Root",
+            "actor_type": "admin",
+            "entity_id": "f449ef2c01030a0103000001",
+            "entity_type": "admin_user",
+            "metadata": {
+              "email": "<address register>",
+              "role": "viewer"
+            },
+            "occurred_at": {
+              "$date": "2099-11-16T04:21:00.000Z"
+            },
+            "summary": "Created admin user <address register>"
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "email": []
+  }
+}

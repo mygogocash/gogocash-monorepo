@@ -1,0 +1,81 @@
+{
+  "call": {
+    "method": "POST",
+    "path": "/user/referral-claim",
+    "body": {
+      "method": "user_id",
+      "value": "646702000000000000000063"
+    },
+    "member": "646702000000000000000001"
+  },
+  "output": {
+    "filed": true,
+    "reason": null
+  },
+  "effects": {
+    "users": [],
+    "referralclaims": [
+      {
+        "op": "inserted",
+        "row": {
+          "named_by": "user_id",
+          "masked": "•••0063",
+          "inviter_id": {
+            "$oid": "646702000000000000000001"
+          },
+          "status": "unmatched",
+          "createdAt": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "referralcodeentries": [],
+    "quest_outbox": [],
+    "terms_acceptances": [],
+    "terms_decisions": [],
+    "quest_account_transitions": [],
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "646702000000000000000063"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "referred_by": 1
+        },
+        "phase": "outside transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "referralclaims",
+        "document": {
+          "named_by": "user_id",
+          "masked": "•••0063",
+          "inviter_id": {
+            "$oid": "646702000000000000000001"
+          },
+          "status": "unmatched",
+          "createdAt": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          },
+          "__v": 0
+        },
+        "phase": "outside transaction"
+      }
+    ]
+  }
+}

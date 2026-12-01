@@ -1,0 +1,310 @@
+{
+  "call": {
+    "entry": "cron",
+    "cronEnabled": "true",
+    "apply": "true",
+    "at": "2099-01-15T17:30:00.000Z"
+  },
+  "output": {
+    "$undefined": true
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "referralvisits",
+        "filter": {
+          "converted_user_id": {
+            "$ne": null
+          },
+          "referral_code": {
+            "$type": "string",
+            "$gt": ""
+          }
+        },
+        "limit": 10000,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "$or": [
+            {
+              "referred_by": {
+                "$exists": false
+              }
+            },
+            {
+              "referred_by": ""
+            },
+            {
+              "referred_by": null
+            }
+          ],
+          "_id": {
+            "$in": [
+              {
+                "$oid": "646703000000000000000003"
+              }
+            ]
+          }
+        },
+        "limit": 500,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "referralvisits",
+        "filter": {
+          "converted_user_id": {
+            "$oid": "646703000000000000000003"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "referral_code": "K7M2QX"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "646703000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "referred_by": 1,
+          "merged_into_user_id": 1
+        }
+      },
+      {
+        "op": "update",
+        "collection": "users",
+        "filter": {
+          "$or": [
+            {
+              "referred_by": {
+                "$exists": false
+              }
+            },
+            {
+              "referred_by": ""
+            },
+            {
+              "referred_by": null
+            }
+          ],
+          "_id": {
+            "$oid": "646703000000000000000003"
+          }
+        },
+        "update": {
+          "$set": {
+            "referred_by": "646703000000000000000001",
+            "updatedAt": {
+              "$date": "2099-01-15T17:30:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "646703000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "referred_by": 1,
+          "merged_into_user_id": 1
+        }
+      },
+      {
+        "op": "update",
+        "collection": "quest_outbox",
+        "filter": {
+          "source_type": "account_registration",
+          "source_event_id": "account:646703000000000000000003:attribution_repaired:v1"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2099-01-15T17:30:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "source_type": "account_registration",
+            "source_event_id": "account:646703000000000000000003:attribution_repaired:v1",
+            "aggregate_id": "646703000000000000000003",
+            "event_type": "attribution_repaired",
+            "transition_version": 1,
+            "occurred_at": {
+              "$date": "2099-01-15T17:30:00.000Z"
+            },
+            "payload": {
+              "user_id": "646703000000000000000003",
+              "referrer_id": "646703000000000000000001",
+              "base_referral_reconciliation_required": true
+            },
+            "status": "pending",
+            "attempts": 0,
+            "available_at": {
+              "$date": "2099-01-15T17:30:00.000Z"
+            },
+            "__v": 0,
+            "createdAt": {
+              "$date": "2099-01-15T17:30:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false
+      },
+      {
+        "op": "insert",
+        "collection": "referralclaims",
+        "document": {
+          "claimant_id": {
+            "$oid": "646703000000000000000003"
+          },
+          "evidence": "route",
+          "referral_code": "K7M2QX",
+          "inviter_id": {
+            "$oid": "646703000000000000000001"
+          },
+          "status": "approved",
+          "decided_by": "auto",
+          "decided_at": {
+            "$date": "2099-01-15T17:30:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2099-01-15T17:30:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-01-15T17:30:00.000Z"
+          },
+          "__v": 0
+        }
+      },
+      {
+        "op": "distinct",
+        "collection": "referralvisits",
+        "key": "converted_user_id",
+        "filter": {
+          "converted_user_id": {
+            "$exists": true
+          }
+        }
+      },
+      {
+        "concurrent": [
+          {
+            "op": "find",
+            "collection": "affiliate_mint_reservations",
+            "filter": {
+              "status": {
+                "$in": [
+                  "provider_succeeded",
+                  "committed"
+                ]
+              },
+              "user_id": {
+                "$oid": "646703000000000000000003"
+              }
+            },
+            "limit": 1,
+            "sort": null,
+            "projection": null
+          },
+          {
+            "op": "find",
+            "collection": "conversions",
+            "filter": {
+              "conversion_status": {
+                "$in": [
+                  "approved",
+                  "paid"
+                ]
+              },
+              "user_id": {
+                "$oid": "646703000000000000000003"
+              }
+            },
+            "limit": 1,
+            "sort": null,
+            "projection": null
+          },
+          {
+            "op": "find",
+            "collection": "users",
+            "filter": {
+              "_id": {
+                "$oid": "646703000000000000000003"
+              }
+            },
+            "limit": 1,
+            "sort": null,
+            "projection": {
+              "verified_phone_e164": 1
+            }
+          }
+        ]
+      }
+    ],
+    "serviceRuns": 1,
+    "logs": [
+      {
+        "level": "log",
+        "message": "Referral reconcile (apply): examined=1 pointsQueued=0 creditable=1 credited=1 unknownCode=0 selfReferral=0 referralCycle=0 alreadyReferred=0 invitations=1 | friends=1 stepsClaimed=0"
+      }
+    ],
+    "users": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646703000000000000000003"
+          },
+          "id_firebase": "fixture-member-03",
+          "createdAt": {
+            "$date": "2099-01-10T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-01-15T17:30:00.000Z"
+          },
+          "referred_by": "646703000000000000000001"
+        }
+      }
+    ],
+    "visits": [],
+    "funnels": [],
+    "claims": [],
+    "outbox": [],
+    "activations": [],
+    "conversions": []
+  }
+}

@@ -1,0 +1,98 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/catalog/shops"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "630",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"276-NzNqM+7ItCaWCVw/x9lbwt4GKXs\"",
+      "x-powered-by": "Express"
+    },
+    "body": [
+      {
+        "_id": "000000000000000000646401",
+        "disabled": false,
+        "shop_visible": true,
+        "shop_status": "published",
+        "createdAt": "2099-04-03T04:00:00.000Z",
+        "updatedAt": "2099-04-04T04:00:00.000Z",
+        "brand_name": "Alpha shop",
+        "brand_slug": "alpha-brand",
+        "shop_slug": "alpha-shop",
+        "default_country": "TH",
+        "logo": "",
+        "logo_circle": "",
+        "banner": ""
+      },
+      {
+        "_id": "000000000000000000646402",
+        "disabled": false,
+        "shop_visible": true,
+        "shop_status": "published",
+        "createdAt": "2099-04-03T04:00:00.000Z",
+        "updatedAt": "2099-04-04T04:00:00.000Z",
+        "brand_name": "Zulu shop",
+        "brand_slug": "zulu-brand",
+        "shop_slug": "zulu-shop",
+        "default_country": "VN",
+        "logo": "",
+        "logo_circle": "",
+        "banner": ""
+      }
+    ]
+  },
+  "effects": {
+    "activity": [],
+    "banners": [],
+    "brands": [],
+    "products": [],
+    "carts": [],
+    "orders": [],
+    "attempts": [],
+    "reservations": [],
+    "checkouts": [],
+    "webhooks": [],
+    "uploads": [],
+    "commands": [
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "admin_regions",
+        "filter": {},
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ]
+      },
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "brands",
+        "filter": {
+          "disabled": false,
+          "shop_slug": {
+            "$gt": ""
+          }
+        },
+        "sort": [
+          [
+            "updatedAt",
+            -1
+          ],
+          [
+            "brand_name",
+            1
+          ]
+        ],
+        "limit": 50
+      }
+    ]
+  }
+}

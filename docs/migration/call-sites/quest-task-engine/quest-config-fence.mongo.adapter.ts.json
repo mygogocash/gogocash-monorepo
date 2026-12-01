@@ -1,0 +1,40 @@
+{
+  "file": "quest-task-engine/quest-config-fence.mongo.adapter.ts",
+  "module": "quest-task-engine",
+  "calls": 9,
+  "inTransaction": 9,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "Quest",
+      "calls": 3,
+      "passingSession": 3
+    },
+    {
+      "model": "QuestSourceConfigFence",
+      "calls": 2,
+      "passingSession": 2
+    },
+    {
+      "model": "Point",
+      "calls": 1,
+      "passingSession": 1
+    },
+    {
+      "model": "QuestAccountTransition",
+      "calls": 1,
+      "passingSession": 1
+    },
+    {
+      "model": "QuestConversionTransition",
+      "calls": 1,
+      "passingSession": 1
+    },
+    {
+      "model": "QuestTaskProgress",
+      "calls": 1,
+      "passingSession": 1
+    }
+  ]
+}

@@ -1,0 +1,182 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/roles",
+    "body": {
+      "label": "Support Reader",
+      "description": "Read the support dashboard",
+      "permissions": [
+        "dashboard:view"
+      ]
+    },
+    "headers": {
+      "authorization": "Bearer <token signed with the recorded secret {\"alg\":\"HS256\",\"typ\":\"JWT\"}.{\"sub\":\"13a086000000000000000001\",\"typ\":\"admin_access\",\"session_channel\":\"web\",\"session_version\":0,\"iat\":4098468240,\"exp\":4098469140}>"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "113",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"71-Qntb5h7VO8wsfdvIfvQswITkNXM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-11-15T23:24:00.000Z",
+      "path": "/admin/roles"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "13a086000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "email": 1,
+          "username": 1,
+          "role": 1,
+          "session_version": 1,
+          "scope": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "13a086000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "email": 1,
+          "username": 1,
+          "role": 1,
+          "session_version": 1,
+          "scope": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_roles",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "roleId": 1,
+          "label": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_roles",
+        "filter": {
+          "roleId": "support_reader"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_roles",
+        "document": {
+          "roleId": "support_reader",
+          "label": "Support Reader",
+          "description": "Read the support dashboard",
+          "system": false,
+          "permissions": [
+            "dashboard:view"
+          ],
+          "createdAt": {
+            "$date": "2099-11-15T23:24:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-11-15T23:24:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "starts a transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2099-11-15T23:24:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "13a086000000000000000001",
+          "actor_label": "Root",
+          "action": "admin_role.created",
+          "entity_type": "admin_role",
+          "entity_id": "support_reader",
+          "summary": "Created admin role Support Reader",
+          "metadata": {
+            "role_id": "support_reader",
+            "label": "Support Reader",
+            "permission_count": 1
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "wire": [
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}",
+      "find admin_roles {\"find\":\"admin_roles\",\"filter\":{\"roleId\":\"support_reader\"},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "find admin_roles {\"find\":\"admin_roles\",\"filter\":{},\"projection\":{\"roleId\":1,\"label\":1}}",
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"13a086000000000000000001\"}},\"projection\":{\"email\":1,\"username\":1,\"role\":1,\"session_version\":1,\"scope\":1},\"limit\":1,\"singleBatch\":true}",
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"13a086000000000000000001\"}},\"projection\":{\"email\":1,\"username\":1,\"role\":1,\"session_version\":1,\"scope\":1},\"limit\":1,\"singleBatch\":true}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T23:24:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"13a086000000000000000001\",\"actor_label\":\"Root\",\"action\":\"admin_role.created\",\"entity_type\":\"admin_role\",\"entity_id\":\"support_reader\",\"summary\":\"Created admin role Support Reader\",\"metadata\":{\"role_id\":\"support_reader\",\"label\":\"Support Reader\",\"permission_count\":1},\"_id\":{\"$oid\":\"f449a99001030a0103000002\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}",
+      "insert admin_roles {\"insert\":\"admin_roles\",\"documents\":[{\"roleId\":\"support_reader\",\"label\":\"Support Reader\",\"description\":\"Read the support dashboard\",\"system\":false,\"permissions\":[\"dashboard:view\"],\"_id\":{\"$oid\":\"f449a99001030a0103000001\"},\"createdAt\":{\"$date\":\"2099-11-15T23:24:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T23:24:00.000Z\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false,\"startTransaction\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/roles -> 500: Synthetic failure after the audit insert",
+          "Error: Synthetic failure after the audit insert"
+        ]
+      }
+    ],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "email": []
+  }
+}

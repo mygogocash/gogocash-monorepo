@@ -360,6 +360,19 @@ test('legal-documents is behind the layer (#6396 Part 7)', () => {
   assert.ok(MODULES_BEHIND_THE_LAYER.includes('legal-documents'));
 });
 
+test('the brand countries files are behind the layer and hold no named exception (#6464 Part 3)', () => {
+  for (const file of [
+    'brand/brand-countries.service.ts',
+    'brand/brand-countries-backfill.ts',
+  ]) {
+    assert.ok(MODULES_BEHIND_THE_LAYER.includes(file), file);
+  }
+  assert.deepEqual(
+    EXCEPTIONS.filter((e) => e.file.startsWith('brand/')),
+    [],
+  );
+});
+
 test('legal-documents keeps only the audit-session exceptions once its models move (#6396 Part 8)', () => {
   const legal = EXCEPTIONS.filter((e) => e.file.startsWith('legal-documents/'));
   assert.equal(legal.length, 6);
