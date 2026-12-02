@@ -446,6 +446,57 @@ export function describeOperatorEvidenceContract(
       expect(rows).toStrictEqual([legacy]);
     });
 
+    it('returns a stored date array whose elements meet the start and the end separately', async () => {
+      const straddle = windowConversion(82, [
+        new Date('2026-06-15T00:00:00Z'),
+        new Date('2026-08-15T00:00:00Z'),
+      ]);
+      await store.seed({
+        conversions: [
+          straddle,
+          windowConversion(83, new Date('2026-06-01T00:00:00Z')),
+        ],
+      });
+
+      const rows = await store.port().readWindowConversions(conversionWindow);
+      expectPlainRow(rows);
+      expect(rows).toStrictEqual([straddle]);
+    });
+
+    it('sorts a returned date array by its least element, then by id, among dates and other arrays', async () => {
+      const dateAt = (day: string) => new Date(`2026-07-${day}T00:00:00Z`);
+      const straddle = windowConversion(87, [
+        new Date('2026-08-15T00:00:00Z'),
+        new Date('2026-06-15T00:00:00Z'),
+      ]);
+      const sameLeast = windowConversion(88, [dateAt('05'), dateAt('28')]);
+      const sameLeastShorter = windowConversion(89, [dateAt('05')]);
+      const lateArray = windowConversion(85, [dateAt('20')]);
+      const scalarTied = windowConversion(84, dateAt('05'));
+      const lastScalar = windowConversion(86, dateAt('25'));
+      await store.seed({
+        conversions: [
+          lastScalar,
+          sameLeastShorter,
+          lateArray,
+          straddle,
+          scalarTied,
+          sameLeast,
+        ],
+      });
+
+      const rows = await store.port().readWindowConversions(conversionWindow);
+      expectPlainRow(rows);
+      expect(rows).toStrictEqual([
+        straddle,
+        scalarTied,
+        sameLeast,
+        sameLeastShorter,
+        lateArray,
+        lastScalar,
+      ]);
+    });
+
     it('reads an uncommitted quest and window conversion in the caller transaction and leaves the abort to the caller', async () => {
       const port = store.port();
       const inWindow = windowConversion(77, new Date('2026-07-05T00:00:00Z'));

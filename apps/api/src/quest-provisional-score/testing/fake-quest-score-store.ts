@@ -15,9 +15,11 @@ import { mongoFilterMatches } from 'src/test-support/mongo-filter-match';
  * - filters: MongoDB's semantics through `mongoFilterMatches` (a `null`
  *   matches a missing field, `$in` with null too, `$gt` and `$lte` compare
  *   within one type), plus ranges on ObjectIds (the gap scan's cursor) and
- *   ranges over an array field (an element in range matches, as MongoDB does);
+ *   ranges over an array field (each bound is met by some element, the same
+ *   element or not, as MongoDB does);
  * - sorts: BSON order across types (a missing or null value sorts first
- *   ascending and last descending);
+ *   ascending and last descending); an array field sorts by its least element
+ *   ascending and its greatest descending, as MongoDB does;
  * - `aggregate`: `$match`, `$sort`, `$lookup` (a missing local field joins a
  *   foreign `null`), `$unset`, `$unwind`, `$project` (field paths, `$ifNull`,
  *   `$literal`, inclusion) and `$group` by one field with `$sum: 1`;
@@ -120,6 +122,20 @@ function valueAtPath(row: unknown, path: string): unknown {
     );
 }
 
+/**
+ * The value a sort compares for one row. MongoDB sorts an array field by its
+ * least element ascending and its greatest element descending; a scalar sorts
+ * as itself. An empty array and an array of arrays are refused.
+ */
+function sortKey(value: unknown, descending: boolean): unknown {
+  if (!Array.isArray(value)) return value;
+  if (value.length === 0) return refuse('a sort on an empty array');
+  return value.reduce((best, element) => {
+    const order = compareValues(element, best);
+    return (descending ? order > 0 : order < 0) ? element : best;
+  });
+}
+
 function sortRows(rows: Row[], spec: unknown): Row[] {
   const entries =
     spec instanceof Map
@@ -127,9 +143,10 @@ function sortRows(rows: Row[], spec: unknown): Row[] {
       : Object.entries((spec ?? {}) as Row);
   return [...rows].sort((left, right) => {
     for (const [field, direction] of entries) {
+      const descending = Number(direction) < 0;
       const order = compareValues(
-        valueAtPath(left, field),
-        valueAtPath(right, field),
+        sortKey(valueAtPath(left, field), descending),
+        sortKey(valueAtPath(right, field), descending),
       );
       if (order !== 0) return Number(direction) < 0 ? -order : order;
     }

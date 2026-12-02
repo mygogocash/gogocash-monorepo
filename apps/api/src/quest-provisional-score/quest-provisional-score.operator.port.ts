@@ -74,7 +74,9 @@ export abstract class QuestProvisionalScoreOperatorPort {
    * elements meet the start and the end (one element can meet both, or one
    * each) and comes back as the stored array, not as a date. The operator
    * quarantines such a row as `invalid_conversion_observed_at`, so a store
-   * must return it and never drop it. Each row carries only the
+   * must return it and never drop it. An array row sorts by its least
+   * element, as MongoDB sorts an array field ascending, among the dates and
+   * the other arrays, with the id breaking a tie. Each row carries only the
    * fields the operator classifies and hashes, with their stored types; a
    * field the row does not store stays absent.
    */
