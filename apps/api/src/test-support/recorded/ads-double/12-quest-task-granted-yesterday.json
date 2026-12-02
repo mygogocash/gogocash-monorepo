@@ -33,15 +33,23 @@
             "$oid": "670000000000000000000001"
           },
           "action": "quest_task_v2",
-          "conversion_id": 0,
+          "conversion_id": {
+            "$numberInt": "0"
+          },
           "createdAt": {
-            "$date": "2026-12-01T16:59:59Z"
+            "$date": {
+              "$numberLong": "1796144399000"
+            }
           },
           "idempotency_key": "quest:6600000000000000000000c1:task:task_scan:user:6500000000000000000000a1:epoch:0",
-          "point": 20,
+          "point": {
+            "$numberInt": "20"
+          },
           "type": "add",
           "updatedAt": {
-            "$date": "2026-12-01T16:59:59Z"
+            "$date": {
+              "$numberLong": "1796144399000"
+            }
           },
           "user_id": {
             "$oid": "6500000000000000000000a1"

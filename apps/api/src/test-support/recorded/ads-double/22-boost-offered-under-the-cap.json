@@ -20,7 +20,9 @@
               "$type": "string"
             }
           },
-          "limit": 1,
+          "limit": {
+            "$numberInt": "1"
+          },
           "singleBatch": true
         }
       },
@@ -32,7 +34,9 @@
             "grant_key": "daily_checkin:6500000000000000000000a1:2026-12-02",
             "status": "consumed"
           },
-          "limit": 1,
+          "limit": {
+            "$numberInt": "1"
+          },
           "singleBatch": true
         }
       },
@@ -52,9 +56,13 @@
             },
             {
               "$group": {
-                "_id": 1,
+                "_id": {
+                  "$numberInt": "1"
+                },
                 "n": {
-                  "$sum": 1
+                  "$sum": {
+                    "$numberInt": "1"
+                  }
                 }
               }
             }
@@ -70,15 +78,23 @@
             "$oid": "670000000000000000000001"
           },
           "action": "daily_checkin",
-          "conversion_id": 0,
+          "conversion_id": {
+            "$numberInt": "0"
+          },
           "createdAt": {
-            "$date": "2026-12-02T02:30:00Z"
+            "$date": {
+              "$numberLong": "1796178600000"
+            }
           },
           "idempotency_key": "daily_checkin:6500000000000000000000a1:2026-12-02",
-          "point": 35,
+          "point": {
+            "$numberInt": "35"
+          },
           "type": "add",
           "updatedAt": {
-            "$date": "2026-12-02T02:30:00Z"
+            "$date": {
+              "$numberLong": "1796178600000"
+            }
           },
           "user_id": {
             "$oid": "6500000000000000000000a1"
@@ -91,17 +107,23 @@
             "$oid": "670000000000000000000201"
           },
           "createdAt": {
-            "$date": "2026-12-02T03:00:00Z"
+            "$date": {
+              "$numberLong": "1796180400000"
+            }
           },
           "day_key": "2026-12-02",
           "expires_at": {
-            "$date": "2026-12-02T03:15:00Z"
+            "$date": {
+              "$numberLong": "1796181300000"
+            }
           },
           "permit_id": "00000000-0000-4000-8000-000000000001",
           "placement_id": "daily_bonus",
           "status": "consumed",
           "updatedAt": {
-            "$date": "2026-12-02T03:00:00Z"
+            "$date": {
+              "$numberLong": "1796180400000"
+            }
           },
           "user_id": {
             "$oid": "6500000000000000000000a1"
@@ -112,17 +134,23 @@
             "$oid": "670000000000000000000202"
           },
           "createdAt": {
-            "$date": "2026-12-02T03:00:00Z"
+            "$date": {
+              "$numberLong": "1796180400000"
+            }
           },
           "day_key": "2026-12-02",
           "expires_at": {
-            "$date": "2026-12-02T03:15:00Z"
+            "$date": {
+              "$numberLong": "1796181300000"
+            }
           },
           "permit_id": "00000000-0000-4000-8000-000000000002",
           "placement_id": "daily_bonus",
           "status": "consumed",
           "updatedAt": {
-            "$date": "2026-12-02T03:00:00Z"
+            "$date": {
+              "$numberLong": "1796180400000"
+            }
           },
           "user_id": {
             "$oid": "6500000000000000000000a1"
@@ -133,17 +161,23 @@
             "$oid": "670000000000000000000203"
           },
           "createdAt": {
-            "$date": "2026-12-02T03:00:00Z"
+            "$date": {
+              "$numberLong": "1796180400000"
+            }
           },
           "day_key": "2026-12-01",
           "expires_at": {
-            "$date": "2026-12-02T03:15:00Z"
+            "$date": {
+              "$numberLong": "1796181300000"
+            }
           },
           "permit_id": "00000000-0000-4000-8000-000000000003",
           "placement_id": "daily_bonus",
           "status": "consumed",
           "updatedAt": {
-            "$date": "2026-12-02T03:00:00Z"
+            "$date": {
+              "$numberLong": "1796180400000"
+            }
           },
           "user_id": {
             "$oid": "6500000000000000000000a1"
@@ -154,17 +188,23 @@
             "$oid": "670000000000000000000204"
           },
           "createdAt": {
-            "$date": "2026-12-02T03:00:00Z"
+            "$date": {
+              "$numberLong": "1796180400000"
+            }
           },
           "day_key": "2026-12-02",
           "expires_at": {
-            "$date": "2026-12-02T03:15:00Z"
+            "$date": {
+              "$numberLong": "1796181300000"
+            }
           },
           "permit_id": "00000000-0000-4000-8000-000000000004",
           "placement_id": "daily_bonus",
           "status": "issued",
           "updatedAt": {
-            "$date": "2026-12-02T03:00:00Z"
+            "$date": {
+              "$numberLong": "1796180400000"
+            }
           },
           "user_id": {
             "$oid": "6500000000000000000000a1"
@@ -175,17 +215,23 @@
             "$oid": "670000000000000000000205"
           },
           "createdAt": {
-            "$date": "2026-12-02T03:00:00Z"
+            "$date": {
+              "$numberLong": "1796180400000"
+            }
           },
           "day_key": "2026-12-02",
           "expires_at": {
-            "$date": "2026-12-02T03:15:00Z"
+            "$date": {
+              "$numberLong": "1796181300000"
+            }
           },
           "permit_id": "00000000-0000-4000-8000-000000000005",
           "placement_id": "daily_bonus",
           "status": "consumed",
           "updatedAt": {
-            "$date": "2026-12-02T03:00:00Z"
+            "$date": {
+              "$numberLong": "1796180400000"
+            }
           },
           "user_id": {
             "$oid": "6500000000000000000000b2"

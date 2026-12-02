@@ -285,6 +285,110 @@ function sortKeys(value: unknown): unknown {
   );
 }
 
+/** What `dropAndClose` needs of a connection. */
+type Closable = {
+  dropDatabase(): Promise<unknown>;
+  close(): Promise<unknown>;
+};
+
+/** Drops the database, and closes the connection even when the drop fails. */
+async function dropAndClose(target: Closable): Promise<void> {
+  try {
+    await target.dropDatabase();
+  } finally {
+    await target.close();
+  }
+}
+
+/**
+ * Runs every teardown task, even after one fails, so each connection has its
+ * own cleanup path. A single failure is rethrown as it is; several are
+ * thrown together, so the run still reports each of them.
+ */
+async function runTeardown(tasks: ReadonlyArray<() => unknown>): Promise<void> {
+  const failures: unknown[] = [];
+  for (const task of tasks) {
+    try {
+      await task();
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+  if (failures.length === 1) throw failures[0];
+  if (failures.length > 1) {
+    throw new AggregateError(failures, 'The suite teardown failed.');
+  }
+}
+
+/** What a `together` call saw on the wire, in the order it happened. */
+type Moment =
+  | { kind: 'asked' }
+  | { kind: 'sent'; requestId: number }
+  | { kind: 'answered'; requestId: number };
+
+/**
+ * Why the commands of a `together` call did not start together, or
+ * `undefined` when they did. The commands are cut into `groups` in the order
+ * they were sent. In each group, every read must have asked the pool for a
+ * connection (`connectionCheckOutStarted`) before the group's first answer
+ * came back, counting from the last answer of the group before it. A read
+ * awaited after another one asks only after that answer, so no ordering of
+ * the commands on the wire can pass for it.
+ */
+function notStartedTogether(
+  moments: readonly Moment[],
+  groups: readonly number[],
+): string | undefined {
+  const sent = moments.filter(
+    (moment): moment is Extract<Moment, { kind: 'sent' }> =>
+      moment.kind === 'sent',
+  );
+  let offset = 0;
+  let from = 0;
+  for (const size of groups) {
+    const ids = new Set(
+      sent.slice(offset, offset + size).map((moment) => moment.requestId),
+    );
+    offset += size;
+    const answers = moments
+      .map((moment, index) => ({ moment, index }))
+      .filter(
+        ({ moment, index }) =>
+          index >= from &&
+          moment.kind === 'answered' &&
+          ids.has(moment.requestId),
+      )
+      .map(({ index }) => index);
+    const first = answers.length > 0 ? answers[0] : moments.length;
+    const asked = moments
+      .slice(from, first)
+      .filter((moment) => moment.kind === 'asked').length;
+    if (asked < size) {
+      return `a group of ${size} read(s) asked for ${asked} connection(s) before its first answer`;
+    }
+    from = answers.length > 0 ? answers[answers.length - 1] + 1 : first;
+  }
+  return undefined;
+}
+
+/**
+ * A command body as the driver sends it, as canonical Extended JSON. The
+ * round trip through BSON keeps `undefined` fields, `promoteValues: false`
+ * keeps Int32, Double and Long apart, and canonical form writes each number
+ * with its type (`{ "$numberInt": "20" }` against `{ "$numberDouble":
+ * "20.0" }`). With relaxed JSON, or with promoted values, a command that
+ * changes a number's BSON type would replay as the same command.
+ */
+function wireJson(body: Row): unknown {
+  const { BSON } = mongoose.mongo;
+  return BSON.EJSON.serialize(
+    BSON.deserialize(BSON.serialize(body, { ignoreUndefined: false }), {
+      promoteValues: false,
+    }),
+    { relaxed: false },
+  );
+}
+
 /**
  * The commands a step sends to the watched collections, whole, as the driver
  * sends them (`BSON` round trip, `undefined` kept), without the per-run
@@ -298,7 +402,9 @@ function sortKeys(value: unknown): unknown {
  * is listed as `{ concurrent: [...] }` sorted by JSON text, because the
  * driver sends concurrent reads in no fixed order. A call that sends another
  * number of commands is recorded as `{ ungrouped: [...] }`, which no
- * recording holds.
+ * recording holds. So is a call whose reads did not all ask for their
+ * connection before the group's first answer (`{ notTogether: [...] }`): the
+ * log proves the reads started together, it does not assume it.
  */
 function wireCommandLog(connection: () => Connection): EffectSource & {
   together<T>(call: () => Promise<T>, groups: readonly number[]): Promise<T>;
@@ -306,8 +412,20 @@ function wireCommandLog(connection: () => Connection): EffectSource & {
   const names = new Set<string>(WATCHED);
   let seen: unknown[] = [];
   let grouped: unknown[] | undefined;
+  let moments: Moment[] = [];
 
-  function started({ commandName, command }: CommandStartedEvent): void {
+  function asked(): void {
+    moments.push({ kind: 'asked' });
+  }
+  function answered({ requestId }: { requestId: number }): void {
+    moments.push({ kind: 'answered', requestId });
+  }
+
+  function started({
+    commandName,
+    command,
+    requestId,
+  }: CommandStartedEvent): void {
     if (
       !names.has(command[commandName]) &&
       commandName !== 'commitTransaction' &&
@@ -322,11 +440,8 @@ function wireCommandLog(connection: () => Connection): EffectSource & {
       txnNumber: _transactionNumber,
       ...body
     } = command;
-    const { BSON } = mongoose.mongo;
-    const wire = BSON.deserialize(
-      BSON.serialize(body, { ignoreUndefined: false }),
-    );
-    const entry = { command: commandName, body: BSON.EJSON.serialize(wire) };
+    const entry = { command: commandName, body: wireJson(body) };
+    if (grouped) moments.push({ kind: 'sent', requestId });
     (grouped ?? seen).push(entry);
   }
 
@@ -346,14 +461,24 @@ function wireCommandLog(connection: () => Connection): EffectSource & {
       groups: readonly number[],
     ): Promise<T> {
       grouped = [];
+      moments = [];
+      const client = connection().getClient();
+      client.on('connectionCheckOutStarted', asked);
+      client.on('commandSucceeded', answered);
+      client.on('commandFailed', answered);
       try {
         return await call();
       } finally {
+        client.off('connectionCheckOutStarted', asked);
+        client.off('commandSucceeded', answered);
+        client.off('commandFailed', answered);
         const commands = grouped;
         grouped = undefined;
         const total = groups.reduce((sum, size) => sum + size, 0);
         if (commands.length !== total) {
           seen.push({ ungrouped: commands });
+        } else if (notStartedTogether(moments, groups) !== undefined) {
+          seen.push({ notTogether: commands });
         } else {
           let offset = 0;
           for (const size of groups) {
@@ -404,7 +529,7 @@ describeMongo(
             const snapshot: Row = {};
             for (const name of [POINTS, REWARDED_AD_PERMIT_COLLECTION]) {
               const found = await rows(name)
-                .find({})
+                .find({}, { promoteValues: false })
                 .sort({ _id: 1 })
                 .toArray();
               snapshot[name] = found.map((row) => {
@@ -412,7 +537,11 @@ describeMongo(
                 const labelled: Row = { ...row };
                 // The server mints an upserted row's id; the file names it.
                 labelled._id = seededIds.has(id) ? row._id : 'server-minted';
-                return sortKeys(mongoose.mongo.BSON.EJSON.serialize(labelled));
+                return sortKeys(
+                  mongoose.mongo.BSON.EJSON.serialize(labelled, {
+                    relaxed: false,
+                  }),
+                );
               });
             }
             return snapshot;
@@ -583,19 +712,16 @@ describeMongo(
     });
 
     afterAll(async () => {
-      try {
-        checkEveryStepReplayed(
-          replay.unreplayed(),
-          RECORDINGS,
-          jestRunFilter(),
-        );
-      } finally {
-        await rival?.close();
-        if (connection) {
-          await connection.dropDatabase();
-          await connection.close();
-        }
-      }
+      await runTeardown([
+        () =>
+          checkEveryStepReplayed(
+            replay.unreplayed(),
+            RECORDINGS,
+            jestRunFilter(),
+          ),
+        () => (connection ? dropAndClose(connection) : undefined),
+        () => rival?.close(),
+      ]);
     });
 
     it('01 checkin grant resolves', async () => {
@@ -1250,3 +1376,150 @@ describeMongo(
     });
   },
 );
+
+describe('the spec helpers (no MongoDB needed)', () => {
+  const asked: Moment = { kind: 'asked' };
+  const sent = (requestId: number): Moment => ({ kind: 'sent', requestId });
+  const answered = (requestId: number): Moment => ({
+    kind: 'answered',
+    requestId,
+  });
+
+  describe('dropAndClose', () => {
+    it('closes the connection when the drop fails, and reports the drop', async () => {
+      const close = jest.fn(() => Promise.resolve());
+      const dropError = new Error('drop failed');
+      await expect(
+        dropAndClose({
+          dropDatabase: () => Promise.reject(dropError),
+          close,
+        }),
+      ).rejects.toBe(dropError);
+      expect(close).toHaveBeenCalledTimes(1);
+    });
+
+    it('drops, then closes, when nothing fails', async () => {
+      const order: string[] = [];
+      await dropAndClose({
+        dropDatabase: async () => {
+          order.push('drop');
+        },
+        close: async () => {
+          order.push('close');
+        },
+      });
+      expect(order).toEqual(['drop', 'close']);
+    });
+  });
+
+  describe('runTeardown', () => {
+    it('runs a later task after an earlier one rejects, and reports the error', async () => {
+      const later = jest.fn();
+      const failure = new Error('rival.close failed');
+      await expect(
+        runTeardown([() => Promise.reject(failure), later]),
+      ).rejects.toBe(failure);
+      expect(later).toHaveBeenCalledTimes(1);
+    });
+
+    it('reports every failure when several tasks fail', async () => {
+      const first = new Error('first');
+      const second = new Error('second');
+      const error = await runTeardown([
+        () => Promise.reject(first),
+        () => {
+          throw second;
+        },
+      ]).catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(AggregateError);
+      expect((error as AggregateError).errors).toEqual([first, second]);
+    });
+
+    it('resolves when every task resolves', async () => {
+      await expect(
+        runTeardown([() => undefined, () => Promise.resolve()]),
+      ).resolves.toBeUndefined();
+    });
+  });
+
+  describe('wireJson', () => {
+    const { Int32, Double, Long } = mongoose.mongo;
+
+    it('tells a BSON Int32 from a Double and a Long of the same value', () => {
+      const encoded = [new Int32(20), new Double(20), Long.fromNumber(20)].map(
+        (point) => JSON.stringify(wireJson({ $set: { point } })),
+      );
+      expect(new Set(encoded).size).toBe(3);
+    });
+
+    it('writes the integer a driver sends for a JavaScript 20 as an Int32', () => {
+      expect(wireJson({ point: 20 })).toEqual({ point: { $numberInt: '20' } });
+    });
+  });
+
+  describe('notStartedTogether', () => {
+    it('accepts a group whose reads all asked before the first answer', () => {
+      // One read, then three at once.
+      expect(
+        notStartedTogether(
+          [
+            asked,
+            sent(1),
+            answered(1),
+            asked,
+            asked,
+            sent(2),
+            asked,
+            sent(3),
+            sent(4),
+            answered(3),
+            answered(2),
+            answered(4),
+          ],
+          [1, 3],
+        ),
+      ).toBeUndefined();
+    });
+
+    it('refuses three reads awaited one after another', () => {
+      expect(
+        notStartedTogether(
+          [
+            asked,
+            sent(1),
+            answered(1),
+            asked,
+            sent(2),
+            answered(2),
+            asked,
+            sent(3),
+            answered(3),
+            asked,
+            sent(4),
+            answered(4),
+          ],
+          [1, 3],
+        ),
+      ).toMatch(/group of 3 read\(s\) asked for 1 connection\(s\)/);
+    });
+
+    it('refuses a group whose last read asked after the first answer', () => {
+      expect(
+        notStartedTogether(
+          [
+            asked,
+            sent(1),
+            asked,
+            sent(2),
+            answered(1),
+            asked,
+            sent(3),
+            answered(2),
+            answered(3),
+          ],
+          [3],
+        ),
+      ).toMatch(/group of 3 read\(s\) asked for 2 connection\(s\)/);
+    });
+  });
+});

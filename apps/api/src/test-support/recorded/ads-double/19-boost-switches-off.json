@@ -13,15 +13,23 @@
             "$oid": "670000000000000000000001"
           },
           "action": "daily_checkin",
-          "conversion_id": 0,
+          "conversion_id": {
+            "$numberInt": "0"
+          },
           "createdAt": {
-            "$date": "2026-12-02T02:30:00Z"
+            "$date": {
+              "$numberLong": "1796178600000"
+            }
           },
           "idempotency_key": "daily_checkin:6500000000000000000000a1:2026-12-02",
-          "point": 35,
+          "point": {
+            "$numberInt": "35"
+          },
           "type": "add",
           "updatedAt": {
-            "$date": "2026-12-02T02:30:00Z"
+            "$date": {
+              "$numberLong": "1796178600000"
+            }
           },
           "user_id": {
             "$oid": "6500000000000000000000a1"
