@@ -1,68 +1,58 @@
 import { Types } from 'mongoose';
 
-import {
-  ReauthProofPort,
-  type ReauthProofIssue,
-  type ReauthProofRow,
-  type ReauthProofSpend,
-} from '../reauth-proof.port';
+import { mongoFilterMatches } from 'src/test-support/mongo-filter-match';
 
 type Row = Record<string, unknown> & { _id: Types.ObjectId };
-
-const isDate = (value: unknown): value is Date => value instanceof Date;
+type Filter = Record<string, unknown>;
 
 /**
- * #6399 Part 5: an in-memory `ReauthProofPort` for the shared contract in CI.
- * It compares as MongoDB does, never casting: a member id matches only an
- * equal ObjectId and a date bound only a stored `Date`. The proof hash is
- * unique, as the store's index makes it, and a repeat is refused with
- * MongoDB's duplicate-key error.
+ * #6399 Part 5 (fix round 1): an in-memory stand-in for the `ReauthProof`
+ * model, so the shipped `MongoReauthProofAdapter` runs the shared contract in
+ * CI. It answers only the two calls the adapter sends and reads every filter
+ * with `mongoFilterMatches`, so a dropped or widened predicate changes what
+ * the spend finds, as on MongoDB (it never casts: a member id matches only an
+ * equal ObjectId and a bound only a stored `Date`).
+ *
+ * The proof hash is unique, as the store's index makes it, and a repeat is
+ * refused with MongoDB's duplicate-key error. The spend finishes its write
+ * before it yields, as one MongoDB write is atomic for its row, and answers
+ * the document after it.
  */
-export class FakeReauthProof extends ReauthProofPort {
+export class FakeReauthProofModel {
+  /** Set to make every call fail, as a store that refuses it. */
   fail: Error | null = null;
 
-  constructor(readonly rows: Row[] = []) {
-    super();
-  }
+  constructor(readonly rows: Row[] = []) {}
 
-  async insertIssued(proof: ReauthProofIssue): Promise<void> {
+  async create(doc: Filter) {
     if (this.fail) throw this.fail;
-    if (this.rows.some((row) => row.proof_hash === proof.proofHash)) {
+    if (this.rows.some((row) => row.proof_hash === doc.proof_hash)) {
       throw Object.assign(new Error('E11000 duplicate key error'), {
         name: 'MongoServerError',
         code: 11000,
       });
     }
-    this.rows.push({
-      _id: new Types.ObjectId(),
-      proof_hash: proof.proofHash,
-      user_id: proof.userId,
-      purpose: proof.purpose,
-      method: proof.method,
-      subject_hash: proof.subjectHash,
-      status: 'issued',
-      issued_at: proof.issuedAt,
-      expires_at: proof.expiresAt,
-    });
+    this.rows.push({ _id: new Types.ObjectId(), ...doc });
   }
 
-  async spend(spend: ReauthProofSpend): Promise<ReauthProofRow | null> {
-    if (this.fail) throw this.fail;
-    const row = this.rows.find(
-      (stored) =>
-        stored.proof_hash === spend.proofHash &&
-        stored.user_id instanceof Types.ObjectId &&
-        stored.user_id.equals(spend.userId) &&
-        stored.purpose === spend.purpose &&
-        stored.status === 'issued' &&
-        isDate(stored.expires_at) &&
-        stored.expires_at.getTime() > spend.now.getTime() &&
-        (!spend.issuedAfter ||
-          (isDate(stored.issued_at) &&
-            stored.issued_at.getTime() >= spend.issuedAfter.getTime())),
-    );
-    if (!row) return null;
-    Object.assign(row, { status: 'consumed', consumed_at: spend.now });
-    return { ...row } as unknown as ReauthProofRow;
+  findOneAndUpdate(
+    filter: Filter,
+    update: { $set: Filter },
+    options: { returnDocument?: 'before' | 'after' } = {},
+  ) {
+    return {
+      exec: async () => {
+        if (this.fail) throw this.fail;
+        const row = this.rows.find((stored) =>
+          mongoFilterMatches(stored, filter),
+        );
+        if (!row) return null;
+        const before = { ...row };
+        Object.assign(row, update.$set);
+        const answered =
+          options.returnDocument === 'after' ? { ...row } : before;
+        return { toObject: () => answered };
+      },
+    };
   }
 }

@@ -165,8 +165,11 @@ export function describeReauthProofPortContract(
         expect(answer?.status).toBe('consumed');
       });
 
-      it('spends a proof of any issue time without issuedAfter', async () => {
-        await seed(proof({ issued_at: at(-60 * MINUTE) }));
+      it.each([
+        ['an old issue time', { issued_at: at(-60 * MINUTE) }],
+        ['no issue time', { issued_at: undefined }],
+      ])('spends a proof with %s without issuedAfter', async (_, fields) => {
+        await seed(proof(fields));
         expect(await harness.port().spend(SPEND)).not.toBeNull();
       });
 
@@ -176,6 +179,8 @@ export function describeReauthProofPortContract(
         ['for another purpose', { purpose: 'email_change' }, {}],
         ['with another hash', { proof_hash: 'proof-hash-target-2' }, {}],
         ['already consumed', { status: 'consumed', consumed_at: at(-1) }, {}],
+        ['without a status', { status: undefined }, {}],
+        ['with a null status', { status: null }, {}],
         ['expiring at now', { expires_at: NOW }, {}],
         ['without an expiry', { expires_at: undefined }, {}],
         [

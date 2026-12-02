@@ -72,7 +72,7 @@ describeMongo('MongoReauthProofAdapter on a real replica set', () => {
   });
 
   it('keeps the collection name, the unique proof hash and the TTL expiry', async () => {
-    expect(model.collection.name).toBe(REAUTH_PROOF_COLLECTION);
+    expect(model.collection.name).toBe('reauth_proofs');
     const indexes = (await model.collection.indexes()).map(
       ({ name, key, unique, expireAfterSeconds }) => ({
         name,

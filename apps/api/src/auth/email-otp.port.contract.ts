@@ -103,6 +103,19 @@ export function describeEmailOtpPortContract(
         expect(portFields(answer)).toStrictEqual(spent);
       });
 
+      it('answers the schema defaults for the fields the row lacks', async () => {
+        const bare = row({
+          attempts: undefined,
+          failedTotal: undefined,
+          lockedUntil: undefined,
+          verified: undefined,
+        });
+        await seed(bare);
+        const answer = await harness.port().findByEmail(ADDRESS);
+        expect(portFields(answer)).toStrictEqual(row());
+        await unchanged(bare);
+      });
+
       it('answers null for an address with no row, matching case exactly', async () => {
         await seed();
         expect(await harness.port().findByEmail(ADDRESS)).toBeNull();
@@ -126,6 +139,8 @@ export function describeEmailOtpPortContract(
         ['expiring at now', { expiresAt: NOW }],
         ['expired', { expiresAt: at(-1) }],
         ['without an expiry', { expiresAt: undefined }],
+        ['without a verified state', { verified: undefined }],
+        ['with a null verified state', { verified: null }],
         ['of another address', { email: 'member-address-fixture-2' }],
       ])('answers null for a row %s', async (_, fields) => {
         const stored = row(fields);
@@ -223,12 +238,23 @@ export function describeEmailOtpPortContract(
         ['expiring at now', { expiresAt: NOW }],
         ['without an expiry', { expiresAt: undefined }],
         ['without a stored attempt count', { attempts: undefined }],
+        ['without a verified state', { verified: undefined }],
+        ['with a null verified state', { verified: null }],
         ['of another address', { email: 'member-address-fixture-2' }],
       ])('writes nothing to a row %s', async (_, fields) => {
         const stored = row(fields);
         await seed(stored);
         expect(await harness.port().reserveGuess(ADDRESS, NOW, 5)).toBeNull();
         await unchanged(stored);
+      });
+
+      it('reserves against the limit it is given', async () => {
+        await seed(row({ attempts: 2 }));
+        expect(await harness.port().reserveGuess(ADDRESS, NOW, 2)).toBeNull();
+        await unchanged(row({ attempts: 2 }));
+        const answer = await harness.port().reserveGuess(ADDRESS, NOW, 3);
+        expect(portFields(answer)).toStrictEqual(row({ attempts: 3 }));
+        await unchanged(row({ attempts: 3 }));
       });
 
       it('reserves no more than the limit under concurrent calls', async () => {
