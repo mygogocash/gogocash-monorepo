@@ -1,0 +1,284 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-fee-rate/640531b00100000000000002",
+    "body": {
+      "global_max_cap_mode": "percent",
+      "global_max_cap_percent": 9.5,
+      "global_max_cap_currency": "thb",
+      "global_withdraw_currency": "usd"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1022",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"3fe-UG6XWAjU6bF41es5Qk8nKRnkY0w\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "640531b00100000000000002",
+      "system": 30,
+      "store": 70,
+      "minimum_withdraw": 100,
+      "minimum_withdraw_thb": 300,
+      "minimum_withdraw_usd": 10,
+      "fee_withdraw_thb": 20,
+      "fee_withdraw_usd": 1,
+      "max_cap": 500,
+      "withdraw_regions": [
+        {
+          "id": "th-thb",
+          "countryCode": "TH",
+          "currency": "THB",
+          "feeWithdraw": 20,
+          "minimumWithdraw": 300,
+          "max_cap_mode": "percent",
+          "max_cap_percent": 12,
+          "max_cap_amount": 0,
+          "max_cap_currency": "THB"
+        },
+        {
+          "id": "vn-vnd",
+          "countryCode": "VN",
+          "currency": "VND",
+          "feeWithdraw": 15000,
+          "minimumWithdraw": 200000,
+          "max_cap_mode": "fixed",
+          "max_cap_percent": 0,
+          "max_cap_amount": 900000,
+          "max_cap_currency": "VND"
+        }
+      ],
+      "global_max_cap_mode": "percent",
+      "global_max_cap_percent": 9.5,
+      "global_max_cap_amount": 1000,
+      "global_max_cap_currency": "THB",
+      "global_withdraw_fee": 2,
+      "global_minimum_withdraw": 20,
+      "global_withdraw_currency": "USD",
+      "withdraw_processing_days_min": 2,
+      "withdraw_processing_days_max": 7,
+      "referral_bonus_percent": 15,
+      "legacy_note": "a field the fee schema does not name",
+      "createdAt": "2026-10-01T03:00:00.000Z",
+      "updatedAt": "2026-11-15T10:23:00.000Z",
+      "__v": 0
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "feerates",
+        "filter": {
+          "_id": {
+            "$oid": "640531b00100000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "feerates",
+        "filter": {
+          "_id": {
+            "$oid": "640531b00100000000000002"
+          }
+        },
+        "update": {
+          "$setOnInsert": {
+            "createdAt": {
+              "$date": "2026-11-15T10:23:00.000Z"
+            },
+            "__v": 0,
+            "withdraw_regions": [],
+            "global_max_cap_amount": 0,
+            "withdraw_processing_days_min": 3,
+            "withdraw_processing_days_max": 5,
+            "referral_bonus_percent": 10
+          },
+          "$set": {
+            "global_max_cap_percent": 9.5,
+            "global_max_cap_mode": "percent",
+            "global_max_cap_currency": "THB",
+            "global_withdraw_currency": "USD",
+            "updatedAt": {
+              "$date": "2026-11-15T10:23:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T10:23:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "fee_rate.updated",
+          "entity_type": "fee_rate",
+          "entity_id": "640531b00100000000000002",
+          "summary": "Fee structure: Max cap type fixed <U+2192> percent; Max cap 0% <U+2192> 9.5%; Max cap currency USD <U+2192> THB",
+          "metadata": {
+            "actor_role": "superadmin",
+            "changes": [
+              {
+                "field": "global_max_cap_mode",
+                "from": "fixed",
+                "to": "percent"
+              },
+              {
+                "field": "global_max_cap_percent",
+                "from": 0,
+                "to": 9.5,
+                "from_unit": "%",
+                "to_unit": "%"
+              },
+              {
+                "field": "global_max_cap_currency",
+                "from": "USD",
+                "to": "THB"
+              }
+            ]
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ],
+    "rows": {
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af988040604000503000001"
+            },
+            "action": "fee_rate.updated",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "actor_type": "admin",
+            "entity_id": "640531b00100000000000002",
+            "entity_type": "fee_rate",
+            "metadata": {
+              "actor_role": "superadmin",
+              "changes": [
+                {
+                  "field": "global_max_cap_mode",
+                  "from": "fixed",
+                  "to": "percent"
+                },
+                {
+                  "field": "global_max_cap_percent",
+                  "from": 0,
+                  "from_unit": "%",
+                  "to": 9.5,
+                  "to_unit": "%"
+                },
+                {
+                  "field": "global_max_cap_currency",
+                  "from": "USD",
+                  "to": "THB"
+                }
+              ]
+            },
+            "occurred_at": {
+              "$date": "2026-11-15T10:23:00.000Z"
+            },
+            "summary": "Fee structure: Max cap type fixed <U+2192> percent; Max cap 0% <U+2192> 9.5%; Max cap currency USD <U+2192> THB"
+          }
+        }
+      ],
+      "feerates": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640531b00100000000000002"
+            },
+            "createdAt": {
+              "$date": "2026-10-01T03:00:00.000Z"
+            },
+            "fee_withdraw_thb": 20,
+            "fee_withdraw_usd": 1,
+            "global_max_cap_amount": 1000,
+            "global_max_cap_currency": "THB",
+            "global_max_cap_mode": "percent",
+            "global_max_cap_percent": 9.5,
+            "global_minimum_withdraw": 20,
+            "global_withdraw_currency": "USD",
+            "global_withdraw_fee": 2,
+            "legacy_note": "a field the fee schema does not name",
+            "max_cap": 500,
+            "minimum_withdraw": 100,
+            "minimum_withdraw_thb": 300,
+            "minimum_withdraw_usd": 10,
+            "referral_bonus_percent": 15,
+            "store": 70,
+            "system": 30,
+            "updatedAt": {
+              "$date": "2026-11-15T10:23:00.000Z"
+            },
+            "withdraw_processing_days_max": 7,
+            "withdraw_processing_days_min": 2,
+            "withdraw_regions": [
+              {
+                "countryCode": "TH",
+                "currency": "THB",
+                "feeWithdraw": 20,
+                "id": "th-thb",
+                "max_cap_amount": 0,
+                "max_cap_currency": "THB",
+                "max_cap_mode": "percent",
+                "max_cap_percent": 12,
+                "minimumWithdraw": 300
+              },
+              {
+                "countryCode": "VN",
+                "currency": "VND",
+                "feeWithdraw": 15000,
+                "id": "vn-vnd",
+                "max_cap_amount": 900000,
+                "max_cap_currency": "VND",
+                "max_cap_mode": "fixed",
+                "max_cap_percent": 0,
+                "minimumWithdraw": 200000
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "calls": [],
+    "logs": [],
+    "failures": []
+  }
+}
