@@ -108,7 +108,7 @@ function errorCode(error: unknown): string {
  *
  * Every read and write of the inbox and the two ledgers goes through
  * `ResendWebhookPort` (#6400 Parts 3 and 25a); only the address mark still
- * takes the member model, until #6399.
+ * takes the member model, until #6400 Part 25b.
  *
  * The ledger write is a `$min` of the outcome's time, so applying it twice
  * changes nothing; a crash between the write and the record is safe, because

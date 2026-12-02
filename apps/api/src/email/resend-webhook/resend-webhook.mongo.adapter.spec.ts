@@ -208,6 +208,20 @@ describe('MongoResendWebhookAdapter queries', () => {
       },
     );
 
+    it('findMemberSend: a store failure is rethrown as it came', async () => {
+      const down = new Error('down');
+      const lean = jest.fn().mockRejectedValue(down);
+      const notification = {
+        findOne: jest.fn(() => ({ select: jest.fn(() => ({ lean })) })),
+      };
+      const port = new MongoResendWebhookAdapter(
+        {} as never,
+        notification as never,
+        {} as never,
+      );
+      await expect(port.findMemberSend('em-1')).rejects.toBe(down);
+    });
+
     it('findMemberSend: findOne(filter) on the member ledger, select the three fields, then lean, with no exec', async () => {
       const row = { _id: 'r1', user_id: 'u1' };
       const lean = jest.fn().mockResolvedValue(row);

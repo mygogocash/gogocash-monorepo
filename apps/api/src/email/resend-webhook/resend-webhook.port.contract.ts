@@ -291,6 +291,12 @@ function ledgerRow(overrides: Record<string, unknown> = {}) {
   };
 }
 
+function ledgerRowWithoutStatus() {
+  const row: Record<string, unknown> = ledgerRow();
+  delete row.status;
+  return row;
+}
+
 const bounced = (
   overrides: Partial<ResendLedgerOutcome> = {},
 ): ResendLedgerOutcome => ({
@@ -405,6 +411,106 @@ export function describeResendWebhookLedgerContract(
         });
       });
 
+      it('replaces a stored detail with a later non-empty one, whichever of the two sorts first', async () => {
+        await h.storeLedgerRow(
+          own,
+          ledgerRow({
+            provider_outcome: {
+              bounced_at: T0,
+              bounce_type: 'Permanent',
+              bounce_sub_type: 'General',
+            },
+          }),
+        );
+        await expect(
+          write('em-ledger-1', {
+            field: 'bounced_at',
+            at: LATER,
+            bounceType: 'Transient',
+            bounceSubType: 'MailboxFull',
+          }),
+        ).resolves.toBe('matched');
+        expect((await h.ledgerRows(own))[0].provider_outcome).toEqual({
+          bounced_at: T0,
+          bounce_type: 'Transient',
+          bounce_sub_type: 'MailboxFull',
+        });
+
+        await write('em-ledger-1', {
+          field: 'bounced_at',
+          at: LATER,
+          bounceType: 'Permanent',
+          bounceSubType: 'General',
+        });
+        expect((await h.ledgerRows(own))[0].provider_outcome).toEqual({
+          bounced_at: T0,
+          bounce_type: 'Permanent',
+          bounce_sub_type: 'General',
+        });
+      });
+
+      it('replaces a stored failure reason and a stored suppression type with a later one', async () => {
+        await h.storeLedgerRow(
+          own,
+          ledgerRow({
+            provider_outcome: {
+              failed_at: T0,
+              failed_reason: 'reached_daily_quota',
+              suppressed_at: T0,
+              suppressed_type: 'OnAccountSuppressionList',
+            },
+          }),
+        );
+        await write('em-ledger-1', {
+          field: 'failed_at',
+          at: LATER,
+          failedReason: 'a_b_reason',
+        });
+        await write('em-ledger-1', {
+          field: 'suppressed_at',
+          at: LATER,
+          suppressedType: 'a_b_type',
+        });
+        expect((await h.ledgerRows(own))[0].provider_outcome).toEqual({
+          failed_at: T0,
+          failed_reason: 'a_b_reason',
+          suppressed_at: T0,
+          suppressed_type: 'a_b_type',
+        });
+      });
+
+      it.each([
+        ['no status', ledgerRowWithoutStatus],
+        ['another status', () => ledgerRow({ status: 'failed' })],
+      ])(
+        'matches the email row whatever its delivery status (%s)',
+        async (_label, make) => {
+          const row = make();
+          await h.storeLedgerRow(own, row);
+          await expect(write('em-ledger-1', bounced())).resolves.toBe(
+            'matched',
+          );
+          expect(await h.ledgerRows(own)).toEqual([
+            {
+              ...row,
+              provider_outcome: {
+                bounced_at: T0,
+                bounce_type: 'Permanent',
+                bounce_sub_type: 'General',
+              },
+              updatedAt: expect.any(Date),
+            },
+          ]);
+        },
+      );
+
+      it('throws and leaves the row as it was when its provider_outcome is null', async () => {
+        const row = ledgerRow({ provider_outcome: null });
+        await h.storeLedgerRow(own, row);
+        await expect(write('em-ledger-1', bounced())).rejects.toThrow();
+        expect(await h.ledgerRows(own)).toEqual([row]);
+      });
+
       it('matches only an email row: a row with the message id on another channel answers unmatched and stays as it was', async () => {
         const push = ledgerRow({ channel: 'push' });
         await h.storeLedgerRow(own, push);
@@ -486,9 +592,9 @@ export function describeResendWebhookLedgerContract(
           provider_message_id: 'em-ledger-1',
         };
         await h.storeLedgerRow('notification', row);
-        await expect(h.port().findMemberSend('em-ledger-1')).resolves.toEqual({
-          _id: row._id,
-        });
+        await expect(
+          h.port().findMemberSend('em-ledger-1'),
+        ).resolves.toStrictEqual({ _id: row._id });
       });
 
       it('answers null for a row on another channel, another message id, or no row', async () => {

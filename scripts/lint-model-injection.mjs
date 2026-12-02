@@ -810,8 +810,8 @@ export const EXCEPTIONS = Object.freeze([
   {
     file: 'email/resend-webhook/resend-webhook.service.ts',
     call: '@InjectModel(User.name)',
-    ticket: '#6399',
-    why: "A hard bounce or complaint marks the member's address undeliverable through markEmailUndeliverable, which takes the member model. User moves behind the layer in #6399.",
+    ticket: '#6400',
+    why: "A hard bounce or complaint marks the member's address undeliverable through markEmailUndeliverable in email/email-undeliverable.ts, which takes the member model. It moves behind the layer in #6400 Part 25b.",
   },
 ]);
 

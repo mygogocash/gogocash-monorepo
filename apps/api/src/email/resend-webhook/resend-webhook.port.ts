@@ -13,7 +13,7 @@ import type { RESEND_OUTCOME_FIELDS } from './resend-webhook-event';
  * and ops-alert modules; by the founder decision of 18 Nov 2026 (#6402
  * question 2, option A) the webhook reaches them through its own adapter,
  * call for call. The member's address mark belongs to the user module and
- * stays in the service until #6399.
+ * stays in the service until #6400 Part 25b.
  *
  * Every method is a query the service sent before the move, call for call.
  * None runs in a transaction, so none takes a token.

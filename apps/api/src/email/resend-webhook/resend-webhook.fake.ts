@@ -99,6 +99,14 @@ export class FakeResendWebhookStore extends ResendWebhookPort {
     const index = ledger.findIndex((r) => isEmailRow(r, providerMessageId));
     if (index < 0) return 'unmatched';
     const row = ledger[index];
+    // Only an absent field is `{}`. A stored null is not an object, so
+    // MongoDB refuses to create a field inside it (code 28) and the row stays.
+    if (row.provider_outcome === null) {
+      throw Object.assign(
+        new Error('Cannot create field in element {provider_outcome: null}'),
+        { name: 'MongoServerError', code: 28 },
+      );
+    }
     const stored = (row.provider_outcome ?? {}) as Row;
     const next: Row = { ...stored };
     const current = stored[outcome.field];
