@@ -1,0 +1,44 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/withdraw/methods/64050c000000000000000004",
+    "body": {
+      "account_no": "7777777777",
+      "account_name": "Synthetic Holder Twelve",
+      "bank_name": "Synthetic Bank",
+      "bank_code": "000",
+      "is_default": true
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "143",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8f-vUNyFkvobL2MhfHj6lNeDZqOARo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-11-15T14:32:00.000Z",
+      "path": "/withdraw/methods/64050c000000000000000004"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find withdrawmethods {\"find\":\"withdrawmethods\",\"filter\":{\"_id\":{\"$oid\":\"64050c000000000000000004\"},\"user_id\":{\"$oid\":\"64052b00000000000000000c\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /withdraw/methods/64050c000000000000000004 -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "balanceGate": []
+  }
+}
