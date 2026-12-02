@@ -2160,6 +2160,7 @@ export function describePolicyAggregatePortContract(
             lease_expires_at: NEW_LEASE,
             updatedAt: expect.any(Date),
           };
+          expectExactPortRow(answer, Object.keys(expected));
           expect(answer).toEqual(expected);
           expect(
             plain((await commands()).find((row) => row.request_key === KEY)!),
@@ -2181,9 +2182,10 @@ export function describePolicyAggregatePortContract(
           }
         });
 
-        it('leaves a planned object key, an upload state, an upload state stored null, another payload, another attempt and every other status', async () => {
+        it('leaves a planned object key, an object key stored null, an upload state, an upload state stored null, another payload, another attempt and every other status', async () => {
           for (const stored of [
             command({ planned_asset: { object_key: 'k' } }),
+            command({ planned_asset: { object_key: null } }),
             command({ upload_state: 'confirmed' }),
             command({ upload_state: null }),
             command({ payload_hash: 'c'.repeat(64) }),
@@ -2217,6 +2219,7 @@ export function describePolicyAggregatePortContract(
             lease_expires_at: NEW_LEASE,
             updatedAt: expect.any(Date),
           };
+          expectExactPortRow(answer, Object.keys(expected));
           expect(answer).toEqual(expected);
           expect(
             plain((await commands()).find((row) => row.request_key === KEY)!),
