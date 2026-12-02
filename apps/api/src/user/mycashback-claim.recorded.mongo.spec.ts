@@ -57,6 +57,7 @@ const OTPS = 'mycashbackclaimotps';
 const USERS = 'users';
 const ACCOUNTS = 'usermycashbacks';
 const BROKEN_ACCOUNTS = 'p12_failing_usermycashbacks';
+const BROKEN_OTPS = 'p12_failing_mycashbackclaimotps';
 const DB_PREFIX = 'user_mycashback_claim_p12_';
 
 const oid = (hex: string) => new Types.ObjectId(hex);
@@ -150,7 +151,10 @@ describeLocalMongo('#6399 Part 12 member MyCashback claim recordings', () => {
   let userModel: Model<User>;
   let accountModel: Model<UserMyCashback>;
   let brokenAccountModel: Model<UserMyCashback>;
+  let brokenOtpModel: Model<MyCashbackClaimOtp>;
   let raceUserModel: Model<User>;
+  let holderReadFailsUserModel: Model<User>;
+  let deleteFailsOtpModel: Model<MyCashbackClaimOtp>;
   let codeHash: string;
   let commands: unknown[];
   let raceArmed = false;
@@ -160,7 +164,7 @@ describeLocalMongo('#6399 Part 12 member MyCashback claim recordings', () => {
 
   const commandLog = mongoCommandLog(
     () => connection,
-    [OTPS, USERS, ACCOUNTS, BROKEN_ACCOUNTS],
+    [OTPS, USERS, ACCOUNTS, BROKEN_ACCOUNTS, BROKEN_OTPS],
   );
 
   const replay = recordedServiceCalls(
@@ -249,8 +253,8 @@ describeLocalMongo('#6399 Part 12 member MyCashback claim recordings', () => {
     await userModel.createIndexes();
     await accountModel.createIndexes();
     // MongoDB refuses `$ne` in a partial index, so the schema's one-live-code
-    // index cannot be built on any server: production has every other claim
-    // code index and not that one. The recordings run on the same set.
+    // index cannot be built on any server. The recordings run on every other
+    // claim code index the schema declares.
     const refused: string[] = [];
     for (const [key, options] of MyCashbackClaimOtpSchema.indexes()) {
       try {
@@ -271,6 +275,42 @@ describeLocalMongo('#6399 Part 12 member MyCashback claim recordings', () => {
       'RecordedFailingUserMyCashback',
       UserMyCashbackSchema,
       BROKEN_ACCOUNTS,
+    );
+
+    await createFailingView(connection, OTPS, BROKEN_OTPS);
+    brokenOtpModel = connection.model<MyCashbackClaimOtp>(
+      'RecordedFailingMyCashbackClaimOtp',
+      MyCashbackClaimOtpSchema,
+      BROKEN_OTPS,
+    );
+
+    // The same `users` collection, where only the link holder read fails. The
+    // service's other `users` reads filter on `_id` and are not touched.
+    const holderReadSchema = UserSchema.clone();
+    holderReadSchema.pre('findOne', function () {
+      const query = this as unknown as {
+        getFilter: () => Record<string, unknown>;
+      };
+      if ('mycashback_linked_ids' in query.getFilter()) {
+        throw new Error('synthetic holder read failure');
+      }
+    });
+    holderReadFailsUserModel = connection.model<User>(
+      'RecordedHolderReadFailsUser',
+      holderReadSchema,
+      USERS,
+    );
+
+    // The same code collection, where only a delete fails: a validator cannot
+    // refuse a delete, so a hook stands in for the store.
+    const deleteFailsSchema = MyCashbackClaimOtpSchema.clone();
+    deleteFailsSchema.pre('deleteOne', function () {
+      throw new Error('synthetic code delete failure');
+    });
+    deleteFailsOtpModel = connection.model<MyCashbackClaimOtp>(
+      'RecordedDeleteFailsMyCashbackClaimOtp',
+      deleteFailsSchema,
+      OTPS,
     );
 
     // The same `users` collection, with one hook: after the holder check for
@@ -356,13 +396,17 @@ describeLocalMongo('#6399 Part 12 member MyCashback claim recordings', () => {
     models: {
       users?: Model<User>;
       accounts?: Model<UserMyCashback>;
+      otps?: Model<MyCashbackClaimOtp>;
     } = {},
   ): Promise<MyCashbackClaimService> {
     const users = models.users ?? userModel;
     const testing = await Test.createTestingModule({
       providers: [
         MyCashbackClaimService,
-        { provide: getModelToken(MyCashbackClaimOtp.name), useValue: otpModel },
+        {
+          provide: getModelToken(MyCashbackClaimOtp.name),
+          useValue: models.otps ?? otpModel,
+        },
         { provide: getModelToken(User.name), useValue: users },
         {
           provide: getModelToken(UserMyCashback.name),
@@ -448,6 +492,7 @@ describeLocalMongo('#6399 Part 12 member MyCashback claim recordings', () => {
     models?: {
       users?: () => Model<User>;
       accounts?: () => Model<UserMyCashback>;
+      otps?: () => Model<MyCashbackClaimOtp>;
     };
     before?: () => void;
   };
@@ -465,6 +510,7 @@ describeLocalMongo('#6399 Part 12 member MyCashback claim recordings', () => {
           const service = await serviceWith({
             users: definition.models?.users?.(),
             accounts: definition.models?.accounts?.(),
+            otps: definition.models?.otps?.(),
           });
           if (definition.gate === 'lifted') liftClosedGate();
           definition.before?.();
@@ -648,6 +694,22 @@ describeLocalMongo('#6399 Part 12 member MyCashback claim recordings', () => {
     },
   });
 
+  step({
+    name: '21x-request-send-certainly-failed-and-the-code-delete-fails',
+    method: 'requestEmailClaim',
+    gate: 'lifted',
+    args: [memberId, ADDRESS],
+    seed: async () => {
+      await seedMember();
+      await seedAccounts([{ _id: ACCOUNT_A, email: ADDRESS }]);
+    },
+    models: { otps: () => deleteFailsOtpModel },
+    before: () =>
+      emailService.sendOtp.mockRejectedValue(
+        new EmailDeliveryError('rejected'),
+      ),
+  });
+
   // Verifying the emailed code and linking the accounts.
   step({
     name: '30-verify-no-code',
@@ -710,6 +772,17 @@ describeLocalMongo('#6399 Part 12 member MyCashback claim recordings', () => {
     },
   });
   step({
+    name: '35x-verify-wrong-code-counter-write-fails',
+    method: 'verifyEmailClaim',
+    gate: 'lifted',
+    args: [memberId, ADDRESS, WRONG_CODE],
+    seed: async () => {
+      await seedMember();
+      await seedCode({ attempts: 2 });
+      await refuseWritesTo(OTPS);
+    },
+  });
+  step({
     name: '36-verify-links-new-keeps-held-and-refuses-taken-accounts',
     method: 'verifyEmailClaim',
     gate: 'lifted',
@@ -746,6 +819,25 @@ describeLocalMongo('#6399 Part 12 member MyCashback claim recordings', () => {
     },
   });
   step({
+    name: '37x-verify-lost-race-does-not-stop-the-account-after-it',
+    method: 'verifyEmailClaim',
+    gate: 'lifted',
+    args: [memberId, ADDRESS, CODE],
+    seed: async () => {
+      await seedMember();
+      // C comes first, so the account after the refusal must still link.
+      await seedAccounts([
+        { _id: ACCOUNT_C, email: ADDRESS },
+        { _id: ACCOUNT_A, email: ADDRESS },
+      ]);
+      await seedCode();
+    },
+    models: { users: () => raceUserModel },
+    before: () => {
+      raceArmed = true;
+    },
+  });
+  step({
     name: '38-verify-link-write-fails-and-the-code-stays-unspent',
     method: 'verifyEmailClaim',
     gate: 'lifted',
@@ -766,6 +858,43 @@ describeLocalMongo('#6399 Part 12 member MyCashback claim recordings', () => {
       await seedMember();
       await seedCode();
     },
+  });
+
+  step({
+    name: '39x-verify-consume-write-fails-and-the-code-stays-unspent',
+    method: 'verifyEmailClaim',
+    gate: 'lifted',
+    args: [memberId, ADDRESS, CODE],
+    seed: async () => {
+      await seedMember();
+      await seedAccounts([{ _id: ACCOUNT_A, email: ADDRESS }]);
+      await seedCode();
+      await refuseWritesTo(OTPS);
+    },
+  });
+  step({
+    name: '39y-verify-holder-read-fails',
+    method: 'verifyEmailClaim',
+    gate: 'lifted',
+    args: [memberId, ADDRESS, CODE],
+    seed: async () => {
+      await seedMember();
+      await seedAccounts([{ _id: ACCOUNT_A, email: ADDRESS }]);
+      await seedCode();
+    },
+    models: { users: () => holderReadFailsUserModel },
+  });
+  step({
+    name: '39z-verify-code-read-fails',
+    method: 'verifyEmailClaim',
+    gate: 'lifted',
+    args: [memberId, ADDRESS, CODE],
+    seed: async () => {
+      await seedMember();
+      await seedAccounts([{ _id: ACCOUNT_A, email: ADDRESS }]);
+      await seedCode();
+    },
+    models: { otps: () => brokenOtpModel },
   });
 
   // Claiming with a phone proven through Firebase.
