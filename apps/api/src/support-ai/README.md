@@ -52,7 +52,6 @@ Saved drafts are deleted after 90 days (they hold customer text).
 ## What's left before go-live
 
 1. Test the AI on 46 real past chats and fix wrong answers (needs the key).
-2. Add the owner's Notion Q&A to the knowledge folder.
-3. Your team: move to Cloudflare + Neon, run the Postgres migration
+2. Your team: move to Cloudflare + Neon, run the Postgres migration
    `0043_support_ai.sql` (check its number against other open migrations),
    then switch it on in preview, then production.
