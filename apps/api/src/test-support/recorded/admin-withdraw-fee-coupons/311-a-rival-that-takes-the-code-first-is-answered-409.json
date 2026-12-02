@@ -1,0 +1,140 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/withdraw-fee-coupons",
+    "body": {
+      "code": "NEWTEN",
+      "name": "New ten percent",
+      "discount_mode": "percent",
+      "discount_value": 10,
+      "start_at": "2099-11-20T00:00:00.000Z",
+      "end_at": "2099-12-20T00:00:00.000Z",
+      "unlimited_quantity": false,
+      "quantity": 40
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "140",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8c-4qNXh+mDZC9jIvJSyw6S+CmqK6A\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "Coupon code NEWTEN already exists",
+      "timestamp": "2099-11-15T10:11:00.000Z",
+      "path": "/admin/withdraw-fee-coupons"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "withdraw_fee_coupons",
+        "document": {
+          "code": "NEWTEN",
+          "name": "New ten percent",
+          "discount_mode": "percent",
+          "discount_value": 10,
+          "currency": "THB",
+          "start_at": {
+            "$date": "2099-11-20T00:00:00.000Z"
+          },
+          "end_at": {
+            "$date": "2099-12-20T00:00:00.000Z"
+          },
+          "disabled": false,
+          "quantity": 40,
+          "quantity_used": 0,
+          "unlimited_quantity": false,
+          "usage_per_user": 1,
+          "applies_to": [
+            "bank_transfer"
+          ],
+          "createdAt": {
+            "$date": "2099-11-15T10:11:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-11-15T10:11:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "starts a transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "wire": [
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}",
+      "insert withdraw_fee_coupons {\"insert\":\"withdraw_fee_coupons\",\"documents\":[{\"code\":\"NEWTEN\",\"name\":\"New ten percent\",\"discount_mode\":\"percent\",\"discount_value\":10,\"currency\":\"THB\",\"start_at\":{\"$date\":\"2099-11-20T00:00:00.000Z\"},\"end_at\":{\"$date\":\"2099-12-20T00:00:00.000Z\"},\"disabled\":false,\"quantity\":40,\"quantity_used\":0,\"unlimited_quantity\":false,\"usage_per_user\":1,\"applies_to\":[\"bank_transfer\"],\"_id\":{\"$oid\":\"f448efb401030a0103000001\"},\"createdAt\":{\"$date\":\"2099-11-15T10:11:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T10:11:00.000Z\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false,\"startTransaction\":true}"
+    ],
+    "rows": {
+      "withdraw_fee_coupons": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "13a00800000000000000001e"
+            },
+            "applies_to": [
+              "bank_transfer"
+            ],
+            "code": "NEWTEN",
+            "createdAt": {
+              "$date": "2099-11-02T11:00:00.000Z"
+            },
+            "currency": "THB",
+            "description": "Synthetic description 30",
+            "disabled": false,
+            "discount_mode": "percent",
+            "discount_value": 10,
+            "end_at": {
+              "$date": "2099-12-31T00:00:00.000Z"
+            },
+            "min_withdraw_amount": 100,
+            "name": "Rival coupon",
+            "quantity": 50,
+            "quantity_used": 0,
+            "start_at": {
+              "$date": "2099-11-01T00:00:00.000Z"
+            },
+            "unlimited_quantity": false,
+            "updatedAt": {
+              "$date": "2099-11-02T11:00:00.000Z"
+            },
+            "usage_per_user": 1
+          }
+        }
+      ]
+    },
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/withdraw-fee-coupons -> 409: Coupon code NEWTEN already exists",
+          "ConflictException: Coupon code NEWTEN already exists"
+        ]
+      }
+    ],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": []
+  }
+}
