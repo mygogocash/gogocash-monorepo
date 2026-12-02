@@ -767,6 +767,22 @@ test("lockfile > minimatch > no copy in the vulnerable >= 7.0.0 < 11.0.1 range (
   );
 });
 
+// Trivy filesystem scan, 2 Dec 2026: CVE-2026-140008 (quadratic compile time
+// for long wildcard patterns) is fixed in 11.0.7. Main's root copy was 11.0.3,
+// so "DevSecOps / Release readiness" was red on main and on every PR.
+test("lockfile > minimatch > no 11.x copy below 11.0.7 (CVE-2026-140008)", () => {
+  const vulnerable = lockEntriesFor("minimatch").filter(
+    ({ version }) =>
+      compareVersions(version, "11.0.0") >= 0 &&
+      compareVersions(version, "11.0.7") < 0,
+  );
+  assert.deepEqual(
+    vulnerable,
+    [],
+    "minimatch 11.0.0 to 11.0.6 compiles a long wildcard pattern in quadratic time (CVE-2026-140008). Keep the minimatch@>=7 <11.0.1 override on 11.0.7 or later and the root lock entry with it",
+  );
+});
+
 // The lockfile cannot see inside a bundle, so the glob version is the proxy.
 test("lockfile > glob > no copy in >= 10.0.0 < 14.0.3, which runs an unpatched minimatch (Dependabot #196)", () => {
   const vulnerable = lockEntriesFor("glob").filter(
