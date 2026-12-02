@@ -134,6 +134,8 @@ const SCHEMA_DEFAULTS = {
   base_payout: 0,
   bonus_payout: 0,
   flagged: false,
+  lifecycle_transition_version: 0,
+  quest_synthetic_reward: false,
 };
 
 /** The Involve row's provider tuple, written beside its legacy key. */
@@ -151,6 +153,16 @@ const INVOLVE_IMMUTABLE = {
 
 /** Every field the guard reads, as the guarded write would name them. */
 const WRITTEN = ['conversion_status', 'payout', 'offer_name'] as const;
+
+/** `row` without these fields, as `h.store` stores it (never as null). */
+function without(
+  row: Record<string, unknown>,
+  ...fields: string[]
+): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(row).filter(([field]) => !fields.includes(field)),
+  );
+}
 
 async function storedById(
   h: ConversionLifecycleContractHarness,
@@ -243,6 +255,29 @@ export function describeConversionLifecyclePortContract(
       expect(none).toBeNull();
     });
 
+    it('findLegacyConversionAsStored matches the provider key on every field: rows that differ in one field of it are never answered', async () => {
+      await h.store(...providerKeyDecoys());
+
+      const onlyDecoys = await h
+        .port()
+        .findLegacyConversionAsStored(PROVIDER_KEY);
+
+      expect(onlyDecoys).toBeNull();
+
+      await h.store(providerRow());
+
+      const read = await h.port().findLegacyConversionAsStored(PROVIDER_KEY);
+
+      expectPlainRow(read?.stored);
+      expectPlainRow(read?.row);
+      expect(read?.stored).toEqual(providerRow());
+      expect(read?.row).toMatchObject({
+        _id: PROVIDER_ID,
+        ...PROVIDER_KEY,
+        conversion_id: 7001,
+      });
+    });
+
     it('legacyConversionMatchesGuard is true only for the keyed row still matching the guard', async () => {
       await h.store(decoyRow(), providerRow());
       const port = h.port();
@@ -263,6 +298,24 @@ export function describeConversionLifecyclePortContract(
           { conversion_status: 'approved' },
         ),
       ).toBe(false);
+    });
+
+    it('legacyConversionMatchesGuard judges the whole provider key: rows that differ in one field of it and meet the guard never answer for a row that does not', async () => {
+      await h.store(
+        ...providerKeyDecoys(),
+        providerRow({ conversion_status: 'pending' }),
+      );
+      const port = h.port();
+      const guard = { conversion_status: 'approved' };
+
+      expect(await port.legacyConversionMatchesGuard(PROVIDER_KEY, guard)).toBe(
+        false,
+      );
+      expect(
+        await port.legacyConversionMatchesGuard(PROVIDER_KEY, {
+          conversion_status: 'pending',
+        }),
+      ).toBe(true);
     });
 
     it('legacyConversionStillAsRead matches an unchanged row by its stored types, missing as null and $-text literally', async () => {
@@ -366,6 +419,25 @@ export function describeConversionLifecyclePortContract(
 
       await h.reset();
       await h.store(legacyRow({ raw: { marker: 1, source: 'pull' } }));
+      expect(
+        await port.legacyConversionStillAsRead(LEGACY_KEY, readState),
+      ).toBe(false);
+    });
+
+    it('legacyConversionStillAsRead compares the embedded documents of an array in stored order too', async () => {
+      const port = h.port();
+      const readState = {
+        stored: legacyRow({ raw: [{ source: 'pull', marker: 1 }] }),
+        writtenFields: ['raw'],
+      };
+
+      await h.store(legacyRow({ raw: [{ source: 'pull', marker: 1 }] }));
+      expect(
+        await port.legacyConversionStillAsRead(LEGACY_KEY, readState),
+      ).toBe(true);
+
+      await h.reset();
+      await h.store(legacyRow({ raw: [{ marker: 1, source: 'pull' }] }));
       expect(
         await port.legacyConversionStillAsRead(LEGACY_KEY, readState),
       ).toBe(false);
@@ -495,6 +567,54 @@ export function describeConversionLifecyclePortContract(
       expect(await h.stored()).toEqual([legacyRow(INVOLVE_IDENTITY)]);
     });
 
+    it('upsertFirstLegacyConversion lets the unique-key refusal escape when only the merchant differs', async () => {
+      await h.store(legacyRow(INVOLVE_IDENTITY));
+
+      await expect(
+        h
+          .port()
+          .upsertFirstLegacyConversion(
+            LEGACY_KEY,
+            { ...INVOLVE_IMMUTABLE, merchant_id: 99 },
+            { conversion_status: 'rejected', payout: 0 },
+          ),
+      ).rejects.toMatchObject({ code: 11000 });
+      expect(await h.stored()).toEqual([legacyRow(INVOLVE_IDENTITY)]);
+    });
+
+    it('upsertFirstLegacyConversion leaves a row whose source, account or provider id alone differs untouched and inserts its own row', async () => {
+      for (const differing of [
+        { source: 'impact' },
+        { provider_account: 'involve-sg' },
+        { provider_conversion_id: '9002' },
+      ]) {
+        await h.reset();
+        await h.store(legacyRow(INVOLVE_IDENTITY));
+
+        await h
+          .port()
+          .upsertFirstLegacyConversion(
+            LEGACY_KEY,
+            { ...INVOLVE_IMMUTABLE, ...differing },
+            { conversion_status: 'rejected', payout: 0 },
+          );
+
+        const rows = await h.stored();
+        expect(rows).toHaveLength(2);
+        expect(await storedById(h, LEGACY_ID)).toEqual(
+          legacyRow(INVOLVE_IDENTITY),
+        );
+        expect(
+          rows.find((row) => !(row._id as Types.ObjectId).equals(LEGACY_ID)),
+        ).toMatchObject({
+          ...LEGACY_KEY,
+          ...INVOLVE_IMMUTABLE,
+          ...differing,
+          conversion_status: 'rejected',
+        });
+      }
+    });
+
     it('upsertFirstLegacyConversion refuses, as main does (#6501), to insert a key whose field is matched again among the immutable fields', async () => {
       await expect(
         h.port().upsertFirstLegacyConversion(PROVIDER_KEY, PROVIDER_KEY, {
@@ -534,6 +654,30 @@ export function describeConversionLifecyclePortContract(
         ...INVOLVE_IMMUTABLE,
         payout: 13,
       });
+    });
+
+    it('retryFirstLegacyConversion refuses a row where any one immutable field alone differs, and changes nothing', async () => {
+      const port = h.port();
+
+      for (const differing of [
+        { offer_id: 99 },
+        { merchant_id: 99 },
+        { source: 'impact' },
+        { provider_account: 'involve-sg' },
+        { provider_conversion_id: '9002' },
+      ]) {
+        await h.reset();
+        await h.store(legacyRow(INVOLVE_IDENTITY));
+
+        const refused = await port.retryFirstLegacyConversion(
+          LEGACY_KEY,
+          { ...INVOLVE_IMMUTABLE, ...differing },
+          { payout: 1 },
+        );
+
+        expect(refused).toBe(false);
+        expect(await h.stored()).toEqual([legacyRow(INVOLVE_IDENTITY)]);
+      }
     });
 
     it('updateLegacyConversion sets the fields on the keyed row while every condition holds', async () => {
@@ -619,6 +763,42 @@ export function describeConversionLifecyclePortContract(
 
       expect(updated).toBe(false);
       expect(await h.stored()).toEqual([providerRow({ user_id: null })]);
+    });
+
+    it('updateLegacyConversion backfills several first-written fields only while every one of them is still absent', async () => {
+      const port = h.port();
+      const set = {
+        conversion_status: 'pending',
+        user_id: new Types.ObjectId('68bf99fed9667685c1637608'),
+        adv_sub2: 'sub-2',
+      };
+      const absentFields = ['user_id', 'adv_sub2'];
+      const neitherSet = without(providerRow(), 'user_id');
+      const overtaken = [
+        // another writer set adv_sub2 only
+        { ...neitherSet, adv_sub2: 'rival-sub-2' },
+        // another writer set user_id only
+        providerRow(),
+      ];
+
+      for (const row of overtaken) {
+        await h.reset();
+        await h.store(row);
+
+        const updated = await port.updateLegacyConversion(PROVIDER_KEY, set, {
+          absentFields,
+        });
+
+        expect(updated).toBe(false);
+        expect(await h.stored()).toEqual([row]);
+      }
+
+      await h.reset();
+      await h.store(neitherSet);
+      expect(
+        await port.updateLegacyConversion(PROVIDER_KEY, set, { absentFields }),
+      ).toBe(true);
+      expect(await storedById(h, PROVIDER_ID)).toMatchObject(set);
     });
 
     it('updateLegacyConversion refuses a row whose first-written field is already set', async () => {

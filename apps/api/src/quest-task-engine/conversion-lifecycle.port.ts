@@ -22,6 +22,12 @@ export type LegacyConversionKey = Record<string, unknown>;
  * and the fields the write sets. A guarded write lands only while every one
  * of those fields, plus `updatedAt`, `conversion_status` and `payout`, still
  * holds the stored value (missing and null match each other).
+ *
+ * An embedded document is compared field by field in stored order, as
+ * MongoDB's `$eq` does: `{ a, b }` and `{ b, a }` differ, also inside an
+ * array. A store whose documents ignore key order (a `jsonb` column) must
+ * keep this rule, or say before the switch that it cannot; the contract's
+ * "in stored order" cases bind it.
  */
 export type LegacyReadState = {
   stored: LegacyConversionRow;
