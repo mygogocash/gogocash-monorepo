@@ -88,7 +88,7 @@ describe('AdminActivityService', () => {
   const REQUIRED_INPUT = {
     actor_type: 'admin' as const,
     actor_id: 'admin-1',
-    actor_label: 'ops@gogocash.com',
+    actor_label: 'Synthetic Admin 1',
     action: 'wallet.adjusted',
     entity_type: 'wallet_adjustment',
     entity_id: 'adjustment-1',

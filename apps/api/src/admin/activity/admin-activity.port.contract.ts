@@ -475,6 +475,28 @@ export function describeAdminActivityPortContract(
         await expect(h.port().countEvents(ALL)).resolves.toBe(4);
       });
 
+      it('keeps a legacy row stored with no metadata, or null metadata, as stored: in the page, the count and the export', async () => {
+        const plain = stored('10:00:00');
+        const nullMetadata = stored('11:00:00', { metadata: null });
+        const noMetadata = stored('12:00:00');
+        delete noMetadata.metadata;
+        // Rows with no market stay out of a market list, never out of the log.
+        await h.store([plain, nullMetadata, noMetadata]);
+        for (const filter of [ALL, { ...ALL, action: 'brand.updated' }]) {
+          expect(await eventsFor(filter)).toStrictEqual([
+            noMetadata,
+            nullMetadata,
+            plain,
+          ]);
+          await expect(
+            h.port().findEventsForExport(filter, 5),
+          ).resolves.toStrictEqual([noMetadata, nullMetadata, plain]);
+        }
+        expect(await eventsFor({ ...ALL, markets: ['TH'] })).toStrictEqual([
+          plain,
+        ]);
+      });
+
       it('holds an entity and a search together: both must match', async () => {
         const entityOnly = stored('13:00:00', {
           entity_id: 'entity-7',
@@ -558,6 +580,40 @@ export function describeAdminActivityPortContract(
         ).resolves.toHaveLength(3);
       });
 
+      it('with a list of markets, answers only the rows of those markets: the export keeps the scope the page and the count keep', async () => {
+        const base = { action: 'brand.updated' };
+        const vietnam = stored('13:00:00', {
+          ...base,
+          metadata: { market: 'VN' },
+        });
+        const none = stored('12:00:00', { ...base, metadata: {} });
+        const thailand = stored('10:00:00', base);
+        const malaysia = stored('11:00:00', {
+          ...base,
+          metadata: { market: 'MY' },
+        });
+        const otherAction = stored('14:00:00', {
+          action: 'brand.created',
+          metadata: { market: 'TH' },
+        });
+        await h.store([vietnam, none, otherAction, thailand, malaysia]);
+        const filter = {
+          ...ALL,
+          action: 'brand.updated',
+          markets: ['TH', 'MY'],
+        };
+        const rows = await h.port().findEventsForExport(filter, 5);
+        expectPlainRow(rows);
+        expect(rows).toStrictEqual([malaysia, thailand]);
+        await expect(h.port().countEvents(filter)).resolves.toBe(rows.length);
+        await expect(
+          h.port().findEventsForExport({ ...filter, markets: ['VN'] }, 5),
+        ).resolves.toStrictEqual([vietnam]);
+        await expect(
+          h.port().findEventsForExport({ ...filter, markets: ['TH'] }, 5),
+        ).resolves.toStrictEqual([thailand]);
+      });
+
       it('rejects with the store failure, never an empty file', async () => {
         const error = await failureOf(() =>
           h.brokenPort().findEventsForExport(ALL, 5),
@@ -620,6 +676,21 @@ export function describeAdminActivityPortContract(
         await expect(h.port().countEntityHistory(query)).resolves.toBe(3);
       });
 
+      it('with an empty list of actions, matches no row: not the page, not the count', async () => {
+        const base = { entity_type: 'user', entity_id: 'member-1' };
+        await h.store([
+          stored('10:00:00', { ...base, action: 'user.frozen' }),
+          stored('11:00:00', { ...base, action: 'user.unfrozen' }),
+        ]);
+        const none = { ...query, actions: [] };
+        await expect(
+          h.port().findEntityHistory(none, PAGE),
+        ).resolves.toStrictEqual([]);
+        await expect(h.port().countEntityHistory(none)).resolves.toBe(0);
+        // The same rows answer when the actions are listed.
+        await expect(h.port().countEntityHistory(query)).resolves.toBe(2);
+      });
+
       it('rejects with the store failure, never an empty history or a zero', async () => {
         const read = await failureOf(() =>
           h.brokenPort().findEntityHistory(query, PAGE),
@@ -669,6 +740,24 @@ export function describeAdminActivityPortContract(
         expect([...(rows as Row[])].sort(byId)).toStrictEqual(
           [first, second, unlabelled].map(pick).sort(byId),
         );
+      });
+
+      it('with an empty list of entity ids, answers no row, whatever the type and action hold', async () => {
+        const base = { entity_type: 'conversion', action: 'reward.converted' };
+        await h.store([
+          stored('10:00:00', { ...base, entity_id: 'c-1' }),
+          stored('11:00:00', { ...base, entity_id: 'c-2' }),
+        ]);
+        const asked = {
+          entityType: 'conversion',
+          action: 'reward.converted',
+        };
+        await expect(
+          h.port().findActorLabels({ ...asked, entityIds: [] }),
+        ).resolves.toStrictEqual([]);
+        await expect(
+          h.port().findActorLabels({ ...asked, entityIds: ['c-1'] }),
+        ).resolves.toHaveLength(1);
       });
 
       it('rejects with the store failure, never an empty answer', async () => {

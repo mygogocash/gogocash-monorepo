@@ -207,7 +207,7 @@ export abstract class AdminActivityPort {
   /**
    * One page of an entity's change rows: its type and id, one of the
    * actions, never an access-log read. Newest `occurred_at` first, every
-   * field as stored.
+   * field as stored. An empty `actions` list matches no row.
    */
   abstract findEntityHistory(
     query: AdminActivityEntityHistoryQuery,
@@ -222,7 +222,7 @@ export abstract class AdminActivityPort {
   /**
    * Every row of `action` on an entity of `entityType` whose id is one of
    * `entityIds`, in no promised order, with `_id`, `entity_id` and
-   * `actor_label` as stored.
+   * `actor_label` as stored. An empty `entityIds` list matches no row.
    */
   abstract findActorLabels(query: {
     entityType: string;
