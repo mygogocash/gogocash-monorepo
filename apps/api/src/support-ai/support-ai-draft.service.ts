@@ -2,7 +2,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import Anthropic from '@anthropic-ai/sdk';
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 
 import {
   isWithinSupportHours,
@@ -11,12 +11,14 @@ import {
 
 import {
   draftReply,
-  type DraftBudget,
   type DraftOutcome,
   type DraftRequest,
 } from './support-ai-draft.engine';
 import { aiFacts, aiKnownIssues } from './support-ai-facts';
 import { SupportAiLookupsService } from './support-ai-lookups.service';
+import { costMicros, storeBudget } from './support-ai-budget';
+import { supportAiClientConfig } from './support-ai-provider';
+import { SupportAiStorePort } from './support-ai-store.port';
 import { bindSupportAiTools } from './support-ai-tools';
 
 /** Kill switch: drafts run only when this is exactly "1". Off by default. */
@@ -28,16 +30,9 @@ const SUPPORT_AI_DRAFTS_ENV = 'SUPPORT_AI_DRAFTS_ENABLED';
  */
 const SUPPORT_AI_KNOWLEDGE_DIR_ENV = 'SUPPORT_AI_KNOWLEDGE_DIR';
 
-export const SUPPORT_AI_BUDGET = Symbol('SUPPORT_AI_BUDGET');
-
-/**
- * Spends nothing. Bound until the monthly spend store lands, so turning the
- * switch on early cannot run up a bill.
- */
-export const CLOSED_SUPPORT_AI_BUDGET: DraftBudget = {
-  canSpend: async () => false,
-  record: async () => {},
-};
+/** Drafts hold customer text, so they are deleted after this many days. */
+const DRAFT_RETENTION_DAYS = 90;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 export function supportAiDraftsEnabled(
   env: NodeJS.Dict<string> = process.env,
@@ -69,12 +64,47 @@ export async function loadSupportAiSystemTexts(dir: string): Promise<string[]> {
 export class SupportAiDraftService {
   private readonly logger = new Logger(SupportAiDraftService.name);
   private client: Anthropic | null = null;
+  private clientProvider: string | null = null;
+  private warnedMissing = false;
   private systemTexts: Promise<string[] | null> | null = null;
 
   constructor(
     private readonly lookups: SupportAiLookupsService,
-    @Inject(SUPPORT_AI_BUDGET) private readonly budget: DraftBudget,
+    private readonly store: SupportAiStorePort,
   ) {}
+
+  /**
+   * Drafts an answer to one customer message and stores it for staff. A
+   * message already drafted keeps its first draft (`'duplicate'`).
+   */
+  async draftForMessage(
+    ids: { threadId: string; messageId: string; memberId: string | null },
+    request: Omit<DraftRequest, 'linkedMember' | 'supportOpenNow'>,
+    now: Date = new Date(),
+  ): Promise<{ outcome: DraftOutcome; stored: 'stored' | 'duplicate' }> {
+    const outcome = await this.draft(ids.memberId, request, now);
+    const draft = outcome.kind === 'draft' ? outcome.draft : null;
+    const handoff = draft?.handoff ?? null;
+    const stored = await this.store.recordDraft({
+      thread_id: ids.threadId,
+      message_id: ids.messageId,
+      kind: outcome.kind,
+      decision: draft?.decision ?? null,
+      bubbles: draft?.bubbles ?? [],
+      sticker: draft?.sticker ?? false,
+      handoff_reason:
+        outcome.kind === 'handoff' ? outcome.reason : (handoff?.reason ?? null),
+      handoff_priority: handoff?.priority ?? null,
+      summary_for_staff: handoff?.summary_for_staff ?? null,
+      recheck: draft?.recheck ?? [],
+      confidence: draft?.confidence ?? null,
+      lookups_used: outcome.lookupsUsed,
+      cost_micros: costMicros(outcome.costUsd),
+      created_at: now,
+      expire_at: new Date(now.getTime() + DRAFT_RETENTION_DAYS * DAY_MS),
+    });
+    return { outcome, stored };
+  }
 
   private knowledge(): Promise<string[] | null> {
     const dir = process.env[SUPPORT_AI_KNOWLEDGE_DIR_ENV];
@@ -96,10 +126,20 @@ export class SupportAiDraftService {
     const systemTexts = supportAiDraftsEnabled()
       ? await this.knowledge()
       : null;
-    // The SDK reads ANTHROPIC_API_KEY itself; no key, no client, no call.
-    const enabled = !!systemTexts && !!process.env.ANTHROPIC_API_KEY;
-    if (enabled) {
-      this.client ??= new Anthropic({ timeout: 60_000, maxRetries: 2 });
+    // No provider credential, no client, no call.
+    const provider = systemTexts ? supportAiClientConfig() : null;
+    const config = provider?.config ?? null;
+    if (provider && !config && !this.warnedMissing) {
+      this.warnedMissing = true;
+      // Names only, never a value.
+      this.logger.warn(
+        `Support AI provider ${provider.provider} is missing ${provider.missing.join(', ')}`,
+      );
+    }
+    const enabled = !!config;
+    if (config && this.clientProvider !== config.provider) {
+      this.client = new Anthropic(config.options);
+      this.clientProvider = config.provider;
     }
     return draftReply(
       {
@@ -120,7 +160,9 @@ export class SupportAiDraftService {
           facts: () => aiFacts(now, hours),
           knownIssues: () => aiKnownIssues(),
         }),
-        budget: this.budget,
+        // Spend counts in the Bangkok month of this draft's clock.
+        budget: storeBudget(this.store, () => now),
+        model: config?.model,
       },
     );
   }

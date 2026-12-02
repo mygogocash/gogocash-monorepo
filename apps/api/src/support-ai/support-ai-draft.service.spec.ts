@@ -9,18 +9,20 @@ import { MissingOrdersPort } from 'src/admin/missing-orders/missing-orders.port'
 import { WithdrawService } from 'src/withdraw/withdraw.service';
 
 import {
-  CLOSED_SUPPORT_AI_BUDGET,
   loadSupportAiSystemTexts,
-  SUPPORT_AI_BUDGET,
   SupportAiDraftService,
   supportAiDraftsEnabled,
 } from './support-ai-draft.service';
+import { SUPPORT_AI_STORE_PORT_PROVIDER } from './support-ai-store.mongo.adapter';
+import { SupportAiStorePort } from './support-ai-store.port';
 import { SupportAiLookupsService } from './support-ai-lookups.service';
 import { SupportAiModule } from './support-ai.module';
 
 const ENV_KEYS = [
   'SUPPORT_AI_DRAFTS_ENABLED',
   'SUPPORT_AI_KNOWLEDGE_DIR',
+  'SUPPORT_AI_PROVIDER',
+  'SUPPORT_AI_MONTHLY_CAP_USD',
   'ANTHROPIC_API_KEY',
 ] as const;
 
@@ -47,19 +49,26 @@ describe('SupportAiDraftService', () => {
     }
   });
 
-  async function build() {
+  async function build(spentMicros = 0) {
     const withdraws = { listCheckWithdrawNew: jest.fn(), findAll: jest.fn() };
     const missingOrders = { listNewestClaims: jest.fn() };
+    const store = {
+      recordDraft: jest.fn().mockResolvedValue('stored'),
+      latestDraft: jest.fn(),
+      deleteExpiredDrafts: jest.fn(),
+      monthSpendMicros: jest.fn().mockResolvedValue(spentMicros),
+      addSpendMicros: jest.fn(),
+    };
     const ref = await Test.createTestingModule({
       providers: [
         SupportAiLookupsService,
         SupportAiDraftService,
         { provide: WithdrawService, useValue: withdraws },
         { provide: MissingOrdersPort, useValue: missingOrders },
-        { provide: SUPPORT_AI_BUDGET, useValue: CLOSED_SUPPORT_AI_BUDGET },
+        { provide: SupportAiStorePort, useValue: store },
       ],
     }).compile();
-    return { service: ref.get(SupportAiDraftService), withdraws };
+    return { service: ref.get(SupportAiDraftService), withdraws, store };
   }
 
   const REQUEST = {
@@ -91,15 +100,54 @@ describe('SupportAiDraftService', () => {
     );
   });
 
-  it('spends nothing on the closed budget even when switched on', async () => {
-    const { service, withdraws } = await build();
+  it('spends nothing once the month reached the $50 cap', async () => {
+    const { service, withdraws, store } = await build(50_000_000);
     process.env.SUPPORT_AI_DRAFTS_ENABLED = '1';
     process.env.SUPPORT_AI_KNOWLEDGE_DIR = dir;
     process.env.ANTHROPIC_API_KEY = 'test-not-a-key';
-    expect(await service.draft('m1', REQUEST)).toEqual(
+    expect(
+      await service.draft('m1', REQUEST, new Date('2026-12-31T17:30:00Z')),
+    ).toEqual(
       expect.objectContaining({ kind: 'handoff', reason: 'budget_spent' }),
     );
+    // 31 Dec 17:30 UTC is already January in Bangkok.
+    expect(store.monthSpendMicros).toHaveBeenCalledWith('2027-01');
     expect(withdraws.listCheckWithdrawNew).not.toHaveBeenCalled();
+  });
+
+  it('hands over as disabled when the chosen provider has no credential', async () => {
+    const { service } = await build();
+    process.env.SUPPORT_AI_DRAFTS_ENABLED = '1';
+    process.env.SUPPORT_AI_KNOWLEDGE_DIR = dir;
+    process.env.SUPPORT_AI_PROVIDER = 'cloudflare';
+    process.env.ANTHROPIC_API_KEY = 'test-not-a-key';
+    expect(await service.draft('m1', REQUEST)).toEqual(
+      expect.objectContaining({ reason: 'disabled' }),
+    );
+  });
+
+  it('stores what it wrote for the message, a handoff included', async () => {
+    const { service, store } = await build();
+    delete process.env.SUPPORT_AI_DRAFTS_ENABLED;
+    const now = new Date('2026-12-02T03:00:00Z');
+    const result = await service.draftForMessage(
+      { threadId: 't1', messageId: 'm9', memberId: null },
+      REQUEST,
+      now,
+    );
+    expect(result.stored).toBe('stored');
+    expect(store.recordDraft).toHaveBeenCalledWith(
+      expect.objectContaining({
+        thread_id: 't1',
+        message_id: 'm9',
+        kind: 'handoff',
+        handoff_reason: 'disabled',
+        bubbles: [],
+        cost_micros: 0,
+        created_at: now,
+        expire_at: new Date('2027-03-02T03:00:00Z'),
+      }),
+    );
   });
 
   it('loads the instructions, then the knowledge files in name order', async () => {
@@ -110,15 +158,12 @@ describe('SupportAiDraftService', () => {
     ]);
   });
 
-  it('binds the closed budget in the module and adds no route', () => {
+  it('binds the store on MongoDB in the module and adds no route', () => {
     const providers = Reflect.getMetadata(
       MODULE_METADATA.PROVIDERS,
       SupportAiModule,
     ) as unknown[];
-    expect(providers).toContainEqual({
-      provide: SUPPORT_AI_BUDGET,
-      useValue: CLOSED_SUPPORT_AI_BUDGET,
-    });
+    expect(providers).toContain(SUPPORT_AI_STORE_PORT_PROVIDER);
     expect(
       Reflect.getMetadata(MODULE_METADATA.CONTROLLERS, SupportAiModule) ?? [],
     ).toEqual([]);

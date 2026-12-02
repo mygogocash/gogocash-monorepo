@@ -685,6 +685,9 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'user/referral-member-step.ts',
   'user/referral-link-open.ts',
   'user/referral-code-entry.ts',
+  // Stage 3 inbox AI: born behind the layer (SupportAiStorePort, Mongo and
+  // Postgres adapters on one contract). No named exception.
+  'support-ai',
 ]);
 
 /**
