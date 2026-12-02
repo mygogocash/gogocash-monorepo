@@ -1,3 +1,5 @@
+import { MongoReferralAdapter } from './referral.mongo.adapter';
+import type { ReferralPort } from './referral.port';
 import { resolveReferralViewId } from './referral-view-id';
 
 /*
@@ -15,6 +17,12 @@ import { resolveReferralViewId } from './referral-view-id';
  */
 
 export interface ReferralViewForgetDeps {
+  /**
+   * #6467 Part 4: the summary reads a view's anonymous rows through this
+   * port. Without one, it reads through the MongoDB adapter over
+   * `visitModel`, which sends the same command.
+   */
+  referrals?: Pick<ReferralPort, 'findAnonymousVisitsOfView'> | null;
   visitModel: {
     deleteMany(filter: Record<string, unknown>): Promise<unknown>;
     find(filter: Record<string, unknown>): {
@@ -61,8 +69,11 @@ export async function summariseReferralView(
   const viewId = viewIdFor(input.consentId);
   if (!viewId) return empty;
 
+  const referrals =
+    deps.referrals ?? new MongoReferralAdapter(deps.visitModel as never);
+
   try {
-    const rows = await deps.visitModel.find(anonymousRowsOf(viewId)).lean();
+    const rows = await referrals.findAnonymousVisitsOfView(viewId);
     if (!Array.isArray(rows) || rows.length === 0) return empty;
 
     /*

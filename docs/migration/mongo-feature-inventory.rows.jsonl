@@ -628,13 +628,13 @@
 
 {"file":"apps/api/src/user/referral-reconcile.ts","countedUses":[{"kind":"upsert","enclosing":"reconcileReferralAttribution","count":2}]}
 
-{"file":"apps/api/src/user/referral-step-advance.ts","countedUses":[{"kind":"distinct","enclosing":"advanceReferralMemberSteps","count":1}]}
-
 {"file":"apps/api/src/user/referral-visit-conversion.ts","countedUses":[{"kind":"increment","enclosing":"convertReferralVisitToMember","count":1},{"kind":"upsert","enclosing":"convertReferralVisitToMember","count":1}]}
 
 {"file":"apps/api/src/user/referral-visit-converted-index.migration.ts","rawDriverCalls":[{"enclosing":"migrateReferralVisitConvertedIndex","ordinal":1,"via":"collection()","target":"REFERRAL_VISITS_COLLECTION"}]}
 
 {"file":"apps/api/src/user/referral-visit.ts","countedUses":[{"kind":"find-and-update","enclosing":"writeVisit","count":1},{"kind":"find-and-update","enclosing":"writeVisitorRecord","count":1},{"kind":"increment","enclosing":"recordReferralVisitStep","count":1},{"kind":"upsert","enclosing":"recordReferralVisitStep","count":1},{"kind":"upsert","enclosing":"writeVisitorRecord","count":2}]}
+
+{"file":"apps/api/src/user/referral.mongo.adapter.ts","countedUses":[{"kind":"distinct","enclosing":"MongoReferralAdapter.listConvertedMemberIds","count":1}]}
 
 {"file":"apps/api/src/user/referred-by-index.migration.ts","rawDriverCalls":[{"enclosing":"migrateReferredByIndex","ordinal":1,"via":"collection()","target":"REFERRED_BY_INDEX.collection"}]}
 
