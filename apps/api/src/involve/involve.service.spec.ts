@@ -4078,8 +4078,11 @@ describe('InvolveService', () => {
 
       reservation.status = 'provider_succeeded';
       reservation.tracked_deeplink = 'https://track.example/current';
+      // The row the port answers: the member's id as hex, so the identity
+      // check passes and the call reaches the fence it is named for.
       const staleResult = {
         ...reservation,
+        user_id: identity.user_id.toHexString(),
         owner_token: 'stale-owner',
         attempt_token: 'stale-attempt',
       };
@@ -4094,7 +4097,10 @@ describe('InvolveService', () => {
             attemptToken: 'stale-attempt',
           },
         ),
-      ).rejects.toMatchObject({ status: 503 });
+      ).rejects.toMatchObject({
+        status: 503,
+        message: 'Affiliate provider result completion fence was lost',
+      });
       expect(deeplinkModel.create).not.toHaveBeenCalled();
     });
 

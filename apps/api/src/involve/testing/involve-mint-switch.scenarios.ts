@@ -538,13 +538,24 @@ export function describeInvolveMintSwitch(
           }),
         ]);
 
-        await expect(
+        const { result, before, after } = await timed(() =>
           svc.markPreMintFailed(identity, HOLDER.owner, HOLDER.attempt),
-        ).resolves.toBe(true);
-        expect(await storedRow(id)).toMatchObject({
+        );
+
+        expect(result).toBe(true);
+        const stored = await storedRow(id);
+        expect(stored).toMatchObject({
           status: 'pre_mint_failed',
           failure_code: 'upstream_auth_failed',
         });
+        within(stored!.pre_mint_failed_at, before, after);
+        expect(stored!.updated_at).toEqual(stored!.pre_mint_failed_at);
+        expect(stored!.expires_at).toEqual(
+          new Date(
+            (stored!.pre_mint_failed_at as Date).getTime() +
+              AFFILIATE_MINT_RESERVATION_RETENTION_MS,
+          ),
+        );
       });
 
       it('answers false and leaves a row another take holds', async () => {
@@ -831,23 +842,28 @@ export function describeInvolveMintSwitch(
         delete row.expires_at;
         await store.seed([row]);
 
-        await expect(
+        const { result, before, after } = await timed(() =>
           svc.persistProviderResult(
             identity,
             HOLDER.owner,
             HOLDER.attempt,
             LINK,
           ),
-        ).resolves.toMatchObject({
+        );
+
+        expect(result).toMatchObject({
           _id: id,
           status: 'provider_succeeded',
           tracked_deeplink: LINK,
           user_id: member,
         });
-        expect(await storedRow(id)).toMatchObject({
+        const stored = await storedRow(id);
+        expect(stored).toMatchObject({
           status: 'provider_succeeded',
           tracked_deeplink: LINK,
         });
+        within(stored!.provider_succeeded_at, before, after);
+        expect(stored!.updated_at).toEqual(stored!.provider_succeeded_at);
       });
 
       it('answers the 503 "retry is unsafe" and stores no link when another take holds the row', async () => {
@@ -870,7 +886,7 @@ export function describeInvolveMintSwitch(
         );
       });
 
-      it('tries a refused write three times, each with its own time, then answers the 503', async () => {
+      it('tries a refused write three times, each with its own Date object, then answers the 503', async () => {
         const broken = store.brokenPort();
         const times: Date[] = [];
         const svc = serviceOver(
@@ -1088,11 +1104,22 @@ export function describeInvolveMintSwitch(
         const id = mintReservationIdOf(identity);
         await store.seed([succeeded(identity)]);
 
-        await svc.reconcileProviderSucceededReservationFromCache(identity, {
-          deeplink: LINK,
-        });
+        const { before, after } = await timed(() =>
+          svc.reconcileProviderSucceededReservationFromCache(identity, {
+            deeplink: LINK,
+          }),
+        );
 
-        expect(await storedRow(id)).toMatchObject({ status: 'committed' });
+        const stored = await storedRow(id);
+        expect(stored).toMatchObject({ status: 'committed' });
+        within(stored!.committed_at, before, after);
+        expect(stored!.updated_at).toEqual(stored!.committed_at);
+        expect(stored!.expires_at).toEqual(
+          new Date(
+            (stored!.committed_at as Date).getTime() +
+              AFFILIATE_MINT_RESERVATION_RETENTION_MS,
+          ),
+        );
       });
 
       it('leaves a succeeded reservation of another member', async () => {
