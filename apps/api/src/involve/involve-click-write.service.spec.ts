@@ -29,6 +29,7 @@ import { MongoInvolveMintReservationAdapter } from './involve-mint-reservation.m
 import {
   type MintIdentity,
   mintReservationRow,
+  storedMintReservation,
 } from './testing/mint-reservation-rows';
 
 /**
@@ -615,7 +616,12 @@ describe('InvolveService on the click write port (#6465 Part 6)', () => {
         status: 'provider_succeeded',
         tracked_deeplink: TRACKED,
       };
-      built.held.reservation = reservation;
+      // The collection holds the row as the store keeps it: an ObjectId member.
+      built.held.reservation = {
+        ...storedMintReservation(identity as MintIdentity, 'owner', 'attempt'),
+        status: 'provider_succeeded',
+        tracked_deeplink: TRACKED,
+      };
       return inside(built.service).finalizePersistedProviderResult(
         dto(TARGET),
         USER,

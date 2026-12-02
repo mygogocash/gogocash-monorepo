@@ -11,7 +11,7 @@ import type {
   ReservationSeedRow,
 } from '../involve-mint-reservation.port.contract';
 import { AFFILIATE_MINT_RESERVATION_RETENTION_MS } from '../schemas/affiliate-mint-reservation.schema';
-import { mintReservationIdOf } from './mint-reservation-rows';
+import { mintReservationIdOf, textMemberId } from './mint-reservation-rows';
 
 /**
  * #6465 Part 8: `InvolveService` sends every command of the mint
@@ -132,6 +132,28 @@ function portWith(
   overrides: Partial<Record<keyof InvolveMintReservationPort, unknown>>,
 ): InvolveMintReservationPort {
   return Object.assign(Object.create(port), overrides);
+}
+
+/**
+ * The port with every call recorded by name. The calls reach the store
+ * unchanged.
+ */
+function recordedPort(port: InvolveMintReservationPort): {
+  port: InvolveMintReservationPort;
+  calls: string[];
+} {
+  const calls: string[] = [];
+  const recorded = new Proxy(port, {
+    get(target, key) {
+      const member = Reflect.get(target, key, target);
+      if (typeof member !== 'function') return member;
+      return (...args: unknown[]) => {
+        calls.push(String(key));
+        return member.apply(target, args);
+      };
+    },
+  });
+  return { port: recorded, calls };
 }
 
 export function describeInvolveMintSwitch(
@@ -1208,6 +1230,88 @@ export function describeInvolveMintSwitch(
           status: 503,
           message: 'Affiliate mint reservation disappeared',
         });
+      });
+    });
+
+    describe('a reservation whose member id is stored as text (main: identity check throws)', () => {
+      // On main `assertReservationMatches` calls `user_id.equals(...)`, which a
+      // stored text id cannot answer, so no such row reaches completion, the
+      // cache or the cache-hit repair. The port answers that id as null, which
+      // the identity check refuses, as it refuses a stored null.
+      const COLLISION = {
+        status: 503,
+        message: 'Affiliate mint reservation identity collision',
+      };
+      const succeeded = (identity: Identity, fields = {}) =>
+        rowFor(identity, {
+          status: 'provider_succeeded',
+          provider_started_at: new Date(Date.now() - 2_000),
+          provider_succeeded_at: new Date(Date.now() - 1_000),
+          tracked_deeplink: LINK,
+          owner_token: HOLDER.owner,
+          attempt_token: HOLDER.attempt,
+          ...fields,
+        });
+
+      it('refuses the stored winner at the first read, and sends no command after it', async () => {
+        const { port, calls } = recordedPort(store.port());
+        const svc = serviceOver(port);
+        const identity = identityOf(svc);
+        await store.seed([
+          succeeded(identity, { user_id: textMemberId(member) }),
+        ]);
+        const before = await store.stored();
+
+        await expect(
+          svc.mintWithDistributedReservation(dto(), member, identity),
+        ).rejects.toMatchObject(COLLISION);
+
+        expect(calls).toEqual(['acquire', 'findById']);
+        expect(clickWrites.createDestinationLink).not.toHaveBeenCalled();
+        expect(await store.stored()).toEqual(before);
+      });
+
+      it('refuses the durable read of such a row, and caches, commits and repairs nothing', async () => {
+        const { port, calls } = recordedPort(store.port());
+        const svc = serviceOver(port);
+        const identity = identityOf(svc);
+        await store.seed([
+          succeeded(identity, { user_id: textMemberId(member) }),
+        ]);
+        const before = await store.stored();
+
+        await expect(
+          svc.finalizePersistedProviderResult(
+            dto(),
+            member,
+            identity,
+            succeeded(identity),
+            { ownerToken: HOLDER.owner, attemptToken: HOLDER.attempt },
+          ),
+        ).rejects.toMatchObject(COLLISION);
+
+        expect(calls).toEqual(['findDurableResult']);
+        expect(clickWrites.createDestinationLink).not.toHaveBeenCalled();
+        expect(await store.stored()).toEqual(before);
+      });
+
+      it('refuses a reservation read through the port as such, before the durable read', async () => {
+        const { port, calls } = recordedPort(store.port());
+        const svc = serviceOver(port);
+        const identity = identityOf(svc);
+        const id = mintReservationIdOf(identity);
+        await store.seed([
+          succeeded(identity, { user_id: textMemberId(member) }),
+        ]);
+        const read = await port.findById(id);
+        calls.length = 0;
+
+        await expect(
+          svc.finalizePersistedProviderResult(dto(), member, identity, read!),
+        ).rejects.toMatchObject(COLLISION);
+
+        expect(calls).toEqual([]);
+        expect(clickWrites.createDestinationLink).not.toHaveBeenCalled();
       });
     });
   });

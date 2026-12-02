@@ -62,7 +62,9 @@ export const MINT_RESERVATION_REJECTION_COOLDOWN_MS = 30_000;
  * no key: a row is never answered with a key whose value is `undefined`.
  * `user_id` is the member's id as 24 lower-case hex digits; a stored row
  * whose `user_id` is null answers `null`, and one that lacks it answers no
- * key, never the text `'null'`.
+ * key, never the text `'null'`. A `user_id` stored as anything
+ * but the store's id type (lower-case hex text, say) answers `null`: main's
+ * identity check never matches such a row, so no answer may name the member.
  */
 export type MintReservationRow = {
   _id: string;

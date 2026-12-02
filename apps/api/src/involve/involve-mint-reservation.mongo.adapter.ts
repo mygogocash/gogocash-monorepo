@@ -59,14 +59,17 @@ const after = (now: Date, ms: number): Date => new Date(now.getTime() + ms);
  * every field the row holds, as stored, except that the member's id (an
  * ObjectId in the store) crosses as its 24 lower-case hex digits. A stored
  * null stays null and a missing field stays missing, never the text
- * `'null'`. Dates are copied, so no answer shares one with the store or the
+ * `'null'`. A member's id stored as anything but an ObjectId (lower-case
+ * hex text, say) crosses as null: main's identity check calls
+ * `ObjectId.equals` on it and throws, so the row never matches there, and a
+ * port that answered the text would let the service accept it. Dates are copied, so no answer shares one with the store or the
  * caller.
  */
 function portRow(stored: object): MintReservationRow {
   const row: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(stored)) {
-    if (key === 'user_id' && value instanceof Types.ObjectId) {
-      row[key] = value.toHexString();
+    if (key === 'user_id' && value !== null && value !== undefined) {
+      row[key] = value instanceof Types.ObjectId ? value.toHexString() : null;
     } else {
       row[key] = value instanceof Date ? new Date(value.getTime()) : value;
     }

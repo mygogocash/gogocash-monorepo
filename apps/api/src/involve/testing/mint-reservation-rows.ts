@@ -11,6 +11,26 @@ import {
   type AffiliateMintReservation,
 } from '../schemas/affiliate-mint-reservation.schema';
 
+/**
+ * A member's id a seed row asks the store to keep as text, not as the
+ * store's id type: how a reservation written by hand holds one. Only a seed
+ * row carries it; the port never answers one (it answers `null`).
+ */
+type TextMemberId = { readonly storedAsText: string };
+
+export const textMemberId = (hex: string): TextMemberId => ({
+  storedAsText: hex,
+});
+
+export function isTextMemberId(value: unknown): value is TextMemberId {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    Object.keys(value).length === 1 &&
+    typeof (value as { storedAsText?: unknown }).storedAsText === 'string'
+  );
+}
+
 /** A mint's identity as `InvolveService` builds it (`destinationIdentity`). */
 export type MintIdentity = {
   source: 'involve';
