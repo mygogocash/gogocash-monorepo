@@ -102,6 +102,11 @@ type Script = {
   explicitNow?: boolean;
   /** A `collMod` validator that refuses this dispatch status on update. */
   refuseDispatchStatus?: 'failed' | 'settled';
+  /**
+   * Replaces `users` with a view whose every read fails with a server error,
+   * so the member hold lookup is refused rather than answered with no row.
+   */
+  memberReadFails?: boolean;
 };
 
 /** A ready purchase, as the payers read it; the payout key follows identity. */
@@ -212,6 +217,9 @@ describeMongo(
       return row?.legacy_point_reconciliation_status ?? null;
     }
 
+    /** True while `users` is the read-refusing view of `memberReadFails`. */
+    let usersIsRefusingView = false;
+
     const calls = collaboratorLog();
     const recorded = recordedServiceCalls(RECORDINGS, {
       // Commands end before the rows are read, so the read is not recorded.
@@ -300,6 +308,11 @@ describeMongo(
       member?: Row | null;
       script: Script;
     }) {
+      if (usersIsRefusingView) {
+        await users().drop();
+        await rowStore().createCollection('users');
+        usersIsRefusingView = false;
+      }
       await conversions().deleteMany({});
       await users().deleteMany({});
       await rowStore().command({
@@ -320,6 +333,20 @@ describeMongo(
         await conversions().insertOne(
           changed(input.snapshot, input.store ?? {}),
         );
+      }
+      if (input.script.memberReadFails) {
+        // A view over the seeded conversions whose first stage divides by
+        // zero: the server refuses any find on `users` with a MongoServerError.
+        await users().drop();
+        await rowStore().createCollection('users', {
+          viewOn: 'conversions',
+          pipeline: [
+            { $limit: 1 },
+            { $project: { refused: { $divide: [1, 0] } } },
+          ],
+        });
+        usersIsRefusingView = true;
+        return;
       }
       if (input.member !== null) {
         await users().insertOne({
@@ -664,6 +691,13 @@ describeMongo(
     award('w32-disabled-comes-before-frozen', {
       snapshot: purchase(),
       member: { disabled: true, wallet_frozen: true },
+    });
+    // The hold lookup is a money-path read: a refused read is not a missing
+    // row (w26), so the writer rejects before any write, credit or completion.
+    award('w79-a-refused-member-read-stops-the-purchase', {
+      snapshot: purchase(),
+      member: { wallet_frozen: true },
+      script: { memberReadFails: true },
     });
     award('w33-a-hold-already-recorded-writes-nothing', {
       snapshot: purchase({
