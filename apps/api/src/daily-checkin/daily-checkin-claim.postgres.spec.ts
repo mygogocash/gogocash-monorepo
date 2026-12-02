@@ -79,13 +79,14 @@ import {
  * and `daily-checkin-claim-rollback.mongo.spec.ts` scenario by scenario, and
  * asserts the service's response AND the rows, by direct SQL.
  *
- * The `User` read. The service reads the `User` model once, in `claim`, BEFORE
+ * The `User` read. The service reads the member through
+ * `DailyCheckinMemberPort` (#6403 Part 8r) once, in `claim`, BEFORE
  * `TransactionPort.run` (`requireExistingMember`), and in `buildStatus`. It
- * never passes a transaction token to it and never calls `mongoSessionOf`, so
- * nothing of the service needs a MongoDB session. The spec therefore uses the
+ * never passes a transaction token to it, so nothing of the service needs a
+ * MongoDB session. The spec therefore runs that port's MongoDB adapter on the
  * real Mongoose `User` model on the real test MongoDB (the Mongo harness's),
- * and only the three ports are swapped. A product change that removes the
- * model needs a member-existence port; none exists today.
+ * and only the three claim ports are swapped. The member port has no
+ * PostgreSQL adapter yet: the users stay on MongoDB.
  *
  * Needs a real MongoDB (for that model) and the throwaway PostgreSQL; either
  * one missing skips the file:
