@@ -330,7 +330,7 @@
 
 {"file":"apps/api/src/market-availability/market-availability.mongo.adapter.ts","countedUses":[{"kind":"upsert","enclosing":"MongoMarketAvailabilityAdapter.writeRow","count":1}]}
 
-{"file":"apps/api/src/market-availability/markets-summary.service.ts","aggregations":[{"enclosing":"MarketsSummaryService.summary","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"followed"},{"enclosing":"MarketsSummaryService.summary","ordinal":2,"stages":["$match","$group"],"nestedStages":[],"pipeline":"followed"},{"enclosing":"MarketsSummaryService.summary","ordinal":3,"stages":["$match","$group"],"nestedStages":[],"pipeline":"followed"}]}
+{"file":"apps/api/src/market-availability/markets-summary.mongo.adapter.ts","aggregations":[{"enclosing":"MongoMarketsSummaryAdapter.countMembersByMarket","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"followed"},{"enclosing":"MongoMarketsSummaryAdapter.countSignupsByMarket","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"followed"},{"enclosing":"MongoMarketsSummaryAdapter.countWithdrawalsInReviewByMarket","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"followed"}]}
 
 {"file":"apps/api/src/media/media.mongo.adapter.ts","countedUses":[{"kind":"upsert","enclosing":"MongoMediaAdapter.upsertOriginal","count":1}]}
 
