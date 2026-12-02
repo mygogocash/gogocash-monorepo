@@ -424,6 +424,11 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // modules that list the guard; the connection is injected only inside the
   // adapter (admin/user-admin, already listed). No named exception.
   'admin/jwt-auth-admin.guard.ts',
+  // #6400 Part 24a: the notification folder. Its last member reads (User,
+  // owned by the user module) moved into its own adapter,
+  // NotificationMemberReadPort (#6402 question 2, option A). Every model is
+  // injected only inside the folder's adapters. No named exception.
+  'notification',
 ]);
 
 /**

@@ -45,6 +45,7 @@ import {
   ResendWebhookEvent,
   ResendWebhookEventSchema,
 } from './resend-webhook/schemas/resend-webhook-event.schema';
+import { MongoNotificationMemberReadAdapter } from 'src/notification/notification-member-read.mongo.adapter';
 
 /**
  * #5724 slice 3.2 on a REAL MongoDB, end to end: a signed hard bounce from
@@ -210,7 +211,7 @@ describeLocalMongo(
       );
       sendEmail = jest.fn();
       notifications = new NotificationService(
-        users,
+        new MongoNotificationMemberReadAdapter(users as never),
         new MongoNotificationPreferenceAdapter(preferences),
         new MongoNotificationDeliveryAdapter(deliveries),
         { sendEmail } as never,

@@ -125,9 +125,20 @@ function listQuery(matched: FakeUserRow[]) {
   return query;
 }
 
-function queryFor(row: FakeUserRow | null) {
-  let fields: Record<string, number> | null = null;
-  let asPlain = false;
+/**
+ * A one-row read. `projection` and `options.lean` are the second and third
+ * arguments of `findOne`, which Mongoose applies as `.select()` and `.lean()`
+ * do (#6400 Part 24a: `refuseIfMerged` passes them that way).
+ */
+function queryFor(
+  row: FakeUserRow | null,
+  projection?: Record<string, number> | string | null,
+  options?: { lean?: unknown } | null,
+) {
+  let fields: Record<string, number> | null = projection
+    ? asProjection(projection)
+    : null;
+  let asPlain = options?.lean === true;
   const resolve = () => {
     if (!row) return null;
     const projected = project(row, fields);
@@ -159,7 +170,11 @@ function queryFor(row: FakeUserRow | null) {
 export function createFakeUserRead() {
   const rows: FakeUserRow[] = [];
 
-  function findById(id: unknown) {
+  function findById(
+    id: unknown,
+    projection?: Record<string, number> | string | null,
+    options?: { lean?: unknown } | null,
+  ) {
     const objectId = castUserId(id);
     if (!objectId) {
       const error = new Error(
@@ -169,7 +184,7 @@ export function createFakeUserRead() {
       throw error;
     }
     const found = rows.find((row) => sameObjectId(row._id, objectId)) ?? null;
-    return queryFor(found);
+    return queryFor(found, projection, options);
   }
 
   return {
@@ -193,12 +208,16 @@ export function createFakeUserRead() {
         const matched = rows.filter((row) => mongoFilterMatches(row, asked));
         return listQuery(matched);
       },
-      findOne(filter: Record<string, unknown> | null | undefined) {
+      findOne(
+        filter: Record<string, unknown> | null | undefined,
+        projection?: Record<string, number> | string | null,
+        options?: { lean?: unknown } | null,
+      ) {
         if (!filter || Object.keys(filter).length === 0) {
-          return queryFor(rows[0] ?? null);
+          return queryFor(rows[0] ?? null, projection, options);
         }
         if (Object.prototype.hasOwnProperty.call(filter, '_id')) {
-          return findById(filter._id);
+          return findById(filter._id, projection, options);
         }
         if (
           Object.prototype.hasOwnProperty.call(filter, 'mycashback_linked_ids')
@@ -216,9 +235,9 @@ export function createFakeUserRead() {
                 })
               );
             }) ?? null;
-          return queryFor(found);
+          return queryFor(found, projection, options);
         }
-        return queryFor(null);
+        return queryFor(null, projection, options);
       },
     },
     insert(row: FakeUserRow) {
