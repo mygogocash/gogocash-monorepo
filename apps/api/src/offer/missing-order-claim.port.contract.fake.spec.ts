@@ -231,6 +231,17 @@ describe('MongoMissingOrderClaimAdapter on the fake stores (CI)', () => {
       ]);
     });
 
+    it('sends no tap read for a provider id that is not a number (#6398 Part 9a)', async () => {
+      await adapter().findClaimTapSnapshot({
+        userId: member,
+        partner: 'involve',
+        providerOfferId: Number.NaN,
+        purchaseDate: new Date('2026-11-05T00:00:00.000Z'),
+      });
+
+      expect(stores.calls).toEqual([]);
+    });
+
     it('stores a claim with one constructor and one save, the ids built as ids and nothing read before it', async () => {
       await adapter().createMissingOrderClaim({
         user_id: member,
