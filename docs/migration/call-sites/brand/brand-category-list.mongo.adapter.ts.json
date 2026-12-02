@@ -1,9 +1,9 @@
 {
-  "file": "brand/brand-category-resolver.ts",
+  "file": "brand/brand-category-list.mongo.adapter.ts",
   "module": "brand",
   "calls": 1,
   "inTransaction": 0,
-  "moved": false,
+  "moved": true,
   "locked": false,
   "models": [
     {

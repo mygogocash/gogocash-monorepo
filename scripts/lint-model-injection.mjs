@@ -418,6 +418,11 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // Part F lists the folder).
   'brand/brand-countries.service.ts',
   'brand/brand-countries-backfill.ts',
+  // #6464 Part 2: one file. The brand save's category check reads the
+  // category list only through BrandCategoryListPort; Category, owned by
+  // another module, is injected only inside the adapter (#6402 question 2,
+  // option A). No named exception.
+  'brand/brand-category-resolver.ts',
   // #6402 Part 15: one file. The admin auth guard reads the stored identity
   // of the admin a token names only through AdminGuardAccountsPort, which a
   // global module (AdminGuardAccountsModule) provides once for the 30
