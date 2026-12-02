@@ -36,8 +36,11 @@ describeMongo('ConversionLifecyclePort on real MongoDB', () => {
 
   afterAll(async () => {
     if (!connection) return;
-    await connection.dropDatabase();
-    await connection.close();
+    try {
+      await connection.dropDatabase();
+    } finally {
+      await connection.close();
+    }
   });
 
   it('reads and writes the conversions collection, whose provider identity is unique', async () => {

@@ -21,8 +21,39 @@ function storeError(code: number, message: string) {
   return Object.assign(new Error(message), { code });
 }
 
-/** Two BSON values as aggregation `$eq` compares them: by type and value. */
+function isPlainObject(value: unknown): value is Row {
+  if (value === null || typeof value !== 'object') return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+/**
+ * Two BSON values as aggregation `$eq` compares them: by type and value, and
+ * an embedded document field by field in stored order, so `{ a, b }` and
+ * `{ b, a }` differ (`isDeepStrictEqual` ignores key order).
+ */
 function sameValue(left: unknown, right: unknown): boolean {
+  if (Array.isArray(left) || Array.isArray(right)) {
+    return (
+      Array.isArray(left) &&
+      Array.isArray(right) &&
+      left.length === right.length &&
+      left.every((each, index) => sameValue(each, right[index]))
+    );
+  }
+  if (isPlainObject(left) || isPlainObject(right)) {
+    if (!isPlainObject(left) || !isPlainObject(right)) return false;
+    const leftFields = Object.entries(left);
+    const rightFields = Object.entries(right);
+    return (
+      leftFields.length === rightFields.length &&
+      leftFields.every(
+        ([field, value], index) =>
+          field === rightFields[index][0] &&
+          sameValue(value, rightFields[index][1]),
+      )
+    );
+  }
   if (left instanceof Date || right instanceof Date) {
     return (
       left instanceof Date &&

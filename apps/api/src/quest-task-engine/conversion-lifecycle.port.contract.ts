@@ -26,6 +26,8 @@ export interface ConversionLifecycleContractHarness {
 const LEGACY_ID = new Types.ObjectId('6550cd000000000000000001');
 const PROVIDER_ID = new Types.ObjectId('6550cd000000000000000002');
 const DECOY_ID = new Types.ObjectId('6550cd000000000000000003');
+const DECOY_SOURCE_ID = new Types.ObjectId('6550cd000000000000000004');
+const DECOY_PCID_ID = new Types.ObjectId('6550cd000000000000000005');
 const PURCHASED = new Date('2026-07-17T01:00:00.000Z');
 const STAMPED = new Date('2026-07-18T02:00:00.000Z');
 const LEGACY_KEY = { conversion_id: 9001 };
@@ -80,6 +82,59 @@ function decoyRow() {
     conversion_id: 7002,
   });
 }
+
+/**
+ * One decoy for each field of the provider key: it differs from
+ * `providerRow()` in that field only (and in its `conversion_id`), so every
+ * other condition a write names accepts it. A write that ignores one key field
+ * lands on, or reads, a decoy. Store these before the target.
+ */
+function providerKeyDecoys() {
+  return [
+    decoyRow(),
+    providerRow({
+      _id: DECOY_SOURCE_ID,
+      source: 'impact',
+      conversion_id: 7003,
+    }),
+    providerRow({
+      _id: DECOY_PCID_ID,
+      provider_conversion_id: 'P-2',
+      conversion_id: 7004,
+    }),
+  ];
+}
+
+/** `legacyRow()` under another legacy key: same status, payout and clock. */
+function legacyDecoyRow() {
+  return legacyRow({ _id: DECOY_ID, conversion_id: 9002 });
+}
+
+/** A row stored without a field the schema defaults (as `h.store` stores it). */
+function bareRow() {
+  return {
+    _id: LEGACY_ID,
+    conversion_id: 9001,
+    offer_id: 10,
+    merchant_id: 20,
+    offer_name: 'Shop',
+    conversion_status: 'pending',
+    payout: 40,
+    datetime_conversion: PURCHASED,
+    createdAt: STAMPED,
+    updatedAt: STAMPED,
+  };
+}
+
+/** What a cast read of `bareRow()` adds: the schema's defaults. */
+const SCHEMA_DEFAULTS = {
+  source: 'involve',
+  provider_account: 'default',
+  currency: 'THB',
+  base_payout: 0,
+  bonus_payout: 0,
+  flagged: false,
+};
 
 /** The Involve row's provider tuple, written beside its legacy key. */
 const INVOLVE_IDENTITY = {
@@ -144,8 +199,32 @@ export function describeConversionLifecyclePortContract(
         provider_account: 'acct-c',
       });
 
+      const otherSource = await h
+        .port()
+        .findLegacyConversion({ ...PROVIDER_KEY, source: 'impact' });
+      const otherId = await h.port().findLegacyConversion({
+        ...PROVIDER_KEY,
+        provider_conversion_id: 'P-2',
+      });
+
       expect(row?._id).toEqual(PROVIDER_ID);
       expect(none).toBeNull();
+      expect(otherSource).toBeNull();
+      expect(otherId).toBeNull();
+    });
+
+    it('findLegacyConversion and findLegacyConversionAsStored carry the schema defaults for fields the row does not store, and stored keeps them missing', async () => {
+      await h.store(bareRow());
+
+      const cast = await h.port().findLegacyConversion(LEGACY_KEY);
+      const read = await h.port().findLegacyConversionAsStored(LEGACY_KEY);
+
+      expect(cast).toEqual(expect.objectContaining(SCHEMA_DEFAULTS));
+      expect(read?.row).toEqual(expect.objectContaining(SCHEMA_DEFAULTS));
+      expect(read?.stored).toEqual(bareRow());
+      for (const field of Object.keys(SCHEMA_DEFAULTS)) {
+        expect(read?.stored).not.toHaveProperty(field);
+      }
     });
 
     it('findLegacyConversionAsStored answers the row uncast beside the same row cast', async () => {
@@ -230,6 +309,68 @@ export function describeConversionLifecyclePortContract(
       ).toBe(false);
     });
 
+    it('legacyConversionStillAsRead judges the keyed row, not another row that is still as read', async () => {
+      await h.store(legacyDecoyRow(), legacyRow({ offer_name: 'Other shop' }));
+
+      const asRead = await h.port().legacyConversionStillAsRead(LEGACY_KEY, {
+        stored: legacyRow(),
+        writtenFields: WRITTEN,
+      });
+
+      expect(asRead).toBe(false);
+    });
+
+    it('legacyConversionStillAsRead judges the whole provider key, not a row that differs in one field of it', async () => {
+      await h.store(...providerKeyDecoys(), providerRow({ payout: 13 }));
+
+      const asRead = await h.port().legacyConversionStillAsRead(PROVIDER_KEY, {
+        stored: providerRow(),
+        writtenFields: ['payout'],
+      });
+
+      expect(asRead).toBe(false);
+    });
+
+    it('legacyConversionStillAsRead refuses a row whose status or payout alone moved on, whatever the write names, and still matches the unchanged row', async () => {
+      const port = h.port();
+      const readState = { stored: legacyRow(), writtenFields: [] };
+
+      await h.store(legacyRow());
+      expect(
+        await port.legacyConversionStillAsRead(LEGACY_KEY, readState),
+      ).toBe(true);
+
+      for (const moved of [
+        { conversion_status: 'approved' },
+        { payout: '45' },
+      ]) {
+        await h.reset();
+        await h.store(legacyRow(moved));
+        expect(
+          await port.legacyConversionStillAsRead(LEGACY_KEY, readState),
+        ).toBe(false);
+      }
+    });
+
+    it('legacyConversionStillAsRead compares an embedded document field by field in stored order, as MongoDB does', async () => {
+      const port = h.port();
+      const readState = {
+        stored: legacyRow({ raw: { source: 'pull', marker: 1 } }),
+        writtenFields: ['raw'],
+      };
+
+      await h.store(legacyRow({ raw: { source: 'pull', marker: 1 } }));
+      expect(
+        await port.legacyConversionStillAsRead(LEGACY_KEY, readState),
+      ).toBe(true);
+
+      await h.reset();
+      await h.store(legacyRow({ raw: { marker: 1, source: 'pull' } }));
+      expect(
+        await port.legacyConversionStillAsRead(LEGACY_KEY, readState),
+      ).toBe(false);
+    });
+
     it('insertLegacyConversionIfAbsent inserts the fields with one clock reading for createdAt and updatedAt', async () => {
       const before = Date.now();
 
@@ -268,6 +409,34 @@ export function describeConversionLifecyclePortContract(
 
       expect(inserted).toBe(false);
       expect(await h.stored()).toEqual([providerRow()]);
+    });
+
+    it('insertLegacyConversionIfAbsent inserts under its own key though other rows differ from it in one field only', async () => {
+      const decoys = providerKeyDecoys();
+      await h.store(...decoys, legacyRow());
+
+      const inserted = await h
+        .port()
+        .insertLegacyConversionIfAbsent(PROVIDER_KEY, {
+          ...PROVIDER_KEY,
+          conversion_status: 'pending',
+          payout: 12,
+        });
+
+      expect(inserted).toBe(true);
+      const rows = await h.stored();
+      expect(rows).toHaveLength(5);
+      expect(
+        rows.filter(
+          (row) =>
+            row.source === 'tiktok' &&
+            row.provider_account === 'acct-a' &&
+            row.provider_conversion_id === 'P-1',
+        ),
+      ).toHaveLength(1);
+      for (const decoy of [...decoys, legacyRow()]) {
+        expect(await storedById(h, decoy._id)).toEqual(decoy);
+      }
     });
 
     it('upsertFirstLegacyConversion inserts the key, the immutable fields and the mutable fields', async () => {
@@ -389,6 +558,69 @@ export function describeConversionLifecyclePortContract(
       expect(await storedById(h, DECOY_ID)).toEqual(decoyRow());
     });
 
+    it('updateLegacyConversion writes the keyed row only, though another legacy key meets every other condition', async () => {
+      await h.store(legacyDecoyRow(), legacyRow());
+
+      const updated = await h.port().updateLegacyConversion(
+        LEGACY_KEY,
+        { conversion_status: 'approved', provider_account: 'acct-a' },
+        {
+          absentFields: ['provider_account'],
+          onlyIfStoredMatches: { conversion_status: 'pending' },
+          readState: { stored: legacyRow(), writtenFields: WRITTEN },
+        },
+      );
+
+      expect(updated).toBe(true);
+      expect(await storedById(h, LEGACY_ID)).toMatchObject({
+        conversion_status: 'approved',
+        provider_account: 'acct-a',
+      });
+      expect(await storedById(h, DECOY_ID)).toEqual(legacyDecoyRow());
+    });
+
+    it('updateLegacyConversion writes the whole provider key only, though rows that differ in one field of it meet every other condition', async () => {
+      const decoys = providerKeyDecoys();
+      await h.store(...decoys, providerRow());
+
+      const updated = await h.port().updateLegacyConversion(
+        PROVIDER_KEY,
+        { conversion_status: 'rejected', catalog_offer_id: 5 },
+        {
+          absentFields: ['catalog_offer_id'],
+          onlyIfStoredMatches: { conversion_status: 'approved' },
+          readState: {
+            stored: providerRow(),
+            writtenFields: ['conversion_status', 'catalog_offer_id'],
+          },
+        },
+      );
+
+      expect(updated).toBe(true);
+      expect(await storedById(h, PROVIDER_ID)).toMatchObject({
+        conversion_status: 'rejected',
+        catalog_offer_id: 5,
+      });
+      for (const decoy of decoys) {
+        expect(await storedById(h, decoy._id)).toEqual(decoy);
+      }
+    });
+
+    it('updateLegacyConversion treats a stored null as a set field, as main does: only a missing field is absent', async () => {
+      await h.store(providerRow({ user_id: null }));
+
+      const updated = await h
+        .port()
+        .updateLegacyConversion(
+          PROVIDER_KEY,
+          { conversion_status: 'pending', user_id: new Types.ObjectId() },
+          { absentFields: ['user_id'] },
+        );
+
+      expect(updated).toBe(false);
+      expect(await h.stored()).toEqual([providerRow({ user_id: null })]);
+    });
+
     it('updateLegacyConversion refuses a row whose first-written field is already set', async () => {
       await h.store(providerRow());
 
@@ -435,6 +667,62 @@ export function describeConversionLifecyclePortContract(
       expect(updated).toBe(false);
       expect(await h.stored()).toEqual([
         legacyRow({ conversion_status: 'approved' }),
+      ]);
+    });
+
+    it('updateLegacyConversion refuses a row whose status or payout alone moved on, whatever the write names', async () => {
+      const port = h.port();
+      const conditions = {
+        absentFields: [],
+        readState: { stored: legacyRow(), writtenFields: [] },
+      };
+
+      for (const moved of [
+        { conversion_status: 'approved' },
+        { payout: '45' },
+      ]) {
+        await h.reset();
+        await h.store(legacyRow(moved));
+
+        const updated = await port.updateLegacyConversion(
+          LEGACY_KEY,
+          { offer_name: 'Renamed' },
+          conditions,
+        );
+
+        expect(updated).toBe(false);
+        expect(await h.stored()).toEqual([legacyRow(moved)]);
+      }
+
+      await h.reset();
+      await h.store(legacyRow());
+      expect(
+        await port.updateLegacyConversion(
+          LEGACY_KEY,
+          { offer_name: 'Renamed' },
+          conditions,
+        ),
+      ).toBe(true);
+    });
+
+    it('updateLegacyConversion compares an embedded document field by field in stored order, as MongoDB does', async () => {
+      await h.store(legacyRow({ raw: { marker: 1, source: 'pull' } }));
+
+      const updated = await h.port().updateLegacyConversion(
+        LEGACY_KEY,
+        { conversion_status: 'approved' },
+        {
+          absentFields: [],
+          readState: {
+            stored: legacyRow({ raw: { source: 'pull', marker: 1 } }),
+            writtenFields: ['raw'],
+          },
+        },
+      );
+
+      expect(updated).toBe(false);
+      expect(await h.stored()).toEqual([
+        legacyRow({ raw: { marker: 1, source: 'pull' } }),
       ]);
     });
 

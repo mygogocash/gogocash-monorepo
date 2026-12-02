@@ -30,7 +30,12 @@ export type LegacyReadState = {
 
 /** The conditions a legacy update must still find on the row. */
 export type LegacyUpdateConditions = {
-  /** Fields first written by this update: each must still be absent. */
+  /**
+   * Fields first written by this update: each must still be absent. Absent
+   * means not stored; a stored null is a set field, as on main (`$exists:
+   * false`). A store that cannot tell null from missing must say so before
+   * the switch, and decide which behaviour it keeps.
+   */
   absentFields: readonly string[];
   /**
    * The caller's `onlyIfStoredMatches` (#5185), a filter on the stored row.
@@ -44,7 +49,8 @@ export type LegacyUpdateConditions = {
 export abstract class ConversionLifecyclePort {
   /**
    * The row with this key as the schema casts it (a hydrated read), as a
-   * plain row holding only the fields the schema declares; null when none
+   * plain row holding only the fields the schema declares, and carrying the
+   * schema's default for each field the row does not store; null when none
    * matches. Several matches answer the store's first.
    */
   abstract findLegacyConversion(
