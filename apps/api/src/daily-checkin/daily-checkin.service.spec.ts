@@ -921,6 +921,22 @@ describe('DailyCheckinService', () => {
       expect(h.points.docs).toHaveLength(0);
       expect(h.checkins.docs).toHaveLength(0);
     });
+
+    it('lets a member store failure through, never a 401 and never a grant', async () => {
+      const h = harness();
+      const down = new Error('the member store is down');
+      const read = jest
+        .spyOn(MongoDailyCheckinMemberAdapter.prototype, 'memberExists')
+        .mockRejectedValue(down);
+      try {
+        await expect(h.service.claim(MEMBER, day(0))).rejects.toBe(down);
+        await expect(h.service.getStatus(MEMBER, day(0))).rejects.toBe(down);
+      } finally {
+        read.mockRestore();
+      }
+      expect(h.points.docs).toHaveLength(0);
+      expect(h.checkins.docs).toHaveLength(0);
+    });
   });
 
   describe('storage readiness', () => {
