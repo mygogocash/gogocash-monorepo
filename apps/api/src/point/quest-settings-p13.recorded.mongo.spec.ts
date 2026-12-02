@@ -342,6 +342,12 @@ describeLocalMongo(
     const taskNames = new Map<string, string>();
     const duplicateIndexes: Row[] = [];
 
+    // The closes in quest-id order: the sweep reads its candidates unsorted.
+    const closeQuestCallsById = () =>
+      [...closeQuest.mock.calls].sort(([a], [b]) =>
+        String(a.quest_id).localeCompare(String(b.quest_id)),
+      );
+
     const commands = transactionCommandLog(() => connection);
     const failedCommands = transactionCommandLog(() => failing);
     const concurrentReads = mongoCommandLog(() => connection, [QUESTS, OFFERS]);
@@ -430,7 +436,7 @@ describeLocalMongo(
         },
         closeQuest: {
           begin() {},
-          end: () => closeQuest.mock.calls,
+          end: () => closeQuestCallsById(),
         },
         duplicates: {
           begin() {},
@@ -776,7 +782,12 @@ describeLocalMongo(
           () => outcome(() => create(), 409),
         ),
       {
-        seed: { quests: [source()], offers: [offer(1)] },
+        // Another published quest at the expected revision pair: a re-check
+        // that drops `_id` would find it and let the create through.
+        seed: {
+          quests: [source(), { ...source(), _id: oid(8) }],
+          offers: [offer(1)],
+        },
       },
     );
 
@@ -893,7 +904,16 @@ describeLocalMongo(
       () => outcome(() => create()),
       {
         seed: {
-          quests: [source({ reward_model: 'legacy_v1', tasks: [] })],
+          quests: [
+            source({ reward_model: 'legacy_v1', tasks: [] }),
+            // Another lineage's revision row: the next number must ignore it.
+            {
+              _id: oid(13),
+              revision_of: oid(99),
+              revision_number: 5,
+              publication_status: 'draft',
+            },
+          ],
           offers: [offer(1)],
         },
       },
@@ -1171,7 +1191,16 @@ describeLocalMongo(
       publishCall,
       () => outcome(() => publish(), 409, 'QUEST_CONFIG_REVISION_CONFLICT'),
       {
-        seed: publishSeed({}, source({ campaign_revision: 7 })),
+        seed: {
+          offers: [offer(1)],
+          quests: [
+            source({ campaign_revision: 7 }),
+            draft(),
+            // A published copy at the draft's expected revisions, under
+            // another id: a lookup that drops `_id` would find it.
+            { ...source(), _id: oid(42) },
+          ],
+        },
       },
     );
     step(
@@ -1212,7 +1241,10 @@ describeLocalMongo(
           409,
         ),
       }),
-      { seed: publishSeed() },
+      {
+        // An active offer that no task names: the preflight must not count it.
+        seed: { ...publishSeed(), offers: [offer(1), offer(9)] },
+      },
     );
 
     const casDecoys: Array<[string, () => Row]> = [
@@ -1366,6 +1398,7 @@ describeLocalMongo(
       input: eventInput,
       actor: eventActor,
     };
+    const eventSeed = { quests: [source({ tasks: [spendTask] })] };
     step(
       '55-events-without-actor',
       { ...insightCall, actor: null },
@@ -1374,6 +1407,8 @@ describeLocalMongo(
         expect(answer).toEqual({ recorded: 0, skipped: 1 });
         return answer;
       },
+      // A live quest with the task: a dropped gate would reach the actor key.
+      { seed: eventSeed },
     );
     step('56-events-for-missing-quest', insightCall, async () => {
       const answer = await insights.recordEvents(eventInput, eventActor);
@@ -1390,8 +1425,6 @@ describeLocalMongo(
       },
       { seed: { quests: [source({ status: 'close', tasks: [spendTask] })] } },
     );
-    const eventSeed = { quests: [source({ tasks: [spendTask] })] };
-
     step(
       '58-events-repeat-in-one-bangkok-day',
       { ...insightCall, times: 3 },
@@ -1460,11 +1493,24 @@ describeLocalMongo(
     );
 
     const autoCall = { service: 'autoClose', method: 'run' };
+    const ended = {
+      start_date: ACTIVE.start_date,
+      end_date: new Date('2026-11-28T00:00:00Z'),
+    };
+    const dueQuest = {
+      _id: oid(65),
+      status: 'open',
+      ...ended,
+      campaign_revision: 4,
+    };
+    // One quest the sweep would close, so a dropped gate shows as a close.
+    const dueSeed = { quests: [dueQuest] };
     step(
       '61-auto-close-cron-disabled',
       autoCall,
       () => outcome(() => cron.run()),
       {
+        seed: dueSeed,
         flags: { CRON_ENABLED: 'false' },
       },
     );
@@ -1473,6 +1519,7 @@ describeLocalMongo(
       autoCall,
       () => outcome(() => cron.run()),
       {
+        seed: dueSeed,
         flags: { QUEST_AUTO_CLOSE_ENABLED: 'false' },
       },
     );
@@ -1481,14 +1528,11 @@ describeLocalMongo(
       autoCall,
       () => outcome(() => cron.run()),
       {
+        seed: dueSeed,
         flags: { SCHEDULER_LOCK_ENABLED: '1' },
       },
     );
 
-    const ended = {
-      start_date: ACTIVE.start_date,
-      end_date: new Date('2026-11-28T00:00:00Z'),
-    };
     const closeSeed = {
       quests: [
         { _id: oid(60), status: 'close', ...ended },
@@ -1501,17 +1545,25 @@ describeLocalMongo(
           ...ended,
           name: 'Field outside candidate projection',
         },
-        { _id: oid(65), status: 'open', ...ended, campaign_revision: 4 },
+        dueQuest,
+        // Starts after it ended: the sweep derives `scheduled` and skips it.
+        { _id: oid(66), status: 'open', ...ended, start_date: START },
       ],
     };
     step(
       '64-auto-close-continues-after-refused-close',
       { ...autoCall, method: 'sweep', refused: oid(64) },
       async () => {
-        closeQuest.mockRejectedValueOnce(new Error('Synthetic stale revision'));
+        // Refuse the named quest, not the first call: the sweep's query has no
+        // sort, so the store decides which quest comes first.
+        closeQuest.mockImplementation(async ({ quest_id }) => {
+          if (quest_id === oid(64).toHexString())
+            throw new Error('Synthetic stale revision');
+        });
         const answer = await cron.sweep(new Date());
         expect(answer).toEqual({ closed: 1, refused: 1 });
-        expect(closeQuest.mock.calls).toEqual([
+        // Both closes are tried, in whichever order the store returned them.
+        expect(closeQuestCallsById()).toEqual([
           [
             {
               quest_id: oid(64).toHexString(),
