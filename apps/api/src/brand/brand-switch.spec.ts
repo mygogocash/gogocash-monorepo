@@ -13,6 +13,7 @@ import {
 
 import { BrandService } from './brand.service';
 import { BrandSchema } from './schemas/brand.schema';
+import { MongoBrandReadAdapter } from './brand-read.mongo.adapter';
 
 /*
  * #3981: switch a brand off with a recorded reason, keep its programs, and
@@ -307,6 +308,14 @@ function setup({
     unused, // AffiliateProviderRegistry
     brandGroupingModel as never,
     unused, // ProgrammeRulesService
+    undefined, // BrandTermsVersion
+    undefined, // BrandCategoryResolver
+    // #6464 Part 4: the guards read through the port, over the same models.
+    new MongoBrandReadAdapter(
+      store.brandModel as never,
+      store.offerModel as never,
+      unused, // FeeRate
+    ),
   );
   return { service, adminActivity, categoryIntegrity, events, ...store };
 }

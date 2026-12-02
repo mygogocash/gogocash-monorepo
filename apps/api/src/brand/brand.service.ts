@@ -121,10 +121,8 @@ import {
 import {
   lookupStemFromBrand,
   brandSlugConflictMessage,
-  brandSlugTakenFilter,
   normalizeBrandSlugInput,
   shopSlugConflictMessage,
-  shopSlugTakenFilter,
   slugifyBrandName,
 } from './brand-slug';
 import { FeeRate } from '../withdraw/schemas/feeRate.schema';
@@ -156,6 +154,9 @@ import {
 import { pickPublicOfferDetail } from 'src/offer/public-offer-fields';
 import { toPublicBrand, type PublicBrand } from './public-brand';
 import { BrandCategoryResolver } from './brand-category-resolver';
+import { BrandReadPort } from './brand-read.port';
+import { mongoTokenFor } from 'src/data-access/transaction.mongo.adapter';
+import type { TransactionToken } from 'src/data-access/transaction.port';
 import {
   ADMIN_V2_BRAND_SWITCH_REASON_MAX_LENGTH,
   ADMIN_V2_BRAND_SWITCH_REASON_REQUIRED_MESSAGE,
@@ -521,11 +522,15 @@ export class BrandService {
     // provider (specs), a write that needs the list fails closed (503).
     @Optional()
     private readonly categoryResolver: BrandCategoryResolver = new BrandCategoryResolver(),
+    // #6464 Part 4: the guards' and helpers' reads. Required: no @Optional(),
+    // so Nest refuses a module without BRAND_READ_PORT_PROVIDER. The `?`
+    // only keeps older hand-built constructions that stop before it typed.
+    private readonly brandRead?: BrandReadPort,
   ) {}
 
   /** Fee Structure `system` % with the same 30% fallback as admin offer forms. */
   private async loadBulkPlatformFeePercent(): Promise<number> {
-    const fee = await this.feeRateModel.findOne().select('system').lean();
+    const fee = await this.brandRead.findFeeStructureSystem();
     return resolveBulkFeePercent(fee?.system);
   }
 
@@ -534,7 +539,7 @@ export class BrandService {
    * the 30% fallback (members get 70%).
    */
   private async loadMemberRateFeePercent(): Promise<number> {
-    const fee = await this.feeRateModel.findOne().select('system').lean();
+    const fee = await this.brandRead.findFeeStructureSystem();
     return resolveMemberRateFeePercent(fee?.system);
   }
 
@@ -554,12 +559,9 @@ export class BrandService {
   ): Promise<void> {
     if (isHqCountrySet(access.countrySet)) return;
     const brandId = requireObjectId(id, 'brand id');
-    const brand = await this.brandModel.findById(brandId).lean();
+    const brand = await this.brandRead.findBrandForScopeCheck(brandId);
     if (!brand) throw new NotFoundException('Brand not found.');
-    const variants = await this.offerModel
-      .find({ brand_id: brand._id })
-      .select('countries_iso countries')
-      .lean();
+    const variants = await this.brandRead.listProgramCountries(brand._id);
     assertBrandMutable({
       isGlobal: brand.is_global,
       defaultCountry: brand.default_country,
@@ -579,12 +581,9 @@ export class BrandService {
   ): Promise<void> {
     if (isHqCountrySet(access.countrySet)) return;
     const brandId = requireObjectId(id, 'brand id');
-    const brand = await this.brandModel.findById(brandId).lean();
+    const brand = await this.brandRead.findBrandForScopeCheck(brandId);
     if (!brand) throw new NotFoundException('Brand not found.');
-    const variants = await this.offerModel
-      .find({ brand_id: brand._id })
-      .select('countries_iso countries')
-      .lean();
+    const variants = await this.brandRead.listProgramCountries(brand._id);
     const rights = brandMediaEditRights({
       isGlobal: brand.is_global,
       defaultCountry: brand.default_country,
@@ -664,25 +663,36 @@ export class BrandService {
     session?: ClientSession,
   ): Promise<void> {
     if (brandSlug) {
-      let query = this.brandModel.findOne(
-        brandSlugTakenFilter(brandSlug, excludeBrandId),
+      const existing = await this.brandRead.isBrandSlugTaken(
+        brandSlug,
+        excludeBrandId,
+        this.slugCheckTx(session),
       );
-      if (session) query = query.session(session);
-      const existing = await query.lean();
       if (existing) {
         throw new ConflictException(brandSlugConflictMessage(brandSlug));
       }
     }
     if (shopSlug) {
-      let query = this.brandModel.findOne(
-        shopSlugTakenFilter(shopSlug, excludeBrandId),
+      const existing = await this.brandRead.isShopSlugTaken(
+        shopSlug,
+        excludeBrandId,
+        this.slugCheckTx(session),
       );
-      if (session) query = query.session(session);
-      const existing = await query.lean();
       if (existing) {
         throw new ConflictException(shopSlugConflictMessage(shopSlug));
       }
     }
+  }
+
+  /**
+   * #6464 Part 4: a slug check inside a caller's transaction (the integrity
+   * mutation, the media write's commit) joins it through a token for that
+   * session; the callers keep their session for their own writes. Made only
+   * when a check is sent, as the session was used only then.
+   * `mongoTokenFor` refuses a session with no open transaction.
+   */
+  private slugCheckTx(session?: ClientSession): TransactionToken | undefined {
+    return session ? mongoTokenFor(session) : undefined;
   }
 
   /** Create a new parent brand. Auto-generates `brand_slug` if omitted. */

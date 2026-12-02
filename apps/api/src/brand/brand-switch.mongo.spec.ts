@@ -19,6 +19,7 @@ import {
   BrandGrouping,
   BrandGroupingSchema,
 } from 'src/admin/brand-grouping/brand-grouping.schema';
+import { MongoBrandReadAdapter } from './brand-read.mongo.adapter';
 
 /**
  * #3981 against a REAL Mongo: the unit spec fakes the store, so only this
@@ -94,6 +95,14 @@ suite('Brand switch on a real Mongo (#3981)', () => {
         BrandGroupingSchema,
       ) as never,
       unused, // ProgrammeRulesService
+      undefined, // BrandTermsVersion
+      undefined, // BrandCategoryResolver
+      // #6464 Part 4: the guards read through the port, over the same models.
+      new MongoBrandReadAdapter(
+        brandModel as never,
+        offerModel as never,
+        unused, // FeeRate
+      ),
     );
   });
 
