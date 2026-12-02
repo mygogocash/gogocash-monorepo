@@ -359,14 +359,13 @@ export class FakeCatalogueSyncStore {
         return this.query(chain, (steps) => {
           if (!steps.has('lean')) refuse('a hydrated read');
           const session = steps.get('session')?.[0];
-          const found = matches(session, filter)[0];
-          if (!found) return null;
           const names = withProjection
             ? projectionNames(args[1])
             : steps.has('select')
               ? selectNames(steps.get('select')![0])
               : refuse('a read with no select');
-          return projected(found[1], names);
+          const found = matches(session, filter)[0];
+          return found ? projected(found[1], names) : null;
         });
       },
       find: (...args: unknown[]) => {

@@ -120,6 +120,31 @@ describe('MongoInvolveCatalogueSyncAdapter outside a run: the store error is kep
 });
 
 /**
+ * A real server honours `select: 'offer_name -_id'`; the in-memory models do
+ * not model it, so they refuse it. They refuse it on a miss too: a read that
+ * finds nothing must not hide that the guard is there.
+ */
+describe('the in-memory models refuse a select that excludes a field', () => {
+  it.each(['readClaimedProgramme', 'readRefreshProgramme'] as const)(
+    '%s refuses the exclusion whether or not a programme matches',
+    async (method) => {
+      const own = FakeCatalogueSyncStore.working();
+      const adapter = adapterOn(own);
+      const refusal = /do not take the select exclusion -_id/;
+      await expect(adapter[method](1, 'offer_name -_id')).rejects.toThrow(
+        refusal,
+      );
+      own.insertOffers([
+        { _id: new Types.ObjectId(idOf(1)), source: 'involve', offer_id: 1 },
+      ]);
+      await expect(adapter[method](1, 'offer_name -_id')).rejects.toThrow(
+        refusal,
+      );
+    },
+  );
+});
+
+/**
  * The in-memory transaction commits only what the run wrote. A write another
  * caller commits meanwhile stays (the shared contract pins that); the cases
  * the contract cannot run on a real server, a write to the same row, are
