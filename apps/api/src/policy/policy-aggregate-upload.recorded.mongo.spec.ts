@@ -43,6 +43,10 @@ import { PolicySchema } from './schemas/policy.schema';
 function sortedFields(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(sortedFields);
   if (value === null || typeof value !== 'object') return value;
+  // Only plain objects are rows. A BSON value (Decimal128, Binary) keeps its
+  // own toJSON, as recorded-rows.ts passes it through.
+  const prototype: unknown = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) return value;
   return Object.fromEntries(
     Object.entries(value as Record<string, unknown>)
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
