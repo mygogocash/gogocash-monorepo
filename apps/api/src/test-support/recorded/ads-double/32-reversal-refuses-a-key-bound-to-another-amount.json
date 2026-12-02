@@ -1,0 +1,181 @@
+{
+  "call": "reverseDoubleIfAwardReversed:1:task_scan",
+  "output": {
+    "ok": false,
+    "name": "ConflictException",
+    "status": 409,
+    "response": {
+      "code": "POINT_IDEMPOTENCY_KEY_CONFLICT",
+      "message": "This point idempotency key is already bound to a different ledger effect."
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "command": "find",
+        "body": {
+          "find": "points",
+          "filter": {
+            "idempotency_key": {
+              "$gte": "quest:6600000000000000000000c1:task:task_scan:user:6500000000000000000000a1:epoch:",
+              "$lt": "quest:6600000000000000000000c1:task:task_scan:user:6500000000000000000000a1:epoch:￿",
+              "$type": "string"
+            },
+            "user_id": {
+              "$oid": "6500000000000000000000a1"
+            }
+          }
+        }
+      },
+      {
+        "command": "find",
+        "body": {
+          "find": "points",
+          "filter": {
+            "idempotency_key": {
+              "$eq": "ad_double:v1:quest:6600000000000000000000c1:task:task_scan:user:6500000000000000000000a1",
+              "$type": "string"
+            }
+          },
+          "limit": 1,
+          "singleBatch": true
+        }
+      },
+      {
+        "command": "update",
+        "body": {
+          "update": "points",
+          "updates": [
+            {
+              "q": {
+                "idempotency_key": {
+                  "$eq": "ad_double:v1:quest:6600000000000000000000c1:task:task_scan:user:6500000000000000000000a1:compensation",
+                  "$type": "string"
+                }
+              },
+              "u": {
+                "$set": {
+                  "updatedAt": {
+                    "$date": "2026-12-02T05:32:00Z"
+                  }
+                },
+                "$setOnInsert": {
+                  "user_id": {
+                    "$oid": "6500000000000000000000a1"
+                  },
+                  "conversion_id": 0,
+                  "point": 20,
+                  "type": "remove",
+                  "action": "quest_task_ad_double",
+                  "idempotency_key": "ad_double:v1:quest:6600000000000000000000c1:task:task_scan:user:6500000000000000000000a1:compensation",
+                  "__v": 0,
+                  "createdAt": {
+                    "$date": "2026-12-02T05:32:00Z"
+                  }
+                }
+              },
+              "upsert": true
+            }
+          ],
+          "ordered": true
+        }
+      },
+      {
+        "command": "find",
+        "body": {
+          "find": "points",
+          "filter": {
+            "idempotency_key": {
+              "$eq": "ad_double:v1:quest:6600000000000000000000c1:task:task_scan:user:6500000000000000000000a1:compensation",
+              "$type": "string"
+            }
+          },
+          "limit": 1,
+          "singleBatch": true
+        }
+      }
+    ],
+    "rows": {
+      "points": [
+        {
+          "_id": {
+            "$oid": "670000000000000000000001"
+          },
+          "action": "quest_task_v2",
+          "conversion_id": 0,
+          "createdAt": {
+            "$date": "2026-12-02T02:00:00Z"
+          },
+          "idempotency_key": "quest:6600000000000000000000c1:task:task_scan:user:6500000000000000000000a1:epoch:0",
+          "point": 20,
+          "type": "add",
+          "updatedAt": {
+            "$date": "2026-12-02T02:00:00Z"
+          },
+          "user_id": {
+            "$oid": "6500000000000000000000a1"
+          }
+        },
+        {
+          "_id": {
+            "$oid": "670000000000000000000002"
+          },
+          "action": "quest_task_v2",
+          "conversion_id": 0,
+          "createdAt": {
+            "$date": "2026-12-02T03:30:00Z"
+          },
+          "idempotency_key": "quest:6600000000000000000000c1:task:task_scan:user:6500000000000000000000a1:epoch:0:compensation",
+          "point": 20,
+          "type": "remove",
+          "updatedAt": {
+            "$date": "2026-12-02T03:30:00Z"
+          },
+          "user_id": {
+            "$oid": "6500000000000000000000a1"
+          }
+        },
+        {
+          "_id": {
+            "$oid": "670000000000000000000003"
+          },
+          "action": "quest_task_ad_double",
+          "conversion_id": 0,
+          "createdAt": {
+            "$date": "2026-12-02T04:00:00Z"
+          },
+          "idempotency_key": "ad_double:v1:quest:6600000000000000000000c1:task:task_scan:user:6500000000000000000000a1",
+          "point": 20,
+          "type": "add",
+          "updatedAt": {
+            "$date": "2026-12-02T04:00:00Z"
+          },
+          "user_id": {
+            "$oid": "6500000000000000000000a1"
+          }
+        },
+        {
+          "_id": {
+            "$oid": "670000000000000000000004"
+          },
+          "action": "quest_task_ad_double",
+          "conversion_id": 0,
+          "createdAt": {
+            "$date": "2026-12-02T04:30:00Z"
+          },
+          "idempotency_key": "ad_double:v1:quest:6600000000000000000000c1:task:task_scan:user:6500000000000000000000a1:compensation",
+          "point": 5,
+          "type": "remove",
+          "updatedAt": {
+            "$date": "2026-12-02T05:32:00Z"
+          },
+          "user_id": {
+            "$oid": "6500000000000000000000a1"
+          }
+        }
+      ],
+      "rewarded_ad_permits": []
+    },
+    "warnings": []
+  }
+}

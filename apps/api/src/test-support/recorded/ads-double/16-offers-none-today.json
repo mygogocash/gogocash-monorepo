@@ -1,0 +1,85 @@
+{
+  "call": "listOffers",
+  "output": {
+    "ok": true,
+    "value": []
+  },
+  "effects": {
+    "commands": [
+      {
+        "command": "find",
+        "body": {
+          "find": "points",
+          "filter": {
+            "user_id": {
+              "$oid": "6500000000000000000000a1"
+            },
+            "type": "add",
+            "action": {
+              "$in": [
+                "daily_checkin",
+                "quest_task_v2"
+              ]
+            },
+            "createdAt": {
+              "$gte": {
+                "$date": "2026-12-01T17:00:00Z"
+              },
+              "$lt": {
+                "$date": "2026-12-02T17:00:00Z"
+              }
+            }
+          },
+          "sort": {
+            "createdAt": -1
+          },
+          "limit": 100
+        }
+      }
+    ],
+    "rows": {
+      "points": [
+        {
+          "_id": {
+            "$oid": "670000000000000000000001"
+          },
+          "action": "daily_checkin",
+          "conversion_id": 0,
+          "createdAt": {
+            "$date": "2026-12-01T02:30:00Z"
+          },
+          "idempotency_key": "daily_checkin:6500000000000000000000a1:2026-12-01",
+          "point": 35,
+          "type": "add",
+          "updatedAt": {
+            "$date": "2026-12-01T02:30:00Z"
+          },
+          "user_id": {
+            "$oid": "6500000000000000000000a1"
+          }
+        },
+        {
+          "_id": {
+            "$oid": "670000000000000000000002"
+          },
+          "action": "quest_task_v2",
+          "conversion_id": 0,
+          "createdAt": {
+            "$date": "2026-12-02T17:00:00Z"
+          },
+          "idempotency_key": "quest:6600000000000000000000c2:task:task_scan:user:6500000000000000000000a1:epoch:0",
+          "point": 20,
+          "type": "add",
+          "updatedAt": {
+            "$date": "2026-12-02T17:00:00Z"
+          },
+          "user_id": {
+            "$oid": "6500000000000000000000a1"
+          }
+        }
+      ],
+      "rewarded_ad_permits": []
+    },
+    "warnings": []
+  }
+}

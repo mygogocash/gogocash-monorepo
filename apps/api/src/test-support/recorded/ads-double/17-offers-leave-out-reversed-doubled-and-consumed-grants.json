@@ -1,0 +1,504 @@
+{
+  "call": "listOffers",
+  "output": {
+    "ok": true,
+    "value": [
+      {
+        "source": "daily_checkin",
+        "points": 15
+      },
+      {
+        "source": "quest_task",
+        "questId": "6600000000000000000000c5",
+        "taskKey": "task_e",
+        "points": 50
+      },
+      {
+        "source": "quest_task",
+        "questId": "6600000000000000000000c1",
+        "taskKey": "task_a",
+        "points": 20
+      },
+      {
+        "source": "quest_task",
+        "questId": "6600000000000000000000c7",
+        "taskKey": "task_g",
+        "points": 15
+      }
+    ]
+  },
+  "effects": {
+    "commands": [
+      {
+        "command": "find",
+        "body": {
+          "find": "points",
+          "filter": {
+            "user_id": {
+              "$oid": "6500000000000000000000a1"
+            },
+            "type": "add",
+            "action": {
+              "$in": [
+                "daily_checkin",
+                "quest_task_v2"
+              ]
+            },
+            "createdAt": {
+              "$gte": {
+                "$date": "2026-12-01T17:00:00Z"
+              },
+              "$lt": {
+                "$date": "2026-12-02T17:00:00Z"
+              }
+            }
+          },
+          "sort": {
+            "createdAt": -1
+          },
+          "limit": 100
+        }
+      },
+      {
+        "concurrent": [
+          {
+            "command": "find",
+            "body": {
+              "find": "points",
+              "filter": {
+                "idempotency_key": {
+                  "$in": [
+                    "ad_double:v1:daily_checkin:6500000000000000000000a1:2026-12-02",
+                    "ad_double:v1:quest:6600000000000000000000c5:task:task_e:user:6500000000000000000000a1",
+                    "ad_double:v1:quest:6600000000000000000000c4:task:task_d:user:6500000000000000000000a1",
+                    "ad_double:v1:quest:6600000000000000000000c3:task:task_c:user:6500000000000000000000a1",
+                    "ad_double:v1:quest:6600000000000000000000c2:task:task_b:user:6500000000000000000000a1",
+                    "ad_double:v1:quest:6600000000000000000000c1:task:task_a:user:6500000000000000000000a1",
+                    "ad_double:v1:quest:6600000000000000000000c7:task:task_g:user:6500000000000000000000a1"
+                  ],
+                  "$type": "string"
+                }
+              }
+            }
+          },
+          {
+            "command": "find",
+            "body": {
+              "find": "points",
+              "filter": {
+                "idempotency_key": {
+                  "$in": [
+                    "quest:6600000000000000000000c5:task:task_e:user:6500000000000000000000a1:epoch:2:compensation",
+                    "quest:6600000000000000000000c4:task:task_d:user:6500000000000000000000a1:epoch:0:compensation",
+                    "quest:6600000000000000000000c3:task:task_c:user:6500000000000000000000a1:epoch:0:compensation",
+                    "quest:6600000000000000000000c2:task:task_b:user:6500000000000000000000a1:epoch:0:compensation",
+                    "quest:6600000000000000000000c1:task:task_a:user:6500000000000000000000a1:epoch:0:compensation",
+                    "quest:6600000000000000000000c7:task:task_g:user:6500000000000000000000a1:epoch:0:compensation"
+                  ],
+                  "$type": "string"
+                }
+              }
+            }
+          },
+          {
+            "command": "find",
+            "body": {
+              "find": "rewarded_ad_permits",
+              "filter": {
+                "grant_key": {
+                  "$in": [
+                    "daily_checkin:6500000000000000000000a1:2026-12-02",
+                    "quest:6600000000000000000000c5:task:task_e:user:6500000000000000000000a1",
+                    "quest:6600000000000000000000c4:task:task_d:user:6500000000000000000000a1",
+                    "quest:6600000000000000000000c3:task:task_c:user:6500000000000000000000a1",
+                    "quest:6600000000000000000000c2:task:task_b:user:6500000000000000000000a1",
+                    "quest:6600000000000000000000c1:task:task_a:user:6500000000000000000000a1",
+                    "quest:6600000000000000000000c7:task:task_g:user:6500000000000000000000a1"
+                  ]
+                },
+                "status": "consumed"
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "rows": {
+      "points": [
+        {
+          "_id": {
+            "$oid": "670000000000000000000001"
+          },
+          "action": "daily_checkin",
+          "conversion_id": 0,
+          "createdAt": {
+            "$date": "2026-12-02T02:30:00Z"
+          },
+          "idempotency_key": "daily_checkin:6500000000000000000000a1:2026-12-02",
+          "point": 35,
+          "type": "add",
+          "updatedAt": {
+            "$date": "2026-12-02T02:30:00Z"
+          },
+          "user_id": {
+            "$oid": "6500000000000000000000a1"
+          }
+        },
+        {
+          "_id": {
+            "$oid": "670000000000000000000002"
+          },
+          "action": "quest_task_v2",
+          "conversion_id": 0,
+          "createdAt": {
+            "$date": "2026-12-02T01:00:00Z"
+          },
+          "idempotency_key": "quest:6600000000000000000000c1:task:task_a:user:6500000000000000000000a1:epoch:0",
+          "point": 20,
+          "type": "add",
+          "updatedAt": {
+            "$date": "2026-12-02T01:00:00Z"
+          },
+          "user_id": {
+            "$oid": "6500000000000000000000a1"
+          }
+        },
+        {
+          "_id": {
+            "$oid": "670000000000000000000003"
+          },
+          "action": "quest_task_v2",
+          "conversion_id": 0,
+          "createdAt": {
+            "$date": "2026-12-02T01:10:00Z"
+          },
+          "idempotency_key": "quest:6600000000000000000000c2:task:task_b:user:6500000000000000000000a1:epoch:0",
+          "point": 10,
+          "type": "add",
+          "updatedAt": {
+            "$date": "2026-12-02T01:10:00Z"
+          },
+          "user_id": {
+            "$oid": "6500000000000000000000a1"
+          }
+        },
+        {
+          "_id": {
+            "$oid": "670000000000000000000004"
+          },
+          "action": "quest_task_v2",
+          "conversion_id": 0,
+          "createdAt": {
+            "$date": "2026-12-02T01:20:00Z"
+          },
+          "idempotency_key": "quest:6600000000000000000000c2:task:task_b:user:6500000000000000000000a1:epoch:0:compensation",
+          "point": 10,
+          "type": "remove",
+          "updatedAt": {
+            "$date": "2026-12-02T01:20:00Z"
+          },
+          "user_id": {
+            "$oid": "6500000000000000000000a1"
+          }
+        },
+        {
+          "_id": {
+            "$oid": "670000000000000000000005"
+          },
+          "action": "quest_task_v2",
+          "conversion_id": 0,
+          "createdAt": {
+            "$date": "2026-12-02T01:30:00Z"
+          },
+          "idempotency_key": "quest:6600000000000000000000c3:task:task_c:user:6500000000000000000000a1:epoch:0",
+          "point": 30,
+          "type": "add",
+          "updatedAt": {
+            "$date": "2026-12-02T01:30:00Z"
+          },
+          "user_id": {
+            "$oid": "6500000000000000000000a1"
+          }
+        },
+        {
+          "_id": {
+            "$oid": "670000000000000000000006"
+          },
+          "action": "quest_task_ad_double",
+          "conversion_id": 0,
+          "createdAt": {
+            "$date": "2026-12-02T04:00:00Z"
+          },
+          "idempotency_key": "ad_double:v1:quest:6600000000000000000000c3:task:task_c:user:6500000000000000000000a1",
+          "point": 30,
+          "type": "add",
+          "updatedAt": {
+            "$date": "2026-12-02T04:00:00Z"
+          },
+          "user_id": {
+            "$oid": "6500000000000000000000a1"
+          }
+        },
+        {
+          "_id": {
+            "$oid": "670000000000000000000007"
+          },
+          "action": "quest_task_v2",
+          "conversion_id": 0,
+          "createdAt": {
+            "$date": "2026-12-02T01:40:00Z"
+          },
+          "idempotency_key": "quest:6600000000000000000000c4:task:task_d:user:6500000000000000000000a1:epoch:0",
+          "point": 40,
+          "type": "add",
+          "updatedAt": {
+            "$date": "2026-12-02T01:40:00Z"
+          },
+          "user_id": {
+            "$oid": "6500000000000000000000a1"
+          }
+        },
+        {
+          "_id": {
+            "$oid": "670000000000000000000008"
+          },
+          "action": "quest_task_v2",
+          "conversion_id": 0,
+          "createdAt": {
+            "$date": "2026-12-02T01:50:00Z"
+          },
+          "idempotency_key": "quest:6600000000000000000000c5:task:task_e:user:6500000000000000000000a1:epoch:0",
+          "point": 25,
+          "type": "add",
+          "updatedAt": {
+            "$date": "2026-12-02T01:50:00Z"
+          },
+          "user_id": {
+            "$oid": "6500000000000000000000a1"
+          }
+        },
+        {
+          "_id": {
+            "$oid": "670000000000000000000009"
+          },
+          "action": "quest_task_v2",
+          "conversion_id": 0,
+          "createdAt": {
+            "$date": "2026-12-02T01:55:00Z"
+          },
+          "idempotency_key": "quest:6600000000000000000000c5:task:task_e:user:6500000000000000000000a1:epoch:0:compensation",
+          "point": 25,
+          "type": "remove",
+          "updatedAt": {
+            "$date": "2026-12-02T01:55:00Z"
+          },
+          "user_id": {
+            "$oid": "6500000000000000000000a1"
+          }
+        },
+        {
+          "_id": {
+            "$oid": "670000000000000000000010"
+          },
+          "action": "quest_task_v2",
+          "conversion_id": 0,
+          "createdAt": {
+            "$date": "2026-12-02T02:00:00Z"
+          },
+          "idempotency_key": "quest:6600000000000000000000c5:task:task_e:user:6500000000000000000000a1:epoch:2",
+          "point": 60,
+          "type": "add",
+          "updatedAt": {
+            "$date": "2026-12-02T02:00:00Z"
+          },
+          "user_id": {
+            "$oid": "6500000000000000000000a1"
+          }
+        },
+        {
+          "_id": {
+            "$oid": "670000000000000000000011"
+          },
+          "action": "quest_task_v2",
+          "conversion_id": 0,
+          "createdAt": {
+            "$date": "2026-12-02T17:00:00Z"
+          },
+          "idempotency_key": "quest:6600000000000000000000c6:task:task_f:user:6500000000000000000000a1:epoch:0",
+          "point": 20,
+          "type": "add",
+          "updatedAt": {
+            "$date": "2026-12-02T17:00:00Z"
+          },
+          "user_id": {
+            "$oid": "6500000000000000000000a1"
+          }
+        },
+        {
+          "_id": {
+            "$oid": "670000000000000000000012"
+          },
+          "action": "quest_task_v2",
+          "conversion_id": 0,
+          "createdAt": {
+            "$date": "2026-12-01T17:00:00Z"
+          },
+          "idempotency_key": "quest:6600000000000000000000c7:task:task_g:user:6500000000000000000000a1:epoch:0",
+          "point": 15,
+          "type": "add",
+          "updatedAt": {
+            "$date": "2026-12-01T17:00:00Z"
+          },
+          "user_id": {
+            "$oid": "6500000000000000000000a1"
+          }
+        },
+        {
+          "_id": {
+            "$oid": "670000000000000000000013"
+          },
+          "action": "quest_task_v2",
+          "conversion_id": 0,
+          "createdAt": {
+            "$date": "2026-12-02T02:10:00Z"
+          },
+          "idempotency_key": "quest:6600000000000000000000c8:task:task_h:user:6500000000000000000000b2:epoch:0",
+          "point": 20,
+          "type": "add",
+          "updatedAt": {
+            "$date": "2026-12-02T02:10:00Z"
+          },
+          "user_id": {
+            "$oid": "6500000000000000000000b2"
+          }
+        },
+        {
+          "_id": {
+            "$oid": "670000000000000000000014"
+          },
+          "action": "quest_task_v2",
+          "conversion_id": 0,
+          "createdAt": {
+            "$date": "2026-12-02T02:20:00Z"
+          },
+          "idempotency_key": "quest:6600000000000000000000c9:task:task_i:user:6500000000000000000000a1:epoch:0",
+          "point": 0,
+          "type": "add",
+          "updatedAt": {
+            "$date": "2026-12-02T02:20:00Z"
+          },
+          "user_id": {
+            "$oid": "6500000000000000000000a1"
+          }
+        },
+        {
+          "_id": {
+            "$oid": "670000000000000000000015"
+          },
+          "action": "quest_task_v2",
+          "conversion_id": 0,
+          "createdAt": {
+            "$date": "2026-12-02T02:25:00Z"
+          },
+          "idempotency_key": "quest:6600000000000000000000c9:task:task_j:user:6500000000000000000000a1:epoch:0",
+          "point": 20,
+          "type": "remove",
+          "updatedAt": {
+            "$date": "2026-12-02T02:25:00Z"
+          },
+          "user_id": {
+            "$oid": "6500000000000000000000a1"
+          }
+        },
+        {
+          "_id": {
+            "$oid": "670000000000000000000016"
+          },
+          "action": "purchase",
+          "conversion_id": 0,
+          "createdAt": {
+            "$date": "2026-12-02T02:35:00Z"
+          },
+          "idempotency_key": "quest:6600000000000000000000c9:task:task_k:user:6500000000000000000000a1:epoch:0",
+          "point": 20,
+          "type": "add",
+          "updatedAt": {
+            "$date": "2026-12-02T02:35:00Z"
+          },
+          "user_id": {
+            "$oid": "6500000000000000000000a1"
+          }
+        },
+        {
+          "_id": {
+            "$oid": "670000000000000000000017"
+          },
+          "action": "quest_task_v2",
+          "conversion_id": 0,
+          "createdAt": {
+            "$date": "2026-12-02T02:40:00Z"
+          },
+          "idempotency_key": "quest:6600000000000000000000c9:task:task_l:user:6500000000000000000000a1:epoch:0:stage:purchased",
+          "point": 20,
+          "type": "add",
+          "updatedAt": {
+            "$date": "2026-12-02T02:40:00Z"
+          },
+          "user_id": {
+            "$oid": "6500000000000000000000a1"
+          }
+        }
+      ],
+      "rewarded_ad_permits": [
+        {
+          "_id": {
+            "$oid": "670000000000000000000201"
+          },
+          "createdAt": {
+            "$date": "2026-12-02T03:00:00Z"
+          },
+          "day_key": "2026-12-02",
+          "expires_at": {
+            "$date": "2026-12-02T03:15:00Z"
+          },
+          "grant_key": "quest:6600000000000000000000c4:task:task_d:user:6500000000000000000000a1",
+          "grant_source": "quest_task",
+          "permit_id": "00000000-0000-4000-8000-000000000001",
+          "placement_id": "double_reward",
+          "reward_points": 40,
+          "status": "consumed",
+          "updatedAt": {
+            "$date": "2026-12-02T03:00:00Z"
+          },
+          "user_id": {
+            "$oid": "6500000000000000000000a1"
+          }
+        },
+        {
+          "_id": {
+            "$oid": "670000000000000000000202"
+          },
+          "createdAt": {
+            "$date": "2026-12-02T03:00:00Z"
+          },
+          "day_key": "2026-12-02",
+          "expires_at": {
+            "$date": "2026-12-02T03:15:00Z"
+          },
+          "grant_key": "quest:6600000000000000000000c1:task:task_a:user:6500000000000000000000a1",
+          "grant_source": "quest_task",
+          "permit_id": "00000000-0000-4000-8000-000000000002",
+          "placement_id": "double_reward",
+          "status": "expired",
+          "updatedAt": {
+            "$date": "2026-12-02T03:00:00Z"
+          },
+          "user_id": {
+            "$oid": "6500000000000000000000a1"
+          }
+        }
+      ]
+    },
+    "warnings": []
+  }
+}

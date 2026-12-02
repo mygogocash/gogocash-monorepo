@@ -1,0 +1,134 @@
+{
+  "call": "resolve:daily_checkin",
+  "output": {
+    "ok": true,
+    "value": {
+      "ok": true,
+      "grant": {
+        "source": "daily_checkin",
+        "identity": "daily_checkin:6500000000000000000000a1:2026-12-02",
+        "ledgerKey": "daily_checkin:6500000000000000000000a1:2026-12-02",
+        "basePoints": 35,
+        "rewardPoints": 15,
+        "action": "daily_checkin_boost",
+        "doubleLedgerKey": "ad_double:v1:daily_checkin:6500000000000000000000a1:2026-12-02"
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "command": "find",
+        "body": {
+          "find": "points",
+          "filter": {
+            "idempotency_key": {
+              "$eq": "daily_checkin:6500000000000000000000a1:2026-12-02",
+              "$type": "string"
+            }
+          },
+          "limit": 1,
+          "singleBatch": true
+        }
+      },
+      {
+        "command": "find",
+        "body": {
+          "find": "points",
+          "filter": {
+            "idempotency_key": {
+              "$eq": "ad_double:v1:daily_checkin:6500000000000000000000a1:2026-12-02",
+              "$type": "string"
+            }
+          },
+          "limit": 1,
+          "singleBatch": true
+        }
+      },
+      {
+        "command": "find",
+        "body": {
+          "find": "rewarded_ad_permits",
+          "filter": {
+            "grant_key": "daily_checkin:6500000000000000000000a1:2026-12-02",
+            "status": "consumed"
+          },
+          "limit": 1,
+          "singleBatch": true
+        }
+      }
+    ],
+    "rows": {
+      "points": [
+        {
+          "_id": {
+            "$oid": "670000000000000000000001"
+          },
+          "action": "daily_checkin",
+          "conversion_id": 0,
+          "createdAt": {
+            "$date": "2026-12-02T02:30:00Z"
+          },
+          "idempotency_key": "daily_checkin:6500000000000000000000a1:2026-12-02",
+          "point": 35,
+          "type": "add",
+          "updatedAt": {
+            "$date": "2026-12-02T02:30:00Z"
+          },
+          "user_id": {
+            "$oid": "6500000000000000000000a1"
+          }
+        }
+      ],
+      "rewarded_ad_permits": [
+        {
+          "_id": {
+            "$oid": "670000000000000000000201"
+          },
+          "createdAt": {
+            "$date": "2026-12-02T03:00:00Z"
+          },
+          "day_key": "2026-12-02",
+          "expires_at": {
+            "$date": "2026-12-02T03:15:00Z"
+          },
+          "grant_key": "daily_checkin:6500000000000000000000a1:2026-12-02",
+          "grant_source": "daily_checkin",
+          "permit_id": "00000000-0000-4000-8000-000000000001",
+          "placement_id": "double_reward",
+          "status": "issued",
+          "updatedAt": {
+            "$date": "2026-12-02T03:00:00Z"
+          },
+          "user_id": {
+            "$oid": "6500000000000000000000a1"
+          }
+        },
+        {
+          "_id": {
+            "$oid": "670000000000000000000202"
+          },
+          "createdAt": {
+            "$date": "2026-12-02T03:00:00Z"
+          },
+          "day_key": "2026-12-02",
+          "expires_at": {
+            "$date": "2026-12-02T03:15:00Z"
+          },
+          "grant_key": "daily_checkin:6500000000000000000000a1:2026-12-02",
+          "grant_source": "daily_checkin",
+          "permit_id": "00000000-0000-4000-8000-000000000002",
+          "placement_id": "double_reward",
+          "status": "expired",
+          "updatedAt": {
+            "$date": "2026-12-02T03:00:00Z"
+          },
+          "user_id": {
+            "$oid": "6500000000000000000000a1"
+          }
+        }
+      ]
+    },
+    "warnings": []
+  }
+}
