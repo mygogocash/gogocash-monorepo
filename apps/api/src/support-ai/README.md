@@ -16,6 +16,12 @@ needed, and presses **Send**.
 - Spending is capped: $50 a month by default. At the cap it stops calling the
   AI and hands every chat to staff.
 
+**Before any auto-send:** the knowledge pack lets the AI answer "are you a
+bot?" with the owner's line "แอดมินเป็นคนจริงๆค่ะ". That is only acceptable
+because a person reads and sends every draft. If replies are ever sent without
+a person, change that rule first so the AI hands this question to staff
+instead of claiming to be human.
+
 ## How to switch it on
 
 Set these on the API service (keys go in secrets only, never in chat or code):
