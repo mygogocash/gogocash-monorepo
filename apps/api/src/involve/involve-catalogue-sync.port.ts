@@ -43,16 +43,25 @@
  */
 import type { TransactionToken } from 'src/data-access/transaction.port';
 
-/** A stored programme: plain, the fields the read names, each value as the store keeps it. */
+/** A stored programme: plain, the fields the read names, each value as the store keeps it. Its `_id` is always read. */
 export type CatalogueProgrammeRow = { readonly _id: unknown } & Readonly<
   Record<string, unknown>
 >;
 
 /**
+ * A programme read with a `select` the caller chose. The store answers `_id`
+ * unless the select excludes it (`-_id`), so a row may have none; a row
+ * without `_id` is never a write target (`writeClaimedProgramme` with no
+ * `rowId` writes the store's first match, not the row that was read).
+ */
+export type ProjectedProgrammeRow = Readonly<Record<string, unknown>>;
+
+/**
  * What `insertImportedOffer` did. `'exists'`: a programme of this offer id
- * was already stored, and nothing changed. `'duplicate'`: outside a run, a
- * unique key refused the insert (a rival import won the race); nothing of
- * this call was stored.
+ * was already stored, and its import fields did not change (the call is an
+ * upsert, so the schema's timestamps still stamp `updatedAt`, as the same
+ * call does today). `'duplicate'`: outside a run, a unique key refused the
+ * insert (a rival import won the race); nothing of this call was stored.
  */
 export type ImportedOfferInsert = 'inserted' | 'exists' | 'duplicate';
 
@@ -76,8 +85,9 @@ export abstract class InvolveCatalogueSyncPort {
 
   /**
    * Insert the Involve programme of this `offer_id` with `fields`, only when
-   * no Involve programme of that `offer_id` is stored: a stored one is left
-   * untouched and answers `'exists'`. The stored row carries `offer_id` and
+   * no Involve programme of that `offer_id` is stored: a stored one keeps its
+   * fields and answers `'exists'` (the upsert still moves its `updatedAt`).
+   * The stored row carries `offer_id` and
    * `fields`. Outside a run (`null`), a unique key that refuses the insert
    * answers `'duplicate'`; inside a run it rejects with `DuplicateKeyError`
    * and ends the run.
@@ -118,14 +128,15 @@ export abstract class InvolveCatalogueSyncPort {
 
   /**
    * The Involve programme whose `offer_id` or `provider_offer_id` is
-   * `offerId` (a programme the relink claimed), as the fields `select` names;
-   * null when none. With a token it reads inside that run.
+   * `offerId` (a programme the relink claimed), as the fields `select` names
+   * and `_id` unless `select` excludes it; null when none. With a token it
+   * reads inside that run.
    */
   abstract readClaimedProgramme(
     offerId: number,
     select: string,
     tx?: TransactionToken,
-  ): Promise<CatalogueProgrammeRow | null>;
+  ): Promise<ProjectedProgrammeRow | null>;
 
   /**
    * `$set` `set` on the claimed programme: the Involve programme whose
@@ -142,14 +153,15 @@ export abstract class InvolveCatalogueSyncPort {
 
   /**
    * The Involve programme whose `offer_id` is `offerId` (a
-   * `provider_offer_id` is not read), as the fields `select` names; null
-   * when none. With a token it reads inside that run.
+   * `provider_offer_id` is not read), as the fields `select` names and `_id`
+   * unless `select` excludes it; null when none. With a token it reads inside
+   * that run.
    */
   abstract readRefreshProgramme(
     offerId: number,
     select: string,
     tx?: TransactionToken,
-  ): Promise<CatalogueProgrammeRow | null>;
+  ): Promise<ProjectedProgrammeRow | null>;
 
   /**
    * Write `update` on the Involve programme whose `offer_id` is `offerId`,

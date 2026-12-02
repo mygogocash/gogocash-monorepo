@@ -3,8 +3,8 @@ import type { TransactionToken } from 'src/data-access/transaction.port';
 import { expectPlainRow } from 'src/test-support/mongo-port-contract';
 
 import type {
-  CatalogueProgrammeRow,
   InvolveCatalogueSyncPort,
+  ProjectedProgrammeRow,
 } from './involve-catalogue-sync.port';
 
 /**
@@ -187,7 +187,7 @@ export function describeInvolveCatalogueSyncPortContract(
     let port: InvolveCatalogueSyncPort;
     const feeSwitch = process.env[FEE_SWITCH];
 
-    function plain(row: CatalogueProgrammeRow | null): StoredRow | null {
+    function plain(row: ProjectedProgrammeRow | null): StoredRow | null {
       if (row === null) return null;
       expectPlainRow(row);
       const id = hex(row._id);
@@ -195,7 +195,7 @@ export function describeInvolveCatalogueSyncPortContract(
       return { ...row, _id: id };
     }
 
-    function plainList(rows: readonly CatalogueProgrammeRow[]): StoredRow[] {
+    function plainList(rows: readonly ProjectedProgrammeRow[]): StoredRow[] {
       return rows
         .map((row) => plain(row)!)
         .sort((a, b) => a._id.localeCompare(b._id));
@@ -424,6 +424,22 @@ export function describeInvolveCatalogueSyncPortContract(
           harness.run((tx) => port.insertImportedOffer(5116, fields, tx)),
         ).resolves.toBe('inserted');
         expect(await harness.storedOffers()).toHaveLength(1);
+      });
+
+      it('a run that commits keeps an import another caller made outside it meanwhile', async () => {
+        await expect(
+          harness.run(async (tx) => {
+            await expect(port.insertImportedOffer(7, fields, tx)).resolves.toBe(
+              'inserted',
+            );
+            await expect(
+              port.insertImportedOffer(8, fields, null),
+            ).resolves.toBe('inserted');
+            return 'committed';
+          }),
+        ).resolves.toBe('committed');
+        const rows = await harness.storedOffers();
+        expect(rows.map((row) => row.offer_id).sort()).toStrictEqual([7, 8]);
       });
 
       it('inside a run a unique key refusal rejects with DuplicateKeyError and nothing commits', async () => {
@@ -1001,6 +1017,7 @@ export function describeInvolveCatalogueSyncPortContract(
           { id: A, source: 'involve', offer_id: 1, offer_name: 'Before' },
         ]);
         let seen: StoredRow | null = null;
+        let seenOutside: StoredRow | null = null;
         await abortedRun(harness, async (tx) => {
           await port.refreshProgramme(
             1,
@@ -1009,8 +1026,11 @@ export function describeInvolveCatalogueSyncPortContract(
             tx,
           );
           seen = plain(await port.readRefreshProgramme(1, SELECT, tx));
+          // Before the run commits, a read without its token still sees the old row.
+          seenOutside = plain(await port.readRefreshProgramme(1, SELECT));
         });
         expect(seen).toStrictEqual({ _id: A, offer_name: 'Inside' });
+        expect(seenOutside).toStrictEqual({ _id: A, offer_name: 'Before' });
         expect(plain(await port.readRefreshProgramme(1, SELECT))).toStrictEqual(
           {
             _id: A,

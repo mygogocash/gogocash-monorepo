@@ -190,6 +190,127 @@ describeLocalMongo(
         expect(insertedId).toBe((stored._id as Types.ObjectId).toHexString());
       });
 
+      it('stamps updatedAt on an import that finds the programme, and changes no import field', async () => {
+        const stamped = new Date('2020-01-01T00:00:00.000Z');
+        await insert(OFFERS, [
+          {
+            id: idOf(1),
+            source: 'involve',
+            offer_id: 5116,
+            merchant_id: 1,
+            offer_name: 'Kept',
+            updatedAt: stamped,
+          },
+        ]);
+        await expect(
+          adapter.insertImportedOffer(
+            5116,
+            { source: 'involve', merchant_id: 2, offer_name: 'Imported' },
+            null,
+          ),
+        ).resolves.toBe('exists');
+        const [row] = await connection
+          .db!.collection(OFFERS)
+          .find({})
+          .toArray();
+        expect(row).toMatchObject({
+          source: 'involve',
+          offer_id: 5116,
+          merchant_id: 1,
+          offer_name: 'Kept',
+        });
+        expect((row.updatedAt as Date).getTime()).toBeGreaterThan(
+          stamped.getTime(),
+        );
+      });
+
+      it.each([
+        [
+          'relinkTrackingIdentity',
+          (a: MongoInvolveCatalogueSyncAdapter) =>
+            a.relinkTrackingIdentity(
+              new Types.ObjectId(idOf(2)),
+              { provider_external_id: 'ext-1' },
+              null,
+            ),
+        ],
+        [
+          'writeClaimedProgramme',
+          (a: MongoInvolveCatalogueSyncAdapter) =>
+            a.writeClaimedProgramme(
+              5,
+              null,
+              { provider_external_id: 'ext-1' },
+              null,
+            ),
+        ],
+        [
+          'refreshProgramme',
+          (a: MongoInvolveCatalogueSyncAdapter) =>
+            a.refreshProgramme(
+              901,
+              {
+                $set: {
+                  source: 'involve',
+                  offer_name: 'New',
+                  provider_external_id: 'ext-1',
+                },
+              },
+              true,
+              null,
+            ),
+        ],
+      ])(
+        '%s outside a run rejects with the server duplicate error: code 11000 and the unique index',
+        async (_method, write) => {
+          await insert(OFFERS, [
+            {
+              id: idOf(1),
+              source: 'involve',
+              offer_id: 900,
+              merchant_id: 1,
+              offer_name: 'Holder',
+              provider_external_id: 'ext-1',
+            },
+            {
+              id: idOf(2),
+              source: 'involve',
+              offer_id: 5,
+              merchant_id: 2,
+              offer_name: 'B',
+            },
+          ]);
+          const refused = await write(adapter).then(
+            () => 'no refusal',
+            (error: unknown) => error,
+          );
+          expect(refused).toMatchObject({
+            code: 11000,
+            keyPattern: { source: 1, provider_external_id: 1 },
+          });
+          expect(String((refused as Error).message)).toContain(
+            'offer_source_provider_external_identity_unique',
+          );
+        },
+      );
+
+      it.each(['readClaimedProgramme', 'readRefreshProgramme'] as const)(
+        '%s answers a row with no _id when its select excludes it',
+        async (method) => {
+          await insert(OFFERS, [
+            {
+              id: idOf(1),
+              source: 'involve',
+              offer_id: 1,
+              merchant_id: 1,
+              offer_name: 'One',
+            },
+          ]);
+          const row = await adapter[method](1, 'offer_name -_id');
+          expect(row).toStrictEqual({ offer_name: 'One' });
+        },
+      );
+
       it('meets staggered rival imports: one insert, one programme, every round', async () => {
         const fields = {
           source: 'involve',

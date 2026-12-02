@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 
+import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
 import {
   isMongoDuplicateKey,
   MongoTransactionAdapter,
@@ -8,6 +9,7 @@ import {
 import { MongoInvolveCatalogueSyncAdapter } from './involve-catalogue-sync.mongo.adapter';
 import {
   describeInvolveCatalogueSyncPortContract,
+  idOf,
   type SeedRow,
   type StoredRow,
 } from './involve-catalogue-sync.port.contract';
@@ -61,3 +63,118 @@ describeInvolveCatalogueSyncPortContract('in-memory models', () => ({
   isStoreDuplicate: isMongoDuplicateKey,
   run: (fn) => new MongoTransactionAdapter(store.connection as never).run(fn),
 }));
+
+/**
+ * A write outside a run keeps the store's own error: the port rejects with the
+ * very object the store threw, so a caller's `code === 11000` test still
+ * works. The shared contract cannot tell a wrapper that copies `code` from the
+ * original, so each write meets a store stub that rejects with one sentinel.
+ */
+describe('MongoInvolveCatalogueSyncAdapter outside a run: the store error is kept', () => {
+  const duplicate = Object.assign(new Error('sentinel duplicate'), {
+    code: 11000,
+  });
+  const other = Object.assign(new Error('sentinel failure'), {
+    code: 'other',
+  });
+  const over = (sentinel: Error) =>
+    new MongoInvolveCatalogueSyncAdapter(
+      { updateOne: () => Promise.reject(sentinel) } as never,
+      {} as never,
+    );
+
+  it.each([
+    [
+      'relinkTrackingIdentity',
+      (a: MongoInvolveCatalogueSyncAdapter) =>
+        a.relinkTrackingIdentity(new Types.ObjectId(idOf(1)), {}, null),
+    ],
+    [
+      'writeClaimedProgramme',
+      (a: MongoInvolveCatalogueSyncAdapter) =>
+        a.writeClaimedProgramme(1, null, {}, null),
+    ],
+    [
+      'refreshProgramme',
+      (a: MongoInvolveCatalogueSyncAdapter) =>
+        a.refreshProgramme(1, { $set: {} }, true, null),
+    ],
+  ])(
+    '%s rejects with the same duplicate error object',
+    async (_name, write) => {
+      await expect(write(over(duplicate))).rejects.toBe(duplicate);
+    },
+  );
+
+  it('insertImportedOffer rejects with the same object for a failure that is not a duplicate', async () => {
+    await expect(over(other).insertImportedOffer(1, {}, null)).rejects.toBe(
+      other,
+    );
+  });
+
+  it('insertImportedOffer answers duplicate for the duplicate code, as main does', async () => {
+    await expect(
+      over(duplicate).insertImportedOffer(1, {}, null),
+    ).resolves.toBe('duplicate');
+  });
+});
+
+/**
+ * The in-memory transaction commits only what the run wrote. A write another
+ * caller commits meanwhile stays (the shared contract pins that); the cases
+ * the contract cannot run on a real server, a write to the same row, are
+ * refused rather than resolved silently.
+ */
+describe('the in-memory transaction at commit', () => {
+  const holder = {
+    _id: new Types.ObjectId(idOf(1)),
+    source: 'involve',
+    offer_id: 1,
+    merchant_id: 1,
+    offer_name: 'Before',
+  };
+
+  it('refuses a commit over a row that was changed outside the run, and keeps the outside write', async () => {
+    const own = FakeCatalogueSyncStore.working();
+    own.insertOffers([holder]);
+    const adapter = adapterOn(own);
+    await expect(
+      new MongoTransactionAdapter(own.connection as never).run(async (tx) => {
+        await adapter.refreshProgramme(
+          1,
+          { $set: { offer_name: 'Inside' } },
+          false,
+          tx,
+        );
+        await adapter.refreshProgramme(
+          1,
+          { $set: { offer_name: 'Outside' } },
+          false,
+          null,
+        );
+      }),
+    ).rejects.toThrow(/changed outside it/);
+    expect(own.offerRows()[0].offer_name).toBe('Outside');
+  });
+
+  it('refuses a commit whose insert meets a unique key an outside insert took meanwhile, as a duplicate', async () => {
+    const own = FakeCatalogueSyncStore.working();
+    const adapter = adapterOn(own);
+    const fields = { source: 'involve', merchant_id: 3, offer_name: 'New' };
+    await expect(
+      new MongoTransactionAdapter(own.connection as never).run(async (tx) => {
+        await adapter.insertImportedOffer(
+          7,
+          { ...fields, provider_external_id: 'ext-1' },
+          tx,
+        );
+        await adapter.insertImportedOffer(
+          8,
+          { ...fields, provider_external_id: 'ext-1' },
+          null,
+        );
+      }),
+    ).rejects.toBeInstanceOf(DuplicateKeyError);
+    expect(own.offerRows().map((row) => row.offer_id)).toStrictEqual([8]);
+  });
+});

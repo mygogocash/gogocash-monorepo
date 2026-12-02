@@ -15,7 +15,8 @@ import { mongoFilterMatches } from 'src/test-support/mongo-filter-match';
  * - `Offer.findOne(filter)` with `select`, `session`, `lean` and `exec`, and
  *   `Offer.findOne(filter, projection)` with `lean`, run by `exec` or awaited.
  *   A projection names fields with `1`; a select is a space-separated list.
- *   Either answers `_id` and the named fields the row stores.
+ *   Either answers `_id` and the named fields the row stores. A select that
+ *   excludes a field (`-_id`) is refused: only a real store answers it.
  * - `Offer.find(filter)` with `select` and `lean`, awaited.
  * - `Offer.updateOne(filter, update, options)`, awaited. The update holds
  *   `$set` and `$setOnInsert`; the options `upsert` and `session`, or none
@@ -34,8 +35,11 @@ import { mongoFilterMatches } from 'src/test-support/mongo-filter-match';
  *
  * A session's transaction keeps its writes apart until it commits: a read in
  * the session sees them, a read outside it does not, and a callback that
- * throws leaves the store as it was. A broken store fails every call when it
- * runs. The schema's timestamps are not stamped: the contract leaves them out.
+ * throws leaves the store as it was. A commit applies only the rows the
+ * transaction wrote, so a write made outside it in the meantime stays; a row
+ * the transaction wrote that was also changed outside it meanwhile is a write
+ * conflict, which the fake refuses at the commit instead of choosing a winner.
+ * A broken store fails every call when it runs. The schema's timestamps are not stamped: the contract leaves them out.
  */
 
 type Row = Record<string, unknown>;
@@ -83,36 +87,81 @@ const DUPLICATE_KEY = (index: string) =>
     code: 11000,
   });
 
+const sameRow = (a: Row | undefined, b: Row | undefined) =>
+  JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
 class FakeSession {
   private staged: Store | null = null;
+  /** The committed rows as they were at the transaction's first use. */
+  private base: Store | null = null;
+  /** The keys of the rows the transaction wrote. */
+  private written = new Set<string>();
   active = false;
   constructor(private readonly owner: FakeCatalogueSyncStore) {}
 
   /** The transaction's rows: copied from the committed rows at its first use. */
   get pending(): Store | null {
     if (!this.active) return null;
-    this.staged ??= new Map(
-      [...this.owner.committed].map(([key, row]) => [key, copy(row)]),
-    );
+    if (!this.staged) {
+      this.base = new Map(
+        [...this.owner.committed].map(([key, row]) => [key, copy(row)]),
+      );
+      this.staged = new Map(
+        [...this.base].map(([key, row]) => [key, copy(row)]),
+      );
+    }
     return this.staged;
+  }
+
+  /** Records that the transaction wrote the row under `key`. */
+  wrote(key: string): void {
+    this.written.add(key);
+  }
+
+  /** Applies the rows the transaction wrote, and only those, to the committed rows. */
+  private commit(): void {
+    if (!this.staged || !this.base) return;
+    const { committed } = this.owner;
+    for (const key of this.written) {
+      if (!sameRow(committed.get(key), this.base.get(key))) {
+        refuse('a transaction write to a row that was changed outside it');
+      }
+    }
+    const next = new Map(committed);
+    for (const key of this.written) {
+      const row = this.staged.get(key);
+      if (row) next.set(key, copy(row));
+      else next.delete(key);
+    }
+    for (const key of this.written) {
+      const row = next.get(key);
+      if (row) this.owner.assertUnique(next, row, key);
+    }
+    this.owner.committed = next;
   }
 
   async withTransaction(fn: () => Promise<unknown>): Promise<unknown> {
     this.active = true;
-    this.staged = null;
+    this.reset();
     try {
       const result = await fn();
-      if (this.staged) this.owner.committed = this.staged;
+      this.commit();
       return result;
     } finally {
       this.active = false;
-      this.staged = null;
+      this.reset();
     }
+  }
+
+  private reset(): void {
+    this.staged = null;
+    this.base = null;
+    this.written = new Set();
   }
 
   async endSession(): Promise<void> {
     this.active = false;
-    this.staged = null;
+    this.reset();
   }
 }
 
@@ -130,7 +179,10 @@ function projected(row: Row, names: readonly string[]): Row {
 
 function selectNames(select: unknown): string[] {
   if (typeof select !== 'string') refuse('a select that is not a list');
-  return select.split(/\s+/).filter(Boolean);
+  const names = select.split(/\s+/).filter(Boolean);
+  const excluded = names.find((name) => name.startsWith('-'));
+  if (excluded) refuse(`the select exclusion ${excluded}`);
+  return names;
 }
 
 function projectionNames(projection: unknown): string[] {
@@ -211,7 +263,7 @@ export class FakeCatalogueSyncStore {
   }
 
   /** `_id`, `{ source, offer_id }` and `{ source, provider_external_id }` (text only). */
-  private assertUnique(store: Store, row: Row, replacing?: string): void {
+  assertUnique(store: Store, row: Row, replacing?: string): void {
     const key = keyOf(row._id);
     if (key !== replacing && store.has(key)) throw DUPLICATE_KEY('_id_');
     const same = (a: unknown, b: unknown) =>
@@ -232,6 +284,13 @@ export class FakeCatalogueSyncStore {
       ) {
         throw DUPLICATE_KEY('offer_source_provider_external_identity_unique');
       }
+    }
+  }
+
+  /** A write into a transaction's rows is recorded for its commit. */
+  private noteWrite(session: unknown, store: Store, key: string): void {
+    if (store !== this.committed && session instanceof FakeSession) {
+      session.wrote(key);
     }
   }
 
@@ -343,6 +402,7 @@ export class FakeCatalogueSyncStore {
             const next = { ...copy(row), ...copy(set) };
             this.assertUnique(store, next, key);
             store.set(key, next);
+            this.noteWrite(session, store, key);
             return {
               acknowledged: true,
               matchedCount: 1,
@@ -369,6 +429,7 @@ export class FakeCatalogueSyncStore {
           };
           this.assertUnique(store, row);
           store.set(id.toHexString(), row);
+          this.noteWrite(session, store, id.toHexString());
           return {
             acknowledged: true,
             matchedCount: 0,

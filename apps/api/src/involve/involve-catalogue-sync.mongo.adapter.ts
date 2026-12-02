@@ -18,6 +18,7 @@ import {
   type CatalogueProgrammeRow,
   type CatalogueSyncUpdate,
   type ImportedOfferInsert,
+  type ProjectedProgrammeRow,
 } from './involve-catalogue-sync.port';
 
 /**
@@ -136,7 +137,7 @@ export class MongoInvolveCatalogueSyncAdapter extends InvolveCatalogueSyncPort {
     offerId: number,
     select: string,
     tx?: TransactionToken,
-  ): Promise<CatalogueProgrammeRow | null> {
+  ): Promise<ProjectedProgrammeRow | null> {
     const query = this.offerModel
       .findOne({
         source: { $in: ['involve', null] },
@@ -146,7 +147,7 @@ export class MongoInvolveCatalogueSyncAdapter extends InvolveCatalogueSyncPort {
     if (tx) query.session(mongoSessionOf(tx));
     return (await query
       .lean()
-      .exec()) as unknown as CatalogueProgrammeRow | null;
+      .exec()) as unknown as ProjectedProgrammeRow | null;
   }
 
   async writeClaimedProgramme(
@@ -174,14 +175,14 @@ export class MongoInvolveCatalogueSyncAdapter extends InvolveCatalogueSyncPort {
     offerId: number,
     select: string,
     tx?: TransactionToken,
-  ): Promise<CatalogueProgrammeRow | null> {
+  ): Promise<ProjectedProgrammeRow | null> {
     const query = this.offerModel
       .findOne({ source: { $in: ['involve', null] }, offer_id: offerId })
       .select(select);
     if (tx) query.session(mongoSessionOf(tx));
     return (await query
       .lean()
-      .exec()) as unknown as CatalogueProgrammeRow | null;
+      .exec()) as unknown as ProjectedProgrammeRow | null;
   }
 
   async refreshProgramme(
