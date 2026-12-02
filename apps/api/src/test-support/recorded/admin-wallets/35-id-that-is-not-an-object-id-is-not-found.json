@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/wallets/not-an-id"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "128",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"80-UYvGF2h7Qb0t3paa8eUxSD/QLos\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "User not-an-id not found",
+      "timestamp": "2099-11-15T05:35:00.000Z",
+      "path": "/admin/wallets/not-an-id"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "balance_reads": [],
+    "commands": [],
+    "payout_records": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/wallets/not-an-id -> 404: User not-an-id not found",
+          "NotFoundException: User not-an-id not found"
+        ]
+      }
+    ]
+  }
+}
