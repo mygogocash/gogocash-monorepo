@@ -1,0 +1,231 @@
+{
+  "call": {
+    "input": {
+      "inviter_reward_percent": 25,
+      "inviter_max_cap": 100,
+      "cash_tag_en": "Invite more friends",
+      "cash_tag_th": "ชวนเพื่อนอีก",
+      "cash_lead_en": "",
+      "cash_lead_th": "",
+      "expected_updated_at": "2026-11-01T00:00:00.000Z"
+    },
+    "actor": {
+      "id": "fixture-admin-6403",
+      "label": "Fixture operator"
+    },
+    "refused": "every activity row"
+  },
+  "output": {
+    "threw": {
+      "name": "MongoServerError",
+      "code": 121,
+      "message": "Document failed validation"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "concurrent": [
+          {
+            "collection": "referralprogrammes",
+            "command": "find",
+            "body": {
+              "find": "referralprogrammes",
+              "filter": {},
+              "limit": 1,
+              "singleBatch": true
+            }
+          }
+        ]
+      },
+      {
+        "concurrent": [
+          {
+            "collection": "referralprogrammes",
+            "command": "find",
+            "body": {
+              "find": "referralprogrammes",
+              "filter": {},
+              "limit": 1,
+              "singleBatch": true
+            }
+          }
+        ]
+      },
+      {
+        "concurrent": [
+          {
+            "collection": "referralprogrammes",
+            "command": "find",
+            "body": {
+              "find": "referralprogrammes",
+              "filter": {},
+              "limit": 1,
+              "singleBatch": true
+            }
+          }
+        ]
+      },
+      {
+        "concurrent": [
+          {
+            "collection": "referralprogrammes",
+            "command": "update",
+            "body": {
+              "update": "referralprogrammes",
+              "updates": [
+                {
+                  "q": {
+                    "updatedAt": {
+                      "$date": "2026-11-01T00:00:00Z"
+                    }
+                  },
+                  "u": {
+                    "$unset": {
+                      "cash_lead_en": "",
+                      "cash_lead_th": ""
+                    },
+                    "$set": {
+                      "cash_tag_en": "Invite more friends",
+                      "cash_tag_th": "ชวนเพื่อนอีก",
+                      "inviter_reward_percent": 25,
+                      "inviter_max_cap": 100,
+                      "updated_by": "Fixture operator",
+                      "updatedAt": {
+                        "$date": "2026-11-15T05:00:00Z"
+                      }
+                    }
+                  },
+                  "upsert": false
+                }
+              ],
+              "ordered": true,
+              "autocommit": false,
+              "startTransaction": true
+            }
+          }
+        ]
+      },
+      {
+        "concurrent": [
+          {
+            "collection": "admin_activity_events",
+            "command": "insert",
+            "body": {
+              "insert": "admin_activity_events",
+              "documents": [
+                {
+                  "occurred_at": {
+                    "$date": "2026-11-15T05:00:00Z"
+                  },
+                  "actor_type": "admin",
+                  "actor_id": "fixture-admin-6403",
+                  "actor_label": "Fixture operator",
+                  "action": "referral_programme.updated",
+                  "entity_type": "referral_programme",
+                  "entity_id": "referral-programme",
+                  "summary": "Referral programme: inviter_reward_percent 18 → 25; inviter_max_cap 40 → 100; cash_tag_en Invite friends → Invite more friends; cash_tag_th ชวนเพื่อน → ชวนเพื่อนอีก",
+                  "metadata": {
+                    "changes": [
+                      {
+                        "field": "inviter_reward_percent",
+                        "from": 18,
+                        "to": 25
+                      },
+                      {
+                        "field": "inviter_max_cap",
+                        "from": 40,
+                        "to": 100
+                      },
+                      {
+                        "field": "cash_tag_en",
+                        "from": "Invite friends",
+                        "to": "Invite more friends"
+                      },
+                      {
+                        "field": "cash_tag_th",
+                        "from": "ชวนเพื่อน",
+                        "to": "ชวนเพื่อนอีก"
+                      }
+                    ]
+                  },
+                  "_id": {
+                    "$oid": "6af93c5064100a0b00000001"
+                  },
+                  "__v": 0
+                }
+              ],
+              "ordered": true,
+              "autocommit": false
+            }
+          }
+        ]
+      },
+      {
+        "concurrent": [
+          {
+            "collection": "<transaction>",
+            "command": "abortTransaction",
+            "body": {
+              "abortTransaction": 1,
+              "autocommit": false
+            }
+          }
+        ]
+      }
+    ],
+    "rows": {
+      "conversions": [],
+      "referralpayouts": [],
+      "walletadjustments": [],
+      "users": [],
+      "feerates": [
+        {
+          "_id": {
+            "$oid": "000000000000000000000601"
+          },
+          "system": 20,
+          "max_cap": 500,
+          "referral_bonus_percent": 12
+        }
+      ],
+      "referralprogrammes": [
+        {
+          "_id": {
+            "$oid": "000000000000000000000701"
+          },
+          "singleton_key": "referral-programme",
+          "cash_tag_en": "Invite friends",
+          "cash_tag_th": "ชวนเพื่อน",
+          "inviter_reward_percent": 18,
+          "inviter_max_cap": 40,
+          "inviter_max_conversions": 5,
+          "friend_purchase_window_days": 60,
+          "referral_bonus_enabled": true,
+          "referral_bonus_paused": false,
+          "inviter_bonus_started_at": {
+            "$date": "2026-10-01T00:00:00Z"
+          },
+          "bonus_period_starts_at": {
+            "$date": "2026-11-20T17:00:00Z"
+          },
+          "bonus_period_ends_at": {
+            "$date": "2026-11-30T16:59:59.999Z"
+          },
+          "bonus_period_max_conversions": 8,
+          "bonus_period_max_cap": 60,
+          "createdAt": {
+            "$date": "2026-10-01T00:00:00Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-01T00:00:00Z"
+          }
+        }
+      ],
+      "admin_activity_events": [],
+      "payout_records": []
+    },
+    "calls": [],
+    "logs": []
+  }
+}
