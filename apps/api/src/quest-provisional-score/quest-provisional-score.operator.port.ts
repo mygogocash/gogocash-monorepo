@@ -12,6 +12,22 @@ export type QuestScoreFallbackOfferEvidenceRow = {
   updatedAt?: unknown;
 };
 
+/** A quest row as stored: a lean read, with no schema defaults filled in. */
+export type QuestScoreOperatorQuestRow = Record<string, unknown> & {
+  _id: Types.ObjectId;
+};
+
+/** A conversion row with only the fields the operator classifies and hashes. */
+export type QuestScoreWindowConversionRow = Record<string, unknown> & {
+  _id: Types.ObjectId;
+};
+
+/** The conversion time range the operator scans: start included, end excluded. */
+export type QuestScoreConversionWindow = {
+  start: Date;
+  endExclusive: Date;
+};
+
 export type QuestScoreMoneyBoundarySnapshot = {
   users: Record<string, unknown>[];
   conversions: Record<string, unknown>[];
@@ -40,6 +56,26 @@ export abstract class QuestProvisionalScoreOperatorPort {
   abstract readFallbackOffers(
     tx?: TransactionToken,
   ): Promise<QuestScoreFallbackOfferEvidenceRow[]>;
+
+  /**
+   * Read one quest as stored, or null when no quest has that id. A text id is
+   * read as the ObjectId it spells; text that spells no ObjectId is refused.
+   */
+  abstract readQuest(
+    questId: Types.ObjectId | string,
+    tx?: TransactionToken,
+  ): Promise<QuestScoreOperatorQuestRow | null>;
+
+  /**
+   * Read the conversions whose stored `datetime_conversion` is a date inside
+   * the window, ascending by that time and then by id. Each row carries only
+   * the fields the operator classifies and hashes, with their stored types; a
+   * field the row does not store stays absent.
+   */
+  abstract readWindowConversions(
+    window: QuestScoreConversionWindow,
+    tx?: TransactionToken,
+  ): Promise<QuestScoreWindowConversionRow[]>;
 
   /** Read positive projections with an existing member, by descending score and ascending member id. */
   abstract readRankedProjections(
