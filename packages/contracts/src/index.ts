@@ -1850,3 +1850,19 @@ export type {
   AdminV2MemberMessagesResponse,
   AdminV2MemberMessageStatus,
 } from "./admin-v2-member-messages.ts";
+export {
+  ADMIN_V2_SUPPORT_AI_DECISIONS,
+  ADMIN_V2_SUPPORT_AI_DRAFT_READ_ACTION,
+  ADMIN_V2_SUPPORT_AI_DRAFT_REQUEST_ACTION,
+  ADMIN_V2_SUPPORT_AI_DRAFTS_DISABLED,
+  ADMIN_V2_SUPPORT_AI_NO_CUSTOMER_MESSAGE,
+  adminV2SupportAiDraftPath,
+  adminV2SupportAiDraftText,
+} from "./admin-v2-support-ai.ts";
+export type {
+  AdminV2SupportAiDecision,
+  AdminV2SupportAiDraft,
+  AdminV2SupportAiDraftResult,
+  AdminV2SupportAiDraftView,
+  AdminV2SupportAiHandoffReason,
+} from "./admin-v2-support-ai.ts";

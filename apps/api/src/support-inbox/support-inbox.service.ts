@@ -1666,6 +1666,27 @@ export class SupportInboxService {
   }
 
   /**
+   * The chat's channel and linked member, 404 outside the admin's markets
+   * like `assertThreadInScope`. For the support AI, which reads a chat's
+   * stored draft without its messages.
+   */
+  async threadIdentity(
+    threadId: string,
+    access: AdminGeoAccess,
+  ): Promise<{
+    id: string;
+    channel: SupportChannel;
+    gogocashUserId: string | null;
+  }> {
+    const thread = await this.requireThreadInScope(threadId, access);
+    return {
+      id: String(thread._id),
+      channel: thread.channel,
+      gogocashUserId: linkText(thread.link),
+    };
+  }
+
+  /**
    * `POST /admin/customer-inbox/:threadId/mute` (S14, T7): pause the member's
    * in-app sends until `until` (at most 30 days out); `null` lifts the mute.
    * While it is active every member send returns 403 `SUPPORT_CHAT_PAUSED`

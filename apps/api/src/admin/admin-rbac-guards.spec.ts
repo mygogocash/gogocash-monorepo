@@ -21,6 +21,7 @@ import { MemberLookupController } from './member-lookup/member-lookup.controller
 import { AdminLookupController } from './lookup/admin-lookup.controller';
 import { UniversalSearchController } from './universal-search/universal-search.controller';
 import { HQ_ACCESS } from './scope/admin-geo-scope';
+import { AdminSupportAiController } from 'src/support-ai/admin-support-ai.controller';
 import { AdminSupportInboxController } from 'src/support-inbox/admin-support-inbox.controller';
 import { AdminSupportInboxNotesController } from 'src/support-inbox/admin-support-inbox-notes.controller';
 import { CreditScoresController } from './credit-scores/credit-scores.controller';
@@ -3144,6 +3145,104 @@ describe('BE-08 inbox notes and saved replies carry the inbox guards (#4273)', (
         }),
       ).toBe(true);
     }
+  });
+});
+
+/**
+ * Support AI stage 3: GET and POST /admin/customer-inbox/:threadId/ai-draft.
+ * The read admits exactly whom the chat view admits; the request exactly
+ * whom send admits, plus its own rate limit after the class guards. Checked
+ * with the REAL RolesGuard on the REAL route metadata.
+ */
+describe('the inbox AI draft routes carry the chat view and send guards (support AI stage 3)', () => {
+  const guard = new RolesGuard(new Reflector());
+  const handler = (controller: object, method: string) =>
+    (controller as { prototype: Record<string, object> }).prototype[method];
+  const run = (
+    controller: object,
+    method: string,
+    user: Record<string, unknown>,
+  ) => {
+    try {
+      return guard.canActivate({
+        switchToHttp: () => ({ getRequest: () => ({ user }) }),
+        getHandler: () => handler(controller, method),
+        getClass: () => controller,
+      } as unknown as ExecutionContext);
+    } catch (error) {
+      if (error instanceof ForbiddenException) return 'refused';
+      throw error;
+    }
+  };
+  const users: Array<Record<string, unknown>> = [
+    { sub: 'viewer-1', role: 'viewer' },
+    { sub: 'support-1', role: 'support' },
+    { sub: 'approver-1', role: 'approver' },
+    { sub: 'superadmin-1', role: 'superadmin' },
+    { sub: 'accountant-1', role: 'accountant' },
+    { sub: 'c-1', role: 'inbox_agent', permissions: ['inbox:manage'] },
+    { sub: 'c-2', role: 'inbox_reader', permissions: ['inbox:view'] },
+    { sub: 'c-3', role: 'brand_editor', permissions: ['brands:view'] },
+    { sub: 'c-4', role: 'unknown_custom' },
+  ];
+
+  it('sits behind the inbox class guards', () => {
+    expect(
+      Reflect.getMetadata(GUARDS_METADATA, AdminSupportAiController),
+    ).toEqual([AuthAdminGuard, RolesGuard]);
+  });
+
+  it.each([
+    ['latest', 'get'],
+    ['request', 'send'],
+  ] as const)('%s admits and refuses exactly whom %s does', (method, like) => {
+    for (const key of [ROLES_KEY, PERMISSIONS_KEY]) {
+      expect([
+        key,
+        Reflect.getMetadata(key, handler(AdminSupportAiController, method)),
+      ]).toEqual([
+        key,
+        Reflect.getMetadata(key, handler(AdminSupportInboxController, like)),
+      ]);
+    }
+    for (const user of users) {
+      expect([user.sub, run(AdminSupportAiController, method, user)]).toEqual([
+        user.sub,
+        run(AdminSupportInboxController, like, user),
+      ]);
+    }
+  });
+
+  it('rate limits the draft request per admin and is not on the admin MCP', () => {
+    expect(
+      Reflect.getMetadata(
+        GUARDS_METADATA,
+        handler(AdminSupportAiController, 'request'),
+      ),
+    ).toEqual([RateLimitGuard]);
+    expect(
+      Reflect.getMetadata(
+        RATE_LIMIT_KEY,
+        handler(AdminSupportAiController, 'request'),
+      ),
+    ).toEqual({
+      windowMs: 60_000,
+      max: 10,
+      authenticatedPrincipal: { maxPerClient: 40 },
+    });
+    for (const method of ['latest', 'request']) {
+      for (const key of [ADMIN_MCP_READ_KEY, ADMIN_MCP_WRITE_KEY]) {
+        expect(
+          Reflect.getMetadata(key, handler(AdminSupportAiController, method)),
+        ).toBeUndefined();
+      }
+    }
+  });
+
+  it('lets a viewer read a draft but never ask for one', () => {
+    const viewer = { sub: 'viewer-1', role: 'viewer' };
+    expect(run(AdminSupportAiController, 'latest', viewer)).toBe(true);
+    expect(run(AdminSupportAiController, 'request', viewer)).toBe('refused');
   });
 });
 

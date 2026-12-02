@@ -1201,12 +1201,20 @@ describe('API route inventory', () => {
       //   POINT_GRANT_SCHEDULE_DISABLED while ADMIN_POINT_GRANT_SCHEDULE_ENABLED
       //   is not `1`). Not MCP-allowlisted. Stubs: 501 while on, nothing is
       //   stored or given until a later slice.
-      total: 724,
-      controllers: 127,
-      paths: 629,
+      // +1 controller / +1 path / +2 total / +2 role_gated 2026-12-02
+      //   (support AI stage 3): AdminSupportAiController with GET and POST
+      //   /admin/customer-inbox/{threadId}/ai-draft. GET is `viewer` or
+      //   inbox:view and logs a read (support_inbox.ai_draft_viewed) naming
+      //   the chat's member when a draft is returned; POST is `support` or
+      //   inbox:manage, 10 a minute per admin, 503 SUPPORT_AI_DRAFTS_DISABLED
+      //   while SUPPORT_AI_DRAFTS_ENABLED is not `1`. Both are limited to the
+      //   admin's markets (404 outside them). Not MCP-allowlisted.
+      total: 726,
+      controllers: 128,
+      paths: 630,
       public: 97,
       authenticated: 136,
-      role_gated: 478,
+      role_gated: 480,
       partner_scoped: 1,
       internal: 12,
     });
@@ -1817,6 +1825,30 @@ describe('API route inventory', () => {
         roles: ['support'],
       });
     }
+  });
+
+  // Support AI stage 3: the inbox's AI draft, counted above. The read
+  // carries the chat view's role and permission, the request send's, plus
+  // its own rate limit.
+  it('classifies the inbox AI draft routes like the chat view and send (support AI stage 3)', () => {
+    expect(
+      findRoute(inventory, 'GET', '/admin/customer-inbox/{threadId}/ai-draft'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      controller: 'AdminSupportAiController',
+      handler: 'latest',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['viewer'],
+    });
+    expect(
+      findRoute(inventory, 'POST', '/admin/customer-inbox/{threadId}/ai-draft'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      controller: 'AdminSupportAiController',
+      handler: 'request',
+      guards: ['AuthAdminGuard', 'RolesGuard', 'RateLimitGuard'],
+      roles: ['support'],
+    });
   });
 
   // #4273 (BE-08 slice 2): notes for admins and saved replies, counted

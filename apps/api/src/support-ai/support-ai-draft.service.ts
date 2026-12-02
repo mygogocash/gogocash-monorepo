@@ -18,7 +18,11 @@ import { aiFacts, aiKnownIssues } from './support-ai-facts';
 import { SupportAiLookupsService } from './support-ai-lookups.service';
 import { costMicros, storeBudget } from './support-ai-budget';
 import { supportAiClientConfig } from './support-ai-provider';
-import { SupportAiStorePort } from './support-ai-store.port';
+import {
+  SupportAiStorePort,
+  type NewSupportAiDraft,
+  type StoredSupportAiDraft,
+} from './support-ai-store.port';
 import { bindSupportAiTools } from './support-ai-tools';
 
 /** Kill switch: drafts run only when this is exactly "1". Off by default. */
@@ -74,18 +78,44 @@ export class SupportAiDraftService {
   ) {}
 
   /**
+   * Drafts are switched on and the AI can start: the switch is "1", the
+   * knowledge folder is named, and the chosen provider has its credential.
+   * Off, the inbox hides its draft panel and refuses a draft request.
+   */
+  ready(env: NodeJS.Dict<string> = process.env): boolean {
+    return (
+      supportAiDraftsEnabled(env) &&
+      !!env[SUPPORT_AI_KNOWLEDGE_DIR_ENV]?.trim() &&
+      supportAiClientConfig(env).config !== null
+    );
+  }
+
+  /** The chat's newest stored draft not yet expired, or null. */
+  latestDraft(
+    threadId: string,
+    now: Date = new Date(),
+  ): Promise<StoredSupportAiDraft | null> {
+    return this.store.latestDraft(threadId, now);
+  }
+
+  /**
    * Drafts an answer to one customer message and stores it for staff. A
-   * message already drafted keeps its first draft (`'duplicate'`).
+   * message that already has a draft gets it back, with no model call and
+   * no spend (`'duplicate'`); so does the loser of two requests at once.
    */
   async draftForMessage(
     ids: { threadId: string; messageId: string; memberId: string | null },
     request: Omit<DraftRequest, 'linkedMember' | 'supportOpenNow'>,
     now: Date = new Date(),
-  ): Promise<{ outcome: DraftOutcome; stored: 'stored' | 'duplicate' }> {
+  ): Promise<{ draft: StoredSupportAiDraft; stored: 'stored' | 'duplicate' }> {
+    const existing = await this.store.latestDraft(ids.threadId, now);
+    if (existing?.message_id === ids.messageId) {
+      return { draft: existing, stored: 'duplicate' };
+    }
     const outcome = await this.draft(ids.memberId, request, now);
     const draft = outcome.kind === 'draft' ? outcome.draft : null;
     const handoff = draft?.handoff ?? null;
-    const stored = await this.store.recordDraft({
+    const row: NewSupportAiDraft = {
       thread_id: ids.threadId,
       message_id: ids.messageId,
       kind: outcome.kind,
@@ -102,8 +132,15 @@ export class SupportAiDraftService {
       cost_micros: costMicros(outcome.costUsd),
       created_at: now,
       expire_at: new Date(now.getTime() + DRAFT_RETENTION_DAYS * DAY_MS),
-    });
-    return { outcome, stored };
+    };
+    const stored = await this.store.recordDraft(row);
+    if (stored === 'stored') return { draft: row, stored };
+    // Another request stored this message's draft first: show that one.
+    const first = await this.store.latestDraft(ids.threadId, now);
+    return {
+      draft: first?.message_id === ids.messageId ? first : row,
+      stored,
+    };
   }
 
   private knowledge(): Promise<string[] | null> {

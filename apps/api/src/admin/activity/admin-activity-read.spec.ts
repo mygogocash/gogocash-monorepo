@@ -245,6 +245,9 @@ describe('admin-activity-read', () => {
     expect(isAdminReadAction('support_inbox.member_notes_viewed')).toBe(true);
     // #4273 slice 3: a searched side-menu count (an existence check).
     expect(isAdminReadAction('support_inbox.summary_viewed')).toBe(true);
+    // Support AI stage 3: a chat's stored AI draft.
+    expect(isAdminReadAction('support_inbox.ai_draft_viewed')).toBe(true);
+    expect(isAdminReadAction('support_inbox.ai_draft_requested')).toBe(false);
     expect(isAdminReadAction('support_inbox.member_note_added')).toBe(false);
     expect(isAdminReadAction('wallet.frozen')).toBe(false);
     // Inbox writes stay mutation rows (append), never read events.

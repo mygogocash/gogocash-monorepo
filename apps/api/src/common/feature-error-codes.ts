@@ -236,4 +236,11 @@ export const FEATURE_ERROR_CODES = [
   'PROBLEM_REPORT_DAILY_LIMIT',
   'PROBLEM_REPORT_SEND_FAILED',
   'PROBLEM_REPORT_SEND_UNCONFIRMED',
+  // Support AI drafts in the Customer Inbox (stage 3,
+  // src/support-ai/admin-support-ai.controller.ts): 503 while drafts are
+  // switched off or not configured, which trying again does not change, and
+  // 409 when the chat has no customer text to answer. Nothing is stored or
+  // spent on either; the inbox shows the message as written.
+  'SUPPORT_AI_DRAFTS_DISABLED',
+  'SUPPORT_AI_NO_CUSTOMER_MESSAGE',
 ] as const;

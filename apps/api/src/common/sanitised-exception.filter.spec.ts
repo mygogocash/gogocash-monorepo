@@ -232,6 +232,8 @@ const PINNED_FEATURE_ERROR_CODES = [
   'PROBLEM_REPORT_DAILY_LIMIT',
   'PROBLEM_REPORT_SEND_FAILED',
   'PROBLEM_REPORT_SEND_UNCONFIRMED',
+  'SUPPORT_AI_DRAFTS_DISABLED',
+  'SUPPORT_AI_NO_CUSTOMER_MESSAGE',
 ] as const;
 
 /** Non-spec TypeScript files under apps/api/src, found recursively. */

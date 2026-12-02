@@ -8,6 +8,7 @@ import { Test } from '@nestjs/testing';
 import { MissingOrdersPort } from 'src/admin/missing-orders/missing-orders.port';
 import { WithdrawService } from 'src/withdraw/withdraw.service';
 
+import { AdminSupportAiController } from './admin-support-ai.controller';
 import {
   loadSupportAiSystemTexts,
   SupportAiDraftService,
@@ -24,6 +25,7 @@ const ENV_KEYS = [
   'SUPPORT_AI_PROVIDER',
   'SUPPORT_AI_MONTHLY_CAP_USD',
   'ANTHROPIC_API_KEY',
+  'OPENCODE_API_KEY',
 ] as const;
 
 describe('SupportAiDraftService', () => {
@@ -136,6 +138,7 @@ describe('SupportAiDraftService', () => {
       now,
     );
     expect(result.stored).toBe('stored');
+    expect(result.draft.handoff_reason).toBe('disabled');
     expect(store.recordDraft).toHaveBeenCalledWith(
       expect.objectContaining({
         thread_id: 't1',
@@ -158,14 +161,64 @@ describe('SupportAiDraftService', () => {
     ]);
   });
 
-  it('binds the store on MongoDB in the module and adds no route', () => {
+  it("returns a message's stored draft with no model call and no spend", async () => {
+    const { service, store } = await build();
+    const existing = { message_id: 'm9', thread_id: 't1', kind: 'draft' };
+    store.latestDraft.mockResolvedValue(existing);
+    const result = await service.draftForMessage(
+      { threadId: 't1', messageId: 'm9', memberId: null },
+      REQUEST,
+    );
+    expect(result).toEqual({ draft: existing, stored: 'duplicate' });
+    expect(store.recordDraft).not.toHaveBeenCalled();
+    expect(store.monthSpendMicros).not.toHaveBeenCalled();
+  });
+
+  it('shows the first draft when another request stored it meanwhile', async () => {
+    const { service, store } = await build();
+    const first = { message_id: 'm9', thread_id: 't1', kind: 'draft' };
+    store.latestDraft
+      .mockResolvedValueOnce({ message_id: 'm8' })
+      .mockResolvedValueOnce(first);
+    store.recordDraft.mockResolvedValue('duplicate');
+    delete process.env.SUPPORT_AI_DRAFTS_ENABLED;
+    const result = await service.draftForMessage(
+      { threadId: 't1', messageId: 'm9', memberId: null },
+      REQUEST,
+    );
+    expect(result).toEqual({ draft: first, stored: 'duplicate' });
+  });
+
+  it('is ready only with the switch, the knowledge folder and a credential', async () => {
+    const { service } = await build();
+    const on = {
+      SUPPORT_AI_DRAFTS_ENABLED: '1',
+      SUPPORT_AI_KNOWLEDGE_DIR: dir,
+      ANTHROPIC_API_KEY: 'test-not-a-key',
+    };
+    expect(service.ready(on)).toBe(true);
+    expect(service.ready({ ...on, SUPPORT_AI_DRAFTS_ENABLED: '0' })).toBe(
+      false,
+    );
+    expect(service.ready({ ...on, SUPPORT_AI_KNOWLEDGE_DIR: ' ' })).toBe(false);
+    expect(service.ready({ ...on, ANTHROPIC_API_KEY: '' })).toBe(false);
+    expect(
+      service.ready({
+        ...on,
+        SUPPORT_AI_PROVIDER: 'opencode',
+        OPENCODE_API_KEY: 'test-not-a-key',
+      }),
+    ).toBe(true);
+  });
+
+  it('binds the store on MongoDB and serves the inbox draft routes', () => {
     const providers = Reflect.getMetadata(
       MODULE_METADATA.PROVIDERS,
       SupportAiModule,
     ) as unknown[];
     expect(providers).toContain(SUPPORT_AI_STORE_PORT_PROVIDER);
     expect(
-      Reflect.getMetadata(MODULE_METADATA.CONTROLLERS, SupportAiModule) ?? [],
-    ).toEqual([]);
+      Reflect.getMetadata(MODULE_METADATA.CONTROLLERS, SupportAiModule),
+    ).toEqual([AdminSupportAiController]);
   });
 });

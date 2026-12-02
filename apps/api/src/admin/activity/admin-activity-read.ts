@@ -36,6 +36,9 @@ export const ADMIN_READ_ACTIONS = [
   // check. The entry names the members whose chats it matched and the kind
   // and length of the search, never its words.
   'support_inbox.summary_viewed',
+  // Support AI stage 3: a chat's stored AI draft. The entry names the chat's
+  // member, never the draft's words.
+  'support_inbox.ai_draft_viewed',
   // #3132: one search box across orders, partner records, claims, members.
   'universal_search.viewed',
   // #3477: one member's activity timeline on the member page.
