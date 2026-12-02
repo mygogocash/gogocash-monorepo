@@ -92,7 +92,7 @@ function tombstone(serial: number, over: Row = {}): Row {
   };
 }
 
-function journalOf(over: Partial<QuestMediaCleanupTombstone> = {}) {
+export function journalOf(over: Partial<QuestMediaCleanupTombstone> = {}) {
   return {
     questId: QUEST,
     cleanupKey: KEY,
@@ -156,7 +156,7 @@ export function describeQuestMediaCleanupPortContract(
       expect(rows[0].updatedAt).toBeInstanceOf(Date);
     });
 
-    it('journals one key and object once: a second journal changes only updatedAt', async () => {
+    it('journals one key and object once: a second journal changes no field but the store’s own stamp', async () => {
       await h.port().ensureIndexes();
       await h.port().recordTombstone(journalOf());
       const [first] = await h.storedTombstones();
@@ -175,9 +175,8 @@ export function describeQuestMediaCleanupPortContract(
       expect(rows).toHaveLength(1);
       expect(withoutTimes(rows[0])).toEqual(withoutTimes(first));
       expect(rows[0].createdAt).toEqual(first.createdAt);
-      expect((rows[0].updatedAt as Date).getTime()).toBeGreaterThanOrEqual(
-        (first.updatedAt as Date).getTime(),
-      );
+      // `updatedAt` is the model's own stamp: the MongoDB spec pins that it
+      // moves, because a store without that field cannot be asked for it.
     });
 
     it('journals another object of the key, and the object under another key, as their own rows', async () => {
@@ -270,10 +269,13 @@ export function describeQuestMediaCleanupPortContract(
     });
 
     it('claims a due tombstone: token, lease and one more attempt, answered as stored', async () => {
+      // Both decoys are stored before the target: a claim that drops the id
+      // takes the first due row, which must not be row 1.
       await h.seed({
         tombstones: [
-          tombstone(1, { attempts: 2, last_error: 'earlier' }),
           tombstone(2),
+          tombstone(3, { cleanup_key: OTHER_KEY }),
+          tombstone(1, { attempts: 2, last_error: 'earlier' }),
         ],
       });
 
@@ -290,8 +292,9 @@ export function describeQuestMediaCleanupPortContract(
         }),
       );
       expect(withoutTimes(await stored(1))).toEqual(withoutTimes(claimed!));
-      // The claim of one id leaves another due row alone.
+      // The claim of one id leaves another due row alone, of its key or not.
       expect(await stored(2)).toEqual(tombstone(2));
+      expect(await stored(3)).toEqual(tombstone(3, { cleanup_key: OTHER_KEY }));
     });
 
     it.each([
@@ -515,6 +518,7 @@ export function describeQuestMediaCleanupPortContract(
     it('lists due tombstones in _id order on the adapter clock', async () => {
       await h.seed({
         tombstones: [
+          tombstone(9, { delete_confirm_after: null }),
           tombstone(7, { cleanup_key: OTHER_KEY }),
           tombstone(3, { delete_confirm_after: FAR_PAST }),
           tombstone(1),

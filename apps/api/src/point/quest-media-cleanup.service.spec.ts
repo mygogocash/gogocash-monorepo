@@ -373,12 +373,29 @@ describe('QuestMediaCleanupService', () => {
 
       expect(media.deleteCommandOwnedStrict).toHaveBeenCalledTimes(1);
       expect(media.verifyCommandOwnedAbsentStrict).not.toHaveBeenCalled();
+      // The two Date arguments of a pair sit side by side: pin each value, so
+      // a service that swaps them fails here (N4 of the #7392 review).
+      const start = new Date('2026-07-17T00:00:00.000Z');
+      const inOneMinute = new Date(start.getTime() + 60_000);
+      const [claimFilter, claimUpdate] = cleanupModel.findOneAndUpdate.mock
+        .calls[0] as [unknown, unknown];
+      expect(claimFilter).toMatchObject({
+        $and: [
+          { $or: [{ lease_expires_at: { $lte: start } }, expect.anything()] },
+          {
+            $or: [{ delete_confirm_after: { $lte: start } }, expect.anything()],
+          },
+        ],
+      });
+      expect(claimUpdate).toMatchObject({
+        $set: { lease_expires_at: inOneMinute },
+      });
       expect(cleanupModel.updateOne).toHaveBeenCalledWith(
         expect.objectContaining({ _id: row._id, status: 'pending' }),
         expect.objectContaining({
           $set: expect.objectContaining({
-            initial_delete_completed_at: expect.any(Date),
-            delete_confirm_after: expect.any(Date),
+            initial_delete_completed_at: start,
+            delete_confirm_after: inOneMinute,
           }),
         }),
       );
