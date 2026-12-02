@@ -486,6 +486,12 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // only inside the adapter. A caller's MongoDB session reaches the port as
   // a token (open transaction) or as the session the insert goes on (idle).
   'admin/activity',
+  // #6466 Part 12: the whole folder. Its last model read, the person-profile
+  // sync's Conversion aggregation, goes through PersonProfileSyncPort; the
+  // analytics outbox and the PostHog deletion queue moved in #6400 Parts 11
+  // to 14. Models are injected only in the three adapters. No named
+  // exception.
+  'analytics',
 ]);
 
 /**

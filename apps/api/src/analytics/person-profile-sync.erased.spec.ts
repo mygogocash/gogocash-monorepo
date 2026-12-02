@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import { ErasedMemberRegistry } from './erased-member-registry';
+import { MongoPersonProfileSyncAdapter } from './person-profile-sync.mongo.adapter';
 import { PersonProfileSyncService } from './person-profile-sync.service';
 
 const mockIdentify = jest.fn();
@@ -59,7 +60,7 @@ describe('PersonProfileSyncService and an erased member', () => {
       aggregate: jest.fn(() => ({ allowDiskUse: () => ({ exec }) })),
     };
     service = new PersonProfileSyncService(
-      conversionModel as never,
+      new MongoPersonProfileSyncAdapter(conversionModel as never),
       registry as never,
     );
   });
@@ -114,9 +115,9 @@ describe('PersonProfileSyncService and an erased member', () => {
         .fn()
         .mockResolvedValue([rowFor(keptA), rowFor(erasedId), rowFor(keptB)]);
       return new PersonProfileSyncService(
-        {
+        new MongoPersonProfileSyncAdapter({
           aggregate: jest.fn(() => ({ allowDiskUse: () => ({ exec }) })),
-        } as never,
+        } as never),
         real,
       );
     };
