@@ -172,6 +172,29 @@ function assertProviderIdentityUnique(rows: Row[]) {
   }
 }
 
+/**
+ * `conversion_id_1`, unique as on production (and in the next store's
+ * migration): a missing value counts as one value, as MongoDB indexes it.
+ */
+function assertConversionIdUnique(rows: Row[]) {
+  const seen = new Set<string>();
+  for (const row of rows) {
+    const key = JSON.stringify(row.conversion_id ?? null);
+    if (seen.has(key)) {
+      throw storeError(
+        11000,
+        `E11000 duplicate key error index: conversion_id_1 dup key: { conversion_id: ${key} }`,
+      );
+    }
+    seen.add(key);
+  }
+}
+
+function assertUniqueKeys(rows: Row[]) {
+  assertProviderIdentityUnique(rows);
+  assertConversionIdUnique(rows);
+}
+
 type FindOneAndUpdateOptions = {
   upsert?: boolean;
   returnDocument?: 'before' | 'after';
@@ -213,7 +236,7 @@ function standIn(collection: Collection) {
       after = { ...before, ...$set };
       const next = [...rows];
       next[index] = after;
-      assertProviderIdentityUnique(next);
+      assertUniqueKeys(next);
       rows = next;
     } else if (options.upsert) {
       after = bsonCopy({
@@ -223,7 +246,7 @@ function standIn(collection: Collection) {
       });
       after._id ??= new Types.ObjectId();
       const next = [...rows, after];
-      assertProviderIdentityUnique(next);
+      assertUniqueKeys(next);
       rows = next;
     }
     const answered = options.returnDocument === 'after' ? after : before;

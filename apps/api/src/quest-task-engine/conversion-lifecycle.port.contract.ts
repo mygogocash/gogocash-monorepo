@@ -202,6 +202,21 @@ export function describeConversionLifecyclePortContract(
       expect(row).not.toHaveProperty('legacy_note');
     });
 
+    it('findLegacyConversion matches the legacy key, so another legacy key never answers for it', async () => {
+      await h.store(legacyDecoyRow());
+
+      const onlyDecoy = await h.port().findLegacyConversion(LEGACY_KEY);
+
+      expect(onlyDecoy).toBeNull();
+
+      await h.store(legacyRow());
+
+      const row = await h.port().findLegacyConversion(LEGACY_KEY);
+
+      expect(row?._id).toEqual(LEGACY_ID);
+      expect(row).toMatchObject({ conversion_id: 9001 });
+    });
+
     it('findLegacyConversion matches the provider key on every field and answers null when none matches', async () => {
       await h.store(decoyRow(), providerRow());
 
@@ -300,7 +315,26 @@ export function describeConversionLifecyclePortContract(
       ).toBe(false);
     });
 
-    it('legacyConversionMatchesGuard judges the whole provider key: rows that differ in one field of it and meet the guard never answer for a row that does not', async () => {
+    it('legacyConversionMatchesGuard judges the keyed legacy row: another legacy key that meets the guard never answers for a row that does not', async () => {
+      await h.store(
+        legacyDecoyRow(),
+        legacyRow({ conversion_status: 'approved' }),
+      );
+      const port = h.port();
+
+      expect(
+        await port.legacyConversionMatchesGuard(LEGACY_KEY, {
+          conversion_status: 'pending',
+        }),
+      ).toBe(false);
+      expect(
+        await port.legacyConversionMatchesGuard(LEGACY_KEY, {
+          conversion_status: 'approved',
+        }),
+      ).toBe(true);
+    });
+
+    it('legacyConversionMatchesGuard judges the whole provider key:rows that differ in one field of it and meet the guard never answer for a row that does not', async () => {
       await h.store(
         ...providerKeyDecoys(),
         providerRow({ conversion_status: 'pending' }),
@@ -511,6 +545,35 @@ export function describeConversionLifecyclePortContract(
       }
     });
 
+    it('insertLegacyConversionIfAbsent inserts under its legacy key though another legacy key is stored', async () => {
+      await h.store(legacyDecoyRow());
+
+      const inserted = await h
+        .port()
+        .insertLegacyConversionIfAbsent(LEGACY_KEY, {
+          ...LEGACY_KEY,
+          conversion_status: 'pending',
+          payout: 12,
+        });
+
+      expect(inserted).toBe(true);
+      const rows = await h.stored();
+      expect(rows).toHaveLength(2);
+      expect(rows.filter((row) => row.conversion_id === 9001)).toMatchObject([
+        { conversion_status: 'pending', payout: 12 },
+      ]);
+      expect(await storedById(h, DECOY_ID)).toEqual(legacyDecoyRow());
+
+      const again = await h.port().insertLegacyConversionIfAbsent(LEGACY_KEY, {
+        ...LEGACY_KEY,
+        conversion_status: 'approved',
+        payout: 99,
+      });
+
+      expect(again).toBe(false);
+      expect(await h.stored()).toHaveLength(2);
+    });
+
     it('upsertFirstLegacyConversion inserts the key, the immutable fields and the mutable fields', async () => {
       await h.store(decoyRow());
 
@@ -582,7 +645,9 @@ export function describeConversionLifecyclePortContract(
       expect(await h.stored()).toEqual([legacyRow(INVOLVE_IDENTITY)]);
     });
 
-    it('upsertFirstLegacyConversion leaves a row whose source, account or provider id alone differs untouched and inserts its own row', async () => {
+    it('upsertFirstLegacyConversion lets the unique-key refusal escape when only the source, account or provider id differs, and leaves the stored row untouched', async () => {
+      // `conversion_id` is unique (production's `conversion_id_1`, the next
+      // store's `conversion_id_1`): a second row under 9001 is never inserted.
       for (const differing of [
         { source: 'impact' },
         { provider_account: 'involve-sg' },
@@ -591,27 +656,16 @@ export function describeConversionLifecyclePortContract(
         await h.reset();
         await h.store(legacyRow(INVOLVE_IDENTITY));
 
-        await h
-          .port()
-          .upsertFirstLegacyConversion(
-            LEGACY_KEY,
-            { ...INVOLVE_IMMUTABLE, ...differing },
-            { conversion_status: 'rejected', payout: 0 },
-          );
-
-        const rows = await h.stored();
-        expect(rows).toHaveLength(2);
-        expect(await storedById(h, LEGACY_ID)).toEqual(
-          legacyRow(INVOLVE_IDENTITY),
-        );
-        expect(
-          rows.find((row) => !(row._id as Types.ObjectId).equals(LEGACY_ID)),
-        ).toMatchObject({
-          ...LEGACY_KEY,
-          ...INVOLVE_IMMUTABLE,
-          ...differing,
-          conversion_status: 'rejected',
-        });
+        await expect(
+          h
+            .port()
+            .upsertFirstLegacyConversion(
+              LEGACY_KEY,
+              { ...INVOLVE_IMMUTABLE, ...differing },
+              { conversion_status: 'rejected', payout: 0 },
+            ),
+        ).rejects.toMatchObject({ code: 11000 });
+        expect(await h.stored()).toEqual([legacyRow(INVOLVE_IDENTITY)]);
       }
     });
 

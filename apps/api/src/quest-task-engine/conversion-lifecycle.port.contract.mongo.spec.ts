@@ -30,6 +30,12 @@ describeMongo('ConversionLifecyclePort on real MongoDB', () => {
     conversions = connection.model(Conversion.name, ConversionSchema);
     await conversions.createCollection();
     await conversions.createIndexes();
+    // Production's `conversion_id_1` is unique; the schema declares it plain.
+    await conversions.collection.dropIndex('conversion_id_1');
+    await conversions.collection.createIndex(
+      { conversion_id: 1 },
+      { name: 'conversion_id_1', unique: true },
+    );
     await createFailingView(connection, conversions.collection.name, BROKEN);
     broken = connection.model(BROKEN, ConversionSchema, BROKEN);
   });
@@ -43,7 +49,7 @@ describeMongo('ConversionLifecyclePort on real MongoDB', () => {
     }
   });
 
-  it('reads and writes the conversions collection, whose provider identity is unique', async () => {
+  it('reads and writes the conversions collection, whose provider identity and conversion id are unique', async () => {
     expect(conversions.collection.name).toBe('conversions');
     const indexes = await conversions.collection.indexes();
     expect(
@@ -54,6 +60,9 @@ describeMongo('ConversionLifecyclePort on real MongoDB', () => {
       key: { source: 1, provider_account: 1, provider_conversion_id: 1 },
       unique: true,
     });
+    expect(
+      indexes.find((index) => index.name === 'conversion_id_1'),
+    ).toMatchObject({ key: { conversion_id: 1 }, unique: true });
   });
 
   describeConversionLifecyclePortContract(
