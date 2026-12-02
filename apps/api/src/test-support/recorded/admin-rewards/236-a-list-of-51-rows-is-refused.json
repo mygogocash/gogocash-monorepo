@@ -1,0 +1,450 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/rewards/give",
+    "headers": {
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "rows": [
+        {
+          "key": "give-key-1",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-2",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-3",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-4",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-5",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-6",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-7",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-8",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-9",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-10",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-11",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-12",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-13",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-14",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-15",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-16",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-17",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-18",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-19",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-20",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-21",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-22",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-23",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-24",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-25",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-26",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-27",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-28",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-29",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-30",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-31",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-32",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-33",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-34",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-35",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-36",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-37",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-38",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-39",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-40",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-41",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-42",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-43",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-44",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-45",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-46",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-47",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-48",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-49",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-50",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-51",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "1",
+          "currency": "THB"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "149",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"95-XYl/UgSY9S94fq73kGVVmsuYB9Q\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "rows must hold 1 to 50 rewards. Nothing was given.",
+      "timestamp": "2099-11-15T08:56:00.000Z",
+      "path": "/admin/rewards/give"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/rewards/give -> 400: rows must hold 1 to 50 rewards. Nothing was given.",
+          "BadRequestException: rows must hold 1 to 50 rewards. Nothing was given."
+        ]
+      }
+    ]
+  }
+}
