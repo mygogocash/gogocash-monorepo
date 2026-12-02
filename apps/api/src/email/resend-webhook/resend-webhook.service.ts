@@ -7,10 +7,8 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import type { Model, Types } from 'mongoose';
+import type { Model } from 'mongoose';
 
-import { NotificationDelivery } from '../../notification/schemas/notification-delivery.schema';
-import { OpsAlertDelivery } from '../../ops-alert/schemas/ops-alert-delivery.schema';
 import { User } from '../../user/schemas/user.schema';
 import {
   markEmailUndeliverable,
@@ -28,6 +26,7 @@ import {
 } from './resend-webhook-switch';
 import {
   ResendWebhookPort,
+  type ResendLedgerOutcome,
   type ResendWebhookOutcome,
 } from './resend-webhook.port';
 
@@ -107,6 +106,10 @@ function errorCode(error: unknown): string {
  *    (`markEmailUndeliverable`). A failed mark write throws, so the event is
  *    not recorded and Resend sends it again.
  *
+ * Every read and write of the inbox and the two ledgers goes through
+ * `ResendWebhookPort` (#6400 Parts 3 and 25a); only the address mark still
+ * takes the member model, until #6399.
+ *
  * The ledger write is a `$min` of the outcome's time, so applying it twice
  * changes nothing; a crash between the write and the record is safe, because
  * Resend sends the event again and the write repeats harmlessly. The mark is
@@ -123,11 +126,7 @@ export class ResendWebhookService {
   private indexSetupError?: unknown;
 
   constructor(
-    @InjectModel(NotificationDelivery.name)
-    private readonly notificationDeliveries: Model<NotificationDelivery>,
-    @InjectModel(OpsAlertDelivery.name)
-    private readonly opsAlertDeliveries: Model<OpsAlertDelivery>,
-    private readonly inbox: ResendWebhookPort,
+    private readonly store: ResendWebhookPort,
     @Inject(RESEND_CLIENT) private readonly resend: ResendLike,
     @InjectModel(User.name) private readonly users: Model<User>,
   ) {}
@@ -190,7 +189,7 @@ export class ResendWebhookService {
     await this.ensureIndexes();
     // Non-empty: the verifier refuses a missing svix-id.
     const webhookId = String(input.headers.id).trim();
-    const seen = await this.inbox.findByWebhookId(webhookId);
+    const seen = await this.store.findByWebhookId(webhookId);
     if (seen?.outcome) {
       return { received: true, duplicate: true, outcome: seen.outcome };
     }
@@ -204,7 +203,7 @@ export class ResendWebhookService {
       );
       throw new ServiceUnavailableException(NOT_READY);
     }
-    const { created } = await this.inbox.insertOnce({
+    const { created } = await this.store.insertOnce({
       webhook_id: webhookId,
       event_type: event.type,
       ...(event.emailId ? { provider_message_id: event.emailId } : {}),
@@ -229,15 +228,14 @@ export class ResendWebhookService {
     event: ResendDeliveryEvent,
   ): Promise<LedgerOutcome> {
     if (!event.emailId) return 'unmatched';
-    const filter = { provider_message_id: event.emailId, channel: 'email' };
-    const update = ledgerUpdate(event);
-    const member = await this.notificationDeliveries.updateOne(filter, update);
-    if (member.matchedCount > 0) {
-      await this.markIfUndeliverable(event, filter);
+    const outcome = ledgerOutcome(event);
+    const member = await this.store.recordMemberOutcome(event.emailId, outcome);
+    if (member === 'matched') {
+      await this.markIfUndeliverable(event, event.emailId);
       return 'notification';
     }
-    const ops = await this.opsAlertDeliveries.updateOne(filter, update);
-    if (ops.matchedCount > 0) return 'ops_alert';
+    const ops = await this.store.recordOpsAlertOutcome(event.emailId, outcome);
+    if (ops === 'matched') return 'ops_alert';
     return 'unmatched';
   }
 
@@ -249,18 +247,11 @@ export class ResendWebhookService {
    */
   private async markIfUndeliverable(
     event: ResendDeliveryEvent,
-    filter: { provider_message_id: string; channel: string },
+    providerMessageId: string,
   ): Promise<void> {
     const reason = undeliverableReasonOf(event);
     if (!reason) return;
-    const row = (await this.notificationDeliveries
-      .findOne(filter)
-      .select({ user_id: 1, sent_at: 1, createdAt: 1 })
-      .lean()) as {
-      user_id?: Types.ObjectId;
-      sent_at?: Date;
-      createdAt?: Date;
-    } | null;
+    const row = await this.store.findMemberSend(providerMessageId);
     if (!row?.user_id) return;
     const outcome = await markEmailUndeliverable(this.users, {
       userId: row.user_id,
@@ -284,7 +275,7 @@ export class ResendWebhookService {
   private async ensureIndexes(): Promise<void> {
     if (!this.indexSetup) {
       this.indexSetupError = undefined;
-      this.indexSetup = this.inbox.ensureStorage().then(
+      this.indexSetup = this.store.ensureStorage().then(
         () => undefined,
         (error: unknown) => {
           this.indexSetupError = error;
@@ -321,28 +312,17 @@ function arrivedBeforeItsSend(
 }
 
 /**
- * `$min` keeps the first time of each outcome whatever order events arrive
- * in, and makes a repeat a no-op. The plain-word details ride along with it.
+ * The event's outcome as the ledgers keep it: the outcome time its type sets,
+ * and the plain-word details it carried. The adapter writes the time as a
+ * `$min` and only the non-empty details.
  */
-function ledgerUpdate(event: ResendDeliveryEvent): {
-  $min: Record<string, Date>;
-  $set?: Record<string, string>;
-} {
-  const $set: Record<string, string> = {};
-  const details: Array<[string, string | undefined]> = [
-    ['bounce_type', event.bounceType],
-    ['bounce_sub_type', event.bounceSubType],
-    ['failed_reason', event.failedReason],
-    ['suppressed_type', event.suppressedType],
-  ];
-  for (const [field, value] of details) {
-    if (value) $set[`provider_outcome.${field}`] = value;
-  }
+function ledgerOutcome(event: ResendDeliveryEvent): ResendLedgerOutcome {
   return {
-    $min: {
-      [`provider_outcome.${RESEND_OUTCOME_FIELDS[event.type]}`]:
-        event.occurredAt,
-    },
-    ...(Object.keys($set).length > 0 ? { $set } : {}),
+    field: RESEND_OUTCOME_FIELDS[event.type],
+    at: event.occurredAt,
+    bounceType: event.bounceType,
+    bounceSubType: event.bounceSubType,
+    failedReason: event.failedReason,
+    suppressedType: event.suppressedType,
   };
 }

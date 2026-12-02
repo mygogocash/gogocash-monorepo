@@ -149,6 +149,12 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'product-access',
   // #6400 Part 1
   'problem-report',
+  // #6400 Part 25a: the Resend webhook. Its inbox (Part 3), its outcome
+  // writes to the two email ledgers and the member ledger read are behind
+  // ResendWebhookPort. NotificationDelivery and OpsAlertDelivery are owned by
+  // other modules and injected only inside the adapter (#6402 question 2,
+  // option A). The address mark's User model is the one named exception below.
+  'email/resend-webhook',
   // #6468 Part 1: member notes and saved replies. The other models in this
   // folder stay named exceptions until their own parts.
   'support-inbox',
@@ -800,6 +806,12 @@ export const EXCEPTIONS = Object.freeze([
     call: '@InjectModel(QuestConversionScoreState.name)',
     ticket: '#6403',
     why: 'Candidate state queries and the legacy canary state seed stay with the candidate and write slices.',
+  },
+  {
+    file: 'email/resend-webhook/resend-webhook.service.ts',
+    call: '@InjectModel(User.name)',
+    ticket: '#6399',
+    why: "A hard bounce or complaint marks the member's address undeliverable through markEmailUndeliverable, which takes the member model. User moves behind the layer in #6399.",
   },
 ]);
 
