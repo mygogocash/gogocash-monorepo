@@ -13,7 +13,9 @@ import Badge from "@/components/ui/badge/Badge";
 import { ControlButton, ControlInput } from "@/components/ui/control/Control";
 import apiClient from "@/lib/api";
 import { formatDateTime } from "@/lib/dateFormat";
+import { latestCustomerMessageId } from "@/lib/supportAiDraftModel";
 
+import AiDraftPanel from "./AiDraftPanel";
 import CustomerInboxMessageItem from "./CustomerInboxMessageItem";
 import {
   CHANNEL_LABELS,
@@ -383,6 +385,17 @@ export default function CustomerInboxThreadView({
           </p>
         </div>
       ) : null}
+
+      <AiDraftPanel
+        threadId={threadId}
+        canManage={canManage}
+        latestCustomerMessageId={latestCustomerMessageId(messages)}
+        onUse={(text) => {
+          begin();
+          onDraftChange(text.slice(0, SUPPORT_STAFF_TEXT_MAX));
+          document.getElementById(composerId)?.focus();
+        }}
+      />
 
       {canManage ? (
         <div className="flex flex-col gap-2">

@@ -62,6 +62,7 @@ import { sortUsers, type UserSort } from "@/lib/userSort";
 // Customer inbox fixtures (LINE OA, Messenger, in-app) live in their own module.
 import {
   mockCustomerInboxList,
+  mockCustomerInboxAiDraft,
   mockCustomerInboxThread,
   mockCustomerInboxWrite,
 } from "@/lib/mockCustomerInbox";
@@ -2918,6 +2919,9 @@ function handleMockGET(
     if (path.length === 3) {
       return mockCustomerInboxThread(path[2], searchParams);
     }
+    if (path.length === 4 && path[3] === "ai-draft") {
+      return mockCustomerInboxAiDraft(path[2], "GET");
+    }
   }
 
   if (path[0] === "admin" && path[1] === "product-access") {
@@ -3233,6 +3237,9 @@ async function handleMockPOST(
   // Customer inbox writes: link, send (idempotent on client_request_id),
   // close, read.
   if (path[0] === "admin" && path[1] === "customer-inbox") {
+    if (path.length === 4 && path[3] === "ai-draft") {
+      return mockCustomerInboxAiDraft(path[2], "POST");
+    }
     const inboxHit = mockCustomerInboxWrite(path, body);
     if (inboxHit) return inboxHit;
   }

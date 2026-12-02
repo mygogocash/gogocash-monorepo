@@ -31,6 +31,7 @@ import {
   unblockInboxThread,
 } from "@/lib/api/adminV2SettingsInboxStoreApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import { latestCustomerMessageId } from "@/lib/supportAiDraftModel";
 
 import { formatDateTimeLine } from "../format";
 import Button, { IconButton } from "../ui/Button";
@@ -41,6 +42,7 @@ import { isRefusal } from "../ui/refusal";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
 import type { ToastMessage } from "../ui/Toast";
+import AiDraftBox from "./AiDraftBox";
 import ChatMenu, { type ChatMenuAction } from "./ChatMenu";
 import {
   canBlockChannel,
@@ -929,15 +931,26 @@ export default function ChatView({
             </span>
           </div>
         ) : (
-          <Composer
-            draftId={draftId}
-            draft={draft}
-            setDraft={setDraft}
-            thread={thread}
-            writing={writing}
-            onSend={sendReply}
-            problem={sendProblem}
-          />
+          <>
+            <AiDraftBox
+              threadId={threadId}
+              mayWrite={mayWrite}
+              latestCustomerMessageId={latestCustomerMessageId(older.messages)}
+              onUse={(text) => {
+                setDraft(text);
+                document.getElementById(draftId)?.focus();
+              }}
+            />
+            <Composer
+              draftId={draftId}
+              draft={draft}
+              setDraft={setDraft}
+              thread={thread}
+              writing={writing}
+              onSend={sendReply}
+              problem={sendProblem}
+            />
+          </>
         )}
       </section>
       <MemberColumn

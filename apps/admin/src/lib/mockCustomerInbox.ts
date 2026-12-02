@@ -8,6 +8,14 @@
  * module-level and in-memory, like the other mock stores. Real behaviour must
  * still be verified against `NEXT_PUBLIC_API_URL` (see `gogocash-admin`).
  */
+import {
+  ADMIN_V2_SUPPORT_AI_NO_CUSTOMER_MESSAGE,
+  type AdminV2SupportAiDraft,
+  type AdminV2SupportAiDraftResult,
+  type AdminV2SupportAiDraftView,
+} from "@gogocash/contracts";
+
+import { latestCustomerMessageId } from "@/lib/supportAiDraftModel";
 import type {
   CustomerInboxMessage,
   CustomerInboxThread,
@@ -228,6 +236,7 @@ export function __resetMockCustomerInboxForTest(): void {
   threads = seedThreads();
   messages = seedMessages();
   claims.clear();
+  aiDrafts.clear();
   sequence = 0;
 }
 
@@ -275,6 +284,70 @@ const invalidLimit = () =>
     message: `limit must be an integer from 1 to ${PAGE_MAX}.`,
   });
 const notFound = () => err(404, { message: "Support thread not found." });
+
+/** Support AI stage 3: each chat's newest mock draft, by thread id. */
+const aiDrafts = new Map<string, AdminV2SupportAiDraft>();
+
+/**
+ * `GET` and `POST /admin/customer-inbox/:threadId/ai-draft`, as the API
+ * answers them with drafts switched on: the newest typed customer message
+ * gets a canned draft once, and asking again for it returns the same draft
+ * (`duplicate: true`). A chat with no customer text is 409
+ * `SUPPORT_AI_NO_CUSTOMER_MESSAGE`; an unknown chat 404. The mock writes
+ * no Platform activity row.
+ */
+export function mockCustomerInboxAiDraft(
+  threadId: string,
+  method: "GET" | "POST",
+): MockResult {
+  const thread = threads.find((row) => row.id === threadId);
+  if (!thread) return notFound();
+  const stored = aiDrafts.get(threadId) ?? null;
+  if (method === "GET") {
+    const view: AdminV2SupportAiDraftView = { enabled: true, draft: stored };
+    return ok(view);
+  }
+  const messageId = latestCustomerMessageId(messages[threadId] ?? []);
+  if (!messageId) {
+    return err(409, {
+      statusCode: 409,
+      code: ADMIN_V2_SUPPORT_AI_NO_CUSTOMER_MESSAGE,
+      message: "This chat has no customer message to answer yet.",
+    });
+  }
+  if (stored?.messageId === messageId) {
+    const again: AdminV2SupportAiDraftResult = {
+      enabled: true,
+      draft: stored,
+      duplicate: true,
+    };
+    return ok(again);
+  }
+  const draft: AdminV2SupportAiDraft = {
+    messageId,
+    kind: "draft",
+    decision: "reply",
+    bubbles: [
+      "สวัสดีค่ะ ขอบคุณที่ติดต่อ GoGoCash นะคะ",
+      "การถอนเงินจะเข้าบัญชีภายใน 3–5 วันทำการค่ะ",
+    ],
+    sticker: false,
+    handoffReason: null,
+    handoffPriority: null,
+    summaryForStaff: null,
+    recheck: ["withdraw-time"],
+    confidence: "medium",
+    lookupsUsed: ["get_current_facts"],
+    createdAt: new Date().toISOString(),
+  };
+  aiDrafts.set(threadId, draft);
+  const result: AdminV2SupportAiDraftResult = {
+    enabled: true,
+    draft,
+    duplicate: false,
+  };
+  return ok(result);
+}
 
 function sortAt(thread: CustomerInboxThread): number {
   return Date.parse(thread.lastMessageAt ?? thread.lastInboundAt) || 0;
