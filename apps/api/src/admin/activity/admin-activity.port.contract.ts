@@ -459,6 +459,22 @@ export function describeAdminActivityPortContract(
         ]);
       });
 
+      it('with an empty list of markets, matches no row: not the page, not the count, not the export', async () => {
+        const vietnam = stored('13:00:00', { metadata: { market: 'VN' } });
+        const none = stored('12:00:00', { metadata: {} });
+        const thailand = stored('10:00:00');
+        const malaysia = stored('11:00:00', { metadata: { market: 'MY' } });
+        await h.store([vietnam, none, thailand, malaysia]);
+        const filter = { ...ALL, markets: [] };
+        expect(await eventsFor(filter)).toStrictEqual([]);
+        await expect(h.port().countEvents(filter)).resolves.toBe(0);
+        await expect(
+          h.port().findEventsForExport(filter, 5),
+        ).resolves.toStrictEqual([]);
+        // The same rows answer when no list is given.
+        await expect(h.port().countEvents(ALL)).resolves.toBe(4);
+      });
+
       it('holds an entity and a search together: both must match', async () => {
         const entityOnly = stored('13:00:00', {
           entity_id: 'entity-7',

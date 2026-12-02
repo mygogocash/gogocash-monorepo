@@ -96,7 +96,8 @@ export type AdminActivityFilter = {
   to?: Date;
   /**
    * The row's `metadata.market` is one of these. Absent for head office,
-   * which sees every row, those with no market included.
+   * which sees every row, those with no market included. An empty list
+   * matches no row.
    */
   markets?: readonly string[];
 };
