@@ -15,7 +15,10 @@ import {
   localMongoDatabaseUri,
   optionalLocalMongoUri,
 } from 'src/test-support/local-mongo-uri';
-import { useRecordedApp } from 'src/test-support/recorded-response';
+import {
+  useRecordedApp,
+  type EffectSource,
+} from 'src/test-support/recorded-response';
 import { changedRowsIn } from 'src/test-support/recorded-rows';
 import {
   recordedServiceCalls,
@@ -32,6 +35,27 @@ import { PolicyCategorySourceSchema } from './schemas/policy-category-source.sch
 import { PolicyMediaAssetRegistrySchema } from './schemas/policy-media-asset-registry.schema';
 import { PolicyMediaCleanupSchema } from './schemas/policy-media-cleanup.schema';
 import { PolicySchema } from './schemas/policy.schema';
+
+// MongoDB keeps a stored row's fields in the order the write built them, and
+// that order differs between runs. Sort the fields of each recorded row so
+// regenerating a recording gives the same bytes. The command timeline and the
+// answers keep their order: it is part of what these cases pin.
+function sortedFields(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sortedFields);
+  if (value === null || typeof value !== 'object') return value;
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([key, inner]) => [key, sortedFields(inner)]),
+  );
+}
+
+function withSortedRowFields(source: EffectSource): EffectSource {
+  return {
+    begin: () => source.begin(),
+    end: async () => sortedFields(await source.end()),
+  };
+}
 
 jest.mock('node:crypto', () => ({
   ...jest.requireActual<typeof import('node:crypto')>('node:crypto'),
@@ -200,7 +224,7 @@ describeLocalMongo('policy aggregate uploads before the Part 13 move', () => {
         ...Object.fromEntries(
           WATCHED.map((collection) => [
             collection,
-            changedRowsIn(() => observer, collection),
+            withSortedRowFields(changedRowsIn(() => observer, collection)),
           ]),
         ),
         timeline: {
