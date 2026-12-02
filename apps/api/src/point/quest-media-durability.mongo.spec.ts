@@ -2,10 +2,12 @@ import { createHash } from 'node:crypto';
 import { ConflictException } from '@nestjs/common';
 import mongoose, { Connection, Model, Types } from 'mongoose';
 
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 import type {
   CommandOwnedStoredMediaAsset,
   PreparedCommandOwnedUpload,
 } from 'src/media/stored-media.service';
+import { MongoQuestConfigFenceAdapter } from 'src/quest-task-engine/quest-config-fence.mongo.adapter';
 import { QuestRevisionFenceService } from 'src/quest-task-engine/quest-revision-fence.service';
 import { QUEST_TASK_V2_CANONICAL_FENCE_ID } from 'src/quest-task-engine/quest-task-index.contract';
 import { QuestTaskStateInspectorService } from 'src/quest-task-engine/quest-task-state-inspector.service';
@@ -112,22 +114,23 @@ describeLocalMongo(
           model.init(),
         ),
       );
-      inspector = new QuestTaskStateInspectorService(
-        connection,
+      const fencePort = new MongoQuestConfigFenceAdapter(
         questModel as never,
+        sourceConfigFenceModel as never,
         fenceReadModels[0] as never,
         fenceReadModels[1] as never,
         fenceReadModels[2] as never,
         fenceReadModels[3] as never,
+      );
+      inspector = new QuestTaskStateInspectorService(
+        new MongoTransactionAdapter(connection),
+        fencePort,
         {
           assertEnabledAndReady: jest.fn().mockResolvedValue({
             supported: true,
           }),
         } as never,
-        new QuestRevisionFenceService(
-          questModel as never,
-          sourceConfigFenceModel as never,
-        ),
+        new QuestRevisionFenceService(fencePort),
       );
       commandModel = connection.model(
         'QuestMediaMongoCommand',

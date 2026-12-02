@@ -3,6 +3,9 @@ import { InjectModel } from '@nestjs/mongoose';
 import { type Model, Types } from 'mongoose';
 
 import { ADMIN_V2_SUMMARY_MAX_TIME_MS } from 'src/admin/summary/admin-v2-summary';
+import { Deeplink } from 'src/involve/schemas/deeplink.schema';
+import { activeQuestFilter } from 'src/point/quest-active-filter';
+import { Quest } from 'src/point/schemas/quest.schema';
 import { countryEligibilityClause } from 'src/utils/country';
 
 import { ACTIVE_OFFER_FILTER } from './active-offer-filter';
@@ -13,6 +16,8 @@ import {
 } from './offer-category-filters';
 import {
   OfferCatalogueReadPort,
+  type MemberLinkRow,
+  type MemberLinksPage,
   type OfferCatalogueRow,
   type OfferCategoryRef,
 } from './offer-catalogue-read.port';
@@ -24,16 +29,22 @@ import {
 import { Offer } from './schemas/offer.schema';
 
 /**
- * `OfferCatalogueReadPort` on MongoDB (#6463 Part 9, and Part 11 for the
- * names of a member's links). The reads are the ones `OfferService` sent
- * before the move: the same filters, selects, sorts,
- * time bounds and `lean` reads, and the same use of `.exec()` (the counts call
- * it, the lists await the query). A store error is rethrown.
+ * `OfferCatalogueReadPort` on MongoDB (#6463 Part 9, Part 11 for the names of
+ * a member's links, and Part 18 for the extra-point list's quest and the
+ * member's links). The reads are the ones `OfferService` sent before the
+ * move: the same filters, selects, sorts, skips, limits, time bounds and
+ * `lean` reads, and the same use of `.exec()` (the counts call it, the lists
+ * await the query). A store error is rethrown.
  */
 @Injectable()
 export class MongoOfferCatalogueReadAdapter extends OfferCatalogueReadPort {
   constructor(
     @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
+    // #6403: the GoGoQuest whose tasks the extra-point list shows.
+    @InjectModel(Quest.name) private readonly questModel: Model<Quest>,
+    // #6398: the member's links on `POST /offer/my-offers`.
+    @InjectModel(Deeplink.name)
+    private readonly deeplinkModel: Model<Deeplink>,
   ) {
     super();
   }
@@ -115,6 +126,31 @@ export class MongoOfferCatalogueReadAdapter extends OfferCatalogueReadPort {
       .select('offer_id offer_name source')
       .lean();
     return plainRows(rows);
+  }
+
+  async findCurrentGgqQuest(now: Date): Promise<OfferCatalogueRow | null> {
+    // The read `getOfferExtraPoint` sent (#6463 Part 18): the newest live
+    // GoGoQuest, by start and then by `_id`.
+    const quest = await this.questModel
+      .findOne(activeQuestFilter(now, { questType: 'ggq' }))
+      .sort({ start_date: -1, _id: -1 })
+      .lean();
+    return quest === null ? null : plainRows([quest])[0];
+  }
+
+  async findMemberLinks(
+    memberId: string,
+    page: MemberLinksPage,
+  ): Promise<MemberLinkRow[]> {
+    // The read `findMyOffer` sent (#6463 Part 18): the member's links, newest
+    // first, one page.
+    const rows = await this.deeplinkModel
+      .find({ user_id: new Types.ObjectId(memberId) })
+      .sort({ _id: -1 })
+      .skip(page.skip)
+      .limit(page.limit)
+      .lean();
+    return plainRows(rows) as MemberLinkRow[];
   }
 }
 

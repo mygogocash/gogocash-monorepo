@@ -1,0 +1,44 @@
+{
+  "call": {
+    "method": "post",
+    "route": "referral-share",
+    "subject": "0f0000000000000000000002",
+    "body": {
+      "channel": "line"
+    }
+  },
+  "output": {
+    "status": 202,
+    "body": {
+      "recorded": true
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "0f0000000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "referral_code": 1
+        }
+      }
+    ],
+    "logs": [],
+    "consent": {
+      "grantedPurposes": [],
+      "detach": []
+    },
+    "referrallinkopens": [],
+    "referralvisits": [],
+    "referralfunneldays": [],
+    "referralshares": [],
+    "users": []
+  }
+}

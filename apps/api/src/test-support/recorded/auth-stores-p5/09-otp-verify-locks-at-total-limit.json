@@ -1,0 +1,126 @@
+{
+  "call": {
+    "service": "OtpService",
+    "method": "verifyOtp",
+    "matches": false
+  },
+  "output": {
+    "result": false
+  },
+  "effects": {
+    "otpRows": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "665f0c0ffee0000000000001"
+          },
+          "email": "member-address-fixture",
+          "otpHash": "$2b$04$......................NfWCpnLfkR7phxTC16jgAy3lmqZhyIi",
+          "expiresAt": {
+            "$date": "2099-01-01T00:30:00.000Z"
+          },
+          "attempts": 5,
+          "failedTotal": 15,
+          "lockedUntil": {
+            "$date": "2099-01-01T00:30:00.000Z"
+          },
+          "verified": false,
+          "updatedAt": {
+            "$date": "2099-01-01T00:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "proofRows": [],
+    "buckets": [],
+    "warnings": [],
+    "errors": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "emailotpverifications",
+        "filter": {
+          "email": "member-address-fixture"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "findAndModify",
+        "collection": "emailotpverifications",
+        "filter": {
+          "email": "member-address-fixture",
+          "verified": false,
+          "expiresAt": {
+            "$gt": {
+              "$date": "2099-01-01T00:00:00.000Z"
+            }
+          },
+          "attempts": {
+            "$lt": 5
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2099-01-01T00:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "attempts": 1
+          }
+        },
+        "upsert": false,
+        "new": true
+      },
+      {
+        "op": "findAndModify",
+        "collection": "emailotpverifications",
+        "filter": {
+          "_id": {
+            "$oid": "665f0c0ffee0000000000001"
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2099-01-01T00:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "failedTotal": 1
+          }
+        },
+        "upsert": false,
+        "new": true
+      },
+      {
+        "op": "findAndModify",
+        "collection": "emailotpverifications",
+        "filter": {
+          "_id": {
+            "$oid": "665f0c0ffee0000000000001"
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2099-01-01T00:00:00.000Z"
+            },
+            "attempts": 5,
+            "expiresAt": {
+              "$date": "2099-01-01T00:30:00.000Z"
+            },
+            "lockedUntil": {
+              "$date": "2099-01-01T00:30:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": false
+      }
+    ]
+  }
+}

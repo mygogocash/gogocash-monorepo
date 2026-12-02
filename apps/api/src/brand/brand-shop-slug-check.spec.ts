@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 
+import { MongoBrandCountriesAdapter } from './brand-countries.mongo.adapter';
 import { BrandCountriesService } from './brand-countries.service';
 import { isShopSlugFormat, normalizeBrandSlugInput } from './brand-slug';
 
@@ -23,8 +24,7 @@ function serviceWith(holder: { _id: Types.ObjectId } | null = null) {
   const brandModel = { findOne: jest.fn().mockReturnValue(query) };
   const unused = {} as never;
   const service = new BrandCountriesService(
-    brandModel as never,
-    unused, // Offer
+    new MongoBrandCountriesAdapter(brandModel as never, unused), // Offer unused
     unused, // CategoryIntegrityService
     unused, // AdminActivityService
   );

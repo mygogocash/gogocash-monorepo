@@ -1,0 +1,55 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/commerce/checkout/session",
+    "body": {
+      "idempotency_key": "original-checkout"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "132",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"84-lDcCr9LIGC68Oj657Q2MHeRfkIc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "order_id": "000000000000000000646441",
+      "checkout_url": "https://checkout.example.invalid/recorded",
+      "provider": "stripe",
+      "reused": true
+    }
+  },
+  "effects": {
+    "activity": [],
+    "banners": [],
+    "brands": [],
+    "products": [],
+    "carts": [],
+    "orders": [],
+    "attempts": [],
+    "reservations": [],
+    "checkouts": [],
+    "webhooks": [],
+    "uploads": [],
+    "commands": [
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "commerce_payment_attempts",
+        "filter": {
+          "idempotency_key": {
+            "$eq": "original-checkout"
+          },
+          "user_id": {
+            "$eq": "000000000000000000646431"
+          }
+        },
+        "limit": 1,
+        "singleBatch": true
+      }
+    ]
+  }
+}

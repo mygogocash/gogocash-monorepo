@@ -1,0 +1,99 @@
+{
+  "call": {
+    "method": "POST",
+    "path": "/auth/log-in"
+  },
+  "output": {
+    "status": 201,
+    "contentType": "application/json; charset=utf-8",
+    "sha256": "3f7b2b23b4d488371b882b380879e77e973d6731aa856ce79bfcfbb46c97e0f9",
+    "byteLength": 1312
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "op": "find",
+          "collection": "users",
+          "filter": {
+            "id_firebase": "fixture-login"
+          },
+          "limit": 1,
+          "sort": null,
+          "projection": null
+        },
+        {
+          "op": "find",
+          "collection": "users",
+          "filter": {
+            "_id": {
+              "$oid": "639908000000000000000001"
+            }
+          },
+          "limit": 1,
+          "sort": null,
+          "projection": {
+            "_id": 1,
+            "merged_into_user_id": 1
+          }
+        },
+        {
+          "op": "findAndModify",
+          "collection": "users",
+          "filter": {
+            "_id": {
+              "$oid": "639908000000000000000001"
+            }
+          },
+          "update": {
+            "$set": {
+              "updatedAt": {
+                "$date": "2026-11-18T05:00:00.000Z"
+              },
+              "provider": "google.com",
+              "country": "TH",
+              "id_firebase": "fixture-login",
+              "address": "",
+              "id_twitter": "",
+              "username": "Fixture member"
+            }
+          },
+          "upsert": false,
+          "new": true
+        }
+      ],
+      "rows": {
+        "users": [
+          {
+            "op": "updated",
+            "row": {
+              "_id": {
+                "$oid": "639908000000000000000001"
+              },
+              "id_firebase": "fixture-login",
+              "username": "Fixture member",
+              "country": "TH",
+              "market": "TH",
+              "session_version": 4,
+              "createdAt": {
+                "$date": "2026-11-17T05:00:00.000Z"
+              },
+              "address": "",
+              "id_twitter": "",
+              "provider": "google.com",
+              "updatedAt": {
+                "$date": "2026-11-18T05:00:00.000Z"
+              }
+            }
+          }
+        ],
+        "data-export-claim": [],
+        "notificationdeliveries": [],
+        "pushdevices": [],
+        "notificationpreferences": [],
+        "push_outbox": []
+      },
+      "errors": []
+    }
+  }
+}

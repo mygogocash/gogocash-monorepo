@@ -12,6 +12,7 @@ import {
 } from 'src/test-support/recorded-response';
 
 import { MarketAvailabilityModule } from './market-availability.module';
+import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
 
 /**
  * #6396 Part 3. What the market-availability routes answer, and which driver
@@ -78,7 +79,7 @@ describeLocalMongo(
       throw new Error('connection is not ready');
     };
     const started = useRecordedApp('market-availability', baseMongoUri!, {
-      modules: [MarketAvailabilityModule],
+      modules: [AdminGuardAccountsModule, MarketAvailabilityModule],
       guards: [AuthAdminGuard, RolesGuard],
       user: caller,
       bootstrapWork: [[CountriesService.prototype, 'seedCompiledCountries']],

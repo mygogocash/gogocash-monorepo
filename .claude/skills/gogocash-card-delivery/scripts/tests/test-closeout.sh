@@ -69,7 +69,10 @@ reset() { # reset [jq edits for pr.json] ; fresh state for one case
   : > "$T/state/calls.log"
 }
 edit() { jq "$2" "$T/state/$1" > "$T/state/x.tmp" && mv "$T/state/x.tmp" "$T/state/$1"; }
-run() { "$RUNSH" "$CO" "$@" > "$T/out" 2>&1; echo $?; }
+# Every case states the reviewer, as the main session must; the --reviewer cases below call
+# closeout.sh directly.
+run() { "$RUNSH" "$CO" --reviewer opus "$@" > "$T/out" 2>&1; echo $?; }
+raw() { "$RUNSH" "$CO" "$@" > "$T/out" 2>&1; echo $?; }
 SH=${H:0:12}
 # tk <n>: ticket <n> as close-guard.sh reads it (issue-<n>.json in the stub): open, no labels, and its
 # newest person comment says nothing is owed, so it passes. A case adds what holds it (#5494).
@@ -78,6 +81,12 @@ tk() { jq -n --argjson n "$1" '{number: $n, state: "OPEN", labels: [], comments:
 # --- usage and argument guards (H1, H2, M2)
 reset; expect "no reviewed head -> usage" 2 "$(run 5313 4365 "$T/note.md")"
 reset; expect "empty card -> usage" 2 "$(run 5313 '' "$SH" "$T/note.md")"
+# #7344 Greptile: the reviewer is stated, so a bots PASS can be checked again here.
+reset; expect "no --reviewer -> usage, nothing read" 2 "$(raw 5313 4365 "$SH" "$T/note.md")" 'pass --reviewer opus or --reviewer bots' '!pr view'
+reset; expect "--reviewer haiku -> usage" 2 "$(raw --reviewer haiku 5313 4365 "$SH" "$T/note.md")" 'pass --reviewer opus or --reviewer bots' '!pr view'
+reset; expect "--reviewer with no value -> usage" 2 "$(raw 5313 4365 "$SH" "$T/note.md" --reviewer)" '!pr view'
+reset; expect "an unknown option -> usage" 2 "$(raw --reviewer opus --merge-anyway 5313 4365 "$SH" "$T/note.md")" '!pr view'
+reset; expect "--close-card before --reviewer=opus -> merges" 0 "$(raw --close-card --reviewer=opus 5313 4365 "$SH" "$T/note.md")" "pr merge 5313" '!bots-verdict'
 reset; expect "card 12a -> usage" 2 "$(run 5313 12a "$SH" "$T/note.md")"
 reset; expect "6-char reviewed head -> usage" 2 "$(run 5313 4365 "${H:0:6}" "$T/note.md")"
 reset; expect "run prefix 'member' -> usage" 2 "$(run 5313 4365 "$SH" "$T/note.md" member)"
@@ -207,8 +216,31 @@ LT=$T/listless/.claude/skills/gogocash-card-delivery/scripts; mkdir -p "$LT" "$T
 for list in missing '{"acceptedCheckApps": [4964980, 219785]}'; do
   if [ "$list" = missing ]; then rm -f "$T/listless/.depot/check-run-apps.json"; else printf '%s' "$list" > "$T/listless/.depot/check-run-apps.json"; fi
   reset; edit checks.json '.check_runs[0].app = {id: 219785}'
-  expect "no usable list ($list) -> exit 3, never ready" 3 "$("$RUNSH" "$LT/closeout.sh" 5313 4365 "$SH" "$T/note.md" > "$T/out" 2>&1; echo $?)" 'no usable accepted check-run app list' 'GATE NOT GREEN' '!pr ready' '!pr merge'
+  expect "no usable list ($list) -> exit 3, never ready" 3 "$("$RUNSH" "$LT/closeout.sh" --reviewer opus 5313 4365 "$SH" "$T/note.md" > "$T/out" 2>&1; echo $?)" 'no usable accepted check-run app list' 'GATE NOT GREEN' '!pr ready' '!pr merge'
 done
+# --- --reviewer bots (#7344 Greptile): closeout.sh runs bots-verdict.mjs itself and merges
+# only on its PASS for this exact head. A copy of the scripts with a fake bots-verdict.mjs
+# that prints FAKE_BOTS_OUT and exits FAKE_BOTS_EXIT.
+BT=$T/botsrepo/.claude/skills/gogocash-card-delivery/scripts; mkdir -p "$BT" "$T/botsrepo/.depot"; cp "$(dirname "$CO")"/*.sh "$BT"/
+cp "$(dirname "$CO")/../../../../.depot/check-run-apps.json" "$T/botsrepo/.depot/"
+cat > "$BT/bots-verdict.mjs" <<'JS'
+import { appendFileSync } from 'node:fs';
+appendFileSync(`${process.env.STUB_STATE}/calls.log`, `bots-verdict ${process.argv.slice(2).join(' ')}\n`);
+process.stdout.write(`${process.env.FAKE_BOTS_OUT ?? ''}\n`);
+process.exitCode = Number(process.env.FAKE_BOTS_EXIT ?? 0);
+JS
+bots() { local out=$1 code=$2; shift 2; FAKE_BOTS_OUT=$out FAKE_BOTS_EXIT=$code "$RUNSH" "$BT/closeout.sh" "$@" > "$T/out" 2>&1; echo $?; }
+reset; expect "bots PASS on the head -> merged" 0 "$(bots "{\"verdict\":\"PASS\",\"head\":\"$H\"}" 0 --reviewer bots 5313 4365 "$SH" "$T/note.md")" \
+  "bots-verdict --pr 5313 --repo mygogocash/gogocash-monorepo --repo-dir $T/main --ref origin/main" "bots review: PASS $H" 'pr merge 5313'
+for c in 'WAIT|0|{"verdict":"WAIT","head":"@H@"}' 'OPUS|0|{"verdict":"OPUS","head":"@H@"}' 'FAIL|0|{"verdict":"FAIL","head":"@H@"}' \
+  'PASS on another head|0|{"verdict":"PASS","head":"0000000000000000000000000000000000000000"}' 'PASS with exit 2|2|{"verdict":"PASS","head":"@H@"}' \
+  'no head|0|{"verdict":"PASS"}' 'not JSON|0|PASS @H@' 'nothing printed|2|'; do
+  name=${c%%|*}; rest=${c#*|}; code=${rest%%|*}; out=${rest#*|}; out=${out//@H@/$H}
+  reset; expect "bots $name -> exit 3, never ready" 3 "$(bots "$out" "$code" --reviewer bots 5313 4365 "$SH" "$T/note.md")" 'BOTS NOT PASSED' '!pr ready' '!pr merge'
+done
+reset; edit checks.json '.check_runs[0].conclusion = "failure"'
+expect "bots PASS but the gate failed -> exit 3, bots not asked" 3 "$(bots "{\"verdict\":\"PASS\",\"head\":\"$H\"}" 0 --reviewer bots 5313 4365 "$SH" "$T/note.md")" 'GATE NOT GREEN' '!bots-verdict' '!pr merge'
+reset; expect "--reviewer opus never runs bots-verdict" 0 "$(bots 'garbage' 2 --reviewer opus 5313 4365 "$SH" "$T/note.md")" '!bots-verdict' 'pr merge 5313'
 reset; echo fail > "$T/state/merge"
 expect "merge refused after ready -> exit 4, Draft again" 4 "$(run 5313 4365 "$SH" "$T/note.md")" 'NOT MERGED' 'pr ready 5313 --repo mygogocash/gogocash-monorepo --undo'
 [ "$(jq -r .isDraft "$T/state/pr.json")" = true ] && ok "  ...and the stub PR is a Draft" || bad "  ...stub PR left ready"

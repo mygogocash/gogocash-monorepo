@@ -69,6 +69,7 @@ jobs:
       api: ${{ steps.filter.outputs.api }}
       app: ${{ steps.filter.outputs.app }}
       admin: ${{ steps.filter.outputs.admin }}
+      admin-reads: ${{ steps.filter.outputs.admin-reads }}
       packages: ${{ steps.filter.outputs.packages }}
       mcp: ${{ steps.filter.outputs.mcp }}
       gototrack: ${{ steps.filter.outputs.gototrack }}
@@ -136,6 +137,31 @@ jobs:
               - 'apps/app/**'
             admin:
               - 'apps/admin/**'
+            # Files outside apps/admin that admin tests read or import (#7345):
+            # the contract-parity tests pin lines of API source and two of
+            # them walk all of apps/api/src; others pin named app files and
+            # docs. No admin test walks app source (#7360). A change here
+            # runs admin-test only. #7330 changed a pinned line with the admin
+            # suite skipped, so main stayed green while the next admin pull
+            # request failed.
+            admin-reads:
+              - 'apps/api/src/**'
+              - 'apps/api/Dockerfile'
+              - 'apps/api/tsconfig.json'
+              - 'apps/app/Dockerfile.web.railway'
+              - 'apps/app/src/api/upsizeEndDate.ts'
+              - 'apps/app/src/components/shop/ShopCouponDeals.tsx'
+              - 'apps/app/src/messages/mobile-overlay.en.json'
+              - 'apps/app/src/theme/categoryIcons.ts'
+              - 'apps/app/src/theme/colorPalettes.ts'
+              - 'apps/app/src/theme/motion.ts'
+              - 'docs/design/admin-redesign/**'
+              - 'docs/design/icon-names.md'
+              - 'docs/railway-env-matrix.md'
+              - 'e2e/cross-system/e2e-08-missing-conversions.spec.ts'
+              - 'knowledge/admin/**'
+              - 'scripts/lib/scrub-git-env.mjs'
+              - '.claude/skills/gogocash-preview-check/SKILL.md'
             packages:
               - 'packages/**'
             mcp:
@@ -507,10 +533,13 @@ jobs:
       - uses: ./.depot/actions/setup-node-monorepo
       - run: npm run lint:ci -w gogocash-admin
 
+  # admin-reads (#7345): the files outside apps/admin that admin tests read, so
+  # an API-only change to a pinned line runs the suite that pins it. Typecheck
+  # and lint do not read them and keep the narrower rule.
   admin-test:
     name: admin · tests
     needs: changes
-    if: needs.changes.outputs.reuse != 'true' && (needs.changes.outputs.admin == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true')
+    if: needs.changes.outputs.reuse != 'true' && (needs.changes.outputs.admin == 'true' || needs.changes.outputs.admin-reads == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true')
     runs-on: depot-ubuntu-24.04-8
     timeout-minutes: 20
     steps:

@@ -1,0 +1,332 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/roles",
+    "headers": {
+      "authorization": "Bearer <token signed with the recorded secret {\"alg\":\"HS256\",\"typ\":\"JWT\"}.{\"sub\":\"13a086000000000000000003\",\"typ\":\"admin_access\",\"session_channel\":\"web\",\"session_version\":0,\"iat\":4098462120,\"exp\":4098463020}>"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "3598",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e0e-enX+yxZ6Zla5VMkETYT1b/gZJjw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "id": "super_admin",
+          "label": "Super Admin",
+          "description": "Full access, including managing admin users and roles.",
+          "system": true,
+          "permissions": [
+            "dashboard:view",
+            "activity:view",
+            "users:view",
+            "adminUsers:view",
+            "brands:view",
+            "withdraw:view",
+            "fee:view",
+            "conversion:view",
+            "banner:view",
+            "catalog:view",
+            "inventory:view",
+            "orders:view",
+            "payments:view",
+            "coupon:view",
+            "quest:view",
+            "partner:view",
+            "inbox:view",
+            "notification:view",
+            "dashboard:manage",
+            "activity:manage",
+            "users:manage",
+            "adminUsers:manage",
+            "brands:manage",
+            "withdraw:manage",
+            "fee:manage",
+            "conversion:manage",
+            "banner:manage",
+            "catalog:manage",
+            "inventory:manage",
+            "orders:manage",
+            "payments:manage",
+            "coupon:manage",
+            "quest:manage",
+            "partner:manage",
+            "sponsor:manage",
+            "legal:manage",
+            "inbox:manage",
+            "notification:manage",
+            "sponsor:view",
+            "payments:refund",
+            "partner:credentials",
+            "legal:view",
+            "legal:publish",
+            "notification:approve"
+          ],
+          "adminCount": 3
+        },
+        {
+          "id": "admin",
+          "label": "Admin",
+          "description": "Full operational access; cannot manage admin users.",
+          "system": true,
+          "permissions": [
+            "dashboard:view",
+            "activity:view",
+            "users:view",
+            "adminUsers:view",
+            "brands:view",
+            "withdraw:view",
+            "fee:view",
+            "conversion:view",
+            "banner:view",
+            "catalog:view",
+            "inventory:view",
+            "orders:view",
+            "payments:view",
+            "coupon:view",
+            "quest:view",
+            "partner:view",
+            "inbox:view",
+            "notification:view",
+            "dashboard:manage",
+            "activity:manage",
+            "users:manage",
+            "brands:manage",
+            "withdraw:manage",
+            "fee:manage",
+            "conversion:manage",
+            "banner:manage",
+            "catalog:manage",
+            "inventory:manage",
+            "orders:manage",
+            "payments:manage",
+            "coupon:manage",
+            "quest:manage",
+            "partner:manage",
+            "sponsor:manage",
+            "legal:manage",
+            "inbox:manage",
+            "notification:manage",
+            "sponsor:view",
+            "payments:refund",
+            "partner:credentials",
+            "legal:view",
+            "notification:approve"
+          ],
+          "adminCount": 0
+        },
+        {
+          "id": "accountant",
+          "label": "Accountant",
+          "description": "Approves withdrawals and money grants; read-only everywhere else.",
+          "system": true,
+          "permissions": [
+            "dashboard:view",
+            "activity:view",
+            "users:view",
+            "adminUsers:view",
+            "brands:view",
+            "withdraw:view",
+            "fee:view",
+            "conversion:view",
+            "banner:view",
+            "catalog:view",
+            "inventory:view",
+            "orders:view",
+            "payments:view",
+            "coupon:view",
+            "quest:view",
+            "partner:view",
+            "inbox:view",
+            "notification:view",
+            "withdraw:manage",
+            "withdraw:approve"
+          ],
+          "adminCount": 0
+        },
+        {
+          "id": "editor",
+          "label": "Editor",
+          "description": "Manage content (brands, banners, coupons, quests, conversions); read the rest.",
+          "system": true,
+          "permissions": [
+            "dashboard:view",
+            "activity:view",
+            "users:view",
+            "adminUsers:view",
+            "brands:view",
+            "withdraw:view",
+            "fee:view",
+            "conversion:view",
+            "banner:view",
+            "catalog:view",
+            "inventory:view",
+            "orders:view",
+            "payments:view",
+            "coupon:view",
+            "quest:view",
+            "partner:view",
+            "inbox:view",
+            "notification:view",
+            "sponsor:view",
+            "brands:manage",
+            "banner:manage",
+            "coupon:manage",
+            "quest:manage",
+            "conversion:manage",
+            "legal:view",
+            "legal:manage",
+            "inbox:manage",
+            "notification:manage"
+          ],
+          "adminCount": 0
+        },
+        {
+          "id": "viewer",
+          "label": "Viewer",
+          "description": "Read-only access to everything.",
+          "system": true,
+          "permissions": [
+            "dashboard:view",
+            "activity:view",
+            "users:view",
+            "adminUsers:view",
+            "brands:view",
+            "withdraw:view",
+            "fee:view",
+            "conversion:view",
+            "banner:view",
+            "catalog:view",
+            "inventory:view",
+            "orders:view",
+            "payments:view",
+            "coupon:view",
+            "quest:view",
+            "partner:view",
+            "inbox:view",
+            "notification:view"
+          ],
+          "adminCount": 1
+        },
+        {
+          "id": "catalog_reader",
+          "label": "Catalog Reader",
+          "description": "",
+          "system": false,
+          "permissions": [
+            "dashboard:view"
+          ],
+          "adminCount": 1
+        },
+        {
+          "id": "retired-editor",
+          "label": "Retired Editor",
+          "description": "Legacy role",
+          "system": false,
+          "permissions": [
+            "dashboard:view"
+          ],
+          "adminCount": 0
+        },
+        {
+          "id": "z-editor",
+          "label": "Z Editor",
+          "description": "",
+          "system": false,
+          "permissions": [
+            "dashboard:view"
+          ],
+          "adminCount": 0
+        }
+      ]
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "13a086000000000000000003"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "email": 1,
+          "username": 1,
+          "role": 1,
+          "session_version": 1,
+          "scope": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "13a086000000000000000003"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "email": 1,
+          "username": 1,
+          "role": 1,
+          "session_version": 1,
+          "scope": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_roles",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "roleId",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "useradmins",
+        "pipeline": [
+          {
+            "$group": {
+              "_id": "$role",
+              "count": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "aggregate useradmins {\"aggregate\":\"useradmins\",\"pipeline\":[{\"$group\":{\"_id\":\"$role\",\"count\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find admin_roles {\"find\":\"admin_roles\",\"filter\":{},\"sort\":{\"roleId\":1}}",
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"13a086000000000000000003\"}},\"projection\":{\"email\":1,\"username\":1,\"role\":1,\"session_version\":1,\"scope\":1},\"limit\":1,\"singleBatch\":true}",
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"13a086000000000000000003\"}},\"projection\":{\"email\":1,\"username\":1,\"role\":1,\"session_version\":1,\"scope\":1},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "email": []
+  }
+}

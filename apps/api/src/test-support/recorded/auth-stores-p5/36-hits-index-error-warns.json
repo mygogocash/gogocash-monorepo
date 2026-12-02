@@ -1,0 +1,35 @@
+{
+  "call": {
+    "service": "MongoRateLimitHitStore",
+    "method": "ensureIndexes"
+  },
+  "output": {
+    "result": {
+      "$undefined": true
+    }
+  },
+  "effects": {
+    "otpRows": [],
+    "proofRows": [],
+    "buckets": [],
+    "warnings": [
+      [
+        "rate-limit TTL index skipped: MongoServerError"
+      ]
+    ],
+    "errors": [],
+    "commands": [
+      {
+        "op": "createIndexes",
+        "collection": "auth_p5_readonly_hits",
+        "indexes": [
+          {
+            "expireAfterSeconds": 0,
+            "name": "expiresAt_1",
+            "key": {}
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,106 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/admin/catalog/banners/000000000000000000646421"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "360",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"168-jt/qh99XkQcIHW+WQ9ryEljBElU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "000000000000000000646421",
+      "title": "Tea promotion",
+      "placement": "home_hero",
+      "image_url": "https://media.example.invalid/tea.webp",
+      "locale": "th",
+      "priority": 10,
+      "status": "archived",
+      "createdAt": "2099-04-04T04:00:00.000Z",
+      "updatedAt": "2099-04-05T04:00:00.000Z",
+      "created_by": "fixture-editor",
+      "ends_at": "2099-04-06T04:00:00.000Z",
+      "updated_by": "catalog-recorder"
+    }
+  },
+  "effects": {
+    "activity": [],
+    "banners": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "000000000000000000646421"
+          },
+          "title": "Tea promotion",
+          "placement": "home_hero",
+          "image_url": "https://media.example.invalid/tea.webp",
+          "locale": "th",
+          "priority": 10,
+          "status": "archived",
+          "createdAt": {
+            "$date": "2099-04-04T04:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-04-05T04:00:00.000Z"
+          },
+          "created_by": "fixture-editor",
+          "ends_at": {
+            "$date": "2099-04-06T04:00:00.000Z"
+          },
+          "updated_by": "catalog-recorder"
+        }
+      }
+    ],
+    "brands": [],
+    "products": [],
+    "carts": [],
+    "orders": [],
+    "attempts": [],
+    "reservations": [],
+    "checkouts": [],
+    "webhooks": [],
+    "uploads": [],
+    "commands": [
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "admin_regions",
+        "filter": {},
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ]
+      },
+      {
+        "op": "findAndModify",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "findAndModify": "catalog_banners",
+        "query": {
+          "_id": {
+            "$oid": "000000000000000000646421"
+          }
+        },
+        "remove": false,
+        "new": true,
+        "upsert": false,
+        "update": {
+          "$set": {
+            "updated_by": "catalog-recorder",
+            "status": "archived",
+            "updatedAt": {
+              "$date": "2099-04-05T04:00:00Z"
+            }
+          }
+        }
+      }
+    ]
+  }
+}

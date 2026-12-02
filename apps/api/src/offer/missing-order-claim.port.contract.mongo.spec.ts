@@ -10,6 +10,10 @@ import {
   TrackingTapSchema,
 } from 'src/tracking-tap/schemas/tracking-tap.schema';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
+import {
+  Conversion,
+  ConversionSchema,
+} from 'src/withdraw/schemas/conversion.schema';
 
 import { MongoMissingOrderClaimAdapter } from './missing-order-claim.mongo.adapter';
 import type { NewMissingOrderClaim } from './missing-order-claim.port';
@@ -26,15 +30,23 @@ import { exactCommandLog } from './testing/exact-command-log';
  * QA_LOCAL_MONGO_URI is a loopback URI (`npm run test:mongo`).
  *
  * The collections have the server's own indexes: the claims' unique
- * `dedupe_key` (partial: only a text value counts) and the offers' unique
- * `{ source, offer_id }` pair. The broken store is a view over each of the four
- * collections, which fails every read and refuses every write.
+ * `dedupe_key` (partial: only a text value counts), the offers' unique
+ * `{ source, offer_id }` pair, and the conversions' indexes (#6463 Part 18).
+ * The broken store is a view over each of the five collections, which fails
+ * every read and refuses every write.
  */
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 const describeLocalMongo = baseMongoUri ? describe : describe.skip;
 
 const HEX_ID = /^[a-f0-9]{24}$/i;
-const ID_FIELDS = ['_id', 'user_id', 'offer_id', 'tap_id', 'brand_id'] as const;
+const ID_FIELDS = [
+  '_id',
+  'user_id',
+  'offer_id',
+  'tap_id',
+  'brand_id',
+  'merged_into_user_id',
+] as const;
 const idAt = (n: number) => n.toString(16).padStart(24, '0');
 const oid = (n: number) => new Types.ObjectId(idAt(n));
 
@@ -50,10 +62,12 @@ describeLocalMongo(
     let offers: Model<Offer>;
     let users: Model<User>;
     let taps: Model<TrackingTap>;
+    let conversions: Model<Conversion>;
     let brokenClaims: Model<MissionOrder>;
     let brokenOffers: Model<Offer>;
     let brokenUsers: Model<User>;
     let brokenTaps: Model<TrackingTap>;
+    let brokenConversions: Model<Conversion>;
     /** What the failing views raise, sampled once: a read and a write. */
     let downSamples: Error[] = [];
 
@@ -69,17 +83,20 @@ describeLocalMongo(
       offers = connection.model(Offer.name, OfferSchema);
       users = connection.model(User.name, UserSchema);
       taps = connection.model(TrackingTap.name, TrackingTapSchema);
-      for (const model of [claims, offers, users, taps]) {
+      conversions = connection.model(Conversion.name, ConversionSchema);
+      for (const model of [claims, offers, users, taps, conversions]) {
         await model.createCollection();
       }
       await claims.createIndexes();
       await offers.createIndexes();
+      await conversions.createIndexes();
       expect(claims.collection.name).toBe('missionorders');
       expect(offers.collection.name).toBe('offers');
       expect(users.collection.name).toBe('users');
       expect(taps.collection.name).toBe('tracking_taps');
+      expect(conversions.collection.name).toBe('conversions');
 
-      for (const model of [claims, offers, users, taps]) {
+      for (const model of [claims, offers, users, taps, conversions]) {
         await createFailingView(
           connection,
           model.collection.name,
@@ -96,6 +113,7 @@ describeLocalMongo(
       brokenOffers = failing(offers, OfferSchema);
       brokenUsers = failing(users, UserSchema);
       brokenTaps = failing(taps, TrackingTapSchema);
+      brokenConversions = failing(conversions, ConversionSchema);
       const sample = (run: () => Promise<unknown>) =>
         run().then(
           () => {
@@ -111,6 +129,13 @@ describeLocalMongo(
         await sample(() => brokenClaims.countDocuments({ user_id: oid(1) })),
         await sample(() => brokenOffers.findById(oid(1)).lean()),
         await sample(() => brokenUsers.find({ _id: oid(1) }).lean()),
+        await sample(() => brokenUsers.findOne({ _id: oid(1) }).lean()),
+        await sample(() =>
+          brokenConversions
+            .find({ user_id: oid(1) })
+            .limit(1)
+            .lean(),
+        ),
       ];
     });
 
@@ -120,7 +145,13 @@ describeLocalMongo(
     });
 
     const adapter = () =>
-      new MongoMissingOrderClaimAdapter(claims, offers, users, taps);
+      new MongoMissingOrderClaimAdapter(
+        claims,
+        offers,
+        users,
+        taps,
+        conversions,
+      );
 
     function stored(row: Row): Row {
       const out: Row = { ...row };
@@ -139,6 +170,7 @@ describeLocalMongo(
         offers.deleteMany({}),
         users.deleteMany({}),
         taps.deleteMany({}),
+        conversions.deleteMany({}),
       ]);
     };
 
@@ -170,6 +202,9 @@ describeLocalMongo(
       insertTaps: async (rows) => {
         await taps.collection.insertMany(rows.map(stored));
       },
+      insertConversions: async (rows) => {
+        await conversions.collection.insertMany(rows.map(stored));
+      },
       idAt,
       brokenPort: () =>
         new MongoMissingOrderClaimAdapter(
@@ -177,6 +212,7 @@ describeLocalMongo(
           brokenOffers,
           brokenUsers,
           brokenTaps,
+          brokenConversions,
         ),
       isStoreDownError: (error) =>
         error instanceof Error &&
@@ -191,8 +227,12 @@ describeLocalMongo(
 
       const commands = exactCommandLog(
         () => connection,
-        ['missionorders', 'offers', 'users', 'tracking_taps'],
+        ['missionorders', 'offers', 'users', 'tracking_taps', 'conversions'],
       );
+      const turn = () =>
+        new Promise<void>((resolve) => {
+          setImmediate(resolve);
+        });
       /** Every command one call sends, whole, as the driver was handed it. */
       async function sent(call: () => unknown): Promise<string[]> {
         await commands.begin();
@@ -239,6 +279,76 @@ describeLocalMongo(
         ).toEqual([
           `{"find":"missionorders","filter":{"$or":[{"order_id":{"$regex":"^\\\\s*ORD-7201\\\\s*$","$options":"i"}},{"orderId":{"$regex":"^\\\\s*ORD-7201\\\\s*$","$options":"i"}}],"user_id":{"$oid":"${member}"},"status":{"$ne":"rejected"}},"projection":{"_id":1},"limit":1,"singleBatch":true}`,
         ]);
+      });
+
+      it('reads the claim member with one find of the id and the six fields, limit one (#6463 Part 18)', async () => {
+        expect(await sent(() => adapter().findClaimMember(member))).toEqual([
+          `{"find":"users","filter":{"_id":{"$oid":"${member}"}},"projection":{"username":1,"name":1,"email":1,"mobile":1,"phone":1,"merged_into_user_id":1},"limit":1,"singleBatch":true}`,
+        ]);
+      });
+
+      it("reads the member's conversions with one find: each merchant-order field for the whole number or a whole part, case-blind, the member, the guard's fields, limit twenty (#6463 Part 18)", async () => {
+        expect(
+          await sent(() =>
+            adapter().findTrackedOrderCandidates(member, 'ORD-7203'),
+          ),
+        ).toEqual([
+          `{"find":"conversions","filter":{"$or":[{"adv_sub1":{"$regex":"(^|\\\\|)\\\\s*ORD-7203\\\\s*(\\\\||$)","$options":"i"}},{"adv_sub2":{"$regex":"(^|\\\\|)\\\\s*ORD-7203\\\\s*(\\\\||$)","$options":"i"}},{"adv_sub3":{"$regex":"(^|\\\\|)\\\\s*ORD-7203\\\\s*(\\\\||$)","$options":"i"}},{"adv_sub4":{"$regex":"(^|\\\\|)\\\\s*ORD-7203\\\\s*(\\\\||$)","$options":"i"}},{"adv_sub5":{"$regex":"(^|\\\\|)\\\\s*ORD-7203\\\\s*(\\\\||$)","$options":"i"}}],"user_id":{"$oid":"${member}"}},"projection":{"merchant_id":1,"offer_name":1,"adv_sub1":1,"adv_sub2":1,"adv_sub3":1,"adv_sub4":1,"adv_sub5":1,"conversion_id":1,"provider_conversion_id":1,"quest_synthetic_reward":1,"reward_idempotency_key":1,"quest_payout_key":1,"conversion_status":1,"datetime_conversion":1},"limit":20}`,
+        ]);
+      });
+
+      it('sends the member read and the conversion read when their answer is first asked for, once each (#6463 Part 18)', async () => {
+        await commands.begin();
+        const memberRead = adapter().findClaimMember(member);
+        const conversionRead = adapter().findTrackedOrderCandidates(
+          member,
+          'ORD-7203',
+        );
+        await turn();
+        const beforeAsked = (await commands.end()) as string[];
+
+        await commands.begin();
+        await Promise.all([memberRead, conversionRead]);
+        await memberRead;
+        await conversionRead;
+        const afterAsked = (await commands.end()) as string[];
+
+        expect(beforeAsked).toEqual([]);
+        expect(
+          afterAsked
+            .map((command) => (JSON.parse(command) as { find: string }).find)
+            .sort(),
+        ).toEqual(['conversions', 'users']);
+      });
+
+      it('sends the offer read before the member read built ahead of it, and the open claim read before the conversion read, when one Promise.all takes each pair (#6463 Part 18)', async () => {
+        const port = adapter();
+        const memberRead = port.findClaimMember(member);
+        const pairOne = await sent(() =>
+          Promise.all([port.findClaimOffer(idAt(11)), memberRead]),
+        );
+        const pairTwo = await sent(() =>
+          Promise.all([
+            port.findTrackedOrderCandidates(member, 'ORD-7203'),
+            port.hasOpenClaimForOrder(member, 'ORD-7203'),
+          ]),
+        );
+
+        const collections = (log: string[]) =>
+          log.map((command) => Object.values(JSON.parse(command))[0]);
+        expect(collections(pairOne)).toEqual(['offers', 'users']);
+        expect(collections(pairTwo)).toEqual(['missionorders', 'conversions']);
+      });
+
+      it('throws at the call for a member id that is not an id, and sends nothing (#6463 Part 18)', async () => {
+        await commands.begin();
+        expect(() => adapter().findClaimMember('not-an-object-id')).toThrow();
+        expect(() =>
+          adapter().findTrackedOrderCandidates('not-an-object-id', 'ORD-1'),
+        ).toThrow();
+        await turn();
+
+        expect(await commands.end()).toEqual([]);
       });
 
       it('reads the tap with one find: the member, the programme, success, before the end of the purchase day, newest first, the snapshot fields, limit one, half a second', async () => {
@@ -488,6 +598,7 @@ describeLocalMongo(
           offers,
           brokenUsers,
           taps,
+          conversions,
         );
 
         await expect(

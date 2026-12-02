@@ -20,9 +20,7 @@ describe("questTaskWording", () => {
     expect(defaultQuestTaskWording(offer, "en")).toBe(
       "Make an order on Poplook (MY)",
     );
-    expect(defaultQuestTaskWording(offer, "th")).toBe(
-      "สั่งซื้อที่ Poplook (MY)",
-    );
+    expect(defaultQuestTaskWording(offer, "th")).toBe("สั่งซื้อที่ Poplook (MY)");
   });
 
   it("buildQuestWordingOptions > given locale > then returns searchable presets", () => {

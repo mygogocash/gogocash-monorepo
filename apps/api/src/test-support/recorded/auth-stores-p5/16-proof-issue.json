@@ -1,0 +1,74 @@
+{
+  "call": {
+    "service": "ReauthProofService",
+    "method": "issue"
+  },
+  "output": {
+    "result": {
+      "issued": true,
+      "expiresAt": "2099-01-01T00:10:00.000Z"
+    }
+  },
+  "effects": {
+    "otpRows": [],
+    "proofRows": [
+      {
+        "op": "inserted",
+        "row": {
+          "proof_hash": "dc4bf80c77473d130fa0de86ba4018fe98bb214005e6a5891d12ba91446f9e81",
+          "user_id": {
+            "$oid": "665f0c0ffee0000000000001"
+          },
+          "purpose": "phone_change",
+          "method": "phone_code",
+          "subject_hash": "1402846d456e879017d0f29727461e9cf820ec3e6892d1ad32c859d3a099fa7c",
+          "status": "issued",
+          "issued_at": {
+            "$date": "2099-01-01T00:00:00.000Z"
+          },
+          "expires_at": {
+            "$date": "2099-01-01T00:10:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2099-01-01T00:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-01-01T00:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "buckets": [],
+    "warnings": [],
+    "errors": [],
+    "commands": [
+      {
+        "op": "insert",
+        "collection": "reauth_proofs",
+        "document": {
+          "proof_hash": "dc4bf80c77473d130fa0de86ba4018fe98bb214005e6a5891d12ba91446f9e81",
+          "user_id": {
+            "$oid": "665f0c0ffee0000000000001"
+          },
+          "purpose": "phone_change",
+          "method": "phone_code",
+          "subject_hash": "1402846d456e879017d0f29727461e9cf820ec3e6892d1ad32c859d3a099fa7c",
+          "status": "issued",
+          "issued_at": {
+            "$date": "2099-01-01T00:00:00.000Z"
+          },
+          "expires_at": {
+            "$date": "2099-01-01T00:10:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2099-01-01T00:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-01-01T00:00:00.000Z"
+          },
+          "__v": 0
+        }
+      }
+    ]
+  }
+}

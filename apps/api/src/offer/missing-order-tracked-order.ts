@@ -49,6 +49,12 @@ export const TRACKED_ORDER_PROJECTION = [
   'datetime_conversion',
 ].join(' ');
 
+/**
+ * Rows the narrowing read may return. One order is a handful of order lines;
+ * the identity then keeps only the rows that really are this order.
+ */
+export const MISSING_ORDER_TRACKED_LOOKUP_LIMIT = 20;
+
 type CaseInsensitiveRegex = { $regex: string; $options: 'i' };
 
 export type TrackedOrderFilter = {

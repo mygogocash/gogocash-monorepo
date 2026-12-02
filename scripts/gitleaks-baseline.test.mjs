@@ -21,6 +21,7 @@ import {
   validateBaselineRegister,
   validateGitleaksIgnore,
 } from "./gitleaks-baseline-validate.mjs";
+import { GOOGLE_API_KEY_PATTERN } from "./no-hardcoded-google-api-keys.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const ignorePath = resolve(repoRoot, ".gitleaksignore");
@@ -615,4 +616,179 @@ test("#1760: secret-scan fails loudly when the config is missing", () => {
   const pkg = JSON.parse(readFileSync(resolve(repoRoot, "package.json"), "utf8"));
   const script = pkg.scripts["secret-scan"];
   assert.match(script, /test -f \.gitleaks\.toml/);
+});
+
+// #7352: the upstream gcp-api-key rule ends a key at a quote, a backtick,
+// whitespace, `;` or the end of the line, and it needs a minimum entropy. A
+// working key in a Maps URL (`?key=<key>&libraries=places`), a call argument,
+// a list or XML therefore passed the pre-commit hook and CI (#7346 binding
+// review L4). gogocash-google-api-key uses the pattern of
+// scripts/no-hardcoded-google-api-keys.mjs, so a key that check fails on is
+// caught on the PR that adds it, in any folder.
+// Keys are derived at runtime, so this file never holds a scannable one.
+const syntheticGoogleKey = (label, length = 33) =>
+  "AIzaSy" +
+  createHash("sha256")
+    .update(`canary-7352-not-a-real-key-${label}`)
+    .digest("base64url")
+    .slice(0, length);
+
+const canaryJwt = () => {
+  const segment = (value) =>
+    Buffer.from(JSON.stringify(value)).toString("base64url");
+  return [
+    segment({ alg: "HS256", typ: "JWT" }),
+    segment({ userId: "canary-not-a-real-member", exp: 1 }),
+    Buffer.from("canary-signature-not-real-7352").toString("base64url"),
+  ].join(".");
+};
+
+function commitFixture(prefix, files) {
+  const root = mkdtempSync(join(tmpdir(), prefix));
+  temporaryRoots.push(root);
+  cpSync(configPath, join(root, ".gitleaks.toml"));
+  for (const [rel, content] of Object.entries(files)) {
+    mkdirSync(join(root, dirname(rel)), { recursive: true });
+    writeFileSync(join(root, rel), content, { mode: 0o600 });
+  }
+  git(root, "init", "-q", "--initial-branch=main");
+  git(root, "add", ...Object.keys(files));
+  git(root, "commit", "-q", "-m", "canary");
+  return root;
+}
+
+// Runs the clean-tree scan (`dir`, the CI secrets job) and the history scan
+// (`git`, DevSecOps and the pre-commit hook) and returns each JSON report.
+function scanBothModes(root) {
+  const reports = {};
+  for (const mode of ["dir", "git"]) {
+    const reportPath = join(root, `report-${mode}.json`);
+    const args = [
+      mode,
+      "--no-banner",
+      "--redact=100",
+      "--config",
+      join(root, ".gitleaks.toml"),
+      "--report-format",
+      "json",
+      "--report-path",
+      reportPath,
+    ];
+    if (mode === "git") args.push("--log-opts=HEAD");
+    else args.push(".");
+    const result = spawnSync("gitleaks", args, { cwd: root, encoding: "utf8" });
+    assert.ok(
+      result.status === 0 || result.status === 1,
+      `${mode}: gitleaks did not run (exit ${result.status})\n${result.stdout}${result.stderr}`,
+    );
+    reports[mode] = JSON.parse(readFileSync(reportPath, "utf8"));
+  }
+  return reports;
+}
+
+test("#7352: a Google API key is caught whatever character follows it", () => {
+  const cases = [
+    {
+      name: "in a Maps URL, before &",
+      line: (key) =>
+        `const maps = "https://maps.googleapis.com/maps/api/js?key=${key}&libraries=places";`,
+    },
+    { name: "as a call argument, before )", line: (key) => `loadMaps(${key});` },
+    { name: "in a list, before ,", line: (key) => `const keys = [${key}, fallback];` },
+    { name: "as an XML value, before <", line: (key) => `<string>${key}</string>` },
+    {
+      name: "a short key in quotes",
+      line: (key) => `const short = "${key}";`,
+      length: 20,
+    },
+  ];
+  const rel = "apps/app/src/canary-maps.ts";
+  const source = cases
+    .map((item, index) => item.line(syntheticGoogleKey(index, item.length)))
+    .concat("")
+    .join("\n");
+  const root = commitFixture("gitleaks-google-key-canary-", { [rel]: source });
+
+  for (const [mode, report] of Object.entries(scanBothModes(root))) {
+    cases.forEach((item, index) => {
+      assert.ok(
+        report.some(
+          (finding) =>
+            finding.File.endsWith(rel) &&
+            finding.StartLine === index + 1 &&
+            finding.RuleID === "gogocash-google-api-key" &&
+            finding.Secret === "REDACTED",
+        ),
+        `${mode}: a key ${item.name} must be reported by gogocash-google-api-key, redacted`,
+      );
+    });
+  }
+});
+
+test("#7352: only apps/app's iOS Firebase config is muted, and only for this rule", () => {
+  // GoogleService-Info.plist is iOS client config, public by design like the
+  // allowlisted google-services.json. The entry names that one file, anchored
+  // at the repository root, and sets targetRules, so every other rule still
+  // reads it and the same file in any other folder, including a nested copy
+  // of the same path, is still reported.
+  const keyLine = 4;
+  const jwtLine = 5;
+  const plist = [
+    "<plist>",
+    "<dict>",
+    "<key>API_KEY</key>",
+    `<string>${syntheticGoogleKey("plist")}</string>`,
+    `<!-- canary session ${canaryJwt()} -->`,
+    "</dict>",
+    "</plist>",
+    "",
+  ].join("\n");
+  const allowed = "apps/app/GoogleService-Info.plist";
+  const elsewhere = [
+    "apps/web/GoogleService-Info.plist",
+    "archive/apps/app/GoogleService-Info.plist",
+  ];
+  const root = commitFixture("gitleaks-ios-plist-canary-", {
+    [allowed]: plist,
+    ...Object.fromEntries(elsewhere.map((rel) => [rel, plist])),
+  });
+
+  for (const [mode, report] of Object.entries(scanBothModes(root))) {
+    // Exact repository-relative match: archive/apps/app/... ends with the
+    // allowlisted path, so a suffix match would mix the two files up.
+    const inFile = (rel) =>
+      report.filter((finding) => finding.File.replace(/^\.\//, "") === rel);
+    assert.deepEqual(
+      inFile(allowed)
+        .filter((finding) => finding.RuleID === "gogocash-google-api-key")
+        .map((finding) => finding.StartLine),
+      [],
+      `${mode}: the apps/app iOS config key must stay allowlisted`,
+    );
+    assert.ok(
+      inFile(allowed).some(
+        (finding) => finding.RuleID === "jwt" && finding.StartLine === jwtLine,
+      ),
+      `${mode}: other rules must still read the apps/app iOS config`,
+    );
+    for (const rel of elsewhere) {
+      assert.ok(
+        inFile(rel).some(
+          (finding) =>
+            finding.RuleID === "gogocash-google-api-key" &&
+            finding.StartLine === keyLine &&
+            finding.Secret === "REDACTED",
+        ),
+        `${mode}: ${rel} must still be reported`,
+      );
+    }
+  }
+});
+
+test("#7352: gogocash-google-api-key keeps the repo-wide key check's pattern", () => {
+  const rule = readFileSync(configPath, "utf8").match(
+    /id = "gogocash-google-api-key"[\s\S]*?\nregex = '''(.+)'''/,
+  );
+  assert.ok(rule, ".gitleaks.toml must define gogocash-google-api-key");
+  assert.equal(rule[1], GOOGLE_API_KEY_PATTERN);
 });

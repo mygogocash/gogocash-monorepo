@@ -4,6 +4,7 @@ import path from 'node:path';
 import { HttpException, Module } from '@nestjs/common';
 import mongoose, { Types, type ClientSession, type Schema } from 'mongoose';
 
+import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
 import { MediaModule } from 'src/media/media.module';
 import {
   StoredMediaService,
@@ -140,7 +141,7 @@ describeLocalMongo('policy aggregate uploads before the Part 13 move', () => {
     'policy-aggregate-upload-app',
     baseMongoUri!,
     {
-      modules: [PolicyModule],
+      modules: [AdminGuardAccountsModule, PolicyModule],
       guards: [],
       user: {},
       standIns: [[MediaModule, RecordedMediaModule]],

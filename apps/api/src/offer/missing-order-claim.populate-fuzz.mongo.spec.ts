@@ -1157,6 +1157,8 @@ describeLocalMongo(
         offers,
         users,
         taps,
+        // The conversions (#6463 Part 18) are never read by the list.
+        {} as never,
       ).listClaims(dataset.caller.toHexString(), query, {
         skip: (page - 1) * limit,
         limit,

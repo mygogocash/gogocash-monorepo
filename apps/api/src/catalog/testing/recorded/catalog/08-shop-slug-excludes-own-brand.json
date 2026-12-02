@@ -1,0 +1,56 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/catalog/shops/slug-check?slug=alpha-shop&brand_id=000000000000000000646401"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "52",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"34-R2v7M8UZWJQyPu5fm6WCqMr482g\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "slug": "alpha-shop",
+      "available": true,
+      "reason": null
+    }
+  },
+  "effects": {
+    "activity": [],
+    "banners": [],
+    "brands": [],
+    "products": [],
+    "carts": [],
+    "orders": [],
+    "attempts": [],
+    "reservations": [],
+    "checkouts": [],
+    "webhooks": [],
+    "uploads": [],
+    "commands": [
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "brands",
+        "filter": {
+          "shop_slug": {
+            "$eq": "alpha-shop"
+          },
+          "_id": {
+            "$ne": {
+              "$oid": "000000000000000000646401"
+            }
+          }
+        },
+        "projection": {
+          "_id": 1
+        },
+        "limit": 1,
+        "singleBatch": true
+      }
+    ]
+  }
+}

@@ -1,0 +1,56 @@
+{
+  "call": {
+    "service": "ReauthProofService",
+    "method": "consume"
+  },
+  "output": {
+    "result": {
+      "ok": false,
+      "reason": "PROOF_INVALID"
+    }
+  },
+  "effects": {
+    "otpRows": [],
+    "proofRows": [],
+    "buckets": [],
+    "warnings": [],
+    "errors": [],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "reauth_proofs",
+        "filter": {
+          "proof_hash": "eafae791f23f31188c5ce60de4334125a2f8e2ada091ab6d4cab71c4df9d3fad",
+          "user_id": {
+            "$oid": "665f0c0ffee0000000000001"
+          },
+          "purpose": "phone_change",
+          "status": "issued",
+          "expires_at": {
+            "$gt": {
+              "$date": "2099-01-01T00:00:00.000Z"
+            }
+          },
+          "issued_at": {
+            "$gte": {
+              "$date": "2098-12-31T23:59:00.001Z"
+            }
+          }
+        },
+        "update": {
+          "$set": {
+            "status": "consumed",
+            "consumed_at": {
+              "$date": "2099-01-01T00:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2099-01-01T00:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true
+      }
+    ]
+  }
+}

@@ -6,8 +6,7 @@ import {
   Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { ClientSession, Model, QueryFilter, Types } from 'mongoose';
+import { ClientSession, Types } from 'mongoose';
 import {
   ADMIN_V2_BRAND_COUNTRIES_BAD_CODE_MESSAGE,
   ADMIN_V2_BRAND_COUNTRIES_CHANGED_MESSAGE,
@@ -28,8 +27,9 @@ import {
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
 import { CountriesService } from 'src/countries/countries.service';
+import { mongoTokenFor } from 'src/data-access/transaction.mongo.adapter';
+import type { TransactionToken } from 'src/data-access/transaction.port';
 import { CategoryIntegrityService } from 'src/policy/category-integrity.service';
-import { Offer, OfferDocument } from '../offer/schemas/offer.schema';
 import {
   brandCountriesNotAppliedSummary,
   brandCountriesSummary,
@@ -39,9 +39,9 @@ import {
   storedBrandCountries,
 } from './brand-countries';
 import { brandCountriesFromPrograms } from './brand-countries-backfill';
-import { isShopSlugFormat, shopSlugTakenFilter } from './brand-slug';
+import { BrandCountriesPort } from './brand-countries.port';
+import { isShopSlugFormat } from './brand-slug';
 import type { BrandMutationActor } from './brand.service';
-import { Brand, BrandDocument } from './schemas/brand.schema';
 
 const COUNTRY_LIST_UNAVAILABLE =
   'The country list cannot be read right now. Try again.';
@@ -63,13 +63,13 @@ function requireMutationActor(actor: BrandMutationActor): BrandMutationActor {
 /**
  * #4365 (BE-26): the brand country list and the shop slug check, the new
  * brand routes on `BrandController`, kept out of the founder-locked
- * `brand.service.ts`.
+ * `brand.service.ts`. Brands and their programs are read and written only
+ * through `BrandCountriesPort` (#6464 Part 3).
  */
 @Injectable()
 export class BrandCountriesService {
   constructor(
-    @InjectModel(Brand.name) private readonly brandModel: Model<BrandDocument>,
-    @InjectModel(Offer.name) private readonly offerModel: Model<OfferDocument>,
+    private readonly port: BrandCountriesPort,
     private readonly categoryIntegrity: CategoryIntegrityService,
     private readonly adminActivity: AdminActivityService,
     // The country registry a brand's country list is checked against.
@@ -114,15 +114,7 @@ export class BrandCountriesService {
     if (!next) {
       throw new BadRequestException(ADMIN_V2_BRAND_COUNTRIES_BAD_CODE_MESSAGE);
     }
-    const brand = (await this.brandModel
-      .findById(brandId, 'brand_name is_global default_country countries')
-      .lean()) as {
-      _id: Types.ObjectId;
-      brand_name?: string;
-      is_global?: boolean;
-      default_country?: string;
-      countries?: unknown;
-    } | null;
+    const brand = await this.port.findBrandForCountries(brandId);
     if (!brand) {
       throw new NotFoundException(ADMIN_V2_BRAND_COUNTRIES_NOT_FOUND_MESSAGE);
     }
@@ -135,10 +127,7 @@ export class BrandCountriesService {
     // markets it read as.
     const variants =
       !hq || before === null
-        ? await this.offerModel
-            .find({ brand_id: brand._id })
-            .select('countries_iso countries is_global')
-            .lean()
+        ? await this.port.listProgramMarkets(brand._id)
         : [];
     if (!hq) {
       assertBrandMutable({
@@ -181,26 +170,21 @@ export class BrandCountriesService {
         worldwide: next.length === 0,
       },
     };
-    // Written only while the list is still the one read above, so a save
-    // that landed in between (and the markets it set) is never overwritten.
-    const unchanged: QueryFilter<Brand> =
-      brand.countries === undefined
-        ? { _id: brandId, countries: { $exists: false } }
-        : ({ _id: brandId, countries: brand.countries } as QueryFilter<Brand>);
     const write = async (session?: ClientSession) => {
       // The event first: before integrity v2 there is no transaction, and a
       // change must never land unrecorded. A write that misses below throws,
       // so the integrity v2 transaction drops its event; on the legacy path
       // the event stays, and the miss is recorded after it.
       await this.adminActivity.appendRequired(event, session);
-      const updated = await this.brandModel
-        .findOneAndUpdate(
-          unchanged,
-          { $set: { countries: next } },
-          { returnDocument: 'after', ...(session ? { session } : {}) },
-        )
-        .lean();
-      if (!updated) throw new BrandCountriesChangedSinceRead();
+      // Written only while the list is still the one read above, so a save
+      // that landed in between (and the markets it set) is never overwritten.
+      const outcome = await this.port.replaceCountriesIfUnchanged(
+        brandId,
+        brand.countries,
+        next,
+        this.countriesTx(session),
+      );
+      if (outcome === 'changed') throw new BrandCountriesChangedSinceRead();
     };
     let legacyEventStands = false;
     try {
@@ -225,9 +209,7 @@ export class BrandCountriesService {
       // Another save changed the list since the read. Read it again: when it
       // is already the one sent (a double click, a retry), this save's
       // outcome stands.
-      const stored = (await this.brandModel
-        .findById(brandId, 'countries')
-        .lean()) as { countries?: unknown } | null;
+      const stored = await this.port.findStoredCountries(brandId);
       const now = stored ? storedBrandCountries(stored.countries) : null;
       if (legacyEventStands) {
         await this.adminActivity.appendRequired({
@@ -241,6 +223,18 @@ export class BrandCountriesService {
       throw new ConflictException(ADMIN_V2_BRAND_COUNTRIES_CHANGED_MESSAGE);
     }
     return response;
+  }
+
+  /**
+   * A token for the transaction `withIntegrityMutation` opened (integrity
+   * v2), or `null` on the legacy path, where the write sent no session. The
+   * recordings hook `withIntegrityMutation` and `withNormalWrite` by name,
+   * and `appendRequired` still takes the session, so the service keeps those
+   * session forms and hands the port the same transaction through this one
+   * bridge. `mongoTokenFor` refuses a session with no open transaction.
+   */
+  private countriesTx(session?: ClientSession): TransactionToken | null {
+    return session ? mongoTokenFor(session) : null;
   }
 
   /** The registry's ISO-2 codes; fails closed when it cannot be read. */
@@ -277,12 +271,7 @@ export class BrandCountriesService {
       const exclude = /^[a-f0-9]{24}$/i.test(own)
         ? new Types.ObjectId(own)
         : undefined;
-      const holder = await this.brandModel
-        .findOne(shopSlugTakenFilter(slug, exclude))
-        .select('_id')
-        .lean()
-        .exec();
-      if (holder) reason = 'taken';
+      if (await this.port.isShopSlugTaken(slug, exclude)) reason = 'taken';
     }
     return { slug, available: reason === null, reason };
   }

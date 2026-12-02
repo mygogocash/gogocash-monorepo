@@ -73,6 +73,20 @@ regex = '''[?&](?:[A-Za-z_]*token|jwt)=(eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{
 secretGroup = 1
 keywords = ["token=", "jwt="]
 
+[[rules]]
+id = "gogocash-google-api-key"
+description = "Google API key (AIzaSy...), whatever character follows it"
+# The upstream gcp-api-key rule only matches a key followed by a quote, a
+# backtick, whitespace, `;` or the end of the line, and only above an entropy
+# floor. A working key in a Maps URL (`?key=<key>&libraries=places`), a call
+# argument, a list or an XML value passed both the pre-commit hook and CI
+# (#7346 binding review L4, #7352). This is the pattern of
+# scripts/no-hardcoded-google-api-keys.mjs, so a key that check fails on is
+# caught on the PR that adds it, in every folder.
+# scripts/gitleaks-baseline.test.mjs keeps the two patterns equal.
+regex = '''\bAIzaSy[A-Za-z0-9_-]{20,}\b'''
+keywords = ["aizasy"]
+
 # ---------------------------------------------------------------------------
 # Allowlist — every entry below was manually verified NON-secret on 2026-07-24
 # (issue #539). A baseline `gitleaks dir .` produced 28 hits; all were fixtures,
@@ -193,4 +207,11 @@ description = "#6403 Part 6: generic-api-key only, on the provisional-score reco
 targetRules = ["generic-api-key"]
 paths = [
   '''(^|/)apps/api/src/test-support/recorded/quest-provisional-score-p6/[^/]*\.json$''',
+]
+
+[[allowlists]]
+description = "#7352: gogocash-google-api-key only, on the iOS Firebase client config. Like the allowlisted google-services.json, its API key is a client identifier that ships inside the app by design and is restricted in Google Cloud, not kept secret. targetRules keeps every other rule on this file, and the path is anchored at the repository root and names this one file, so a GoogleService-Info.plist in any other folder, including a nested copy such as archive/apps/app/, is still scanned."
+targetRules = ["gogocash-google-api-key"]
+paths = [
+  '''^apps/app/GoogleService-Info\.plist$''',
 ]
