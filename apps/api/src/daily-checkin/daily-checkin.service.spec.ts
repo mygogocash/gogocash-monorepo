@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import { MongoDailyCheckinMemberAdapter } from './daily-checkin-member.mongo.adapter';
 import { DailyCheckinService } from './daily-checkin.service';
 import {
   FakeCollection,
@@ -99,7 +100,7 @@ function harness(
   const capture = jest.fn(async (..._args: unknown[]) => undefined);
   const service = new DailyCheckinService(
     checkinPort,
-    userModel as never,
+    new MongoDailyCheckinMemberAdapter(userModel as never),
     pointPort,
     transactions,
     { capture } as never,
