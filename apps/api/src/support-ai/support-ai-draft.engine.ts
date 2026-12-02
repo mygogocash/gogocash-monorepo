@@ -1,5 +1,6 @@
 import type Anthropic from '@anthropic-ai/sdk';
 
+import { SUPPORT_AI_DEFAULT_MODEL } from './support-ai-provider';
 import { SUPPORT_AI_TOOLS, type ToolRunner } from './support-ai-tools';
 
 /**
@@ -16,7 +17,6 @@ import { SUPPORT_AI_TOOLS, type ToolRunner } from './support-ai-tools';
  * runner already bound to the thread's member, and the budget.
  */
 
-const SUPPORT_AI_DRAFT_MODEL = 'claude-sonnet-5-5';
 const MAX_TOOL_ROUNDS = 6;
 const MAX_OUTPUT_TOKENS = 4000;
 const MAX_BUBBLES = 5;
@@ -285,7 +285,7 @@ export async function draftReply(
     let res: Anthropic.Message;
     try {
       res = await deps.client.create({
-        model: deps.model ?? SUPPORT_AI_DRAFT_MODEL,
+        model: deps.model ?? SUPPORT_AI_DEFAULT_MODEL,
         max_tokens: MAX_OUTPUT_TOKENS,
         system,
         tools: SUPPORT_AI_TOOLS,
