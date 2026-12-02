@@ -5,6 +5,7 @@ import {
   holdInvolveDuplicates,
   involveDuplicateFilter,
   rowsSplitFromDuplicate,
+  rowsSplitFromDuplicateOf,
 } from './involve-duplicate';
 
 const P = new Types.ObjectId();
@@ -124,5 +125,35 @@ describe("Involve's legacy duplicate row (#5549)", () => {
         LAZADA,
       ),
     ).toBeNull();
+  });
+
+  it('answers the rows split from a duplicate held by another brand (#6402 Part 39)', () => {
+    const row = { _id: P, source: 'involve', offer_id: 7208 };
+    const other = { _id: D, source: 'involve', offer_id: 7300 };
+    const held = [{ offer_id: 7208, brand_id: SHOPEE }];
+    expect(rowsSplitFromDuplicateOf([row, other], held, LAZADA)).toEqual(
+      new Set([String(P)]),
+    );
+    expect(rowsSplitFromDuplicateOf([row, other], held, null)).toEqual(
+      new Set([String(P)]),
+    );
+    expect(rowsSplitFromDuplicateOf([row], held, SHOPEE)).toEqual(new Set());
+    expect(
+      rowsSplitFromDuplicateOf([row], [{ offer_id: 7208 }], LAZADA),
+    ).toEqual(new Set());
+    expect(
+      rowsSplitFromDuplicateOf(
+        [row],
+        [{ offer_id: 7208, brand_id: null }],
+        null,
+      ),
+    ).toEqual(new Set());
+    expect(
+      rowsSplitFromDuplicateOf(
+        [{ _id: P, source: 'accesstrade', offer_id: 7208 }],
+        held,
+        LAZADA,
+      ),
+    ).toEqual(new Set());
   });
 });

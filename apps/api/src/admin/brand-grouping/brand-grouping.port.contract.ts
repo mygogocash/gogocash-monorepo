@@ -806,6 +806,61 @@ export function describeBrandGroupingPortContract(
             port.offersSplitFromDuplicate([legacy], brandId(8)),
           ).resolves.toEqual(new Set());
         });
+
+        it('answers each split row among rows of several campaigns, and only those', async () => {
+          // Campaign 8001 (seeded): its legacy duplicate is in brand 2.
+          // Campaign +6: both rows in no brand. Campaign +7: the legacy
+          // duplicate is in brand 6.
+          await seedCampaign();
+          await harness.store(
+            'offers',
+            offer(43, { source: 'involve', offer_id: CAMPAIGN + 6 }),
+            { ...offer(44, { offer_id: CAMPAIGN + 6 }), source: undefined },
+            offer(45, { source: 'involve', offer_id: CAMPAIGN + 7 }),
+            {
+              ...offer(46, {
+                offer_id: CAMPAIGN + 7,
+                brand_id: oid(brandId(6)),
+              }),
+              source: undefined,
+            },
+          );
+          const rows = [
+            synced(),
+            involveRow(
+              offer(43, { source: 'involve', offer_id: CAMPAIGN + 6 }),
+            ),
+            involveRow(
+              offer(45, { source: 'involve', offer_id: CAMPAIGN + 7 }),
+            ),
+          ];
+
+          await expect(
+            port.offersSplitFromDuplicate(rows, null),
+          ).resolves.toEqual(new Set([offerId(32), offerId(45)]));
+          await expect(
+            port.offersSplitFromDuplicate(rows, brandId(5)),
+          ).resolves.toEqual(new Set([offerId(32), offerId(45)]));
+          await expect(
+            port.offersSplitFromDuplicate(rows, brandId(6)),
+          ).resolves.toEqual(new Set([offerId(32)]));
+          await expect(
+            port.offersSplitFromDuplicate(rows, brandId(2)),
+          ).resolves.toEqual(new Set([offerId(45)]));
+        });
+
+        it('answers none for rows with no Involve campaign', async () => {
+          await seedCampaign();
+          await expect(
+            port.offersSplitFromDuplicate([], null),
+          ).resolves.toEqual(new Set());
+          await expect(
+            port.offersSplitFromDuplicate(
+              [involveRow(offer(40, { source: 'accesstrade' }))],
+              null,
+            ),
+          ).resolves.toEqual(new Set());
+        });
       });
     });
 
@@ -1877,6 +1932,37 @@ export function describeBrandGroupingPortContract(
               null,
             ),
           ).toBe(true);
+        });
+
+        it('holds every duplicate of every listed row, touching nothing else', async () => {
+          // Campaign 8001's duplicate is in no brand; campaign +2's is in
+          // brand 2 already. Both are held for brand 2.
+          await seed();
+          const before = await harness.stored('offers');
+          const [held, window] = await timed(() =>
+            port.holdDuplicates(
+              [
+                rowsFor(32, CAMPAIGN, 'involve'),
+                rowsFor(36, CAMPAIGN + 2, 'involve'),
+              ],
+              brandId(2),
+              null,
+            ),
+          );
+
+          expect(held).toBe(true);
+          const rows = await harness.stored('offers');
+          for (const n of [33, 37]) {
+            withinWindow(
+              rows.find((r) => r._id === offerId(n))!.updatedAt,
+              window,
+            );
+          }
+          for (const n of [32, 34, 35, 36]) {
+            expect(rows.find((r) => r._id === offerId(n))).toEqual(
+              before.find((r) => r._id === offerId(n)),
+            );
+          }
         });
 
         it('answers false, writing nothing to it, for a duplicate in another brand', async () => {
