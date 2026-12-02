@@ -1683,7 +1683,11 @@ describeLocalMongo(
       });
       serviceStep(
         '914-an-order-id-in-full-width-characters-is-normalized',
-        input({ order_id: 'ＳＹＮ-１２' }),
+        // Full-width S, Y, N, then full-width 1 and 2, built from code points
+        // so this file stays ASCII.
+        input({
+          order_id: `${String.fromCodePoint(0xff33, 0xff39, 0xff2e)}-${String.fromCodePoint(0xff11, 0xff12)}`,
+        }),
       );
       serviceStep('915-the-member-read-fails', input(), {
         around: storeDown(User.name, 'findById'),
