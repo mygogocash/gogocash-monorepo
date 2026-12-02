@@ -11,7 +11,9 @@ type Filter = Record<string, unknown>;
  * CI. It answers only the two calls the adapter sends and reads every filter
  * with `mongoFilterMatches`, so a dropped or widened predicate changes what
  * the spend finds, as on MongoDB (it never casts: a member id matches only an
- * equal ObjectId and a bound only a stored `Date`).
+ * equal ObjectId and a bound only a stored `Date`). It handles `$set` only and
+ * no option but `returnDocument`: any other update operator or option throws,
+ * as `mongoFilterMatches` does for a filter operator, instead of being dropped.
  *
  * The proof hash is unique, as the store's index makes it, and a repeat is
  * refused with MongoDB's duplicate-key error. The spend finishes its write
@@ -43,6 +45,20 @@ export class FakeReauthProofModel {
     return {
       exec: async () => {
         if (this.fail) throw this.fail;
+        const operator = Object.keys(update).find((key) => key !== '$set');
+        if (operator) {
+          throw new Error(
+            `FakeReauthProofModel does not handle the operator ${operator}`,
+          );
+        }
+        const option = Object.keys(options).find(
+          (key) => key !== 'returnDocument',
+        );
+        if (option) {
+          throw new Error(
+            `FakeReauthProofModel does not handle the option ${option}`,
+          );
+        }
         const row = this.rows.find((stored) =>
           mongoFilterMatches(stored, filter),
         );
