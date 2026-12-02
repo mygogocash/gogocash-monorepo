@@ -1,5 +1,5 @@
 # A helper a locked file still calls keeps its shard after the move
 
-- Lesson: When a module's adapter stops calling a shared model-taking helper and sends the same commands itself, but a founder-locked file of another module still imports that helper, keep the helper as it is and report the move as the adapter's new call sites only. The helper's call-site shard keeps its calls (and its module label) until the locked caller moves behind its own port; say so in the PR body and in the next-steps file rather than counting those calls as gone.
+- Lesson: When a module's adapter stops calling a shared model-taking helper and sends the same commands itself, but a founder-locked file of another module still imports that helper, keep the helper as it is and report the move as the adapter's new call sites only. The helper's call-site shard keeps its calls (and its module label) until the locked caller moves behind its own port; say so in the PR body rather than counting those calls as gone.
 - Why: In #6402 Part 39, `MongoBrandGroupingAdapter` now sends the Involve duplicate find, hold find and hold `updateOne` itself, so `npm run audit:call-sites -w gogocash-api` moved its shard from 32 to 35 calls. `involve-duplicate.ts` stayed at 3 because `brand/brand.service.ts` (Attach, founder-locked, #6464) still calls `rowsSplitFromDuplicate` and `holdInvolveDuplicates` with its own offer model. Re-exporting the helpers from a `.mongo.adapter.ts` file would have marked the shard as moved while a service still drives the commands.
-- Source: #6402 Part 39
+- Source: #7409

@@ -66,6 +66,29 @@ export interface BrandGroupingContractHarness {
   stored(kind: GroupingStore): Promise<Row[]>;
   /** A port whose database fails every read and refuses every write. */
   brokenPort(): BrandGroupingPort;
+  /**
+   * A port over the same stores that reads and writes as `port()` does, except
+   * that every write to an offer rejects with a store error after the reads
+   * before it succeeded.
+   */
+  portRefusingOfferWrites(): BrandGroupingPort;
+}
+
+/**
+ * A model that reads as the model it wraps does and rejects every `updateOne`,
+ * for a harness's `portRefusingOfferWrites`: a view that fails everything
+ * (`createFailingView`) fails the read first and never reaches the write.
+ */
+export function withRejectedUpdates<T extends object>(model: T): T {
+  return new Proxy(model, {
+    get(target, property) {
+      if (property === 'updateOne') {
+        return () => Promise.reject(new Error('the update was refused'));
+      }
+      const value = Reflect.get(target, property, target) as unknown;
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
 }
 
 export type GroupingStore = 'offers' | 'brands' | 'groupings' | 'routes';
@@ -849,6 +872,116 @@ export function describeBrandGroupingPortContract(
           ).resolves.toEqual(new Set([offerId(45)]));
         });
 
+        it('[source $in] a row stored with a null source is an Involve row, split from its duplicate in whichever form the duplicate is stored', async () => {
+          // Campaign +20: the moving link has a null source, its synced
+          // duplicate is in brand 6. Campaign +21: the duplicate (a null
+          // source too) is in no brand. Campaign +22: the moving link is
+          // synced and its duplicate has a null source, in brand 6.
+          await harness.store(
+            'offers',
+            offer(70, {
+              source: 'involve',
+              offer_id: CAMPAIGN + 20,
+              brand_id: oid(brandId(6)),
+            }),
+            offer(71, { source: null, offer_id: CAMPAIGN + 20 }),
+            offer(72, { source: 'involve', offer_id: CAMPAIGN + 21 }),
+            offer(73, { source: null, offer_id: CAMPAIGN + 21 }),
+            offer(74, { source: 'involve', offer_id: CAMPAIGN + 22 }),
+            offer(75, {
+              source: null,
+              offer_id: CAMPAIGN + 22,
+              brand_id: oid(brandId(6)),
+            }),
+          );
+          const nulled = involveRow(
+            offer(71, { source: null, offer_id: CAMPAIGN + 20 }),
+          );
+          const nulledAlone = involveRow(
+            offer(73, { source: null, offer_id: CAMPAIGN + 21 }),
+          );
+          const syncedOf75 = involveRow(
+            offer(74, { source: 'involve', offer_id: CAMPAIGN + 22 }),
+          );
+
+          await expect(
+            port.offersSplitFromDuplicate([nulled], null),
+          ).resolves.toEqual(new Set([offerId(71)]));
+          await expect(
+            port.offersSplitFromDuplicate([nulled], brandId(5)),
+          ).resolves.toEqual(new Set([offerId(71)]));
+          await expect(
+            port.offersSplitFromDuplicate([nulled], brandId(6)),
+          ).resolves.toEqual(new Set());
+          await expect(
+            port.offersSplitFromDuplicate([nulledAlone], null),
+          ).resolves.toEqual(new Set());
+          await expect(
+            port.offersSplitFromDuplicate([syncedOf75], brandId(5)),
+          ).resolves.toEqual(new Set([offerId(74)]));
+          await expect(
+            port.offersSplitFromDuplicate([syncedOf75], brandId(6)),
+          ).resolves.toEqual(new Set());
+        });
+
+        it('a duplicate stored with a null brand holds nothing back', async () => {
+          await harness.store(
+            'offers',
+            offer(78, { source: 'involve', offer_id: CAMPAIGN + 23 }),
+            {
+              ...offer(79, { offer_id: CAMPAIGN + 23, brand_id: null }),
+              source: undefined,
+            },
+          );
+          await expect(
+            port.offersSplitFromDuplicate(
+              [
+                involveRow(
+                  offer(78, { source: 'involve', offer_id: CAMPAIGN + 23 }),
+                ),
+              ],
+              brandId(5),
+            ),
+          ).resolves.toEqual(new Set());
+        });
+
+        it('answers only the rows of Involve, though a row of another partner has the campaign id of a split row in the same call', async () => {
+          await seedCampaign();
+          await expect(
+            port.offersSplitFromDuplicate(
+              [
+                synced(),
+                involveRow(
+                  offer(30, { source: 'accesstrade', offer_id: CAMPAIGN }),
+                ),
+              ],
+              null,
+            ),
+          ).resolves.toEqual(new Set([offerId(32)]));
+        });
+
+        it('[offer_id $in] a row whose campaign id is stored as text is no duplicate of the numbered campaign', async () => {
+          await harness.store(
+            'offers',
+            offer(80, { source: 'involve', offer_id: CAMPAIGN + 30 }),
+            offer(81, {
+              source: 'involve',
+              offer_id: String(CAMPAIGN + 30),
+              brand_id: oid(brandId(7)),
+            }),
+          );
+          await expect(
+            port.offersSplitFromDuplicate(
+              [
+                involveRow(
+                  offer(80, { source: 'involve', offer_id: CAMPAIGN + 30 }),
+                ),
+              ],
+              null,
+            ),
+          ).resolves.toEqual(new Set());
+        });
+
         it('answers none for rows with no Involve campaign', async () => {
           await seedCampaign();
           await expect(
@@ -1259,6 +1392,31 @@ export function describeBrandGroupingPortContract(
         });
         expect(
           await port.duplicateHeldElsewhere(legacy, brandId(3), null),
+        ).toBeNull();
+      });
+
+      it('[source $in] duplicateHeldElsewhere names the duplicate of a row stored with a null source', async () => {
+        await harness.store(
+          'offers',
+          offer(46, {
+            source: 'involve',
+            offer_id: CAMPAIGN + 8,
+            brand_id: oid(brandId(3)),
+          }),
+          offer(47, { source: null, offer_id: CAMPAIGN + 8 }),
+        );
+        const nulled = [
+          involveRow(offer(47, { source: null, offer_id: CAMPAIGN + 8 })),
+        ];
+        expect(
+          await port.duplicateHeldElsewhere(nulled, brandId(5), null),
+        ).toEqual({
+          row: offerId(47),
+          duplicate: offerId(46),
+          brand: brandId(3),
+        });
+        expect(
+          await port.duplicateHeldElsewhere(nulled, brandId(3), null),
         ).toBeNull();
       });
     });
@@ -1888,7 +2046,7 @@ export function describeBrandGroupingPortContract(
         const rowsFor = (
           n: number,
           campaign: number,
-          source: string | undefined,
+          source: string | null | undefined,
         ) => involveRow({ ...offer(n, { offer_id: campaign }), source });
 
         it('holds a duplicate in no brand, touching its updatedAt only, and no other row', async () => {
@@ -1975,6 +2133,152 @@ export function describeBrandGroupingPortContract(
               null,
             ),
           ).toBe(false);
+          expect(await harness.stored('offers')).toEqual(before);
+        });
+
+        it('[source $in] holds the duplicate of a row stored with a null source, and refuses one held by another brand', async () => {
+          // Campaign +5: the synced row is in no brand. Campaign +6: the
+          // synced row is in brand 5.
+          await harness.store(
+            'offers',
+            offer(50, { source: 'involve', offer_id: CAMPAIGN + 5 }),
+            offer(51, { source: null, offer_id: CAMPAIGN + 5 }),
+            offer(52, {
+              source: 'involve',
+              offer_id: CAMPAIGN + 6,
+              brand_id: oid(brandId(5)),
+            }),
+            offer(53, { source: null, offer_id: CAMPAIGN + 6 }),
+          );
+          const before = await harness.stored('offers');
+
+          const [held, window] = await timed(() =>
+            port.holdDuplicates(
+              [rowsFor(51, CAMPAIGN + 5, null)],
+              brandId(2),
+              null,
+            ),
+          );
+          expect(held).toBe(true);
+          const rows = await harness.stored('offers');
+          withinWindow(
+            rows.find((r) => r._id === offerId(50))!.updatedAt,
+            window,
+          );
+          for (const n of [51, 52, 53]) {
+            expect(rows.find((r) => r._id === offerId(n))).toEqual(
+              before.find((r) => r._id === offerId(n)),
+            );
+          }
+
+          expect(
+            await port.holdDuplicates(
+              [rowsFor(53, CAMPAIGN + 6, null)],
+              brandId(2),
+              null,
+            ),
+          ).toBe(false);
+          expect(
+            (await harness.stored('offers')).find((r) => r._id === offerId(52)),
+          ).toEqual(before.find((r) => r._id === offerId(52)));
+        });
+
+        it('holds a duplicate stored with a null brand, touching its updatedAt only', async () => {
+          await harness.store(
+            'offers',
+            offer(54, { source: 'involve', offer_id: CAMPAIGN + 7 }),
+            {
+              ...offer(55, { offer_id: CAMPAIGN + 7, brand_id: null }),
+              source: undefined,
+            },
+          );
+          const before = await harness.stored('offers');
+          const [held, window] = await timed(() =>
+            port.holdDuplicates(
+              [rowsFor(54, CAMPAIGN + 7, 'involve')],
+              brandId(2),
+              null,
+            ),
+          );
+
+          expect(held).toBe(true);
+          const rows = await harness.stored('offers');
+          const touched = rows.find((r) => r._id === offerId(55))!;
+          withinWindow(touched.updatedAt, window);
+          expect({ ...touched, updatedAt: 0 }).toEqual({
+            ...before.find((r) => r._id === offerId(55)),
+            updatedAt: 0,
+          });
+          expect(rows.find((r) => r._id === offerId(54))).toEqual(
+            before.find((r) => r._id === offerId(54)),
+          );
+        });
+
+        it('answers false at a refused duplicate and writes to no duplicate after it, in a run or not', async () => {
+          // Campaign +10's duplicate is in brand 3 and is stored, and found,
+          // first: it refuses the hold for brand 5. Campaign +11's duplicate
+          // is in no brand and is eligible: it is not written to.
+          await harness.store(
+            'offers',
+            offer(61, { source: 'involve', offer_id: CAMPAIGN + 10 }),
+            {
+              ...offer(62, {
+                offer_id: CAMPAIGN + 10,
+                brand_id: oid(brandId(3)),
+              }),
+              source: undefined,
+            },
+            offer(63, { source: 'involve', offer_id: CAMPAIGN + 11 }),
+            { ...offer(64, { offer_id: CAMPAIGN + 11 }), source: undefined },
+          );
+          const before = await harness.stored('offers');
+          const rows = [
+            rowsFor(61, CAMPAIGN + 10, 'involve'),
+            rowsFor(63, CAMPAIGN + 11, 'involve'),
+          ];
+
+          expect(await port.holdDuplicates(rows, brandId(5), null)).toBe(false);
+          expect(await harness.stored('offers')).toEqual(before);
+
+          await run(async (tx) => {
+            expect(await port.holdDuplicates(rows, brandId(5), tx)).toBe(false);
+          });
+          expect(await harness.stored('offers')).toEqual(before);
+        });
+
+        it('rejects with the store error, never answering false, when the write fails after the lookup succeeded', async () => {
+          await seed();
+          const before = await harness.stored('offers');
+          const refusing = harness.portRefusingOfferWrites();
+
+          await expect(
+            settle(() =>
+              refusing.holdDuplicates(
+                [rowsFor(32, CAMPAIGN, 'involve')],
+                brandId(2),
+                null,
+              ),
+            ),
+          ).rejects.toThrow();
+          expect(await harness.stored('offers')).toEqual(before);
+        });
+
+        it('rejects the run when the write fails after an earlier write of the run, which is then gone', async () => {
+          await seed();
+          await harness.store('offers', offer(60));
+          const before = await harness.stored('offers');
+          const refusing = harness.portRefusingOfferWrites();
+
+          await expect(
+            run(async (tx) => {
+              await port.moveLink(offerId(60), null, brandId(2), tx);
+              await refusing.holdDuplicates(
+                [rowsFor(32, CAMPAIGN, 'involve')],
+                brandId(2),
+                tx,
+              );
+            }),
+          ).rejects.toThrow();
           expect(await harness.stored('offers')).toEqual(before);
         });
 

@@ -37,6 +37,34 @@ describe("Involve's legacy duplicate row (#5549)", () => {
     });
   });
 
+  it('reads a row with a null source as an Involve row, like one with no source (#6402 Part 39)', () => {
+    const filter = {
+      source: { $in: ['involve', null] },
+      offer_id: { $in: [7208] },
+      _id: { $nin: [P] },
+    };
+    expect(
+      involveDuplicateFilter([{ _id: P, source: null, offer_id: 7208 }]),
+    ).toEqual(filter);
+    expect(involveDuplicateFilter([{ _id: P, offer_id: 7208 }])).toEqual(
+      filter,
+    );
+    // Another partner's row beside it gives no campaign id to the filter.
+    expect(
+      involveDuplicateFilter([
+        { _id: P, source: null, offer_id: 7208 },
+        { _id: D, source: 'optimise', offer_id: 7300 },
+      ]),
+    ).toEqual({ ...filter, _id: { $nin: [P, D] } });
+    expect(
+      rowsSplitFromDuplicateOf(
+        [{ _id: P, source: null, offer_id: 7208 }],
+        [{ offer_id: 7208, brand_id: SHOPEE }],
+        LAZADA,
+      ),
+    ).toEqual(new Set([String(P)]));
+  });
+
   it('reads nothing for another partner, a manual row or a row with no campaign id', () => {
     for (const row of [
       { _id: P, source: 'optimise', offer_id: 7208 },

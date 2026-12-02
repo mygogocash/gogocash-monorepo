@@ -2,14 +2,14 @@
   "file": "admin/brand-grouping/brand-grouping.mongo.adapter.ts",
   "module": "admin/brand-grouping",
   "calls": 35,
-  "inTransaction": 0,
+  "inTransaction": 2,
   "moved": true,
   "locked": false,
   "models": [
     {
       "model": "Offer",
       "calls": 13,
-      "passingSession": 0
+      "passingSession": 2
     },
     {
       "model": "Brand",

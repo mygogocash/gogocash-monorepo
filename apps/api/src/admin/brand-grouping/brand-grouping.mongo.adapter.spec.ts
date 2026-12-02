@@ -153,6 +153,23 @@ describe('MongoBrandGroupingAdapter: the calls it sends (#6402 Part 37)', () => 
         expect(store.calls).toEqual([]);
       },
     );
+
+    it.each(NO_CAMPAIGN)(
+      'holdDuplicates refuses a token no unit made for %s, sending no call',
+      async (_name, rows) => {
+        const store = FakeBrandGroupingStore.working();
+        const port = adapterOn(store);
+        store.clear();
+
+        await expect(
+          port.holdDuplicates(rows as never, 'b'.repeat(24), {
+            kind: 'transaction-token',
+          } as never),
+        ).rejects.toThrow('not a MongoDB transaction token');
+
+        expect(store.calls).toEqual([]);
+      },
+    );
   });
 
   describe('a duplicate key', () => {

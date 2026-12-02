@@ -451,12 +451,15 @@ export class MongoBrandGroupingAdapter extends BrandGroupingPort {
   ): Promise<boolean> {
     const offerRows = withObjectIds(rows);
     const holder = oid(brandId);
+    // Read before the early return: a token no unit made is refused even when
+    // no row is an Involve row, as the adapter refused it before Part 39.
+    const session = sessionOrNull(tx);
     const filter = involveDuplicateFilter(offerRows);
     if (!filter) return true;
     const duplicates = (await this.offerModel
       .find(filter as never)
       .select('_id')
-      .session(sessionOrNull(tx))
+      .session(session)
       .lean()
       .exec()) as unknown as Array<{ _id: Types.ObjectId }>;
     // Written, not only read: a racing grouping, Attach or join of the
@@ -465,7 +468,7 @@ export class MongoBrandGroupingAdapter extends BrandGroupingPort {
       const res = await this.offerModel.updateOne(
         { _id: duplicate._id, brand_id: { $in: [null, holder] } },
         { $set: { updatedAt: new Date() } },
-        optionsOf(tx),
+        session ? { session } : undefined,
       );
       if (res.matchedCount !== 1) return false;
     }
