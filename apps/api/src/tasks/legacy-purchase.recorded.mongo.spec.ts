@@ -91,6 +91,12 @@ type Script = {
   /** The batch's live Max caps, as `[source, offer_id, max_cap]`. */
   offerMaxCaps?: Array<[string, number, number]>;
   notify?: 'ok' | 'throws';
+  /**
+   * The bonus hook and the notice read the target row when they are called
+   * and put its reconciliation status in their entry, so a recording shows
+   * which side of the completion write each one ran on.
+   */
+  observeTarget?: boolean;
   thbPerUsd?: number | 'nan';
   /** Passed as `dependencies.now`; the clock is NOW otherwise. */
   explicitNow?: boolean;
@@ -196,6 +202,15 @@ describeMongo(
     const rowStore = () => connection.db!;
     const conversions = () => rowStore().collection<Row>('conversions');
     const users = () => rowStore().collection<Row>('users');
+
+    /** The target's reconciliation status right now, for `observeTarget`. */
+    async function targetStatusNow() {
+      const row = await conversions().findOne(
+        { _id: TARGET_ID },
+        { projection: { legacy_point_reconciliation_status: 1 } },
+      );
+      return row?.legacy_point_reconciliation_status ?? null;
+    }
 
     const calls = collaboratorLog();
     const recorded = recordedServiceCalls(RECORDINGS, {
@@ -310,7 +325,7 @@ describeMongo(
         await users().insertOne({
           _id: MEMBER_ID,
           name: 'Fixture member',
-          ...(input.member ?? {}),
+          ...input.member,
         });
       }
       await users().insertOne({ _id: OTHER_MEMBER_ID, wallet_frozen: true });
@@ -380,6 +395,9 @@ describeMongo(
                     keys: Object.keys(input).sort(),
                     input: rest,
                     sourceMaxCap: maxCap,
+                    ...(script.observeTarget
+                      ? { targetStatus: await targetStatusNow() }
+                      : {}),
                   },
                 });
                 if (bonus === 'throws-type-error') {
@@ -398,7 +416,12 @@ describeMongo(
           ? {}
           : {
               notify: async (input: Record<string, unknown>) => {
-                calls.push({ notify: input });
+                calls.push({
+                  notify: input,
+                  ...(script.observeTarget
+                    ? { targetStatus: await targetStatusNow() }
+                    : {}),
+                });
                 if (script.notify === 'throws') {
                   throw new Error('fixture mail down');
                 }
@@ -860,6 +883,29 @@ describeMongo(
     award('w75-notice-follows-the-bonus', {
       snapshot: purchase(),
       script: { ...bonusPaid, notify: 'ok' },
+    });
+
+    // The writer: where the hook and the notice run against the completion
+    // write. The two logs (driver commands, collaborator calls) do not show
+    // how they interleave, so these steps read the target when each is called.
+    const observed = {
+      ...bonusPaid,
+      notify: 'ok',
+      observeTarget: true,
+    } as const;
+    award('w76-bonus-and-notice-run-after-the-completion-write', {
+      snapshot: purchase(),
+      script: observed,
+    });
+    award('w77-bonus-and-notice-do-not-run-when-completion-is-lost', {
+      snapshot: purchase(frozenAt250),
+      store: { legacy_point_reconciliation_status: 'quarantined' },
+      script: observed,
+    });
+    award('w78-bonus-and-notice-do-not-run-on-a-refused-rival-completion', {
+      snapshot: purchase(frozenAt250),
+      store: { ...rivalCompleted, legacy_point_amount: 300 },
+      script: observed,
     });
 
     // The reversal.
