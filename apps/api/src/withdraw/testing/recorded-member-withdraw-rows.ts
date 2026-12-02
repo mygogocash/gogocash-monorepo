@@ -147,6 +147,22 @@ export const OFFERS: Row[] = [
     logo_circle: 'https://cdn.example.invalid/of-3-circle.png',
     status: 'active',
   },
+  {
+    // An upsize event: cap 70 from 09:00 on 15 October to the end of
+    // 20 October, Bangkok time (no end clock: 23:59:59). The base cap is 10.
+    _id: offer(4),
+    offer_id: 'OF-4',
+    source: 'involve',
+    offer_name: 'Recorded Shop Four',
+    max_cap: 10,
+    upsize_max_cap: 70,
+    upsize_start_date: '2026-10-15',
+    upsize_start_time: '09:00',
+    upsize_end_date: '2026-10-20',
+    upsize_end_time: '',
+    logo_mobile: 'https://cdn.example.invalid/of-4-mobile.png',
+    status: 'active',
+  },
 ];
 
 /** A conversion with what every row carries; `fields` override. */
@@ -261,6 +277,49 @@ export const CONVERSIONS: Row[] = [
   }),
   // Member 4: a small balance.
   purchase(16, { user_id: member(4), payout: 10 }),
+  // Member 1 at the upsize offer (read only while the upsize switch is on).
+  // Inside the window, no snapshot: the live upsize cap.
+  purchase(17, {
+    user_id: member(1),
+    offer_id: 'OF-4',
+    offer_name: 'Recorded Shop Four',
+    payout: 97.87,
+  }),
+  // One second after the window closes (23:59:59 Bangkok on 20 October).
+  purchase(18, {
+    user_id: member(1),
+    offer_id: 'OF-4',
+    offer_name: 'Recorded Shop Four',
+    datetime_conversion: at('2026-10-20T17:00:00.000Z'),
+    payout: 24.951,
+  }),
+  // One second before the window opens (09:00 Bangkok on 15 October).
+  purchase(19, {
+    user_id: member(1),
+    offer_id: 'OF-4',
+    offer_name: 'Recorded Shop Four',
+    datetime_conversion: at('2026-10-15T01:59:59.000Z'),
+    payout: 99.999,
+  }),
+  // Outside the live window, but the purchase saved a matched snapshot.
+  purchase(20, {
+    user_id: member(1),
+    offer_id: 'OF-4',
+    offer_name: 'Recorded Shop Four',
+    datetime_conversion: at('2026-10-25T04:00:00.000Z'),
+    upsize_window_matched: true,
+    upsize_max_cap_snapshot: 45,
+    payout: 74.958,
+  }),
+  // Inside the live window, but the saved snapshot says it did not match.
+  purchase(21, {
+    user_id: member(1),
+    offer_id: 'OF-4',
+    offer_name: 'Recorded Shop Four',
+    datetime_conversion: at('2026-10-16T04:00:00.000Z'),
+    upsize_window_matched: false,
+    payout: 100,
+  }),
 ];
 
 /** A withdrawal with what every row carries; `fields` override. */

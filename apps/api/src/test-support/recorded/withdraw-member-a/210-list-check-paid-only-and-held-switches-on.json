@@ -6,9 +6,9 @@
   "response": {
     "status": 201,
     "headers": {
-      "content-length": "18493",
+      "content-length": "22723",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"483d-zGM8DcvESe+qotk2v4A8R/UuttU\"",
+      "etag": "W/\"58c3-RUbJZviqNJpSaj79U6kAO6RB02Q\"",
       "x-powered-by": "Express"
     },
     "body": {
@@ -30,14 +30,14 @@
         },
         {
           "status": "approved",
-          "count": 9,
-          "totalPayout": 157.39041020000002,
+          "count": 14,
+          "totalPayout": 207.39041020000002,
           "currencyBreakdown": [
             {
               "currency": "THB",
-              "amount": 86.27929999999999,
-              "usdAmount": 2.6562808090999996,
-              "thbAmount": 86.27929999999999
+              "amount": 136.2793,
+              "usdAmount": 4.1956308091,
+              "thbAmount": 136.2793
             },
             {
               "currency": "VND",
@@ -52,8 +52,8 @@
               "thbAmount": 360.90774818333995
             }
           ],
-          "totalUSD": 13.769750209099998,
-          "totalTHB": 447.26368018333994
+          "totalUSD": 15.309100209099999,
+          "totalTHB": 497.26368018333994
         },
         {
           "status": "rejected",
@@ -127,9 +127,89 @@
           ]
         },
         "approved": {
-          "count": 9,
-          "totalPayout": 157.39041020000002,
+          "count": 14,
+          "totalPayout": 207.39041020000002,
           "items": [
+            {
+              "_id": "640523000000000000000014",
+              "conversion_id": "REC-0020",
+              "offer_id": "OF-4",
+              "offer_name": "Recorded Shop Four",
+              "currency": "THB",
+              "conversion_status": "approved",
+              "datetime_conversion": "2026-10-25T04:00:00.000Z",
+              "payout": 74.958,
+              "catalog_policy_resolved": true,
+              "payoutNew": 10,
+              "offer_name_display": "Recorded Shop Four",
+              "rejection_reason_type": null,
+              "rejection_brand": null,
+              "offer_logo": "https://cdn.example.invalid/of-4-mobile.png"
+            },
+            {
+              "_id": "640523000000000000000012",
+              "conversion_id": "REC-0018",
+              "offer_id": "OF-4",
+              "offer_name": "Recorded Shop Four",
+              "currency": "THB",
+              "conversion_status": "approved",
+              "datetime_conversion": "2026-10-20T17:00:00.000Z",
+              "payout": 24.951,
+              "catalog_policy_resolved": true,
+              "payoutNew": 10,
+              "offer_name_display": "Recorded Shop Four",
+              "rejection_reason_type": null,
+              "rejection_brand": null,
+              "offer_logo": "https://cdn.example.invalid/of-4-mobile.png"
+            },
+            {
+              "_id": "640523000000000000000011",
+              "conversion_id": "REC-0017",
+              "offer_id": "OF-4",
+              "offer_name": "Recorded Shop Four",
+              "currency": "THB",
+              "conversion_status": "approved",
+              "datetime_conversion": "2026-10-17T04:00:00.000Z",
+              "payout": 97.87,
+              "catalog_policy_resolved": true,
+              "payoutNew": 10,
+              "offer_name_display": "Recorded Shop Four",
+              "rejection_reason_type": null,
+              "rejection_brand": null,
+              "offer_logo": "https://cdn.example.invalid/of-4-mobile.png"
+            },
+            {
+              "_id": "640523000000000000000015",
+              "conversion_id": "REC-0021",
+              "offer_id": "OF-4",
+              "offer_name": "Recorded Shop Four",
+              "currency": "THB",
+              "conversion_status": "approved",
+              "datetime_conversion": "2026-10-16T04:00:00.000Z",
+              "payout": 100,
+              "catalog_policy_resolved": true,
+              "payoutNew": 10,
+              "offer_name_display": "Recorded Shop Four",
+              "rejection_reason_type": null,
+              "rejection_brand": null,
+              "offer_logo": "https://cdn.example.invalid/of-4-mobile.png"
+            },
+            {
+              "_id": "640523000000000000000013",
+              "conversion_id": "REC-0019",
+              "offer_id": "OF-4",
+              "offer_name": "Recorded Shop Four",
+              "currency": "THB",
+              "conversion_status": "approved",
+              "datetime_conversion": "2026-10-15T01:59:59.000Z",
+              "payout": 99.999,
+              "catalog_policy_resolved": true,
+              "payoutNew": 10,
+              "offer_name_display": "Recorded Shop Four",
+              "rejection_reason_type": null,
+              "rejection_brand": null,
+              "offer_logo": "https://cdn.example.invalid/of-4-mobile.png"
+            },
             {
               "_id": "64052300000000000000000c",
               "conversion_id": "REC-0012",
@@ -546,6 +626,86 @@
           "rejection_reason_type": null,
           "rejection_brand": null,
           "offer_logo": "https://cdn.example.invalid/of-1-desktop.png"
+        },
+        {
+          "_id": "640523000000000000000014",
+          "conversion_id": "REC-0020",
+          "offer_id": "OF-4",
+          "offer_name": "Recorded Shop Four",
+          "currency": "THB",
+          "conversion_status": "approved",
+          "datetime_conversion": "2026-10-25T04:00:00.000Z",
+          "payout": 74.958,
+          "catalog_policy_resolved": true,
+          "payoutNew": 10,
+          "offer_name_display": "Recorded Shop Four",
+          "rejection_reason_type": null,
+          "rejection_brand": null,
+          "offer_logo": "https://cdn.example.invalid/of-4-mobile.png"
+        },
+        {
+          "_id": "640523000000000000000012",
+          "conversion_id": "REC-0018",
+          "offer_id": "OF-4",
+          "offer_name": "Recorded Shop Four",
+          "currency": "THB",
+          "conversion_status": "approved",
+          "datetime_conversion": "2026-10-20T17:00:00.000Z",
+          "payout": 24.951,
+          "catalog_policy_resolved": true,
+          "payoutNew": 10,
+          "offer_name_display": "Recorded Shop Four",
+          "rejection_reason_type": null,
+          "rejection_brand": null,
+          "offer_logo": "https://cdn.example.invalid/of-4-mobile.png"
+        },
+        {
+          "_id": "640523000000000000000011",
+          "conversion_id": "REC-0017",
+          "offer_id": "OF-4",
+          "offer_name": "Recorded Shop Four",
+          "currency": "THB",
+          "conversion_status": "approved",
+          "datetime_conversion": "2026-10-17T04:00:00.000Z",
+          "payout": 97.87,
+          "catalog_policy_resolved": true,
+          "payoutNew": 10,
+          "offer_name_display": "Recorded Shop Four",
+          "rejection_reason_type": null,
+          "rejection_brand": null,
+          "offer_logo": "https://cdn.example.invalid/of-4-mobile.png"
+        },
+        {
+          "_id": "640523000000000000000015",
+          "conversion_id": "REC-0021",
+          "offer_id": "OF-4",
+          "offer_name": "Recorded Shop Four",
+          "currency": "THB",
+          "conversion_status": "approved",
+          "datetime_conversion": "2026-10-16T04:00:00.000Z",
+          "payout": 100,
+          "catalog_policy_resolved": true,
+          "payoutNew": 10,
+          "offer_name_display": "Recorded Shop Four",
+          "rejection_reason_type": null,
+          "rejection_brand": null,
+          "offer_logo": "https://cdn.example.invalid/of-4-mobile.png"
+        },
+        {
+          "_id": "640523000000000000000013",
+          "conversion_id": "REC-0019",
+          "offer_id": "OF-4",
+          "offer_name": "Recorded Shop Four",
+          "currency": "THB",
+          "conversion_status": "approved",
+          "datetime_conversion": "2026-10-15T01:59:59.000Z",
+          "payout": 99.999,
+          "catalog_policy_resolved": true,
+          "payoutNew": 10,
+          "offer_name_display": "Recorded Shop Four",
+          "rejection_reason_type": null,
+          "rejection_brand": null,
+          "offer_logo": "https://cdn.example.invalid/of-4-mobile.png"
         },
         {
           "_id": "64052300000000000000000c",

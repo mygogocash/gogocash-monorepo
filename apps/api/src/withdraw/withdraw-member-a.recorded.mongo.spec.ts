@@ -365,6 +365,8 @@ type Step = [name: string, req: RecordedRequest, opts?: Opts];
 
 const NO_FEE_ROW = { seeds: { feeRates: [] } } satisfies Opts;
 const A_YEAR_ON = '2099-01-01T00:00:00.000Z';
+/** Before every upsize purchase in the seeds, so only the window decides. */
+const UPSIZE_FROM = '2026-10-01T00:00:00.000+07:00';
 
 const STEPS: Step[] = [
   // POST /withdraw/check: the withdrawable balance.
@@ -423,6 +425,11 @@ const STEPS: Step[] = [
       },
     },
   ],
+  [
+    '117-check-upsize-cap-enforced',
+    check,
+    { as: 1, env: { UPSIZE_MAX_CAP_ENFORCE_FROM: UPSIZE_FROM } },
+  ],
 
   // POST /withdraw/list-check: the wallet page, in the member's words.
   ['201-list-check-full-wallet', listCheck, { as: 1 }],
@@ -467,6 +474,11 @@ const STEPS: Step[] = [
     '212-list-check-withdrawals-read-fails-500',
     listCheck,
     { as: 1, fail: { model: Withdraw.name, method: 'find', calls: [1] } },
+  ],
+  [
+    '213-list-check-upsize-cap-enforced',
+    listCheck,
+    { as: 1, env: { UPSIZE_MAX_CAP_ENFORCE_FROM: UPSIZE_FROM } },
   ],
 
   // POST /withdraw/check-my-cashback: the linked MyCashback balance.
