@@ -62,8 +62,8 @@ const after = (now: Date, ms: number): Date => new Date(now.getTime() + ms);
  * `'null'`. A member's id stored as anything but an ObjectId (lower-case
  * hex text, say) crosses as null: main's identity check calls
  * `ObjectId.equals` on it and throws, so the row never matches there, and a
- * port that answered the text would let the service accept it. Dates are copied, so no answer shares one with the store or the
- * caller.
+ * port that answered the text would let the service accept it. Dates are
+ * copied, so no answer shares one with the store or the caller.
  */
 function portRow(stored: object): MintReservationRow {
   const row: Record<string, unknown> = {};

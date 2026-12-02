@@ -63,13 +63,14 @@ export const MINT_RESERVATION_REJECTION_COOLDOWN_MS = 30_000;
  * `user_id` is the member's id as 24 lower-case hex digits; a stored row
  * whose `user_id` is null answers `null`, and one that lacks it answers no
  * key, never the text `'null'`. A `user_id` stored as anything
- * but the store's id type (lower-case hex text, say) answers `null`: main's
- * identity check never matches such a row, so no answer may name the member.
+ * but the store's id type (lower-case hex text, say) answers `null`: no
+ * answer may name the member, and the service refuses such a row as main
+ * did, with the TypeError its identity check threw (a 500).
  */
 export type MintReservationRow = {
   _id: string;
   source: 'involve';
-  user_id: string;
+  user_id?: string | null;
   offer_id: number;
   merchant_id: number;
   destination_hash: string;

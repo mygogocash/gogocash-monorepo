@@ -1,3 +1,4 @@
+import { HttpException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import { InvolveService } from '../involve.service';
@@ -1233,14 +1234,24 @@ export function describeInvolveMintSwitch(
       });
     });
 
-    describe('a reservation whose member id is stored as text (main: identity check throws)', () => {
+    describe('a reservation whose member id is stored as text or null (main: identity check throws a TypeError, a 500)', () => {
       // On main `assertReservationMatches` calls `user_id.equals(...)`, which a
-      // stored text id cannot answer, so no such row reaches completion, the
-      // cache or the cache-hit repair. The port answers that id as null, which
-      // the identity check refuses, as it refuses a stored null.
+      // stored text id or a stored null cannot answer: it throws a TypeError,
+      // which the global filter answers as a 500. No such row reaches
+      // completion, the cache or the cache-hit repair. The port answers that
+      // id as null, and the service refuses the row with the same TypeError,
+      // not a 503: Stage 1 keeps main's response.
       const COLLISION = {
         status: 503,
         message: 'Affiliate mint reservation identity collision',
+      };
+      const refusedAsMainDid = async (call: Promise<unknown>) => {
+        const error = await call.then(
+          () => undefined,
+          (thrown: unknown) => thrown,
+        );
+        expect(error).toBeInstanceOf(TypeError);
+        expect(error).not.toBeInstanceOf(HttpException);
       };
       const succeeded = (identity: Identity, fields = {}) =>
         rowFor(identity, {
@@ -1262,9 +1273,9 @@ export function describeInvolveMintSwitch(
         ]);
         const before = await store.stored();
 
-        await expect(
+        await refusedAsMainDid(
           svc.mintWithDistributedReservation(dto(), member, identity),
-        ).rejects.toMatchObject(COLLISION);
+        );
 
         expect(calls).toEqual(['acquire', 'findById']);
         expect(clickWrites.createDestinationLink).not.toHaveBeenCalled();
@@ -1280,7 +1291,7 @@ export function describeInvolveMintSwitch(
         ]);
         const before = await store.stored();
 
-        await expect(
+        await refusedAsMainDid(
           svc.finalizePersistedProviderResult(
             dto(),
             member,
@@ -1288,7 +1299,7 @@ export function describeInvolveMintSwitch(
             succeeded(identity),
             { ownerToken: HOLDER.owner, attemptToken: HOLDER.attempt },
           ),
-        ).rejects.toMatchObject(COLLISION);
+        );
 
         expect(calls).toEqual(['findDurableResult']);
         expect(clickWrites.createDestinationLink).not.toHaveBeenCalled();
@@ -1306,12 +1317,43 @@ export function describeInvolveMintSwitch(
         const read = await port.findById(id);
         calls.length = 0;
 
-        await expect(
+        await refusedAsMainDid(
           svc.finalizePersistedProviderResult(dto(), member, identity, read!),
-        ).rejects.toMatchObject(COLLISION);
+        );
 
         expect(calls).toEqual([]);
         expect(clickWrites.createDestinationLink).not.toHaveBeenCalled();
+      });
+
+      it('refuses a stored winner whose member id is null the same way', async () => {
+        const { port, calls } = recordedPort(store.port());
+        const svc = serviceOver(port);
+        const identity = identityOf(svc);
+        await store.seed([succeeded(identity, { user_id: null })]);
+        const before = await store.stored();
+
+        await refusedAsMainDid(
+          svc.mintWithDistributedReservation(dto(), member, identity),
+        );
+
+        expect(calls).toEqual(['acquire', 'findById']);
+        expect(clickWrites.createDestinationLink).not.toHaveBeenCalled();
+        expect(await store.stored()).toEqual(before);
+      });
+
+      it('answers the 503 first when the source differs as well, as main did', async () => {
+        const svc = serviceOver(store.port());
+        const identity = identityOf(svc);
+        await store.seed([
+          succeeded(identity, {
+            source: 'other' as never,
+            user_id: textMemberId(member),
+          }),
+        ]);
+
+        await expect(
+          svc.mintWithDistributedReservation(dto(), member, identity),
+        ).rejects.toMatchObject(COLLISION);
       });
     });
   });

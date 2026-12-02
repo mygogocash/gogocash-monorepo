@@ -1673,18 +1673,28 @@ export class InvolveService implements OnModuleInit {
     reservation: MintReservationRow,
     identity: DestinationIdentity,
   ): void {
-    // #6465 Part 8: the port answers the member's id as lower-case hex.
+    const collision = () =>
+      new ServiceUnavailableException(
+        'Affiliate mint reservation identity collision',
+      );
+    if (reservation.source !== identity.source) throw collision();
+    // #6465 Part 8: the port answers the member's id as lower-case hex, and
+    // as no string when the store holds none it can name (null, missing, or
+    // text). Main called `user_id.equals(...)` there, which threw a
+    // TypeError, so the response is a 500, not the 503 below.
+    if (typeof reservation.user_id !== 'string') {
+      throw new TypeError(
+        'A stored mint reservation has no member id the store can compare',
+      );
+    }
     if (
-      reservation.source !== identity.source ||
       reservation.user_id !== identity.user_id.toHexString() ||
       reservation.offer_id !== identity.offer_id ||
       reservation.merchant_id !== identity.merchant_id ||
       reservation.destination_hash !== identity.destination_hash ||
       reservation.destination_url !== identity.destination_url
     ) {
-      throw new ServiceUnavailableException(
-        'Affiliate mint reservation identity collision',
-      );
+      throw collision();
     }
   }
 
