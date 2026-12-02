@@ -192,7 +192,7 @@
     "js-yaml@>=4 <5": "$js-yaml",
     "js-yaml@>=5 <6": "^5.4.3",
     "minimatch@>=7 <11.0.1": "11.0.7",
-    "websocket-driver": "0.8.0",
+    "websocket-driver": "0.8.1",
     "ws@>=7 <7.5.14": "7.5.14",
     "ws@>=8 <8.23.0": "8.23.0",
     "morgan": "$morgan",

@@ -788,14 +788,14 @@ test("lockfile > minimatch > no 11.x copy below 11.0.7 (CVE-2026-140008)", () =>
 // websocket-driver reaches the tree through @firebase/database >
 // faye-websocket 0.11.4; ws through Metro, React Native, react-devtools-core,
 // ethers (exact 8.21.0) and the Expo CLI.
-test("lockfile > websocket-driver > no copy below 0.8.0 (CVE-2026-140003, CVE-2026-140004, CVE-2026-140005)", () => {
+test("lockfile > websocket-driver > no copy below 0.8.1 (CVE-2026-140001 to CVE-2026-140005)", () => {
   const vulnerable = lockEntriesFor("websocket-driver").filter(
-    ({ version }) => compareVersions(version, "0.8.0") < 0,
+    ({ version }) => compareVersions(version, "0.8.1") < 0,
   );
   assert.deepEqual(
     vulnerable,
     [],
-    "websocket-driver before 0.8.0 corrupts messages on a crafted client frame (CVE-2026-140004, CRITICAL) and can be stalled by a malformed Sec-WebSocket-Key1 header or a single pong frame (CVE-2026-140003, CVE-2026-140005). Keep the websocket-driver override on 0.8.0 or later",
+    "websocket-driver before 0.8.0 corrupts messages on a crafted client frame (CVE-2026-140004, CRITICAL) and can be stalled by a malformed Sec-WebSocket-Key1 header or a single pong frame (CVE-2026-140003, CVE-2026-140005); 0.8.0 still buffers zero-length fragments and data received after close without a bound (CVE-2026-140001, CVE-2026-140002). Keep the websocket-driver override on 0.8.1 or later",
   );
 });
 
