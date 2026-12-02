@@ -297,6 +297,20 @@ function ledgerRowWithoutStatus() {
   return row;
 }
 
+/** The email rows a message id must never match: the id absent, and null. */
+const ROWS_WITHOUT_MESSAGE_ID: Array<[string, () => Record<string, unknown>]> =
+  [
+    [
+      'absent',
+      () => {
+        const row: Record<string, unknown> = ledgerRow();
+        delete row.provider_message_id;
+        return row;
+      },
+    ],
+    ['null', () => ledgerRow({ provider_message_id: null })],
+  ];
+
 const bounced = (
   overrides: Partial<ResendLedgerOutcome> = {},
 ): ResendLedgerOutcome => ({
@@ -477,6 +491,25 @@ export function describeResendWebhookLedgerContract(
           suppressed_at: T0,
           suppressed_type: 'a_b_type',
         });
+
+        // The reverse order for each field: the stored value now sorts the
+        // other way round, so a per-field `$min` or `$max` cannot pass.
+        await write('em-ledger-1', {
+          field: 'failed_at',
+          at: LATER,
+          failedReason: 'reached_daily_quota',
+        });
+        await write('em-ledger-1', {
+          field: 'suppressed_at',
+          at: LATER,
+          suppressedType: 'OnAccountSuppressionList',
+        });
+        expect((await h.ledgerRows(own))[0].provider_outcome).toEqual({
+          failed_at: T0,
+          failed_reason: 'reached_daily_quota',
+          suppressed_at: T0,
+          suppressed_type: 'OnAccountSuppressionList',
+        });
       });
 
       it.each([
@@ -528,6 +561,18 @@ export function describeResendWebhookLedgerContract(
         );
         expect(await h.ledgerRows(own)).toEqual([row]);
       });
+
+      it.each(ROWS_WITHOUT_MESSAGE_ID)(
+        'does not match an email row whose message id is %s: it answers unmatched and the row stays as it was',
+        async (_label, make) => {
+          const row = make();
+          await h.storeLedgerRow(own, row);
+          await expect(write('em-ledger-1', bounced())).resolves.toBe(
+            'unmatched',
+          );
+          expect(await h.ledgerRows(own)).toEqual([row]);
+        },
+      );
 
       it('answers unmatched and creates no row when no row has the message id', async () => {
         await expect(write('em-ledger-1', bounced())).resolves.toBe(
@@ -613,6 +658,19 @@ export function describeResendWebhookLedgerContract(
           h.port().findMemberSend('em-ledger-1'),
         ).resolves.toBeNull();
       });
+
+      it.each(ROWS_WITHOUT_MESSAGE_ID)(
+        'answers null for an email row whose message id is %s',
+        async (_label, make) => {
+          await h.storeLedgerRow('notification', {
+            ...make(),
+            user_id: MEMBER,
+          });
+          await expect(
+            h.port().findMemberSend('em-ledger-1'),
+          ).resolves.toBeNull();
+        },
+      );
 
       it('reads only the member ledger', async () => {
         await h.storeLedgerRow('ops_alert', ledgerRow({ user_id: MEMBER }));
