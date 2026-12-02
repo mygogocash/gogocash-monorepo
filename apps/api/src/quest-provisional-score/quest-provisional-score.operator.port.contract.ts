@@ -426,6 +426,26 @@ export function describeOperatorEvidenceContract(
       expect(rows).toStrictEqual([atStart, tied, full, later]);
     });
 
+    it('returns a stored date array that holds an in-window date as the raw array, for the runtime to quarantine', async () => {
+      const inside = new Date('2026-07-10T00:00:00Z');
+      const legacy = windowConversion(78, [inside]);
+      await store.seed({
+        conversions: [
+          windowConversion(79, [
+            new Date('2026-06-01T00:00:00Z'),
+            new Date('2026-06-30T00:00:00Z'),
+          ]),
+          windowConversion(81, [windowEnd, new Date('2026-08-05T00:00:00Z')]),
+          legacy,
+          windowConversion(80, new Date('2026-06-01T00:00:00Z')),
+        ],
+      });
+
+      const rows = await store.port().readWindowConversions(conversionWindow);
+      expectPlainRow(rows);
+      expect(rows).toStrictEqual([legacy]);
+    });
+
     it('reads an uncommitted quest and window conversion in the caller transaction and leaves the abort to the caller', async () => {
       const port = store.port();
       const inWindow = windowConversion(77, new Date('2026-07-05T00:00:00Z'));

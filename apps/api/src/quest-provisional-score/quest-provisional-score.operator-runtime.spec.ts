@@ -1,7 +1,10 @@
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 import { Types } from 'mongoose';
-import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import {
+  MongoTransactionAdapter,
+  mongoSessionOf,
+} from 'src/data-access/transaction.mongo.adapter';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { Point } from 'src/point/schemas/point.schema';
 import { Quest } from 'src/point/schemas/quest.schema';
@@ -368,6 +371,18 @@ describe('Quest provisional-score operator runtime', () => {
         sale_amount: 100,
         payout: 1,
       },
+      {
+        // A stored array holding an in-window date matches the store's range
+        // and arrives raw; it has no single observed time.
+        _id: new Types.ObjectId('000000000000000000000045'),
+        conversion_id: 45,
+        conversion_status: 'pending',
+        datetime_conversion: [conversionAt],
+        updatedAt: beforeGrace,
+        user_id: userId,
+        sale_amount: 100,
+        payout: 1,
+      },
     ];
     const readWindowConversions = jest.fn(async () => rows);
     const runtime = Object.create(
@@ -414,6 +429,11 @@ describe('Quest provisional-score operator runtime', () => {
       quarantineCode: 'invalid_conversion_observed_at',
     });
     expect(loaded[2]).not.toHaveProperty('observedAt');
+    expect(loaded[3]).toMatchObject({
+      classification: 'quarantined',
+      quarantineCode: 'invalid_conversion_observed_at',
+    });
+    expect(loaded[3]).not.toHaveProperty('observedAt');
     expect(readWindowConversions).toHaveBeenCalledWith(
       {
         start: new Date(CURRENT_QUEST_SCORE_SCOPE.window_start_at),
@@ -423,6 +443,31 @@ describe('Quest provisional-score operator runtime', () => {
       },
       undefined,
     );
+
+    // The window scan reads inside the caller's transaction when it has one.
+    const session = { transaction: { isActive: true } };
+    await (
+      runtime as unknown as {
+        loadInWindowCandidates(
+          quest: Record<string, unknown>,
+          session: unknown,
+        ): Promise<unknown[]>;
+      }
+    ).loadInWindowCandidates(
+      {
+        provisional_scoring: {
+          window_start_at: '2026-06-30T17:00:00.000Z',
+          window_end_exclusive_at: '2026-07-31T17:00:00.000Z',
+          arrival_grace_end_at: '2026-08-07T17:00:00.000Z',
+        },
+      },
+      session,
+    );
+    const calls = readWindowConversions.mock.calls as unknown as unknown[][];
+    const token = calls[calls.length - 1][1] as Parameters<
+      typeof mongoSessionOf
+    >[0];
+    expect(mongoSessionOf(token)).toBe(session);
   });
 
   it('builds and applies an auditable legacy seed, exact rejection removal, and idempotent replay', async () => {

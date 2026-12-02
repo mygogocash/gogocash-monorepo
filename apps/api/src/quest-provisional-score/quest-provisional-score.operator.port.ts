@@ -67,9 +67,15 @@ export abstract class QuestProvisionalScoreOperatorPort {
   ): Promise<QuestScoreOperatorQuestRow | null>;
 
   /**
-   * Read the conversions whose stored `datetime_conversion` is a date inside
-   * the window, ascending by that time and then by id. Each row carries only
-   * the fields the operator classifies and hashes, with their stored types; a
+   * Read the conversions whose stored `datetime_conversion` meets the window's
+   * range, ascending by that time and then by id. The range is MongoDB's own
+   * `$gte` start and `$lt` end: a stored date inside it matches, a missing
+   * field or a value of another type does not, and an array matches when its
+   * elements meet the start and the end (one element can meet both, or one
+   * each) and comes back as the stored array, not as a date. The operator
+   * quarantines such a row as `invalid_conversion_observed_at`, so a store
+   * must return it and never drop it. Each row carries only the
+   * fields the operator classifies and hashes, with their stored types; a
    * field the row does not store stays absent.
    */
   abstract readWindowConversions(

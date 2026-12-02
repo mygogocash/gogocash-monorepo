@@ -14,7 +14,8 @@ import { mongoFilterMatches } from 'src/test-support/mongo-filter-match';
  *
  * - filters: MongoDB's semantics through `mongoFilterMatches` (a `null`
  *   matches a missing field, `$in` with null too, `$gt` and `$lte` compare
- *   within one type), plus ranges on ObjectIds (the gap scan's cursor);
+ *   within one type), plus ranges on ObjectIds (the gap scan's cursor) and
+ *   ranges over an array field (an element in range matches, as MongoDB does);
  * - sorts: BSON order across types (a missing or null value sorts first
  *   ascending and last descending);
  * - `aggregate`: `$match`, `$sort`, `$lookup` (a missing local field joins a
@@ -165,7 +166,31 @@ function objectIdInRange(value: unknown, condition: Row): boolean {
   });
 }
 
-/** `mongoFilterMatches`, with `$or`, `$and` and ObjectId ranges read here. */
+/**
+ * A range over an array field, as MongoDB reads it without `$elemMatch`: each
+ * operator is met when some element meets it, so one element, or two, can
+ * settle the range. `mongoFilterMatches` compares a scalar only.
+ */
+function arrayInRange(value: unknown[], condition: Row): boolean {
+  return Object.entries(condition).every(([operator, operand]) =>
+    value.some((element) =>
+      mongoFilterMatches(
+        { field: element },
+        { field: { [operator]: operand } },
+      ),
+    ),
+  );
+}
+
+function isRange(condition: unknown): boolean {
+  if (!condition || typeof condition !== 'object') return false;
+  if (condition instanceof Types.ObjectId || condition instanceof Date)
+    return false;
+  const entries = Object.entries(condition as Row);
+  return entries.length > 0 && entries.every(([key]) => RANGES.has(key));
+}
+
+/** `mongoFilterMatches`, with `$or`, `$and`, ObjectId ranges and array ranges read here. */
 function rowMatches(row: Row, filter: Row): boolean {
   return Object.entries(filter).every(([key, condition]) => {
     if (key === '$or') {
@@ -176,6 +201,10 @@ function rowMatches(row: Row, filter: Row): boolean {
     }
     if (isObjectIdRange(condition)) {
       return objectIdInRange(valueAtPath(row, key), condition as Row);
+    }
+    const stored = valueAtPath(row, key);
+    if (isRange(condition) && Array.isArray(stored)) {
+      return arrayInRange(stored, condition as Row);
     }
     return mongoFilterMatches(row, { [key]: condition });
   });
