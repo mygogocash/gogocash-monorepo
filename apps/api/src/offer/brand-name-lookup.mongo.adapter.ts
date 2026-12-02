@@ -12,9 +12,9 @@ import {
 /**
  * `BrandNameLookupPort` on MongoDB (#6463 Part 5). The query is the
  * `find().select('brand_name').lean()` the customer offer-name helper sent
- * before the move, with no `.exec()`. Brand stays owned by #6464. This
- * adapter is the named exception the offer module will declare when Part 18
- * lists the module. A store error is rethrown.
+ * before the move, with no `.exec()`. Brand stays owned by #6464. The offer
+ * module lists this adapter as its own (#6402 question 2, option A), so the
+ * Brand read takes no named exception. A store error is rethrown.
  *
  * The id is a string here, so an ObjectId does not cross the port.
  * `String(objectId)` is the hex the helper already used as the map key.

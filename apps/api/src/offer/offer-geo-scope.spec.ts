@@ -37,28 +37,11 @@ function makeOfferService(
   } = {},
 ) {
   const service = new OfferService(
-    (over.offerModel ?? {}) as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    (over.couponModel ?? {}) as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
     { upload: jest.fn() } as never,
     (over.categoryIntegrity ?? {
       withNormalWrite: async ({ legacy }: { legacy: () => Promise<unknown> }) =>
         legacy(),
     }) as never,
-    {} as never,
     {} as never,
     {} as never,
     {} as never,
