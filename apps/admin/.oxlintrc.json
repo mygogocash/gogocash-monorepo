@@ -1,6 +1,10 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  // A plugins list replaces oxlint's default set, so the four defaults are listed with react.
+  // A plugins list replaces oxlint's default set, so the four defaults are
+  // listed with react. Each plugin also turns on its correctness rules as
+  // warnings, and lint:ci's --deny-warnings fails on any warning. For react
+  // that is more than the contract below: jsx-key, no-children-prop, use-memo
+  // and the rest (`npx oxlint --print-config` lists them).
   "plugins": ["eslint", "typescript", "unicorn", "oxc", "react"],
   "ignorePatterns": [
     ".next/**",

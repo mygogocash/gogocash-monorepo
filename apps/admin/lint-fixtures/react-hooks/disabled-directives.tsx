@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 
 /**
- * The two disable-comment forms admin's source uses. oxlint must stay quiet
- * on both: a rule under its ESLint name (react-hooks/set-state-in-effect is
- * oxlint's react/set-state-in-effect), and a Next rule oxlint does not have.
+ * The two disable-comment forms admin's source uses. The first must silence
+ * its finding: it names react-hooks/set-state-in-effect, ESLint's name for
+ * oxlint's react/set-state-in-effect. The second names a Next rule, and the
+ * nextjs plugin is off in .oxlintrc.json, so it silences nothing; oxlint must
+ * only not report the comment itself.
  */
 export function DisabledDirectivesFixture() {
   const [ready, setReady] = useState(false);

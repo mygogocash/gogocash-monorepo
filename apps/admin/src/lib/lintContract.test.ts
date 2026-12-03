@@ -82,7 +82,7 @@ describe("Admin React correctness lint contract (.oxlintrc.json)", () => {
     expect(result.stdout).toContain("not-a-real-rule");
   });
 
-  it("honours admin's disable comments: ESLint rule names and Next rules", () => {
+  it("honours a disable comment under the rule's ESLint name, and lets one for a Next rule pass", () => {
     const result = runOxlint("disabled-directives.tsx");
 
     expect(result.error).toBeUndefined();

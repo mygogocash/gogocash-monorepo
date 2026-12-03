@@ -21,8 +21,16 @@ import { describe, expect, it } from "vitest";
  * A query key that leaves out a value its `queryFn` sends (Tracking links and
  * Tracking liveness left out `pageSize`) is outside this rule; each paged
  * list's "Show on page 1" test pins that.
+ *
+ * A clean run proves nothing by itself: if the flags lost the rule, or oxlint
+ * renamed its code or message, the filter would find nothing anywhere. So the
+ * same run must first report the one missing dependency in its fixture.
  */
 const REDESIGN = resolve(process.cwd(), "src/redesign");
+const FIXTURE = resolve(
+  process.cwd(),
+  "lint-fixtures/react-hooks/exhaustive-deps-missing.tsx",
+);
 const require = createRequire(import.meta.url);
 const oxlintBin = resolve(
   dirname(require.resolve("oxlint/package.json")),
@@ -50,43 +58,52 @@ type OxlintReport = {
   number_of_files: number;
 };
 
-describe("redesign hook dependencies (#5812 review, H1)", () => {
-  it("leaves no value out of a hook's dependency list", () => {
-    const files = sources();
-    // The flags replace .oxlintrc.json's rules: exactly this one rule runs.
-    const result = spawnSync(
-      process.execPath,
-      [
-        oxlintBin,
-        "-A",
-        "all",
-        "--react-plugin",
-        "-D",
-        "react-hooks/exhaustive-deps",
-        "--format",
-        "json",
-        ...files,
-      ],
-      { cwd: process.cwd(), encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+/** Each missing dependency oxlint reports in `files`, as `path:line message`. */
+function missingDependencies(files: string[], root: string): string[] {
+  // The flags replace .oxlintrc.json's rules: exactly this one rule runs.
+  const result = spawnSync(
+    process.execPath,
+    [
+      oxlintBin,
+      "-A",
+      "all",
+      "--react-plugin",
+      "-D",
+      "react-hooks/exhaustive-deps",
+      "--format",
+      "json",
+      ...files,
+    ],
+    { cwd: process.cwd(), encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+  );
+
+  expect(result.error).toBeUndefined();
+  expect(result.stderr).toBe("");
+  const report = JSON.parse(result.stdout) as OxlintReport;
+  // oxlint leaves some file names out without a word (a name with `.min.`
+  // is taken for a bundle), so every source file must be counted.
+  expect(report.number_of_files).toBe(files.length);
+
+  return report.diagnostics
+    .filter(
+      (diagnostic) =>
+        diagnostic.code === "react-hooks(exhaustive-deps)" &&
+        /missing dependenc/.test(diagnostic.message),
+    )
+    .map(
+      (diagnostic) =>
+        `${relative(root, diagnostic.filename)}:${diagnostic.labels[0]?.span.line} ${diagnostic.message}`,
     );
+}
 
-    expect(result.error).toBeUndefined();
-    expect(result.stderr).toBe("");
-    const report = JSON.parse(result.stdout) as OxlintReport;
-    // oxlint leaves some file names out without a word (a name with `.min.`
-    // is taken for a bundle), so every source file must be counted.
-    expect(report.number_of_files).toBe(files.length);
+describe("redesign hook dependencies (#5812 review, H1)", () => {
+  it("reports the missing dependency in its fixture", () => {
+    expect(missingDependencies([FIXTURE], dirname(FIXTURE))).toEqual([
+      expect.stringMatching(/^exhaustive-deps-missing\.tsx:\d+ .*pageSize/),
+    ]);
+  });
 
-    const missing = report.diagnostics
-      .filter(
-        (diagnostic) =>
-          diagnostic.code === "react-hooks(exhaustive-deps)" &&
-          /missing dependenc/.test(diagnostic.message),
-      )
-      .map(
-        (diagnostic) =>
-          `${relative(REDESIGN, diagnostic.filename)}:${diagnostic.labels[0]?.span.line} ${diagnostic.message}`,
-      );
-    expect(missing).toEqual([]);
+  it("leaves no value out of a hook's dependency list", () => {
+    expect(missingDependencies(sources(), REDESIGN)).toEqual([]);
   }, 120_000);
 });
