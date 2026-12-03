@@ -446,6 +446,30 @@ describe("EditQuestPage: Save", () => {
     expect(sent(1).campaign_revision).toBe("4");
   });
 
+  it("given someone else's new picture while editing the name > says so instead of carrying on", async () => {
+    const user = userEvent.setup();
+    const client = appClient();
+    renderPage(client);
+    await waitFor(() => expect(field("Name").disabled).toBe(false));
+    await user.type(field("Name"), "!");
+    // Only a stored picture moved: the words and dates are as they were.
+    api.list.mockResolvedValue([
+      quest({
+        banner_en: "https://media.example/someone-else.png",
+        campaign_revision: 4,
+      }),
+    ]);
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+    expect(
+      await screen.findByText(
+        /Someone else saved this quest while you were editing/,
+      ),
+    ).toBeTruthy();
+    expect(saveButton().disabled).toBe(true);
+  });
+
   it("given someone else's save while nothing is typed > the fields follow it", async () => {
     const client = appClient();
     renderPage(client);

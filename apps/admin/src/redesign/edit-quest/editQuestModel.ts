@@ -107,6 +107,20 @@ function picturesMoved(
 }
 
 /**
+ * True when this step's own fields (words, dates or stored pictures) differ
+ * between the two copies. Another step's save moves only the revisions.
+ */
+export function generalFieldsMoved(
+  base: ResponseQuestDate,
+  latest: ResponseQuestDate,
+): boolean {
+  return (
+    generalTextChanged(generalFromQuest(base), latest) ||
+    picturesMoved(base, latest)
+  );
+}
+
+/**
  * What a read made after an unclear save says about it: `notSaved` when this
  * step's fields (words, dates and stored pictures) have not moved since the
  * save's base; `saved` when they moved, hold exactly the words and dates
@@ -118,10 +132,12 @@ export function generalOutcome(
   sent: { base: ResponseQuestDate; draft: EditQuestGeneral },
   latest: ResponseQuestDate,
 ): "notSaved" | "saved" | "other" {
-  const ownMoved =
-    generalTextChanged(generalFromQuest(sent.base), latest) ||
-    picturesMoved(sent.base, latest);
-  if (!questMoved(sent.base, latest) || !ownMoved) return "notSaved";
+  if (
+    !questMoved(sent.base, latest) ||
+    !generalFieldsMoved(sent.base, latest)
+  ) {
+    return "notSaved";
+  }
   if (generalTextChanged(sent.draft, latest)) return "other";
   // A picture is stored under a new address, so a picked file that left its
   // slot as it was did not go through, whatever else moved.

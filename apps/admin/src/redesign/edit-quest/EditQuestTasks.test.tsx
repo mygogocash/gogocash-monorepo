@@ -227,7 +227,12 @@ function rows(form: HTMLElement) {
 
 async function editTask(form: HTMLElement, index: number) {
   const row = rows(form)[index] as HTMLElement;
-  await userEvent.click(within(row).getByRole("button", { name: "Edit" }));
+  // Each row's buttons name their task, so a list of them can be told apart.
+  await userEvent.click(
+    within(row).getByRole("button", {
+      name: new RegExp(`^Edit task ${index + 1}, `),
+    }),
+  );
   return within(form).getByRole("region", { name: `Task ${index + 1}` });
 }
 
@@ -292,7 +297,9 @@ describe("EditQuestPage: Tasks, who can change what", () => {
     renderPage();
     const form = await tasksForm();
     expect(rows(form)).toHaveLength(3);
-    expect(within(form).queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(
+      within(form).queryByRole("button", { name: /^Edit task / }),
+    ).toBeNull();
     expect(within(form).queryByRole("button", { name: "Add task" })).toBeNull();
     expect(
       within(form).queryByRole("button", { name: "Save tasks" }),
@@ -335,7 +342,9 @@ describe("EditQuestPage: Tasks, who can change what", () => {
     renderPage();
     const form = await tasksForm();
     await within(form).findByText(/earning window has closed/);
-    expect(within(form).queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(
+      within(form).queryByRole("button", { name: /^Edit task / }),
+    ).toBeNull();
     expect(within(form).queryByRole("button", { name: "Add task" })).toBeNull();
   });
 
@@ -346,7 +355,9 @@ describe("EditQuestPage: Tasks, who can change what", () => {
     await screen.findAllByText(
       /Could not load what this quest lets you change/,
     );
-    expect(within(form).queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(
+      within(form).queryByRole("button", { name: /^Edit task / }),
+    ).toBeNull();
     expect(
       within(form).queryByRole("button", { name: "Save tasks" }),
     ).toBeNull();
@@ -401,7 +412,7 @@ describe("EditQuestPage: Tasks, Save", () => {
       reread.resolve([saved]);
     });
     const done = await within(form).findByText(
-      "GGQ January 2027: tasks saved. Members now see 3 tasks as saved.",
+      "GGQ January 2027: tasks saved. The quest has 3 tasks.",
     );
     await waitFor(() =>
       expect(document.activeElement).toBe(done.closest("[tabindex]")),
@@ -416,7 +427,7 @@ describe("EditQuestPage: Tasks, Save", () => {
     const form = await openForm();
     await userEvent.click(
       within(rows(form)[1] as HTMLElement).getByRole("button", {
-        name: "Remove",
+        name: "Remove task 2, Reach spend amount",
       }),
     );
     expect(rows(form)).toHaveLength(2);
@@ -573,6 +584,16 @@ describe("EditQuestPage: Tasks, Save", () => {
     expect(
       within(general).queryByText(/saved this quest while you were editing/),
     ).toBeNull();
+    // General's next save goes on the revision the tasks save made.
+    api.saveCampaign.mockResolvedValue(
+      quest({ name: "GGQ January 2027 edit", config_revision: 8 }),
+    );
+    await userEvent.click(
+      within(general).getByRole("button", { name: "Save" }),
+    );
+    await waitFor(() => expect(api.saveCampaign).toHaveBeenCalledTimes(1));
+    const body = api.saveCampaign.mock.calls[0]?.[0] as FormData;
+    expect(body.get("expected_config_revision")).toBe("8");
   });
 
   it("given someone else's save while editing > says so and saves nothing until starting again", async () => {
@@ -624,12 +645,110 @@ describe("EditQuestPage: Tasks, Save", () => {
     );
     await userEvent.click(saveTasks(form));
     const reload = await within(form).findByRole("button", { name: "Reload" });
+    expect(
+      within(form).getByText(
+        /Quest task configuration changed\. Reload and try again\./,
+      ),
+    ).toBeTruthy();
     const reads = api.list.mock.calls.length;
     await userEvent.click(reload);
     await waitFor(() =>
       expect(api.list.mock.calls.length).toBeGreaterThan(reads),
     );
+    await waitFor(() =>
+      expect(within(form).queryByRole("button", { name: "Reload" })).toBeNull(),
+    );
     expect(within(form).queryByText(/tasks saved/)).toBeNull();
+  });
+
+  it("given a conflict and Reload's read fails > the conflict stays and says why", async () => {
+    api.saveTasks.mockRejectedValue(
+      httpError(409, "Quest task configuration changed. Reload and try again."),
+    );
+    renderPage();
+    const form = await openForm();
+    await userEvent.type(
+      within(form).getByLabelText(/^Max awards per member/),
+      "3",
+    );
+    await userEvent.click(saveTasks(form));
+    const reload = await within(form).findByRole("button", { name: "Reload" });
+    api.list.mockRejectedValue(httpError(503, "Down"));
+    await userEvent.click(reload);
+    const words = await within(form).findByText(
+      /could not be read, so the tasks are still the older copy/,
+    );
+    // Announced, and where focus lands.
+    expect(words.closest("[role='status']")).not.toBeNull();
+    expect(document.activeElement).toBe(words.closest("[tabindex]"));
+    expect(within(form).getByRole("button", { name: "Reload" })).toBeTruthy();
+    expect(api.saveTasks).toHaveBeenCalledTimes(1);
+  });
+
+  it("given a brand picked from one search > keeps its name when a later search does not list it", async () => {
+    renderPage();
+    const form = await openForm();
+    await userEvent.click(
+      within(form).getByRole("button", { name: "Add task" }),
+    );
+    const editor = within(form).getByRole("region", { name: "Task 4" });
+    await within(editor).findByRole("option", { name: "Shopee TH" });
+    await userEvent.selectOptions(within(editor).getByLabelText("Brand"), "o2");
+    api.offers.mockResolvedValue({ data: [LAZADA], total: 1 });
+    await userEvent.type(within(editor).getByLabelText(/^Find a brand/), "laz");
+    await waitFor(() =>
+      expect(
+        within(editor).queryByRole("option", { name: "Shopee TH" }),
+      ).not.toBeNull(),
+    );
+    await waitFor(() =>
+      expect(api.offers).toHaveBeenLastCalledWith(
+        expect.objectContaining({ search: "laz" }),
+      ),
+    );
+    expect(
+      within(editor).getByRole("option", { name: "Shopee TH" }),
+    ).toBeTruthy();
+    expect(within(editor).queryByText("Brand not in the list")).toBeNull();
+    expect(rows(form)[3]?.textContent).toContain("Shopee TH");
+  });
+
+  it("given the brand list is refused > the server's words, with no search again", async () => {
+    api.offers.mockRejectedValue(
+      httpError(403, "Your role cannot read the shop catalogue."),
+    );
+    renderPage();
+    const form = await openForm();
+    await userEvent.click(
+      within(form).getByRole("button", { name: "Add task" }),
+    );
+    const editor = within(form).getByRole("region", { name: "Task 4" });
+    expect(
+      await within(editor).findByText(
+        "Your role cannot read the shop catalogue.",
+      ),
+    ).toBeTruthy();
+    expect(within(editor).queryByText(/search again/)).toBeNull();
+  });
+
+  it("given a brand task switched to a spend target > the box shows the target it will send", async () => {
+    api.saveTasks.mockResolvedValue(quest({ config_revision: 8 }));
+    renderPage();
+    const form = await openForm();
+    const editor = await editTask(form, 0);
+    await userEvent.selectOptions(
+      within(editor).getByLabelText("Task type"),
+      "spend_target",
+    );
+    const box = within(editor).getByLabelText(
+      /^Spend target/,
+    ) as HTMLInputElement;
+    expect(box.value).not.toBe("");
+    await userEvent.click(saveTasks(form));
+    await waitFor(() => expect(api.saveTasks).toHaveBeenCalledTimes(1));
+    const minor = (sentTasks().tasks[0] as { target_thb_minor?: number })
+      .target_thb_minor;
+    expect(Number(box.value) * 100).toBe(minor);
   });
 
   it("given a refusal > nothing saved, the edit kept", async () => {
@@ -686,6 +805,8 @@ describe("EditQuestPage: Tasks, a save with no clear answer", () => {
     const form = await remount(client);
     expect(await within(form).findByText(/no clear answer/)).toBeTruthy();
     await waitFor(() => expect(api.effective).toHaveBeenCalledTimes(2));
+    // The fields show what was sent, not the stored 120.
+    expect(rows(form)[0]?.textContent).toContain("250 points");
     expect(saveTasks(form).disabled).toBe(true);
     expect(
       (within(form).getByLabelText(/Max awards per member/) as HTMLInputElement)
@@ -709,6 +830,58 @@ describe("EditQuestPage: Tasks, a save with no clear answer", () => {
     expect(sentTasks(1)).toEqual(sentTasks(0));
   });
 
+  it("Send the tasks again repeats a new brand task's filled-in wording, though the brand list is gone", async () => {
+    api.saveTasks.mockRejectedValueOnce(
+      new Error("timeout of 30000ms exceeded"),
+    );
+    const client = appClient();
+    const view = renderPage(client);
+    const form = await openForm();
+    await userEvent.click(
+      within(form).getByRole("button", { name: "Add task" }),
+    );
+    const editor = within(form).getByRole("region", { name: "Task 4" });
+    await within(editor).findByRole("option", { name: "Shopee TH" });
+    await userEvent.selectOptions(within(editor).getByLabelText("Brand"), "o2");
+    await userEvent.click(saveTasks(form));
+    await within(form).findByRole("button", { name: /try again/i });
+    expect(sentTasks(0).tasks[3]?.wording_en).toBe(
+      "Make an order on Shopee TH",
+    );
+    view.unmount();
+    // Back on the page later, the brand list is no longer in memory.
+    client.removeQueries({ queryKey: ["offers"] });
+    api.offers.mockResolvedValue({ data: [], total: 0 });
+    const again = await remount(client);
+    api.saveTasks.mockResolvedValueOnce(quest({ config_revision: 8 }));
+    await userEvent.click(
+      await within(again).findByRole("button", {
+        name: "Send the tasks again",
+      }),
+    );
+    await waitFor(() => expect(api.saveTasks).toHaveBeenCalledTimes(2));
+    expect(sentTasks(1)).toEqual(sentTasks(0));
+  });
+
+  it("given the admin lost Super Admin before coming back > Check stays, Send again is gone", async () => {
+    const { view, client } = await saveWithNoAnswer();
+    view.unmount();
+    perms.apiRole = "admin";
+    const form = await remount(client);
+    expect(
+      await within(form).findByRole("button", {
+        name: "Check if the tasks were saved",
+      }),
+    ).toBeTruthy();
+    expect(
+      within(form).queryByRole("button", { name: "Send the tasks again" }),
+    ).toBeNull();
+    expect(
+      within(form).queryByRole("button", { name: /try again/i }),
+    ).toBeNull();
+    expect(api.saveTasks).toHaveBeenCalledTimes(1);
+  });
+
   it("Check, and nothing moved > not saved: the change is kept and the fields open", async () => {
     const { view, client } = await saveWithNoAnswer();
     view.unmount();
@@ -720,6 +893,7 @@ describe("EditQuestPage: Tasks, a save with no clear answer", () => {
     );
     const words = await within(form).findByText(/It was not saved\./);
     expect(document.activeElement).toBe(words.closest("[tabindex]"));
+    expect(words.closest("[role='status']")).not.toBeNull();
     await waitFor(() => expect(saveTasks(form).disabled).toBe(false));
   });
 
@@ -781,5 +955,16 @@ describe("EditQuestPage: Tasks, a save with no clear answer", () => {
     ).toBeTruthy();
     expect(saveTasks(form).disabled).toBe(true);
     expect(within(form).getByText(/250/)).toBeTruthy();
+    // Its own read: the list only, never the save again.
+    api.list.mockResolvedValue([saved]);
+    await userEvent.click(
+      within(form).getByRole("button", { name: "Read the quest again" }),
+    );
+    await waitFor(() =>
+      expect(
+        within(form).queryByRole("button", { name: "Read the quest again" }),
+      ).toBeNull(),
+    );
+    expect(api.saveTasks).toHaveBeenCalledTimes(1);
   });
 });

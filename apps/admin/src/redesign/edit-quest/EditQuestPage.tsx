@@ -57,6 +57,7 @@ import {
   QUEST_NAME_MAX,
   generalCampaignInput,
   generalChanged,
+  generalFieldsMoved,
   generalFromQuest,
   generalLocks,
   generalOutcome,
@@ -274,7 +275,7 @@ function GeneralEditor({
   // A save that left this step's fields as they were (the Tasks step's own,
   // say) moves only the revisions: the edit carries on from the latest. A
   // held save keeps what it sent until it is settled.
-  const ownFieldsMoved = generalChanged(generalFromQuest(base), quest);
+  const ownFieldsMoved = generalFieldsMoved(base, quest);
   if (moved && (!changed || !ownFieldsMoved) && held === null) {
     setBase(quest);
     if (!changed) setDraft(generalFromQuest(quest));

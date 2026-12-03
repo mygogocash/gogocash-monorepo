@@ -159,12 +159,38 @@ export function tasksChanged(
 }
 
 /**
+ * A save body reduced to what the server stores: the audience, the caps and
+ * the tasks in their order. The task keys are left out, since the server
+ * gives new tasks theirs; the revision and the reward model are not stored
+ * as sent.
+ */
+function storedShape(payload: QuestTaskConfigSavePayload): string {
+  return JSON.stringify({
+    audience:
+      payload.audience.kind === "membership_tiers"
+        ? {
+            ...payload.audience,
+            tier_ids: [...payload.audience.tier_ids].sort(),
+          }
+        : payload.audience,
+    reward_caps: payload.reward_caps,
+    tasks: payload.tasks.map(({ task_key: _key, ...task }) => task),
+  });
+}
+
+/** The body a save of the stored quest, unchanged, would send. */
+function storedPayload(quest: ResponseQuestDate): QuestTaskConfigSavePayload {
+  return tasksSaveInput(quest, tasksFromQuest(quest), storedTaskOffers(quest));
+}
+
+/**
  * What a read made after an unclear task save says about it, as
- * `generalOutcome` does for General: the task keys are left out, since the
- * server gives new tasks theirs.
+ * `generalOutcome` does for General. It compares the body the save sent
+ * (numbers as numbers, the brand's default wording filled in) with what the
+ * quest now stores, never the boxes as typed.
  */
 export function tasksOutcome(
-  sent: { base: ResponseQuestDate; draft: EditQuestTasks },
+  sent: { base: ResponseQuestDate; payload: QuestTaskConfigSavePayload },
   latest: ResponseQuestDate,
 ): "notSaved" | "saved" | "other" {
   if (
@@ -173,8 +199,7 @@ export function tasksOutcome(
   ) {
     return "notSaved";
   }
-  const stored = JSON.stringify(comparable(tasksFromQuest(latest), false));
-  return JSON.stringify(comparable(sent.draft, false)) === stored
+  return storedShape(sent.payload) === storedShape(storedPayload(latest))
     ? "saved"
     : "other";
 }
@@ -247,10 +272,10 @@ export function tasksSaveInput(
   return {
     reward_model: resolveQuestRewardModel({
       questType: base.quest_type === "sponsor" ? "sponsor" : "ggq",
+      // Any task other than a brand purchase needs task_v2: the server
+      // refuses a partner action on a legacy_v1 quest as well.
       hasAdvancedTasks: draft.tasks.some(
-        (task) =>
-          task.task_type === "friend_referral" ||
-          task.task_type === "spend_target",
+        (task) => (task.task_type ?? "brand_purchase") !== "brand_purchase",
       ),
       hasNarrowAudience: audience.kind !== "all",
       hasRewardCaps:
@@ -337,8 +362,13 @@ export function customerWords(
   return "—";
 }
 
+/** Counts the quest's own task list, switched-off tasks included; backup brands are not tasks. */
 export function tasksSavedWords(quest: ResponseQuestDate): string {
   const name = quest.name?.trim() || "The quest";
   const count = quest.tasks?.length ?? 0;
-  return `${name}: tasks saved. Members now see ${count === 1 ? "1 task" : `${count} tasks`} as saved.`;
+  const off = (quest.tasks ?? []).filter(
+    (task) => task.enabled === false,
+  ).length;
+  const list = count === 1 ? "1 task" : `${count} tasks`;
+  return `${name}: tasks saved. The quest has ${list}${off > 0 ? `, ${off} of them switched off` : ""}.`;
 }
