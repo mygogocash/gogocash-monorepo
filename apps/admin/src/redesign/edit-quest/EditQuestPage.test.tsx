@@ -470,6 +470,11 @@ describe("EditQuestPage: Save", () => {
     expect(still).toBeTruthy();
     expect(screen.getByRole("button", { name: /reload/i })).toBeTruthy();
     expect(field("Name").value).toContain("!");
+    // Save from the same copy would be refused the same way: it stays off,
+    // even after another change (#7489 review).
+    await user.type(field("Name"), "?");
+    expect(saveButton().disabled).toBe(true);
+    await user.click(saveButton());
     expect(api.save).toHaveBeenCalledTimes(1);
   });
 
@@ -826,8 +831,29 @@ describe("EditQuestPage: a save with no clear answer", () => {
     });
     api.list.mockResolvedValue([quest({ _id: "other" })]);
     await user.click(check);
-    await screen.findByText("This quest is not in the list");
-    // The read settled nothing: once the quest is back, so is the hold.
+    // Never the empty state, which reads as a removed quest: the held save
+    // stays said, with a read (#7489 review).
+    await screen.findByText(
+      /Your last General save got no clear answer.*The quest is not in the list just read/,
+    );
+    expect(screen.queryByText("This quest is not in the list")).toBeNull();
+    await user.click(
+      screen.getByRole("button", { name: "Read the quest again" }),
+    );
+    await screen.findByText(/The quest was still not in the list just read/);
+    expect(document.activeElement?.textContent).toMatch(
+      /still not in the list/,
+    );
+    api.list.mockResolvedValue([quest()]);
+    await user.click(
+      screen.getByRole("button", { name: "Read the quest again" }),
+    );
+    // The quest is back with its held save: focus is on its Check.
+    await waitFor(() =>
+      expect(document.activeElement?.textContent).toBe("Check if it was saved"),
+    );
+    expect(screen.getByText(/no clear answer/)).toBeTruthy();
+    // The read settled nothing: after leaving and coming back, the hold stays.
     cleanup();
     api.list.mockResolvedValue([quest()]);
     renderPage(client);

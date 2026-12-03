@@ -57,7 +57,10 @@ const perms = vi.hoisted(() => ({
 vi.mock("@/lib/query/questQueries", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/query/questQueries")>()),
   fetchAdminQuests: api.list,
-  fetchQuestEffectiveTasks: api.effective,
+  // Each read answers with the revision of that moment, as the real route
+  // does: a later list never changes an answer already given (#7485 review).
+  fetchQuestEffectiveTasks: (questId: string) =>
+    Promise.resolve(api.effective(questId)).then(answerNow),
   saveQuestCampaign: api.saveCampaign,
   saveQuestTasks: api.saveTasks,
 }));
@@ -180,18 +183,46 @@ function serverRevision(): number {
   return 7;
 }
 
+/** Answers whose revision is the fake server's when the read answers. */
+const followsServer = new WeakSet<QuestEffectiveTasksResponse>();
+
+/** The answer a read gets: a copy, with the revision fixed at that moment. */
+function answerNow(
+  answer: QuestEffectiveTasksResponse,
+): QuestEffectiveTasksResponse {
+  return {
+    ...answer,
+    config_revision: followsServer.has(answer)
+      ? serverRevision()
+      : answer.config_revision,
+  };
+}
+
 /**
  * A capabilities answer in the API's shape. Its `config_revision` is the
- * fake server's at the moment it is read, unless a test names one.
+ * fake server's when each read answers, unless a test names one.
  */
 function caps(
   over: Partial<QuestMutationCapabilities> = {},
   configRevision?: number,
 ): QuestEffectiveTasksResponse {
-  return {
-    get config_revision() {
-      return configRevision ?? serverRevision();
+  const answer: QuestEffectiveTasksResponse = {
+    contract_version: 1,
+    quest_id: "q1",
+    config_revision: configRevision ?? 0,
+    catalog_source: "canonical",
+    stored_task_count: quest().tasks?.length ?? 0,
+    // The customer-facing list is not drawn here: none is sent.
+    effective_task_count: 0,
+    revision_workflow: {
+      workflow_enabled: false,
+      task_v2_enabled: false,
+      publish_ready: false,
+      can_create_revision: false,
+      can_publish: false,
+      blockers: [],
     },
+    tasks: [],
     capabilities: {
       can_edit_campaign_economics: true,
       can_edit_task_economics: true,
@@ -201,7 +232,9 @@ function caps(
       freeze_reason: null,
       ...over,
     },
-  } as unknown as QuestEffectiveTasksResponse;
+  };
+  if (configRevision === undefined) followsServer.add(answer);
+  return answer;
 }
 
 function httpError(status: number, message: string) {
@@ -726,8 +759,15 @@ describe("EditQuestPage: Tasks, Save", () => {
         /Quest task configuration changed\. Reload and try again\./,
       ),
     ).toBeTruthy();
-    // The first read still returns the copy the save was refused on, so
-    // the conflict stays and Reload is offered again.
+    // The same copy would be refused the same way: Save stays off (#7489
+    // review).
+    expect((saveTasks(form) as HTMLButtonElement).disabled).toBe(true);
+    // The first read moves only the campaign revision, which a Tasks save
+    // does not check: the conflict stays and Reload is offered again
+    // (#7485 review).
+    api.list.mockResolvedValue([
+      quest({ campaign_revision: (quest().campaign_revision ?? 0) + 1 }),
+    ]);
     const reads = api.list.mock.calls.length;
     await userEvent.click(reload);
     await waitFor(() =>
@@ -746,6 +786,7 @@ describe("EditQuestPage: Tasks, Save", () => {
     );
     expect(within(form).queryByText(/tasks saved/)).toBeNull();
     expect(api.saveTasks).toHaveBeenCalledTimes(1);
+    expect((saveTasks(form) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("given a conflict and Reload's read fails > the conflict stays and says why", async () => {
@@ -1184,7 +1225,25 @@ describe("EditQuestTasks: review round 5", () => {
         name: "Check if the tasks were saved",
       }),
     );
-    await screen.findByText("This quest is not in the list");
+    // Never the empty state, which reads as a removed quest: the held save
+    // stays said, with a read (#7489 review).
+    await screen.findByText(
+      /Your last task save got no clear answer.*The quest is not in the list just read/,
+    );
+    expect(screen.queryByText("This quest is not in the list")).toBeNull();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Read the quest again" }),
+    );
+    await screen.findByText(/The quest was still not in the list just read/);
+    api.list.mockResolvedValue([quest()]);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Read the quest again" }),
+    );
+    await waitFor(() =>
+      expect(document.activeElement?.textContent).toBe(
+        "Check if the tasks were saved",
+      ),
+    );
     again.unmount();
     api.list.mockResolvedValue([quest()]);
     renderPage(client);
@@ -1665,6 +1724,21 @@ describe("EditQuestTasks: review round 7", () => {
     api.list.mockResolvedValue([quest({ config_revision: 8 })]);
     await userEvent.click(again);
     await within(form).findByRole("button", { name: "Add task" });
+  });
+
+  it("given a list row with no settings revision and capabilities for revision 1 > the row reads as 0, so nothing opens and the list is read again (#7489 review)", async () => {
+    const row = quest();
+    delete row.config_revision;
+    api.list.mockResolvedValue([row]);
+    api.effective.mockResolvedValue(caps({}, 1));
+    renderPage();
+    const form = await tasksForm();
+    await waitFor(() => expect(api.list.mock.calls.length).toBeGreaterThan(1));
+    await act(async () => {});
+    expect(within(form).queryByRole("button", { name: "Add task" })).toBeNull();
+    await screen.findByRole("button", {
+      name: "Read the quest and its settings again",
+    });
   });
 
   it("given the quest starts while the page is open > the capabilities are read again, and Save waits for them", async () => {
