@@ -46,12 +46,18 @@ function setup(
     onListChanged: vi.fn(async () => {}),
   };
   const client = makeTestQueryClient();
-  render(
+  const view = render(
     <QueryClientProvider client={client}>
       <AttachMember row={row} pending={pending} {...calls} />
     </QueryClientProvider>,
   );
-  return calls;
+  const setPending = (next: AttachBody | null) =>
+    view.rerender(
+      <QueryClientProvider client={client}>
+        <AttachMember row={row} pending={next} {...calls} />
+      </QueryClientProvider>,
+    );
+  return Object.assign(calls, { setPending });
 }
 
 function tick() {
@@ -380,6 +386,7 @@ describe("AttachMember: the attach", () => {
       operation_status: "completed",
       replayed: true,
     });
+    h.previewClaimAttach.mockResolvedValue(refusedPreview("user_disabled"));
     const user = userEvent.setup();
     const calls = setup(unclaimedRow(), pending);
     expect(screen.getByText(ATTACH_UNKNOWN)).toBeInTheDocument();
@@ -387,10 +394,65 @@ describe("AttachMember: the attach", () => {
       await screen.findByRole("textbox", { name: "Reason" }),
     ).toBeDisabled();
     expect(screen.getByRole("button", { name: "Preview" })).toBeDisabled();
+    // The resend needs no preview, so one that now refuses cannot block it.
+    expect(h.previewClaimAttach).not.toHaveBeenCalled();
     await user.click(tick());
     await user.click(attachButton());
     await waitFor(() => expect(calls.onAttached).toHaveBeenCalled());
     expect(h.claimAttach).toHaveBeenCalledTimes(1);
     expect(h.claimAttach.mock.calls[0][0]).toEqual(pending);
+  });
+
+  it("adopts a request with no clear answer that the page saves after the form mounted", async () => {
+    const pending: AttachBody = {
+      conversion_id: "90501",
+      user_id: MEMBER_A,
+      order_id: "240915ABCD01",
+      reason: REASON,
+      confirm: true,
+      preview_token: "pt-old",
+      idempotency_key: "key-from-the-first-try",
+    };
+    h.claimAttach.mockResolvedValue({
+      operation_status: "completed",
+      replayed: true,
+    });
+    const user = userEvent.setup();
+    const calls = setup();
+    expect(screen.getByRole("button", { name: "Preview" })).toBeEnabled();
+    calls.setPending(pending);
+    expect(await screen.findByText(ATTACH_UNKNOWN)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Preview" })).toBeDisabled();
+    await user.click(tick());
+    await user.click(attachButton());
+    await waitFor(() => expect(calls.onAttached).toHaveBeenCalled());
+    expect(h.claimAttach.mock.calls[0][0]).toEqual(pending);
+  });
+
+  it("after OPERATION_FAILED_EARLIER, keeps the page's warning but drops the request and allows a new preview", async () => {
+    h.previewClaimAttach.mockResolvedValue(attachablePreview());
+    h.claimAttach.mockRejectedValue({
+      status: 409,
+      data: {
+        code: "OPERATION_FAILED_EARLIER",
+        message:
+          "This attempt stopped before it finished, so it may have failed earlier or may already have been applied. Check the record, then preview it again.",
+      },
+    });
+    const user = userEvent.setup();
+    const calls = setup();
+    await previewAndConfirm(user);
+    await user.click(attachButton());
+    expect(
+      await screen.findByText(/may already have been applied/),
+    ).toBeInTheDocument();
+    expect(calls.onUnknown).toHaveBeenCalledWith(
+      expect.stringMatching(/may already have been applied/),
+      true,
+      null,
+    );
+    expect(calls.onProblem).not.toHaveBeenCalled();
+    expect(calls.onAttached).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Preview" })).toBeEnabled();
   });
 });

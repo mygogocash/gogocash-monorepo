@@ -45,6 +45,7 @@ import {
   attachEffect,
   attachOutcome,
   evidenceWords,
+  failedEarlier,
   hasServerAnswer,
   isMemberId,
   memberFixed,
@@ -75,7 +76,7 @@ type Props = {
   /** The server answered no: the page shows the words once no open panel does. */
   onProblem: (words: string, inPanel: boolean) => void;
   /** No clear answer came: the page keeps the line and the request it sent. */
-  onUnknown: (words: string, inPanel: boolean, body: AttachBody) => void;
+  onUnknown: (words: string, inPanel: boolean, body: AttachBody | null) => void;
   /** The server answered an attach: the page reads its list again. */
   onListChanged: () => Promise<void>;
   /**
@@ -134,6 +135,18 @@ export default function AttachMember({
   );
   /** The attach sent with no answer yet; the next press sends it again. */
   const [unanswered, setUnanswered] = useState<AttachBody | null>(pending);
+  // A request the page saves after this form mounted (the panel was reopened
+  // while the first attach still ran) is adopted the same way as one passed
+  // at mount: the form locks on it and the next press resends it.
+  const [adopted, setAdopted] = useState<AttachBody | null>(pending);
+  if (pending && pending !== adopted) {
+    setAdopted(pending);
+    setUnanswered(pending);
+    setMemberId(pending.user_id);
+    setOrderNumber(pending.order_id);
+    setReason(pending.reason);
+    setProblem(ATTACH_UNKNOWN);
+  }
   const problemRef = useRef<HTMLParagraphElement>(null);
   const partOpen = useKitPartOpen();
   /** False once this panel closed: its outcome then shows on the page. */
@@ -152,7 +165,8 @@ export default function AttachMember({
       ? previewKey(asked)
       : (["claim-attach-preview", "none"] as const),
     queryFn: () => previewClaimAttach(asked as ClaimAttachBody),
-    enabled: asked !== null && partOpen,
+    // A locked form resends its saved request and never needs a preview.
+    enabled: asked !== null && partOpen && unanswered === null,
     retry: false,
     staleTime: Infinity,
     gcTime: 0,
@@ -202,6 +216,18 @@ export default function AttachMember({
         return;
       }
       setUnanswered(null);
+      if (failedEarlier(error)) {
+        // The server stopped this request without a recorded outcome, or
+        // recorded a failure: resending it only repeats that. The page keeps
+        // its warning (with no request to resend) and a new preview may start.
+        const words = getApiErrorMessage(error, ATTACH_UNKNOWN_CLOSED);
+        setProblem(words);
+        onUnknown(words, open.current, null);
+        await onListChanged();
+        setRound((count) => count + 1);
+        previewAgain();
+        return;
+      }
       await onListChanged();
       const words = getApiErrorMessage(
         error,
@@ -270,7 +296,19 @@ export default function AttachMember({
 
   const memberOk = isMemberId(memberId);
   let result = null;
-  if (asked !== null) {
+  if (unanswered !== null) {
+    result = (
+      <ResendForm
+        body={unanswered}
+        busy={busy}
+        resetKey={`${row.conversion_id}:${round}:resend`}
+        onResend={() => {
+          setProblem(null);
+          attach.mutate(unanswered);
+        }}
+      />
+    );
+  } else if (asked !== null) {
     if (preview.isError) {
       result = isRefusal(preview.error) ? (
         <RefusalLine
@@ -372,6 +410,60 @@ export default function AttachMember({
       </div>
       {result}
     </DetailPanelSection>
+  );
+}
+
+/**
+ * The attach that got no clear answer, sent again exactly as it was: same
+ * member, order number, reason, preview token and request id. It needs no new
+ * preview, so a preview that now refuses (the first send went through) can
+ * never block getting the server's answer to the first send.
+ */
+function ResendForm({
+  body,
+  busy,
+  resetKey,
+  onResend,
+}: {
+  body: AttachBody;
+  busy: boolean;
+  resetKey: string;
+  onResend: () => void;
+}) {
+  return (
+    <>
+      <KeyValueList
+        title="The attach to send again"
+        parts={[
+          {
+            items: [
+              {
+                label: "Member",
+                value: body.user_id,
+                mono: true,
+                copy: { text: body.user_id, label: "Copy user ID" },
+              },
+              { label: "Order number", value: body.order_id, mono: true },
+            ],
+          },
+        ]}
+      />
+      <FormField
+        as="textarea"
+        label="Reason"
+        value={body.reason}
+        disabled
+        onChange={() => {}}
+      />
+      <TickConfirm
+        mode="unlocks"
+        text="This sends the same request again. The server applies it at most once and answers with what happened."
+        actionLabel="Attach member"
+        onAction={onResend}
+        resetKey={resetKey}
+        disabled={busy}
+      />
+    </>
   );
 }
 

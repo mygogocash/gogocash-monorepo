@@ -16,6 +16,7 @@ import {
   canAttach,
   claimsLine,
   countLine,
+  failedEarlier,
   hasServerAnswer,
   isAnotherProgramme,
   isMemberId,
@@ -187,6 +188,29 @@ describe("unclaimedModel: outcomes", () => {
     expect(hasServerAnswer({ status: 500 })).toBe(false);
     expect(hasServerAnswer({ response: { status: 504 } })).toBe(false);
     expect(hasServerAnswer(new Error("Network Error"))).toBe(false);
+  });
+
+  it("keeps the request on a 401 or an uncoded 403, which never read the stored run", () => {
+    expect(hasServerAnswer({ status: 401 })).toBe(false);
+    expect(hasServerAnswer({ response: { status: 403, data: {} } })).toBe(
+      false,
+    );
+    expect(hasServerAnswer({ status: 403, data: { code: "HQ_ONLY" } })).toBe(
+      true,
+    );
+    expect(
+      hasServerAnswer({ status: 409, data: { code: "OPERATION_IN_PROGRESS" } }),
+    ).toBe(false);
+  });
+
+  it("knows a 409 OPERATION_FAILED_EARLIER and nothing else", () => {
+    expect(
+      failedEarlier({
+        response: { status: 409, data: { code: "OPERATION_FAILED_EARLIER" } },
+      }),
+    ).toBe(true);
+    expect(failedEarlier({ status: 409, data: {} })).toBe(false);
+    expect(failedEarlier(new Error("Network Error"))).toBe(false);
   });
 });
 

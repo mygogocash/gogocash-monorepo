@@ -285,27 +285,49 @@ export function appliedRefusal(result: unknown): unknown {
  * True when the API itself answered: a 4xx only. A 5xx, an edge 502 or 504,
  * or a network failure is no answer: the attach may have been saved.
  */
-function operationInProgress(reply: { status?: unknown }): boolean {
-  if (reply.status !== 409) return false;
+function replyCode(reply: { status?: unknown }): unknown {
   const data = (reply as { data?: unknown }).data;
+  return data && typeof data === "object"
+    ? (data as { code?: unknown }).code
+    : undefined;
+}
+
+function replyOf(error: unknown): { status?: unknown } | null {
+  if (!error || typeof error !== "object") return null;
   return (
-    !!data &&
-    typeof data === "object" &&
-    (data as { code?: unknown }).code === "OPERATION_IN_PROGRESS"
+    typeof (error as { status?: unknown }).status === "number"
+      ? error
+      : (error as { response?: unknown }).response
+  ) as { status?: unknown } | null;
+}
+
+function operationInProgress(reply: { status?: unknown }): boolean {
+  return reply.status === 409 && replyCode(reply) === "OPERATION_IN_PROGRESS";
+}
+
+/**
+ * A 409 OPERATION_FAILED_EARLIER: the server stopped this request with no
+ * recorded outcome, or recorded a failure. Resending repeats that answer, so
+ * the request is dropped, but the outcome is still not known.
+ */
+export function failedEarlier(error: unknown): boolean {
+  const reply = replyOf(error);
+  return (
+    reply?.status === 409 && replyCode(reply) === "OPERATION_FAILED_EARLIER"
   );
 }
 
 export function hasServerAnswer(error: unknown): boolean {
-  if (!error || typeof error !== "object") return false;
-  const reply = (
-    typeof (error as { status?: unknown }).status === "number"
-      ? error
-      : (error as { response?: unknown }).response
-  ) as { status?: unknown } | null | undefined;
+  const reply = replyOf(error);
   if (typeof reply?.status !== "number") return false;
   // A 409 OPERATION_IN_PROGRESS means the server still holds this request id:
   // the attach may yet land, so it is no answer and the same request is sent
   // again (admin-money-operations.service.ts, the replay path).
   if (operationInProgress(reply)) return false;
+  // A 401 (session expired) or a 403 with no operation code is the guard in
+  // front of the service: it never read this request's stored run, so the
+  // first send may still have landed. Keep the request (#7459 review 3).
+  if (reply.status === 401) return false;
+  if (reply.status === 403 && replyCode(reply) === undefined) return false;
   return reply.status >= 400 && reply.status < 500;
 }

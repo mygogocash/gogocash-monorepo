@@ -93,7 +93,12 @@ export default function UnclaimedPage() {
   } | null>(null);
   /** Attaches with no clear answer, one line per order, until a re-read drops the order. */
   const [unsettled, setUnsettled] = useState<
-    { id: string; words: string; inPanel: boolean; body: AttachBody }[]
+    {
+      id: string;
+      words: string;
+      inPanel: boolean;
+      body: AttachBody | null;
+    }[]
   >([]);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const outcomeRef = useRef<HTMLDivElement>(null);

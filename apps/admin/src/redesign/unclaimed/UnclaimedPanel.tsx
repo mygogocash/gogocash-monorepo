@@ -31,7 +31,7 @@ type Props = {
     id: string,
     words: string,
     inPanel: boolean,
-    body: AttachBody,
+    body: AttachBody | null,
   ) => void;
   onListChanged: () => Promise<void>;
   /** The open order's attach that got no clear answer, if any. */
