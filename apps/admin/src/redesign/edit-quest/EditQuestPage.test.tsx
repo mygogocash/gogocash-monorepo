@@ -603,10 +603,15 @@ describe("EditQuestPage: Save", () => {
       await screen.findByText(/The quest could not be read again/);
       expect(field("Name").disabled).toBe(true);
       expect(saveButton().disabled).toBe(true);
+      // The list holds the save by the time the connection is back.
+      api.list.mockResolvedValue([
+        quest({ name: "GGQ January 2027!", campaign_revision: 4 }),
+      ]);
     } finally {
       onlineManager.setOnline(true);
     }
-    // Back online, the held read goes out; once it is back, writes open.
+    // Back online, the held read goes out; once it is back with the save,
+    // writes open. A read without the save keeps them off (#7485 review).
     await waitFor(() => expect(field("Name").disabled).toBe(false));
   });
 
@@ -913,6 +918,48 @@ describe("EditQuestPage: a save with no clear answer", () => {
 });
 
 describe("EditQuestPage: General, review round 7", () => {
+  it("given a rate limit on a date change, then the quest started > the wait ends without sending, and Undo is offered", async () => {
+    const user = userEvent.setup();
+    const client = appClient();
+    renderPage(client);
+    await waitFor(() => expect(field("Name").disabled).toBe(false));
+    fireEvent.change(field("Starts"), {
+      target: { value: "2027-01-02T00:00" },
+    });
+    await user.type(field("Name"), "!");
+    api.save.mockRejectedValueOnce(
+      Object.assign(new Error("Too many requests"), {
+        isAxiosError: true,
+        response: {
+          status: 429,
+          data: { message: "Too many requests" },
+          headers: { "retry-after": "1" },
+        },
+      }),
+    );
+    await user.click(saveButton());
+    await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
+    api.effective.mockResolvedValue(
+      caps({ can_edit_campaign_economics: false }),
+    );
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+    expect(
+      await screen.findByRole(
+        "button",
+        { name: "Undo the date and link changes" },
+        { timeout: 3000 },
+      ),
+    ).toBeTruthy();
+    // The wait ends (the fields open again) without a second send.
+    await waitFor(() => expect(field("Name").disabled).toBe(false), {
+      timeout: 3000,
+    });
+    expect(api.save).toHaveBeenCalledTimes(1);
+    expect(field("Name").value).toBe("GGQ January 2027!");
+  });
+
   it("given a date changed, then the quest started > Save waits until the date change is undone, the name kept", async () => {
     const user = userEvent.setup();
     api.save.mockResolvedValue(
