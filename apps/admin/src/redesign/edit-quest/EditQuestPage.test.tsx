@@ -107,10 +107,14 @@ function caps(
   } as unknown as QuestEffectiveTasksResponse;
 }
 
-function httpError(status: number, message: string) {
+function httpError(status: number, message: string, code?: string) {
   return Object.assign(new Error(message), {
     isAxiosError: true,
-    response: { status, data: { message }, headers: {} },
+    response: {
+      status,
+      data: code === undefined ? { message } : { message, code },
+      headers: {},
+    },
   });
 }
 
@@ -420,7 +424,11 @@ describe("EditQuestPage: Save", () => {
   it("given a conflict > Reload, then the latest is shown and nothing older is sent", async () => {
     const user = userEvent.setup();
     api.save.mockRejectedValue(
-      httpError(409, "The quest changed since you opened it."),
+      httpError(
+        409,
+        "The quest changed since you opened it.",
+        "QUEST_CONFIG_REVISION_CONFLICT",
+      ),
     );
     renderPage();
     await waitFor(() => expect(field("Name").disabled).toBe(false));
@@ -451,7 +459,11 @@ describe("EditQuestPage: Save", () => {
   it("given a conflict and Reload reads the same copy > the conflict stays, nothing is sent", async () => {
     const user = userEvent.setup();
     api.save.mockRejectedValue(
-      httpError(409, "The quest changed since you opened it."),
+      httpError(
+        409,
+        "The quest changed since you opened it.",
+        "QUEST_CONFIG_REVISION_CONFLICT",
+      ),
     );
     renderPage();
     await waitFor(() => expect(field("Name").disabled).toBe(false));

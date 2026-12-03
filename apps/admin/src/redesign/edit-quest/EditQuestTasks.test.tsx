@@ -237,10 +237,14 @@ function caps(
   return answer;
 }
 
-function httpError(status: number, message: string) {
+function httpError(status: number, message: string, code?: string) {
   return Object.assign(new Error(message), {
     isAxiosError: true,
-    response: { status, data: { message }, headers: {} },
+    response: {
+      status,
+      data: code === undefined ? { message } : { message, code },
+      headers: {},
+    },
   });
 }
 
@@ -744,7 +748,11 @@ describe("EditQuestPage: Tasks, Save", () => {
 
   it("given a conflict > the server's words and Reload, which reads again", async () => {
     api.saveTasks.mockRejectedValue(
-      httpError(409, "Quest task configuration changed. Reload and try again."),
+      httpError(
+        409,
+        "Quest task configuration changed. Reload and try again.",
+        "QUEST_CONFIG_REVISION_CONFLICT",
+      ),
     );
     renderPage();
     const form = await openForm();
@@ -789,9 +797,40 @@ describe("EditQuestPage: Tasks, Save", () => {
     expect((saveTasks(form) as HTMLButtonElement).disabled).toBe(false);
   });
 
+  it("given a 409 that refuses the change itself (settings frozen) > Save is not held for a newer copy, and Reload clears it (#7485 review)", async () => {
+    api.saveTasks.mockRejectedValue(
+      httpError(
+        409,
+        "Quest economics became frozen while saving. Reload and create a new revision.",
+        "QUEST_TASK_CONFIG_FROZEN",
+      ),
+    );
+    renderPage();
+    const form = await openForm();
+    await userEvent.type(
+      within(form).getByLabelText(/^Max awards per member/),
+      "3",
+    );
+    await userEvent.click(saveTasks(form));
+    const reload = await within(form).findByRole("button", { name: "Reload" });
+    // Nothing about the copy was wrong: Save waits only on the change.
+    expect((saveTasks(form) as HTMLButtonElement).disabled).toBe(false);
+    await userEvent.click(reload);
+    await waitFor(() =>
+      expect(within(form).queryByRole("button", { name: "Reload" })).toBeNull(),
+    );
+    expect(
+      within(form).queryByText(/still the copy the save was refused on/),
+    ).toBeNull();
+  });
+
   it("given a conflict and Reload's read fails > the conflict stays and says why", async () => {
     api.saveTasks.mockRejectedValue(
-      httpError(409, "Quest task configuration changed. Reload and try again."),
+      httpError(
+        409,
+        "Quest task configuration changed. Reload and try again.",
+        "QUEST_CONFIG_REVISION_CONFLICT",
+      ),
     );
     renderPage();
     const form = await openForm();
