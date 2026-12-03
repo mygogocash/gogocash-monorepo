@@ -1,14 +1,20 @@
 // @vitest-environment happy-dom
+import React from "react";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { makeQueryClient } from "@/lib/query/queryClient";
+import { questListQueryKey } from "@/lib/query/questQueries";
 import type { ResponseQuestDate } from "@/types/quest";
 
 import {
+  noteUnread,
   noteWriteFailure,
   releaseWrite,
   settleWrites,
   useHeldWrite,
+  useNeedsRead,
   type HeldWrite,
 } from "./editQuestHeld";
 
@@ -58,5 +64,33 @@ describe("editQuestHeld", () => {
     expect(result.current).not.toBeNull();
     act(() => releaseWrite("q1", result.current as HeldWrite));
     expect(result.current).toBeNull();
+  });
+
+  it("a read after the list query was dropped and made again ends the unread lock", async () => {
+    const client = makeQueryClient();
+    let rows: ResponseQuestDate[] = [BASE];
+    const read = () =>
+      client.fetchQuery({
+        queryKey: questListQueryKey,
+        queryFn: async () => rows,
+        staleTime: 0,
+      });
+    await read();
+    await read();
+    const { result } = renderHook(() => useNeedsRead("q1"), {
+      wrapper: ({ children }: { children: React.ReactNode }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    });
+    act(() => noteUnread(client, "q1"));
+    expect(result.current).toBe(true);
+    // The cache drops the list; the new query starts its count again.
+    act(() => client.removeQueries({ queryKey: questListQueryKey }));
+    expect(result.current).toBe(true);
+    rows = [{ ...BASE }];
+    await act(async () => {
+      await read();
+    });
+    expect(result.current).toBe(false);
   });
 });

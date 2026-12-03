@@ -2,6 +2,7 @@
 
 import { QUEST_MEDIA_MAX_UPLOAD_BYTES } from "@gogocash/contracts";
 import {
+  type QueryClient,
   useIsMutating,
   useMutation,
   useQuery,
@@ -29,7 +30,10 @@ import {
   saveQuestCampaign,
 } from "@/lib/query/questQueries";
 import { isSuperadminApiRole } from "@/lib/rbac/roles";
-import type { ResponseQuestDate } from "@/types/quest";
+import type {
+  QuestEffectiveTasksResponse,
+  ResponseQuestDate,
+} from "@/types/quest";
 
 import PageHeader from "../PageHeader";
 import BilingualFields from "../ui/BilingualFields";
@@ -47,14 +51,17 @@ import EditQuestReadAgain from "./EditQuestReadAgain";
 import EditQuestRewardsStep from "./EditQuestRewards";
 import EditQuestTasksStep, { EDIT_QUEST_WRITES } from "./EditQuestTasks";
 import {
+  clearUnsure,
   heldNoticeShown,
   noteUnread,
+  noteUnsure,
   noteWriteFailure,
   readQuestsAgain,
   releaseWrite,
   settleWrites,
   useHeldWrite,
   useNeedsRead,
+  useUnsureWrite,
   type HeldWrite,
 } from "./editQuestHeld";
 import {
@@ -108,6 +115,43 @@ const campaignRequests = new Map<string, QuestCampaignRequest>();
  * share links once it has started, and the pictures when presentation is
  * frozen.
  */
+/** The quest's revisions each capabilities read began on, per query client. */
+const capsRevisions = new WeakMap<QueryClient, Map<string, string | null>>();
+
+function revisionOf(
+  quest: ResponseQuestDate | null | undefined,
+): string | null {
+  return quest
+    ? `${quest.campaign_revision ?? ""}:${quest.config_revision ?? ""}`
+    : null;
+}
+
+/**
+ * Reads the capabilities, and notes the revision the list showed when the
+ * read began. The note is made when the answer comes back, so a read still
+ * out leaves the older note, and the step stays closed until it lands.
+ */
+async function readCaps(
+  queryClient: QueryClient,
+  questId: string,
+): Promise<QuestEffectiveTasksResponse> {
+  const rows = queryClient.getQueryData<ResponseQuestDate[]>(questListQueryKey);
+  const revision = revisionOf(rows?.find((row) => row._id === questId));
+  const answer = await fetchQuestEffectiveTasks(questId);
+  const reads =
+    capsRevisions.get(queryClient) ?? new Map<string, string | null>();
+  capsRevisions.set(queryClient, reads);
+  reads.set(questId, revision);
+  return answer;
+}
+
+function capsReadOn(
+  queryClient: QueryClient,
+  questId: string,
+): string | null | undefined {
+  return capsRevisions.get(queryClient)?.get(questId);
+}
+
 export default function EditQuestPage({ questId }: { questId: string }) {
   const { apiRole, can, canChangeGlobalSetting } = usePermissions();
   // A quest runs in every market: a head-office setting (#5326). A region
@@ -127,13 +171,23 @@ export default function EditQuestPage({ questId }: { questId: string }) {
   });
   const quest = listQ.data?.find((row) => row._id === questId) ?? null;
 
+  const queryClient = useQueryClient();
   const capsQ = useQuery({
     queryKey: questEffectiveTasksQueryKey(questId),
-    queryFn: () => fetchQuestEffectiveTasks(questId),
+    queryFn: () => readCaps(queryClient, questId),
     enabled: mayWrite && quest !== null,
     refetchOnMount: "always",
     staleTime: 0,
   });
+  // A read of the list alone (a Check, Read again) can bring a newer
+  // revision than the capabilities were read on: nothing is written until
+  // they are read again for it (#7485 review).
+  const capsBehind =
+    capsQ.isSuccess && capsReadOn(queryClient, questId) !== revisionOf(quest);
+  const refetchCaps = capsQ.refetch;
+  useEffect(() => {
+    if (capsBehind && !capsQ.isFetching) void refetchCaps();
+  }, [capsBehind, capsQ.isFetching, refetchCaps]);
 
   const header = (
     <PageHeader
@@ -183,7 +237,7 @@ export default function EditQuestPage({ questId }: { questId: string }) {
     const capsPending =
       mayWrite &&
       !capsQ.isError &&
-      !(capsQ.isFetchedAfterMount && capsQ.isSuccess);
+      (!(capsQ.isFetchedAfterMount && capsQ.isSuccess) || capsBehind);
     const capsError = capsQ.isError ? capsQ.error : null;
     const capsMissing = capsQ.isSuccess && !capsQ.data?.capabilities;
     body = (
@@ -288,12 +342,19 @@ function GeneralEditor({
   // is, the fields show what was sent and every write on the quest is off.
   const held = useHeldWrite(quest._id);
   const heldHere = held?.step === "general" ? (held as GeneralWrite) : null;
+  // A Check that found a new picture it cannot attribute keeps the change
+  // and the doubt in the shared store, so a revisit shows both again.
+  const unsureWrite = useUnsureWrite(quest._id);
+  const unsureHere =
+    unsureWrite?.step === "general" ? (unsureWrite as GeneralWrite) : null;
   // The draft is judged against the quest as it was opened. A re-read that
   // brings someone else's save follows it while nothing is typed; with an
   // edit in progress, saving waits until the admin starts from the latest.
-  const [base, setBase] = useState(() => heldHere?.base ?? quest);
+  const [base, setBase] = useState(
+    () => heldHere?.base ?? unsureHere?.base ?? quest,
+  );
   const [draft, setDraft] = useState<EditQuestGeneral>(
-    () => heldHere?.draft ?? generalFromQuest(quest),
+    () => heldHere?.draft ?? unsureHere?.draft ?? generalFromQuest(quest),
   );
   // A save sent before a revisit can fail after it: the hold then appears
   // here, and the fields take what it sent, so what shows is what Send it
@@ -314,21 +375,23 @@ function GeneralEditor({
   const needsRead = useNeedsRead(quest._id);
   // The save landed or not, but the page cannot tell whose picture is
   // stored now: it keeps the change and says so.
-  const [unsure, setUnsure] = useState(false);
+  const unsure = unsureHere !== null;
   const [checking, setChecking] = useState(false);
   const [checked, setChecked] = useState<string | null>(null);
-  const [focusOn, setFocusOn] = useState<"done" | "checked" | "stale" | null>(
-    null,
-  );
+  const [focusOn, setFocusOn] = useState<
+    "done" | "checked" | "stale" | "heading" | null
+  >(null);
   const doneRef = useRef<HTMLDivElement>(null);
   const checkedRef = useRef<HTMLDivElement>(null);
   const staleRef = useRef<HTMLParagraphElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (focusOn === null) return;
     const target = {
       done: doneRef,
       checked: checkedRef,
       stale: staleRef,
+      heading: headingRef,
     }[focusOn].current;
     // The target can arrive a render later (the stale line waits for the
     // list read to reach the page): keep asking until it is there.
@@ -369,14 +432,14 @@ function GeneralEditor({
       // Read the quest and its capabilities again before saying it worked:
       // a schedule change rotates task identities on the server. The answer
       // to the save stands on its own: a failed read must not undo it.
-      const [rows] = await Promise.all([
-        readQuestsAgain(queryClient),
-        queryClient
-          .invalidateQueries({
-            queryKey: questEffectiveTasksQueryKey(sent.base._id),
-          })
-          .catch(() => undefined),
-      ]);
+      // The capabilities are read after the list, so they answer for the
+      // revision the list now shows.
+      const rows = await readQuestsAgain(queryClient);
+      await queryClient
+        .invalidateQueries({
+          queryKey: questEffectiveTasksQueryKey(sent.base._id),
+        })
+        .catch(() => undefined);
       return { saved, rows };
     },
     onMutate: () => {
@@ -457,7 +520,14 @@ function GeneralEditor({
       writing ||
       needsRead ||
       (held !== null && held !== heldHere) ||
-      (!heldHere && stale);
+      (!heldHere && stale) ||
+      // A refused save (a rate limit) went on revisions read since moved on
+      // by another step's save: resending it would be refused as out of
+      // date. The wait ends and the rebased draft waits for Save (#7485
+      // review). A held save keeps its own body.
+      (!heldHere &&
+        save.variables !== undefined &&
+        questMoved(save.variables.base, quest));
     if (blocked) {
       if (!heldHere && save.isError) save.reset();
       return;
@@ -492,9 +562,11 @@ function GeneralEditor({
       setFocusOn("checked");
       return;
     }
+    const outcome = generalOutcome(write, latest);
+    // The doubt is stored before the hold goes, so no render shows neither.
+    if (outcome === "unsure") noteUnsure(write.base._id, write);
     releaseWrite(write.base._id, write);
     save.reset();
-    const outcome = generalOutcome(write, latest);
     if (outcome === "saved") {
       setBase(latest);
       setDraft(generalFromQuest(latest));
@@ -514,7 +586,6 @@ function GeneralEditor({
       );
       setFocusOn("checked");
     } else {
-      setUnsure(outcome === "unsure");
       setFocusOn("stale");
     }
   }
@@ -525,12 +596,14 @@ function GeneralEditor({
   }
 
   function startFromLatest() {
-    setUnsure(false);
+    clearUnsure(quest._id);
     setBase(quest);
     setDraft(generalFromQuest(quest));
     setAttempted(false);
     setChecked(null);
     save.reset();
+    // The notice and its button go: focus the step's heading (#7484 review).
+    setFocusOn("heading");
   }
 
   return (
@@ -577,7 +650,11 @@ function GeneralEditor({
       ) : null}
 
       <section className="flex flex-col gap-3">
-        <h2 className="text-ggc-card-title text-ggc-ink m-0 font-bold">
+        <h2
+          ref={headingRef}
+          tabIndex={-1}
+          className="text-ggc-card-title text-ggc-ink m-0 font-bold"
+        >
           General
         </h2>
         <p className="text-ggc-body text-ggc-ink-muted m-0">

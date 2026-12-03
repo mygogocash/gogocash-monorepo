@@ -355,17 +355,62 @@ export function brandWords(
   return getOfferDisplayName(offers.get(task.offer), "Brand not in the list");
 }
 
-/** What the member reads: the English line, else Thai, else the brand default. */
+/**
+ * What the member reads: the English line the save sends, else the Thai
+ * one. Each language falls back to the brand's own default exactly as the
+ * save's payload does (`buildQuestTaskPayloads`), so a brand task with Thai
+ * wording and a blank English line shows the English default it will store
+ * (#7485 review).
+ */
 export function customerWords(
   task: TaskDraft,
   offers: ReadonlyMap<string, OfferLike>,
 ): string {
-  const own = task.wording_en?.trim() || task.wording_th?.trim();
-  if (own) return own;
-  if (task.task_type === "brand_purchase" && task.offer) {
-    return defaultQuestTaskWording(offers.get(task.offer), "en") || "—";
-  }
-  return "—";
+  const brandDefault = (locale: "en" | "th") =>
+    task.task_type === "brand_purchase" && task.offer
+      ? defaultQuestTaskWording(offers.get(task.offer), locale)
+      : "";
+  const en =
+    (task.wording_en?.trim() ?? task.wording?.trim() ?? "") ||
+    brandDefault("en");
+  const th = task.wording_th?.trim() || brandDefault("th");
+  return en || th || "—";
+}
+
+/** Who can earn and the per-user caps, as a save compares them. */
+function eligibilityComparable(draft: EditQuestTasks): string {
+  return JSON.stringify({
+    audience: draft.audience,
+    tierIds: [...draft.tierIds].sort(),
+    maxAwards: capComparable(draft.maxAwards),
+    maxReferrals: capComparable(draft.maxReferrals),
+  });
+}
+
+/** True when the draft changes who can earn or a per-user cap. */
+export function eligibilityChanged(
+  draft: EditQuestTasks,
+  quest: ResponseQuestDate,
+): boolean {
+  return (
+    eligibilityComparable(draft) !==
+    eligibilityComparable(tasksFromQuest(quest))
+  );
+}
+
+/** The draft with who can earn and the caps put back as stored; tasks kept. */
+export function withStoredEligibility(
+  draft: EditQuestTasks,
+  quest: ResponseQuestDate,
+): EditQuestTasks {
+  const stored = tasksFromQuest(quest);
+  return {
+    ...draft,
+    audience: stored.audience,
+    tierIds: stored.tierIds,
+    maxAwards: stored.maxAwards,
+    maxReferrals: stored.maxReferrals,
+  };
 }
 
 /** Counts the quest's own task list, switched-off tasks included; backup brands are not tasks. */
