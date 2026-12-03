@@ -108,10 +108,11 @@ function picturesMoved(
 
 /**
  * What a read made after an unclear save says about it: `notSaved` when this
- * step's fields have not moved since the save's base (another step's save
- * moves only the revisions); `saved` when they moved and now hold exactly
- * the words and dates sent; `other` when they moved to something else, so
- * someone else saved (perhaps as well).
+ * step's fields (words, dates and stored pictures) have not moved since the
+ * save's base; `saved` when they moved, hold exactly the words and dates
+ * sent, and every picture the save carried now has a new stored address;
+ * `other` when they moved to something else, so someone else saved (perhaps
+ * as well).
  */
 export function generalOutcome(
   sent: { base: ResponseQuestDate; draft: EditQuestGeneral },
@@ -121,7 +122,15 @@ export function generalOutcome(
     generalTextChanged(generalFromQuest(sent.base), latest) ||
     picturesMoved(sent.base, latest);
   if (!questMoved(sent.base, latest) || !ownMoved) return "notSaved";
-  return generalTextChanged(sent.draft, latest) ? "other" : "saved";
+  if (generalTextChanged(sent.draft, latest)) return "other";
+  // A picture is stored under a new address, so a picked file that left its
+  // slot as it was did not go through, whatever else moved.
+  const pictureKept = QUEST_BANNER_FIELDS.some(
+    (field) =>
+      sent.draft.banners[field.draftKey] instanceof File &&
+      (sent.base[field.slotKey] ?? "") === (latest[field.slotKey] ?? ""),
+  );
+  return pictureKept ? "other" : "saved";
 }
 
 export type GeneralField = "name" | "startDate" | "endDate";
