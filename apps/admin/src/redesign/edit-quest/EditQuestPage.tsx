@@ -46,14 +46,17 @@ import { isRefusal } from "../ui/refusal";
 import EditQuestReadAgain from "./EditQuestReadAgain";
 import EditQuestTasksStep, { EDIT_QUEST_WRITES } from "./EditQuestTasks";
 import {
+  clearUnsure,
   heldNoticeShown,
   noteUnread,
+  noteUnsure,
   noteWriteFailure,
   readQuestsAgain,
   releaseWrite,
   settleWrites,
   useHeldWrite,
   useNeedsRead,
+  useUnsureWrite,
   type HeldWrite,
 } from "./editQuestHeld";
 import {
@@ -272,12 +275,19 @@ function GeneralEditor({
   // is, the fields show what was sent and every write on the quest is off.
   const held = useHeldWrite(quest._id);
   const heldHere = held?.step === "general" ? (held as GeneralWrite) : null;
+  // A Check that found a new picture it cannot attribute keeps the change
+  // and the doubt in the shared store, so a revisit shows both again.
+  const unsureWrite = useUnsureWrite(quest._id);
+  const unsureHere =
+    unsureWrite?.step === "general" ? (unsureWrite as GeneralWrite) : null;
   // The draft is judged against the quest as it was opened. A re-read that
   // brings someone else's save follows it while nothing is typed; with an
   // edit in progress, saving waits until the admin starts from the latest.
-  const [base, setBase] = useState(() => heldHere?.base ?? quest);
+  const [base, setBase] = useState(
+    () => heldHere?.base ?? unsureHere?.base ?? quest,
+  );
   const [draft, setDraft] = useState<EditQuestGeneral>(
-    () => heldHere?.draft ?? generalFromQuest(quest),
+    () => heldHere?.draft ?? unsureHere?.draft ?? generalFromQuest(quest),
   );
   // A save sent before a revisit can fail after it: the hold then appears
   // here, and the fields take what it sent, so what shows is what Send it
@@ -298,21 +308,23 @@ function GeneralEditor({
   const needsRead = useNeedsRead(quest._id);
   // The save landed or not, but the page cannot tell whose picture is
   // stored now: it keeps the change and says so.
-  const [unsure, setUnsure] = useState(false);
+  const unsure = unsureHere !== null;
   const [checking, setChecking] = useState(false);
   const [checked, setChecked] = useState<string | null>(null);
-  const [focusOn, setFocusOn] = useState<"done" | "checked" | "stale" | null>(
-    null,
-  );
+  const [focusOn, setFocusOn] = useState<
+    "done" | "checked" | "stale" | "heading" | null
+  >(null);
   const doneRef = useRef<HTMLDivElement>(null);
   const checkedRef = useRef<HTMLDivElement>(null);
   const staleRef = useRef<HTMLParagraphElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (focusOn === null) return;
     const target = {
       done: doneRef,
       checked: checkedRef,
       stale: staleRef,
+      heading: headingRef,
     }[focusOn].current;
     // The target can arrive a render later (the stale line waits for the
     // list read to reach the page): keep asking until it is there.
@@ -476,9 +488,11 @@ function GeneralEditor({
       setFocusOn("checked");
       return;
     }
+    const outcome = generalOutcome(write, latest);
+    // The doubt is stored before the hold goes, so no render shows neither.
+    if (outcome === "unsure") noteUnsure(write.base._id, write);
     releaseWrite(write.base._id, write);
     save.reset();
-    const outcome = generalOutcome(write, latest);
     if (outcome === "saved") {
       setBase(latest);
       setDraft(generalFromQuest(latest));
@@ -498,7 +512,6 @@ function GeneralEditor({
       );
       setFocusOn("checked");
     } else {
-      setUnsure(outcome === "unsure");
       setFocusOn("stale");
     }
   }
@@ -509,12 +522,14 @@ function GeneralEditor({
   }
 
   function startFromLatest() {
-    setUnsure(false);
+    clearUnsure(quest._id);
     setBase(quest);
     setDraft(generalFromQuest(quest));
     setAttempted(false);
     setChecked(null);
     save.reset();
+    // The notice and its button go: focus the step's heading (#7484 review).
+    setFocusOn("heading");
   }
 
   return (
@@ -561,7 +576,11 @@ function GeneralEditor({
       ) : null}
 
       <section className="flex flex-col gap-3">
-        <h2 className="text-ggc-card-title text-ggc-ink m-0 font-bold">
+        <h2
+          ref={headingRef}
+          tabIndex={-1}
+          className="text-ggc-card-title text-ggc-ink m-0 font-bold"
+        >
           General
         </h2>
         <p className="text-ggc-body text-ggc-ink-muted m-0">
