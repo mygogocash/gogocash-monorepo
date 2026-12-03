@@ -85,8 +85,12 @@ export function generalScheduleChanged(
   quest: ResponseQuestDate,
 ): boolean {
   const stored = generalFromQuest(quest);
+  // As the save sends it: "null" or "undefined" typed in a link goes as an
+  // empty link, so it is no change to a stored empty one (#7485 review).
   return SCHEDULE_FIELDS.some(
-    (field) => draft[field].trim() !== stored[field].trim(),
+    (field) =>
+      sanitizeQuestCampaignText(draft[field]) !==
+      sanitizeQuestCampaignText(stored[field]),
   );
 }
 
