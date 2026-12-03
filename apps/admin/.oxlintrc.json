@@ -26,7 +26,8 @@
     // src/lib/lintContract.test.ts proves each rule still fails its fixture.
     // purity also flags a bare new Date(), which ESLint's port did not: admin
     // runs no React Compiler, so a clock read during render is not cached, and
-    // each read admin keeps carries a disable comment with its reason.
+    // each read admin keeps carries a disable comment with its reason, or, in
+    // a founder-locked file, the override below.
     "react/purity": "error",
     "react/refs": "error",
     "react/set-state-in-effect": "error",
@@ -42,11 +43,18 @@
   },
   "overrides": [
     {
-      // Matches the founder-locked glob **/referral/**, so #7420 leaves it
-      // unedited. Its one purity finding reads the clock on purpose
-      // (BonusPeriodSection's `now: new Date()`); a line directive can
-      // replace this override in the next founder-reviewed PR there.
-      "files": ["src/components/referral/BonusPeriodSection.tsx"],
+      // Founder-locked files, so #7420 leaves them unedited. BonusPeriodSection
+      // matches **/referral/**. MemberReferralsPage matches **/*referral* once
+      // case is ignored; scripts/risk-tier.mjs matches case-sensitively and
+      // misses it (lesson 2026-11-11). Each has one purity finding that reads
+      // the clock on purpose: BonusPeriodSection's `now: new Date()`, and the
+      // `new Date()` that MemberReferralsPage counts its joined-date filter
+      // back from. A line directive can replace this override in the next
+      // founder-reviewed PR in each file.
+      "files": [
+        "src/components/referral/BonusPeriodSection.tsx",
+        "src/redesign/member/MemberReferralsPage.tsx"
+      ],
       "rules": { "react/purity": "off" }
     }
   ]
