@@ -809,6 +809,12 @@ describe("EditQuestPage: a save with no clear answer", () => {
     const refusal = await screen.findByText(/Super Admin only\./, {
       selector: "[role='alert']",
     });
+    // Said once, by the page's own list line (#7485 review).
+    expect(
+      screen.queryAllByText(/Super Admin only\./, {
+        selector: "[role='alert']",
+      }),
+    ).toHaveLength(1);
     // Checking again cannot change a refusal (#7489 review).
     expect(
       screen.queryByRole("button", { name: "Check if it was saved" }),

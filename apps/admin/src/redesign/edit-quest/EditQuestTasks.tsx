@@ -29,7 +29,6 @@ import Button from "../ui/Button";
 import ErrorLine from "../ui/ErrorLine";
 import FormField from "../ui/FormField";
 import Notice from "../ui/Notice";
-import RefusalLine from "../ui/RefusalLine";
 import SortableList from "../ui/SortableList";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
@@ -182,12 +181,20 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
     "done" | "checked" | "stale" | "refused" | null
   >(null);
   // A Check or Reload read the server refused (403): trying it again cannot
-  // change the answer, so its words show with no Check or Reload, and the
-  // save stays held (#7489 review).
+  // change the answer, so there is no Check or Reload, and the save stays
+  // held (#7489 review).
   const [readRefused, setReadRefused] = useState<{ error: unknown } | null>(
     null,
   );
-  const refusedRef = useRef<HTMLParagraphElement>(null);
+  // The page already draws the list read's refusal: focus goes to it, so the
+  // words are said once (#7485 review).
+  const refusedRef = {
+    get current() {
+      return document.querySelector<HTMLElement>(
+        "[data-list-refusal] [role='alert']",
+      );
+    },
+  };
   const doneRef = useRef<HTMLDivElement>(null);
   const checkedRef = useRef<HTMLDivElement>(null);
   const staleRef = useRef<HTMLParagraphElement>(null);
@@ -634,13 +641,6 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
             </Notice>
           ) : null}
         </div>
-        {readRefused ? (
-          <RefusalLine
-            ref={refusedRef}
-            error={readRefused.error}
-            about="Could not read the quest."
-          />
-        ) : null}
         {editable && locks.tasks ? (
           <Notice tone="rule">
             The quest's earning window has closed, so its tasks are locked.
