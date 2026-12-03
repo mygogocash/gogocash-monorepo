@@ -110,14 +110,15 @@ function picturesMoved(
  * What a read made after an unclear save says about it: `notSaved` when this
  * step's fields (words, dates and stored pictures) have not moved since the
  * save's base; `saved` when they moved, hold exactly the words and dates
- * sent, and every picture the save carried now has a new stored address;
+ * sent and the save carried no picture; `unsure` when it also carried
+ * pictures and each slot now holds a new address, which cannot say whose;
  * `other` when they moved to something else, so someone else saved (perhaps
  * as well).
  */
 export function generalOutcome(
   sent: { base: ResponseQuestDate; draft: EditQuestGeneral },
   latest: ResponseQuestDate,
-): "notSaved" | "saved" | "other" {
+): "notSaved" | "saved" | "unsure" | "other" {
   const ownMoved =
     generalTextChanged(generalFromQuest(sent.base), latest) ||
     picturesMoved(sent.base, latest);
@@ -125,12 +126,17 @@ export function generalOutcome(
   if (generalTextChanged(sent.draft, latest)) return "other";
   // A picture is stored under a new address, so a picked file that left its
   // slot as it was did not go through, whatever else moved.
-  const pictureKept = QUEST_BANNER_FIELDS.some(
+  const picked = QUEST_BANNER_FIELDS.filter(
+    (field) => sent.draft.banners[field.draftKey] instanceof File,
+  );
+  const pictureKept = picked.some(
     (field) =>
-      sent.draft.banners[field.draftKey] instanceof File &&
       (sent.base[field.slotKey] ?? "") === (latest[field.slotKey] ?? ""),
   );
-  return pictureKept ? "other" : "saved";
+  if (pictureKept) return "other";
+  // A new address proves a picture landed, not whose it is: another admin
+  // may have saved that slot first (#7484 review).
+  return picked.length > 0 ? "unsure" : "saved";
 }
 
 export type GeneralField = "name" | "startDate" | "endDate";

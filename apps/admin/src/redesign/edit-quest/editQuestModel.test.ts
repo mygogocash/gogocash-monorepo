@@ -103,7 +103,7 @@ describe("editQuestModel", () => {
     ).toBe("other");
   });
 
-  it("given a picture-only save > counts it saved only when that slot holds a new picture", () => {
+  it("given a picture-only save > never counts it saved: a new picture may be someone else's", () => {
     const base = { ...QUEST, banner_en: "https://media.example/old.png" };
     const file = new File(["x"], "hero.png", { type: "image/png" });
     const plain = generalFromQuest(base);
@@ -129,7 +129,7 @@ describe("editQuestModel", () => {
         banner_en: "https://media.example/new.png",
         campaign_revision: 4,
       }),
-    ).toBe("saved");
+    ).toBe("unsure");
   });
 
   it("locks everything when the capabilities are unknown", () => {
