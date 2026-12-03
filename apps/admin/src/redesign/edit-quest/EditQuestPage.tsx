@@ -55,6 +55,7 @@ import {
   unreadWords,
   clearUnsure,
   heldNoticeShown,
+  isRevisionConflict,
   noteUnread,
   noteUnsure,
   noteWriteFailure,
@@ -729,7 +730,7 @@ function GeneralEditor({
   // Reload or Start again from the latest goes on (#7489 review).
   const onRefusedCopy =
     save.variables !== undefined &&
-    describeError(save.error, { op: "write" }).kind === "conflict" &&
+    isRevisionConflict(save.error) &&
     !questMoved(save.variables.base, quest);
 
   const writing = useIsMutating({ mutationKey: EDIT_QUEST_WRITES }) > 0;
@@ -907,7 +908,11 @@ function GeneralEditor({
     // Save would be refused the same way: the conflict stays (#7485 review).
     const row = rows.find((item) => item._id === quest._id);
     const refusedOn = save.variables?.base;
-    if (refusedOn && (!row || !questMoved(refusedOn, row))) {
+    if (
+      refusedOn &&
+      isRevisionConflict(save.error) &&
+      (!row || !questMoved(refusedOn, row))
+    ) {
       setChecked(
         "The quest just read is still the copy the save was refused on, so the change is not saved yet. Reload again in a moment.",
       );

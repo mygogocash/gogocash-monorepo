@@ -4,7 +4,7 @@ import { useCallback, useSyncExternalStore } from "react";
 import { questListQueryKey } from "@/lib/query/questQueries";
 import type { ResponseQuestDate } from "@/types/quest";
 
-import { describeError } from "../ui/errorCases";
+import { describeError, errorFacts } from "../ui/errorCases";
 import { isRefusal } from "../ui/refusal";
 import { questMoved } from "./editQuestModel";
 
@@ -30,6 +30,19 @@ const listeners = new Set<() => void>();
 
 function emit(): void {
   for (const listener of listeners) listener();
+}
+
+/**
+ * True for a 409 that says the save was built on an older copy
+ * (QUEST_CONFIG_REVISION_CONFLICT). Other 409s, such as settings frozen once
+ * the quest started, refuse the change itself: removing it is enough, and no
+ * read is needed (#7485 review).
+ */
+export function isRevisionConflict(error: unknown): boolean {
+  return (
+    describeError(error, { op: "write" }).kind === "conflict" &&
+    errorFacts(error).code === "QUEST_CONFIG_REVISION_CONFLICT"
+  );
 }
 
 /** True for a failure that may still have saved: hold the write. */
