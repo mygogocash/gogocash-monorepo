@@ -4635,6 +4635,88 @@ test('devsecops gitleaks uses a pinned, redacted, deterministic HEAD baseline', 
   }
 });
 
+// The zizmor scan rides the gitleaks job rather than a job of its own: every
+// job starts its own runner, and this one already installs a pinned release
+// the same way (#7439).
+const ZIZMOR_SCAN_STEP = 'Workflow scan (zizmor, fails on High findings)';
+
+test('devsecops installs a pinned, checksummed zizmor and scans after the secret scan, and skips both when a lane push reuses the main verdict (#7439)', () => {
+  const gitleaks = jobBlock(read(DEVSECOPS), 'gitleaks');
+  const install = stepRunScript(gitleaks, 'Install zizmor');
+  assert.match(install, /^VERSION=1\.33\.1$/m, 'zizmor must stay pinned');
+  assert.match(
+    install,
+    /^curl -fsSL "https:\/\/github\.com\/zizmorcore\/zizmor\/releases\/download\/v\$\{VERSION\}\/zizmor-x86_64-unknown-linux-gnu\.tar\.gz" -o \/tmp\/zizmor\.tgz$/m,
+  );
+  assert.match(
+    install,
+    /^printf '%s  %s\\n' '3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43' \/tmp\/zizmor\.tgz \| sha256sum -c -$/m,
+    'the release archive must match its pinned SHA-256',
+  );
+  assert.ok(
+    install.indexOf('sha256sum -c -') < install.indexOf('tar -xzf /tmp/zizmor.tgz -C /tmp zizmor'),
+    'the archive must be checked before it is unpacked',
+  );
+
+  // The secret scan runs first, so a zizmor finding cannot keep it from running.
+  const names = [...gitleaks.matchAll(/^ {6}- name: (.+)$/gm)].map(([, name]) => name);
+  const order = ['Secret scan (commits reachable from HEAD)', 'Install zizmor', ZIZMOR_SCAN_STEP].map((name) =>
+    names.indexOf(name),
+  );
+  assert.ok(
+    order.every((at, index) => at !== -1 && (index === 0 || at > order[index - 1])),
+    `gitleaks job steps: ${names.join(' | ')}`,
+  );
+  for (const name of ['Install zizmor', ZIZMOR_SCAN_STEP]) {
+    const step = stepBlock(gitleaks, name);
+    assert.match(
+      step,
+      /^ {8}if: steps\.reuse\.outputs\.reused != 'true'$/m,
+      `${name} must skip when a lane push reuses the main verdict, as the other scan steps do`,
+    );
+    // zizmor runs --offline: it makes no network call and needs no token.
+    assert.doesNotMatch(step, /^ {8}env:|secrets\.|github\.token/m, `${name} must hold no token`);
+  }
+});
+
+test('the zizmor step gives zizmor every active workflow file, and fails before zizmor runs when there is none (#7439)', () => {
+  // zizmor 1.33.1 collects nothing from .depot/workflows given as a directory
+  // (exit 3, "no inputs collected"): it looks for .github/workflows inside
+  // it. So the step lists the files itself.
+  const script = workflowStepScript(read(DEVSECOPS), ZIZMOR_SCAN_STEP);
+  const root = mkdtempSync(join(tmpdir(), 'zizmor-step-'));
+  try {
+    const bin = join(root, 'bin');
+    const argvFile = join(root, 'argv');
+    mkdirSync(bin);
+    writeFileSync(join(bin, 'zizmor'), `#!/bin/bash\nprintf '%s\\n' "$@" > ${JSON.stringify(argvFile)}\n`);
+    chmodSync(join(bin, 'zizmor'), 0o755);
+    const env = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
+
+    const scan = spawnSync('bash', ['-c', script], { cwd: repoRoot, env, encoding: 'utf8' });
+    assert.equal(scan.status, 0, scan.stderr);
+    const argv = readFileSync(argvFile, 'utf8').trimEnd().split('\n');
+    // --no-config: no file in the tree can turn an audit off.
+    // --no-ignores: no "# zizmor: ignore[...]" comment silences a finding.
+    // Without it, one comment in a low-tier .github/workflows change could
+    // clear a High finding and automerge. Only an edit to this step can.
+    // --strict-collection: a file zizmor cannot parse fails the step instead
+    // of being skipped with a warning.
+    assert.deepEqual(argv.slice(0, 6), ['--offline', '--no-config', '--no-ignores', '--strict-collection', '--min-severity', 'high']);
+    assert.deepEqual(argv.slice(6).sort(), activeWorkflowFiles().sort());
+
+    rmSync(argvFile);
+    const empty = join(root, 'empty');
+    mkdirSync(empty);
+    const none = spawnSync('bash', ['-c', script], { cwd: empty, env, encoding: 'utf8' });
+    assert.equal(none.status, 1, none.stderr);
+    assert.match(none.stdout, /^::error::No workflow file to scan/m);
+    assert.equal(existsSync(argvFile), false, 'zizmor must not run with no input');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 /**
  * Every Trivy exception that has been reviewed and accepted, keyed by CVE.
  *
@@ -5136,6 +5218,28 @@ test('images.yml > Depot CI GHCR login > requires PAT secret, never GITHUB_TOKEN
     /username:\s*\$\{\{\s*secrets\.GHCR_USERNAME\s*!=\s*''\s*&&\s*secrets\.GHCR_USERNAME\s*\|\|\s*github\.actor\s*\}\}/,
     'username must be the PAT owner (GHCR_USERNAME or github.actor), not the org slug alone',
   );
+});
+
+test('images.yml grants id-token and packages to the publish job only, and repin-preview takes contents: read (#7439)', () => {
+  // zizmor excessive-permissions (High): a workflow-level grant reaches every
+  // job. These two reached repin-preview, which holds the Railway preview
+  // write token and needs neither.
+  const raw = read(IMAGES);
+  const jobsAt = raw.search(/^jobs:\s*$/m);
+  const topLevel = /^permissions:\n((?: {2}\S.*\n)+)/m.exec(raw.slice(0, jobsAt))?.[1] ?? '';
+  assert.deepEqual(
+    topLevel.split('\n').map((line) => line.trim()).filter(Boolean),
+    ['contents: read'],
+  );
+  // A new job must be added here on purpose, with its grants.
+  const jobs = [...raw.slice(jobsAt).matchAll(/^ {2}([a-zA-Z0-9_-]+):\s*$/gm)].map(([, job]) => job);
+  assert.deepEqual(jobs, ['publish', 'repin-preview']);
+  assert.deepEqual(jobPermissions(rawJobBlock(raw, 'publish')), [
+    'contents: read',
+    'id-token: write',
+    'packages: write',
+  ]);
+  assert.equal(jobPermissions(rawJobBlock(raw, 'repin-preview')), null, 'repin-preview must take the workflow level');
 });
 
 test('images scan immutable candidates before exact-digest lane promotion', () => {
