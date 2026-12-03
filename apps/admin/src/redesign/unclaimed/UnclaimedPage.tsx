@@ -1,0 +1,436 @@
+"use client";
+
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+
+import { usePermissions } from "@/hooks/usePermissions";
+import { isAdminApiConfigured } from "@/lib/adminApiMode";
+import {
+  listUnclaimedConversions,
+  type UnclaimedList,
+  type UnclaimedRow,
+} from "@/lib/api/moneyOperationsApi";
+
+import PageHeader from "../PageHeader";
+import Button from "../ui/Button";
+import DataTable, {
+  TextCell,
+  type DataTableColumn,
+  type DataTableStacked,
+} from "../ui/DataTable";
+import DetailPanelDock from "../ui/DetailPanelDock";
+import IdCopy from "../ui/IdCopy";
+import Notice from "../ui/Notice";
+import RefusalLine from "../ui/RefusalLine";
+import { isRefusal } from "../ui/refusal";
+import StateBlock from "../ui/StateBlock";
+import { useAddressView } from "../ui/useAddressView";
+import { formatDateTimeLine } from "../format";
+import UnclaimedPanel from "./UnclaimedPanel";
+import {
+  UNCLAIMED_LIST_ROOT,
+  UNCLAIMED_PAGE_SIZE,
+  attachOffered,
+  blockWords,
+  canAttach,
+  claimsLine,
+  countLine,
+  moneyText,
+  partnerWords,
+  payoutByCurrency,
+  shopName,
+  unclaimedListKey,
+} from "./unclaimedModel";
+
+const SUBTITLE =
+  "Orders a partner sent with no member tag, so no member sees them. Attach one to the member whose missing-order claim names its order number.";
+
+export const CLAIMS_UNREAD =
+  "Missing-order claims could not be read, so Attach member is off. Try again later.";
+
+export const ATTACH_NEEDS_ROLE =
+  "Attach member needs a head-office admin with the Approver role and conversion management.";
+
+/**
+ * Unclaimed orders in the redesign (#3108 slice 3), behind
+ * NEXT_PUBLIC_ADMIN_DESIGN_MIX=unclaimed on /conversion/unclaimed. Same API
+ * and words as the classic panel: the list is head office only (any role),
+ * one server page of 50, oldest first; Attach member is a head-office
+ * approver with conversion:manage, through a preview, a reason and a tick.
+ *
+ * The page and the open order live in the address, so a link reproduces the
+ * view and Back steps through it. The panel needs the list row, so an order
+ * that is not on the current page is dropped from the address.
+ */
+export default function UnclaimedPage() {
+  const address = useAddressView();
+  const page = address.page;
+  const recordId = address.openId;
+  const { replace, dropRecord, openRecord, closeRecord } = address;
+
+  const { isHq, apiRole, can } = usePermissions();
+  const mayAttach = canAttach(isHq, apiRole, can);
+  const queryClient = useQueryClient();
+  const query = useQuery<UnclaimedList>({
+    queryKey: unclaimedListKey(page),
+    queryFn: () =>
+      listUnclaimedConversions({ page, limit: UNCLAIMED_PAGE_SIZE }),
+    enabled: isHq,
+    retry: false,
+    // A list another admin's attach changes: read it on every visit.
+    refetchOnMount: "always",
+  });
+  const list = query.data;
+
+  const [outcome, setOutcome] = useState<{
+    id: string;
+    tone: "done" | "problem";
+    words: string;
+    inPanel: boolean;
+  } | null>(null);
+  /** Attaches with no clear answer, one line per order, until a re-read drops the order. */
+  const [unsettled, setUnsettled] = useState<
+    { id: string; words: string; inPanel: boolean }[]
+  >([]);
+  const outcomeRef = useRef<HTMLDivElement>(null);
+
+  // The picked row stands in for the one render before the address lands.
+  const [picked, setPicked] = useState<UnclaimedRow | null>(null);
+  const [shownOpenId, setShownOpenId] = useState(recordId);
+  if (recordId !== shownOpenId) {
+    setShownOpenId(recordId);
+    if (picked !== null && picked.conversion_id !== recordId) setPicked(null);
+  }
+  const fromPage = recordId
+    ? (list?.rows.find((row) => row.conversion_id === recordId) ?? null)
+    : null;
+  const openRow =
+    fromPage ?? (recordId === null && picked !== null ? picked : null);
+  const settled =
+    isHq && query.isSuccess && !query.isPlaceholderData && list != null;
+  const stalePage = settled && page > 1 && list.rows.length === 0;
+  const staleId =
+    settled && recordId !== null && openRow === null ? recordId : null;
+  useEffect(() => {
+    if (stalePage) replace({ page: null, open: null });
+    else if (staleId !== null) dropRecord(staleId);
+  }, [stalePage, staleId, replace, dropRecord]);
+
+  // A re-read that no longer lists an order settles its line: it went through.
+  const [listSettled, setListSettled] = useState(list);
+  if (list && list !== listSettled) {
+    setListSettled(list);
+    const listed = new Set(list.rows.map((row) => row.conversion_id));
+    if (!unsettled.every((line) => listed.has(line.id))) {
+      setUnsettled(unsettled.filter((line) => listed.has(line.id)));
+    }
+  }
+
+  const openId = openRow?.conversion_id ?? null;
+  const shown =
+    outcome &&
+    !(outcome.tone === "problem" && outcome.inPanel && openId === outcome.id)
+      ? outcome
+      : null;
+  const unsettledShown = unsettled.filter(
+    (line) => !(line.inPanel && openId === line.id),
+  );
+
+  // The panel closed under the admin: focus goes to the outcome, never body.
+  useEffect(() => {
+    if (shown && document.activeElement === document.body) {
+      outcomeRef.current?.focus();
+    }
+  }, [shown, list, query.isError]);
+
+  function settle(id: string) {
+    setUnsettled((lines) => lines.filter((line) => line.id !== id));
+  }
+
+  function leavePanels(keep: string | null) {
+    setUnsettled((lines) =>
+      lines.map((line) =>
+        line.id === keep ? line : { ...line, inPanel: false },
+      ),
+    );
+  }
+
+  function openOrder(id: string) {
+    setOutcome(null);
+    leavePanels(id);
+    setPicked(list?.rows.find((row) => row.conversion_id === id) ?? null);
+    openRecord(id);
+  }
+
+  function closeOrder() {
+    leavePanels(null);
+    closeRecord();
+  }
+
+  async function readAgain() {
+    await queryClient.invalidateQueries({
+      queryKey: UNCLAIMED_LIST_ROOT,
+      refetchType: "all",
+    });
+  }
+
+  const header = (
+    <PageHeader
+      title="Unclaimed orders"
+      icon="users"
+      tile="warning"
+      subtitle={SUBTITLE}
+      sample={!isAdminApiConfigured(process.env.NEXT_PUBLIC_API_URL)}
+    />
+  );
+
+  if (!isHq) {
+    return (
+      <div className="flex min-w-0 flex-col gap-6">
+        {header}
+        <Notice tone="rule">
+          Unclaimed orders are visible to head-office admins only.
+        </Notice>
+      </div>
+    );
+  }
+
+  let body;
+  if (query.isError && isRefusal(query.error)) {
+    body = (
+      <RefusalLine
+        error={query.error}
+        about="Could not load unclaimed orders."
+      />
+    );
+  } else if (query.isError || query.isPending || !list) {
+    body = (
+      <StateBlock
+        variant="read"
+        what="unclaimed orders"
+        shape="rows"
+        count={5}
+        label="Loading unclaimed orders"
+        error={query.isError ? query.error : null}
+        onRetry={() => void query.refetch()}
+      />
+    );
+  } else if (list.total === 0) {
+    body = (
+      <StateBlock
+        variant="empty"
+        title="No unclaimed orders"
+        text="Every order a partner sent has a member right now."
+      />
+    );
+  } else {
+    const payouts = payoutByCurrency(list.payout_by_currency);
+    body = (
+      <section
+        aria-labelledby="unclaimed-list-heading"
+        className="flex min-w-0 flex-col gap-3"
+      >
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <h2
+            id="unclaimed-list-heading"
+            className="text-ggc-card-title text-ggc-ink m-0 font-bold"
+          >
+            Orders
+          </h2>
+          <span className="rounded-ggc-pill border-ggc-line bg-ggc-subtle text-ggc-caption text-ggc-ink-muted border px-2 py-0.5 tabular-nums">
+            {countLine(list.total)}
+          </span>
+        </div>
+        <p className="text-ggc-body text-ggc-ink-muted m-0">
+          Oldest first.
+          {payouts.length > 0
+            ? ` Payout on this page: ${payouts.join(" · ")}.`
+            : ""}
+        </p>
+        {mayAttach && !list.claims_complete ? (
+          <p role="alert" className="text-ggc-body text-ggc-danger m-0">
+            {CLAIMS_UNREAD}
+          </p>
+        ) : null}
+        <DataTable
+          title="Unclaimed orders"
+          columns={unclaimedColumns(openOrder, list, mayAttach)}
+          rows={list.rows}
+          rowKey={(row) => row.conversion_id}
+          selectedKey={recordId}
+          stacked={UNCLAIMED_STACKED}
+          pager={{
+            page,
+            pageSize: UNCLAIMED_PAGE_SIZE,
+            total: list.total,
+            onPageChange: (next) => replace({ page: next, open: null }),
+          }}
+        />
+      </section>
+    );
+  }
+
+  let attachOffWords: string | null = null;
+  if (openRow && list && !openRow.attach_block) {
+    if (!mayAttach) attachOffWords = ATTACH_NEEDS_ROLE;
+    else if (!list.claims_complete) attachOffWords = CLAIMS_UNREAD;
+  }
+
+  return (
+    <div className="relative flex min-w-0 flex-col gap-6">
+      {header}
+      {shown ? (
+        <div ref={outcomeRef} tabIndex={-1}>
+          {shown.tone === "done" ? (
+            <Notice tone="confirmation">{shown.words}</Notice>
+          ) : (
+            <p role="alert" className="text-ggc-body text-ggc-danger m-0">
+              {`Order ${shown.id}: ${shown.words}`}
+            </p>
+          )}
+        </div>
+      ) : null}
+      {unsettledShown.map((line) => (
+        <p
+          key={line.id}
+          role="alert"
+          className="text-ggc-body text-ggc-danger m-0"
+        >
+          {`Order ${line.id}: ${line.words}`}
+        </p>
+      ))}
+      {body}
+      <DetailPanelDock>
+        <UnclaimedPanel
+          row={openRow}
+          onClose={closeOrder}
+          attachOn={
+            openRow !== null && list != null
+              ? attachOffered(openRow, list, mayAttach)
+              : false
+          }
+          attachOffWords={attachOffWords}
+          onAttached={(id, words) => {
+            settle(id);
+            setOutcome({ id, tone: "done", words, inPanel: false });
+            // A late answer must not close a row opened since.
+            const named = new URLSearchParams(window.location.search).get(
+              "open",
+            );
+            if (named === id) closeRecord();
+          }}
+          onProblem={(id, words, inPanel) => {
+            settle(id);
+            setOutcome({ id, tone: "problem", words, inPanel });
+          }}
+          onUnknown={(id, words, inPanel) => {
+            setUnsettled((lines) => [
+              ...lines.filter((line) => line.id !== id),
+              { id, words, inPanel },
+            ]);
+            setOutcome((now) => (now?.id === id ? null : now));
+          }}
+          onListChanged={() => void readAgain()}
+        />
+      </DetailPanelDock>
+    </div>
+  );
+}
+
+/** Below 768px an order is a card headed by its conversion ID. */
+const UNCLAIMED_STACKED: DataTableStacked<UnclaimedRow> = {
+  title: (row) => `Unclaimed order ${row.conversion_id}`,
+  facts: ["shop", "partner", "payout", "claims"],
+  action: "action",
+};
+
+function unclaimedColumns(
+  open: (id: string) => void,
+  list: UnclaimedList,
+  mayAttach: boolean,
+): DataTableColumn<UnclaimedRow>[] {
+  return [
+    {
+      key: "conversion",
+      header: "Conversion ID",
+      width: "190px",
+      pin: "start",
+      cell: (row) => (
+        <span className="flex min-w-0 flex-col gap-0.5">
+          <IdCopy
+            id={row.conversion_id}
+            copyLabel={`Copy conversion ID ${row.conversion_id}`}
+            size="id-body"
+          />
+          {row.ordered_at ? (
+            <span className="text-ggc-caption text-ggc-ink-faint">
+              {formatDateTimeLine(row.ordered_at)}
+            </span>
+          ) : null}
+        </span>
+      ),
+    },
+    {
+      key: "shop",
+      header: "Shop",
+      width: "minmax(120px, 1fr)",
+      cell: (row) => (
+        <TextCell strong sub={row.market ?? undefined}>
+          {shopName(row)}
+        </TextCell>
+      ),
+    },
+    {
+      key: "partner",
+      header: "Partner says",
+      width: "120px",
+      cell: (row) => <TextCell>{partnerWords(row.partner_status)}</TextCell>,
+    },
+    {
+      key: "payout",
+      header: "Payout",
+      width: "130px",
+      type: "money",
+      cell: (row) => (
+        <TextCell strong>{moneyText(row.payout, row.currency)}</TextCell>
+      ),
+    },
+    {
+      key: "claims",
+      header: "Claims",
+      width: "minmax(120px, 1.2fr)",
+      cell: (row) => (
+        <TextCell
+          sub={
+            row.attach_block
+              ? `Cannot attach: ${blockWords(row.attach_block)}`
+              : undefined
+          }
+        >
+          {claimsLine(row)}
+        </TextCell>
+      ),
+    },
+    {
+      key: "action",
+      header: "Action",
+      hideHeader: true,
+      width: "96px",
+      align: "end",
+      pin: "end",
+      cell: (row) => {
+        const verb = attachOffered(row, list, mayAttach) ? "Attach" : "View";
+        return (
+          <Button
+            size="sm"
+            variant={verb === "Attach" ? "primary" : "secondary"}
+            aria-label={`${verb} unclaimed order ${row.conversion_id}`}
+            onClick={() => open(row.conversion_id)}
+          >
+            {verb}
+          </Button>
+        );
+      },
+    },
+  ];
+}

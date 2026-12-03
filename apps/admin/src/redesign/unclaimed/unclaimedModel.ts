@@ -1,0 +1,281 @@
+import type {
+  ClaimAttachRefusal,
+  ClaimAttachSummary,
+  ClaimRef,
+  MoneyAmounts,
+  UnclaimedAttachBlock,
+  UnclaimedList,
+  UnclaimedRow,
+} from "@/lib/api/moneyOperationsApi";
+import type { Permission } from "@/lib/rbac";
+import { meetsApiRoleFloor } from "@/lib/rbac/roles";
+
+import { EMPTY_VALUE, formatMoney } from "../format";
+
+/**
+ * Unclaimed orders (#3108 slice 3) in the redesign. The words come from the
+ * classic panel (`components/money-operations/UnclaimedOrdersPanel.tsx`), so
+ * both designs say the same thing about the same order.
+ */
+
+/** The server's page size (UnclaimedListQueryDto: 1 to 100, default 50). */
+export const UNCLAIMED_PAGE_SIZE = 50;
+
+/** The list's own key. The classic panel keys by page under the same root. */
+export const UNCLAIMED_LIST_ROOT = ["money-operations", "unclaimed"] as const;
+
+export function unclaimedListKey(page: number) {
+  return [...UNCLAIMED_LIST_ROOT, "redesign", page] as const;
+}
+
+/** Every attach carries this key, so a panel opened while one runs offers no second attach. */
+export const ATTACH_KEY = ["money-operations", "claim-attach"] as const;
+
+/** A member id: 24 hex characters, as the API's ClaimAttachDto checks it. */
+const MEMBER_ID = /^[a-f0-9]{24}$/i;
+
+/** The API's reason rule (MoneyOperationConfirmDto): 10 to 500 characters, trimmed. */
+export const REASON_MIN = 10;
+export const REASON_MAX = 500;
+
+const BLOCK_WORDS: Record<UnclaimedAttachBlock, string> = {
+  not_involve: "Not an Involve order",
+  partner_rejected: "The partner rejected it",
+  partner_status_unknown: "No partner status kept",
+  fx_pending: "Waiting for an exchange rate",
+  no_order_number: "No order number on the order",
+  claims_unreadable: "Claims could not be read",
+  claims_conflict: "Two or more members claimed it",
+};
+
+const REFUSAL_WORDS: Record<ClaimAttachRefusal, string> = {
+  reviewer_required: "No reviewer was recorded",
+  reason_required: "A reason is required",
+  idempotency_key_required: "The confirmation had no request id",
+  user_id_invalid: "That is not a member id",
+  lifecycle_unavailable: "The order could not be updated just now",
+  not_found: "That conversion does not exist",
+  not_involve: "Not an Involve order",
+  ambiguous_conversion_id: "More than one stored order has this conversion id",
+  already_attached: "This member is already attached to the order",
+  already_attached_other_user:
+    "Another member is already attached to the order",
+  not_quarantined: "No longer held",
+  wrong_flag_reason: "This hold cannot be attached here",
+  already_has_member: "The order already has a member",
+  already_paid: "The order is already paid",
+  fx_pending: "Waiting for an exchange rate",
+  other_hold_recorded: "Another check also holds this order",
+  original_status_missing: "No original status was kept",
+  original_status_not_releasable: "The network rejected it",
+  integrity_hold: "Failed the integrity check",
+  programme_hold: "Partner does not allow cashback",
+  user_not_found: "That member does not exist",
+  user_disabled: "That member is disabled",
+  user_deletion_pending: "That member's account is being deleted",
+  preview_stale: "The order changed after the preview. Preview it again.",
+  lifecycle_quarantined: "The order is held again",
+  lifecycle_rejected:
+    "The claim did not go through. If the order is still listed, you can try again.",
+  order_compensated: "The member was already compensated for this order",
+  no_order_number: "No order number on the order",
+  order_number_not_on_order: "That order number is not on this order",
+  claims_unreadable: "Claims could not be read",
+  claims_conflict: "Two or more members claimed this order",
+  claimed_by_other_member: "Another member claimed this order",
+};
+
+const STATUS_WORDS: Record<string, string> = {
+  approved: "Approved (withdrawable at once)",
+  pending: "Pending",
+};
+
+/** Why a row offers no Attach, or the code itself for one this screen does not name. */
+export function blockWords(block: string): string {
+  return (BLOCK_WORDS as Record<string, string>)[block] ?? block;
+}
+
+/** A claim-attach refusal in words, or the code itself for one this screen does not name. */
+export function refusalWords(refusal: unknown): string {
+  const code = typeof refusal === "string" && refusal ? refusal : "refused";
+  return (REFUSAL_WORDS as Record<string, string>)[code] ?? code;
+}
+
+/** The status Attach sets, in words. */
+export function restoredStatusWords(status: string): string {
+  return STATUS_WORDS[status] ?? status;
+}
+
+/** What the partner reports, as the classic column says it. */
+export function partnerWords(status: string | null): string {
+  if (status === "approved") return "Approved";
+  if (status === "pending") return "Pending";
+  return status ?? EMPTY_VALUE;
+}
+
+export function shopName(row: UnclaimedRow): string {
+  return (
+    row.offer_name ??
+    (row.offer_id !== null ? String(row.offer_id) : EMPTY_VALUE)
+  );
+}
+
+/**
+ * An exact decimal string from the server with its own currency, cut to 2
+ * decimals (never rounded). A blank currency prints no code, never THB.
+ */
+export function moneyText(
+  amount: string | null | undefined,
+  currency: string | null | undefined,
+): string {
+  if (amount === null || amount === undefined || amount === "") {
+    return EMPTY_VALUE;
+  }
+  const text = formatMoney(amount, currency ?? "");
+  return text === EMPTY_VALUE ? EMPTY_VALUE : text.trim();
+}
+
+/**
+ * The payout on this page, one line per currency, never added across
+ * currencies. Empty when the page has none.
+ */
+export function payoutByCurrency(totals: MoneyAmounts): string[] {
+  return Object.keys(totals)
+    .sort()
+    .map((currency) => moneyText(totals[currency], currency));
+}
+
+/** "12 unclaimed orders", the count across every page. */
+export function countLine(total: number): string {
+  return `${total} unclaimed ${total === 1 ? "order" : "orders"}`;
+}
+
+/** A claim from a different programme: both programme ids known and not equal. */
+export function isAnotherProgramme(ref: ClaimRef, row: UnclaimedRow): boolean {
+  return (
+    ref.provider_offer_id !== null &&
+    row.offer_id !== null &&
+    ref.provider_offer_id !== row.offer_id
+  );
+}
+
+/** The claims column in one line: who claimed it, or that nobody did. */
+export function claimsLine(row: UnclaimedRow): string {
+  if (row.claims.length === 0) return "No claim";
+  if (row.claims.length === 1) return "1 claim";
+  return `${row.claims.length} claims`;
+}
+
+/** Where a claim opens: Missing conversions with that claim. */
+export function claimHref(ref: ClaimRef): string {
+  return `/missing-orders?claim=${encodeURIComponent(ref.claim_id)}`;
+}
+
+/**
+ * Attach member is for head office at the API's approver floor with
+ * conversion:manage (AdminMoneyOperationsController, claim-attach).
+ */
+export function canAttach(
+  isHq: boolean,
+  apiRole: unknown,
+  can: (permission: Permission) => boolean,
+): boolean {
+  return (
+    isHq &&
+    meetsApiRoleFloor(apiRole, "approver", () => can("conversion:manage"))
+  );
+}
+
+/** Attach is offered on a row: no block, the admin may, and the claims were read. */
+export function attachOffered(
+  row: UnclaimedRow,
+  list: UnclaimedList,
+  mayAttach: boolean,
+): boolean {
+  return (
+    mayAttach && list.claims_complete === true && row.attach_block === null
+  );
+}
+
+export function isMemberId(value: string): boolean {
+  return MEMBER_ID.test(value.trim());
+}
+
+/** The member the form starts with: the only claimant, or nobody. */
+export function startingMember(row: UnclaimedRow): string {
+  return row.claimant_ids.length === 1 ? row.claimant_ids[0] : "";
+}
+
+/** The order number the form starts with: the one the claimant named, or the first. */
+export function startingOrderNumber(row: UnclaimedRow): string {
+  const member = startingMember(row);
+  const claimed = member
+    ? row.claims.find((ref) => ref.user_id === member)
+    : undefined;
+  return claimed?.order_number ?? row.order_numbers[0] ?? "";
+}
+
+/** The member field is fixed when exactly one member claimed the order. */
+export function memberFixed(row: UnclaimedRow): boolean {
+  return row.claimant_ids.length === 1;
+}
+
+/** What the evidence for an attach is. */
+export function evidenceWords(kind: "member_claim" | "no_claim"): string {
+  return kind === "member_claim"
+    ? "The member's missing-order claim"
+    : "No claim: click-log match only";
+}
+
+/** The one sentence beside the tick: exactly what Attach does. */
+export function attachEffect(
+  summary: Extract<ClaimAttachSummary, { attachable: true }>,
+): string {
+  return `Credits order ${summary.conversion_id} to member ${summary.user_id} and sets it to ${restoredStatusWords(summary.restored_status)}. The member sees it in their wallet, and the usual withdrawal rules apply. This can't be undone here.`;
+}
+
+export function attachDoneWords(
+  conversionId: string,
+  memberId: string,
+): string {
+  return `Order ${conversionId} is attached to member ${memberId}. The change is in Platform activity.`;
+}
+
+/** No clear answer to an attach: the same request can go again, never applied twice. */
+export const ATTACH_UNKNOWN =
+  "We could not confirm the result, so the member may have been attached. Tick the box and press Attach member again: it repeats the same request, which is never applied twice.";
+
+/** The same, once the panel that sent it has closed. */
+export const ATTACH_UNKNOWN_CLOSED =
+  "We could not confirm the result, so the member may have been attached. Open the order again: if it is no longer listed, the attach went through.";
+
+/** A 200 that says completed, refused, or nothing clear. */
+export function attachOutcome(result: unknown): "done" | "refused" | "unknown" {
+  if (!result || typeof result !== "object") return "unknown";
+  const status = (result as { operation_status?: unknown }).operation_status;
+  if (status === "completed") return "done";
+  if (status === "refused") return "refused";
+  return "unknown";
+}
+
+/** The refusal code a refused apply carries. */
+export function appliedRefusal(result: unknown): unknown {
+  if (!result || typeof result !== "object") return undefined;
+  const r = result as { reason?: unknown; refusal?: unknown };
+  return r.reason ?? r.refusal;
+}
+
+/**
+ * True when the API itself answered: a 4xx only. A 5xx, an edge 502 or 504,
+ * or a network failure is no answer: the attach may have been saved.
+ */
+export function hasServerAnswer(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const reply = (
+    typeof (error as { status?: unknown }).status === "number"
+      ? error
+      : (error as { response?: unknown }).response
+  ) as { status?: unknown } | null | undefined;
+  if (typeof reply?.status !== "number") return false;
+  return reply.status >= 400 && reply.status < 500;
+}

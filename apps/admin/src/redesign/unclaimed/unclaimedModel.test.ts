@@ -1,0 +1,189 @@
+import { describe, expect, it } from "vitest";
+
+import type { Permission } from "@/lib/rbac";
+
+import {
+  MEMBER_A,
+  MEMBER_B,
+  claimRef,
+  unclaimedList,
+  unclaimedRow,
+} from "./unclaimedFixtures";
+import {
+  attachOffered,
+  attachOutcome,
+  blockWords,
+  canAttach,
+  claimsLine,
+  countLine,
+  hasServerAnswer,
+  isAnotherProgramme,
+  isMemberId,
+  memberFixed,
+  moneyText,
+  payoutByCurrency,
+  refusalWords,
+  startingMember,
+  startingOrderNumber,
+} from "./unclaimedModel";
+
+const all = () => true;
+const none = () => false;
+const only = (p: Permission) => (q: Permission) => q === p;
+
+describe("unclaimedModel: money", () => {
+  it("cuts to 2 decimals, never rounds, with the order's own currency", () => {
+    expect(moneyText("1234.567", "THB")).toBe("1,234.56 THB");
+    expect(moneyText("49.995", "USD")).toBe("49.99 USD");
+  });
+
+  it("prints no code when the currency is missing, never THB", () => {
+    expect(moneyText("10.50", null)).toBe("10.50");
+    expect(moneyText("10.50", undefined)).toBe("10.50");
+  });
+
+  it("dashes a missing amount", () => {
+    expect(moneyText(null, "THB")).toBe("—");
+    expect(moneyText("", "THB")).toBe("—");
+  });
+
+  it("keeps each currency on its own line, never adds them", () => {
+    expect(payoutByCurrency({ USD: "18.75", THB: "49.40" })).toEqual([
+      "49.40 THB",
+      "18.75 USD",
+    ]);
+    expect(payoutByCurrency({})).toEqual([]);
+  });
+});
+
+describe("unclaimedModel: counts and lines", () => {
+  it("counts orders across every page", () => {
+    expect(countLine(1)).toBe("1 unclaimed order");
+    expect(countLine(120)).toBe("120 unclaimed orders");
+  });
+
+  it("says how many claims name the order", () => {
+    expect(claimsLine(unclaimedRow({ claims: [] }))).toBe("No claim");
+    expect(claimsLine(unclaimedRow())).toBe("1 claim");
+    expect(
+      claimsLine(
+        unclaimedRow({ claims: [claimRef(), claimRef({ claim_id: "c9" })] }),
+      ),
+    ).toBe("2 claims");
+  });
+
+  it("marks a claim from another programme only when both ids are known", () => {
+    const row = unclaimedRow({ offer_id: 5030 });
+    expect(isAnotherProgramme(claimRef({ provider_offer_id: 7 }), row)).toBe(
+      true,
+    );
+    expect(isAnotherProgramme(claimRef({ provider_offer_id: 5030 }), row)).toBe(
+      false,
+    );
+    expect(isAnotherProgramme(claimRef({ provider_offer_id: null }), row)).toBe(
+      false,
+    );
+    expect(
+      isAnotherProgramme(
+        claimRef({ provider_offer_id: 7 }),
+        unclaimedRow({ offer_id: null }),
+      ),
+    ).toBe(false);
+  });
+
+  it("words a known block or refusal, and keeps an unknown code as sent", () => {
+    expect(blockWords("claims_conflict")).toBe(
+      "Two or more members claimed it",
+    );
+    expect(blockWords("new_block")).toBe("new_block");
+    expect(refusalWords("user_disabled")).toBe("That member is disabled");
+    expect(refusalWords("new_refusal")).toBe("new_refusal");
+    expect(refusalWords(undefined)).toBe("refused");
+  });
+});
+
+describe("unclaimedModel: who may attach", () => {
+  it("needs head office and the approver floor, as the API's RolesGuard", () => {
+    expect(canAttach(true, "superadmin", none)).toBe(true);
+    expect(canAttach(true, "approver", none)).toBe(true);
+    expect(canAttach(true, "viewer", all)).toBe(false);
+    expect(canAttach(true, "support", all)).toBe(false);
+    expect(canAttach(true, undefined, all)).toBe(false);
+  });
+
+  it("lets a custom role through only with conversion:manage", () => {
+    expect(canAttach(true, "ops_custom", only("conversion:manage"))).toBe(true);
+    expect(canAttach(true, "ops_custom", only("withdraw:approve"))).toBe(false);
+  });
+
+  it("refuses a country-scoped Super Admin", () => {
+    expect(canAttach(false, "superadmin", all)).toBe(false);
+  });
+
+  it("offers Attach only with no block and claims read", () => {
+    const list = unclaimedList();
+    expect(attachOffered(unclaimedRow(), list, true)).toBe(true);
+    expect(attachOffered(unclaimedRow(), list, false)).toBe(false);
+    expect(
+      attachOffered(unclaimedRow({ attach_block: "fx_pending" }), list, true),
+    ).toBe(false);
+    expect(
+      attachOffered(
+        unclaimedRow(),
+        unclaimedList({ claims_complete: false }),
+        true,
+      ),
+    ).toBe(false);
+  });
+});
+
+describe("unclaimedModel: the form's start", () => {
+  it("starts on the only claimant and their order number, fixed", () => {
+    const row = unclaimedRow({
+      order_numbers: ["A1", "B2"],
+      claims: [claimRef({ order_number: "B2" })],
+      claimant_ids: [MEMBER_A],
+    });
+    expect(startingMember(row)).toBe(MEMBER_A);
+    expect(startingOrderNumber(row)).toBe("B2");
+    expect(memberFixed(row)).toBe(true);
+  });
+
+  it("starts empty and editable with no claimant or two", () => {
+    const none = unclaimedRow({
+      claims: [],
+      claimant_ids: [],
+      order_numbers: ["A1", "B2"],
+    });
+    expect(startingMember(none)).toBe("");
+    expect(startingOrderNumber(none)).toBe("A1");
+    expect(memberFixed(none)).toBe(false);
+    const two = unclaimedRow({ claimant_ids: [MEMBER_A, MEMBER_B] });
+    expect(startingMember(two)).toBe("");
+    expect(memberFixed(two)).toBe(false);
+  });
+
+  it("accepts a member id of 24 hex characters only", () => {
+    expect(isMemberId(MEMBER_A)).toBe(true);
+    expect(isMemberId(` ${MEMBER_A.toUpperCase()} `)).toBe(true);
+    expect(isMemberId(MEMBER_A.slice(1))).toBe(false);
+    expect(isMemberId("somchai@example.com")).toBe(false);
+  });
+});
+
+describe("unclaimedModel: outcomes", () => {
+  it("reads completed, refused, and anything else as unknown", () => {
+    expect(attachOutcome({ operation_status: "completed" })).toBe("done");
+    expect(attachOutcome({ operation_status: "refused" })).toBe("refused");
+    expect(attachOutcome({})).toBe("unknown");
+    expect(attachOutcome(undefined)).toBe("unknown");
+  });
+
+  it("counts a 4xx as an answer, a 5xx or no reply as none", () => {
+    expect(hasServerAnswer({ status: 409 })).toBe(true);
+    expect(hasServerAnswer({ response: { status: 400 } })).toBe(true);
+    expect(hasServerAnswer({ status: 500 })).toBe(false);
+    expect(hasServerAnswer({ response: { status: 504 } })).toBe(false);
+    expect(hasServerAnswer(new Error("Network Error"))).toBe(false);
+  });
+});

@@ -1,0 +1,314 @@
+// @vitest-environment happy-dom
+import { QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import type { UnclaimedRow } from "@/lib/api/moneyOperationsApi";
+
+const h = vi.hoisted(() => ({
+  previewClaimAttach: vi.fn(),
+  claimAttach: vi.fn(),
+}));
+
+vi.mock("@/lib/api/moneyOperationsApi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/moneyOperationsApi")>()),
+  previewClaimAttach: h.previewClaimAttach,
+  claimAttach: h.claimAttach,
+}));
+
+import AttachMember from "./AttachMember";
+import {
+  MEMBER_A,
+  MEMBER_B,
+  attachablePreview,
+  refusedPreview,
+  unclaimedRow,
+} from "./unclaimedFixtures";
+import { ATTACH_UNKNOWN, ATTACH_UNKNOWN_CLOSED } from "./unclaimedModel";
+
+const REASON = "Member claim matches the order number";
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+function setup(row: UnclaimedRow = unclaimedRow()) {
+  const calls = {
+    onAttached: vi.fn(),
+    onProblem: vi.fn(),
+    onUnknown: vi.fn(),
+    onListChanged: vi.fn(),
+  };
+  const client = makeTestQueryClient();
+  render(
+    <QueryClientProvider client={client}>
+      <AttachMember row={row} {...calls} />
+    </QueryClientProvider>,
+  );
+  return calls;
+}
+
+function tick() {
+  return screen.getByRole("checkbox");
+}
+
+function attachButton() {
+  return screen.getByRole("button", { name: "Attach member" });
+}
+
+async function previewAndConfirm(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole("button", { name: "Preview" }));
+  await screen.findByText("What Attach member does");
+  await user.type(screen.getByRole("textbox", { name: "Reason" }), REASON);
+  await user.click(tick());
+}
+
+describe("AttachMember: the form", () => {
+  it("starts on the only claimant, fixed, and previews that member and order", async () => {
+    h.previewClaimAttach.mockResolvedValue(attachablePreview());
+    const user = userEvent.setup();
+    setup();
+    const member = screen.getByRole("textbox", { name: "Member ID" });
+    expect(member).toHaveValue(MEMBER_A);
+    expect(member).toHaveAttribute("readonly");
+    await user.click(screen.getByRole("button", { name: "Preview" }));
+    await screen.findByText("What Attach member does");
+    expect(h.previewClaimAttach).toHaveBeenCalledWith({
+      conversion_id: "90501",
+      user_id: MEMBER_A,
+      order_id: "240915ABCD01",
+    });
+  });
+
+  it("keeps Preview off until a member ID of 24 hex characters is typed", async () => {
+    const user = userEvent.setup();
+    setup(unclaimedRow({ claims: [], claimant_ids: [] }));
+    const preview = screen.getByRole("button", { name: "Preview" });
+    expect(preview).toBeDisabled();
+    await user.type(
+      screen.getByRole("textbox", { name: "Member ID" }),
+      MEMBER_B.slice(0, 23),
+    );
+    expect(preview).toBeDisabled();
+    await user.type(screen.getByRole("textbox", { name: "Member ID" }), "1");
+    expect(preview).toBeEnabled();
+  });
+
+  it("sends a typed member ID trimmed and in lower case", async () => {
+    h.previewClaimAttach.mockResolvedValue(
+      attachablePreview({ user_id: MEMBER_B }),
+    );
+    const user = userEvent.setup();
+    setup(unclaimedRow({ claims: [], claimant_ids: [] }));
+    await user.type(
+      screen.getByRole("textbox", { name: "Member ID" }),
+      ` ${MEMBER_B.toUpperCase()} `,
+    );
+    await user.click(screen.getByRole("button", { name: "Preview" }));
+    await waitFor(() => expect(h.previewClaimAttach).toHaveBeenCalled());
+    expect(h.previewClaimAttach.mock.calls[0][0].user_id).toBe(MEMBER_B);
+  });
+
+  it("drops the preview when the order number changes", async () => {
+    h.previewClaimAttach.mockResolvedValue(attachablePreview());
+    const user = userEvent.setup();
+    setup(
+      unclaimedRow({
+        order_numbers: ["240915ABCD01", "240915ABCD02"],
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: "Preview" }));
+    await screen.findByText("What Attach member does");
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Order number" }),
+      "240915ABCD02",
+    );
+    expect(screen.queryByText("What Attach member does")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Attach member" })).toBeNull();
+  });
+
+  it("shows the server's refusal and offers no attach", async () => {
+    h.previewClaimAttach.mockResolvedValue(refusedPreview("user_disabled"));
+    const user = userEvent.setup();
+    setup();
+    await user.click(screen.getByRole("button", { name: "Preview" }));
+    expect(
+      await screen.findByText("Cannot attach: That member is disabled."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Attach member" })).toBeNull();
+  });
+
+  it("shows a refused preview (403) in the server's words with no Try again", async () => {
+    h.previewClaimAttach.mockRejectedValue({
+      status: 403,
+      data: { message: "Head office only." },
+    });
+    const user = userEvent.setup();
+    setup();
+    await user.click(screen.getByRole("button", { name: "Preview" }));
+    expect(await screen.findByText("Head office only.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("offers Try again when the preview failed for another reason", async () => {
+    h.previewClaimAttach
+      .mockRejectedValueOnce({ status: 502, data: {} })
+      .mockResolvedValueOnce(attachablePreview());
+    const user = userEvent.setup();
+    setup();
+    await user.click(screen.getByRole("button", { name: "Preview" }));
+    await user.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(
+      await screen.findByText("What Attach member does"),
+    ).toBeInTheDocument();
+    expect(h.previewClaimAttach).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("AttachMember: the attach", () => {
+  it("keeps Attach off until a reason of 10 characters and the tick", async () => {
+    h.previewClaimAttach.mockResolvedValue(attachablePreview());
+    const user = userEvent.setup();
+    setup();
+    await user.click(screen.getByRole("button", { name: "Preview" }));
+    await screen.findByText("What Attach member does");
+    expect(tick()).toBeDisabled();
+    await user.type(
+      screen.getByRole("textbox", { name: "Reason" }),
+      "too short",
+    );
+    expect(tick()).toBeDisabled();
+    await user.type(screen.getByRole("textbox", { name: "Reason" }), "!");
+    expect(tick()).toBeEnabled();
+    expect(attachButton()).toBeDisabled();
+    await user.click(tick());
+    expect(attachButton()).toBeEnabled();
+  });
+
+  it("sends exactly the preview it showed, with the reason and a request id", async () => {
+    h.previewClaimAttach.mockResolvedValue(
+      attachablePreview({ token: "pt-9" }),
+    );
+    h.claimAttach.mockResolvedValue({
+      operation_status: "completed",
+      replayed: false,
+    });
+    const user = userEvent.setup();
+    const calls = setup();
+    await previewAndConfirm(user);
+    await user.click(attachButton());
+    await waitFor(() => expect(calls.onAttached).toHaveBeenCalled());
+    const body = h.claimAttach.mock.calls[0][0];
+    expect(body).toEqual({
+      conversion_id: "90501",
+      user_id: MEMBER_A,
+      order_id: "240915ABCD01",
+      reason: REASON,
+      confirm: true,
+      preview_token: "pt-9",
+      idempotency_key: expect.any(String),
+    });
+    expect(calls.onAttached).toHaveBeenCalledWith(
+      `Order 90501 is attached to member ${MEMBER_A}. The change is in Platform activity.`,
+    );
+    expect(calls.onListChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends once on a double click", async () => {
+    h.previewClaimAttach.mockResolvedValue(attachablePreview());
+    let resolve: (value: unknown) => void = () => {};
+    h.claimAttach.mockReturnValue(new Promise((r) => (resolve = r)));
+    const user = userEvent.setup();
+    setup();
+    await previewAndConfirm(user);
+    await user.dblClick(attachButton());
+    expect(h.claimAttach).toHaveBeenCalledTimes(1);
+    resolve({ operation_status: "completed", replayed: false });
+  });
+
+  it("says a refused attach in the panel, re-reads the list and previews again", async () => {
+    h.previewClaimAttach.mockResolvedValue(attachablePreview());
+    h.claimAttach.mockResolvedValue({
+      operation_status: "refused",
+      replayed: false,
+      reason: "claimed_by_other_member",
+    });
+    const user = userEvent.setup();
+    const calls = setup();
+    await previewAndConfirm(user);
+    await user.click(attachButton());
+    const line = await screen.findByText(
+      "Not attached: Another member claimed this order.",
+    );
+    expect(line).toHaveAttribute("role", "alert");
+    await waitFor(() => expect(document.activeElement).toBe(line));
+    expect(calls.onAttached).not.toHaveBeenCalled();
+    expect(calls.onProblem).toHaveBeenCalledWith(
+      "Not attached: Another member claimed this order.",
+      true,
+    );
+    expect(calls.onListChanged).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(h.previewClaimAttach).toHaveBeenCalledTimes(2));
+  });
+
+  it("after no clear answer, locks the form and sends the same request again", async () => {
+    h.previewClaimAttach.mockResolvedValue(attachablePreview());
+    h.claimAttach
+      .mockRejectedValueOnce(new Error("Network Error"))
+      .mockResolvedValueOnce({ operation_status: "completed", replayed: true });
+    const user = userEvent.setup();
+    const calls = setup();
+    await previewAndConfirm(user);
+    await user.click(attachButton());
+    expect(await screen.findByText(ATTACH_UNKNOWN)).toBeInTheDocument();
+    expect(calls.onUnknown).toHaveBeenCalledWith(ATTACH_UNKNOWN_CLOSED, true);
+    expect(calls.onListChanged).not.toHaveBeenCalled();
+    expect(screen.getByRole("textbox", { name: "Reason" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Preview" })).toBeDisabled();
+    await user.click(tick());
+    await user.click(attachButton());
+    await waitFor(() => expect(calls.onAttached).toHaveBeenCalled());
+    const [first, second] = h.claimAttach.mock.calls.map(([body]) => body);
+    expect(second).toEqual(first);
+  });
+
+  it("treats a 500 as no clear answer, never as nothing written", async () => {
+    h.previewClaimAttach.mockResolvedValue(attachablePreview());
+    h.claimAttach.mockRejectedValue({ status: 500, data: { message: "boom" } });
+    const user = userEvent.setup();
+    const calls = setup();
+    await previewAndConfirm(user);
+    await user.click(attachButton());
+    expect(await screen.findByText(ATTACH_UNKNOWN)).toBeInTheDocument();
+    expect(calls.onProblem).not.toHaveBeenCalled();
+  });
+
+  it("after a 4xx answer, the next attach is a new request id", async () => {
+    h.previewClaimAttach.mockResolvedValue(attachablePreview());
+    h.claimAttach
+      .mockRejectedValueOnce({
+        status: 409,
+        data: { message: "Preview expired." },
+      })
+      .mockResolvedValueOnce({
+        operation_status: "completed",
+        replayed: false,
+      });
+    const user = userEvent.setup();
+    const calls = setup();
+    await previewAndConfirm(user);
+    await user.click(attachButton());
+    expect(await screen.findByText("Preview expired.")).toBeInTheDocument();
+    expect(calls.onProblem).toHaveBeenCalledWith("Preview expired.", true);
+    await screen.findByText("What Attach member does");
+    await user.type(screen.getByRole("textbox", { name: "Reason" }), REASON);
+    await user.click(tick());
+    await user.click(attachButton());
+    await waitFor(() => expect(calls.onAttached).toHaveBeenCalled());
+    const [first, second] = h.claimAttach.mock.calls.map(([body]) => body);
+    expect(second.idempotency_key).not.toBe(first.idempotency_key);
+  });
+});
