@@ -137,10 +137,23 @@ function capComparable(text: string): string {
   return /^\d+$/.test(trimmed) ? String(Number(trimmed)) : trimmed;
 }
 
+/**
+ * The tiers as the save sends them: none when the quest is open to all
+ * members, whatever was ticked before switching back (#7485 review).
+ */
+function tiersSent(draft: EditQuestTasks): string[] {
+  return draft.audience === "membership_tiers" ? [...draft.tierIds].sort() : [];
+}
+
+/** Wording as the save sends it: trimmed, so a trailing space is no change. */
+function wordingSent(text: string | undefined): string | undefined {
+  return text === undefined ? undefined : text.trim();
+}
+
 function comparable(draft: EditQuestTasks, withKeys = true): unknown {
   return {
     ...draft,
-    tierIds: [...draft.tierIds].sort(),
+    tierIds: tiersSent(draft),
     // "003" and "3" store the same cap: neither is a change (#7485 review).
     maxAwards: capComparable(draft.maxAwards),
     maxReferrals: capComparable(draft.maxReferrals),
@@ -149,6 +162,9 @@ function comparable(draft: EditQuestTasks, withKeys = true): unknown {
         ...rest,
         ...(withKeys ? { task_key: key } : {}),
         points: Number(rest.points),
+        wording: wordingSent(rest.wording),
+        wording_en: wordingSent(rest.wording_en),
+        wording_th: wordingSent(rest.wording_th),
       }),
     ),
   };
@@ -343,7 +359,9 @@ export function changeTaskType(
   if (task.task_type === type) return task;
   // The stored key names the old task's economics; a new type is a new task.
   const { task_key: _key, ...rest } = switchQuestTaskType(task, type);
-  return rest;
+  // The points stay as typed: a box still being fixed ("2.5") must not
+  // become the 50-point default behind the admin's back (#7485 review).
+  return { ...rest, points: task.points };
 }
 
 export function brandWords(
@@ -381,7 +399,7 @@ export function customerWords(
 function eligibilityComparable(draft: EditQuestTasks): string {
   return JSON.stringify({
     audience: draft.audience,
-    tierIds: [...draft.tierIds].sort(),
+    tierIds: tiersSent(draft),
     maxAwards: capComparable(draft.maxAwards),
     maxReferrals: capComparable(draft.maxReferrals),
   });

@@ -47,9 +47,11 @@ import RefusalLine from "../ui/RefusalLine";
 import StateBlock from "../ui/StateBlock";
 import { describeError } from "../ui/errorCases";
 import { isRefusal } from "../ui/refusal";
+import { nextStageChangeAt } from "../rank-prizes/rankPrizesModel";
 import EditQuestReadAgain from "./EditQuestReadAgain";
 import EditQuestTasksStep, { EDIT_QUEST_WRITES } from "./EditQuestTasks";
 import {
+  unreadWords,
   clearUnsure,
   heldNoticeShown,
   noteUnread,
@@ -68,6 +70,7 @@ import {
   QUEST_NAME_MAX,
   generalCampaignInput,
   generalChanged,
+  generalScheduleChanged,
   generalFieldsMoved,
   generalFromQuest,
   generalLocks,
@@ -76,6 +79,7 @@ import {
   kindWords,
   questMoved,
   savedWords,
+  withStoredSchedule,
   type EditQuestGeneral,
   type GeneralField,
   type GeneralLocks,
@@ -83,6 +87,8 @@ import {
 import { tasksLocks } from "./editQuestTasksModel";
 
 const TITLE = "Edit quest";
+/** The longest wait `setTimeout` takes (about 24.8 days). */
+const MAX_TIMER_MS = 2_147_483_647;
 const IMAGE_TYPES: readonly ImageType[] = [
   "image/png",
   "image/jpeg",
@@ -103,6 +109,49 @@ const CAPS_MISSING =
 const campaignRequests = new Map<string, QuestCampaignRequest>();
 
 /**
+ * What each capabilities read answered for, per query client: the list's
+ * revisions when the read began, and the config revision in the answer.
+ */
+type CapsNote = {
+  campaign: number | undefined;
+  config: number | undefined;
+  answered: number | undefined;
+};
+const capsNotes = new WeakMap<QueryClient, Map<string, CapsNote>>();
+
+/**
+ * Reads the capabilities. The note is made when the answer comes back, so a
+ * read still out leaves the older note, and the steps stay closed until it
+ * lands.
+ */
+async function readCaps(
+  queryClient: QueryClient,
+  questId: string,
+): Promise<QuestEffectiveTasksResponse> {
+  const rows = queryClient.getQueryData<ResponseQuestDate[]>(questListQueryKey);
+  const row = rows?.find((item) => item._id === questId);
+  const answer = await fetchQuestEffectiveTasks(questId);
+  const notes = capsNotes.get(queryClient) ?? new Map<string, CapsNote>();
+  capsNotes.set(queryClient, notes);
+  notes.set(questId, {
+    campaign: row?.campaign_revision,
+    config: row?.config_revision,
+    answered:
+      typeof answer.config_revision === "number"
+        ? answer.config_revision
+        : undefined,
+  });
+  return answer;
+}
+
+function capsNote(
+  queryClient: QueryClient,
+  questId: string,
+): CapsNote | undefined {
+  return capsNotes.get(queryClient)?.get(questId);
+}
+
+/**
  * Edit quest, General and Tasks steps (leftover-pages canvas, board 4,
  * approved 3 Dec 2026). Behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=edit-quest on
  * `/quest/<id>/edit`. Rewards follows in its own PR; the piece stays off
@@ -114,43 +163,6 @@ const campaignRequests = new Map<string, QuestCampaignRequest>();
  * share links once it has started, and the pictures when presentation is
  * frozen.
  */
-/** The quest's revisions each capabilities read began on, per query client. */
-const capsRevisions = new WeakMap<QueryClient, Map<string, string | null>>();
-
-function revisionOf(
-  quest: ResponseQuestDate | null | undefined,
-): string | null {
-  return quest
-    ? `${quest.campaign_revision ?? ""}:${quest.config_revision ?? ""}`
-    : null;
-}
-
-/**
- * Reads the capabilities, and notes the revision the list showed when the
- * read began. The note is made when the answer comes back, so a read still
- * out leaves the older note, and the step stays closed until it lands.
- */
-async function readCaps(
-  queryClient: QueryClient,
-  questId: string,
-): Promise<QuestEffectiveTasksResponse> {
-  const rows = queryClient.getQueryData<ResponseQuestDate[]>(questListQueryKey);
-  const revision = revisionOf(rows?.find((row) => row._id === questId));
-  const answer = await fetchQuestEffectiveTasks(questId);
-  const reads =
-    capsRevisions.get(queryClient) ?? new Map<string, string | null>();
-  capsRevisions.set(queryClient, reads);
-  reads.set(questId, revision);
-  return answer;
-}
-
-function capsReadOn(
-  queryClient: QueryClient,
-  questId: string,
-): string | null | undefined {
-  return capsRevisions.get(queryClient)?.get(questId);
-}
-
 export default function EditQuestPage({ questId }: { questId: string }) {
   const { apiRole, can, canChangeGlobalSetting } = usePermissions();
   // A quest runs in every market: a head-office setting (#5326). A region
@@ -178,15 +190,63 @@ export default function EditQuestPage({ questId }: { questId: string }) {
     refetchOnMount: "always",
     staleTime: 0,
   });
-  // A read of the list alone (a Check, Read again) can bring a newer
-  // revision than the capabilities were read on: nothing is written until
-  // they are read again for it (#7485 review).
+  // The capabilities and the list must answer for the same quest. A read of
+  // the list alone (a Check, Read again) can bring a newer revision than the
+  // capabilities were read on; someone's save between the two reads can
+  // make the capabilities the newer. Either way nothing is written until the
+  // older of the two is read again (#7485 review).
+  const note = capsQ.isSuccess ? capsNote(queryClient, questId) : undefined;
   const capsBehind =
-    capsQ.isSuccess && capsReadOn(queryClient, questId) !== revisionOf(quest);
+    capsQ.isSuccess &&
+    (note === undefined ||
+      note.campaign !== quest?.campaign_revision ||
+      note.config !== quest?.config_revision);
+  const listBehind =
+    note?.answered !== undefined &&
+    typeof quest?.config_revision === "number" &&
+    note.answered > quest.config_revision;
   const refetchCaps = capsQ.refetch;
+  const refetchList = listQ.refetch;
+  // The list is read again once for each answer that is ahead of it.
+  const listAskedFor = useRef(0);
   useEffect(() => {
-    if (capsBehind && !capsQ.isFetching) void refetchCaps();
-  }, [capsBehind, capsQ.isFetching, refetchCaps]);
+    if (listQ.isFetching || capsQ.isFetching) return;
+    if (listBehind) {
+      if (listAskedFor.current === capsQ.dataUpdatedAt) return;
+      listAskedFor.current = capsQ.dataUpdatedAt;
+      void refetchList();
+      return;
+    }
+    if (capsBehind) void refetchCaps();
+  }, [
+    capsBehind,
+    listBehind,
+    capsQ.isFetching,
+    capsQ.dataUpdatedAt,
+    listQ.isFetching,
+    refetchCaps,
+    refetchList,
+  ]);
+
+  // The quest's start and end move what it lets you change: read the
+  // capabilities again as each passes, while the page stays open (#7485
+  // review).
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const nextChange = quest ? nextStageChangeAt(quest, nowMs) : null;
+  useEffect(() => {
+    if (nextChange === null) return;
+    const wait = Math.min(Math.max(nextChange - Date.now(), 0), MAX_TIMER_MS);
+    const timer = setTimeout(() => {
+      const now = Date.now();
+      setNowMs(now);
+      if (now >= nextChange) {
+        void queryClient.invalidateQueries({
+          queryKey: questEffectiveTasksQueryKey(questId),
+        });
+      }
+    }, wait);
+    return () => clearTimeout(timer);
+  }, [nextChange, nowMs, queryClient, questId]);
 
   const header = (
     <PageHeader
@@ -236,7 +296,9 @@ export default function EditQuestPage({ questId }: { questId: string }) {
     const capsPending =
       mayWrite &&
       !capsQ.isError &&
-      (!(capsQ.isFetchedAfterMount && capsQ.isSuccess) || capsBehind);
+      (!(capsQ.isFetchedAfterMount && capsQ.isSuccess) ||
+        capsBehind ||
+        listBehind);
     const capsError = capsQ.isError ? capsQ.error : null;
     const capsMissing = capsQ.isSuccess && !capsQ.data?.capabilities;
     body = (
@@ -438,12 +500,15 @@ function GeneralEditor({
       setBase(latest);
       setDraft(generalFromQuest(latest));
       setAttempted(false);
-      if (!rows) noteUnread(queryClient, latest._id);
+      // A read without the quest, or with an older copy of it, has not seen
+      // this save: every write waits for a read that has (#7485 review).
+      const readSaw = row !== null && !questMoved(row, saved);
+      if (!readSaw) noteUnread(queryClient, latest._id);
       setDone({
         key: Date.now(),
-        text: rows
+        text: readSaw
           ? savedWords(latest)
-          : `${savedWords(latest)} The quest could not be read again, so the page shows what the save answered. Read it again before the next change.`,
+          : `${savedWords(latest)} ${unreadWords(rows !== null)}`,
       });
       setFocusOn("done");
     },
@@ -462,6 +527,10 @@ function GeneralEditor({
   const locked =
     writing || held !== null || needsRead || checking || waitingRetry;
   const scheduleOff = !editable || locks.schedule || locked;
+  // A date or share link changed, and they locked since (the quest started
+  // under the edit): the server would refuse the whole save. The name and
+  // card lines can still go once those changes are undone (#7485 review).
+  const scheduleStuck = locks.schedule && generalScheduleChanged(draft, base);
   const picturesOff = !editable || locks.pictures || locked;
   const textOff = !editable || locked;
 
@@ -478,9 +547,20 @@ function GeneralEditor({
     setChecked(null);
   }
 
+  function undoSchedule() {
+    patch(withStoredSchedule(draft, base));
+    setAttempted(false);
+    // The notice and its button go: the step's heading takes focus.
+    setFocusOn("heading");
+  }
+
   function submit() {
     if (!editable || locked || stale || !changed) return;
     setAttempted(true);
+    if (scheduleStuck) {
+      document.getElementById(`${idBase}-schedule`)?.focus();
+      return;
+    }
     const first = problems[0];
     if (first) {
       document.getElementById(fieldId(first.field))?.focus();
@@ -644,11 +724,33 @@ function GeneralEditor({
         <p className="text-ggc-body text-ggc-ink-muted m-0">
           {`Kind: ${kindWords(quest)}. The kind is set when a quest is made and cannot change.`}
         </p>
-        {editable && locks.schedule ? (
+        {editable && locks.schedule && !scheduleStuck ? (
           <Notice tone="rule">
             The quest has started, so its dates and share links are locked. The
             name and card lines can still change.
           </Notice>
+        ) : null}
+        {editable && scheduleStuck && held === null ? (
+          <div className="flex flex-col items-start gap-2">
+            <p
+              id={`${idBase}-schedule`}
+              tabIndex={-1}
+              role="alert"
+              className="text-ggc-body text-ggc-ink m-0"
+            >
+              The quest has started, so its dates and share links are locked,
+              and your changes to them cannot be saved. Undo them to save the
+              name and card lines.
+            </p>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={locked}
+              onClick={undoSchedule}
+            >
+              Undo the date and link changes
+            </Button>
+          </div>
         ) : null}
         {editable && locks.pictures ? (
           <Notice tone="rule">The pictures are locked for this quest.</Notice>
@@ -845,7 +947,7 @@ function GeneralEditor({
           <Button
             type="submit"
             variant="primary"
-            disabled={!editable || locked || stale || !changed}
+            disabled={!editable || locked || stale || !changed || scheduleStuck}
           >
             {save.isPending ? "Saving…" : "Save"}
           </Button>

@@ -71,6 +71,36 @@ function generalTextChanged(
   return TEXT_KEYS.some((key) => draft[key] !== base[key]);
 }
 
+const SCHEDULE_FIELDS = [
+  "startDate",
+  "endDate",
+  "facebookPage",
+  "facebookPost",
+  "line",
+] as const;
+
+/** True when the draft changes a date or a share link (locked once it starts). */
+export function generalScheduleChanged(
+  draft: EditQuestGeneral,
+  quest: ResponseQuestDate,
+): boolean {
+  const stored = generalFromQuest(quest);
+  return SCHEDULE_FIELDS.some(
+    (field) => draft[field].trim() !== stored[field].trim(),
+  );
+}
+
+/** The draft with the dates and share links put back as stored. */
+export function withStoredSchedule(
+  draft: EditQuestGeneral,
+  quest: ResponseQuestDate,
+): EditQuestGeneral {
+  const stored = generalFromQuest(quest);
+  const next = { ...draft };
+  for (const field of SCHEDULE_FIELDS) next[field] = stored[field];
+  return next;
+}
+
 /** True when the draft differs from the quest it was opened from. */
 export function generalChanged(
   draft: EditQuestGeneral,

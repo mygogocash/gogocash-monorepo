@@ -43,6 +43,7 @@ import {
   settleWrites,
   useHeldWrite,
   useNeedsRead,
+  unreadWords,
   type HeldWrite,
 } from "./editQuestHeld";
 import { questMoved } from "./editQuestModel";
@@ -278,12 +279,15 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
       replaceDraft(tasksFromQuest(latest));
       setOpenId(null);
       setAttempted(false);
-      if (!rows) noteUnread(queryClient, latest._id);
+      // A read without the quest, or with an older copy of it, has not seen
+      // this save: every write waits for a read that has (#7485 review).
+      const readSaw = row !== null && !questMoved(row, saved);
+      if (!readSaw) noteUnread(queryClient, latest._id);
       setDone({
         key: Date.now(),
-        text: rows
+        text: readSaw
           ? tasksSavedWords(latest)
-          : `${tasksSavedWords(latest)} The quest could not be read again, so the page shows what the save answered. Read it again before the next change.`,
+          : `${tasksSavedWords(latest)} ${unreadWords(rows !== null)}`,
       });
       setFocusOn("done");
     },
@@ -464,8 +468,15 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
       // The read shows the save had not landed when it ran, not that it
       // never can: a late one moves the config revision, so a second save
       // built on the old one is refused, never applied twice.
+      // A brand picked in an earlier visit may no longer be known, so its
+      // default wording is gone: never promise a send Save would stop
+      // (#7485 review).
+      const needsWork = hasProblems(tasksProblems(write.draft, offers));
+      if (needsWork) setAttempted(true);
       setChecked(
-        "Your save was not in the quest just read. Your changes are still here, and Save tasks sends them. If the first save lands meanwhile, the server refuses the second as out of date.",
+        needsWork
+          ? "Your save was not in the quest just read. Your changes are still here, but some need fixing before Save tasks can send them: open the tasks marked below. If the first save lands meanwhile, the server refuses the second as out of date."
+          : "Your save was not in the quest just read. Your changes are still here, and Save tasks sends them. If the first save lands meanwhile, the server refuses the second as out of date.",
       );
       setFocusOn("checked");
     } else {
@@ -983,9 +994,6 @@ function TaskEditor({
             );
             // A new type brings its own spend target: the box shows it.
             setSpendText(bahtText(next.target_thb_minor));
-            setPointsText(
-              Number.isFinite(Number(next.points)) ? String(next.points) : "",
-            );
             onChange(next);
           }}
         />
