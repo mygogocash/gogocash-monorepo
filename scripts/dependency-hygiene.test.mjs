@@ -769,33 +769,47 @@ test("lockfile > minimatch > no copy in the vulnerable >= 7.0.0 < 11.0.1 range (
 
 // Trivy filesystem scan, 2 Dec 2026: CVE-2026-140008 (quadratic compile time
 // for long wildcard patterns) is fixed in 11.0.7. Main's root copy was 11.0.3,
-// so "DevSecOps / Release readiness" was red on main and on every PR.
-test("lockfile > minimatch > no 11.x copy below 11.0.7 (CVE-2026-140008)", () => {
+// so "DevSecOps / Release readiness" was red on main and on every PR. Two
+// MEDIUM advisories from the same day cover every version up to 11.0.7 and are
+// fixed in 11.0.8: CVE-2026-140006 (escape() output that matches more or less
+// than its input) and CVE-2026-140007 (a global pattern cache that keeps large
+// expansions). So the floor is 11.0.8, and the override pins 11.0.9, the
+// version eslint already resolves in this tree.
+//
+// Not covered by this test: glob 14.0.3 inlines its own minimatch in
+// dist/*/index.min.js with the merge key from before the 11.0.7 fix, so
+// CVE-2026-140008 stays open inside glob. glob 14.0.7 and 15.0.0 carry the same
+// code (checked 3 Dec 2026). Trivy and Dependabot read only the lockfile entry,
+// so neither reports it. No app source imports glob or minimatch; their
+// patterns come from tools and config. Move the glob@>=10 <14 override once a
+// glob release ships the fix.
+test("lockfile > minimatch > no 11.x copy below 11.0.8 (CVE-2026-140006 to CVE-2026-140008)", () => {
   const vulnerable = lockEntriesFor("minimatch").filter(
     ({ version }) =>
       compareVersions(version, "11.0.0") >= 0 &&
-      compareVersions(version, "11.0.7") < 0,
+      compareVersions(version, "11.0.8") < 0,
   );
   assert.deepEqual(
     vulnerable,
     [],
-    "minimatch 11.0.0 to 11.0.6 compiles a long wildcard pattern in quadratic time (CVE-2026-140008). Keep the minimatch@>=7 <11.0.1 override on 11.0.7 or later and the root lock entry with it",
+    "minimatch 11.0.0 to 11.0.6 compiles a long wildcard pattern in quadratic time (CVE-2026-140008), and 11.0.7 and earlier still carry CVE-2026-140006 and CVE-2026-140007 (MEDIUM). Keep the minimatch@>=7 <11.0.1 override on 11.0.8 or later and the root lock entry with it",
   );
 });
 
 // Trivy's DB of 2 Dec 2026 added five websocket-driver advisories (one
-// CRITICAL) and one ws advisory, which failed DevSecOps trivy-fs on main.
+// CRITICAL) and one ws advisory, which failed DevSecOps trivy-fs on main. Its
+// DB of 3 Dec added CVE-2026-140000, which 0.8.2 fixes.
 // websocket-driver reaches the tree through @firebase/database >
 // faye-websocket 0.11.4; ws through Metro, React Native, react-devtools-core,
 // ethers (exact 8.21.0) and the Expo CLI.
-test("lockfile > websocket-driver > no copy below 0.8.1 (CVE-2026-140001 to CVE-2026-140005)", () => {
+test("lockfile > websocket-driver > no copy below 0.8.2 (CVE-2026-140000 to CVE-2026-140005)", () => {
   const vulnerable = lockEntriesFor("websocket-driver").filter(
-    ({ version }) => compareVersions(version, "0.8.1") < 0,
+    ({ version }) => compareVersions(version, "0.8.2") < 0,
   );
   assert.deepEqual(
     vulnerable,
     [],
-    "websocket-driver before 0.8.0 corrupts messages on a crafted client frame (CVE-2026-140004, CRITICAL) and can be stalled by a malformed Sec-WebSocket-Key1 header or a single pong frame (CVE-2026-140003, CVE-2026-140005); 0.8.0 still buffers zero-length fragments and data received after close without a bound (CVE-2026-140001, CVE-2026-140002). Keep the websocket-driver override on 0.8.1 or later",
+    "websocket-driver before 0.8.0 corrupts messages on a crafted client frame (CVE-2026-140004, CRITICAL) and can be stalled by a malformed Sec-WebSocket-Key1 header or a single pong frame (CVE-2026-140003, CVE-2026-140005); 0.8.0 still buffers zero-length fragments and data received after close without a bound (CVE-2026-140001, CVE-2026-140002); 0.8.1 still lets small fragment frames hold references to whole TCP reads, so a peer can exhaust memory (CVE-2026-140000). Keep the websocket-driver override on 0.8.2 or later",
   );
 });
 
