@@ -11,10 +11,21 @@ export const SHOW_KEY = "show";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
-/** The day the address asks for, or null for the newest run (or a malformed day). */
+/** True for a real calendar day: 2026-02-30 and 2026-13-01 are not. */
+function isCalendarDay(day: string): boolean {
+  const [year, month, date] = day.split("-").map(Number);
+  const utc = new Date(Date.UTC(year, month - 1, date));
+  return (
+    utc.getUTCFullYear() === year &&
+    utc.getUTCMonth() === month - 1 &&
+    utc.getUTCDate() === date
+  );
+}
+
+/** The day the address asks for, or null for the newest run (or a malformed or impossible day). */
 export function readDay(params: URLSearchParams): string | null {
   const raw = params.get(DAY_KEY);
-  return raw !== null && DAY.test(raw) ? raw : null;
+  return raw !== null && DAY.test(raw) && isCalendarDay(raw) ? raw : null;
 }
 
 export function readShown(params: URLSearchParams): ShopsShown {

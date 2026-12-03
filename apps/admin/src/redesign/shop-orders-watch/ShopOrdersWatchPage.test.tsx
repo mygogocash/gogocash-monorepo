@@ -338,6 +338,81 @@ describe("ShopOrdersWatchPage", () => {
     expect(await screen.findByText("Lazada TH")).toBeTruthy();
   });
 
+  it("keeps focus off the body after Try again brings the run back", async () => {
+    const user = userEvent.setup();
+    api.getShopOrdersWatchRuns
+      .mockReset()
+      .mockRejectedValue(new Error("Network Error"));
+    render(
+      <QueryClientProvider client={makeTestQueryClient()}>
+        <main tabIndex={-1}>
+          <ShopOrdersWatchPage />
+        </main>
+      </QueryClientProvider>,
+    );
+    const retry = await screen.findByRole("button", { name: /try again/i });
+    let answer: (value: ShopOrdersWatchReport) => void = () => {};
+    api.getShopOrdersWatchRuns.mockImplementation(
+      () =>
+        new Promise<ShopOrdersWatchReport>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    await user.click(retry);
+    // The box turns back into grey rows and focus waits on the main panel.
+    expect(screen.queryByRole("button", { name: /try again/i })).toBeNull();
+    expect(document.activeElement).toBe(document.querySelector("main"));
+    await act(async () => {
+      answer(report(RUN_02));
+    });
+    await screen.findByText("Lazada TH");
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(document.querySelector("main"));
+  });
+
+  it("keeps an explicit day on a revisit until the runs are read again", async () => {
+    const client = makeTestQueryClient();
+    // An earlier visit cached 2 Dec while it was still the newest run.
+    client.setQueryData(
+      ["conversion", "shop-orders-watch", "2026-12-02"],
+      report(RUN_02),
+    );
+    let answer: (value: ShopOrdersWatchReport) => void = () => {};
+    api.getShopOrdersWatchRuns.mockReset().mockImplementation(
+      () =>
+        new Promise<ShopOrdersWatchReport>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    startAt(`${PATH}?day=2026-12-02`);
+    render(
+      <QueryClientProvider client={client}>
+        <ShopOrdersWatchPage />
+      </QueryClientProvider>,
+    );
+    await screen.findByText("Lazada TH");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    // The cached report alone never decides the day is the newest.
+    expect(
+      new URL(address(), "http://admin.test").searchParams.get("day"),
+    ).toBe("2026-12-02");
+    // Since then a 3 Dec run landed, so 2 Dec is an older run: it stays.
+    await act(async () => {
+      answer({
+        ...report(RUN_02),
+        runs: [{ ...summary(RUN_02), day: "2026-12-03" }, summary(RUN_02)],
+      });
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(
+      new URL(address(), "http://admin.test").searchParams.get("day"),
+    ).toBe("2026-12-02");
+  });
+
   it("reads again on every visit", async () => {
     const client = makeTestQueryClient();
     const view = render(

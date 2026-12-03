@@ -10,7 +10,6 @@ import {
   type ShopOrdersWatchRunSummary,
   type ShopOrdersWatchShop,
 } from "@/lib/api/shopOrdersWatchApi";
-import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 
 import PageHeader from "../PageHeader";
 import { formatBangkokTime, formatDateTimeLine } from "../format";
@@ -371,10 +370,21 @@ export default function ShopOrdersWatchPage() {
   // A default, malformed or unknown view leaves the address once the runs
   // have answered for this day.
   useEffect(() => {
-    if (!report || query.isPlaceholderData) return;
+    // A cached report can name an older newest run, so an explicit day is
+    // judged only against runs read since this visit began (#7479 review).
+    if (!report || query.isPlaceholderData || !query.isFetchedAfterMount) {
+      return;
+    }
     const patch = watchViewCorrection(address.params, newestDay);
     if (patch) replace(patch);
-  }, [report, query.isPlaceholderData, address.params, newestDay, replace]);
+  }, [
+    report,
+    query.isPlaceholderData,
+    query.isFetchedAfterMount,
+    address.params,
+    newestDay,
+    replace,
+  ]);
 
   if (!isHq) {
     return (
@@ -391,27 +401,25 @@ export default function ShopOrdersWatchPage() {
   }
 
   let body;
-  if (query.isError && !report) {
-    body = isRefusal(query.error) ? (
+  if (query.isError && !report && isRefusal(query.error)) {
+    body = (
       <RefusalLine
         error={query.error}
         about="Could not load the shop orders watch."
       />
-    ) : (
-      <StateBlock
-        variant="error"
-        what="the shop orders watch"
-        reason={getApiErrorMessage(query.error, "the server did not answer.")}
-        onRetry={() => void query.refetch()}
-      />
     );
   } else if (!report) {
+    // Loading and failed in one place: Try again turns the box back into grey
+    // blocks and hands focus to the main panel, never the body (#7479 review).
     body = (
       <StateBlock
-        variant="loading"
+        variant="read"
+        what="the shop orders watch"
         shape="rows"
         count={5}
         label="Loading the shop orders watch"
+        error={query.isError && !query.isFetching ? query.error : null}
+        onRetry={() => void query.refetch()}
       />
     );
   } else {
@@ -423,26 +431,17 @@ export default function ShopOrdersWatchPage() {
     const runShown = query.isPlaceholderData ? null : run;
     body = (
       <>
-        {query.isError ? (
-          isRefusal(query.error) ? (
-            <RefusalLine error={query.error} about="Could not load that run." />
-          ) : (
-            <StateBlock
-              variant="error"
-              what="that run"
-              reason={getApiErrorMessage(
-                query.error,
-                "the server did not answer.",
-              )}
-              onRetry={() => void query.refetch()}
-            />
-          )
-        ) : query.isPlaceholderData ? (
+        {query.isError && isRefusal(query.error) ? (
+          <RefusalLine error={query.error} about="Could not load that run." />
+        ) : query.isError || query.isPlaceholderData ? (
           <StateBlock
-            variant="loading"
+            variant="read"
+            what="that run"
             shape="rows"
             count={4}
             label="Loading the run"
+            error={query.isError && !query.isFetching ? query.error : null}
+            onRetry={() => void query.refetch()}
           />
         ) : runShown ? (
           <>

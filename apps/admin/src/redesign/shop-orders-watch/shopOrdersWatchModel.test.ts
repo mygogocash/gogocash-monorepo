@@ -93,6 +93,13 @@ describe("shopOrdersWatchAddress", () => {
   it("reads a well-formed day and the All view only", () => {
     expect(readDay(new URLSearchParams("day=2026-12-01"))).toBe("2026-12-01");
     expect(readDay(new URLSearchParams("day=1/12/2026"))).toBeNull();
+    // Well formed but not a real day.
+    expect(readDay(new URLSearchParams("day=2026-02-30"))).toBeNull();
+    expect(readDay(new URLSearchParams("day=2026-13-01"))).toBeNull();
+    expect(readDay(new URLSearchParams("day=2026-00-10"))).toBeNull();
+    expect(readDay(new URLSearchParams("day=2027-02-29"))).toBeNull();
+    // A leap day is kept.
+    expect(readDay(new URLSearchParams("day=2028-02-29"))).toBe("2028-02-29");
     expect(readShown(new URLSearchParams("show=all"))).toBe("all");
     expect(readShown(new URLSearchParams("show=ALL"))).toBe("attention");
   });
