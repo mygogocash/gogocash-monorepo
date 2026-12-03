@@ -523,10 +523,12 @@ export default function EditQuestPage({ questId }: { questId: string }) {
         ) : null}
         {listQ.isError ? (
           isRefusal(listQ.error) ? (
-            <RefusalLine
-              error={listQ.error}
-              about="Could not read the quest again."
-            />
+            <div data-list-refusal>
+              <RefusalLine
+                error={listQ.error}
+                about="Could not read the quest again."
+              />
+            </div>
           ) : (
             <StateBlock
               variant="read"
@@ -667,12 +669,20 @@ function GeneralEditor({
     "done" | "checked" | "stale" | "heading" | "refused" | null
   >(null);
   // A Check or Reload read the server refused (403): trying it again cannot
-  // change the answer, so its words show with no Check or Reload, and the
-  // save stays held (#7489 review).
+  // change the answer, so there is no Check or Reload, and the save stays
+  // held (#7489 review).
   const [readRefused, setReadRefused] = useState<{ error: unknown } | null>(
     null,
   );
-  const refusedRef = useRef<HTMLParagraphElement>(null);
+  // The page already draws the list read's refusal: focus goes to it, so the
+  // words are said once (#7485 review).
+  const refusedRef = {
+    get current() {
+      return document.querySelector<HTMLElement>(
+        "[data-list-refusal] [role='alert']",
+      );
+    },
+  };
   const doneRef = useRef<HTMLDivElement>(null);
   const checkedRef = useRef<HTMLDivElement>(null);
   const staleRef = useRef<HTMLParagraphElement>(null);
@@ -1008,13 +1018,6 @@ function GeneralEditor({
         <Notice ref={checkedRef} tabIndex={-1} tone="rule">
           {checked}
         </Notice>
-      ) : null}
-      {readRefused ? (
-        <RefusalLine
-          ref={refusedRef}
-          error={readRefused.error}
-          about="Could not read the quest."
-        />
       ) : null}
 
       {mayWrite && capsError !== null ? (
