@@ -4640,8 +4640,9 @@ test('devsecops gitleaks uses a pinned, redacted, deterministic HEAD baseline', 
 // the same way (#7439).
 const ZIZMOR_SCAN_STEP = 'Workflow scan (zizmor, fails on High findings)';
 
-test('devsecops installs a pinned, checksummed zizmor and scans after the secret scan, and skips both when a lane push reuses the main verdict (#7439)', () => {
-  const gitleaks = jobBlock(read(DEVSECOPS), 'gitleaks');
+test('devsecops installs a pinned, checksummed zizmor, runs both scans before the one step that runs checked-out code, and skips them when a lane push reuses the main verdict (#7439)', () => {
+  const raw = read(DEVSECOPS);
+  const gitleaks = jobBlock(raw, 'gitleaks');
   const install = stepRunScript(gitleaks, 'Install zizmor');
   assert.match(install, /^VERSION=1\.33\.1$/m, 'zizmor must stay pinned');
   assert.match(
@@ -4658,15 +4659,26 @@ test('devsecops installs a pinned, checksummed zizmor and scans after the secret
     'the archive must be checked before it is unpacked',
   );
 
-  // The secret scan runs first, so a zizmor finding cannot keep it from running.
-  const names = [...gitleaks.matchAll(/^ {6}- name: (.+)$/gm)].map(([, name]) => name);
-  const order = ['Secret scan (commits reachable from HEAD)', 'Install zizmor', ZIZMOR_SCAN_STEP].map((name) =>
-    names.indexOf(name),
-  );
-  assert.ok(
-    order.every((at, index) => at !== -1 && (index === 0 || at > order[index - 1])),
-    `gitleaks job steps: ${names.join(' | ')}`,
-  );
+  // The exact step order (#7439 review H1). Validate runs the checked-out
+  // commit's own tests, as the same user in the same tree, so it could
+  // rewrite a workflow file or replace a scanner before a later scan: it
+  // comes last. The secret scan comes before zizmor, so a zizmor finding
+  // cannot keep it from running. A new step goes into this list on purpose.
+  assert.deepEqual(jobStepIds(rawJobBlock(raw, 'gitleaks')), [
+    'name: Reuse the main scan of this exact commit (lane pushes only)',
+    'uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1',
+    'name: Install gitleaks',
+    'name: Secret scan (commits reachable from HEAD)',
+    'name: Install zizmor',
+    `name: ${ZIZMOR_SCAN_STEP}`,
+    'name: Validate redacted baseline + rotation contract',
+  ]);
+  // Nothing for that last step to read: no job-level env, which every step
+  // would get (#7439 review L3), and no Git credential left by the checkout
+  // (#7439 review L7).
+  assert.doesNotMatch(gitleaks, /^ {4}env:/m, 'the gitleaks job must set no job-level env');
+  const checkout = gitleaks.split(/^(?= {6}- )/m).find((step) => /^ {6}- uses: actions\/checkout@/.test(step));
+  assert.match(checkout, /^ {10}persist-credentials: false\s*$/m, 'the gitleaks checkout must not keep its Git credential');
   for (const name of ['Install zizmor', ZIZMOR_SCAN_STEP]) {
     const step = stepBlock(gitleaks, name);
     assert.match(
@@ -4674,47 +4686,139 @@ test('devsecops installs a pinned, checksummed zizmor and scans after the secret
       /^ {8}if: steps\.reuse\.outputs\.reused != 'true'$/m,
       `${name} must skip when a lane push reuses the main verdict, as the other scan steps do`,
     );
-    // zizmor runs --offline: it makes no network call and needs no token.
-    assert.doesNotMatch(step, /^ {8}env:|secrets\.|github\.token/m, `${name} must hold no token`);
+    // zizmor runs --offline: it makes no network call and needs no token. The
+    // step still runs with the job token Depot CI puts in every job's
+    // environment (docs/depot.md); it must add no other.
+    assert.doesNotMatch(step, /^ {8}env:|secrets\.|github\.token/m, `${name} must add no env, secret or GitHub token`);
   }
 });
 
-test('the zizmor step gives zizmor every active workflow file, and fails before zizmor runs when there is none (#7439)', () => {
+// Runs the zizmor step's script in `cwd`, with a stub zizmor on PATH that
+// records its arguments and exits with `code`. `argv` is null when the stub
+// never ran.
+const runZizmorStep = (cwd, code = 0) => {
+  const script = workflowStepScript(read(DEVSECOPS), ZIZMOR_SCAN_STEP);
+  const bin = mkdtempSync(join(tmpdir(), 'zizmor-stub-'));
+  try {
+    const argvFile = join(bin, 'argv');
+    writeFileSync(join(bin, 'zizmor'), `#!/bin/bash\nprintf '%s\\n' "$@" > ${JSON.stringify(argvFile)}\nexit ${code}\n`);
+    chmodSync(join(bin, 'zizmor'), 0o755);
+    const env = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
+    const run = spawnSync('bash', ['-c', script], { cwd, env, encoding: 'utf8' });
+    const argv = existsSync(argvFile) ? readFileSync(argvFile, 'utf8').trimEnd().split('\n') : null;
+    return { status: run.status, stdout: run.stdout, stderr: run.stderr, argv };
+  } finally {
+    rmSync(bin, { recursive: true, force: true });
+  }
+};
+const ZIZMOR_FLAGS = ['--offline', '--no-config', '--no-ignores', '--strict-collection', '--min-severity', 'high'];
+// The local composite actions in the repo: action.yml or action.yaml, one
+// folder deep under .depot/actions and .github/actions.
+const localActionFiles = () =>
+  ['.depot/actions', '.github/actions'].flatMap((dir) =>
+    exists(dir)
+      ? readdirSync(resolve(repoRoot, dir), { withFileTypes: true })
+          .filter((entry) => entry.isDirectory())
+          .flatMap((entry) => ['action.yml', 'action.yaml'].map((name) => `${dir}/${entry.name}/${name}`))
+          .filter((file) => exists(file))
+      : [],
+  );
+
+test('the zizmor step gives zizmor every active workflow and local action, fails when zizmor fails, and fails before zizmor runs when there is none (#7439)', () => {
   // zizmor 1.33.1 collects nothing from .depot/workflows given as a directory
   // (exit 3, "no inputs collected"): it looks for .github/workflows inside
   // it. So the step lists the files itself.
-  const script = workflowStepScript(read(DEVSECOPS), ZIZMOR_SCAN_STEP);
+  const scan = runZizmorStep(repoRoot);
+  assert.equal(scan.status, 0, scan.stderr);
+  // --no-config: no file in the tree can turn an audit off.
+  // --no-ignores: no "# zizmor: ignore[...]" comment silences a finding.
+  // Without it, one comment in a low-tier .github/workflows change could
+  // clear a High finding and automerge. Only an edit to this step can.
+  // --strict-collection: a file zizmor cannot parse fails the step instead
+  // of being skipped with a warning.
+  assert.deepEqual(scan.argv.slice(0, 6), ZIZMOR_FLAGS);
+  assert.deepEqual(scan.argv.slice(6).sort(), [...activeWorkflowFiles(), ...localActionFiles()].sort());
+  assert.ok(scan.argv.includes(SETUP), 'the composite that the Depot workflows run is scanned (#7439 review M1)');
+
+  // zizmor exits 14 when it reports a finding, and the step must fail with
+  // it. A stub that only exits 0 passed a step ending in `|| true` (#7439
+  // review M2). The step's script cannot see continue-on-error, so it is
+  // pinned out of the step and the job here.
+  const finding = runZizmorStep(repoRoot, 14);
+  assert.equal(finding.status, 14, 'a zizmor finding must fail the step');
+  const commands = workflowStepScript(read(DEVSECOPS), ZIZMOR_SCAN_STEP)
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith('#'));
+  assert.equal(
+    commands.at(-1),
+    'zizmor --offline --no-config --no-ignores --strict-collection --min-severity high "${inputs[@]}"',
+    'zizmor is the last command, so its exit status is the step\'s',
+  );
+  const gitleaks = jobBlock(read(DEVSECOPS), 'gitleaks');
+  assert.doesNotMatch(stepBlock(gitleaks, ZIZMOR_SCAN_STEP), /continue-on-error/);
+  assert.doesNotMatch(gitleaks, /^ {4}continue-on-error/m);
+
+  // The globs on a tree that holds each kind of file (#7439 review L4): both
+  // extensions in both workflow folders and both action folders. Not a
+  // workflow in a subfolder (GitHub runs none, so _retired stays out), and
+  // nothing else.
   const root = mkdtempSync(join(tmpdir(), 'zizmor-step-'));
   try {
-    const bin = join(root, 'bin');
-    const argvFile = join(root, 'argv');
-    mkdirSync(bin);
-    writeFileSync(join(bin, 'zizmor'), `#!/bin/bash\nprintf '%s\\n' "$@" > ${JSON.stringify(argvFile)}\n`);
-    chmodSync(join(bin, 'zizmor'), 0o755);
-    const env = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
+    const files = {
+      '.depot/workflows/a.yml': true,
+      '.depot/workflows/b.yaml': true,
+      '.depot/workflows/README.md': false,
+      '.github/workflows/c.yml': true,
+      '.github/workflows/d.yaml': true,
+      '.github/workflows/_retired/e.yml': false,
+      '.depot/actions/f/action.yml': true,
+      '.depot/actions/g/action.yaml': true,
+      '.depot/actions/h/nested/action.yml': false,
+      '.github/actions/i/action.yml': true,
+      '.github/actions/j/action.yaml': true,
+      '.github/actions/k/other.yml': false,
+    };
+    for (const file of Object.keys(files)) {
+      mkdirSync(dirname(join(root, file)), { recursive: true });
+      writeFileSync(join(root, file), 'name: fixture\n');
+    }
+    const tree = runZizmorStep(root);
+    assert.equal(tree.status, 0, tree.stderr);
+    assert.deepEqual(tree.argv.slice(0, 6), ZIZMOR_FLAGS);
+    assert.deepEqual(tree.argv.slice(6).sort(), Object.keys(files).filter((file) => files[file]).sort());
 
-    const scan = spawnSync('bash', ['-c', script], { cwd: repoRoot, env, encoding: 'utf8' });
-    assert.equal(scan.status, 0, scan.stderr);
-    const argv = readFileSync(argvFile, 'utf8').trimEnd().split('\n');
-    // --no-config: no file in the tree can turn an audit off.
-    // --no-ignores: no "# zizmor: ignore[...]" comment silences a finding.
-    // Without it, one comment in a low-tier .github/workflows change could
-    // clear a High finding and automerge. Only an edit to this step can.
-    // --strict-collection: a file zizmor cannot parse fails the step instead
-    // of being skipped with a warning.
-    assert.deepEqual(argv.slice(0, 6), ['--offline', '--no-config', '--no-ignores', '--strict-collection', '--min-severity', 'high']);
-    assert.deepEqual(argv.slice(6).sort(), activeWorkflowFiles().sort());
-
-    rmSync(argvFile);
     const empty = join(root, 'empty');
     mkdirSync(empty);
-    const none = spawnSync('bash', ['-c', script], { cwd: empty, env, encoding: 'utf8' });
+    const none = runZizmorStep(empty);
     assert.equal(none.status, 1, none.stderr);
     assert.match(none.stdout, /^::error::No workflow file to scan/m);
-    assert.equal(existsSync(argvFile), false, 'zizmor must not run with no input');
+    assert.equal(none.argv, null, 'zizmor must not run with no input');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('every local action or workflow that a scanned file uses is scanned too (#7439)', () => {
+  // A workflow runs a local composite with `uses: ./<folder>`, and a local
+  // reusable workflow with `uses: ./<file>.yml`. One outside the zizmor
+  // step's list would carry a High finding past the gate (#7439 review M1).
+  const scanned = runZizmorStep(repoRoot).argv.slice(6);
+  const seen = [];
+  for (const file of scanned) {
+    for (const [, target] of stripComments(read(file)).matchAll(/\buses\b["']?[ \t]*:[ \t]*["']?\.\/([^\s"'@]*)/g)) {
+      const path = target.replace(/\/$/, '');
+      const candidates = /\.ya?ml$/.test(path)
+        ? [path]
+        : ['action.yml', 'action.yaml'].map((name) => (path ? `${path}/${name}` : name));
+      const found = candidates.filter((candidate) => exists(candidate));
+      assert.equal(found.length, 1, `${file}: uses ./${path}, which names ${found.length} files`);
+      assert.ok(scanned.includes(found[0]), `${file}: uses ./${path}, but the zizmor step does not scan ${found[0]}`);
+      seen.push(found[0]);
+    }
+  }
+  // The check reads something: eight Depot workflows run the shared composite.
+  assert.ok(seen.includes(SETUP), 'no local uses was read');
 });
 
 /**
@@ -5240,6 +5344,14 @@ test('images.yml grants id-token and packages to the publish job only, and repin
     'packages: write',
   ]);
   assert.equal(jobPermissions(rawJobBlock(raw, 'repin-preview')), null, 'repin-preview must take the workflow level');
+  // Grants in block form only: an inline one, such as `permissions:
+  // write-all`, reads as no block above (#7439 review L2).
+  for (const job of jobs) {
+    const lines = rawJobBlock(raw, job)
+      .split('\n')
+      .filter((line) => /^\s*["']?permissions["']?\s*:/.test(line));
+    assert.deepEqual(lines, job === 'publish' ? ['    permissions:'] : [], `${job}: its permissions lines`);
+  }
 });
 
 test('images scan immutable candidates before exact-digest lane promotion', () => {
