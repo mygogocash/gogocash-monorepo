@@ -1287,4 +1287,28 @@ describe("EditQuestPage: Rewards, review round 5", () => {
       await within(form).findByRole("table", { name: "Rank prizes" }),
     ).toBeTruthy();
   });
+
+  it("given the read after a save returns an older copy > says so, and every write waits for a read that has the save", async () => {
+    api.saveRewards.mockResolvedValue(
+      quest({
+        config_revision: 8,
+        rewards: [
+          { rank: 1, reward: 5500, currency: "THB" },
+          { rank: 2, reward: 3000, currency: "THB" },
+          { rank: 3, reward: 1500, currency: "THB" },
+        ],
+      }),
+    );
+    renderPage();
+    const form = await openForm();
+    await typeAmount(form, 1, "5500");
+    // The list still answers with revision 7.
+    await userEvent.click(saveRewards(form));
+    expect(
+      await within(form).findByText(
+        /The quest just read does not show this save yet/,
+      ),
+    ).toBeTruthy();
+    expect(amountBox(form, 1).disabled).toBe(true);
+  });
 });

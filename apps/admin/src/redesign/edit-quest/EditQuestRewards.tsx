@@ -43,6 +43,7 @@ import {
   settleWrites,
   useHeldWrite,
   useNeedsRead,
+  unreadWords,
   type HeldWrite,
 } from "./editQuestHeld";
 import { questMoved } from "./editQuestModel";
@@ -261,14 +262,17 @@ export default function EditQuestRewardsStep({
       setDraft(rewardsFromQuest(latest));
       setAttempted(false);
       setAsking(false);
-      if (!rows) noteUnread(queryClient, latest._id);
+      // A read without the quest, or with an older copy of it, has not seen
+      // this save: every write waits for a read that has (#7485 review).
+      const readSaw = row !== null && !questMoved(row, saved);
+      if (!readSaw) noteUnread(queryClient, latest._id);
       // The notice says what this save stored, from its own answer: a newer
       // list row may already hold someone else's later change (#7489 review).
       setDone({
         key: clockNow(),
-        text: rows
+        text: readSaw
           ? rewardsSavedWords(saved)
-          : `${rewardsSavedWords(saved)} The quest could not be read again, so the page shows what the save answered. Read it again before the next change.`,
+          : `${rewardsSavedWords(saved)} ${unreadWords(rows !== null)}`,
       });
       setFocusOn("done");
     },
