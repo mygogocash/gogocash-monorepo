@@ -282,7 +282,7 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
       // A read without the quest, or with an older copy of it, has not seen
       // this save: every write waits for a read that has (#7485 review).
       const readSaw = row !== null && !questMoved(row, saved);
-      if (!readSaw) noteUnread(queryClient, latest._id);
+      if (!readSaw) noteUnread(queryClient, latest._id, saved);
       setDone({
         key: Date.now(),
         text: readSaw

@@ -233,6 +233,10 @@ export default function EditQuestPage({ questId }: { questId: string }) {
   // capabilities again as each passes, while the page stays open (#7485
   // review).
   const [nowMs, setNowMs] = useState(() => Date.now());
+  // When the last start or end passed: until a capabilities answer lands
+  // after it, every write waits, so a slow read cannot leave a change the
+  // quest just locked open to Save (#7485 review).
+  const [capsDueAfter, setCapsDueAfter] = useState<number | null>(null);
   const nextChange = quest ? nextStageChangeAt(quest, nowMs) : null;
   useEffect(() => {
     if (nextChange === null) return;
@@ -241,6 +245,7 @@ export default function EditQuestPage({ questId }: { questId: string }) {
       const now = Date.now();
       setNowMs(now);
       if (now >= nextChange) {
+        setCapsDueAfter(now);
         void queryClient.invalidateQueries({
           queryKey: questEffectiveTasksQueryKey(questId),
         });
@@ -299,7 +304,8 @@ export default function EditQuestPage({ questId }: { questId: string }) {
       !capsQ.isError &&
       (!(capsQ.isFetchedAfterMount && capsQ.isSuccess) ||
         capsBehind ||
-        listBehind);
+        listBehind ||
+        (capsDueAfter !== null && capsQ.dataUpdatedAt < capsDueAfter));
     const capsError = capsQ.isError ? capsQ.error : null;
     const capsMissing = capsQ.isSuccess && !capsQ.data?.capabilities;
     body = (
@@ -519,7 +525,7 @@ function GeneralEditor({
       // A read without the quest, or with an older copy of it, has not seen
       // this save: every write waits for a read that has (#7485 review).
       const readSaw = row !== null && !questMoved(row, saved);
-      if (!readSaw) noteUnread(queryClient, latest._id);
+      if (!readSaw) noteUnread(queryClient, latest._id, saved);
       setDone({
         key: Date.now(),
         text: readSaw
@@ -607,7 +613,14 @@ function GeneralEditor({
       // review). A held save keeps its own body.
       (!heldHere &&
         save.variables !== undefined &&
-        questMoved(save.variables.base, quest));
+        questMoved(save.variables.base, quest)) ||
+      // Dates or share links that locked during the wait (the quest
+      // started): the server would refuse the whole save. The wait ends so
+      // Undo can put them back (#7485 review).
+      (!heldHere &&
+        save.variables !== undefined &&
+        locks.schedule &&
+        generalScheduleChanged(save.variables.draft, save.variables.base));
     if (blocked) {
       if (!heldHere && save.isError) save.reset();
       return;

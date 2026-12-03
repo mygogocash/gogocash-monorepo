@@ -1530,17 +1530,43 @@ describe("EditQuestTasks: review round 7", () => {
     await within(form).findByRole("button", { name: "Add task" });
   });
 
-  it("given the quest starts while the page is open > the capabilities are read again", async () => {
+  it("given the quest starts while the page is open > the capabilities are read again, and Save waits for them", async () => {
     api.list.mockResolvedValue([
-      quest({ start_date: new Date(Date.now() + 400).toISOString() }),
+      quest({ start_date: new Date(Date.now() + 1500).toISOString() }),
     ]);
     renderPage();
-    await openForm();
+    const form = await openForm();
+    await userEvent.type(
+      within(form).getByLabelText(/^Max awards per member/),
+      "3",
+    );
+    await waitFor(() => expect(saveTasks(form).disabled).toBe(false));
+    const later = deferred<QuestEffectiveTasksResponse>();
+    api.effective.mockReturnValue(later.promise);
     const reads = api.effective.mock.calls.length;
     await waitFor(
       () => expect(api.effective.mock.calls.length).toBeGreaterThan(reads),
-      { timeout: 3000 },
+      { timeout: 4000 },
     );
+    // While the read after the start is out, the cap change cannot go.
+    await waitFor(() => expect(saveOff(form)).toBe(true));
+    fireEvent.submit(form);
+    expect(api.saveTasks).not.toHaveBeenCalled();
+    await act(async () => {
+      later.resolve(
+        caps({
+          can_edit_task_economics: false,
+          can_edit_task_economics_live: true,
+        }),
+      );
+    });
+    expect(
+      await within(form).findByRole("button", {
+        name: "Undo the audience and cap changes",
+      }),
+    ).toBeTruthy();
+    expect(saveTasks(form).disabled).toBe(true);
+    expect(api.saveTasks).not.toHaveBeenCalled();
   });
 
   it("given the read after a save returns an older copy > every write waits for a read that has the save", async () => {
@@ -1563,10 +1589,31 @@ describe("EditQuestTasks: review round 7", () => {
       ),
     ).toBeTruthy();
     const general = screen.getByRole("form", { name: "General" });
-    expect(
-      (within(general).getByLabelText("Name") as HTMLInputElement).disabled,
-    ).toBe(true);
+    const name = () =>
+      within(general).getByLabelText("Name") as HTMLInputElement;
+    expect(name().disabled).toBe(true);
     expect(saveOff(form)).toBe(true);
+    // A second read that still holds revision 7 keeps every write off.
+    const reads = api.list.mock.calls.length;
+    await userEvent.click(
+      screen.getAllByRole("button", { name: "Read the quest again" })[0]!,
+    );
+    await waitFor(() =>
+      expect(api.list.mock.calls.length).toBeGreaterThan(reads),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole("button", { name: "Read the quest again" })[0],
+      ).not.toBeDisabled(),
+    );
+    expect(name().disabled).toBe(true);
+    expect(saveOff(form)).toBe(true);
+    // A read that holds the save ends the wait.
+    api.list.mockResolvedValue([saved]);
+    await userEvent.click(
+      screen.getAllByRole("button", { name: "Read the quest again" })[0]!,
+    );
+    await waitFor(() => expect(name().disabled).toBe(false));
   });
 
   it("Check, not saved, but a brand picked last visit is no longer known > says what to fix, not that Save sends it", async () => {

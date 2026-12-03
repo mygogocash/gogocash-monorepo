@@ -5,6 +5,7 @@ import { questListQueryKey } from "@/lib/query/questQueries";
 import type { ResponseQuestDate } from "@/types/quest";
 
 import { describeError } from "../ui/errorCases";
+import { questMoved } from "./editQuestModel";
 
 /**
  * A quest save that got no clear answer (no answer, offline, a 5xx) may have
@@ -121,8 +122,17 @@ export function useHeldWrite(questId: string): HeldWrite | null {
  */
 const unread = new WeakMap<QueryClient, Map<string, UnreadMark>>();
 
-/** The list query when the read was lost, and how many reads it had made. */
-type UnreadMark = { query: unknown; reads: number };
+/**
+ * The list query when the read was lost, how many reads it had made, and the
+ * save's own answer when there was one: then only a read that holds the quest
+ * at least as new as that answer ends the mark, so a second stale read keeps
+ * every write off too (#7485 review).
+ */
+type UnreadMark = {
+  query: unknown;
+  reads: number;
+  saved: ResponseQuestDate | null;
+};
 
 function listQuery(queryClient: QueryClient) {
   return queryClient
@@ -130,11 +140,19 @@ function listQuery(queryClient: QueryClient) {
     .find({ queryKey: questListQueryKey, exact: true });
 }
 
-export function noteUnread(queryClient: QueryClient, questId: string): void {
+export function noteUnread(
+  queryClient: QueryClient,
+  questId: string,
+  saved: ResponseQuestDate | null = null,
+): void {
   const quests = unread.get(queryClient) ?? new Map<string, UnreadMark>();
   unread.set(queryClient, quests);
   const query = listQuery(queryClient);
-  quests.set(questId, { query, reads: query?.state.dataUpdateCount ?? 0 });
+  quests.set(questId, {
+    query,
+    reads: query?.state.dataUpdateCount ?? 0,
+    saved,
+  });
   emit();
 }
 
@@ -142,6 +160,11 @@ function needsRead(queryClient: QueryClient, questId: string): boolean {
   const noted = unread.get(queryClient)?.get(questId);
   if (noted === undefined) return false;
   const query = listQuery(queryClient);
+  if (noted.saved !== null) {
+    const rows = query?.state.data as ResponseQuestDate[] | undefined;
+    const row = rows?.find((item) => item._id === questId);
+    return row === undefined || questMoved(row, noted.saved);
+  }
   const reads = query?.state.dataUpdateCount ?? 0;
   // The list query can be dropped and made again, its count back at 0: a
   // new query that has read once has read after the loss (#7484 review).
