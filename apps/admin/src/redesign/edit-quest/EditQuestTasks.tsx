@@ -505,6 +505,8 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
     setAttempted(false);
     setChecked(null);
     save.reset();
+    // The notice and its button go: the task list's heading takes focus.
+    document.getElementById(`${idBase}-list`)?.focus();
   }
 
   const openTask = draft.tasks.find((task) => task.clientId === openId) ?? null;
