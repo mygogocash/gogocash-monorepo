@@ -529,20 +529,23 @@ describe("TestOrdersPage: Record a test order", () => {
     api.record.mockRejectedValue(new Error("timeout of 30000ms exceeded"));
     renderPage();
     const form = await fillRequired();
+    // A live region inserted together with its words may not be announced:
+    // both regions must already be on the page before the save answers.
+    const before = screen.getAllByRole("status");
     await userEvent.click(
       within(form).getByRole("button", { name: "Save test order" }),
     );
     const again = await screen.findByRole("button", {
       name: "Read the log again",
     });
-    expect(
-      screen
-        .getByText(/Writes stay off until the log is read again/)
-        .closest("[role='status']"),
-    ).not.toBeNull();
+    const unsettled = screen
+      .getByText(/Writes stay off until the log is read again/)
+      .closest("[role='status']");
+    expect(before).toContain(unsettled);
+    expect(again.closest("[role='status']")).toBeNull();
     await userEvent.click(again);
     const words = await screen.findByText(/Look for your order in it/);
-    expect(words.closest("[role='status']")).not.toBeNull();
+    expect(before).toContain(words.closest("[role='status']"));
   });
 
   it("given a panel opened while the log is read again > the result does not take its focus", async () => {

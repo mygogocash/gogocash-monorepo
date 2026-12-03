@@ -320,13 +320,15 @@ export default function TestOrdersPage() {
           </Notice>
         ) : null}
       </div>
-      {unsettled && canWrite ? (
-        <div className="flex flex-wrap items-center gap-3">
-          <div role="status">
+      <div className="flex flex-wrap items-center gap-3">
+        <div role="status">
+          {unsettled && canWrite ? (
             <Notice tone="rule" live={false}>
               {UNSETTLED_WORDS}
             </Notice>
-          </div>
+          ) : null}
+        </div>
+        {unsettled && canWrite ? (
           <Button
             type="button"
             variant="secondary"
@@ -339,8 +341,8 @@ export default function TestOrdersPage() {
           >
             Read the log again
           </Button>
-        </div>
-      ) : null}
+        ) : null}
+      </div>
       {rows ? <ResultTotals rows={rows} /> : null}
       {canWrite ? (
         <RecordTestOrderForm
