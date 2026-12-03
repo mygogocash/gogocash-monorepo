@@ -1736,6 +1736,10 @@ describe("EditQuestTasks: review round 7", () => {
     await userEvent.click(saveTasks(form));
     expect(await within(form).findByText(/tasks saved/i)).toBeTruthy();
     expect(screen.queryByText("This quest is not in the list")).toBeNull();
+    // The capabilities are not read in a loop while the quest is missing.
+    const capsReads = api.effective.mock.calls.length;
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(api.effective.mock.calls.length - capsReads).toBeLessThanOrEqual(1);
     const general = screen.getByRole("form", { name: "General" });
     const name = () =>
       within(general).getByLabelText("Name") as HTMLInputElement;
