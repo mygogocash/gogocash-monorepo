@@ -32,6 +32,7 @@ import ConfirmDialog from "../ui/ConfirmDialog";
 import ErrorLine from "../ui/ErrorLine";
 import FormField from "../ui/FormField";
 import Notice from "../ui/Notice";
+import RefusalLine from "../ui/RefusalLine";
 import StatusPill from "../ui/StatusPill";
 import { describeError } from "../ui/errorCases";
 import { isRefusal } from "../ui/refusal";
@@ -41,6 +42,7 @@ import {
   noteUnread,
   noteWriteFailure,
   resendRefused,
+  readQuests,
   readQuestsAgain,
   releaseWrite,
   settleWrites,
@@ -136,9 +138,16 @@ export default function EditQuestRewardsStep({
   // write on the quest stays off until a read comes back (the page offers
   // that read once, for every step).
   const needsRead = useNeedsRead(quest._id);
-  const [focusOn, setFocusOn] = useState<"done" | "checked" | "stale" | null>(
+  const [focusOn, setFocusOn] = useState<
+    "done" | "checked" | "stale" | "refused" | null
+  >(null);
+  // A Check or Reload read the server refused (403): trying it again cannot
+  // change the answer, so its words show with no Check or Reload, and the
+  // save stays held (#7489 review).
+  const [readRefused, setReadRefused] = useState<{ error: unknown } | null>(
     null,
   );
+  const refusedRef = useRef<HTMLParagraphElement>(null);
   const doneRef = useRef<HTMLDivElement>(null);
   const checkedRef = useRef<HTMLDivElement>(null);
   const staleRef = useRef<HTMLParagraphElement>(null);
@@ -148,6 +157,7 @@ export default function EditQuestRewardsStep({
       done: doneRef,
       checked: checkedRef,
       stale: staleRef,
+      refused: refusedRef,
     }[focusOn].current;
     // The stale line can arrive a render later, with the list read.
     if (!target) return;
@@ -468,8 +478,14 @@ export default function EditQuestRewardsStep({
     const write = heldHere;
     if (!write || checking || writing) return;
     setChecking(true);
-    const rows = await readQuestsAgain(queryClient);
+    const { rows, error } = await readQuests(queryClient);
     setChecking(false);
+    if (!rows && isRefusal(error)) {
+      setChecked(null);
+      setReadRefused({ error });
+      setFocusOn("refused");
+      return;
+    }
     if (!rows) {
       setChecked(
         "The quest could not be read, so it is still not known whether the save went through. Check again in a moment.",
@@ -514,7 +530,13 @@ export default function EditQuestRewardsStep({
 
   /** After a conflict: the 409 stays until a read can move the edit on. */
   async function reload() {
-    const rows = await readQuestsAgain(queryClient);
+    const { rows, error } = await readQuests(queryClient);
+    if (!rows && isRefusal(error)) {
+      setChecked(null);
+      setReadRefused({ error });
+      setFocusOn("refused");
+      return;
+    }
     if (!rows) {
       setChecked(
         "The quest could not be read, so the rewards are still the older copy. Reload again in a moment.",
@@ -608,6 +630,13 @@ export default function EditQuestRewardsStep({
               </Notice>
             ) : null}
           </div>
+          {readRefused ? (
+            <RefusalLine
+              ref={refusedRef}
+              error={readRefused.error}
+              about="Could not read the quest."
+            />
+          ) : null}
           {editable && locks.stage === "ended" ? (
             <Notice tone="rule">
               This quest has ended, so its rewards are paid from the final
@@ -803,15 +832,17 @@ export default function EditQuestRewardsStep({
               anything else.
             </p>
             <div className="flex flex-wrap gap-2">
-              <Button
-                data-held-check
-                type="button"
-                variant="secondary"
-                disabled={checking || writing}
-                onClick={() => void checkHeld()}
-              >
-                {checking ? "Checking…" : "Check if the rewards were saved"}
-              </Button>
+              {readRefused ? null : (
+                <Button
+                  data-held-check
+                  type="button"
+                  variant="secondary"
+                  disabled={checking || writing}
+                  onClick={() => void checkHeld()}
+                >
+                  {checking ? "Checking…" : "Check if the rewards were saved"}
+                </Button>
+              )}
               {maySendAgain ? (
                 <Button
                   type="button"
@@ -854,8 +885,8 @@ export default function EditQuestRewardsStep({
                 ? () => save.reset()
                 : undefined
           }
-          onCheck={() => void checkHeld()}
-          onReload={() => void reload()}
+          onCheck={readRefused ? undefined : () => void checkHeld()}
+          onReload={readRefused ? undefined : () => void reload()}
         />
 
         {editable ? (

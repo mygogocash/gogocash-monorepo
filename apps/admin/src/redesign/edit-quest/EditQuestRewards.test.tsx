@@ -745,6 +745,30 @@ describe("EditQuestPage: Rewards, Save", () => {
     expect(api.saveRewards).toHaveBeenCalledTimes(1);
   });
 
+  it("given a conflict and Reload's read is refused > the server's words, no Reload, the conflict stays", async () => {
+    api.saveRewards.mockRejectedValue(
+      httpError(
+        409,
+        "Quest reward configuration changed. Reload and try again.",
+        "QUEST_CONFIG_REVISION_CONFLICT",
+      ),
+    );
+    renderPage();
+    const form = await openForm();
+    await typeAmount(form, 1, "5500");
+    await userEvent.click(saveRewards(form));
+    const reload = await within(form).findByRole("button", { name: "Reload" });
+    api.list.mockRejectedValue(httpError(403, "Super Admin only."));
+    await userEvent.click(reload);
+    const refusal = await within(form).findByText(/Super Admin only\./, {
+      selector: "[role='alert']",
+    });
+    // Reloading again cannot change a refusal (#7489 review).
+    expect(within(form).queryByRole("button", { name: "Reload" })).toBeNull();
+    expect(document.activeElement).toBe(refusal);
+    expect(api.saveRewards).toHaveBeenCalledTimes(1);
+  });
+
   it("given a refusal > nothing saved, the edit kept", async () => {
     api.saveRewards.mockRejectedValue(
       httpError(403, "Only a Super Admin can change quest prizes."),
@@ -976,6 +1000,29 @@ describe("EditQuestPage: Rewards, a save with no clear answer", () => {
     const line = await within(form).findByText(/while you were editing/);
     await waitFor(() => expect(document.activeElement).toBe(line));
     expect(line).toHaveAttribute("tabindex", "-1");
+  });
+
+  it("Check, and the read is refused > the server's words, no Check again, still held", async () => {
+    const { view, client } = await saveWithNoAnswer();
+    view.unmount();
+    const form = await remount(client);
+    const check = await within(form).findByRole("button", {
+      name: "Check if the rewards were saved",
+    });
+    api.list.mockRejectedValue(httpError(403, "Super Admin only."));
+    await userEvent.click(check);
+    const refusal = await within(form).findByText(/Super Admin only\./, {
+      selector: "[role='alert']",
+    });
+    // Checking again cannot change a refusal (#7489 review).
+    expect(
+      within(form).queryByRole("button", {
+        name: "Check if the rewards were saved",
+      }),
+    ).toBeNull();
+    expect(document.activeElement).toBe(refusal);
+    expect(within(form).getByText(/no clear answer/)).toBeTruthy();
+    expect(saveOff(form)).toBe(true);
   });
 
   it("Check, and the read fails > still held", async () => {
