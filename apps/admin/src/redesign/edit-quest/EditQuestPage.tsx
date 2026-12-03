@@ -57,6 +57,7 @@ import {
   noteUnread,
   noteUnsure,
   noteWriteFailure,
+  resendRefused,
   readQuestsAgain,
   releaseWrite,
   settleWrites,
@@ -695,7 +696,8 @@ function GeneralEditor({
     !heldScheduleStuck &&
     // A resend the server refused (403) cannot go through by sending it
     // again: Check stays, Send again goes (#7489 review).
-    !isRefusal(save.error);
+    !isRefusal(save.error) &&
+    !resendRefused(heldHere);
 
   function sendAgain() {
     // A rate limit or offline wait calls this when it ends. With another
