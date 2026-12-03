@@ -45,17 +45,30 @@ export class TelegramBotService {
    */
   storeLoginSession(telegramUserId: number, data: LoginSession): void {
     // this.loginSessions.set(telegramUserId, data);
-    this.cacheManager.set(
-      `telegram_login_session_${telegramUserId}`,
-      data,
-      60 * 60, //1hr expiration time in seconds
-    );
+    // No caller awaits this method, so each cache call handles its own
+    // rejection: an unhandled rejection would end the process.
+    this.cacheManager
+      .set(
+        `telegram_login_session_${telegramUserId}`,
+        data,
+        60 * 60, //1hr expiration time in seconds
+      )
+      .catch((error: unknown) => this.logSessionCacheError('store', error));
     setTimeout(
       () => {
-        this.cacheManager.del(`telegram_login_session_${telegramUserId}`);
+        this.cacheManager
+          .del(`telegram_login_session_${telegramUserId}`)
+          .catch((error: unknown) =>
+            this.logSessionCacheError('expire', error),
+          );
       },
       60 * 60 * 1000, //1hr expiration time in seconds
     );
+  }
+
+  private logSessionCacheError(action: string, error: unknown): void {
+    const reason = error instanceof Error ? error.message : String(error);
+    this.logger.warn(`Telegram login session ${action} failed: ${reason}`);
   }
 
   /**
@@ -98,7 +111,9 @@ export class TelegramBotService {
    * Delete login session
    */
   deleteLoginSession(telegramUserId: number): void {
-    this.cacheManager.del(`telegram_login_session_${telegramUserId}`);
+    this.cacheManager
+      .del(`telegram_login_session_${telegramUserId}`)
+      .catch((error: unknown) => this.logSessionCacheError('delete', error));
   }
 
   /**

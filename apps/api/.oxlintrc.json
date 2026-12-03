@@ -63,8 +63,6 @@
         "src/daily-checkin/daily-checkin-claim.postgres.spec.ts",
         "src/offer/offer.controller.spec.ts",
         "src/point/point.controller.spec.ts",
-        "src/telegram-bot/telegram-bot.service.ts",
-        "src/telegram-bot/telegram-bot.update.ts",
         "src/test-support/local-postgres.spec.ts",
         "src/withdraw/withdraw.controller.spec.ts"
       ],
@@ -74,11 +72,9 @@
     },
     {
       "files": [
-        "scripts/backfill-quest-tasks.ts",
         "src/admin/member-activity/member-activity.recorded.mongo.spec.ts",
         "src/admin/member-merge/testing/fake-member-merge-store.ts",
         "src/auth/auth-stores-p5.recorded.mongo.spec.ts",
-        "src/common/shutdown/draining-express-adapter.ts",
         "src/ops-alert/ops-alert-delivery.recorded.postgres.spec.ts",
         "src/test-support/product-access-gate.ts",
         "src/test-support/query-returning.ts",
@@ -90,7 +86,6 @@
     },
     {
       "files": [
-        "src/admin/admin.service.ts",
         "src/fx/bot-fx-rates.spec.ts",
         "src/point/quest-media-cleanup.service.spec.ts",
         "src/quest-task-engine/quest-task-awards-p9.recorded.mongo.spec.ts"

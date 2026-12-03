@@ -118,11 +118,19 @@ async function main() {
   }
 }
 
-main()
-  .catch((error) => {
+async function run(): Promise<void> {
+  try {
+    await main();
+  } catch (error) {
     console.error(error);
     process.exitCode = 1;
-  })
-  .finally(async () => {
+  } finally {
     await mongoose.disconnect();
-  });
+  }
+}
+
+// A failed disconnect is reported the same way as a failed run.
+void run().catch((error: unknown) => {
+  console.error(error);
+  process.exitCode = 1;
+});
