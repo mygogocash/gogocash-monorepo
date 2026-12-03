@@ -269,5 +269,5 @@ function staleWords(row: TrackingTestOrder): string {
   const link = row.conversionId
     ? `partner record ${row.conversionId}`
     : "no partner record";
-  return `This order changed while you were editing: it is now ${resultWords(row.result)}, with ${link}. Your changes were not saved.`;
+  return `This order changed while you were editing: it is now ${resultWords(row.result)}, with ${link}. If that is already your change, there is nothing more to save.
 }

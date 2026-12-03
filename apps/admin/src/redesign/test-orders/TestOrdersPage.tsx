@@ -60,6 +60,13 @@ const UNSETTLED_WORDS =
 
 const WRITE_KEY = ["conversion", "test-orders", "write"] as const;
 
+/**
+ * Counts each time a panel opens or closes, on any mount of the page. A save
+ * closes its panel only while that same opening is still on screen: an order
+ * closed and opened again while the save ran is a new panel (#7481 review).
+ */
+const panelOpenings = { count: 0 };
+
 const TITLE = "Test orders";
 const SUBTITLE =
   "A real test purchase on every app release and every Monday, on Android and iPhone, at the top shops. Record it here, then set the result once the order shows in the app (Tracked) or does not come (Not tracked).";
@@ -101,6 +108,7 @@ export default function TestOrdersPage() {
   const openIdRef = useRef(address.openId);
   useEffect(() => {
     openIdRef.current = address.openId;
+    panelOpenings.count += 1;
   }, [address.openId]);
 
   const query = useQuery({
@@ -163,19 +171,25 @@ export default function TestOrdersPage() {
       await reread();
       return row;
     },
-    onMutate: () => setDone(null),
+    onMutate: () => {
+      setDone(null);
+      return { opening: panelOpenings.count };
+    },
     onError: noteWriteFailure,
-    onSuccess: (row) => {
+    onSuccess: (row, _input, context) => {
       const current = openIdRef.current;
+      // The panel that sent the save is still the one on screen.
+      const samePanel =
+        current === row.id && context?.opening === panelOpenings.count;
       setDone({
         key: Date.now(),
         text: resultSavedWords(row),
         // Its own panel closes, so focus goes to the message; a panel
-        // opened since keeps it.
-        focus: current === null || current === row.id,
+        // opened since keeps it, even one for the same order.
+        focus: current === null || samePanel,
       });
-      // Only the panel of the saved order closes: one opened since stays.
-      dropRecord(row.id);
+      // Only the panel that sent the save closes: one opened since stays.
+      if (samePanel) dropRecord(row.id);
     },
   });
 

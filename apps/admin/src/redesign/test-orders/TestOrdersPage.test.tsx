@@ -17,7 +17,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import { makeQueryClient } from "@/lib/query/queryClient";
 import type { TrackingTestOrder } from "@/lib/api/trackingTestOrdersApi";
 
 const api = vi.hoisted(() => ({
@@ -101,9 +101,21 @@ function openParam() {
   return new URL(address(), "http://admin.test").searchParams.get("open");
 }
 
+/**
+ * The app's own client, retries and all, with only the wait between retries
+ * zeroed: a failed read is tested as the admin sees it (#7481 review).
+ */
+function appClient() {
+  const client = makeQueryClient();
+  client.setDefaultOptions({
+    queries: { ...client.getDefaultOptions().queries, retryDelay: 0 },
+  });
+  return client;
+}
+
 function renderPage() {
   return render(
-    <QueryClientProvider client={makeTestQueryClient()}>
+    <QueryClientProvider client={appClient()}>
       <TestOrdersPage />
     </QueryClientProvider>,
   );
@@ -274,7 +286,7 @@ describe("TestOrdersPage: gates and reads", () => {
   });
 
   it("reads the log again on every visit, even with a fresh copy cached", async () => {
-    const client = makeTestQueryClient();
+    const client = appClient();
     const view = () => (
       <QueryClientProvider client={client}>
         <TestOrdersPage />
@@ -400,7 +412,7 @@ describe("TestOrdersPage: Record a test order", () => {
 
   it("given no clear answer > writes stay off, across a revisit, until the log is read again", async () => {
     api.record.mockRejectedValue(httpError(502, "Bad gateway"));
-    const client = makeTestQueryClient();
+    const client = appClient();
     const view = render(
       <QueryClientProvider client={client}>
         <TestOrdersPage />
@@ -431,10 +443,15 @@ describe("TestOrdersPage: Record a test order", () => {
     await screen.findByRole("table", { name: "Test orders" });
     expect(save().disabled).toBe(true);
 
-    // A failed read keeps it locked; a good one unlocks.
-    api.list.mockRejectedValueOnce(httpError(503, "Down"));
+    // A read that keeps failing, retries included, keeps it locked.
+    api.list.mockRejectedValue(httpError(503, "Down"));
+    const before = api.list.mock.calls.length;
     await userEvent.click(again);
+    await screen.findByRole("button", { name: "Try again" });
+    expect(api.list.mock.calls.length).toBeGreaterThan(before + 1);
     expect(save().disabled).toBe(true);
+    // A good read unlocks.
+    api.list.mockResolvedValue([LAZADA, SHOPEE, AGODA]);
     const calls = api.list.mock.calls.length;
     await userEvent.click(
       screen.getByRole("button", { name: "Read the log again" }),
@@ -594,8 +611,35 @@ describe("TestOrdersPage: Set result", () => {
     expect(stillB.contains(document.activeElement)).toBe(true);
   });
 
+  it("given A closed and opened again while its save ran > the new panel stays open", async () => {
+    const late = deferred<TrackingTestOrder>();
+    api.update.mockReturnValue(late.promise);
+    renderPage();
+    const first = await openPanel("Lazada TH");
+    await userEvent.selectOptions(
+      within(first).getByLabelText("Result"),
+      "tracked",
+    );
+    await userEvent.click(
+      within(first).getByRole("button", { name: "Save result" }),
+    );
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(openParam()).toBeNull());
+    const again = await openPanel("Lazada TH");
+    expect(openParam()).toBe("t1");
+    again.focus();
+    await act(async () => {
+      late.resolve(order({ result: "tracked" }));
+    });
+    await screen.findByText(/Lazada TH: result saved as Tracked\./);
+    // The save's own panel is gone; the one opened since is not closed.
+    expect(openParam()).toBe("t1");
+    const still = screen.getByRole("dialog", { name: /Lazada TH/ });
+    expect(still.contains(document.activeElement)).toBe(true);
+  });
+
   it("given the order changed under an untouched panel > the panel follows it", async () => {
-    const client = makeTestQueryClient();
+    const client = appClient();
     render(
       <QueryClientProvider client={client}>
         <TestOrdersPage />
@@ -632,7 +676,7 @@ describe("TestOrdersPage: Set result", () => {
     api.update.mockResolvedValue(
       order({ result: "not_tracked", conversionId: "90512233" }),
     );
-    const client = makeTestQueryClient();
+    const client = appClient();
     render(
       <QueryClientProvider client={client}>
         <TestOrdersPage />
