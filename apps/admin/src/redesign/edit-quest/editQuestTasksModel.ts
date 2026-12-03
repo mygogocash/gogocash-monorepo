@@ -12,6 +12,7 @@ import {
   normalizeQuestTaskWordingDraft,
 } from "@/lib/questTaskWording";
 import type { Offer } from "@/types/api";
+import { questMoved } from "./editQuestModel";
 import type {
   QuestMutationCapabilities,
   QuestTask,
@@ -126,17 +127,24 @@ export function tasksFromQuest(quest: ResponseQuestDate): EditQuestTasks {
   };
 }
 
-/** The draft without the editor's own row ids, so two drafts compare by content. */
-function comparable(draft: EditQuestTasks): unknown {
+/**
+ * The draft without the editor's own row ids, so two drafts compare by
+ * content. `withKeys: false` also drops the server's task keys, which a save
+ * gives to new tasks.
+ */
+function comparable(draft: EditQuestTasks, withKeys = true): unknown {
   return {
     ...draft,
     tierIds: [...draft.tierIds].sort(),
     maxAwards: draft.maxAwards.trim(),
     maxReferrals: draft.maxReferrals.trim(),
-    tasks: draft.tasks.map(({ clientId: _id, sort_order: _o, ...rest }) => ({
-      ...rest,
-      points: Number(rest.points),
-    })),
+    tasks: draft.tasks.map(
+      ({ clientId: _id, sort_order: _o, task_key: key, ...rest }) => ({
+        ...rest,
+        ...(withKeys ? { task_key: key } : {}),
+        points: Number(rest.points),
+      }),
+    ),
   };
 }
 
@@ -148,6 +156,27 @@ export function tasksChanged(
     JSON.stringify(comparable(draft)) !==
     JSON.stringify(comparable(tasksFromQuest(quest)))
   );
+}
+
+/**
+ * What a read made after an unclear task save says about it, as
+ * `generalOutcome` does for General: the task keys are left out, since the
+ * server gives new tasks theirs.
+ */
+export function tasksOutcome(
+  sent: { base: ResponseQuestDate; draft: EditQuestTasks },
+  latest: ResponseQuestDate,
+): "notSaved" | "saved" | "other" {
+  if (
+    !questMoved(sent.base, latest) ||
+    !tasksChanged(tasksFromQuest(sent.base), latest)
+  ) {
+    return "notSaved";
+  }
+  const stored = JSON.stringify(comparable(tasksFromQuest(latest), false));
+  return JSON.stringify(comparable(sent.draft, false)) === stored
+    ? "saved"
+    : "other";
 }
 
 /** A cap as the API takes it: blank is no cap; anything else is 1 to 1,000,000. */

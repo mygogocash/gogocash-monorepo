@@ -7,6 +7,7 @@ import {
   generalChanged,
   generalFromQuest,
   generalLocks,
+  generalOutcome,
   generalProblems,
   questMoved,
 } from "./editQuestModel";
@@ -46,17 +47,30 @@ describe("editQuestModel", () => {
 
   it("checks the name length and the order of the dates", () => {
     const draft = generalFromQuest(QUEST);
-    expect(generalProblems(draft)).toEqual([]);
-    expect(generalProblems({ ...draft, name: "x".repeat(121) })[0]?.field).toBe(
-      "name",
-    );
-    expect(generalProblems({ ...draft, name: "x".repeat(120) })).toEqual([]);
+    expect(generalProblems(draft, QUEST)).toEqual([]);
     expect(
-      generalProblems({ ...draft, endDate: draft.startDate })[0]?.message,
+      generalProblems({ ...draft, name: "x".repeat(121) }, QUEST)[0]?.field,
+    ).toBe("name");
+    expect(generalProblems({ ...draft, name: "x".repeat(120) }, QUEST)).toEqual(
+      [],
+    );
+    expect(
+      generalProblems({ ...draft, endDate: draft.startDate }, QUEST)[0]
+        ?.message,
     ).toBe("The end time must be after the start time.");
-    expect(generalProblems({ ...draft, startDate: "" })[0]?.field).toBe(
+    expect(generalProblems({ ...draft, startDate: "" }, QUEST)[0]?.field).toBe(
       "startDate",
     );
+  });
+
+  it("refuses a cleared name, but lets a quest that never had one save", () => {
+    const draft = generalFromQuest(QUEST);
+    expect(generalProblems({ ...draft, name: "  " }, QUEST)[0]).toEqual({
+      field: "name",
+      message: "Enter a name. A quest's name can be changed, not removed.",
+    });
+    const unnamed = { ...QUEST, name: "" };
+    expect(generalProblems(generalFromQuest(unnamed), unnamed)).toEqual([]);
   });
 
   it("builds the save on the opened revisions and keeps the kind", () => {
@@ -70,10 +84,27 @@ describe("editQuestModel", () => {
     });
   });
 
-  it("tells a moved quest by either revision", () => {
+  it("tells a moved quest by either revision, never by an older copy", () => {
     expect(questMoved(QUEST, { ...QUEST })).toBe(false);
     expect(questMoved(QUEST, { ...QUEST, campaign_revision: 4 })).toBe(true);
     expect(questMoved(QUEST, { ...QUEST, config_revision: 8 })).toBe(true);
+    expect(questMoved(QUEST, { ...QUEST, campaign_revision: 2 })).toBe(false);
+  });
+
+  it("reads an unclear save's outcome from a later read", () => {
+    const draft = { ...generalFromQuest(QUEST), name: "Renamed" };
+    const sent = { base: QUEST, draft };
+    expect(generalOutcome(sent, QUEST)).toBe("notSaved");
+    expect(
+      generalOutcome(sent, { ...QUEST, name: "Renamed", campaign_revision: 4 }),
+    ).toBe("saved");
+    expect(
+      generalOutcome(sent, { ...QUEST, name: "Other", campaign_revision: 4 }),
+    ).toBe("other");
+    // Only another step's save moved the quest: this one did not land.
+    expect(generalOutcome(sent, { ...QUEST, config_revision: 8 })).toBe(
+      "notSaved",
+    );
   });
 
   it("locks everything when the capabilities are unknown", () => {

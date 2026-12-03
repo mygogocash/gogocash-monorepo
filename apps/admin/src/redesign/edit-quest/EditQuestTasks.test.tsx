@@ -38,6 +38,7 @@ const api = vi.hoisted(() => ({
 const perms = vi.hoisted(() => ({
   apiRole: "superadmin" as string,
   canMutateGlobal: true,
+  canChangeGlobalSetting: true,
 }));
 
 vi.mock("@/lib/query/questQueries", async (importOriginal) => ({
@@ -62,6 +63,7 @@ vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
     can: () => true,
     canMutateGlobal: perms.canMutateGlobal,
+    canChangeGlobalSetting: perms.canChangeGlobalSetting,
     apiRole: perms.apiRole,
   }),
 }));
@@ -75,6 +77,7 @@ vi.mock("next/link", () => ({
 }));
 
 import EditQuestPage from "./EditQuestPage";
+import { settleWrites } from "./editQuestHeld";
 
 function offer(id: string, name: string): Offer {
   return { _id: id, offer_name_display: name } as unknown as Offer;
@@ -242,10 +245,12 @@ beforeEach(() => {
   ]);
   perms.apiRole = "superadmin";
   perms.canMutateGlobal = true;
+  perms.canChangeGlobalSetting = true;
 });
 
 afterEach(() => {
   cleanup();
+  settleWrites("q1");
 });
 
 describe("EditQuestPage: Tasks, the stored list", () => {
@@ -590,7 +595,7 @@ describe("EditQuestPage: Tasks, Save", () => {
     });
     expect(
       await within(form).findByText(
-        /saved this quest while you were editing its tasks/,
+        /saved this quest.s tasks while you were editing/,
       ),
     ).toBeTruthy();
     expect(saveTasks(form).disabled).toBe(true);
@@ -651,5 +656,130 @@ describe("EditQuestPage: Tasks, Save", () => {
       ).value,
     ).toBe("3");
     expect(document.activeElement).not.toBe(document.body);
+  });
+});
+
+describe("EditQuestPage: Tasks, a save with no clear answer", () => {
+  async function saveWithNoAnswer(client = appClient()) {
+    api.saveTasks.mockRejectedValueOnce(
+      new Error("timeout of 30000ms exceeded"),
+    );
+    const view = renderPage(client);
+    const form = await openForm();
+    const editor = await editTask(form, 0);
+    const points = within(editor).getByLabelText("Points");
+    await userEvent.clear(points);
+    await userEvent.type(points, "250");
+    await userEvent.click(saveTasks(form));
+    await within(form).findByRole("button", { name: /try again/i });
+    return { view, client };
+  }
+
+  async function remount(client: ReturnType<typeof appClient>) {
+    renderPage(client);
+    return tasksForm();
+  }
+
+  it("keeps the tasks as sent and every write off, General's too, across a revisit", async () => {
+    const { view, client } = await saveWithNoAnswer();
+    view.unmount();
+    const form = await remount(client);
+    expect(await within(form).findByText(/no clear answer/)).toBeTruthy();
+    await waitFor(() => expect(api.effective).toHaveBeenCalledTimes(2));
+    expect(saveTasks(form).disabled).toBe(true);
+    expect(
+      (within(form).getByLabelText(/Max awards per member/) as HTMLInputElement)
+        .disabled,
+    ).toBe(true);
+    const general = screen.getByRole("form", { name: "General" });
+    expect(
+      (within(general).getByLabelText("Name") as HTMLInputElement).disabled,
+    ).toBe(true);
+  });
+
+  it("Send the tasks again sends what was sent, on the same revision", async () => {
+    const { view, client } = await saveWithNoAnswer();
+    view.unmount();
+    const form = await remount(client);
+    api.saveTasks.mockResolvedValueOnce(quest({ config_revision: 8 }));
+    await userEvent.click(
+      await within(form).findByRole("button", { name: "Send the tasks again" }),
+    );
+    await waitFor(() => expect(api.saveTasks).toHaveBeenCalledTimes(2));
+    expect(sentTasks(1)).toEqual(sentTasks(0));
+  });
+
+  it("Check, and nothing moved > not saved: the change is kept and the fields open", async () => {
+    const { view, client } = await saveWithNoAnswer();
+    view.unmount();
+    const form = await remount(client);
+    await userEvent.click(
+      await within(form).findByRole("button", {
+        name: "Check if the tasks were saved",
+      }),
+    );
+    const words = await within(form).findByText(/It was not saved\./);
+    expect(document.activeElement).toBe(words.closest("[tabindex]"));
+    await waitFor(() => expect(saveTasks(form).disabled).toBe(false));
+  });
+
+  it("Check, and the tasks hold the change, new keys and all > says they are saved", async () => {
+    const { view, client } = await saveWithNoAnswer();
+    view.unmount();
+    const form = await remount(client);
+    const stored = quest({ config_revision: 8 });
+    // The save rotated the stored keys; the content is what was sent.
+    stored.tasks = stored.tasks?.map((task, index) => ({
+      ...task,
+      task_key: `${task.task_key}-r8`,
+      ...(index === 0 ? { points: 250 } : {}),
+    }));
+    api.list.mockResolvedValue([stored]);
+    await userEvent.click(
+      await within(form).findByRole("button", {
+        name: "Check if the tasks were saved",
+      }),
+    );
+    const notice = await within(form).findByText(/tasks saved/);
+    expect(document.activeElement).toBe(notice.closest("[tabindex]"));
+    expect(within(form).queryByText(/while you were editing/)).toBeNull();
+  });
+
+  it("Check, and the read fails > still held", async () => {
+    const { view, client } = await saveWithNoAnswer();
+    view.unmount();
+    const form = await remount(client);
+    const check = await within(form).findByRole("button", {
+      name: "Check if the tasks were saved",
+    });
+    api.list.mockRejectedValue(httpError(503, "Down"));
+    await userEvent.click(check);
+    expect(
+      await within(form).findByText(
+        /still not known whether the save went through/,
+      ),
+    ).toBeTruthy();
+    expect(saveTasks(form).disabled).toBe(true);
+  });
+
+  it("given the save answered but the read after it failed > the answer stands", async () => {
+    renderPage();
+    const form = await openForm();
+    const editor = await editTask(form, 0);
+    const points = within(editor).getByLabelText("Points");
+    await userEvent.clear(points);
+    await userEvent.type(points, "250");
+    const saved = quest({ config_revision: 8 });
+    saved.tasks = saved.tasks?.map((task, index) =>
+      index === 0 ? { ...task, points: 250 } : task,
+    );
+    api.saveTasks.mockResolvedValue(saved);
+    api.list.mockRejectedValue(httpError(503, "Down"));
+    await userEvent.click(saveTasks(form));
+    expect(
+      await within(form).findByText(/The quest could not be read again/),
+    ).toBeTruthy();
+    expect(saveTasks(form).disabled).toBe(true);
+    expect(within(form).getByText(/250/)).toBeTruthy();
   });
 });

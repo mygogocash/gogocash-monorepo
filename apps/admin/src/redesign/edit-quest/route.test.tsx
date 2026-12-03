@@ -59,4 +59,25 @@ describe("/quest/<id>/edit: the design-mix switch", () => {
     expect(screen.getByTestId("edit-quest-classic")).toBeTruthy();
     expect(screen.queryByTestId("edit-quest-redesign")).toBeNull();
   });
+
+  it('given "all" > still the classic page, until every step has landed', async () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "all");
+    const ui = await EditQuestRoute({
+      params: Promise.resolve({ questId: "q42" }),
+      searchParams: Promise.resolve({}),
+    });
+    render(ui);
+    expect(screen.getByTestId("edit-quest-classic")).toBeTruthy();
+    expect(screen.queryByTestId("edit-quest-redesign")).toBeNull();
+  });
+
+  it('given "none" with it > the classic page', async () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "edit-quest,none");
+    const ui = await EditQuestRoute({
+      params: Promise.resolve({ questId: "q42" }),
+      searchParams: Promise.resolve({}),
+    });
+    render(ui);
+    expect(screen.getByTestId("edit-quest-classic")).toBeTruthy();
+  });
 });
