@@ -143,8 +143,12 @@ export default function UnclaimedPage() {
     !(outcome.tone === "problem" && outcome.inPanel && formId === outcome.id)
       ? outcome
       : null;
+  // A line with a request is drawn by the locked form, which keeps it until an
+  // answer. A line without one (OPERATION_FAILED_EARLIER) has nothing to lock
+  // the form, and a remounted or re-previewed form would drop it, so the page
+  // always draws it.
   const unsettledShown = unsettled.filter(
-    (line) => !(line.inPanel && formId === line.id),
+    (line) => !(line.body !== null && line.inPanel && formId === line.id),
   );
 
   // The panel closed under the admin: focus goes to the outcome, never body.

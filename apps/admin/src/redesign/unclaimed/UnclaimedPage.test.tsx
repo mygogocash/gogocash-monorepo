@@ -437,6 +437,55 @@ describe("UnclaimedPage: the panel and the attach", () => {
     ).toBeInTheDocument();
   });
 
+  it("keeps an OPERATION_FAILED_EARLIER line on the page after the form remounts", async () => {
+    h.listUnclaimedConversions.mockResolvedValue(unclaimedList());
+    h.previewClaimAttach.mockResolvedValue(attachablePreview());
+    h.claimAttach.mockRejectedValue({
+      status: 409,
+      data: {
+        code: "OPERATION_FAILED_EARLIER",
+        message:
+          "This attempt stopped before it finished, so it may have failed earlier or may already have been applied. Check the record, then preview it again.",
+      },
+    });
+    const user = userEvent.setup();
+    const client = makeTestQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <UnclaimedPage />
+      </QueryClientProvider>,
+    );
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Attach unclaimed order 90501",
+      }),
+    );
+    await user.click(await screen.findByRole("button", { name: "Preview" }));
+    await user.type(
+      await screen.findByRole("textbox", { name: "Reason" }),
+      "Member claim matches the order",
+    );
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: "Attach member" }));
+    await screen.findByText(/^Order 90501: This attempt stopped/);
+    // Claims go unread, then come back: the form unmounts and mounts fresh.
+    h.listUnclaimedConversions.mockResolvedValue(
+      unclaimedList({ claims_complete: false }),
+    );
+    await client.invalidateQueries({ queryKey: ["money-operations"] });
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Preview" }),
+      ).not.toBeInTheDocument(),
+    );
+    h.listUnclaimedConversions.mockResolvedValue(unclaimedList());
+    await client.invalidateQueries({ queryKey: ["money-operations"] });
+    await screen.findByRole("button", { name: "Preview" });
+    expect(
+      screen.getByText(/^Order 90501: This attempt stopped/),
+    ).toBeInTheDocument();
+  });
+
   it("puts focus on the list when a re-read drops the last order", async () => {
     h.listUnclaimedConversions
       .mockResolvedValueOnce(unclaimedList())
