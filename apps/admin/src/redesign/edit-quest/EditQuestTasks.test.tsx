@@ -1312,6 +1312,13 @@ describe("EditQuestTasks: review round 5", () => {
         name: "Check if the tasks were saved",
       }),
     ).toBeTruthy();
+    // Sending a refused save again cannot change the answer (#7489 review).
+    expect(
+      within(form).queryByRole("button", { name: "Send the tasks again" }),
+    ).toBeNull();
+    expect(
+      within(form).queryByRole("button", { name: /try again/i }),
+    ).toBeNull();
   });
 });
 
