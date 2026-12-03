@@ -621,9 +621,16 @@ describe("CouponInsightPage: Record a confirmed redemption", () => {
     expect(api.record.mock.calls[1]?.[1]).toEqual(
       api.record.mock.calls[0]?.[1],
     );
-    await waitFor(() =>
-      expect(within(again).queryByText(/was not recorded/)).toBeNull(),
-    );
+    // The resend completed: its confirmation shows, the form opens again,
+    // and only then is the turned-away notice gone for good.
+    expect(
+      await within(again).findByText(
+        "Redemption ref-429 recorded. Usage went up by one.",
+      ),
+    ).toBeTruthy();
+    await waitFor(() => expect(box.disabled).toBe(false));
+    expect(box.value).toBe("");
+    expect(within(again).queryByText(/was not recorded/)).toBeNull();
   });
 
   it("given a rate-limited redemption set aside > the form opens empty, focused", async () => {
