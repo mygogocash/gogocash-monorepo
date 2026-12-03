@@ -220,6 +220,11 @@ export default function EditQuestPage({ questId }: { questId: string }) {
     note.answered < quest.config_revision;
   const refetchCaps = capsQ.refetch;
   const refetchList = listQ.refetch;
+  // While the list leaves the quest out (the saved copy is drawn), its
+  // revisions never match a capabilities note: wait for a list read that
+  // has the quest rather than reading the capabilities in a loop (#7485
+  // review).
+  const listed = listQ.data?.some((row) => row._id === questId) ?? false;
   // The list is read again once for each answer that is ahead of it.
   const listAskedFor = useRef(0);
   const capsAskedFor = useRef({ at: 0, times: 0 });
@@ -232,7 +237,7 @@ export default function EditQuestPage({ questId }: { questId: string }) {
       return;
     }
     if (capsBehind) {
-      void refetchCaps();
+      if (listed) void refetchCaps();
       return;
     }
     // Read again a few times for each run of older answers, then wait for
@@ -256,6 +261,7 @@ export default function EditQuestPage({ questId }: { questId: string }) {
     capsQ.isFetching,
     capsQ.dataUpdatedAt,
     listQ.isFetching,
+    listed,
     refetchCaps,
     refetchList,
   ]);
