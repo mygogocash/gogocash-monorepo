@@ -648,8 +648,15 @@ function GeneralEditor({
   const [checking, setChecking] = useState(false);
   const [checked, setChecked] = useState<string | null>(null);
   const [focusOn, setFocusOn] = useState<
-    "done" | "checked" | "stale" | "heading" | null
+    "done" | "checked" | "stale" | "heading" | "refused" | null
   >(null);
+  // A Check or Reload read the server refused (403): trying it again cannot
+  // change the answer, so its words show with no Check or Reload, and the
+  // save stays held (#7489 review).
+  const [readRefused, setReadRefused] = useState<{ error: unknown } | null>(
+    null,
+  );
+  const refusedRef = useRef<HTMLParagraphElement>(null);
   const doneRef = useRef<HTMLDivElement>(null);
   const checkedRef = useRef<HTMLDivElement>(null);
   const staleRef = useRef<HTMLParagraphElement>(null);
@@ -661,6 +668,7 @@ function GeneralEditor({
       checked: checkedRef,
       stale: staleRef,
       heading: headingRef,
+      refused: refusedRef,
     }[focusOn].current;
     // The target can arrive a render later (the stale line waits for the
     // list read to reach the page): keep asking until it is there.
@@ -866,8 +874,14 @@ function GeneralEditor({
     const write = heldHere;
     if (!write || checking || writing) return;
     setChecking(true);
-    const rows = await readQuestsAgain(queryClient);
+    const { rows, error } = await readQuests(queryClient);
     setChecking(false);
+    if (!rows && isRefusal(error)) {
+      setChecked(null);
+      setReadRefused({ error });
+      setFocusOn("refused");
+      return;
+    }
     if (!rows) {
       setChecked(
         "The quest could not be read, so it is still not known whether the save went through. Check again in a moment.",
@@ -913,7 +927,13 @@ function GeneralEditor({
   }
 
   async function reload() {
-    const rows = await readQuestsAgain(queryClient);
+    const { rows, error } = await readQuests(queryClient);
+    if (!rows && isRefusal(error)) {
+      setChecked(null);
+      setReadRefused({ error });
+      setFocusOn("refused");
+      return;
+    }
     if (!rows) {
       setChecked(
         "The quest could not be read, so the fields still show the older copy. Reload again in a moment.",
@@ -972,6 +992,13 @@ function GeneralEditor({
         <Notice ref={checkedRef} tabIndex={-1} tone="rule">
           {checked}
         </Notice>
+      ) : null}
+      {readRefused ? (
+        <RefusalLine
+          ref={refusedRef}
+          error={readRefused.error}
+          about="Could not read the quest."
+        />
       ) : null}
 
       {mayWrite && capsError !== null ? (
@@ -1166,15 +1193,17 @@ function GeneralEditor({
             fields show what was sent. Check before changing anything else.
           </p>
           <div className="flex flex-wrap gap-2">
-            <Button
-              data-held-check
-              type="button"
-              variant="secondary"
-              disabled={checking || writing}
-              onClick={() => void checkHeld()}
-            >
-              {checking ? "Checking…" : "Check if it was saved"}
-            </Button>
+            {readRefused ? null : (
+              <Button
+                data-held-check
+                type="button"
+                variant="secondary"
+                disabled={checking || writing}
+                onClick={() => void checkHeld()}
+              >
+                {checking ? "Checking…" : "Check if it was saved"}
+              </Button>
+            )}
             {maySendAgain ? (
               <Button
                 type="button"
@@ -1225,8 +1254,8 @@ function GeneralEditor({
               ? () => save.reset()
               : undefined
         }
-        onCheck={() => void checkHeld()}
-        onReload={() => void reload()}
+        onCheck={readRefused ? undefined : () => void checkHeld()}
+        onReload={readRefused ? undefined : () => void reload()}
       />
 
       {mayWrite ? (
