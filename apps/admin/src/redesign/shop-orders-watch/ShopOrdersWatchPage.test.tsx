@@ -413,6 +413,38 @@ describe("ShopOrdersWatchPage", () => {
     ).toBe("2026-12-02");
   });
 
+  it("keeps an explicit day when the revisit's read fails", async () => {
+    const client = makeTestQueryClient();
+    // The cached 2 Dec report still names 2 Dec as the newest run.
+    client.setQueryData(
+      ["conversion", "shop-orders-watch", "2026-12-02"],
+      report(RUN_02),
+    );
+    api.getShopOrdersWatchRuns
+      .mockReset()
+      .mockRejectedValue(new Error("Network Error"));
+    startAt(`${PATH}?day=2026-12-02`);
+    render(
+      <QueryClientProvider client={client}>
+        <ShopOrdersWatchPage />
+      </QueryClientProvider>,
+    );
+    await screen.findByText("Lazada TH");
+    await waitFor(() =>
+      expect(api.getShopOrdersWatchRuns).toHaveBeenCalledTimes(1),
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(
+      client.getQueryState(["conversion", "shop-orders-watch", "2026-12-02"])
+        ?.status,
+    ).toBe("error");
+    expect(
+      new URL(address(), "http://admin.test").searchParams.get("day"),
+    ).toBe("2026-12-02");
+  });
+
   it("reads again on every visit", async () => {
     const client = makeTestQueryClient();
     const view = render(

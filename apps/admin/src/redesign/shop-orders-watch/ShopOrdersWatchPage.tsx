@@ -372,7 +372,13 @@ export default function ShopOrdersWatchPage() {
   useEffect(() => {
     // A cached report can name an older newest run, so an explicit day is
     // judged only against runs read since this visit began (#7479 review).
-    if (!report || query.isPlaceholderData || !query.isFetchedAfterMount) {
+    // A failed read keeps the cached report, so it decides nothing either.
+    if (
+      !report ||
+      query.isPlaceholderData ||
+      query.isError ||
+      !query.isFetchedAfterMount
+    ) {
       return;
     }
     const patch = watchViewCorrection(address.params, newestDay);
@@ -381,6 +387,7 @@ export default function ShopOrdersWatchPage() {
     report,
     query.isPlaceholderData,
     query.isFetchedAfterMount,
+    query.isError,
     address.params,
     newestDay,
     replace,
