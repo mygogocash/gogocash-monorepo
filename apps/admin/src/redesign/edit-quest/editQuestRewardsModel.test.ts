@@ -309,6 +309,22 @@ describe("editQuestRewardsModel", () => {
     expect(rewardsChanged(retyped, base)).toBe(false);
   });
 
+  it("given a huge exponent typed over a saved prize > says it is not a prize, never throws (#7489 review)", () => {
+    const base = quest({
+      rewards: [{ rank: 1, reward: 0.0000001, currency: "THB" }],
+    });
+    const draft = rewardsFromQuest(base);
+    for (const text of ["1e999999999999", "1e-999999999999", "1e325"]) {
+      const typed = {
+        ...draft,
+        rows: draft.rows.map((row) => ({ ...row, text })),
+      };
+      expect(() => draftPrizes(typed)).not.toThrow();
+      expect(draftPrizes(typed)).toBeNull();
+      expect(rewardsProblems(typed).length).toBeGreaterThan(0);
+    }
+  });
+
   it("putting back saved prizes past the last rank > says so on that rank (#7489 review)", () => {
     const base = quest({
       rewards: [

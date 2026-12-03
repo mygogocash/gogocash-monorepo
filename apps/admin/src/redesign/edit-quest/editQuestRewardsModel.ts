@@ -124,8 +124,11 @@ function canonicalDecimal(text: string): string | null {
  * Other text is returned as it is.
  */
 function plainDecimal(text: string): string {
-  const match = /^(\d+)(?:\.(\d+))?e([+-]?\d+)$/i.exec(text);
+  const match = /^(\d+)(?:\.(\d+))?e([+-]?\d{1,3})$/i.exec(text);
   if (!match) return text;
+  // JavaScript writes no exponent past 324 either way; a longer one is typed
+  // text, left as it is so the prize check refuses it (#7489 review).
+  if (Math.abs(Number(match[3])) > 324) return text;
   const digits = `${match[1] ?? ""}${match[2] ?? ""}`;
   const point = (match[1] ?? "").length + Number(match[3]);
   if (point <= 0) return `0.${"0".repeat(-point)}${digits}`;
