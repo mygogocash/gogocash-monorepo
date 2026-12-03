@@ -14,7 +14,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider, onlineManager } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeQueryClient } from "@/lib/query/queryClient";
@@ -512,18 +512,65 @@ describe("CouponInsightPage: Record a confirmed redemption", () => {
     ).toBe(true);
     expect(within(back).getByText(/ref-502 got no clear answer/)).toBeTruthy();
 
-    // Reading the list again from the hold releases it.
+    // A good read without the reference on the page keeps it held: it may
+    // be recorded on another page, or not at all. Send it again instead.
     await userEvent.click(
       within(back).getByRole("button", { name: "Read the list again" }),
     );
-    await waitFor(() =>
-      expect(
-        (within(back).getByLabelText("Reference ID") as HTMLInputElement)
-          .disabled,
-      ).toBe(false),
+    const absent = await within(back).findByText(
+      /ref-502 is not on this page of the list\. Send it again/,
     );
+    expect(document.activeElement).toBe(absent);
+    expect(
+      (within(back).getByLabelText("Reference ID") as HTMLInputElement)
+        .disabled,
+    ).toBe(true);
+
+    // With the reference in the list, it was recorded: the hold goes, and
+    // focus lands on the words that say so.
+    api.get.mockResolvedValue(
+      answer({
+        data: [{ ...use(9), referenceId: "ref-502" }, use(1)],
+      }),
+    );
+    await userEvent.click(
+      within(back).getByRole("button", { name: "Read the list again" }),
+    );
+    const found = await within(back).findByText(
+      "ref-502 is in the list, so it was recorded.",
+    );
+    expect(document.activeElement).toBe(found.closest("[tabindex]"));
+    expect(
+      (within(back).getByLabelText("Reference ID") as HTMLInputElement)
+        .disabled,
+    ).toBe(false);
     expect(screen.queryByText(/got no clear answer/)).toBeNull();
     expect(api.record).toHaveBeenCalledTimes(1);
+  });
+
+  it("given a held redemption, Read the list again offline > still held, and it says so", async () => {
+    api.record.mockRejectedValue(httpError(502, "Bad gateway"));
+    renderPage(appClient());
+    const f = await form();
+    await userEvent.type(within(f).getByLabelText("Reference ID"), "ref-off");
+    await userEvent.click(
+      within(f).getByRole("button", { name: "Record redemption" }),
+    );
+    const read = await within(f).findByRole("button", {
+      name: "Read the list again",
+    });
+    onlineManager.setOnline(false);
+    try {
+      await userEvent.click(read);
+      expect(
+        await within(f).findByText(/The list could not be read/),
+      ).toBeTruthy();
+      expect(
+        (within(f).getByLabelText("Reference ID") as HTMLInputElement).disabled,
+      ).toBe(true);
+    } finally {
+      onlineManager.setOnline(true);
+    }
   });
 
   it("given a held redemption after a revisit > Send it again resends exactly it", async () => {

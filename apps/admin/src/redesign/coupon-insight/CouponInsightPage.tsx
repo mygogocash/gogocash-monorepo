@@ -365,6 +365,12 @@ function RecordRedemption({
   useEffect(() => {
     if (done) doneRef.current?.focus();
   }, [done]);
+  const [checking, setChecking] = useState(false);
+  const [checkWords, setCheckWords] = useState<string | null>(null);
+  const checkRef = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (checkWords) checkRef.current?.focus();
+  }, [checkWords]);
   const referenceId = `${idBase}-reference`;
   const recordKey = [...insightKey(couponId), "record"];
   // One redemption at a time, across leaving and coming back too: the lock
@@ -397,8 +403,25 @@ function RecordRedemption({
     },
   });
 
-  /** Read the list again; only an answer releases a held redemption. */
+  /**
+   * Read the list again. Only a read that really came back and shows the held
+   * reference releases it: absent from the page read, it may still have been
+   * recorded elsewhere in the list, or not at all, so the same redemption is
+   * sent again instead, which its reference keeps from counting twice
+   * (#7483 review).
+   */
   async function checkList() {
+    const sent = held;
+    if (!sent || checking || writing) return;
+    setChecking(true);
+    setCheckWords(null);
+    const active = () =>
+      queryClient
+        .getQueryCache()
+        .findAll({ queryKey: insightKey(couponId), type: "active" });
+    const reads = (queries: ReturnType<typeof active>) =>
+      queries.reduce((sum, query) => sum + query.state.dataUpdateCount, 0);
+    const before = reads(active());
     try {
       await queryClient.refetchQueries(
         { queryKey: insightKey(couponId), type: "active" },
@@ -406,14 +429,43 @@ function RecordRedemption({
       );
     } catch {
       // The list's own error line says the read failed; the hold stays.
+      setChecking(false);
+      return;
+    }
+    setChecking(false);
+    const after = active();
+    // Offline, the read is held and resolves without reading.
+    if (reads(after) <= before) {
+      setCheckWords(
+        `The list could not be read (you may be offline), so it is still not known whether ${sent.referenceId} was recorded.`,
+      );
+      return;
+    }
+    const found = after.some((query) =>
+      (
+        query.state.data as CouponInsightsResponse | undefined
+      )?.redemptions.data.some((row) => row.referenceId === sent.referenceId),
+    );
+    if (!found) {
+      record.reset();
+      setCheckWords(
+        `${sent.referenceId} is not on this page of the list. Send it again: the same reference never counts twice.`,
+      );
       return;
     }
     releaseRedemption(couponId);
     record.reset();
+    setReference("");
+    setWhen(nowInputValue());
+    setDone({
+      key: Date.now(),
+      text: `${sent.referenceId} is in the list, so it was recorded.`,
+    });
   }
 
   function resendHeld() {
-    if (writing || !held) return;
+    if (writing || checking || !held) return;
+    setCheckWords(null);
     record.mutate(held);
   }
 
@@ -513,16 +565,27 @@ function RecordRedemption({
             have been recorded. Read the list again to check, or send the same
             redemption again: its reference never counts twice.
           </span>
+          {checkWords ? (
+            <span ref={checkRef} tabIndex={-1} className="mt-2 block font-bold">
+              {checkWords}
+            </span>
+          ) : null}
           <span className="mt-2 flex flex-wrap gap-2">
             <Button
               type="button"
               variant="secondary"
+              disabled={checking}
               onClick={() => void checkList()}
             >
-              Read the list again
+              {checking ? "Reading…" : "Read the list again"}
             </Button>
             {record.error ? null : (
-              <Button type="button" variant="secondary" onClick={resendHeld}>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={checking}
+                onClick={resendHeld}
+              >
                 Send it again
               </Button>
             )}
@@ -542,7 +605,7 @@ function RecordRedemption({
         // The reference makes the write idempotent: the same one again
         // never counts twice, so Try again resends it as it was.
         onRetry={() => {
-          if (writing) return;
+          if (writing || checking) return;
           const last = held ?? record.variables;
           if (last) record.mutate(last);
         }}
