@@ -14,7 +14,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider, onlineManager } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeQueryClient } from "@/lib/query/queryClient";
@@ -461,6 +461,36 @@ describe("TestOrdersPage: Record a test order", () => {
     expect(
       screen.queryByRole("button", { name: "Read the log again" }),
     ).toBeNull();
+    // It says to look for the order before saving it again, and takes focus.
+    const words = screen.getByText(/Look for your order in it/);
+    expect(document.activeElement).toBe(words.closest("[tabindex]"));
+  });
+
+  it("given no clear answer, then Read the log again offline > writes stay off: a held read is no answer", async () => {
+    api.record.mockRejectedValue(new Error("timeout of 30000ms exceeded"));
+    renderPage();
+    const form = await fillRequired();
+    const save = () =>
+      within(
+        screen.getByRole("form", { name: "Record a test order" }),
+      ).getByRole("button", { name: "Save test order" }) as HTMLButtonElement;
+    await userEvent.click(save());
+    const again = await screen.findByRole("button", {
+      name: "Read the log again",
+    });
+    expect(within(form).getByRole("alert")).toBeTruthy();
+    onlineManager.setOnline(false);
+    try {
+      await userEvent.click(again);
+      const words = await screen.findByText(/The log could not be read/);
+      expect(document.activeElement).toBe(words.closest("[tabindex]"));
+      expect(save().disabled).toBe(true);
+      expect(
+        screen.getByRole("button", { name: "Read the log again" }),
+      ).toBeTruthy();
+    } finally {
+      onlineManager.setOnline(true);
+    }
   });
 
   it("given a refusal > nothing was saved, so writes stay on", async () => {

@@ -7,7 +7,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { usePermissions } from "@/hooks/usePermissions";
 import {
@@ -57,6 +57,10 @@ const TEST_ORDERS_QUERY_KEY = ["conversion", "test-orders"] as const;
 /** One write at a time on this page, across both forms and remounts. */
 const UNSETTLED_WORDS =
   "A save got no clear answer, so it may have been saved. Writes stay off until the log is read again: check the log first.";
+const NOT_READ_WORDS =
+  "The log could not be read (you may be offline), so writes stay off. Read it again once you are back online.";
+const READ_WORDS =
+  "The log was read again. Look for your order in it before saving it again: if it is there, it was saved. The log shows the newest 100.";
 
 const WRITE_KEY = ["conversion", "test-orders", "write"] as const;
 
@@ -92,6 +96,11 @@ export default function TestOrdersPage() {
   const address = useAddressView();
   const { openRecord, closeRecord, dropRecord } = address;
 
+  const [checkWords, setCheckWords] = useState<string | null>(null);
+  const checkRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (checkWords) checkRef.current?.focus();
+  }, [checkWords]);
   const [done, setDone] = useState<{
     key: number;
     text: string;
@@ -106,7 +115,9 @@ export default function TestOrdersPage() {
     if (done?.focus) doneRef.current?.focus();
   }, [done]);
   const openIdRef = useRef(address.openId);
-  useEffect(() => {
+  // During commit, not after paint: a save answering between a remount's
+  // commit and its effects must already see the new opening (#7481 review).
+  useLayoutEffect(() => {
     openIdRef.current = address.openId;
     panelOpenings.count += 1;
   }, [address.openId]);
@@ -128,6 +139,9 @@ export default function TestOrdersPage() {
     queryClient.invalidateQueries({ queryKey: TEST_ORDERS_QUERY_KEY });
   /** Check first: read the log again, and only then unlock and clear the line. */
   async function checkLog(clear: () => void) {
+    setCheckWords(null);
+    const before =
+      queryClient.getQueryState(TEST_ORDERS_QUERY_KEY)?.dataUpdateCount ?? 0;
     try {
       await queryClient.refetchQueries(
         { queryKey: TEST_ORDERS_QUERY_KEY, type: "active" },
@@ -137,8 +151,17 @@ export default function TestOrdersPage() {
       // The list's own error line says the read failed; writes stay off.
       return;
     }
+    // Offline, the read is held and the call resolves without reading: only
+    // a read that really came back settles the writes (#7481 review).
+    const after =
+      queryClient.getQueryState(TEST_ORDERS_QUERY_KEY)?.dataUpdateCount ?? 0;
+    if (after <= before) {
+      setCheckWords(NOT_READ_WORDS);
+      return;
+    }
     settleWrites();
     clear();
+    setCheckWords(READ_WORDS);
   }
 
   const record = useMutation({
@@ -149,7 +172,10 @@ export default function TestOrdersPage() {
       await reread();
       return row;
     },
-    onMutate: () => setDone(null),
+    onMutate: () => {
+      setDone(null);
+      setCheckWords(null);
+    },
     onError: noteWriteFailure,
     onSuccess: (row) =>
       setDone({
@@ -277,6 +303,11 @@ export default function TestOrdersPage() {
       {done ? (
         <Notice key={done.key} ref={doneRef} tabIndex={-1} tone="confirmation">
           {done.text}
+        </Notice>
+      ) : null}
+      {checkWords && canWrite ? (
+        <Notice ref={checkRef} tabIndex={-1} tone="rule">
+          {checkWords}
         </Notice>
       ) : null}
       {unsettled && canWrite ? (
