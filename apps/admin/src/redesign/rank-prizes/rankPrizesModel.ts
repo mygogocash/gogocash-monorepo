@@ -116,7 +116,12 @@ export function parsePrize(
   if (!/^\d+(?:\.\d+)?$/.test(clean)) {
     return { error: "The prize must be a number, 0 or more." };
   }
-  const amount = cutMoney2(Number(clean));
+  // Cut the typed text to two places before it becomes a number: Number()
+  // would round "6000.9999999999999" up to 6001 first (#7489 review).
+  const [whole, fraction = ""] = clean.split(".");
+  const amount = cutMoney2(
+    Number(fraction ? `${whole}.${fraction.slice(0, 2)}` : whole),
+  );
   if (amount > MAX_PRIZE) {
     return { error: `The prize can be at most 1,000,000.00 ${unit}.` };
   }

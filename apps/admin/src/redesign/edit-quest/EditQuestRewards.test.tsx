@@ -6,7 +6,7 @@
  * `PATCH /point/admin-quest/:id/rewards`.
  */
 import React from "react";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider, onlineManager } from "@tanstack/react-query";
 import {
   act,
   cleanup,
@@ -68,6 +68,9 @@ vi.mock("next/link", () => ({
 
 import EditQuestPage from "./EditQuestPage";
 import { settleWrites } from "./editQuestHeld";
+
+/** The tests' clock: 3 Dec 2026, noon in Bangkok. */
+const NOW = new Date("2026-12-03T05:00:00.000Z");
 
 /** Starts in 2030: before the start, whatever day the tests run. */
 const BEFORE = {
@@ -207,6 +210,14 @@ const saveRewards = (form: HTMLElement) =>
     name: /^(Save rewards|Saving…)$/,
   }) as HTMLButtonElement;
 
+/** Save is off: drawn and disabled, or not drawn at all (read only). */
+function saveOff(form: HTMLElement): boolean {
+  const button = within(form).queryByRole("button", {
+    name: /^(Save rewards|Saving…)$/,
+  }) as HTMLButtonElement | null;
+  return button === null || button.disabled;
+}
+
 const amountBox = (form: HTMLElement, rank: number) =>
   within(form).getByLabelText(`Reward for rank ${rank}`) as HTMLInputElement;
 
@@ -217,6 +228,10 @@ async function typeAmount(form: HTMLElement, rank: number, text: string) {
 }
 
 beforeEach(() => {
+  // Only Date is faked, so every lock reads one fixed moment while timers,
+  // promises and user events run as usual (#7489 review).
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(NOW);
   api.list.mockReset().mockResolvedValue([quest()]);
   api.effective.mockReset().mockResolvedValue(caps());
   api.saveCampaign.mockReset();
@@ -230,6 +245,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   settleWrites("q1");
+  vi.useRealTimers();
 });
 
 describe("EditQuestPage: Rewards, the stored prizes", () => {
@@ -579,7 +595,11 @@ describe("EditQuestPage: Rewards, Save", () => {
       .mockResolvedValueOnce(quest({ config_revision: 8 }));
     renderPage();
     const form = await openForm();
-    await typeAmount(form, 1, "5500");
+    // A new rank: still allowed once it runs, so the consent can carry it.
+    await userEvent.click(
+      within(form).getByRole("button", { name: "Add a rank" }),
+    );
+    await typeAmount(form, 4, "500");
     await userEvent.click(saveRewards(form));
     const ask = await screen.findByRole("dialog");
     expect(sent(0).acknowledge_live_reward_change).toBeUndefined();
@@ -767,7 +787,9 @@ describe("EditQuestPage: Rewards, a save with no clear answer", () => {
         name: "Check if the rewards were saved",
       }),
     );
-    const words = await within(form).findByText(/It was not saved\./);
+    const words = await within(form).findByText(
+      /Your save was not in the quest just read\./,
+    );
     expect(document.activeElement).toBe(words.closest("[tabindex]"));
     expect(words.closest("[role='status']")).not.toBeNull();
     await waitFor(() => expect(saveRewards(form).disabled).toBe(false));
@@ -831,7 +853,7 @@ describe("EditQuestPage: Rewards, a save with no clear answer", () => {
         /still not known whether the save went through/,
       ),
     ).toBeTruthy();
-    expect(saveRewards(form).disabled).toBe(true);
+    expect(saveOff(form)).toBe(true);
   });
 
   it("given the save answered but the read after it failed > the answer stands", async () => {
@@ -858,14 +880,262 @@ describe("EditQuestPage: Rewards, a save with no clear answer", () => {
         rewards: [{ rank: 1, reward: 5500, currency: "THB" }],
       }),
     ]);
+    // The page-wide control, above the steps.
     await userEvent.click(
-      within(form).getByRole("button", { name: "Read the quest again" }),
+      screen.getByRole("button", { name: "Read the quest again" }),
     );
+    const read = await screen.findByText(/The quest was read again\./);
     await waitFor(() =>
-      expect(
-        within(form).queryByRole("button", { name: "Read the quest again" }),
-      ).toBeNull(),
+      expect(document.activeElement).toBe(read.closest("[tabindex]")),
     );
+    expect(
+      screen.queryByRole("button", { name: "Read the quest again" }),
+    ).toBeNull();
+    await waitFor(() => expect(amountBox(form, 1).disabled).toBe(false));
     expect(api.saveRewards).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("EditQuestPage: Rewards, review round 5", () => {
+  /** Starts an hour after the tests' clock and ends a day after that. */
+  const SOON = {
+    start_date: "2026-12-03T06:00:00.000Z",
+    end_date: "2026-12-04T06:00:00.000Z",
+    reward_distribution_scheduled_at: "2026-12-11T06:00:00.000Z",
+  };
+  const AFTER_START = new Date("2026-12-03T07:00:00.000Z");
+  const AFTER_END = new Date("2026-12-04T07:00:00.000Z");
+
+  it("given the quest started under a save that changed a saved rank > the ask's Save sends nothing", async () => {
+    api.list.mockResolvedValue([quest(SOON)]);
+    api.saveRewards.mockImplementationOnce(() => {
+      vi.setSystemTime(AFTER_START);
+      return Promise.reject(
+        httpError(
+          409,
+          "This campaign is running.",
+          "QUEST_REWARD_LIVE_CHANGE_UNCONFIRMED",
+        ),
+      );
+    });
+    renderPage();
+    const form = await openForm();
+    await typeAmount(form, 1, "5500");
+    await userEvent.click(saveRewards(form));
+    const ask = await screen.findByRole("dialog");
+    await userEvent.click(
+      within(ask).getByRole("button", { name: "Save rewards" }),
+    );
+    expect(
+      await within(form).findByText(/Rank 1 differs from what is saved/),
+    ).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.saveRewards).toHaveBeenCalledTimes(1);
+  });
+
+  it("given the quest started while the page was open > Save asks first, on the clock of the click", async () => {
+    api.list.mockResolvedValue([quest(SOON)]);
+    renderPage();
+    const form = await openForm();
+    await userEvent.click(
+      within(form).getByRole("button", { name: "Add a rank" }),
+    );
+    await typeAmount(form, 4, "500");
+    vi.setSystemTime(AFTER_START);
+    await userEvent.click(saveRewards(form));
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+    expect(api.saveRewards).not.toHaveBeenCalled();
+  });
+
+  it("given the quest ended while the page was open > Save sends nothing", async () => {
+    api.list.mockResolvedValue([
+      quest({ ...SOON, start_date: "2026-12-01T00:00:00.000Z" }),
+    ]);
+    api.effective.mockResolvedValue(caps(RUNNING_CAPS));
+    renderPage();
+    const form = await openForm();
+    await userEvent.click(
+      within(form).getByRole("button", { name: "Add a rank" }),
+    );
+    await typeAmount(form, 4, "500");
+    vi.setSystemTime(AFTER_END);
+    await userEvent.click(saveRewards(form));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.saveRewards).not.toHaveBeenCalled();
+  });
+
+  it("given a country Super Admin > reads the rewards, never saves them", async () => {
+    perms.canChangeGlobalSetting = false;
+    renderPage();
+    const form = await rewardsForm();
+    await waitFor(() => expect(amountBox(form, 1).value).toBe("5000"));
+    expect(amountBox(form, 1).disabled).toBe(true);
+    expect(saveOff(form)).toBe(true);
+    expect(api.saveRewards).not.toHaveBeenCalled();
+  });
+
+  it("says what the save stored, from its own answer, when the list already holds a later change", async () => {
+    api.saveRewards.mockResolvedValue(
+      quest({
+        config_revision: 8,
+        rewards: [
+          { rank: 1, reward: 5500, currency: "THB" },
+          { rank: 2, reward: 3000, currency: "THB" },
+          { rank: 3, reward: 1500, currency: "THB" },
+        ],
+      }),
+    );
+    renderPage();
+    const form = await openForm();
+    await typeAmount(form, 1, "5500");
+    api.list.mockResolvedValue([
+      quest({
+        config_revision: 9,
+        rewards: [{ rank: 1, reward: 9000, currency: "THB" }],
+      }),
+    ]);
+    await userEvent.click(saveRewards(form));
+    expect(
+      await within(form).findByText(
+        "Rewards saved: 3 ranks, 10,000.00 THB in all.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("given a save that fails after a revisit > the rewards take what it sent", async () => {
+    let fail: (error: Error) => void = () => undefined;
+    api.saveRewards.mockReturnValueOnce(
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
+    );
+    const client = appClient();
+    const view = renderPage(client);
+    let form = await openForm();
+    await typeAmount(form, 1, "5500");
+    await userEvent.click(saveRewards(form));
+    view.unmount();
+    renderPage(client);
+    form = await rewardsForm();
+    await waitFor(() => expect(api.effective).toHaveBeenCalledTimes(2));
+    expect(amountBox(form, 1).value).toBe("5000");
+    await act(async () => {
+      fail(new Error("timeout of 30000ms exceeded"));
+    });
+    await within(form).findByText(/no clear answer/);
+    expect(amountBox(form, 1).value).toBe("5500");
+  });
+
+  it("given a refused resend > the first save's Check stays", async () => {
+    api.saveRewards.mockRejectedValueOnce(
+      new Error("timeout of 30000ms exceeded"),
+    );
+    const client = appClient();
+    const view = renderPage(client);
+    let form = await openForm();
+    await typeAmount(form, 1, "5500");
+    await userEvent.click(saveRewards(form));
+    await within(form).findByRole("button", { name: /try again/i });
+    view.unmount();
+    renderPage(client);
+    form = await rewardsForm();
+    api.saveRewards.mockRejectedValueOnce(httpError(403, "Super Admin only."));
+    await userEvent.click(
+      await within(form).findByRole("button", {
+        name: "Send the rewards again",
+      }),
+    );
+    await within(form).findAllByText(/Super Admin only\./);
+    expect(within(form).getByText(/no clear answer/)).toBeTruthy();
+    expect(
+      within(form).getByRole("button", {
+        name: "Check if the rewards were saved",
+      }),
+    ).toBeTruthy();
+  });
+
+  it("Check, and the list lacks the quest > still held: a missing row says nothing", async () => {
+    const { view, client } = await (async () => {
+      api.saveRewards.mockRejectedValueOnce(
+        new Error("timeout of 30000ms exceeded"),
+      );
+      const c = appClient();
+      const v = renderPage(c);
+      const f = await openForm();
+      await typeAmount(f, 1, "5500");
+      await userEvent.click(saveRewards(f));
+      await within(f).findByRole("button", { name: /try again/i });
+      return { view: v, client: c };
+    })();
+    view.unmount();
+    const again = renderPage(client);
+    let form = await rewardsForm();
+    api.list.mockResolvedValue([quest({ _id: "other" })]);
+    await userEvent.click(
+      await within(form).findByRole("button", {
+        name: "Check if the rewards were saved",
+      }),
+    );
+    await screen.findByText("This quest is not in the list");
+    again.unmount();
+    api.list.mockResolvedValue([quest()]);
+    renderPage(client);
+    form = await rewardsForm();
+    expect(await within(form).findByText(/no clear answer/)).toBeTruthy();
+    expect(amountBox(form, 1).value).toBe("5500");
+  });
+
+  it("given the read after a save held offline > every write stays off until a read comes back", async () => {
+    const saved = quest({
+      config_revision: 8,
+      rewards: [
+        { rank: 1, reward: 5500, currency: "THB" },
+        { rank: 2, reward: 3000, currency: "THB" },
+        { rank: 3, reward: 1500, currency: "THB" },
+      ],
+    });
+    renderPage();
+    const form = await openForm();
+    await typeAmount(form, 1, "5500");
+    api.saveRewards.mockImplementation(async () => {
+      onlineManager.setOnline(false);
+      return saved;
+    });
+    try {
+      await userEvent.click(saveRewards(form));
+      await within(form).findByText(/The quest could not be read again/);
+      expect(amountBox(form, 1).disabled).toBe(true);
+      expect(
+        (
+          within(form).getByRole("button", {
+            name: "Add a rank",
+          }) as HTMLButtonElement
+        ).disabled,
+      ).toBe(true);
+      const general = screen.getByRole("form", { name: "General" });
+      expect(
+        (within(general).getByLabelText("Name") as HTMLInputElement).disabled,
+      ).toBe(true);
+    } finally {
+      onlineManager.setOnline(true);
+    }
+    api.list.mockResolvedValue([saved]);
+    await waitFor(() => expect(amountBox(form, 1).disabled).toBe(false));
+  });
+
+  it("given no clear answer in place > one notice: Try again, not a second Check", async () => {
+    api.saveRewards.mockRejectedValueOnce(
+      new Error("timeout of 30000ms exceeded"),
+    );
+    renderPage();
+    const form = await openForm();
+    await typeAmount(form, 1, "5500");
+    await userEvent.click(saveRewards(form));
+    await within(form).findByRole("button", { name: /try again/i });
+    expect(
+      within(form).queryByRole("button", {
+        name: "Check if the rewards were saved",
+      }),
+    ).toBeNull();
   });
 });

@@ -23,7 +23,6 @@ import {
   nextStageChangeAt,
   poolWords,
   questTitle,
-  rankPrizesStageNow,
   refusalCode,
   sortedPrizes,
 } from "../rank-prizes/rankPrizesModel";
@@ -35,11 +34,14 @@ import Notice from "../ui/Notice";
 import StatusPill from "../ui/StatusPill";
 import { describeError } from "../ui/errorCases";
 import {
+  heldNoticeShown,
+  noteUnread,
   noteWriteFailure,
   readQuestsAgain,
   releaseWrite,
   settleWrites,
   useHeldWrite,
+  useNeedsRead,
   type HeldWrite,
 } from "./editQuestHeld";
 import { questMoved } from "./editQuestModel";
@@ -52,6 +54,7 @@ import {
   rewardsChanged,
   rewardsFromQuest,
   rewardsLocks,
+  type RewardsLocks,
   rewardsOutcome,
   rewardsProblems,
   rewardsSaveInput,
@@ -104,16 +107,25 @@ export default function EditQuestRewardsStep({
   const [draft, setDraft] = useState<EditQuestRewards>(
     () => heldHere?.draft ?? rewardsFromQuest(quest),
   );
+  // A save sent before a revisit can fail after it: the hold then appears
+  // here, and the fields take what it sent (#7485 review, as in Tasks).
+  const [shownHeld, setShownHeld] = useState(heldHere);
+  if (heldHere !== shownHeld) {
+    setShownHeld(heldHere);
+    if (heldHere) {
+      setBase(heldHere.base);
+      setDraft(heldHere.draft);
+    }
+  }
   const [attempted, setAttempted] = useState(false);
   const [asking, setAsking] = useState(false);
   const [done, setDone] = useState<{ key: number; text: string } | null>(null);
   const [checking, setChecking] = useState(false);
   const [checked, setChecked] = useState<string | null>(null);
-  // The save went through but the list could not be read after it: the
-  // step offers its own read, which never sends the save again.
-  const [unread, setUnread] = useState<"idle" | "reading" | "failed" | null>(
-    null,
-  );
+  // The save went through but the list could not be read after it: every
+  // write on the quest stays off until a read comes back (the page offers
+  // that read once, for every step).
+  const needsRead = useNeedsRead(quest._id);
   const [focusOn, setFocusOn] = useState<"done" | "checked" | "stale" | null>(
     null,
   );
@@ -150,7 +162,9 @@ export default function EditQuestRewardsStep({
       }
     }, wait);
     return () => clearTimeout(timer);
-  }, [nextChange, queryClient, quest._id]);
+    // A wait longer than a timer can hold fires early and moves nowMs on:
+    // the effect then arms the rest of the wait (#7489 review).
+  }, [nextChange, nowMs, queryClient, quest._id]);
 
   const locks = rewardsLocks(quest, capabilities, nowMs);
 
@@ -200,7 +214,6 @@ export default function EditQuestRewardsStep({
     onMutate: () => {
       setDone(null);
       setChecked(null);
-      setUnread(null);
     },
     onError: (error, sent) => {
       if (
@@ -229,12 +242,14 @@ export default function EditQuestRewardsStep({
       setDraft(rewardsFromQuest(latest));
       setAttempted(false);
       setAsking(false);
-      setUnread(rows ? null : "idle");
+      if (!rows) noteUnread(queryClient, latest._id);
+      // The notice says what this save stored, from its own answer: a newer
+      // list row may already hold someone else's later change (#7489 review).
       setDone({
         key: clockNow(),
         text: rows
-          ? rewardsSavedWords(latest)
-          : `${rewardsSavedWords(latest)} The quest could not be read again, so the page shows what the save answered. Read it again before the next change.`,
+          ? rewardsSavedWords(saved)
+          : `${rewardsSavedWords(saved)} The quest could not be read again, so the page shows what the save answered. Read it again before the next change.`,
       });
       setFocusOn("done");
     },
@@ -248,8 +263,21 @@ export default function EditQuestRewardsStep({
     ["rateLimited", "offline"].includes(
       describeError(save.error, { op: "write" }).kind,
     );
-  const locked = writing || held !== null || checking || waitingRetry;
+  const locked =
+    writing || held !== null || needsRead || checking || waitingRetry;
   const off = !editable || locks.all || locked;
+
+  /**
+   * The locks of this moment, not of the last render: a timer can lag in a
+   * background tab, so a click after the start or the end must not pass on
+   * a render made before it (#7489 review). Moves the step on when it has.
+   */
+  function locksNow(): RewardsLocks {
+    const now = clockNow();
+    const current = rewardsLocks(quest, capabilities, now);
+    if (current.stage !== locks.stage) setNowMs(now);
+    return current;
+  }
 
   function patch(next: EditQuestRewards) {
     setDraft(next);
@@ -284,8 +312,11 @@ export default function EditQuestRewardsStep({
 
   function submit() {
     if (!editable || locks.all || locked || stale || !changed) return;
+    const current = locksNow();
+    if (current.all) return;
     setAttempted(true);
-    const first = problems[0];
+    const rankProblem = lockedRankProblem(draft, base, current.ranks);
+    const first = rankProblem ?? problems[0];
     if (first) {
       document
         .getElementById(
@@ -296,7 +327,7 @@ export default function EditQuestRewardsStep({
     }
     // The stage is read at the click: a page left open across the start
     // still asks first.
-    if (rankPrizesStageNow(quest, capabilities) === "running") {
+    if (current.stage === "running") {
       setAsking(true);
       return;
     }
@@ -305,13 +336,58 @@ export default function EditQuestRewardsStep({
 
   // Sending again is a write: it needs the role, scope and quest stage of
   // now, not of when the save was first sent.
-  const maySendAgain = editable && !locks.all;
+  const maySendAgain =
+    editable &&
+    !locks.all &&
+    (heldHere === null ||
+      lockedRankProblem(heldHere.draft, heldHere.base, locks.ranks) === null);
 
-  /** Sends the held save again, exactly as it went. */
+  /**
+   * Sends the held save again, exactly as it went, under the locks of now.
+   * A rate limit or offline wait calls this when it ends: when the save
+   * cannot go, the wait ends without sending and the fields open again.
+   */
   function sendAgain() {
-    if (!maySendAgain || checking || writing) return;
     const again = heldHere ?? save.variables;
-    if (again) save.mutate(again);
+    const current = locksNow();
+    const blocked =
+      !maySendAgain ||
+      checking ||
+      writing ||
+      needsRead ||
+      (held !== null && held !== heldHere) ||
+      (!heldHere && stale) ||
+      !again ||
+      current.all ||
+      lockedRankProblem(again.draft, again.base, current.ranks) !== null;
+    if (blocked) {
+      if (!heldHere && save.isError) save.reset();
+      return;
+    }
+    save.mutate(again);
+  }
+
+  /**
+   * The ask's Save: everything Save checks, again, on the locks of now. An
+   * ask raised by the server (the quest started under the save) must not
+   * carry a change to a saved rank that has locked since (#7489 review).
+   */
+  function confirmLive() {
+    if (!editable || locked || stale || !changed) {
+      setAsking(false);
+      return;
+    }
+    const current = locksNow();
+    const rankProblem = current.all
+      ? null
+      : lockedRankProblem(draft, base, current.ranks);
+    if (current.all || rankProblem) {
+      setAsking(false);
+      setAttempted(true);
+      document.getElementById(`${idBase}-list`)?.focus();
+      return;
+    }
+    save.mutate({ step: "rewards", base, draft, acknowledgeLive: true });
   }
 
   /**
@@ -331,10 +407,17 @@ export default function EditQuestRewardsStep({
       setFocusOn("checked");
       return;
     }
+    const latest = rows.find((row) => row._id === write.base._id);
+    if (!latest) {
+      // A read without the quest says nothing about the save: keep it held.
+      setChecked(
+        "The quest was not in the list just read, so it is still not known whether the save went through. Check again in a moment.",
+      );
+      setFocusOn("checked");
+      return;
+    }
     releaseWrite(write.base._id, write);
     save.reset();
-    const latest = rows.find((row) => row._id === write.base._id);
-    if (!latest) return;
     const outcome = rewardsOutcome(write, latest);
     if (outcome === "saved") {
       setBase(latest);
@@ -347,21 +430,16 @@ export default function EditQuestRewardsStep({
     setBase(write.base);
     setDraft(write.draft);
     if (outcome === "notSaved") {
+      // The read shows the save had not landed when it ran, not that it
+      // never can: a late one moves the config revision, so a second save
+      // built on the old one is refused, never applied twice.
       setChecked(
-        "It was not saved. Your changes are still here, and Save rewards sends them.",
+        "Your save was not in the quest just read. Your changes are still here, and Save rewards sends them. If the first save lands meanwhile, the server refuses the second as out of date.",
       );
       setFocusOn("checked");
     } else {
       setFocusOn("stale");
     }
-  }
-
-  /** Reads the quest after a save whose own read failed; never resends it. */
-  async function readAfterSave() {
-    if (unread === "reading") return;
-    setUnread("reading");
-    const rows = await readQuestsAgain(queryClient);
-    setUnread(rows ? null : "failed");
   }
 
   /** After a conflict: the 409 stays until a read can move the edit on. */
@@ -430,23 +508,6 @@ export default function EditQuestRewardsStep({
             >
               {done.text}
             </Notice>
-          ) : null}
-          {unread ? (
-            <div role="status" className="flex flex-col items-start gap-2">
-              <p className="text-ggc-body text-ggc-ink m-0">
-                {unread === "failed"
-                  ? "The quest still could not be read. Try again in a moment."
-                  : "The quest has not been read since the save. Read it again before the next change."}
-              </p>
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={unread === "reading"}
-                onClick={() => void readAfterSave()}
-              >
-                {unread === "reading" ? "Reading…" : "Read the quest again"}
-              </Button>
-            </div>
           ) : null}
           <div role="status">
             {checked ? (
@@ -630,7 +691,7 @@ export default function EditQuestRewardsStep({
           </div>
         </section>
 
-        {heldHere && !save.isError ? (
+        {heldHere && heldNoticeShown(save.error) ? (
           <div className="flex flex-col items-start gap-2">
             <p role="alert" className="text-ggc-body text-ggc-ink m-0">
               Your last rewards save got no clear answer, so it may have gone
@@ -681,7 +742,13 @@ export default function EditQuestRewardsStep({
           error={save.error}
           op="write"
           about="Could not save the rewards."
-          onRetry={sendAgain}
+          onRetry={
+            maySendAgain && !stale
+              ? sendAgain
+              : waitingRetry
+                ? () => save.reset()
+                : undefined
+          }
           onCheck={() => void checkHeld()}
           onReload={() => void reload()}
         />
@@ -711,10 +778,7 @@ export default function EditQuestRewardsStep({
           .join(" ")}
         confirmLabel="Save rewards"
         busy={save.isPending}
-        onConfirm={() => {
-          if (locked) return;
-          save.mutate({ step: "rewards", base, draft, acknowledgeLive: true });
-        }}
+        onConfirm={confirmLive}
         onCancel={() => setAsking(false)}
       />
     </>

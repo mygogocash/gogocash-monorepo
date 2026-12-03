@@ -4,6 +4,7 @@ import type { ResponseQuestDate } from "@/types/quest";
 
 import {
   draftPoolWords,
+  draftPrizes,
   lockedRankProblem,
   payoutWhen,
   rewardsChanged,
@@ -186,5 +187,51 @@ describe("editQuestRewardsModel", () => {
         now,
       ),
     ).toMatchObject({ stage: "before", all: false });
+  });
+  it("given the stored amount typed another way > it travels exactly as stored, never cut (#7489 R8)", () => {
+    const draft = rewardsFromQuest(quest());
+    const retyped = {
+      ...draft,
+      rows: draft.rows.map((row) =>
+        row.rank === 1 ? { ...row, text: "500.1290" } : row,
+      ),
+    };
+    expect(draftPrizes(retyped)?.[0]).toMatchObject({ reward: 500.129 });
+    expect(rewardsChanged(retyped, quest())).toBe(false);
+    const leading = {
+      ...draft,
+      rows: draft.rows.map((row) =>
+        row.rank === 1 ? { ...row, text: "0500.129" } : row,
+      ),
+    };
+    expect(draftPrizes(leading)?.[0]).toMatchObject({ reward: 500.129 });
+    // A new amount is cut, as any typed prize is.
+    const other = {
+      ...draft,
+      rows: draft.rows.map((row) =>
+        row.rank === 1 ? { ...row, text: "500.139" } : row,
+      ),
+    };
+    expect(draftPrizes(other)?.[0]).toMatchObject({ reward: 500.13 });
+  });
+
+  it("removing a rank moves only the ranks after it; a gap before it stays (#7489 R18)", () => {
+    const draft = rewardsFromQuest(
+      quest({
+        rewards: [
+          { rank: 1, reward: 500, currency: "THB" },
+          { rank: 3, reward: 300, currency: "THB" },
+          { rank: 4, reward: 200, currency: "THB" },
+          { rank: 5, reward: 100, currency: "THB" },
+        ],
+      }),
+    );
+    expect(
+      withoutRow(draft, 4).rows.map((row) => [row.rank, row.text]),
+    ).toEqual([
+      [1, "500"],
+      [3, "300"],
+      [4, "100"],
+    ]);
   });
 });

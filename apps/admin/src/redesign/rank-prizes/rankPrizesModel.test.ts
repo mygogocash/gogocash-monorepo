@@ -105,6 +105,9 @@ describe("rank prizes > typing a prize", () => {
     expect(parsePrize("150")).toEqual({ amount: 150 });
     expect(parsePrize(" 1,250.509 ")).toEqual({ amount: 1250.5 });
     expect(parsePrize("0")).toEqual({ amount: 0 });
+    // Cut on the text, before Number() could round it up (#7489 R17).
+    expect(parsePrize("6000.9999999999999")).toEqual({ amount: 6000.99 });
+    expect(parsePrize("0.0099999999999999999")).toEqual({ amount: 0 });
   });
 
   it("given a prize saved in USD > then the words name USD, not THB", () => {

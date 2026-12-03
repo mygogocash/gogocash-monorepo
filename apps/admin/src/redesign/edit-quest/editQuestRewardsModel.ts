@@ -92,11 +92,34 @@ export function rewardsFromQuest(quest: ResponseQuestDate): EditQuestRewards {
  * prize.
  */
 function rowAmount(row: RewardRow): number | null {
-  if (row.stored !== null && row.text.trim() === storedText(row.stored)) {
+  if (row.stored !== null && sameDecimal(row.text, storedText(row.stored))) {
     return row.stored;
   }
   const parsed = parsePrize(row.text, row.currency);
   return "amount" in parsed ? parsed.amount : null;
+}
+
+/**
+ * A decimal reduced to its digits: no grouping, no leading zeros, no
+ * trailing fraction zeros. Null when it is not a plain decimal.
+ */
+function canonicalDecimal(text: string): string | null {
+  const clean = text.replace(/[\s,]/g, "");
+  const match = /^(\d+)(?:\.(\d+))?$/.exec(clean);
+  if (!match) return null;
+  const whole = (match[1] ?? "").replace(/^0+(?=\d)/, "");
+  const fraction = (match[2] ?? "").replace(/0+$/, "");
+  return fraction ? `${whole}.${fraction}` : whole;
+}
+
+/**
+ * True when the typed text is the stored amount written another way
+ * ("500.1290" or "500.129" over a stored 500.129): it still travels exactly
+ * as stored, never cut to a lower amount (#7489 review).
+ */
+function sameDecimal(text: string, stored: string): boolean {
+  const typed = canonicalDecimal(text);
+  return typed !== null && typed === canonicalDecimal(stored);
 }
 
 /** The prizes the draft would save, or null while a row is not a prize. */
@@ -188,7 +211,11 @@ export function withNewRank(draft: EditQuestRewards): EditQuestRewards {
   };
 }
 
-/** Removing a rank moves the ranks after it up, so the ladder has no gap. */
+/**
+ * Removing a rank moves only the ranks after it up by one. A rank before it
+ * keeps its place, even where the saved ladder has a gap: a saved prize
+ * never changes place because another rank went (#7489 review).
+ */
 export function withoutRow(
   draft: EditQuestRewards,
   rank: number,
@@ -197,7 +224,7 @@ export function withoutRow(
     ...draft,
     rows: draft.rows
       .filter((row) => row.rank !== rank)
-      .map((row, index) => ({ ...row, rank: index + 1 })),
+      .map((row) => (row.rank > rank ? { ...row, rank: row.rank - 1 } : row)),
   };
 }
 
