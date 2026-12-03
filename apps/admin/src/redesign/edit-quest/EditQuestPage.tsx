@@ -117,8 +117,22 @@ type CapsNote = {
   campaign: number | undefined;
   config: number | undefined;
   answered: number | undefined;
+  /** Which read this was, counted when it was sent (see capsAsked). */
+  asked: number;
 };
 const capsNotes = new WeakMap<QueryClient, Map<string, CapsNote>>();
+/**
+ * How many capabilities reads have been sent, per query client and quest. A
+ * start or end that passes records the count then: only a read sent after
+ * it can open the steps, however late an earlier one answers (#7489
+ * review). A count, not a clock, so two in the same millisecond still
+ * differ (#7485 review).
+ */
+const capsAsks = new WeakMap<QueryClient, Map<string, number>>();
+
+function capsAsked(queryClient: QueryClient, questId: string): number {
+  return capsAsks.get(queryClient)?.get(questId) ?? 0;
+}
 
 /**
  * Reads the capabilities. The note is made when the answer comes back, so a
@@ -131,6 +145,10 @@ async function readCaps(
 ): Promise<QuestEffectiveTasksResponse> {
   const rows = queryClient.getQueryData<ResponseQuestDate[]>(questListQueryKey);
   const row = rows?.find((item) => item._id === questId);
+  const asks = capsAsks.get(queryClient) ?? new Map<string, number>();
+  capsAsks.set(queryClient, asks);
+  const asked = (asks.get(questId) ?? 0) + 1;
+  asks.set(questId, asked);
   const answer = await fetchQuestEffectiveTasks(questId);
   const notes = capsNotes.get(queryClient) ?? new Map<string, CapsNote>();
   capsNotes.set(queryClient, notes);
@@ -141,6 +159,7 @@ async function readCaps(
       typeof answer.config_revision === "number"
         ? answer.config_revision
         : undefined,
+    asked,
   });
   return answer;
 }
@@ -202,6 +221,12 @@ export default function EditQuestPage({ questId }: { questId: string }) {
   // make the capabilities the newer. Either way nothing is written until the
   // older of the two is read again (#7485 review).
   const note = capsQ.isSuccess ? capsNote(queryClient, questId) : undefined;
+  // The reads sent by the time the last start or end passed: until a read
+  // sent after it answers, every write waits, so a slow read cannot leave a
+  // change the quest just locked open to Save (#7485, #7489 review).
+  const [capsDueAfter, setCapsDueAfter] = useState<number | null>(null);
+  const capsBeforeStage =
+    capsDueAfter !== null && (note?.asked ?? 0) <= capsDueAfter;
   const capsBehind =
     capsQ.isSuccess &&
     (note === undefined ||
@@ -228,6 +253,7 @@ export default function EditQuestPage({ questId }: { questId: string }) {
   // The list is read again once for each answer that is ahead of it.
   const listAskedFor = useRef(0);
   const capsAskedFor = useRef({ at: 0, times: 0 });
+  const stageAskedFor = useRef(0);
   useEffect(() => {
     if (listQ.isFetching || capsQ.isFetching) return;
     if (listBehind) {
@@ -238,6 +264,15 @@ export default function EditQuestPage({ questId }: { questId: string }) {
     }
     if (capsBehind) {
       if (listed) void refetchCaps();
+      return;
+    }
+    // A read sent before the start or end passed answered after it (the
+    // query had no answer yet, so the stage timer could not restart it):
+    // read once more, so the answer is for the quest as it is now.
+    if (capsBeforeStage) {
+      if (stageAskedFor.current === capsQ.dataUpdatedAt) return;
+      stageAskedFor.current = capsQ.dataUpdatedAt;
+      void refetchCaps();
       return;
     }
     // Read again a few times for each run of older answers, then wait for
@@ -256,6 +291,7 @@ export default function EditQuestPage({ questId }: { questId: string }) {
   }, [
     answerBehind,
     capsBehind,
+    capsBeforeStage,
     capsQ.isSuccess,
     listBehind,
     capsQ.isFetching,
@@ -270,10 +306,6 @@ export default function EditQuestPage({ questId }: { questId: string }) {
   // capabilities again as each passes, while the page stays open (#7485
   // review).
   const [nowMs, setNowMs] = useState(() => Date.now());
-  // When the last start or end passed: until a capabilities answer lands
-  // after it, every write waits, so a slow read cannot leave a change the
-  // quest just locked open to Save (#7485 review).
-  const [capsDueAfter, setCapsDueAfter] = useState<number | null>(null);
   const nextChange = quest ? nextStageChangeAt(quest, nowMs) : null;
   useEffect(() => {
     if (nextChange === null) return;
@@ -282,7 +314,7 @@ export default function EditQuestPage({ questId }: { questId: string }) {
       const now = Date.now();
       setNowMs(now);
       if (now >= nextChange) {
-        setCapsDueAfter(now);
+        setCapsDueAfter(capsAsked(queryClient, questId));
         void queryClient.invalidateQueries({
           queryKey: questEffectiveTasksQueryKey(questId),
         });
@@ -343,11 +375,38 @@ export default function EditQuestPage({ questId }: { questId: string }) {
         capsBehind ||
         listBehind ||
         answerBehind ||
-        (capsDueAfter !== null && capsQ.dataUpdatedAt < capsDueAfter));
+        capsBeforeStage);
     const capsError = capsQ.isError ? capsQ.error : null;
     const capsMissing = capsQ.isSuccess && !capsQ.data?.capabilities;
+    // The list and the capabilities still answer for different revisions
+    // once the automatic reads have stopped: say so, and let the operator
+    // read both again without leaving the page or the draft (#7489 review).
+    const outOfStep =
+      mayWrite &&
+      (listBehind || answerBehind) &&
+      !listQ.isFetching &&
+      !capsQ.isFetching;
     body = (
       <>
+        {outOfStep ? (
+          <div className="flex flex-col items-start gap-2">
+            <p role="status" className="text-ggc-body text-ggc-ink m-0">
+              The quest and what it allows were read at different moments, so
+              nothing can be saved yet. Read the quest again.
+            </p>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => {
+                capsAskedFor.current = { at: 0, times: 0 };
+                void listQ.refetch();
+                void capsQ.refetch();
+              }}
+            >
+              Read the quest and its settings again
+            </Button>
+          </div>
+        ) : null}
         {listQ.isError ? (
           isRefusal(listQ.error) ? (
             <RefusalLine

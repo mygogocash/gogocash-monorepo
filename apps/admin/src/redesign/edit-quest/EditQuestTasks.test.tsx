@@ -1598,13 +1598,21 @@ describe("EditQuestTasks: review round 7", () => {
         ) as HTMLInputElement
       ).disabled,
     ).toBe(true);
-    api.effective.mockResolvedValue(caps({}, 8));
-    await act(async () => {
-      await client.invalidateQueries({
-        queryKey: questEffectiveTasksQueryKey("q1"),
-      });
+    // Once the automatic reads stop, the page says so and offers a read.
+    const again = await screen.findByRole("button", {
+      name: "Read the quest and its settings again",
     });
+    expect(
+      screen.getByText(/read at different moments, so nothing can be saved/),
+    ).toBeTruthy();
+    api.effective.mockResolvedValue(caps({}, 8));
+    await userEvent.click(again);
     await within(form).findByRole("button", { name: "Add task" });
+    expect(
+      screen.queryByRole("button", {
+        name: "Read the quest and its settings again",
+      }),
+    ).toBeNull();
   });
 
   it("given capabilities answered for a newer revision than the list > the list is read again, and nothing opens until it catches up", async () => {
@@ -1615,10 +1623,13 @@ describe("EditQuestTasks: review round 7", () => {
     await waitFor(() => expect(api.list.mock.calls.length).toBeGreaterThan(1));
     await act(async () => {});
     expect(within(form).queryByRole("button", { name: "Add task" })).toBeNull();
-    api.list.mockResolvedValue([quest({ config_revision: 8 })]);
-    await act(async () => {
-      await client.invalidateQueries({ queryKey: questListQueryKey });
+    // The automatic read of the list has been made once: the page offers
+    // another, without leaving it (#7489 review).
+    const again = await screen.findByRole("button", {
+      name: "Read the quest and its settings again",
     });
+    api.list.mockResolvedValue([quest({ config_revision: 8 })]);
+    await userEvent.click(again);
     await within(form).findByRole("button", { name: "Add task" });
   });
 
@@ -1670,6 +1681,40 @@ describe("EditQuestTasks: review round 7", () => {
     ).toBeTruthy();
     expect(saveTasks(form).disabled).toBe(true);
     expect(api.saveTasks).not.toHaveBeenCalled();
+  });
+
+  it("given the first capabilities read is out when the quest starts > its answer opens nothing; a read sent after the start does", async () => {
+    api.list.mockResolvedValue([
+      quest({ start_date: new Date(Date.now() + 400).toISOString() }),
+    ]);
+    const first = deferred<QuestEffectiveTasksResponse>();
+    const second = deferred<QuestEffectiveTasksResponse>();
+    api.effective
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    renderPage();
+    const form = await tasksForm();
+    await waitFor(() => expect(api.effective).toHaveBeenCalledTimes(1));
+    // The start passes while the first read is still out.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 700));
+    });
+    await act(async () => {
+      first.resolve(caps());
+    });
+    // Its answer was asked for before the start: a new read goes out, and
+    // nothing opens on the old one.
+    await waitFor(() => expect(api.effective).toHaveBeenCalledTimes(2));
+    const general = screen.getByRole("form", { name: "General" });
+    const name = () =>
+      within(general).getByLabelText("Name") as HTMLInputElement;
+    expect(name().disabled).toBe(true);
+    expect(saveOff(form)).toBe(true);
+    await act(async () => {
+      second.resolve(caps());
+    });
+    await waitFor(() => expect(name().disabled).toBe(false));
+    expect(api.effective).toHaveBeenCalledTimes(2);
   });
 
   it("given the read after a save returns an older copy > every write waits for a read that has the save", async () => {
