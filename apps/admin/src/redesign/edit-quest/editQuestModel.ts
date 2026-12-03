@@ -130,6 +130,18 @@ export function questMoved(
   );
 }
 
+/**
+ * True when the quest's settings revision moved past the base. A Tasks or
+ * Rewards save checks only this revision, so a General save that moved the
+ * campaign revision alone leaves it refused the same way (#7485 review).
+ */
+export function configMoved(
+  base: ResponseQuestDate,
+  latest: ResponseQuestDate,
+): boolean {
+  return (latest.config_revision ?? 0) > (base.config_revision ?? 0);
+}
+
 /** True when any stored picture differs between the two copies. */
 function picturesMoved(
   base: ResponseQuestDate,

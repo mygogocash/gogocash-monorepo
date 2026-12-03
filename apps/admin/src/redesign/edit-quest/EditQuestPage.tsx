@@ -184,6 +184,13 @@ function capsNote(
  * share links once it has started, and the pictures when presentation is
  * frozen.
  */
+/** How the held-save line names the step that sent it. */
+const HELD_STEP_WORDS: Record<HeldWrite["step"], string> = {
+  general: "General",
+  tasks: "task",
+  rewards: "rewards",
+};
+
 export default function EditQuestPage({ questId }: { questId: string }) {
   const { apiRole, can, canChangeGlobalSetting } = usePermissions();
   // A quest runs in every market: a head-office setting (#5326). A region
@@ -207,6 +214,21 @@ export default function EditQuestPage({ questId }: { questId: string }) {
   const unreadSaved = useUnreadSaved(questId);
   const quest =
     listQ.data?.find((row) => row._id === questId) ?? unreadSaved ?? null;
+  // A save with no clear answer stays held while the list leaves its quest
+  // out: the page says so and reads again, rather than the empty state that
+  // reads as a removed quest (#7489 review).
+  const heldForQuest = useHeldWrite(questId);
+  const [heldRead, setHeldRead] = useState<
+    "reading" | "missing" | "failed" | null
+  >(null);
+  const heldLineRef = useRef<HTMLParagraphElement>(null);
+  const focusHeldCheck = useRef(false);
+  useEffect(() => {
+    if (!focusHeldCheck.current || quest === null) return;
+    // The step's own held notice is up now: its Check takes focus.
+    focusHeldCheck.current = false;
+    document.querySelector<HTMLElement>("[data-held-check]")?.focus();
+  });
 
   const queryClient = useQueryClient();
   const capsQ = useQuery({
@@ -233,17 +255,20 @@ export default function EditQuestPage({ questId }: { questId: string }) {
     (note === undefined ||
       note.campaign !== quest?.campaign_revision ||
       note.config !== quest?.config_revision);
+  // A row with no settings revision is at revision 0, as every save reads
+  // it: an answer for revision 1 is then ahead of it (#7489 review).
+  const listRevision = quest ? (quest.config_revision ?? 0) : undefined;
   const listBehind =
     note?.answered !== undefined &&
-    typeof quest?.config_revision === "number" &&
-    note.answered > quest.config_revision;
+    listRevision !== undefined &&
+    note.answered > listRevision;
   // An answer for an older revision than the list holds: its locks may be
   // out of date, so the steps stay closed and the capabilities are read
   // again (#7485 review).
   const answerBehind =
     note?.answered !== undefined &&
-    typeof quest?.config_revision === "number" &&
-    note.answered < quest.config_revision;
+    listRevision !== undefined &&
+    note.answered < listRevision;
   const refetchCaps = capsQ.refetch;
   const refetchList = listQ.refetch;
   // While the list leaves the quest out (the saved copy is drawn), its
@@ -355,6 +380,48 @@ export default function EditQuestPage({ questId }: { questId: string }) {
         error={listQ.isError && !listQ.isFetching ? listQ.error : null}
         onRetry={() => void listQ.refetch()}
       />
+    );
+  } else if (!quest && heldForQuest) {
+    const read = async () => {
+      setHeldRead("reading");
+      heldLineRef.current?.focus();
+      const rows = await readQuestsAgain(queryClient);
+      if (!rows) setHeldRead("failed");
+      else if (!rows.some((row) => row._id === questId)) setHeldRead("missing");
+      else {
+        focusHeldCheck.current = true;
+        setHeldRead(null);
+      }
+    };
+    const what = HELD_STEP_WORDS[heldForQuest.step];
+    body = (
+      <div className="flex flex-col items-start gap-2">
+        <p
+          ref={heldLineRef}
+          tabIndex={-1}
+          role="status"
+          className="text-ggc-body text-ggc-ink m-0"
+        >
+          {heldRead === "reading"
+            ? "Reading the quest again…"
+            : heldRead === "failed"
+              ? `The quest could not be read. Your last ${what} save got no clear answer, so it may have gone through. Read again in a moment.`
+              : `Your last ${what} save got no clear answer, so it may have gone through. The quest ${heldRead === "missing" ? "was still not" : "is not"} in the list just read, so the save cannot be checked yet, and nothing can be saved until a read lists the quest.`}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={heldRead === "reading"}
+            onClick={() => void read()}
+          >
+            Read the quest again
+          </Button>
+          <ButtonLink href="/quest" variant="secondary">
+            Back to the quest list
+          </ButtonLink>
+        </div>
+      </div>
     );
   } else if (!quest) {
     body = (
@@ -641,6 +708,14 @@ function GeneralEditor({
     },
   });
 
+  // A save refused for an older copy (409) would be refused again from the
+  // same copy: Save stays off until a read moves the quest past it, then
+  // Reload or Start again from the latest goes on (#7489 review).
+  const onRefusedCopy =
+    save.variables !== undefined &&
+    describeError(save.error, { op: "write" }).kind === "conflict" &&
+    !questMoved(save.variables.base, quest);
+
   const writing = useIsMutating({ mutationKey: EDIT_QUEST_WRITES }) > 0;
   // A rate limit or going offline resends on its own: keep the fields as
   // they were sent until it does.
@@ -682,7 +757,7 @@ function GeneralEditor({
   }
 
   function submit() {
-    if (!editable || locked || stale || !changed) return;
+    if (!editable || locked || stale || onRefusedCopy || !changed) return;
     setAttempted(true);
     if (scheduleStuck) {
       document.getElementById(`${idBase}-schedule`)?.focus();
@@ -1054,6 +1129,7 @@ function GeneralEditor({
           </p>
           <div className="flex flex-wrap gap-2">
             <Button
+              data-held-check
               type="button"
               variant="secondary"
               disabled={checking || writing}
@@ -1123,7 +1199,14 @@ function GeneralEditor({
           <Button
             type="submit"
             variant="primary"
-            disabled={!editable || locked || stale || !changed || scheduleStuck}
+            disabled={
+              !editable ||
+              locked ||
+              stale ||
+              onRefusedCopy ||
+              !changed ||
+              scheduleStuck
+            }
           >
             {save.isPending ? "Saving…" : "Save"}
           </Button>

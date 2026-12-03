@@ -47,7 +47,7 @@ import {
   unreadWords,
   type HeldWrite,
 } from "./editQuestHeld";
-import { questMoved } from "./editQuestModel";
+import { configMoved, questMoved } from "./editQuestModel";
 import {
   CAP_MAX_WORDS,
   TASK_TYPES,
@@ -307,6 +307,14 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
     },
   });
 
+  // A save refused for an older copy (409) would be refused again from the
+  // same copy: Save stays off until a read moves the settings revision past
+  // it, then Reload or Start again from the latest goes on (#7489 review).
+  const onRefusedCopy =
+    save.variables !== undefined &&
+    describeError(save.error, { op: "write" }).kind === "conflict" &&
+    !configMoved(save.variables.base, quest);
+
   const writing = useIsMutating({ mutationKey: EDIT_QUEST_WRITES }) > 0;
   // A rate limit or going offline resends on its own: keep the fields as
   // they were sent until it does.
@@ -363,7 +371,15 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
   function submit() {
     // Locked tasks mean a closed window: the audience and caps are locked
     // then too, so nothing here can be saved.
-    if (!editable || locks.tasks || locked || stale || !changed) return;
+    if (
+      !editable ||
+      locks.tasks ||
+      locked ||
+      stale ||
+      onRefusedCopy ||
+      !changed
+    )
+      return;
     setAttempted(true);
     if (eligibilityStuck) {
       document.getElementById(`${idBase}-eligibility`)?.focus();
@@ -512,11 +528,13 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
       setFocusOn("checked");
       return;
     }
-    // The list must have moved past the copy the save was refused on, or a
-    // Save would be refused the same way: the conflict stays (#7485 review).
+    // The settings revision must have moved past the copy the save was
+    // refused on, or a Save would be refused the same way: the conflict
+    // stays. A General save moves only the campaign revision, which a Tasks
+    // save does not check (#7485 review).
     const row = rows.find((item) => item._id === quest._id);
     const refusedOn = save.variables?.base;
-    if (refusedOn && (!row || !questMoved(refusedOn, row))) {
+    if (refusedOn && (!row || !configMoved(refusedOn, row))) {
       setChecked(
         "The quest just read is still the copy the save was refused on, so the change is not saved yet. Reload again in a moment.",
       );
@@ -822,6 +840,7 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
           </p>
           <div className="flex flex-wrap gap-2">
             <Button
+              data-held-check
               type="button"
               variant="secondary"
               disabled={checking || writing}
@@ -881,7 +900,12 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
             type="submit"
             variant="primary"
             disabled={
-              locks.tasks || locked || stale || !changed || eligibilityStuck
+              locks.tasks ||
+              locked ||
+              stale ||
+              onRefusedCopy ||
+              !changed ||
+              eligibilityStuck
             }
           >
             {save.isPending ? "Saving…" : "Save tasks"}
