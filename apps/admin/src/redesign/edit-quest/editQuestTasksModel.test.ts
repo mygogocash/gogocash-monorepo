@@ -7,6 +7,7 @@ import { defaultQuestTaskWording } from "@/lib/questTaskWording";
 import {
   changeTaskType,
   customerWords,
+  eligibilityChanged,
   tasksChanged,
   tasksFromQuest,
   tasksLocks,
@@ -184,17 +185,22 @@ describe("editQuestTasksModel", () => {
 
   it("checks caps as the API does: blank, or 1 to 1,000,000", () => {
     const draft = tasksFromQuest(quest());
-    for (const bad of ["0", "-1", "1.5", "1000001", "ten"]) {
-      expect(
-        tasksProblems({ ...draft, maxAwards: bad }, NO_OFFERS).fields,
-        bad,
-      ).toHaveLength(1);
-    }
-    for (const good of ["", " ", "1", "1000000"]) {
-      expect(
-        tasksProblems({ ...draft, maxReferrals: good }, NO_OFFERS).fields,
-        good,
-      ).toHaveLength(0);
+    // Both caps, each on its own field (#7485 review).
+    for (const field of ["maxAwards", "maxReferrals"] as const) {
+      for (const bad of ["0", "-1", "1.5", "1000001", "ten"]) {
+        expect(
+          tasksProblems({ ...draft, [field]: bad }, NO_OFFERS).fields.map(
+            (problem) => problem.field,
+          ),
+          `${field} ${bad}`,
+        ).toEqual([field]);
+      }
+      for (const good of ["", " ", "1", "1000000"]) {
+        expect(
+          tasksProblems({ ...draft, [field]: good }, NO_OFFERS).fields,
+          `${field} ${good}`,
+        ).toHaveLength(0);
+      }
     }
   });
 
@@ -234,5 +240,45 @@ describe("editQuestTasksModel", () => {
     expect(customerWords({ ...task, wording_en: "Shop now" }, offers)).toBe(
       "Shop now",
     );
+  });
+
+  it("a trailing space in the wording is no change; a real edit is (#7485 review)", () => {
+    const base = quest();
+    const draft = tasksFromQuest(base);
+    const spaced = {
+      ...draft,
+      tasks: draft.tasks.map((task) => ({
+        ...task,
+        wording_en: `${task.wording_en ?? ""} `,
+      })),
+    };
+    expect(tasksChanged(spaced, base)).toBe(false);
+    const edited = {
+      ...draft,
+      tasks: draft.tasks.map((task) => ({ ...task, wording_en: "Shop more" })),
+    };
+    expect(tasksChanged(edited, base)).toBe(true);
+  });
+
+  it("tiers ticked, then All members again > no audience change (#7485 review)", () => {
+    const base = quest({ audience: { kind: "all" } });
+    const draft = { ...tasksFromQuest(base), tierIds: ["gold"] };
+    expect(eligibilityChanged(draft, base)).toBe(false);
+    expect(tasksChanged(draft, base)).toBe(false);
+    expect(
+      eligibilityChanged({ ...draft, audience: "membership_tiers" }, base),
+    ).toBe(true);
+  });
+
+  it("changing the type keeps points still being fixed (#7485 review)", () => {
+    const task = tasksFromQuest(quest()).tasks[0];
+    const next = changeTaskType(
+      { ...task!, points: Number.NaN },
+      "spend_target",
+    );
+    expect(Number.isNaN(Number(next.points))).toBe(true);
+    expect(
+      changeTaskType({ ...task!, points: 75 }, "spend_target").points,
+    ).toBe(75);
   });
 });

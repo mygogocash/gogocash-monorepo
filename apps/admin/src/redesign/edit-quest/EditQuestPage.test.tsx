@@ -9,6 +9,7 @@ import { QueryClientProvider, onlineManager } from "@tanstack/react-query";
 import {
   act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -903,5 +904,65 @@ describe("EditQuestPage: a save with no clear answer", () => {
     await user.click(saveButton());
     await screen.findAllByText(/Super Admin only\./);
     expect(field("Name").disabled).toBe(false);
+  });
+});
+
+describe("EditQuestPage: General, review round 7", () => {
+  it("given a date changed, then the quest started > Save waits until the date change is undone, the name kept", async () => {
+    const user = userEvent.setup();
+    api.save.mockResolvedValue(
+      quest({ name: "GGQ January 2027!", campaign_revision: 4 }),
+    );
+    const client = appClient();
+    renderPage(client);
+    await waitFor(() => expect(field("Name").disabled).toBe(false));
+    fireEvent.change(field("Starts"), {
+      target: { value: "2027-01-02T00:00" },
+    });
+    await user.type(field("Name"), "!");
+    api.effective.mockResolvedValue(
+      caps({ can_edit_campaign_economics: false }),
+    );
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+    const words = await screen.findByText(
+      /your changes to them cannot be saved/,
+    );
+    expect(saveButton().disabled).toBe(true);
+    fireEvent.submit(screen.getByRole("form", { name: "General" }));
+    expect(api.save).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(words);
+    await user.click(
+      screen.getByRole("button", { name: "Undo the date and link changes" }),
+    );
+    expect(field("Starts").value).toBe("2027-01-01T00:00");
+    expect(field("Name").value).toBe("GGQ January 2027!");
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("heading", { name: "General" }),
+      ),
+    );
+    await user.click(saveButton());
+    await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
+    expect(sent().name).toBe("GGQ January 2027!");
+  });
+
+  it("given the read after a save returns an older copy > says so, and every write waits for a read that has the save", async () => {
+    const user = userEvent.setup();
+    api.save.mockResolvedValue(
+      quest({ name: "GGQ January 2027!", campaign_revision: 4 }),
+    );
+    renderPage();
+    await waitFor(() => expect(field("Name").disabled).toBe(false));
+    await user.type(field("Name"), "!");
+    // The list still answers with revision 3.
+    await user.click(saveButton());
+    expect(
+      await screen.findByText(
+        /The quest just read does not show this save yet/,
+      ),
+    ).toBeTruthy();
+    expect(field("Name").disabled).toBe(true);
   });
 });

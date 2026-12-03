@@ -1409,8 +1409,15 @@ describe("EditQuestTasks: review round 6", () => {
         name: "Check if the tasks were saved",
       }),
     ).toBeTruthy();
-    await waitFor(() => expect(api.effective).toHaveBeenCalledTimes(2));
-    await act(async () => {});
+    // The live capabilities have landed: Save is drawn again, held off by
+    // the hold, so only the eligibility guard can hide Send again (#7485
+    // review).
+    await waitFor(() =>
+      expect(
+        within(form).queryByRole("button", { name: /^(Save tasks|Saving…)$/ }),
+      ).not.toBeNull(),
+    );
+    expect(saveOff(form)).toBe(true);
     expect(
       within(form).queryByRole("button", { name: "Send the tasks again" }),
     ).toBeNull();
@@ -1499,5 +1506,92 @@ describe("EditQuestTasks: review round 6", () => {
       later.resolve(caps());
     });
     await within(form).findByRole("button", { name: "Add task" });
+  });
+});
+
+describe("EditQuestTasks: review round 7", () => {
+  it("given capabilities answered for a newer revision than the list > the list is read again, and nothing opens until it catches up", async () => {
+    api.effective.mockResolvedValue({ ...caps(), config_revision: 8 });
+    const client = appClient();
+    renderPage(client);
+    const form = await tasksForm();
+    await waitFor(() => expect(api.list.mock.calls.length).toBeGreaterThan(1));
+    await act(async () => {});
+    expect(within(form).queryByRole("button", { name: "Add task" })).toBeNull();
+    api.list.mockResolvedValue([quest({ config_revision: 8 })]);
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: questListQueryKey });
+    });
+    await within(form).findByRole("button", { name: "Add task" });
+  });
+
+  it("given the quest starts while the page is open > the capabilities are read again", async () => {
+    api.list.mockResolvedValue([
+      quest({ start_date: new Date(Date.now() + 400).toISOString() }),
+    ]);
+    renderPage();
+    await openForm();
+    const reads = api.effective.mock.calls.length;
+    await waitFor(
+      () => expect(api.effective.mock.calls.length).toBeGreaterThan(reads),
+      { timeout: 3000 },
+    );
+  });
+
+  it("given the read after a save returns an older copy > every write waits for a read that has the save", async () => {
+    const saved = quest({ config_revision: 8 });
+    saved.tasks = saved.tasks?.map((task, index) =>
+      index === 0 ? { ...task, points: 250 } : task,
+    );
+    api.saveTasks.mockResolvedValue(saved);
+    renderPage();
+    const form = await openForm();
+    const editor = await editTask(form, 0);
+    const points = within(editor).getByLabelText("Points");
+    await userEvent.clear(points);
+    await userEvent.type(points, "250");
+    // The list still answers with revision 7.
+    await userEvent.click(saveTasks(form));
+    expect(
+      await within(form).findByText(
+        /The quest just read does not show this save yet/,
+      ),
+    ).toBeTruthy();
+    const general = screen.getByRole("form", { name: "General" });
+    expect(
+      (within(general).getByLabelText("Name") as HTMLInputElement).disabled,
+    ).toBe(true);
+    expect(saveOff(form)).toBe(true);
+  });
+
+  it("Check, not saved, but a brand picked last visit is no longer known > says what to fix, not that Save sends it", async () => {
+    api.saveTasks.mockRejectedValueOnce(
+      new Error("timeout of 30000ms exceeded"),
+    );
+    const client = appClient();
+    const view = renderPage(client);
+    let form = await openForm();
+    await userEvent.click(
+      within(form).getByRole("button", { name: "Add task" }),
+    );
+    const editor = within(form).getByRole("region", { name: "Task 4" });
+    await within(editor).findByRole("option", { name: "Shopee TH" });
+    await userEvent.selectOptions(within(editor).getByLabelText("Brand"), "o2");
+    await userEvent.click(saveTasks(form));
+    await within(form).findByRole("button", { name: /try again/i });
+    view.unmount();
+    // Long enough away that the brand list left the cache.
+    client.removeQueries();
+    renderPage(client);
+    form = await tasksForm();
+    await userEvent.click(
+      await within(form).findByRole("button", {
+        name: "Check if the tasks were saved",
+      }),
+    );
+    expect(
+      await within(form).findByText(/some need fixing before Save tasks/),
+    ).toBeTruthy();
+    expect(within(form).queryByText(/and Save tasks sends them/)).toBeNull();
   });
 });

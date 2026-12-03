@@ -168,6 +168,13 @@ export function useNeedsRead(questId: string): boolean {
   );
 }
 
+/** Why the page shows a save's own answer, and what to do before the next change. */
+export function unreadWords(listCameBack: boolean): string {
+  return listCameBack
+    ? "The quest just read does not show this save yet, so the page shows what the save answered. Read it again before the next change."
+    : "The quest could not be read again, so the page shows what the save answered. Read it again before the next change.";
+}
+
 /** What a read of the quest list made now returned, or why none came back. */
 export type QuestRead =
   { rows: ResponseQuestDate[]; error: null } | { rows: null; error: unknown };
