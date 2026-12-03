@@ -612,6 +612,30 @@ describe("EditQuestPage: Rewards, Save", () => {
     expect(within(form).queryByText(/Rewards saved/)).toBeNull();
   });
 
+  it("given a conflict and Reload's read fails > the conflict stays and says why", async () => {
+    api.saveRewards.mockRejectedValue(
+      httpError(
+        409,
+        "Quest reward configuration changed. Reload and try again.",
+        "QUEST_CONFIG_REVISION_CONFLICT",
+      ),
+    );
+    renderPage();
+    const form = await openForm();
+    await typeAmount(form, 1, "5500");
+    await userEvent.click(saveRewards(form));
+    const reload = await within(form).findByRole("button", { name: "Reload" });
+    api.list.mockRejectedValue(httpError(503, "Down"));
+    await userEvent.click(reload);
+    const words = await within(form).findByText(
+      /could not be read, so the rewards are still the older copy/,
+    );
+    expect(words.closest("[role='status']")).not.toBeNull();
+    expect(document.activeElement).toBe(words.closest("[tabindex]"));
+    expect(within(form).getByRole("button", { name: "Reload" })).toBeTruthy();
+    expect(api.saveRewards).toHaveBeenCalledTimes(1);
+  });
+
   it("given a refusal > nothing saved, the edit kept", async () => {
     api.saveRewards.mockRejectedValue(
       httpError(403, "Only a Super Admin can change quest prizes."),
@@ -718,6 +742,22 @@ describe("EditQuestPage: Rewards, a save with no clear answer", () => {
     expect(sent(1)).toEqual(sent(0));
   });
 
+  it("given the admin lost Super Admin before coming back > Check stays, Send again is gone", async () => {
+    const { view, client } = await saveWithNoAnswer();
+    view.unmount();
+    perms.apiRole = "admin";
+    const form = await remount(client);
+    expect(
+      await within(form).findByRole("button", {
+        name: "Check if the rewards were saved",
+      }),
+    ).toBeTruthy();
+    expect(
+      within(form).queryByRole("button", { name: "Send the rewards again" }),
+    ).toBeNull();
+    expect(api.saveRewards).toHaveBeenCalledTimes(1);
+  });
+
   it("Check, and nothing moved > not saved: the change is kept and the fields open", async () => {
     const { view, client } = await saveWithNoAnswer();
     view.unmount();
@@ -729,6 +769,7 @@ describe("EditQuestPage: Rewards, a save with no clear answer", () => {
     );
     const words = await within(form).findByText(/It was not saved\./);
     expect(document.activeElement).toBe(words.closest("[tabindex]"));
+    expect(words.closest("[role='status']")).not.toBeNull();
     await waitFor(() => expect(saveRewards(form).disabled).toBe(false));
     expect(amountBox(form, 1).value).toBe("5500");
   });
@@ -810,5 +851,21 @@ describe("EditQuestPage: Rewards, a save with no clear answer", () => {
     ).toBeTruthy();
     expect(amountBox(form, 1).value).toBe("5500");
     expect(within(form).queryByLabelText("Reward for rank 2")).toBeNull();
+    // Its own read: the list only, never the save again.
+    api.list.mockResolvedValue([
+      quest({
+        config_revision: 8,
+        rewards: [{ rank: 1, reward: 5500, currency: "THB" }],
+      }),
+    ]);
+    await userEvent.click(
+      within(form).getByRole("button", { name: "Read the quest again" }),
+    );
+    await waitFor(() =>
+      expect(
+        within(form).queryByRole("button", { name: "Read the quest again" }),
+      ).toBeNull(),
+    );
+    expect(api.saveRewards).toHaveBeenCalledTimes(1);
   });
 });

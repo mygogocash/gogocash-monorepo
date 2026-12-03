@@ -122,6 +122,20 @@ describe("editQuestRewardsModel", () => {
     ).toMatch(/Rank 1 differs/);
   });
 
+  it("given days typed with a leading zero > judges the save by the number sent", () => {
+    const base = quest();
+    const sent = {
+      base,
+      draft: { ...rewardsFromQuest(base), delayText: "010" },
+    };
+    expect(
+      rewardsOutcome(
+        sent,
+        quest({ config_revision: 5, reward_distribution_delay_days: 10 }),
+      ),
+    ).toBe("saved");
+  });
+
   it("judges an unclear save by what a later read holds", () => {
     const base = quest();
     const draft = {

@@ -109,6 +109,11 @@ export default function EditQuestRewardsStep({
   const [done, setDone] = useState<{ key: number; text: string } | null>(null);
   const [checking, setChecking] = useState(false);
   const [checked, setChecked] = useState<string | null>(null);
+  // The save went through but the list could not be read after it: the
+  // step offers its own read, which never sends the save again.
+  const [unread, setUnread] = useState<"idle" | "reading" | "failed" | null>(
+    null,
+  );
   const [focusOn, setFocusOn] = useState<"done" | "checked" | "stale" | null>(
     null,
   );
@@ -195,6 +200,7 @@ export default function EditQuestRewardsStep({
     onMutate: () => {
       setDone(null);
       setChecked(null);
+      setUnread(null);
     },
     onError: (error, sent) => {
       if (
@@ -223,6 +229,7 @@ export default function EditQuestRewardsStep({
       setDraft(rewardsFromQuest(latest));
       setAttempted(false);
       setAsking(false);
+      setUnread(rows ? null : "idle");
       setDone({
         key: clockNow(),
         text: rows
@@ -296,9 +303,13 @@ export default function EditQuestRewardsStep({
     save.mutate({ step: "rewards", base, draft, acknowledgeLive: false });
   }
 
+  // Sending again is a write: it needs the role, scope and quest stage of
+  // now, not of when the save was first sent.
+  const maySendAgain = editable && !locks.all;
+
   /** Sends the held save again, exactly as it went. */
   function sendAgain() {
-    if (checking || writing) return;
+    if (!maySendAgain || checking || writing) return;
     const again = heldHere ?? save.variables;
     if (again) save.mutate(again);
   }
@@ -345,8 +356,25 @@ export default function EditQuestRewardsStep({
     }
   }
 
+  /** Reads the quest after a save whose own read failed; never resends it. */
+  async function readAfterSave() {
+    if (unread === "reading") return;
+    setUnread("reading");
+    const rows = await readQuestsAgain(queryClient);
+    setUnread(rows ? null : "failed");
+  }
+
+  /** After a conflict: the 409 stays until a read can move the edit on. */
   async function reload() {
-    await readQuestsAgain(queryClient);
+    const rows = await readQuestsAgain(queryClient);
+    if (!rows) {
+      setChecked(
+        "The quest could not be read, so the rewards are still the older copy. Reload again in a moment.",
+      );
+      setFocusOn("checked");
+      return;
+    }
+    setChecked(null);
     save.reset();
   }
 
@@ -403,11 +431,30 @@ export default function EditQuestRewardsStep({
               {done.text}
             </Notice>
           ) : null}
-          {checked ? (
-            <Notice ref={checkedRef} tabIndex={-1} tone="rule">
-              {checked}
-            </Notice>
+          {unread ? (
+            <div role="status" className="flex flex-col items-start gap-2">
+              <p className="text-ggc-body text-ggc-ink m-0">
+                {unread === "failed"
+                  ? "The quest still could not be read. Try again in a moment."
+                  : "The quest has not been read since the save. Read it again before the next change."}
+              </p>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={unread === "reading"}
+                onClick={() => void readAfterSave()}
+              >
+                {unread === "reading" ? "Reading…" : "Read the quest again"}
+              </Button>
+            </div>
           ) : null}
+          <div role="status">
+            {checked ? (
+              <Notice ref={checkedRef} tabIndex={-1} tone="rule" live={false}>
+                {checked}
+              </Notice>
+            ) : null}
+          </div>
           {editable && locks.stage === "ended" ? (
             <Notice tone="rule">
               This quest has ended, so its rewards are paid from the final
@@ -599,14 +646,16 @@ export default function EditQuestRewardsStep({
               >
                 {checking ? "Checking…" : "Check if the rewards were saved"}
               </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={checking || writing}
-                onClick={sendAgain}
-              >
-                Send the rewards again
-              </Button>
+              {maySendAgain ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={checking || writing}
+                  onClick={sendAgain}
+                >
+                  Send the rewards again
+                </Button>
+              ) : null}
             </div>
           </div>
         ) : null}

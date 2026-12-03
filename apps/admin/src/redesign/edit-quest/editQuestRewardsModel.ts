@@ -130,7 +130,11 @@ function comparable(draft: EditQuestRewards): string {
       currency: row.currency,
     })),
     mode: draft.mode,
-    days: draft.mode === "after_days" ? draft.delayText.trim() : "",
+    // The days as sent ("007" goes as 7), or the text while it is not a number.
+    days:
+      draft.mode === "after_days"
+        ? (draftDistribution(draft)?.delayDays ?? draft.delayText.trim())
+        : "",
   });
 }
 
