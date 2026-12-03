@@ -17,7 +17,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import { makeQueryClient } from "@/lib/query/queryClient";
 import type {
   CouponInsightRedemption,
   CouponInsightsResponse,
@@ -51,6 +51,7 @@ vi.mock(
 
 import { address, startAt } from "../testing/addressHistory";
 import CouponInsightPage from "./CouponInsightPage";
+import { releaseRedemption } from "./couponInsightHeld";
 
 const NOON = new Date(2026, 11, 2, 12, 0).toISOString();
 
@@ -98,12 +99,29 @@ function query() {
   return new URL(address(), "http://admin.test").searchParams;
 }
 
-function renderPage() {
+/** The app's own client, retries and all, with only the wait zeroed. */
+function appClient() {
+  const client = makeQueryClient();
+  client.setDefaultOptions({
+    queries: { ...client.getDefaultOptions().queries, retryDelay: 0 },
+  });
+  return client;
+}
+
+function renderPage(client = appClient()) {
   return render(
-    <QueryClientProvider client={makeTestQueryClient()}>
+    <QueryClientProvider client={client}>
       <CouponInsightPage couponId="cp1" />
     </QueryClientProvider>,
   );
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
 }
 
 function httpError(status: number, message: string) {
@@ -123,6 +141,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  // A held redemption outlives the page on purpose; tests start clean.
+  releaseRedemption("cp1");
 });
 
 describe("CouponInsightPage", () => {
@@ -159,9 +179,17 @@ describe("CouponInsightPage", () => {
     expect(within(table).getByText("lazada-order-1")).toBeTruthy();
     expect(within(table).getAllByText("02/12/2026 · 12:00").length).toBe(2);
     expect(within(table).getAllByText("Confirmed").length).toBe(2);
+    // Each copy button names the reference it copies.
     expect(
-      within(table).getAllByRole("button", { name: "Copy reference" }).length,
-    ).toBe(2);
+      within(table).getByRole("button", {
+        name: "Copy reference lazada-order-1",
+      }),
+    ).toBeTruthy();
+    expect(
+      within(table).getByRole("button", {
+        name: "Copy reference lazada-order-2",
+      }),
+    ).toBeTruthy();
     expect(api.get).toHaveBeenCalledWith("cp1", { limit: 25, page: 1 });
   });
 
@@ -179,7 +207,7 @@ describe("CouponInsightPage", () => {
   });
 
   it("reads again on every visit, even with a fresh copy cached", async () => {
-    const client = makeTestQueryClient();
+    const client = appClient();
     const view = () => (
       <QueryClientProvider client={client}>
         <CouponInsightPage couponId="cp1" />
@@ -317,19 +345,73 @@ describe("CouponInsightPage: Record a confirmed redemption", () => {
     ).toBe("");
   });
 
-  it("on page 1, still reads the totals again before saying it worked", async () => {
+  it("on page 1, says it worked only after the totals were read again", async () => {
     api.record.mockResolvedValue({ recorded: true });
     renderPage();
     const f = await form();
-    const reads = api.get.mock.calls.length;
+    const reread = deferred<ReturnType<typeof answer>>();
+    api.get.mockReturnValue(reread.promise);
     await userEvent.type(within(f).getByLabelText("Reference ID"), "p1-ref");
-    await userEvent.click(
-      within(f).getByRole("button", { name: "Record redemption" }),
-    );
+    const button = within(f).getByRole("button", {
+      name: "Record redemption",
+    }) as HTMLButtonElement;
+    await userEvent.click(button);
+    await waitFor(() => expect(api.get).toHaveBeenCalled());
+    // The read has not answered: no claim yet, and no second write.
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(within(f).queryByText(/p1-ref recorded/)).toBeNull();
+    expect(
+      (
+        within(f).getByRole("button", {
+          name: "Recording…",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+    await act(async () => {
+      reread.resolve(answer());
+    });
     await within(f).findByText(
       "Redemption p1-ref recorded. Usage went up by one.",
     );
-    expect(api.get.mock.calls.length).toBeGreaterThan(reads);
+  });
+
+  it("while a save runs, a revisit cannot send another", async () => {
+    const late = deferred<{ recorded: boolean }>();
+    api.record.mockReturnValue(late.promise);
+    const client = appClient();
+    const view = renderPage(client);
+    const f = await form();
+    await userEvent.type(within(f).getByLabelText("Reference ID"), "first");
+    await userEvent.click(
+      within(f).getByRole("button", { name: "Record redemption" }),
+    );
+    view.unmount();
+    renderPage(client);
+    const again = await form();
+    const button = within(again).getByRole("button", {
+      name: "Recording…",
+    }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(
+      (within(again).getByLabelText("Reference ID") as HTMLInputElement)
+        .disabled,
+    ).toBe(true);
+    await userEvent.click(button);
+    expect(api.record).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      late.resolve({ recorded: true });
+    });
+    await waitFor(() =>
+      expect(
+        (
+          within(again).getByRole("button", {
+            name: "Record redemption",
+          }) as HTMLButtonElement
+        ).disabled,
+      ).toBe(false),
+    );
   });
 
   it("says plainly when the server already had that reference", async () => {
@@ -364,5 +446,110 @@ describe("CouponInsightPage: Record a confirmed redemption", () => {
     );
     expect(api.record).toHaveBeenCalledTimes(2);
     expect(api.record.mock.calls[1]?.[1].referenceId).toBe("ref-503");
+    // The confirmed retry releases the hold.
+    expect(
+      (
+        within(f).getByRole("button", {
+          name: "Record redemption",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(false);
+  });
+
+  it("given no clear answer > holds that redemption, across a revisit, until the list is read again", async () => {
+    api.record.mockRejectedValue(httpError(502, "Bad gateway"));
+    const client = appClient();
+    const view = renderPage(client);
+    const f = await form();
+    await userEvent.type(within(f).getByLabelText("Reference ID"), "ref-502");
+    await userEvent.click(
+      within(f).getByRole("button", { name: "Record redemption" }),
+    );
+    expect(await within(f).findByRole("alert")).toBeTruthy();
+    // It may have been recorded: no new redemption, and the fields keep
+    // exactly what was sent.
+    const reference = within(f).getByLabelText(
+      "Reference ID",
+    ) as HTMLInputElement;
+    expect(reference.disabled).toBe(true);
+    expect(reference.value).toBe("ref-502");
+    expect(
+      (
+        within(f).getByRole("button", {
+          name: "Record redemption",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+
+    // Leaving and coming back keeps the hold and says why.
+    view.unmount();
+    renderPage(client);
+    const again = await form();
+    expect(
+      await within(again).findByText(/ref-502 got no clear answer/),
+    ).toBeTruthy();
+    expect(
+      (within(again).getByLabelText("Reference ID") as HTMLInputElement).value,
+    ).toBe("ref-502");
+
+    // A read that keeps failing keeps it held.
+    api.get.mockRejectedValue(httpError(503, "Down"));
+    await userEvent.click(
+      within(again).getByRole("button", { name: "Read the list again" }),
+    );
+    await waitFor(() => expect(api.get.mock.calls.length).toBeGreaterThan(2));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    // The failed read shows its own error, and the hold is kept.
+    const tryAgain = await screen.findByRole("button", { name: "Try again" });
+    api.get.mockResolvedValue(answer());
+    await userEvent.click(tryAgain);
+    const back = await form();
+    expect(
+      (within(back).getByLabelText("Reference ID") as HTMLInputElement)
+        .disabled,
+    ).toBe(true);
+    expect(within(back).getByText(/ref-502 got no clear answer/)).toBeTruthy();
+
+    // Reading the list again from the hold releases it.
+    await userEvent.click(
+      within(back).getByRole("button", { name: "Read the list again" }),
+    );
+    await waitFor(() =>
+      expect(
+        (within(back).getByLabelText("Reference ID") as HTMLInputElement)
+          .disabled,
+      ).toBe(false),
+    );
+    expect(screen.queryByText(/got no clear answer/)).toBeNull();
+    expect(api.record).toHaveBeenCalledTimes(1);
+  });
+
+  it("given a held redemption after a revisit > Send it again resends exactly it", async () => {
+    api.record
+      .mockRejectedValueOnce(httpError(504, "Timeout"))
+      .mockResolvedValueOnce({ recorded: false });
+    const client = appClient();
+    const view = renderPage(client);
+    const f = await form();
+    await userEvent.type(within(f).getByLabelText("Reference ID"), "ref-504");
+    await userEvent.click(
+      within(f).getByRole("button", { name: "Record redemption" }),
+    );
+    await within(f).findByRole("alert");
+    view.unmount();
+    renderPage(client);
+    const again = await form();
+    await userEvent.click(
+      await within(again).findByRole("button", { name: "Send it again" }),
+    );
+    await within(again).findByText(
+      "Redemption ref-504 was already recorded, so usage did not change.",
+    );
+    expect(api.record).toHaveBeenCalledTimes(2);
+    expect(api.record.mock.calls[1]?.[1]).toEqual(
+      api.record.mock.calls[0]?.[1],
+    );
   });
 });

@@ -2,6 +2,7 @@
 
 import {
   keepPreviousData,
+  useIsMutating,
   useMutation,
   useQuery,
   useQueryClient,
@@ -40,6 +41,11 @@ import {
   insightSizePatch,
   readInsightPageSize,
 } from "./couponInsightAddress";
+import {
+  noteRedemptionFailure,
+  releaseRedemption,
+  useHeldRedemption,
+} from "./couponInsightHeld";
 import {
   copyRateWords,
   countWords,
@@ -223,7 +229,12 @@ function InsightBody({
       key: "reference",
       header: "Reference",
       width: "minmax(0, 1.6fr)",
-      cell: (row) => <IdCopy id={row.referenceId} copyLabel="Copy reference" />,
+      cell: (row) => (
+        <IdCopy
+          id={row.referenceId}
+          copyLabel={`Copy reference ${row.referenceId}`}
+        />
+      ),
     },
     {
       key: "used",
@@ -355,9 +366,17 @@ function RecordRedemption({
     if (done) doneRef.current?.focus();
   }, [done]);
   const referenceId = `${idBase}-reference`;
+  const recordKey = [...insightKey(couponId), "record"];
+  // One redemption at a time, across leaving and coming back too: the lock
+  // is the running mutation, not this form's state (#7483 review).
+  const writing = useIsMutating({ mutationKey: recordKey }) > 0;
+  // A save with no clear answer holds what it sent until the list is read
+  // again; only that same redemption can go again meanwhile.
+  const held = useHeldRedemption(couponId);
+  const locked = writing || held !== null;
 
   const record = useMutation({
-    mutationKey: [...insightKey(couponId), "record"],
+    mutationKey: recordKey,
     mutationFn: async (input: RecordCouponRedemptionInput) => {
       const answer = await recordCouponRedemption(couponId, input);
       // The totals and the list are read again before the page says so.
@@ -365,7 +384,9 @@ function RecordRedemption({
       return answer;
     },
     onMutate: () => setDone(null),
+    onError: (error, input) => noteRedemptionFailure(couponId, input, error),
     onSuccess: ({ recorded }, input) => {
+      releaseRedemption(couponId);
       setReference("");
       setWhen(nowInputValue());
       setDone({
@@ -376,8 +397,28 @@ function RecordRedemption({
     },
   });
 
+  /** Read the list again; only an answer releases a held redemption. */
+  async function checkList() {
+    try {
+      await queryClient.refetchQueries(
+        { queryKey: insightKey(couponId), type: "active" },
+        { throwOnError: true },
+      );
+    } catch {
+      // The list's own error line says the read failed; the hold stays.
+      return;
+    }
+    releaseRedemption(couponId);
+    record.reset();
+  }
+
+  function resendHeld() {
+    if (writing || !held) return;
+    record.mutate(held);
+  }
+
   function submit() {
-    if (record.isPending) return;
+    if (locked) return;
     const trimmed = reference.trim();
     const why = referenceProblem(trimmed);
     if (why) {
@@ -431,8 +472,8 @@ function RecordRedemption({
           mono
           autoComplete="off"
           placeholder="merchant-order-123"
-          value={reference}
-          disabled={record.isPending}
+          value={held ? held.referenceId : reference}
+          disabled={locked}
           state={problem ? "invalid" : "default"}
           help={
             problem ??
@@ -448,8 +489,8 @@ function RecordRedemption({
           className="min-w-0 flex-[1_1_220px]"
           label="Redemption time"
           type="datetime-local"
-          value={when}
-          disabled={record.isPending}
+          value={held ? nowInputValue(new Date(held.occurredAt)) : when}
+          disabled={locked}
           state={whenProblem ? "invalid" : "default"}
           help={whenProblem ?? undefined}
           onChange={(event) => {
@@ -459,10 +500,35 @@ function RecordRedemption({
         />
       </div>
       <div>
-        <Button type="submit" variant="primary" disabled={record.isPending}>
-          {record.isPending ? "Recording…" : "Record redemption"}
+        <Button type="submit" variant="primary" disabled={locked}>
+          {writing ? "Recording…" : "Record redemption"}
         </Button>
       </div>
+      {held && !writing ? (
+        // Says why writes are off, on this visit and after coming back. The
+        // error line, while it shows, already offers Try again.
+        <Notice tone="rule">
+          <span>
+            The redemption {held.referenceId} got no clear answer, so it may
+            have been recorded. Read the list again to check, or send the same
+            redemption again: its reference never counts twice.
+          </span>
+          <span className="mt-2 flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => void checkList()}
+            >
+              Read the list again
+            </Button>
+            {record.error ? null : (
+              <Button type="button" variant="secondary" onClick={resendHeld}>
+                Send it again
+              </Button>
+            )}
+          </span>
+        </Notice>
+      ) : null}
       <ErrorLine
         error={record.error}
         op="write"
@@ -476,7 +542,8 @@ function RecordRedemption({
         // The reference makes the write idempotent: the same one again
         // never counts twice, so Try again resends it as it was.
         onRetry={() => {
-          const last = record.variables;
+          if (writing) return;
+          const last = held ?? record.variables;
           if (last) record.mutate(last);
         }}
       />
