@@ -779,7 +779,7 @@ describe("Fee structure below 768px (#5707 S12)", () => {
       `Change on ${formatDateTimeLine(HISTORY.data[0].occurred_at)} by ploy.k`,
     );
     expectCardParts(history[0], {
-      facts: ["When", "Who", "What changed"],
+      facts: ["Date", "Changed by", "What changed"],
       folded: [],
     });
     expect(within(history[0]).getByText("Super Admin")).toBeTruthy();
