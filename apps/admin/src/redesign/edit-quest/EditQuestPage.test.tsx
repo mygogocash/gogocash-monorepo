@@ -852,7 +852,8 @@ describe("EditQuestPage: a save with no clear answer", () => {
       await screen.findByText(/cannot tell whether it is yours/),
     ).toBeTruthy();
     expect(screen.getByText("hero.png")).toBeTruthy();
-    await waitFor(() => expect(api.effective).toHaveBeenCalledTimes(3));
+    // Every read is back and the fields are open: only the doubt keeps Save off.
+    await waitFor(() => expect(field("Name").disabled).toBe(false));
     expect(saveButton().disabled).toBe(true);
     await user.click(
       screen.getByRole("button", { name: "Start again from the latest" }),

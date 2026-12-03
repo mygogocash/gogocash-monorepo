@@ -2,8 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import type { ResponseQuestDate } from "@/types/quest";
 
+import { defaultQuestTaskWording } from "@/lib/questTaskWording";
+
 import {
   changeTaskType,
+  customerWords,
   tasksChanged,
   tasksFromQuest,
   tasksLocks,
@@ -207,5 +210,29 @@ describe("editQuestTasksModel", () => {
       eligibility: false,
     });
     expect(tasksLocks(null)).toEqual({ tasks: true, eligibility: true });
+  });
+
+  it("previews the English line the save sends: a blank one takes the brand default, not the Thai (#7485 review)", () => {
+    const shopee = {
+      _id: "o2",
+      offer_name: "Shopee TH",
+      offer_name_display: "Shopee TH",
+    };
+    const offers = new Map([["o2", shopee]]);
+    const task = {
+      clientId: "c1",
+      task_type: "brand_purchase" as const,
+      points: 100,
+      enabled: true,
+      offer: "o2",
+      wording_en: "",
+      wording_th: "ช้อปที่ Shopee",
+    };
+    const english = defaultQuestTaskWording(shopee, "en");
+    expect(english).not.toBe("");
+    expect(customerWords(task, offers)).toBe(english);
+    expect(customerWords({ ...task, wording_en: "Shop now" }, offers)).toBe(
+      "Shop now",
+    );
   });
 });

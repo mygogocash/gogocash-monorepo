@@ -53,6 +53,7 @@ import {
   brandWords,
   changeTaskType,
   customerWords,
+  eligibilityChanged,
   hasProblems,
   newTaskDraft,
   storedTaskOffers,
@@ -62,6 +63,7 @@ import {
   tasksProblems,
   tasksSaveInput,
   tasksSavedWords,
+  withStoredEligibility,
   type EditQuestTasks,
   type TasksField,
   type TasksLocks,
@@ -189,6 +191,13 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
   const stale = moved && changed && ownFieldsMoved && held === null;
 
   const [brandSearch, setBrandSearch] = useState("");
+  // Each opened editor starts with the whole brand list: a search typed in
+  // one never filters another, or the same one reopened (#7485 review).
+  const [searchFor, setSearchFor] = useState(openId);
+  if (searchFor !== openId) {
+    setSearchFor(openId);
+    setBrandSearch("");
+  }
   const brandPickerOpen = draft.tasks.some(
     (task) => task.clientId === openId && task.task_type === "brand_purchase",
   );
@@ -246,14 +255,14 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
       settleWrites(sent.base._id);
       // The list and what the quest lets you change are read again first.
       // The save's answer stands on its own: a failed read must not undo it.
-      const [rows] = await Promise.all([
-        readQuestsAgain(queryClient),
-        queryClient
-          .invalidateQueries({
-            queryKey: questEffectiveTasksQueryKey(sent.base._id),
-          })
-          .catch(() => undefined),
-      ]);
+      // The capabilities are read after the list, so they answer for the
+      // revision the list now shows.
+      const rows = await readQuestsAgain(queryClient);
+      await queryClient
+        .invalidateQueries({
+          queryKey: questEffectiveTasksQueryKey(sent.base._id),
+        })
+        .catch(() => undefined);
       return { saved, rows };
     },
     onMutate: () => {
@@ -292,6 +301,10 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
     writing || held !== null || needsRead || checking || waitingRetry;
   const tasksOff = !editable || locks.tasks || locked;
   const eligibilityOff = !editable || locks.eligibility || locked;
+  // The audience or a cap changed, and they locked since (the quest started
+  // under the edit): the server would refuse the save. The task edits can
+  // still go once those changes are undone (#7485 review).
+  const eligibilityStuck = locks.eligibility && eligibilityChanged(draft, base);
 
   function patch(next: Partial<EditQuestTasks>) {
     setDraft((current) => ({ ...current, ...next }));
@@ -307,6 +320,13 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
       ),
     }));
     setDone(null);
+  }
+
+  function undoEligibility() {
+    patch(withStoredEligibility(draft, base));
+    setAttempted(false);
+    // The notice and its button go: the task list's heading takes focus.
+    document.getElementById(`${idBase}-list`)?.focus();
   }
 
   function addTask() {
@@ -327,6 +347,10 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
     // then too, so nothing here can be saved.
     if (!editable || locks.tasks || locked || stale || !changed) return;
     setAttempted(true);
+    if (eligibilityStuck) {
+      document.getElementById(`${idBase}-eligibility`)?.focus();
+      return;
+    }
     if (hasProblems(problems)) {
       const first = problems.fields[0];
       if (first) {
@@ -352,7 +376,14 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
 
   // Sending again is a write: it needs the role, scope and quest stage of
   // now, not of when the save was first sent.
-  const maySendAgain = editable && !locks.tasks;
+  const maySendAgain =
+    editable &&
+    !locks.tasks &&
+    !(
+      heldHere !== null &&
+      locks.eligibility &&
+      eligibilityChanged(heldHere.draft, heldHere.base)
+    );
 
   /**
    * Sends the held save again, exactly as it went. A rate limit or an
@@ -363,18 +394,29 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
    * retry that will never come (#7485 review).
    */
   function sendAgain() {
+    const again = heldHere ?? save.variables;
     const blocked =
       !maySendAgain ||
       checking ||
       writing ||
       needsRead ||
       (held !== null && held !== heldHere) ||
-      (!heldHere && stale);
+      (!heldHere && stale) ||
+      // A refused save (a rate limit) went on revisions read since moved on
+      // by another step's save: resending it would be refused as out of
+      // date. The wait ends and the rebased draft waits for Save (#7485
+      // review). A held save keeps its own body.
+      (!heldHere &&
+        save.variables !== undefined &&
+        questMoved(save.variables.base, quest)) ||
+      // The audience or a cap the save changes has locked since it went.
+      (again !== undefined &&
+        locks.eligibility &&
+        eligibilityChanged(again.draft, again.base));
     if (blocked) {
       if (!heldHere && save.isError) save.reset();
       return;
     }
-    const again = heldHere ?? save.variables;
     if (again) save.mutate(again);
   }
 
@@ -503,11 +545,33 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
             The quest's earning window has closed, so its tasks are locked.
           </Notice>
         ) : null}
-        {editable && !locks.tasks && locks.eligibility ? (
+        {editable && !locks.tasks && locks.eligibility && !eligibilityStuck ? (
           <Notice tone="rule">
             The quest has started, so who can join and the per-user caps are
             locked. Tasks can still change.
           </Notice>
+        ) : null}
+        {editable && !locks.tasks && eligibilityStuck && held === null ? (
+          <div className="flex flex-col items-start gap-2">
+            <p
+              id={`${idBase}-eligibility`}
+              tabIndex={-1}
+              role="alert"
+              className="text-ggc-body text-ggc-ink m-0"
+            >
+              The quest has started, so who can join and the per-user caps are
+              locked, and your changes to them cannot be saved. Undo them to
+              save your task changes.
+            </p>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={locked}
+              onClick={undoEligibility}
+            >
+              Undo the audience and cap changes
+            </Button>
+          </div>
         ) : null}
       </section>
 
@@ -669,6 +733,7 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
             brandOptions={offersQ.data?.data ?? []}
             brandsLoading={offersQ.isFetching}
             brandsError={offersQ.isError ? offersQ.error : null}
+            brandSearch={brandSearch}
             onBrandSearch={setBrandSearch}
             referralTaken={referralTaken(openTask)}
             problem={
@@ -765,7 +830,9 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
           <Button
             type="submit"
             variant="primary"
-            disabled={locks.tasks || locked || stale || !changed}
+            disabled={
+              locks.tasks || locked || stale || !changed || eligibilityStuck
+            }
           >
             {save.isPending ? "Saving…" : "Save tasks"}
           </Button>
@@ -848,6 +915,7 @@ function TaskEditor({
   brandOptions,
   brandsLoading,
   brandsError,
+  brandSearch,
   onBrandSearch,
   referralTaken,
   problem,
@@ -862,6 +930,7 @@ function TaskEditor({
   brandOptions: readonly { _id: string }[];
   brandsLoading: boolean;
   brandsError: unknown;
+  brandSearch: string;
   onBrandSearch: (text: string) => void;
   referralTaken: boolean;
   problem: string | null;
@@ -869,6 +938,9 @@ function TaskEditor({
   onChange: (next: TaskDraft) => void;
   onClose: () => void;
 }) {
+  const [pointsText, setPointsText] = useState(() =>
+    Number.isFinite(Number(task.points)) ? String(task.points) : "",
+  );
   const [spendText, setSpendText] = useState(() =>
     bahtText(task.target_thb_minor),
   );
@@ -911,25 +983,25 @@ function TaskEditor({
             );
             // A new type brings its own spend target: the box shows it.
             setSpendText(bahtText(next.target_thb_minor));
+            setPointsText(
+              Number.isFinite(Number(next.points)) ? String(next.points) : "",
+            );
             onChange(next);
           }}
         />
         <FormField
           label="Points"
           inputMode="numeric"
-          value={
-            Number.isFinite(Number(task.points)) ? String(task.points) : ""
-          }
+          value={pointsText}
           disabled={disabled}
           help="2 to 10,000 quest points."
-          onChange={(event) =>
-            set({
-              points:
-                event.target.value.trim() === ""
-                  ? Number.NaN
-                  : Number(event.target.value),
-            })
-          }
+          onChange={(event) => {
+            // The box keeps what was typed; only a whole number becomes
+            // points, so "2.5" reads as a problem, never as 2 (#7485 review).
+            setPointsText(event.target.value);
+            const text = event.target.value.trim();
+            set({ points: /^\d+$/.test(text) ? Number(text) : Number.NaN });
+          }}
         />
       </div>
 
@@ -946,6 +1018,7 @@ function TaskEditor({
                   ? "Searching…"
                   : "Narrows the brand list below."
             }
+            value={brandSearch}
             onChange={(event) => onBrandSearch(event.target.value)}
           />
           <FormField

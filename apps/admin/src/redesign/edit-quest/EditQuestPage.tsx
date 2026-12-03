@@ -2,6 +2,7 @@
 
 import { QUEST_MEDIA_MAX_UPLOAD_BYTES } from "@gogocash/contracts";
 import {
+  type QueryClient,
   useIsMutating,
   useMutation,
   useQuery,
@@ -29,7 +30,10 @@ import {
   saveQuestCampaign,
 } from "@/lib/query/questQueries";
 import { isSuperadminApiRole } from "@/lib/rbac/roles";
-import type { ResponseQuestDate } from "@/types/quest";
+import type {
+  QuestEffectiveTasksResponse,
+  ResponseQuestDate,
+} from "@/types/quest";
 
 import PageHeader from "../PageHeader";
 import BilingualFields from "../ui/BilingualFields";
@@ -110,6 +114,43 @@ const campaignRequests = new Map<string, QuestCampaignRequest>();
  * share links once it has started, and the pictures when presentation is
  * frozen.
  */
+/** The quest's revisions each capabilities read began on, per query client. */
+const capsRevisions = new WeakMap<QueryClient, Map<string, string | null>>();
+
+function revisionOf(
+  quest: ResponseQuestDate | null | undefined,
+): string | null {
+  return quest
+    ? `${quest.campaign_revision ?? ""}:${quest.config_revision ?? ""}`
+    : null;
+}
+
+/**
+ * Reads the capabilities, and notes the revision the list showed when the
+ * read began. The note is made when the answer comes back, so a read still
+ * out leaves the older note, and the step stays closed until it lands.
+ */
+async function readCaps(
+  queryClient: QueryClient,
+  questId: string,
+): Promise<QuestEffectiveTasksResponse> {
+  const rows = queryClient.getQueryData<ResponseQuestDate[]>(questListQueryKey);
+  const revision = revisionOf(rows?.find((row) => row._id === questId));
+  const answer = await fetchQuestEffectiveTasks(questId);
+  const reads =
+    capsRevisions.get(queryClient) ?? new Map<string, string | null>();
+  capsRevisions.set(queryClient, reads);
+  reads.set(questId, revision);
+  return answer;
+}
+
+function capsReadOn(
+  queryClient: QueryClient,
+  questId: string,
+): string | null | undefined {
+  return capsRevisions.get(queryClient)?.get(questId);
+}
+
 export default function EditQuestPage({ questId }: { questId: string }) {
   const { apiRole, can, canChangeGlobalSetting } = usePermissions();
   // A quest runs in every market: a head-office setting (#5326). A region
@@ -129,13 +170,23 @@ export default function EditQuestPage({ questId }: { questId: string }) {
   });
   const quest = listQ.data?.find((row) => row._id === questId) ?? null;
 
+  const queryClient = useQueryClient();
   const capsQ = useQuery({
     queryKey: questEffectiveTasksQueryKey(questId),
-    queryFn: () => fetchQuestEffectiveTasks(questId),
+    queryFn: () => readCaps(queryClient, questId),
     enabled: mayWrite && quest !== null,
     refetchOnMount: "always",
     staleTime: 0,
   });
+  // A read of the list alone (a Check, Read again) can bring a newer
+  // revision than the capabilities were read on: nothing is written until
+  // they are read again for it (#7485 review).
+  const capsBehind =
+    capsQ.isSuccess && capsReadOn(queryClient, questId) !== revisionOf(quest);
+  const refetchCaps = capsQ.refetch;
+  useEffect(() => {
+    if (capsBehind && !capsQ.isFetching) void refetchCaps();
+  }, [capsBehind, capsQ.isFetching, refetchCaps]);
 
   const header = (
     <PageHeader
@@ -185,7 +236,7 @@ export default function EditQuestPage({ questId }: { questId: string }) {
     const capsPending =
       mayWrite &&
       !capsQ.isError &&
-      !(capsQ.isFetchedAfterMount && capsQ.isSuccess);
+      (!(capsQ.isFetchedAfterMount && capsQ.isSuccess) || capsBehind);
     const capsError = capsQ.isError ? capsQ.error : null;
     const capsMissing = capsQ.isSuccess && !capsQ.data?.capabilities;
     body = (
@@ -365,14 +416,14 @@ function GeneralEditor({
       // Read the quest and its capabilities again before saying it worked:
       // a schedule change rotates task identities on the server. The answer
       // to the save stands on its own: a failed read must not undo it.
-      const [rows] = await Promise.all([
-        readQuestsAgain(queryClient),
-        queryClient
-          .invalidateQueries({
-            queryKey: questEffectiveTasksQueryKey(sent.base._id),
-          })
-          .catch(() => undefined),
-      ]);
+      // The capabilities are read after the list, so they answer for the
+      // revision the list now shows.
+      const rows = await readQuestsAgain(queryClient);
+      await queryClient
+        .invalidateQueries({
+          queryKey: questEffectiveTasksQueryKey(sent.base._id),
+        })
+        .catch(() => undefined);
       return { saved, rows };
     },
     onMutate: () => {
@@ -453,7 +504,14 @@ function GeneralEditor({
       writing ||
       needsRead ||
       (held !== null && held !== heldHere) ||
-      (!heldHere && stale);
+      (!heldHere && stale) ||
+      // A refused save (a rate limit) went on revisions read since moved on
+      // by another step's save: resending it would be refused as out of
+      // date. The wait ends and the rebased draft waits for Save (#7485
+      // review). A held save keeps its own body.
+      (!heldHere &&
+        save.variables !== undefined &&
+        questMoved(save.variables.base, quest));
     if (blocked) {
       if (!heldHere && save.isError) save.reset();
       return;
