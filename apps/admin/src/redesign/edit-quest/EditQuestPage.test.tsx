@@ -848,6 +848,9 @@ describe("EditQuestPage: a save with no clear answer", () => {
     expect(
       screen.getByRole("button", { name: "Check if it was saved" }),
     ).toBeTruthy();
+    // Sending a refused save again cannot change the answer (#7489 review).
+    expect(screen.queryByRole("button", { name: "Send it again" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /try again/i })).toBeNull();
   });
 
   it("Check finds a new picture it cannot attribute > the doubt and the picked file survive a revisit, until Start again", async () => {

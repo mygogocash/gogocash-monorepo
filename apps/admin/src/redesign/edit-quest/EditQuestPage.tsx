@@ -625,7 +625,12 @@ function GeneralEditor({
     heldHere !== null &&
     locks.schedule &&
     generalScheduleChanged(heldHere.draft, heldHere.base);
-  const maySendAgain = editable && !heldScheduleStuck;
+  const maySendAgain =
+    editable &&
+    !heldScheduleStuck &&
+    // A resend the server refused (403) cannot go through by sending it
+    // again: Check stays, Send again goes (#7489 review).
+    !isRefusal(save.error);
 
   function sendAgain() {
     // A rate limit or offline wait calls this when it ends. With another

@@ -396,6 +396,9 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
   const maySendAgain =
     editable &&
     !locks.tasks &&
+    // A resend the server refused (403) cannot go through by sending it
+    // again: Check stays, Send again goes (#7489 review).
+    !isRefusal(save.error) &&
     !(
       heldHere !== null &&
       locks.eligibility &&
