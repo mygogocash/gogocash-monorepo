@@ -873,6 +873,36 @@ describe("EditQuestPage: a save with no clear answer", () => {
     expect(field("Name").value).toBe("GGQ January 2027!");
   });
 
+  it("the list lacks the quest, and Read again is refused > the server's words, no Read again, the hold stays said", async () => {
+    const { user, view, client } = await saveWithNoAnswer();
+    view.unmount();
+    renderPage(client);
+    const check = await screen.findByRole("button", {
+      name: "Check if it was saved",
+    });
+    api.list.mockResolvedValue([quest({ _id: "other" })]);
+    await user.click(check);
+    await screen.findByText(/The quest is not in the list just read/);
+    api.list.mockRejectedValue(httpError(403, "Super Admin only."));
+    await user.click(
+      screen.getByRole("button", { name: "Read the quest again" }),
+    );
+    const refusal = await screen.findByRole("alert");
+    expect(refusal.textContent).toMatch(/Super Admin only\./);
+    // Trying again cannot change a refusal (#7489 review).
+    expect(
+      screen.queryByRole("button", { name: "Read the quest again" }),
+    ).toBeNull();
+    expect(screen.queryByRole("button", { name: /try again/i })).toBeNull();
+    expect(
+      screen.getByText(/Your last General save got no clear answer/),
+    ).toBeTruthy();
+    expect(document.activeElement).toBe(refusal);
+    expect(
+      screen.getByRole("link", { name: "Back to the quest list" }),
+    ).toBeTruthy();
+  });
+
   it("given a refused resend > the first save's Check stays", async () => {
     const { user, view, client } = await saveWithNoAnswer();
     view.unmount();
