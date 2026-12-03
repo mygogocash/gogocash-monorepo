@@ -5,6 +5,7 @@ import {
   type QuestCampaignBannerDraft,
   type QuestCampaignFormInput,
 } from "@/components/quest/questCampaignFormData";
+import { QUEST_BANNER_FIELDS } from "@/components/quest/questBannerFields";
 import {
   bangkokDateTimeInputToISOString,
   toBangkokDateTimeInput,
@@ -95,18 +96,41 @@ export function questMoved(
   );
 }
 
+/** True when any stored picture differs between the two copies. */
+function picturesMoved(
+  base: ResponseQuestDate,
+  latest: ResponseQuestDate,
+): boolean {
+  return QUEST_BANNER_FIELDS.some(
+    (field) => (base[field.slotKey] ?? "") !== (latest[field.slotKey] ?? ""),
+  );
+}
+
 /**
- * What a read made after an unclear save says about it: `notSaved` when the
- * quest has not moved since the save's base; `saved` when it moved and now
- * holds exactly the words and dates sent; `other` when it moved to something
- * else, so someone else saved (perhaps as well).
+ * What a read made after an unclear save says about it: `notSaved` when this
+ * step's fields (words, dates and stored pictures) have not moved since the
+ * save's base; `saved` when they moved, hold exactly the words and dates
+ * sent, and every picture the save carried now has a new stored address;
+ * `other` when they moved to something else, so someone else saved (perhaps
+ * as well).
  */
 export function generalOutcome(
   sent: { base: ResponseQuestDate; draft: EditQuestGeneral },
   latest: ResponseQuestDate,
 ): "notSaved" | "saved" | "other" {
-  if (!questMoved(sent.base, latest)) return "notSaved";
-  return generalTextChanged(sent.draft, latest) ? "other" : "saved";
+  const ownMoved =
+    generalTextChanged(generalFromQuest(sent.base), latest) ||
+    picturesMoved(sent.base, latest);
+  if (!questMoved(sent.base, latest) || !ownMoved) return "notSaved";
+  if (generalTextChanged(sent.draft, latest)) return "other";
+  // A picture is stored under a new address, so a picked file that left its
+  // slot as it was did not go through, whatever else moved.
+  const pictureKept = QUEST_BANNER_FIELDS.some(
+    (field) =>
+      sent.draft.banners[field.draftKey] instanceof File &&
+      (sent.base[field.slotKey] ?? "") === (latest[field.slotKey] ?? ""),
+  );
+  return pictureKept ? "other" : "saved";
 }
 
 export type GeneralField = "name" | "startDate" | "endDate";

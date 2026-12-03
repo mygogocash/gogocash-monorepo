@@ -503,6 +503,30 @@ describe("EditQuestPage: Save", () => {
     expect(field("Name").value).toBe("GGQ January 2027!");
     expect(saveButton().disabled).toBe(true);
     expect(document.activeElement).toBe(notice.closest("[tabindex]"));
+
+    // Editing does not hide the way to read again; reading never resends.
+    await user.type(field("Name"), "?");
+    const readAgain = screen.getByRole("button", {
+      name: "Read the quest again",
+    });
+    const listCalls = api.list.mock.calls.length;
+    await user.click(readAgain);
+    expect(
+      await screen.findByText(/The quest still could not be read/),
+    ).toBeTruthy();
+    api.list.mockResolvedValue([
+      quest({ name: "GGQ January 2027!", campaign_revision: 4 }),
+    ]);
+    await user.click(
+      screen.getByRole("button", { name: "Read the quest again" }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Read the quest again" }),
+      ).toBeNull(),
+    );
+    expect(api.list.mock.calls.length).toBeGreaterThan(listCalls);
+    expect(api.save).toHaveBeenCalledTimes(1);
   });
 });
 
