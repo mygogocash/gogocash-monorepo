@@ -42,27 +42,5 @@
     "typescript/require-array-sort-compare": "off",
     "typescript/restrict-template-expressions": "off",
     "typescript/unbound-method": "off"
-  },
-  // The files that had findings on main when these three rules were turned on
-  // (#7420 Part 5a). Later Parts fix them area by area and take them off these
-  // lists. Never add a file here: fix the finding instead.
-  "overrides": [
-    {
-      "files": [
-        "src/point/point.controller.spec.ts",
-        "src/withdraw/withdraw.controller.spec.ts"
-      ],
-      "rules": {
-        "typescript/no-floating-promises": "off"
-      }
-    },
-    {
-      "files": [
-        "src/point/quest-media-cleanup.service.spec.ts"
-      ],
-      "rules": {
-        "typescript/await-thenable": "off"
-      }
-    }
-  ]
+  }
 }
