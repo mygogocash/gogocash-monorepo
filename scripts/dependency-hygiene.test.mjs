@@ -1679,6 +1679,37 @@ test("Dockerfile > api > the Stryker prune runs in the build stage, after the bu
   assert.ok(prune < dockerfile.indexOf("# ── Stage 2"), "in the build stage");
 });
 
+// oxlint-tsgolint (#7420) runs the type-aware rules of the api's lint:ci. Its
+// platform packages are Go binaries, which Trivy scans in the api image, so the
+// build stage deletes them after the build. Every copy in this lockfile must sit
+// in a folder that the prune deletes (a copy npm nests anywhere else would ship),
+// and must stay dev-only: a copy that a package the api runs comes to need would
+// be deleted, and gogocash-api would die on boot with MODULE_NOT_FOUND.
+test("Dockerfile > api > the build stage deletes every oxlint-tsgolint copy, after the build (#7420)", () => {
+  const copies = Object.keys(lock.packages ?? {}).filter((key) =>
+    /(?:^|\/)node_modules\/(?:oxlint-tsgolint|@oxlint-tsgolint\/[^/]+)$/.test(key),
+  );
+  assert.ok(copies.includes("node_modules/oxlint-tsgolint"), "the lockfile must hold oxlint-tsgolint");
+  assert.ok(copies.includes("node_modules/@oxlint-tsgolint/linux-x64"), "and the platform package the image installs");
+  const dockerfile = apiDockerfile();
+  const run = dockerfile
+    .replace(/\\\n/g, " ")
+    .split("\n")
+    .find((line) => /^RUN rm -rf /.test(line) && line.includes("/app/node_modules/oxlint-tsgolint"));
+  assert.ok(run, "apps/api/Dockerfile has no RUN rm -rf line for oxlint-tsgolint");
+  const folders = [...run.matchAll(/\/app\/(\S+)/g)].map((match) => match[1]);
+  for (const key of copies) {
+    assert.ok(
+      folders.some((folder) => key === folder || key.startsWith(`${folder}/`)),
+      `${key} sits in no folder the prune deletes, so the api image would ship it`,
+    );
+    assert.equal(lock.packages[key].dev, true, `${key} is no longer dev-only, so the prune would delete a package the api needs`);
+  }
+  const prune = dockerfile.search(/^RUN rm -rf \/app\/node_modules\/oxlint-tsgolint /m);
+  assert.ok(prune > dockerfile.indexOf("RUN npm run build -w gogocash-api"), "after the build");
+  assert.ok(prune < dockerfile.indexOf("# ── Stage 2"), "in the build stage");
+});
+
 // THE SQUAWK TOOL FOLDER (#6408 Part 4). squawk-cli, the Postgres migration
 // linter, installs into tools/squawk from that folder's own package.json,
 // package-lock.json and .npmrc, never from the root lockfile: apps/api/Dockerfile

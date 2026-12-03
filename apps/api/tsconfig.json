@@ -9,6 +9,11 @@
     "module": "node20",
     "moduleResolution": "node16",
     "allowImportingTsExtensions": true,
+    // allowImportingTsExtensions needs noEmit (TS5096). `tsc --noEmit` passes it
+    // on the command line, but oxlint's type-aware rules (oxlint-tsgolint) read
+    // this file without that flag (#7420). Nothing emits through this file: swc
+    // builds the api from .swcrc.
+    "noEmit": true,
     // react-email templates (src/email/templates/*.tsx) are typechecked with the
     // React 19 automatic runtime. Only affects .tsx files; .ts emit is unchanged.
     // Matches apps/app (also TS 7 + jsx:react-jsx); swc handles the build/runtime.
