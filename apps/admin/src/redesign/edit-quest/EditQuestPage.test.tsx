@@ -797,6 +797,27 @@ describe("EditQuestPage: a save with no clear answer", () => {
     expect(saveButton().disabled).toBe(true);
   });
 
+  it("Check, and the read is refused > the server's words, no Check again, still held", async () => {
+    const { user, view, client } = await saveWithNoAnswer();
+    view.unmount();
+    renderPage(client);
+    const check = await screen.findByRole("button", {
+      name: "Check if it was saved",
+    });
+    api.list.mockRejectedValue(httpError(403, "Super Admin only."));
+    await user.click(check);
+    const refusal = await screen.findByText(/Super Admin only\./, {
+      selector: "[role='alert']",
+    });
+    // Checking again cannot change a refusal (#7489 review).
+    expect(
+      screen.queryByRole("button", { name: "Check if it was saved" }),
+    ).toBeNull();
+    expect(document.activeElement).toBe(refusal);
+    expect(screen.getByText(/no clear answer/)).toBeTruthy();
+    expect(field("Name").disabled).toBe(true);
+  });
+
   it("Check, and the read fails > still held, and it says so", async () => {
     const { user, view, client } = await saveWithNoAnswer();
     view.unmount();

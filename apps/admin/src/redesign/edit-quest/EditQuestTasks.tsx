@@ -29,6 +29,7 @@ import Button from "../ui/Button";
 import ErrorLine from "../ui/ErrorLine";
 import FormField from "../ui/FormField";
 import Notice from "../ui/Notice";
+import RefusalLine from "../ui/RefusalLine";
 import SortableList from "../ui/SortableList";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
@@ -40,6 +41,7 @@ import {
   noteUnread,
   noteWriteFailure,
   resendRefused,
+  readQuests,
   readQuestsAgain,
   releaseWrite,
   settleWrites,
@@ -176,9 +178,16 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
   // write on the quest stays off until a read comes back (the page offers
   // that read once, for every step).
   const needsRead = useNeedsRead(quest._id);
-  const [focusOn, setFocusOn] = useState<"done" | "checked" | "stale" | null>(
+  const [focusOn, setFocusOn] = useState<
+    "done" | "checked" | "stale" | "refused" | null
+  >(null);
+  // A Check or Reload read the server refused (403): trying it again cannot
+  // change the answer, so its words show with no Check or Reload, and the
+  // save stays held (#7489 review).
+  const [readRefused, setReadRefused] = useState<{ error: unknown } | null>(
     null,
   );
+  const refusedRef = useRef<HTMLParagraphElement>(null);
   const doneRef = useRef<HTMLDivElement>(null);
   const checkedRef = useRef<HTMLDivElement>(null);
   const staleRef = useRef<HTMLParagraphElement>(null);
@@ -188,6 +197,7 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
       done: doneRef,
       checked: checkedRef,
       stale: staleRef,
+      refused: refusedRef,
     }[focusOn].current;
     // The stale line can arrive a render later, with the list read.
     if (!target) return;
@@ -473,8 +483,14 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
     const write = heldHere;
     if (!write || checking || writing) return;
     setChecking(true);
-    const rows = await readQuestsAgain(queryClient);
+    const { rows, error } = await readQuests(queryClient);
     setChecking(false);
+    if (!rows && isRefusal(error)) {
+      setChecked(null);
+      setReadRefused({ error });
+      setFocusOn("refused");
+      return;
+    }
     if (!rows) {
       setChecked(
         "The quest could not be read, so it is still not known whether the save went through. Check again in a moment.",
@@ -527,7 +543,13 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
 
   /** After a conflict: the 409 stays until a read can move the edit on. */
   async function reload() {
-    const rows = await readQuestsAgain(queryClient);
+    const { rows, error } = await readQuests(queryClient);
+    if (!rows && isRefusal(error)) {
+      setChecked(null);
+      setReadRefused({ error });
+      setFocusOn("refused");
+      return;
+    }
     if (!rows) {
       setChecked(
         "The quest could not be read, so the tasks are still the older copy. Reload again in a moment.",
@@ -612,6 +634,13 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
             </Notice>
           ) : null}
         </div>
+        {readRefused ? (
+          <RefusalLine
+            ref={refusedRef}
+            error={readRefused.error}
+            about="Could not read the quest."
+          />
+        ) : null}
         {editable && locks.tasks ? (
           <Notice tone="rule">
             The quest's earning window has closed, so its tasks are locked.
@@ -850,15 +879,17 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
             anything else.
           </p>
           <div className="flex flex-wrap gap-2">
-            <Button
-              data-held-check
-              type="button"
-              variant="secondary"
-              disabled={checking || writing}
-              onClick={() => void checkHeld()}
-            >
-              {checking ? "Checking…" : "Check if the tasks were saved"}
-            </Button>
+            {readRefused ? null : (
+              <Button
+                data-held-check
+                type="button"
+                variant="secondary"
+                disabled={checking || writing}
+                onClick={() => void checkHeld()}
+              >
+                {checking ? "Checking…" : "Check if the tasks were saved"}
+              </Button>
+            )}
             {maySendAgain ? (
               <Button
                 type="button"
@@ -901,8 +932,8 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
               ? () => save.reset()
               : undefined
         }
-        onCheck={() => void checkHeld()}
-        onReload={() => void reload()}
+        onCheck={readRefused ? undefined : () => void checkHeld()}
+        onReload={readRefused ? undefined : () => void reload()}
       />
 
       {editable ? (
