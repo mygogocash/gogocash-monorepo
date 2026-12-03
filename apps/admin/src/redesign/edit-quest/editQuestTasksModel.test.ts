@@ -45,6 +45,16 @@ describe("editQuestTasksModel", () => {
     expect(tasksChanged(draft, quest())).toBe(true);
   });
 
+  it("given a cap typed with leading zeros > the same stored cap is no change", () => {
+    const stored = quest({
+      reward_caps: { max_awards_per_user: 3, max_referrals_per_user: null },
+    } as never);
+    const draft = tasksFromQuest(stored);
+    expect(tasksChanged({ ...draft, maxAwards: "003" }, stored)).toBe(false);
+    expect(tasksChanged({ ...draft, maxAwards: " 3 " }, stored)).toBe(false);
+    expect(tasksChanged({ ...draft, maxAwards: "30" }, stored)).toBe(true);
+  });
+
   it("keeps a legacy quest legacy while it has brand tasks only", () => {
     const input = tasksSaveInput(quest(), tasksFromQuest(quest()), NO_OFFERS);
     expect(input.reward_model).toBe("legacy_v1");
