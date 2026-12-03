@@ -203,7 +203,7 @@ export default function EditQuestRewardsStep({
     setBase(quest);
     if (!changed) setDraft(rewardsFromQuest(quest));
   }
-  const stale = moved && changed && ownFieldsMoved && held === null;
+  const staleCopy = moved && changed && ownFieldsMoved && held === null;
 
   const problems: RewardsProblem[] = [
     ...rewardsProblems(draft),
@@ -285,6 +285,8 @@ export default function EditQuestRewardsStep({
       setFocusOn("done");
     },
   });
+  // Your own save still finishing is not someone else's edit (#7489 review).
+  const stale = staleCopy && !save.isPending;
 
   // A save refused for an older copy (409) would be refused again from the
   // same copy: Save stays off until a read moves the settings revision past

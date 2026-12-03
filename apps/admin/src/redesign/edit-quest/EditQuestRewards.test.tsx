@@ -762,6 +762,51 @@ describe("EditQuestPage: Rewards, Save", () => {
     expect(document.activeElement).not.toBe(document.body);
   });
 
+  it("given your own save still finishing > its read never says someone else saved (#7489 review)", async () => {
+    const saved = quest({
+      config_revision: 8,
+      rewards: [
+        { rank: 1, reward: 5500, currency: "THB" },
+        { rank: 2, reward: 3000, currency: "THB" },
+        { rank: 3, reward: 1500, currency: "THB" },
+      ],
+    });
+    api.saveRewards.mockResolvedValue(saved);
+    renderPage();
+    const form = await openForm();
+    await typeAmount(form, 1, "5500");
+    // The save's follow-up list read shows the new copy; the capabilities
+    // read after it is still out.
+    api.list.mockResolvedValue([saved]);
+    const later = deferred<QuestEffectiveTasksResponse>();
+    api.effective.mockReturnValue(later.promise);
+    const capsReads = api.effective.mock.calls.length;
+    await userEvent.click(saveRewards(form));
+    await waitFor(() =>
+      expect(api.effective.mock.calls.length).toBeGreaterThan(capsReads),
+    );
+    await act(async () => {});
+    expect(
+      within(form).queryByText(
+        /saved this quest.s rewards while you were editing/,
+      ),
+    ).toBeNull();
+    expect(
+      within(form).queryByRole("button", {
+        name: "Start again from the latest",
+      }),
+    ).toBeNull();
+    await act(async () => {
+      later.resolve(caps());
+    });
+    await within(form).findByText(/Rewards saved/);
+    expect(
+      within(form).queryByText(
+        /saved this quest.s rewards while you were editing/,
+      ),
+    ).toBeNull();
+  });
+
   it("given someone else's save while editing > says so and saves nothing until starting again", async () => {
     const client = appClient();
     renderPage(client);
@@ -1138,56 +1183,76 @@ describe("EditQuestPage: Rewards, review round 5", () => {
     expect(amountBox(form, 1).value).toBe("5500");
   });
 
-  it("given a refused resend > the first save's Check stays", async () => {
-    api.saveRewards.mockRejectedValueOnce(
-      new Error("timeout of 30000ms exceeded"),
-    );
-    const client = appClient();
-    const view = renderPage(client);
-    let form = await openForm();
-    await typeAmount(form, 1, "5500");
-    await userEvent.click(saveRewards(form));
-    await within(form).findByRole("button", { name: /try again/i });
-    view.unmount();
-    const again = renderPage(client);
-    form = await rewardsForm();
-    api.saveRewards.mockRejectedValueOnce(httpError(403, "Super Admin only."));
-    await userEvent.click(
+  it.each([
+    [
+      "refused (403)",
+      httpError(403, "Super Admin only."),
+      /Super Admin only\./,
+    ],
+    [
+      "refused as built on an older copy (409)",
+      httpError(
+        409,
+        "Quest reward configuration changed. Reload and try again.",
+        "QUEST_CONFIG_REVISION_CONFLICT",
+      ),
+      /Quest reward configuration changed\./,
+    ],
+  ])(
+    "given a resend %s > the first save's Check stays, and Send again never comes back",
+    async (_what, refusal, words) => {
+      api.saveRewards.mockRejectedValueOnce(
+        new Error("timeout of 30000ms exceeded"),
+      );
+      const client = appClient();
+      const view = renderPage(client);
+      let form = await openForm();
+      await typeAmount(form, 1, "5500");
+      await userEvent.click(saveRewards(form));
+      await within(form).findByRole("button", { name: /try again/i });
+      view.unmount();
+      const again = renderPage(client);
+      form = await rewardsForm();
+      api.saveRewards.mockRejectedValueOnce(refusal);
+      await userEvent.click(
+        await within(form).findByRole("button", {
+          name: "Send the rewards again",
+        }),
+      );
+      await within(form).findAllByText(words);
+      expect(within(form).getByText(/no clear answer/)).toBeTruthy();
+      expect(
+        within(form).getByRole("button", {
+          name: "Check if the rewards were saved",
+        }),
+      ).toBeTruthy();
+      // Sending a refused save again cannot change the answer (#7489 review).
+      expect(
+        within(form).queryByRole("button", { name: "Send the rewards again" }),
+      ).toBeNull();
+      expect(
+        within(form).queryByRole("button", { name: /try again/i }),
+      ).toBeNull();
+      // Nor after leaving and coming back (#7485 review).
+      again.unmount();
+      renderPage(client);
+      form = await rewardsForm();
       await within(form).findByRole("button", {
-        name: "Send the rewards again",
-      }),
-    );
-    await within(form).findAllByText(/Super Admin only\./);
-    expect(within(form).getByText(/no clear answer/)).toBeTruthy();
-    expect(
-      within(form).getByRole("button", {
         name: "Check if the rewards were saved",
-      }),
-    ).toBeTruthy();
-    // Sending a refused save again cannot change the answer (#7489 review).
-    expect(
-      within(form).queryByRole("button", { name: "Send the rewards again" }),
-    ).toBeNull();
-    expect(
-      within(form).queryByRole("button", { name: /try again/i }),
-    ).toBeNull();
-    // Nor after leaving and coming back (#7485 review).
-    again.unmount();
-    const reads = api.effective.mock.calls.length;
-    renderPage(client);
-    form = await rewardsForm();
-    await within(form).findByRole("button", {
-      name: "Check if the rewards were saved",
-    });
-    await waitFor(() =>
-      expect(api.effective.mock.calls.length).toBeGreaterThan(reads),
-    );
-    await act(async () => {});
-    expect(
-      within(form).queryByRole("button", { name: "Send the rewards again" }),
-    ).toBeNull();
-    expect(api.saveRewards).toHaveBeenCalledTimes(2);
-  });
+      });
+      // Wait until this visit's reads have opened the step: only then would
+      // a forgotten refusal offer the resend again (#7489 review).
+      const save = await within(form).findByRole("button", {
+        name: "Save rewards",
+      });
+      // The hold keeps Save off.
+      expect((save as HTMLButtonElement).disabled).toBe(true);
+      expect(
+        within(form).queryByRole("button", { name: "Send the rewards again" }),
+      ).toBeNull();
+      expect(api.saveRewards).toHaveBeenCalledTimes(2);
+    },
+  );
 
   it("Check, and the list lacks the quest > still held: a missing row says nothing", async () => {
     const { view, client } = await (async () => {
