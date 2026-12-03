@@ -153,6 +153,9 @@ async function readCaps(
   const asked = (asks.get(questId) ?? 0) + 1;
   asks.set(questId, asked);
   const answer = await fetchQuestEffectiveTasks(questId);
+  // A read sent after this one owns the note: an older answer landing last
+  // must not replace it (#7489 review).
+  if (asks.get(questId) !== asked) return answer;
   const notes = capsNotes.get(queryClient) ?? new Map<string, CapsNote>();
   capsNotes.set(queryClient, notes);
   notes.set(questId, {
@@ -668,7 +671,7 @@ function GeneralEditor({
     setBase(quest);
     if (!changed) setDraft(generalFromQuest(quest));
   }
-  const stale = (moved && changed && ownFieldsMoved && held === null) || unsure;
+  const staleCopy = moved && changed && ownFieldsMoved && held === null;
 
   const save = useMutation({
     mutationKey: WRITE_KEY,
@@ -724,6 +727,12 @@ function GeneralEditor({
       setFocusOn("done");
     },
   });
+
+  // While this page's own save is still finishing, its follow-up read can
+  // show the new copy before the step takes it as its base: that is not
+  // someone else's save, so the warning waits until the write settles
+  // (#7489 review).
+  const stale = (staleCopy && !save.isPending) || unsure;
 
   // A save refused for an older copy (409) would be refused again from the
   // same copy: Save stays off until a read moves the quest past it, then
