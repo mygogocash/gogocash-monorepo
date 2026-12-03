@@ -2409,6 +2409,106 @@ test('pre-push runs the standalone packages suites', () => {
   }
 });
 
+test('ci.yml and pre-push run oxlint for the app and every package with a lint script (#7420 Part 3)', () => {
+  // CI and the hook linted the api and admin only. The app and the packages had
+  // lint scripts that nothing ran, so a lint error reached main unnoticed.
+  // ci.yml may run no npm lint script but lint:ci, so every package with a lint
+  // script has a lint:ci that changes no file, and the packages job lints them
+  // all in one call. A new package with a lint script fails here until CI lints it.
+  const ci = read(CI);
+  const hook = read(PRE_PUSH);
+  const linted = [];
+  for (const entry of readdirSync(resolve(repoRoot, 'packages'))) {
+    const manifest = `packages/${entry}/package.json`;
+    if (!exists(manifest)) continue;
+    const { name, scripts = {} } = JSON.parse(read(manifest));
+    if (!scripts.lint) continue;
+    assert.match(scripts['lint:ci'] ?? '', /^oxlint\b/, `${name} must have a lint:ci script that runs oxlint`);
+    assert.doesNotMatch(scripts['lint:ci'], /--fix\b/, `${name} lint:ci must not change files`);
+    linted.push(name);
+  }
+  assert.ok(linted.length > 0, 'no package has a lint script: update this test');
+
+  const packageLint = runLines(jobBlock(ci, 'packages')).filter((line) => line.startsWith('npm run lint:ci '));
+  assert.equal(packageLint.length, 1, 'the packages job must lint the packages in one npm call');
+  assert.deepEqual(
+    [...packageLint[0].matchAll(/\s-w\s+(\S+)/g)].map((match) => match[1]).sort(),
+    [...linted].sort(),
+    'the packages job must lint every package that has a lint script, and only those',
+  );
+  assert.match(
+    hook,
+    new RegExp(`^\\s*run '[^']+'\\s+${escapeRegExp(packageLint[0])}\\s*$`, 'm'),
+    'pre-push must run the same package lint as CI',
+  );
+
+  const appScripts = JSON.parse(read('apps/app/package.json')).scripts;
+  assert.match(appScripts['lint:ci'] ?? '', /^oxlint\b/, 'the app must have a lint:ci script that runs oxlint');
+  assert.doesNotMatch(appScripts['lint:ci'], /--fix\b/, 'the app lint:ci must not change files');
+  assert.ok(runLines(jobBlock(ci, 'app')).includes('npm run lint:ci -w @gogocash/mobile'), 'the app job must run oxlint');
+  assert.match(hook, /^\s*run '[^']+'\s+npm run lint:ci -w @gogocash\/mobile\s*$/m, 'pre-push must run the app oxlint');
+});
+
+test('migration-lint runs Squawk and its tests with plain node on the migrations area, and the gate needs it (#7420 Part 3)', () => {
+  // Squawk (#6408 Part 4) ran in no CI job and no hook, so a migration it
+  // refuses could reach main.
+  const ci = read(CI);
+  const job = jobBlock(ci, 'migration-lint');
+  const scripts = JSON.parse(read('package.json')).scripts;
+  // The job runs the two npm scripts' own commands with plain node: ci.yml may
+  // run no npm lint script but lint:ci, and the script installs tools/squawk
+  // itself. Never the squawk binary: the script checks Squawk's report.
+  assert.deepEqual(
+    [scripts['lint:postgres-migrations'], scripts['test:postgres-migration-lint']],
+    ['node scripts/lint-postgres-migrations.mjs', 'node --test scripts/lint-postgres-migrations.test.mjs'],
+  );
+  assert.deepEqual(
+    runLines(job),
+    [scripts['lint:postgres-migrations'], scripts['test:postgres-migration-lint']],
+    'migration-lint must run what lint:postgres-migrations and test:postgres-migration-lint run',
+  );
+  assert.doesNotMatch(job, /setup-node-monorepo|\bnpm (ci|install|run)\b/, 'migration-lint must stay install-free');
+
+  // It runs for the migrations area alone, and a reused main push skips it.
+  const condition = ciJobIf(ci, 'migration-lint');
+  assert.ok(condition?.startsWith(`${REUSE_SKIP} && `), 'an identical-tree main push must reuse its result');
+  const only = (filter, reuse = 'false') => {
+    const values = { 'needs.changes.outputs.reuse': reuse };
+    for (const name of CI_FILTERS) values[`needs.changes.outputs.${name}`] = name === filter ? 'true' : 'false';
+    return values;
+  };
+  assert.equal(ciJobRuns(condition, only('migrations')), true, 'a migrations change runs migration-lint');
+  assert.equal(ciJobRuns(condition, only('migrations', 'true')), false, 'a reused main push skips migration-lint');
+  for (const filter of CI_FILTERS.filter((name) => name !== 'migrations')) {
+    assert.equal(ciJobRuns(condition, only(filter)), false, `a ${filter}-only change must not run migration-lint`);
+  }
+  assert.match(
+    jobBlock(ci, 'changes'),
+    /^ {6}migrations: \$\{\{ steps\.filter\.outputs\.migrations \}\}\s*$/m,
+    'the changes job must expose the migrations filter',
+  );
+  const area = loadAreasManifest().areas.find((entry) => entry.id === 'migrations');
+  assert.deepEqual(area?.ciJobs, ['migration-lint'], 'the migrations area must name its CI job');
+  for (const path of [
+    'apps/api/src/data-access/postgres/migrations/**',
+    'tools/squawk/**',
+    'scripts/lint-postgres-migrations*',
+    'scripts/fixtures/postgres-migrations/**',
+  ]) {
+    assert.ok(area.paths.includes(path), `the migrations area must list ${path}`);
+  }
+
+  // The gate needs the job and reads its result.
+  const gate = jobBlock(ci, 'ci-gate');
+  assert.ok(gateDependencies(gate).includes('migration-lint'), 'ci-gate must need migration-lint');
+  assert.ok(gateResultReferences(gate).includes('migration-lint'), 'ci-gate must inspect the migration-lint result');
+
+  // The hook runs the same two scripts for the same area.
+  const block = /^if \[ "\$MIGRATIONS" = 1 \]; then\n([\s\S]*?)^fi$/m.exec(read(PRE_PUSH))?.[1] ?? '';
+  assert.match(block, /^\s*run '[^']+'\s+npm run lint:postgres-migrations\s*$/m, 'pre-push must run the migration lint');
+  assert.match(block, /^\s*run '[^']+'\s+npm run test:postgres-migration-lint\s*$/m, 'pre-push must run the linter tests');
+});
+
 test('ci.yml runs targeted GoGoTrack suites (#953 Phase 6)', () => {
   const ci = read(CI);
   assert.match(ci, /^\s{2}gototrack:/m, 'ci.yml must define a gototrack targeted-suites job');
@@ -2591,11 +2691,13 @@ test('heavy CI jobs use 8-CPU Depot runners; docker-cache bakes on Depot', () =>
 });
 
 test('install-free, poll-bound jobs ride the 2-vCPU Depot runner (cost cut 2026-11-11)', () => {
-  // These jobs install no monorepo dependencies: a node-only drift guard, a
-  // clean-tree gitleaks scan, and HTTP/Railway polling. Extra CPUs only cost
-  // more minutes. Moving one back up is fine; do it with a reason.
+  // These jobs install no monorepo dependencies: a node-only drift guard, the
+  // Squawk migration lint (it installs only tools/squawk), a clean-tree gitleaks
+  // scan, and HTTP/Railway polling. Extra CPUs only cost more minutes. Moving one
+  // back up is fine; do it with a reason.
   for (const [file, job] of [
     [CI, 'knowledge'],
+    [CI, 'migration-lint'],
     [CI, 'secrets'],
     [VERIFY, 'verify'],
     [PRODUCTION_SMOKE, 'smoke'],
@@ -7707,7 +7809,7 @@ const ciStepScript = (body, job, stepName) => {
   }
   return script.join('\n');
 };
-const CI_FILTERS = ['api', 'app', 'admin', 'admin-reads', 'packages', 'mcp', 'gototrack', 'mutation', 'knowledge', 'delivery', 'workflows', 'root'];
+const CI_FILTERS = ['api', 'app', 'admin', 'admin-reads', 'packages', 'mcp', 'gototrack', 'mutation', 'knowledge', 'migrations', 'delivery', 'workflows', 'root'];
 const REUSE_STEP = "Reuse the pull request's CI result (identical-tree push to main only)";
 
 // 26 Nov 2026: the step reads the accepted app list from its checkout of the
