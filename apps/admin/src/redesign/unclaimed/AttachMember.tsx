@@ -49,7 +49,7 @@ import {
   isMemberId,
   memberFixed,
   moneyText,
-  refusalWords,
+  attachRefusalWords,
   restoredStatusWords,
   startingMember,
   startingOrderNumber,
@@ -167,7 +167,7 @@ export default function AttachMember({
         onAttached(attachDoneWords(body.conversion_id, body.user_id));
         return;
       }
-      const words = `Not attached: ${refusalWords(appliedRefusal(result))}.`;
+      const words = `Not attached: ${attachRefusalWords(appliedRefusal(result))}.`;
       setProblem(words);
       onProblem(words, open.current);
       setReason("");
@@ -286,7 +286,7 @@ export default function AttachMember({
       result =
         summary.attachable === false ? (
           <p role="note" className="text-ggc-body text-ggc-ink-muted m-0">
-            {`Cannot attach: ${refusalWords(summary.refusal)}.`}
+            {`Cannot attach: ${attachRefusalWords(summary.refusal)}.`}
           </p>
         ) : (
           <PreviewForm

@@ -29,7 +29,9 @@ import { formatDateTimeLine } from "../format";
 import UnclaimedPanel from "./UnclaimedPanel";
 import {
   UNCLAIMED_LIST_ROOT,
-  UNCLAIMED_PAGE_SIZE,
+  UNCLAIMED_SIZE_KEY,
+  unclaimedPageSize,
+  unclaimedPageSizeParam,
   attachOffered,
   blockWords,
   canAttach,
@@ -55,7 +57,7 @@ export const ATTACH_NEEDS_ROLE =
  * Unclaimed orders in the redesign (#3108 slice 3), behind
  * NEXT_PUBLIC_ADMIN_DESIGN_MIX=unclaimed on /conversion/unclaimed. Same API
  * and words as the classic panel: the list is head office only (any role),
- * one server page of 50, oldest first; Attach member is a head-office
+ * one server page at Show's size, oldest first; Attach member is a head-office
  * approver with conversion:manage, through a preview, a reason and a tick.
  *
  * The page and the open order live in the address, so a link reproduces the
@@ -65,6 +67,7 @@ export const ATTACH_NEEDS_ROLE =
 export default function UnclaimedPage() {
   const address = useAddressView();
   const page = address.page;
+  const pageSize = unclaimedPageSize(address.params);
   const recordId = address.openId;
   const { replace, dropRecord, openRecord, closeRecord } = address;
 
@@ -72,9 +75,8 @@ export default function UnclaimedPage() {
   const mayAttach = canAttach(isHq, apiRole, can);
   const queryClient = useQueryClient();
   const query = useQuery<UnclaimedList>({
-    queryKey: unclaimedListKey(page),
-    queryFn: () =>
-      listUnclaimedConversions({ page, limit: UNCLAIMED_PAGE_SIZE }),
+    queryKey: unclaimedListKey(page, pageSize),
+    queryFn: () => listUnclaimedConversions({ page, limit: pageSize }),
     enabled: isHq,
     retry: false,
     // A list another admin's attach changes: read it on every visit.
@@ -261,9 +263,15 @@ export default function UnclaimedPage() {
           stacked={UNCLAIMED_STACKED}
           pager={{
             page,
-            pageSize: UNCLAIMED_PAGE_SIZE,
+            pageSize,
             total: list.total,
             onPageChange: (next) => replace({ page: next, open: null }),
+            onPageSizeChange: (size) =>
+              replace({
+                [UNCLAIMED_SIZE_KEY]: unclaimedPageSizeParam(size),
+                page: null,
+                open: null,
+              }),
           }}
         />
       </section>

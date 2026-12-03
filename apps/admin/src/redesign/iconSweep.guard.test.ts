@@ -74,6 +74,7 @@ const BOARD_HEADER_ICONS: Readonly<Record<string, BoardHeader>> = {
 /** H1s that name their menu line in other words. */
 const MENU_LINE_FOR_TITLE: Readonly<Record<string, string>> = {
   "Store orders": "Orders",
+  "Unclaimed orders": "Unclaimed",
 };
 
 /**

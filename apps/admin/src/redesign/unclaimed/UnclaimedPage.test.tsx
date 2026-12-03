@@ -48,6 +48,7 @@ vi.mock("@/hooks/usePermissions", () => ({
 }));
 
 import { address, startAt } from "../testing/addressHistory";
+import { chooseShow, pagerNav } from "../testing/pagerControls";
 import UnclaimedPage, {
   ATTACH_NEEDS_ROLE,
   CLAIMS_UNREAD,
@@ -85,7 +86,7 @@ afterEach(() => {
 });
 
 describe("UnclaimedPage: the list", () => {
-  it("reads page 1 of 50 and shows each order with its own currency", async () => {
+  it("reads page 1 at the kit's default size and shows each order with its own currency", async () => {
     h.listUnclaimedConversions.mockResolvedValue(unclaimedList());
     renderPage();
     const table = await screen.findByRole("table", {
@@ -93,7 +94,7 @@ describe("UnclaimedPage: the list", () => {
     });
     expect(h.listUnclaimedConversions).toHaveBeenCalledWith({
       page: 1,
-      limit: 50,
+      limit: 25,
     });
     expect(within(table).getByText("42.10 THB")).toBeInTheDocument();
     expect(within(table).getByText("18.75 USD")).toBeInTheDocument();
@@ -128,8 +129,31 @@ describe("UnclaimedPage: the list", () => {
     await screen.findByRole("table", { name: "Unclaimed orders" });
     expect(h.listUnclaimedConversions).toHaveBeenCalledWith({
       page: 3,
-      limit: 50,
+      limit: 25,
     });
+  });
+
+  it("reads Show's size in the address, and a new size on page 1 reads again from page 1", async () => {
+    startAt("/conversion/unclaimed?size=10");
+    h.listUnclaimedConversions.mockImplementation(
+      async ({ limit }: { limit: number }) =>
+        unclaimedList({ limit, total: 60 }),
+    );
+    renderPage();
+    await screen.findByRole("table", { name: "Unclaimed orders" });
+    expect(h.listUnclaimedConversions).toHaveBeenLastCalledWith({
+      page: 1,
+      limit: 10,
+    });
+    chooseShow(pagerNav(), 50);
+    await waitFor(() =>
+      expect(h.listUnclaimedConversions).toHaveBeenLastCalledWith({
+        page: 1,
+        limit: 50,
+      }),
+    );
+    expect(address()).toContain("size=50");
+    expect(address()).not.toContain("page=");
   });
 
   it("shows the empty state when nothing is unclaimed", async () => {

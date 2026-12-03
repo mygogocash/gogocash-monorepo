@@ -11,6 +11,7 @@ import type { Permission } from "@/lib/rbac";
 import { meetsApiRoleFloor } from "@/lib/rbac/roles";
 
 import { EMPTY_VALUE, formatMoney } from "../format";
+import { DEFAULT_PAGE_SIZE, PAGE_SIZE_OPTIONS } from "../ui/Pager";
 
 /**
  * Unclaimed orders (#3108 slice 3) in the redesign. The words come from the
@@ -18,14 +19,29 @@ import { EMPTY_VALUE, formatMoney } from "../format";
  * both designs say the same thing about the same order.
  */
 
-/** The server's page size (UnclaimedListQueryDto: 1 to 100, default 50). */
-export const UNCLAIMED_PAGE_SIZE = 50;
+/** Show's choice in the address. The server takes 1 to 100 (UnclaimedListQueryDto). */
+export const UNCLAIMED_SIZE_KEY = "size";
+
+/** `size` written exactly as one of Show's sizes. Anything else, or none, reads as the kit's default. */
+export function unclaimedPageSize(params: URLSearchParams): number {
+  const raw = params.get(UNCLAIMED_SIZE_KEY);
+  return (
+    PAGE_SIZE_OPTIONS.find((size) => String(size) === raw) ?? DEFAULT_PAGE_SIZE
+  );
+}
+
+/** The `size` to write: none for the default or a size Show does not offer. */
+export function unclaimedPageSizeParam(size: number): number | null {
+  return size !== DEFAULT_PAGE_SIZE && PAGE_SIZE_OPTIONS.includes(size)
+    ? size
+    : null;
+}
 
 /** The list's own key. The classic panel keys by page under the same root. */
 export const UNCLAIMED_LIST_ROOT = ["money-operations", "unclaimed"] as const;
 
-export function unclaimedListKey(page: number) {
-  return [...UNCLAIMED_LIST_ROOT, "redesign", page] as const;
+export function unclaimedListKey(page: number, size: number) {
+  return [...UNCLAIMED_LIST_ROOT, "redesign", page, size] as const;
 }
 
 /** Every attach carries this key, so a panel opened while one runs offers no second attach. */
@@ -96,7 +112,7 @@ export function blockWords(block: string): string {
 }
 
 /** A claim-attach refusal in words, or the code itself for one this screen does not name. */
-export function refusalWords(refusal: unknown): string {
+export function attachRefusalWords(refusal: unknown): string {
   const code = typeof refusal === "string" && refusal ? refusal : "refused";
   return (REFUSAL_WORDS as Record<string, string>)[code] ?? code;
 }

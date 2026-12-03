@@ -22,7 +22,9 @@ import {
   memberFixed,
   moneyText,
   payoutByCurrency,
-  refusalWords,
+  attachRefusalWords,
+  unclaimedPageSize,
+  unclaimedPageSizeParam,
   startingMember,
   startingOrderNumber,
 } from "./unclaimedModel";
@@ -96,9 +98,9 @@ describe("unclaimedModel: counts and lines", () => {
       "Two or more members claimed it",
     );
     expect(blockWords("new_block")).toBe("new_block");
-    expect(refusalWords("user_disabled")).toBe("That member is disabled");
-    expect(refusalWords("new_refusal")).toBe("new_refusal");
-    expect(refusalWords(undefined)).toBe("refused");
+    expect(attachRefusalWords("user_disabled")).toBe("That member is disabled");
+    expect(attachRefusalWords("new_refusal")).toBe("new_refusal");
+    expect(attachRefusalWords(undefined)).toBe("refused");
   });
 });
 
@@ -185,5 +187,21 @@ describe("unclaimedModel: outcomes", () => {
     expect(hasServerAnswer({ status: 500 })).toBe(false);
     expect(hasServerAnswer({ response: { status: 504 } })).toBe(false);
     expect(hasServerAnswer(new Error("Network Error"))).toBe(false);
+  });
+});
+
+describe("unclaimedModel: Show's size in the address", () => {
+  it("reads one of Show's sizes, and anything else as the kit's default", () => {
+    expect(unclaimedPageSize(new URLSearchParams("size=10"))).toBe(10);
+    expect(unclaimedPageSize(new URLSearchParams("size=50"))).toBe(50);
+    expect(unclaimedPageSize(new URLSearchParams("size=100"))).toBe(25);
+    expect(unclaimedPageSize(new URLSearchParams("size=1e1"))).toBe(25);
+    expect(unclaimedPageSize(new URLSearchParams(""))).toBe(25);
+  });
+
+  it("writes no size for the default", () => {
+    expect(unclaimedPageSizeParam(25)).toBeNull();
+    expect(unclaimedPageSizeParam(10)).toBe(10);
+    expect(unclaimedPageSizeParam(7)).toBeNull();
   });
 });
