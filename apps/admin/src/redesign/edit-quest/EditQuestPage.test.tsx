@@ -636,6 +636,31 @@ describe("EditQuestPage: a save with no clear answer", () => {
     expect(saveButton().disabled).toBe(true);
   });
 
+  it("given a save that fails after a revisit > the fields take what it sent", async () => {
+    const user = userEvent.setup();
+    let fail: (error: Error) => void = () => undefined;
+    api.save.mockReturnValueOnce(
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
+    );
+    const client = appClient();
+    const view = renderPage(client);
+    await waitFor(() => expect(field("Name").disabled).toBe(false));
+    await user.type(field("Name"), "!");
+    await user.click(saveButton());
+    view.unmount();
+    renderPage(client);
+    // Back while it is still out: the stored name shows, every write off.
+    await waitFor(() => expect(api.effective).toHaveBeenCalledTimes(2));
+    expect(field("Name").value).toBe("GGQ January 2027");
+    await act(async () => {
+      fail(new Error("timeout of 30000ms exceeded"));
+    });
+    await screen.findByText(/no clear answer/);
+    expect(field("Name").value).toBe("GGQ January 2027!");
+  });
+
   it("Send it again after a revisit sends the same save under the same key", async () => {
     const { user, view, client } = await saveWithNoAnswer();
     view.unmount();
