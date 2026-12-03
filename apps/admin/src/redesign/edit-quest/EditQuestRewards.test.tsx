@@ -820,6 +820,8 @@ describe("EditQuestPage: Rewards, Save", () => {
         name: "Start again from the latest",
       }),
     ).toBeNull();
+    // The save is still out: no notice yet (#7489 review).
+    expect(within(form).queryByText(/Rewards saved/)).toBeNull();
     await act(async () => {
       later.resolve(caps());
     });
