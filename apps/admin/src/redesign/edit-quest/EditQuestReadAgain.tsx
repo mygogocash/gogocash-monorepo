@@ -22,7 +22,8 @@ export default function EditQuestReadAgain({ questId }: { questId: string }) {
   const [reading, setReading] = useState<"reading" | "failed" | null>(null);
   const [refused, setRefused] = useState<unknown>(null);
   const [readDone, setReadDone] = useState(false);
-  const [focus, setFocus] = useState(false);
+  // Bumped after each read: the words take focus once they are drawn.
+  const [focusTick, setFocusTick] = useState(0);
   const wordsRef = useRef<HTMLDivElement>(null);
   // A newer save that could not be read starts over.
   if (needsRead && readDone) {
@@ -31,10 +32,8 @@ export default function EditQuestReadAgain({ questId }: { questId: string }) {
     setReading(null);
   }
   useEffect(() => {
-    if (!focus) return;
-    wordsRef.current?.focus();
-    setFocus(false);
-  }, [focus]);
+    if (focusTick > 0) wordsRef.current?.focus();
+  }, [focusTick]);
 
   async function readAgain() {
     if (reading === "reading") return;
@@ -50,7 +49,7 @@ export default function EditQuestReadAgain({ questId }: { questId: string }) {
     } else {
       setReading("failed");
     }
-    setFocus(true);
+    setFocusTick((tick) => tick + 1);
   }
 
   let words: string | null = null;
