@@ -1124,7 +1124,7 @@ describe("EditQuestPage: Rewards, review round 5", () => {
     await userEvent.click(saveRewards(form));
     await within(form).findByRole("button", { name: /try again/i });
     view.unmount();
-    renderPage(client);
+    const again = renderPage(client);
     form = await rewardsForm();
     api.saveRewards.mockRejectedValueOnce(httpError(403, "Super Admin only."));
     await userEvent.click(
@@ -1146,6 +1146,22 @@ describe("EditQuestPage: Rewards, review round 5", () => {
     expect(
       within(form).queryByRole("button", { name: /try again/i }),
     ).toBeNull();
+    // Nor after leaving and coming back (#7485 review).
+    again.unmount();
+    const reads = api.effective.mock.calls.length;
+    renderPage(client);
+    form = await rewardsForm();
+    await within(form).findByRole("button", {
+      name: "Check if the rewards were saved",
+    });
+    await waitFor(() =>
+      expect(api.effective.mock.calls.length).toBeGreaterThan(reads),
+    );
+    await act(async () => {});
+    expect(
+      within(form).queryByRole("button", { name: "Send the rewards again" }),
+    ).toBeNull();
+    expect(api.saveRewards).toHaveBeenCalledTimes(2);
   });
 
   it("Check, and the list lacks the quest > still held: a missing row says nothing", async () => {

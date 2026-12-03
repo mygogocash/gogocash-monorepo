@@ -39,6 +39,7 @@ import {
   heldNoticeShown,
   noteUnread,
   noteWriteFailure,
+  resendRefused,
   readQuestsAgain,
   releaseWrite,
   settleWrites,
@@ -388,6 +389,7 @@ export default function EditQuestRewardsStep({
     // A resend the server refused (403) cannot go through by sending it
     // again: Check stays, Send again goes (#7489 review).
     !isRefusal(save.error) &&
+    !resendRefused(heldHere) &&
     (heldHere === null ||
       lockedRankProblem(heldHere.draft, heldHere.base, locks.ranks) === null);
 
