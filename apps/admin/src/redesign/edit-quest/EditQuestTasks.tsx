@@ -205,7 +205,7 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
     setBase(quest);
     if (!changed) replaceDraft(tasksFromQuest(quest));
   }
-  const stale = moved && changed && ownFieldsMoved && held === null;
+  const staleCopy = moved && changed && ownFieldsMoved && held === null;
 
   const [brandSearch, setBrandSearch] = useState("");
   // Each opened editor starts with the whole brand list: a search typed in
@@ -307,6 +307,12 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
       setFocusOn("done");
     },
   });
+
+  // While this page's own save is still finishing, its follow-up read can
+  // show the new copy before the step takes it as its base: that is not
+  // someone else's save, so the warning waits until the write settles
+  // (#7489 review).
+  const stale = staleCopy && !save.isPending;
 
   // A save refused for an older copy (409) would be refused again from the
   // same copy: Save stays off until a read moves the settings revision past

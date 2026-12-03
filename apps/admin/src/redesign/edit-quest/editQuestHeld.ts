@@ -62,7 +62,8 @@ export function heldNoticeShown(error: unknown): boolean {
 }
 
 /**
- * Held saves whose resend the server refused (403). Kept with the hold, not
+ * Held saves whose resend the server refused (403, or a 409 revision
+ * conflict). Kept with the hold, not
  * the page, so leaving and coming back never offers the refused send again;
  * Check stays (#7485 review).
  */
@@ -80,7 +81,10 @@ export function noteWriteFailure(
   error: unknown,
 ): void {
   const holding = held.get(questId);
-  if (holding && isRefusal(error)) {
+  // A resend refused (403) or refused as built on an older copy (409
+  // revision conflict) cannot go through by sending it again: remember it
+  // with the held save, so Send again goes and Check stays (#7489 review).
+  if (holding && (isRefusal(error) || isRevisionConflict(error))) {
     refusedResends.add(holding);
     emit();
     return;
