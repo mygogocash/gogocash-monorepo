@@ -6,7 +6,7 @@
  */
 import type { ShopsShown } from "./shopOrdersWatchModel";
 
-export const DAY_KEY = "day";
+const DAY_KEY = "day";
 export const SHOW_KEY = "show";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
