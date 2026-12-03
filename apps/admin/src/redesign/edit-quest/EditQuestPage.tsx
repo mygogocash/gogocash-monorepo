@@ -6,6 +6,7 @@ import {
   useMutation,
   useQuery,
   useQueryClient,
+  type QueryClient,
 } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 
@@ -41,7 +42,15 @@ import Notice from "../ui/Notice";
 import PageContainer from "../ui/PageContainer";
 import RefusalLine from "../ui/RefusalLine";
 import StateBlock from "../ui/StateBlock";
+import { describeError } from "../ui/errorCases";
 import { isRefusal } from "../ui/refusal";
+import {
+  noteWriteFailure,
+  releaseWrite,
+  settleWrites,
+  useHeldWrite,
+  type HeldWrite,
+} from "./editQuestHeld";
 import {
   CARD_LINE_MAX,
   QUEST_NAME_MAX,
@@ -49,6 +58,7 @@ import {
   generalChanged,
   generalFromQuest,
   generalLocks,
+  generalOutcome,
   generalProblems,
   kindWords,
   questMoved,
@@ -68,6 +78,31 @@ const SURFACES = ["hero", "howToEarn", "promo", "card"] as const;
 const WRITE_KEY = ["quest", "edit", "general", "write"] as const;
 const SUPER_ADMIN_ONLY =
   "Only a Super Admin with head-office scope can change a quest. You can read it here.";
+const CAPS_MISSING =
+  "The server did not say what this quest lets you change, so nothing can be changed here.";
+
+/**
+ * Reads the quest list again and hands back what a read made now returned,
+ * or null when none came back: a failed read, or one the browser held while
+ * offline (a held refetch resolves without reading, #7481 review).
+ */
+async function readQuestsAgain(
+  queryClient: QueryClient,
+): Promise<ResponseQuestDate[] | null> {
+  const before =
+    queryClient.getQueryState(questListQueryKey)?.dataUpdateCount ?? 0;
+  try {
+    await queryClient.invalidateQueries(
+      { queryKey: questListQueryKey, exact: true },
+      { throwOnError: true },
+    );
+  } catch {
+    return null;
+  }
+  const after =
+    queryClient.getQueryState<ResponseQuestDate[]>(questListQueryKey);
+  return after && after.dataUpdateCount > before ? (after.data ?? null) : null;
+}
 
 /**
  * One request key per quest while the same change is retried, kept outside
@@ -89,10 +124,12 @@ const campaignRequests = new Map<string, QuestCampaignRequest>();
  * frozen.
  */
 export default function EditQuestPage({ questId }: { questId: string }) {
-  const { apiRole, can, canMutateGlobal } = usePermissions();
+  const { apiRole, can, canChangeGlobalSetting } = usePermissions();
+  // A quest runs in every market: a head-office setting (#5326). A region
+  // lead or a country Super Admin reads it only.
   const mayWrite =
     can("quest:manage") &&
-    (canMutateGlobal ?? true) &&
+    canChangeGlobalSetting === true &&
     isSuperadminApiRole(apiRole);
 
   const listQ = useQuery({
@@ -161,9 +198,9 @@ export default function EditQuestPage({ questId }: { questId: string }) {
         mayWrite={mayWrite}
         capsPending={mayWrite && capsQ.isPending}
         capsError={capsQ.isError ? capsQ.error : null}
+        capsMissing={capsQ.isSuccess && !capsQ.data?.capabilities}
         onCapsRetry={() => void capsQ.refetch()}
         locks={generalLocks(capsQ.data?.capabilities)}
-        onReread={() => listQ.refetch()}
       />
     );
   }
@@ -182,116 +219,217 @@ type EditorProps = {
   mayWrite: boolean;
   capsPending: boolean;
   capsError: unknown;
+  capsMissing: boolean;
   onCapsRetry: () => void;
   locks: GeneralLocks;
-  onReread: () => Promise<unknown>;
 };
+
+type GeneralWrite = HeldWrite<EditQuestGeneral>;
 
 function GeneralEditor({
   quest,
   mayWrite,
   capsPending,
   capsError,
+  capsMissing,
   onCapsRetry,
   locks,
-  onReread,
 }: EditorProps) {
   const queryClient = useQueryClient();
   const idBase = useId();
+  // A save with no clear answer is held outside the page (rule 9): while it
+  // is, the fields show what was sent and every write on the quest is off.
+  const held = useHeldWrite(quest._id);
+  const heldHere = held?.step === "general" ? (held as GeneralWrite) : null;
   // The draft is judged against the quest as it was opened. A re-read that
   // brings someone else's save follows it while nothing is typed; with an
   // edit in progress, saving waits until the admin starts from the latest.
-  const [base, setBase] = useState(quest);
-  const [draft, setDraft] = useState<EditQuestGeneral>(() =>
-    generalFromQuest(quest),
+  const [base, setBase] = useState(() => heldHere?.base ?? quest);
+  const [draft, setDraft] = useState<EditQuestGeneral>(
+    () => heldHere?.draft ?? generalFromQuest(quest),
   );
   const [attempted, setAttempted] = useState(false);
   const [done, setDone] = useState<{ key: number; text: string } | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [checked, setChecked] = useState<string | null>(null);
+  const [focusOn, setFocusOn] = useState<"done" | "checked" | "stale" | null>(
+    null,
+  );
   const doneRef = useRef<HTMLDivElement>(null);
+  const checkedRef = useRef<HTMLDivElement>(null);
+  const staleRef = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
-    if (done) doneRef.current?.focus();
-  }, [done]);
+    if (focusOn === null) return;
+    const target = {
+      done: doneRef,
+      checked: checkedRef,
+      stale: staleRef,
+    }[focusOn].current;
+    // The target can arrive a render later (the stale line waits for the
+    // list read to reach the page): keep asking until it is there.
+    if (!target) return;
+    target.focus();
+    setFocusOn(null);
+  });
 
   const changed = generalChanged(draft, base);
   const moved = questMoved(base, quest);
-  if (moved && !changed) {
+  if (moved && !changed && held === null) {
     setBase(quest);
     setDraft(generalFromQuest(quest));
   }
-  const stale = moved && changed;
-
-  const writing = useIsMutating({ mutationKey: WRITE_KEY }) > 0;
-  const editable = mayWrite && !capsPending && capsError === null;
-  const scheduleOff = !editable || locks.schedule || writing;
-  const picturesOff = !editable || locks.pictures || writing;
-  const textOff = !editable || writing;
-
-  const problems = generalProblems(draft);
-  const problemFor = (field: GeneralField) =>
-    attempted
-      ? (problems.find((problem) => problem.field === field)?.message ?? null)
-      : null;
-  const fieldId = (field: GeneralField) => `${idBase}-${field}`;
+  const stale = moved && changed && held === null;
 
   const save = useMutation({
     mutationKey: WRITE_KEY,
-    mutationFn: async (from: ResponseQuestDate) => {
-      const input = generalCampaignInput(from, draft);
+    mutationFn: async (sent: GeneralWrite) => {
+      const input = generalCampaignInput(sent.base, sent.draft);
       const request = nextQuestCampaignRequest(
-        campaignRequests.get(from._id) ?? null,
+        campaignRequests.get(sent.base._id) ?? null,
         questCampaignFingerprint(input),
       );
-      campaignRequests.set(from._id, request);
+      campaignRequests.set(sent.base._id, request);
       const saved = await saveQuestCampaign(
         buildQuestCampaignFormData({
           ...input,
           requestKey: request.requestKey,
         }),
       );
-      campaignRequests.delete(from._id);
+      campaignRequests.delete(sent.base._id);
+      settleWrites(sent.base._id);
       // Read the quest and its capabilities again before saying it worked:
-      // a schedule change rotates task identities on the server.
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: questListQueryKey }),
-        queryClient.invalidateQueries({
-          queryKey: questEffectiveTasksQueryKey(from._id),
-        }),
-      ]);
-      return saved;
-    },
-    onMutate: () => setDone(null),
-    onSuccess: (saved) => {
-      const latest =
+      // a schedule change rotates task identities on the server. The answer
+      // to the save stands on its own: a failed read must not undo it.
+      const [rows] = await Promise.all([
+        readQuestsAgain(queryClient),
         queryClient
-          .getQueryData<ResponseQuestDate[]>(questListQueryKey)
-          ?.find((row) => row._id === saved._id) ?? saved;
+          .invalidateQueries({
+            queryKey: questEffectiveTasksQueryKey(sent.base._id),
+          })
+          .catch(() => undefined),
+      ]);
+      return { saved, rows };
+    },
+    onMutate: () => {
+      setDone(null);
+      setChecked(null);
+    },
+    onError: (error, sent) => noteWriteFailure(sent.base._id, sent, error),
+    onSuccess: ({ saved, rows }) => {
+      const row = rows?.find((item) => item._id === saved._id) ?? null;
+      // The list row only when it is at least as new as the save's answer.
+      const latest = row && !questMoved(row, saved) ? row : saved;
       setBase(latest);
       setDraft(generalFromQuest(latest));
       setAttempted(false);
-      setDone({ key: Date.now(), text: savedWords(latest) });
+      setDone({
+        key: Date.now(),
+        text: rows
+          ? savedWords(latest)
+          : `${savedWords(latest)} The quest could not be read again, so the page shows what the save answered. Read it again before the next change.`,
+      });
+      setFocusOn("done");
     },
   });
+
+  const writing = useIsMutating({ mutationKey: WRITE_KEY }) > 0;
+  // A rate limit or going offline resends on its own: keep the fields as
+  // they were sent until it does.
+  const waitingRetry =
+    save.isError &&
+    ["rateLimited", "offline"].includes(
+      describeError(save.error, { op: "write" }).kind,
+    );
+  const capsKnown = !capsPending && capsError === null && !capsMissing;
+  const editable = mayWrite && capsKnown;
+  const locked = writing || held !== null || checking || waitingRetry;
+  const scheduleOff = !editable || locks.schedule || locked;
+  const picturesOff = !editable || locks.pictures || locked;
+  const textOff = !editable || locked;
+
+  const problems = generalProblems(draft, base);
+  const problemFor = (field: GeneralField) =>
+    attempted
+      ? (problems.find((problem) => problem.field === field)?.message ?? null)
+      : null;
+  const fieldId = (field: GeneralField) => `${idBase}-${field}`;
 
   function patch(next: Partial<EditQuestGeneral>) {
     setDraft((current) => ({ ...current, ...next }));
     setDone(null);
+    setChecked(null);
   }
 
   function submit() {
-    if (!editable || writing || stale || !changed) return;
+    if (!editable || locked || stale || !changed) return;
     setAttempted(true);
     const first = problems[0];
     if (first) {
       document.getElementById(fieldId(first.field))?.focus();
       return;
     }
-    save.mutate(base);
+    save.mutate({ step: "general", base, draft });
+  }
+
+  /** Sends the held save again, exactly as it went: the same request key. */
+  function sendAgain() {
+    if (checking || writing) return;
+    const again = heldHere ?? save.variables;
+    if (again) save.mutate(again);
+  }
+
+  /**
+   * Settles a held save with a read made now. Only the save held when the
+   * read began is released, so a newer unclear save stays held.
+   */
+  async function checkHeld() {
+    const write = heldHere;
+    if (!write || checking || writing) return;
+    setChecking(true);
+    const rows = await readQuestsAgain(queryClient);
+    setChecking(false);
+    if (!rows) {
+      setChecked(
+        "The quest could not be read, so it is still not known whether the save went through. Check again in a moment.",
+      );
+      setFocusOn("checked");
+      return;
+    }
+    releaseWrite(write.base._id, write);
+    save.reset();
+    const latest = rows.find((row) => row._id === write.base._id);
+    if (!latest) return;
+    const outcome = generalOutcome(write, latest);
+    if (outcome === "saved") {
+      setBase(latest);
+      setDraft(generalFromQuest(latest));
+      setAttempted(false);
+      setDone({ key: Date.now(), text: savedWords(latest) });
+      setFocusOn("done");
+      return;
+    }
+    setBase(write.base);
+    setDraft(write.draft);
+    if (outcome === "notSaved") {
+      setChecked(
+        "It was not saved. Your changes are still here, and Save sends them.",
+      );
+      setFocusOn("checked");
+    } else {
+      setFocusOn("stale");
+    }
+  }
+
+  async function reload() {
+    await readQuestsAgain(queryClient);
+    save.reset();
   }
 
   function startFromLatest() {
     setBase(quest);
     setDraft(generalFromQuest(quest));
     setAttempted(false);
+    setChecked(null);
     save.reset();
   }
 
@@ -308,6 +446,12 @@ function GeneralEditor({
       {done ? (
         <Notice key={done.key} ref={doneRef} tabIndex={-1} tone="confirmation">
           {done.text}
+        </Notice>
+      ) : null}
+
+      {checked ? (
+        <Notice ref={checkedRef} tabIndex={-1} tone="rule">
+          {checked}
         </Notice>
       ) : null}
 
@@ -328,6 +472,9 @@ function GeneralEditor({
           />
         )
       ) : null}
+      {mayWrite && capsMissing ? (
+        <Notice tone="rule">{CAPS_MISSING}</Notice>
+      ) : null}
 
       <section className="flex flex-col gap-3">
         <h2 className="text-ggc-card-title text-ggc-ink m-0 font-bold">
@@ -346,7 +493,6 @@ function GeneralEditor({
           <Notice tone="rule">The pictures are locked for this quest.</Notice>
         ) : null}
       </section>
-
       <FormField
         id={fieldId("name")}
         label="Name"
@@ -468,11 +614,43 @@ function GeneralEditor({
         ))}
       </section>
 
-      {stale ? (
+      {heldHere && !save.isError ? (
         <div className="flex flex-col items-start gap-2">
           <p role="alert" className="text-ggc-body text-ggc-ink m-0">
-            Someone saved this quest while you were editing. Your changes were
-            not saved.
+            Your last save got no clear answer, so it may have gone through. The
+            fields show what was sent. Check before changing anything else.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={checking || writing}
+              onClick={() => void checkHeld()}
+            >
+              {checking ? "Checking…" : "Check if it was saved"}
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={checking || writing}
+              onClick={sendAgain}
+            >
+              Send it again
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      {stale ? (
+        <div className="flex flex-col items-start gap-2">
+          <p
+            ref={staleRef}
+            tabIndex={-1}
+            role="alert"
+            className="text-ggc-body text-ggc-ink m-0"
+          >
+            Someone else saved this quest while you were editing, and what is
+            stored now is not your change.
           </p>
           <Button type="button" variant="secondary" onClick={startFromLatest}>
             Start again from the latest
@@ -484,19 +662,9 @@ function GeneralEditor({
         error={save.error}
         op="write"
         about="Could not save the quest."
-        onRetry={() => {
-          if (save.variables) save.mutate(save.variables);
-        }}
-        onCheck={() =>
-          void onReread().then(() => {
-            save.reset();
-          })
-        }
-        onReload={() =>
-          void onReread().then(() => {
-            save.reset();
-          })
-        }
+        onRetry={sendAgain}
+        onCheck={() => void checkHeld()}
+        onReload={() => void reload()}
       />
 
       {mayWrite ? (
@@ -507,7 +675,7 @@ function GeneralEditor({
           <Button
             type="submit"
             variant="primary"
-            disabled={!editable || writing || stale || !changed}
+            disabled={!editable || locked || stale || !changed}
           >
             {save.isPending ? "Saving…" : "Save"}
           </Button>

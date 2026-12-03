@@ -5,7 +5,7 @@
  * outcome of `PATCH /point/admin-quest/:id/campaign`.
  */
 import React from "react";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider, onlineManager } from "@tanstack/react-query";
 import {
   act,
   cleanup,
@@ -17,7 +17,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import { makeQueryClient } from "@/lib/query/queryClient";
 import type {
   QuestEffectiveTasksResponse,
   QuestMutationCapabilities,
@@ -33,6 +33,7 @@ const api = vi.hoisted(() => ({
 const perms = vi.hoisted(() => ({
   apiRole: "superadmin" as string,
   canMutateGlobal: true,
+  canChangeGlobalSetting: true,
 }));
 
 vi.mock("@/lib/query/questQueries", async (importOriginal) => ({
@@ -46,6 +47,7 @@ vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
     can: () => true,
     canMutateGlobal: perms.canMutateGlobal,
+    canChangeGlobalSetting: perms.canChangeGlobalSetting,
     apiRole: perms.apiRole,
   }),
 }));
@@ -59,6 +61,7 @@ vi.mock("next/link", () => ({
 }));
 
 import EditQuestPage from "./EditQuestPage";
+import { settleWrites } from "./editQuestHeld";
 
 function quest(over: Partial<ResponseQuestDate> = {}): ResponseQuestDate {
   return {
@@ -110,7 +113,16 @@ function httpError(status: number, message: string) {
   });
 }
 
-function renderPage(client = makeTestQueryClient()) {
+/** The app's own client, retries kept, with no wait between them. */
+function appClient() {
+  const client = makeQueryClient();
+  client.setDefaultOptions({
+    queries: { ...client.getDefaultOptions().queries, retryDelay: 0 },
+  });
+  return client;
+}
+
+function renderPage(client = appClient()) {
   return render(
     <QueryClientProvider client={client}>
       <main>
@@ -140,10 +152,12 @@ beforeEach(() => {
   api.save.mockReset();
   perms.apiRole = "superadmin";
   perms.canMutateGlobal = true;
+  perms.canChangeGlobalSetting = true;
 });
 
 afterEach(() => {
   cleanup();
+  settleWrites("q1");
 });
 
 describe("EditQuestPage: the stored quest", () => {
@@ -165,7 +179,7 @@ describe("EditQuestPage: the stored quest", () => {
   });
 
   it("reads the quest and its capabilities again on every visit", async () => {
-    const client = makeTestQueryClient();
+    const client = appClient();
     const view = renderPage(client);
     await screen.findByRole("form", { name: "General" });
     await waitFor(() => expect(api.effective).toHaveBeenCalledTimes(1));
@@ -211,10 +225,30 @@ describe("EditQuestPage: who can change what", () => {
 
   it("given a country-scoped Super Admin > reads only", async () => {
     perms.canMutateGlobal = false;
+    perms.canChangeGlobalSetting = false;
     renderPage();
     await screen.findByRole("form", { name: "General" });
     expect(field("Name").disabled).toBe(true);
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+  });
+
+  it("given a region lead Super Admin > reads only: a quest is a head-office setting", async () => {
+    perms.canMutateGlobal = true;
+    perms.canChangeGlobalSetting = false;
+    renderPage();
+    await screen.findByRole("form", { name: "General" });
+    expect(screen.getByText(/Only a Super Admin/)).toBeTruthy();
+    expect(field("Name").disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+  });
+
+  it("given an answer with no capabilities > nothing can be changed, and it says why", async () => {
+    api.effective.mockResolvedValue({} as QuestEffectiveTasksResponse);
+    renderPage();
+    await screen.findByText(/did not say what this quest lets you change/);
+    expect(field("Name").disabled).toBe(true);
+    expect(field("Starts").disabled).toBe(true);
+    expect(saveButton().disabled).toBe(true);
   });
 
   it("given a started quest > dates and share links locked, the name still open", async () => {
@@ -397,7 +431,7 @@ describe("EditQuestPage: Save", () => {
     await user.click(reload);
     expect(
       await screen.findByText(
-        /Someone saved this quest while you were editing/,
+        /Someone else saved this quest while you were editing/,
       ),
     ).toBeTruthy();
     expect(saveButton().disabled).toBe(true);
@@ -413,7 +447,7 @@ describe("EditQuestPage: Save", () => {
   });
 
   it("given someone else's save while nothing is typed > the fields follow it", async () => {
-    const client = makeTestQueryClient();
+    const client = appClient();
     renderPage(client);
     await waitFor(() => expect(field("Name").disabled).toBe(false));
     api.list.mockResolvedValue([
@@ -438,5 +472,172 @@ describe("EditQuestPage: Save", () => {
     expect(await within(form).findByText(/Super Admin only\./)).toBeTruthy();
     expect(screen.queryByText(/is saved\./)).toBeNull();
     expect(screen.queryByRole("button", { name: /try again/i })).toBeNull();
+  });
+
+  it("given a cleared name > says why on the field, sends nothing", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => expect(field("Name").disabled).toBe(false));
+    await user.clear(field("Name"));
+    await user.click(saveButton());
+    expect(
+      screen.getByText(
+        "Enter a name. A quest's name can be changed, not removed.",
+      ),
+    ).toBeTruthy();
+    expect(document.activeElement).toBe(field("Name"));
+    expect(api.save).not.toHaveBeenCalled();
+  });
+
+  it("given the save answered but the read after it failed > the answer stands, not the older copy", async () => {
+    const user = userEvent.setup();
+    api.save.mockResolvedValue(
+      quest({ name: "GGQ January 2027!", campaign_revision: 4 }),
+    );
+    renderPage();
+    await waitFor(() => expect(field("Name").disabled).toBe(false));
+    await user.type(field("Name"), "!");
+    api.list.mockRejectedValue(httpError(503, "Down"));
+    await user.click(saveButton());
+    const notice = await screen.findByText(/The quest could not be read again/);
+    expect(field("Name").value).toBe("GGQ January 2027!");
+    expect(saveButton().disabled).toBe(true);
+    expect(document.activeElement).toBe(notice.closest("[tabindex]"));
+  });
+});
+
+describe("EditQuestPage: a save with no clear answer", () => {
+  async function saveWithNoAnswer(client = appClient()) {
+    const user = userEvent.setup();
+    api.save.mockRejectedValueOnce(new Error("timeout of 30000ms exceeded"));
+    const view = renderPage(client);
+    await waitFor(() => expect(field("Name").disabled).toBe(false));
+    await user.type(field("Name"), "!");
+    await user.click(saveButton());
+    await screen.findByRole("button", { name: /try again/i });
+    return { user, view, client };
+  }
+
+  it("keeps the fields as sent and every write off, across a revisit", async () => {
+    const { view, client } = await saveWithNoAnswer();
+    expect(field("Name").value).toBe("GGQ January 2027!");
+    expect(field("Name").disabled).toBe(true);
+    expect(saveButton().disabled).toBe(true);
+    view.unmount();
+    renderPage(client);
+    expect(await screen.findByText(/no clear answer/)).toBeTruthy();
+    await waitFor(() => expect(api.effective).toHaveBeenCalledTimes(2));
+    expect(field("Name").value).toBe("GGQ January 2027!");
+    expect(field("Name").disabled).toBe(true);
+    expect(saveButton().disabled).toBe(true);
+  });
+
+  it("Send it again after a revisit sends the same save under the same key", async () => {
+    const { user, view, client } = await saveWithNoAnswer();
+    view.unmount();
+    renderPage(client);
+    api.save.mockResolvedValueOnce(
+      quest({ name: "GGQ January 2027!", campaign_revision: 4 }),
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Send it again" }),
+    );
+    await screen.findByText(/is saved\./);
+    expect(sent(1).request_key).toBe(sent(0).request_key);
+    expect(sent(1).name).toBe("GGQ January 2027!");
+    expect(sent(1).campaign_revision).toBe("3");
+  });
+
+  it("Check, and the quest has not moved > not saved: the change is kept and the fields open", async () => {
+    const { user, view, client } = await saveWithNoAnswer();
+    view.unmount();
+    renderPage(client);
+    await user.click(
+      await screen.findByRole("button", { name: "Check if it was saved" }),
+    );
+    const words = await screen.findByText(/It was not saved\./);
+    expect(document.activeElement).toBe(words.closest("[tabindex]"));
+    await waitFor(() => expect(field("Name").disabled).toBe(false));
+    expect(field("Name").value).toBe("GGQ January 2027!");
+    expect(saveButton().disabled).toBe(false);
+  });
+
+  it("Check, and the quest holds the change > says it is saved", async () => {
+    const { user, view, client } = await saveWithNoAnswer();
+    view.unmount();
+    renderPage(client);
+    api.list.mockResolvedValue([
+      quest({ name: "GGQ January 2027!", campaign_revision: 4 }),
+    ]);
+    await user.click(
+      await screen.findByRole("button", { name: "Check if it was saved" }),
+    );
+    const notice = await screen.findByText(/GGQ January 2027! is saved\./);
+    expect(document.activeElement).toBe(notice.closest("[tabindex]"));
+    expect(screen.queryByText(/while you were editing/)).toBeNull();
+    expect(saveButton().disabled).toBe(true);
+  });
+
+  it("Check, and someone else's change is stored > says so; the fields stay off until Start again", async () => {
+    const { user, view, client } = await saveWithNoAnswer();
+    view.unmount();
+    renderPage(client);
+    api.list.mockResolvedValue([
+      quest({ name: "Renamed by someone", campaign_revision: 4 }),
+    ]);
+    await user.click(
+      await screen.findByRole("button", { name: "Check if it was saved" }),
+    );
+    const alert = await screen.findByText(/Someone else saved this quest/);
+    expect(document.activeElement).toBe(alert);
+    expect(saveButton().disabled).toBe(true);
+  });
+
+  it("Check, and the read fails > still held, and it says so", async () => {
+    const { user, view, client } = await saveWithNoAnswer();
+    view.unmount();
+    renderPage(client);
+    const check = await screen.findByRole("button", {
+      name: "Check if it was saved",
+    });
+    api.list.mockRejectedValue(httpError(503, "Down"));
+    await user.click(check);
+    expect(
+      await screen.findByText(/still not known whether the save went through/),
+    ).toBeTruthy();
+    expect(screen.getByText(/no clear answer/)).toBeTruthy();
+    expect(field("Name").disabled).toBe(true);
+  });
+
+  it("Check while offline > the held read is not taken for an answer", async () => {
+    const { user, view, client } = await saveWithNoAnswer();
+    view.unmount();
+    renderPage(client);
+    const check = await screen.findByRole("button", {
+      name: "Check if it was saved",
+    });
+    onlineManager.setOnline(false);
+    try {
+      await user.click(check);
+      expect(
+        await screen.findByText(
+          /still not known whether the save went through/,
+        ),
+      ).toBeTruthy();
+      expect(field("Name").disabled).toBe(true);
+    } finally {
+      onlineManager.setOnline(true);
+    }
+  });
+
+  it("given a refusal > nothing is held: the fields open again", async () => {
+    const user = userEvent.setup();
+    api.save.mockRejectedValue(httpError(403, "Super Admin only."));
+    renderPage();
+    await waitFor(() => expect(field("Name").disabled).toBe(false));
+    await user.type(field("Name"), "!");
+    await user.click(saveButton());
+    await screen.findAllByText(/Super Admin only\./);
+    expect(field("Name").disabled).toBe(false);
   });
 });

@@ -61,27 +61,52 @@ const TEXT_KEYS = [
   "line",
 ] as const satisfies readonly (keyof EditQuestGeneral)[];
 
+/** True when the draft's words and dates differ from the stored quest. */
+function generalTextChanged(
+  draft: EditQuestGeneral,
+  quest: ResponseQuestDate,
+): boolean {
+  const base = generalFromQuest(quest);
+  return TEXT_KEYS.some((key) => draft[key] !== base[key]);
+}
+
 /** True when the draft differs from the quest it was opened from. */
 export function generalChanged(
   draft: EditQuestGeneral,
   quest: ResponseQuestDate,
 ): boolean {
-  const base = generalFromQuest(quest);
   return (
-    TEXT_KEYS.some((key) => draft[key] !== base[key]) ||
-    hasPendingQuestBanner(draft.banners)
+    generalTextChanged(draft, quest) || hasPendingQuestBanner(draft.banners)
   );
 }
 
-/** True when another save moved the stored quest since `base` was read. */
+/**
+ * True when a save stored the quest after `base` was read: a revision went
+ * up. An older copy (a list read that began before the save) never counts,
+ * so it cannot pull the fields back to what was there before.
+ */
 export function questMoved(
   base: ResponseQuestDate,
   latest: ResponseQuestDate,
 ): boolean {
   return (
-    (base.campaign_revision ?? 0) !== (latest.campaign_revision ?? 0) ||
-    (base.config_revision ?? 0) !== (latest.config_revision ?? 0)
+    (latest.campaign_revision ?? 0) > (base.campaign_revision ?? 0) ||
+    (latest.config_revision ?? 0) > (base.config_revision ?? 0)
   );
+}
+
+/**
+ * What a read made after an unclear save says about it: `notSaved` when the
+ * quest has not moved since the save's base; `saved` when it moved and now
+ * holds exactly the words and dates sent; `other` when it moved to something
+ * else, so someone else saved (perhaps as well).
+ */
+export function generalOutcome(
+  sent: { base: ResponseQuestDate; draft: EditQuestGeneral },
+  latest: ResponseQuestDate,
+): "notSaved" | "saved" | "other" {
+  if (!questMoved(sent.base, latest)) return "notSaved";
+  return generalTextChanged(sent.draft, latest) ? "other" : "saved";
 }
 
 export type GeneralField = "name" | "startDate" | "endDate";
@@ -89,9 +114,17 @@ export type GeneralField = "name" | "startDate" | "endDate";
 /** Problems the page can see before sending; the API still checks everything. */
 export function generalProblems(
   draft: EditQuestGeneral,
+  base: ResponseQuestDate,
 ): { field: GeneralField; message: string }[] {
   const problems: { field: GeneralField; message: string }[] = [];
-  if (draft.name.trim().length > QUEST_NAME_MAX) {
+  if (!draft.name.trim() && base.name?.trim()) {
+    // A blank name is sent as no name, which the API reads as "leave it":
+    // clearing it would save nothing and still look saved.
+    problems.push({
+      field: "name",
+      message: "Enter a name. A quest's name can be changed, not removed.",
+    });
+  } else if (draft.name.trim().length > QUEST_NAME_MAX) {
     problems.push({
       field: "name",
       message: `The name is ${QUEST_NAME_MAX} characters at most.`,

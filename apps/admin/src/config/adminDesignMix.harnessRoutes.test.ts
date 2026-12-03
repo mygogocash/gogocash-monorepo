@@ -23,7 +23,7 @@ const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const APP_ROOT = join(SRC, "app");
 const REDESIGN_ROOT = join(SRC, "redesign");
 /** One design-mix call, also as prettier wraps it (`(\n  "piece",\n)`). */
-const PIECE_CALL = /isAdminDesignMixOn\(\s*"([a-z-]+)"\s*,?\s*\)/g;
+const PIECE_CALL = /isAdminDesignMix(?:On|Named)\(\s*"([a-z-]+)"\s*,?\s*\)/g;
 
 type Pinned = { route: string; pieces: readonly string[] };
 
