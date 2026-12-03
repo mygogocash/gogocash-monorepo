@@ -320,6 +320,7 @@
     "@types/yauzl": "^3.4.0",
     "jest": "^30.5.2",
     "oxlint": "^1.94.0",
+    "oxlint-tsgolint": "^7.0.2008",
     "prettier": "^3.10.1",
     "prisma": "7.10.1",
     "source-map-support": "^0.5.21",
