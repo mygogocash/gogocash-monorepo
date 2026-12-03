@@ -83,6 +83,7 @@ export const ADMIN_DESIGN_MIX_PIECES = [
   "quest-home",
   "quest-list",
   "create-quest",
+  "edit-quest",
   "quest-tasks",
   "quest-winners",
   "rank-prizes",

@@ -1,0 +1,442 @@
+// @vitest-environment happy-dom
+/**
+ * Edit quest, General step (leftover-pages canvas board 4): the stored quest
+ * read into the fields, the capability locks, the role gate, and every save
+ * outcome of `PATCH /point/admin-quest/:id/campaign`.
+ */
+import React from "react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import type {
+  QuestEffectiveTasksResponse,
+  QuestMutationCapabilities,
+  ResponseQuestDate,
+} from "@/types/quest";
+
+const api = vi.hoisted(() => ({
+  list: vi.fn(),
+  effective: vi.fn(),
+  save: vi.fn(),
+}));
+
+const perms = vi.hoisted(() => ({
+  apiRole: "superadmin" as string,
+  canMutateGlobal: true,
+}));
+
+vi.mock("@/lib/query/questQueries", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/query/questQueries")>()),
+  fetchAdminQuests: api.list,
+  fetchQuestEffectiveTasks: api.effective,
+  saveQuestCampaign: api.save,
+}));
+
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({
+    can: () => true,
+    canMutateGlobal: perms.canMutateGlobal,
+    apiRole: perms.apiRole,
+  }),
+}));
+
+vi.mock("next/link", () => ({
+  default: ({ children, href, ...props }: React.ComponentProps<"a">) => (
+    <a href={String(href)} {...props}>
+      {children}
+    </a>
+  ),
+}));
+
+import EditQuestPage from "./EditQuestPage";
+
+function quest(over: Partial<ResponseQuestDate> = {}): ResponseQuestDate {
+  return {
+    _id: "q1",
+    name: "GGQ January 2027",
+    quest_type: "ggq",
+    description_th: "ภารกิจเดือนมกราคม",
+    description_en: "January quest",
+    campaign_revision: 3,
+    config_revision: 7,
+    status: "scheduled",
+    __v: 0,
+    createdAt: "2026-11-01T00:00:00.000Z",
+    updatedAt: "2026-11-01T00:00:00.000Z",
+    // 00:00 and 23:59 in Bangkok.
+    start_date: "2026-12-31T17:00:00.000Z",
+    end_date: "2027-01-31T16:59:00.000Z",
+    facebook_page: "https://www.facebook.com/gogocashofficial/",
+    facebook_post: "",
+    line: "undefined",
+    banner_en: "https://media.test/banner-en.png",
+    banner_th: "https://media.test/banner-th.png",
+    sub_banner_en: "https://media.test/sub-en.png",
+    sub_banner_th: "https://media.test/sub-th.png",
+    ...over,
+  };
+}
+
+function caps(
+  over: Partial<QuestMutationCapabilities> = {},
+): QuestEffectiveTasksResponse {
+  return {
+    capabilities: {
+      can_edit_campaign_economics: true,
+      can_edit_task_economics: true,
+      can_edit_rewards: true,
+      can_edit_presentation: true,
+      can_create_revision: false,
+      freeze_reason: null,
+      ...over,
+    },
+  } as unknown as QuestEffectiveTasksResponse;
+}
+
+function httpError(status: number, message: string) {
+  return Object.assign(new Error(message), {
+    isAxiosError: true,
+    response: { status, data: { message }, headers: {} },
+  });
+}
+
+function renderPage(client = makeTestQueryClient()) {
+  return render(
+    <QueryClientProvider client={client}>
+      <main>
+        <EditQuestPage questId="q1" />
+      </main>
+    </QueryClientProvider>,
+  );
+}
+
+function sent(call = 0): Record<string, string> {
+  const form = api.save.mock.calls[call]?.[0] as FormData;
+  const out: Record<string, string> = {};
+  form.forEach((value, key) => {
+    out[key] = typeof value === "string" ? value : `file:${value.name}`;
+  });
+  return out;
+}
+
+const field = (label: string | RegExp) =>
+  screen.getByLabelText(label) as HTMLInputElement;
+const saveButton = () =>
+  screen.getByRole("button", { name: /^(Save|Saving…)$/ }) as HTMLButtonElement;
+
+beforeEach(() => {
+  api.list.mockReset().mockResolvedValue([quest()]);
+  api.effective.mockReset().mockResolvedValue(caps());
+  api.save.mockReset();
+  perms.apiRole = "superadmin";
+  perms.canMutateGlobal = true;
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+describe("EditQuestPage: the stored quest", () => {
+  it("reads the quest into the fields, dates in Bangkok, the kind fixed", async () => {
+    renderPage();
+    await screen.findByRole("form", { name: "General" });
+    expect(field("Name").value).toBe("GGQ January 2027");
+    expect(field("Starts").value).toBe("2027-01-01T00:00");
+    expect(field("Ends").value).toBe("2027-01-31T23:59");
+    expect(field(/^Facebook page/).value).toBe(
+      "https://www.facebook.com/gogocashofficial/",
+    );
+    // An old "undefined" sentinel reads as empty, as in the classic editor.
+    expect(field(/^LINE link/).value).toBe("");
+    expect(screen.getByText(/Kind: GoGoQuest monthly\./)).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toContain(
+      "Edit quest",
+    );
+  });
+
+  it("reads the quest and its capabilities again on every visit", async () => {
+    const client = makeTestQueryClient();
+    const view = renderPage(client);
+    await screen.findByRole("form", { name: "General" });
+    await waitFor(() => expect(api.effective).toHaveBeenCalledTimes(1));
+    view.unmount();
+    renderPage(client);
+    await waitFor(() => expect(api.list).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(api.effective).toHaveBeenCalledTimes(2));
+  });
+
+  it("given a quest the list lacks > says so, with the way back", async () => {
+    api.list.mockResolvedValue([quest({ _id: "other" })]);
+    renderPage();
+    expect(
+      await screen.findByText("This quest is not in the list"),
+    ).toBeTruthy();
+    expect(
+      screen
+        .getByRole("link", { name: "Back to the quest list" })
+        .getAttribute("href"),
+    ).toBe("/quest");
+    expect(screen.queryByRole("form", { name: "General" })).toBeNull();
+  });
+
+  it("given a refusal > the server's words, and no Try again", async () => {
+    api.list.mockRejectedValue(httpError(403, "Super Admin only."));
+    renderPage();
+    expect(await screen.findByText(/Super Admin only\./)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /try again/i })).toBeNull();
+  });
+});
+
+describe("EditQuestPage: who can change what", () => {
+  it("given an admin below Super Admin > reads only, asks for no capabilities, no Save", async () => {
+    perms.apiRole = "approver";
+    renderPage();
+    await screen.findByRole("form", { name: "General" });
+    expect(screen.getByText(/Only a Super Admin/)).toBeTruthy();
+    expect(field("Name").disabled).toBe(true);
+    expect(field("Starts").disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+    expect(api.effective).not.toHaveBeenCalled();
+  });
+
+  it("given a country-scoped Super Admin > reads only", async () => {
+    perms.canMutateGlobal = false;
+    renderPage();
+    await screen.findByRole("form", { name: "General" });
+    expect(field("Name").disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+  });
+
+  it("given a started quest > dates and share links locked, the name still open", async () => {
+    api.effective.mockResolvedValue(
+      caps({ can_edit_campaign_economics: false }),
+    );
+    renderPage();
+    await screen.findByText(/dates and share links are locked/);
+    expect(field("Starts").disabled).toBe(true);
+    expect(field("Ends").disabled).toBe(true);
+    expect(field(/^Facebook page/).disabled).toBe(true);
+    expect(field("Name").disabled).toBe(false);
+  });
+
+  it("given frozen presentation > the pictures are locked", async () => {
+    api.effective.mockResolvedValue(caps({ can_edit_presentation: false }));
+    renderPage();
+    await screen.findByText("The pictures are locked for this quest.");
+    const pictures = screen
+      .getByRole("heading", { name: "Pictures" })
+      .closest("section") as HTMLElement;
+    const inputs = pictures.querySelectorAll('input[type="file"]');
+    expect(inputs.length).toBeGreaterThan(0);
+    for (const input of inputs) {
+      expect((input as HTMLInputElement).disabled).toBe(true);
+    }
+    expect(field("Starts").disabled).toBe(false);
+  });
+
+  it("given the capabilities could not be read > nothing can be changed", async () => {
+    api.effective.mockRejectedValue(httpError(500, "Down"));
+    renderPage();
+    await screen.findAllByText(
+      /Could not load what this quest lets you change/,
+    );
+    expect(field("Name").disabled).toBe(true);
+    expect(saveButton().disabled).toBe(true);
+  });
+});
+
+describe("EditQuestPage: Save", () => {
+  it("is off until something changes", async () => {
+    renderPage();
+    await waitFor(() => expect(field("Name").disabled).toBe(false));
+    expect(saveButton().disabled).toBe(true);
+  });
+
+  it("saves the campaign on the opened revisions, reads again, then says so", async () => {
+    const user = userEvent.setup();
+    const savedQuest = quest({
+      name: "GGQ January 2027 v2",
+      campaign_revision: 4,
+    });
+    api.save.mockResolvedValue(savedQuest);
+    renderPage();
+    await waitFor(() => expect(field("Name").disabled).toBe(false));
+    await user.clear(field("Name"));
+    await user.type(field("Name"), "GGQ January 2027 v2");
+    api.list.mockResolvedValue([savedQuest]);
+    const listCalls = api.list.mock.calls.length;
+    await user.click(saveButton());
+
+    const notice = await screen.findByText(/GGQ January 2027 v2 is saved\./);
+    expect(api.save).toHaveBeenCalledTimes(1);
+    expect(sent()).toMatchObject({
+      _id: "q1",
+      campaign_revision: "3",
+      expected_config_revision: "7",
+      name: "GGQ January 2027 v2",
+      start_date: "2026-12-31T17:00:00.000Z",
+      end_date: "2027-01-31T16:59:00.000Z",
+      description_th: "ภารกิจเดือนมกราคม",
+      description_en: "January quest",
+      line: "",
+    });
+    expect(sent().request_key).toMatch(/^quest-media:/);
+    // No picture was picked, so none is sent and the stored ones stay.
+    expect(Object.keys(sent()).some((key) => key.includes("banner"))).toBe(
+      false,
+    );
+    expect(api.list.mock.calls.length).toBeGreaterThan(listCalls);
+    expect(document.activeElement).toBe(notice.closest("[tabindex]"));
+    expect(saveButton().disabled).toBe(true);
+  });
+
+  it("says it worked only after the quest was read again", async () => {
+    const user = userEvent.setup();
+    const savedQuest = quest({
+      name: "GGQ January 2027!",
+      campaign_revision: 4,
+    });
+    api.save.mockResolvedValue(savedQuest);
+    renderPage();
+    await waitFor(() => expect(field("Name").disabled).toBe(false));
+    await user.type(field("Name"), "!");
+    let answer: (value: ResponseQuestDate[]) => void = () => {};
+    api.list.mockImplementation(
+      () =>
+        new Promise<ResponseQuestDate[]>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    await user.click(saveButton());
+    await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(screen.queryByText(/is saved\./)).toBeNull();
+    await act(async () => {
+      answer([savedQuest]);
+    });
+    expect(await screen.findByText(/is saved\./)).toBeTruthy();
+  });
+
+  it("sends once on a double click", async () => {
+    const user = userEvent.setup();
+    let answer: (value: ResponseQuestDate) => void = () => {};
+    api.save.mockImplementation(
+      () =>
+        new Promise<ResponseQuestDate>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    renderPage();
+    await waitFor(() => expect(field("Name").disabled).toBe(false));
+    await user.type(field("Name"), "!");
+    await user.dblClick(saveButton());
+    expect(api.save).toHaveBeenCalledTimes(1);
+    expect(field("Name").disabled).toBe(true);
+    await act(async () => {
+      answer(quest({ name: "GGQ January 2027!", campaign_revision: 4 }));
+    });
+  });
+
+  it("given an end before the start > says why on the field, focuses it, sends nothing", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => expect(field("Ends").disabled).toBe(false));
+    await user.clear(field("Ends"));
+    await user.type(field("Ends"), "2026-12-01T10:00");
+    await user.click(saveButton());
+    expect(
+      screen.getByText("The end time must be after the start time."),
+    ).toBeTruthy();
+    expect(document.activeElement).toBe(field("Ends"));
+    expect(api.save).not.toHaveBeenCalled();
+  });
+
+  it("given no answer > Try again sends the same request key", async () => {
+    const user = userEvent.setup();
+    api.save.mockRejectedValueOnce(new Error("timeout of 30000ms exceeded"));
+    renderPage();
+    await waitFor(() => expect(field("Name").disabled).toBe(false));
+    await user.type(field("Name"), "!");
+    await user.click(saveButton());
+    const retry = await screen.findByRole("button", { name: /try again/i });
+    expect(screen.queryByText(/is saved\./)).toBeNull();
+    api.save.mockResolvedValueOnce(
+      quest({ name: "GGQ January 2027!", campaign_revision: 4 }),
+    );
+    await user.click(retry);
+    await screen.findByText(/is saved\./);
+    expect(api.save).toHaveBeenCalledTimes(2);
+    expect(sent(1).request_key).toBe(sent(0).request_key);
+  });
+
+  it("given a conflict > Reload, then the latest is shown and nothing older is sent", async () => {
+    const user = userEvent.setup();
+    api.save.mockRejectedValue(
+      httpError(409, "The quest changed since you opened it."),
+    );
+    renderPage();
+    await waitFor(() => expect(field("Name").disabled).toBe(false));
+    await user.type(field("Name"), "!");
+    await user.click(saveButton());
+    const reload = await screen.findByRole("button", { name: /reload/i });
+    api.list.mockResolvedValue([
+      quest({ name: "Renamed by someone", campaign_revision: 4 }),
+    ]);
+    await user.click(reload);
+    expect(
+      await screen.findByText(
+        /Someone saved this quest while you were editing/,
+      ),
+    ).toBeTruthy();
+    expect(saveButton().disabled).toBe(true);
+    await user.click(
+      screen.getByRole("button", { name: "Start again from the latest" }),
+    );
+    expect(field("Name").value).toBe("Renamed by someone");
+    await user.type(field("Name"), "?");
+    api.save.mockResolvedValue(quest({ campaign_revision: 5 }));
+    await user.click(saveButton());
+    await waitFor(() => expect(api.save).toHaveBeenCalledTimes(2));
+    expect(sent(1).campaign_revision).toBe("4");
+  });
+
+  it("given someone else's save while nothing is typed > the fields follow it", async () => {
+    const client = makeTestQueryClient();
+    renderPage(client);
+    await waitFor(() => expect(field("Name").disabled).toBe(false));
+    api.list.mockResolvedValue([
+      quest({ name: "Renamed by someone", campaign_revision: 4 }),
+    ]);
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+    await waitFor(() => expect(field("Name").value).toBe("Renamed by someone"));
+    expect(screen.queryByText(/while you were editing/)).toBeNull();
+    expect(saveButton().disabled).toBe(true);
+  });
+
+  it("given a refusal > the server's words, nothing claimed", async () => {
+    const user = userEvent.setup();
+    api.save.mockRejectedValue(httpError(403, "Super Admin only."));
+    renderPage();
+    await waitFor(() => expect(field("Name").disabled).toBe(false));
+    await user.type(field("Name"), "!");
+    await user.click(saveButton());
+    const form = screen.getByRole("form", { name: "General" });
+    expect(await within(form).findByText(/Super Admin only\./)).toBeTruthy();
+    expect(screen.queryByText(/is saved\./)).toBeNull();
+    expect(screen.queryByRole("button", { name: /try again/i })).toBeNull();
+  });
+});
