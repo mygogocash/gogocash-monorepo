@@ -119,13 +119,33 @@ function quest(over: Partial<ResponseQuestDate> = {}): ResponseQuestDate {
 }
 
 /** The capabilities answer in the API's own shape, checked by TypeScript. */
+/** The quest's revision in the fake server's latest list answer. */
+function serverRevision(): number {
+  const settled = [...api.list.mock.settledResults].reverse();
+  for (const result of settled) {
+    if (result.type !== "fulfilled" || !Array.isArray(result.value)) continue;
+    const row = (result.value as ResponseQuestDate[]).find(
+      (item) => item._id === "q1",
+    );
+    if (row) return row.config_revision ?? 0;
+  }
+  return 7;
+}
+
+/**
+ * A capabilities answer in the API's shape. Its `config_revision` is the
+ * fake server's at the moment it is read, so the list and the capabilities
+ * always agree, as one server's would.
+ */
 function caps(
   over: Partial<QuestMutationCapabilities> = {},
 ): QuestEffectiveTasksResponse {
   return {
     contract_version: 1,
     quest_id: "q1",
-    config_revision: 7,
+    get config_revision() {
+      return serverRevision();
+    },
     catalog_source: "canonical",
     stored_task_count: 0,
     effective_task_count: 0,
@@ -649,12 +669,25 @@ describe("EditQuestPage: Rewards, Save", () => {
     await typeAmount(form, 1, "5500");
     await userEvent.click(saveRewards(form));
     const reload = await within(form).findByRole("button", { name: "Reload" });
+    // The first read still returns the copy the save was refused on, so
+    // the conflict stays and Reload is offered again.
     const reads = api.list.mock.calls.length;
     await userEvent.click(reload);
     await waitFor(() =>
       expect(api.list.mock.calls.length).toBeGreaterThan(reads),
     );
+    const still = await within(form).findByText(
+      /still the copy the save was refused on/,
+    );
+    expect(document.activeElement).toBe(still.closest("[tabindex]"));
+    // Once the server answers the newer copy, the conflict clears.
+    api.list.mockResolvedValue([quest({ config_revision: 8 })]);
+    await userEvent.click(within(form).getByRole("button", { name: "Reload" }));
+    await waitFor(() =>
+      expect(within(form).queryByRole("button", { name: "Reload" })).toBeNull(),
+    );
     expect(within(form).queryByText(/Rewards saved/)).toBeNull();
+    expect(api.saveRewards).toHaveBeenCalledTimes(1);
   });
 
   it("given a conflict and Reload's read fails > the conflict stays and says why", async () => {
@@ -1343,6 +1376,9 @@ describe("EditQuestPage: Rewards, review round 5", () => {
       screen.getAllByRole("button", { name: "Read the quest again" })[0]!,
     );
     await waitFor(() => expect(amountBox(form, 1).disabled).toBe(false));
+    // The save's notice stays; the ask to read again goes (#7485 review).
+    expect(within(form).getByText(/Rewards saved/)).toBeTruthy();
+    expect(within(form).queryByText(/does not show this save yet/)).toBeNull();
   });
 
   it("given a head-office Super Admin without quest management > reads the rewards, never saves them", async () => {

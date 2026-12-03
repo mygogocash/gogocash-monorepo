@@ -122,7 +122,11 @@ export default function EditQuestRewardsStep({
   }
   const [attempted, setAttempted] = useState(false);
   const [asking, setAsking] = useState(false);
-  const [done, setDone] = useState<{ key: number; text: string } | null>(null);
+  const [done, setDone] = useState<{
+    key: number;
+    text: string;
+    unread?: string;
+  } | null>(null);
   const [checking, setChecking] = useState(false);
   const [checked, setChecked] = useState<string | null>(null);
   // The save went through but the list could not be read after it: every
@@ -268,11 +272,12 @@ export default function EditQuestRewardsStep({
       if (!readSaw) noteUnread(queryClient, latest._id, saved);
       // The notice says what this save stored, from its own answer: a newer
       // list row may already hold someone else's later change (#7489 review).
+      // The ask to read again is kept apart: it goes once a read has the
+      // save, and the save's own words stay (#7485 review).
       setDone({
         key: clockNow(),
-        text: readSaw
-          ? rewardsSavedWords(saved)
-          : `${rewardsSavedWords(saved)} ${unreadWords(rows !== null)}`,
+        text: rewardsSavedWords(saved),
+        ...(readSaw ? {} : { unread: unreadWords(rows !== null) }),
       });
       setFocusOn("done");
     },
@@ -499,6 +504,17 @@ export default function EditQuestRewardsStep({
       setFocusOn("checked");
       return;
     }
+    // The list must have moved past the copy the save was refused on, or a
+    // Save would be refused the same way: the conflict stays (#7485 review).
+    const row = rows.find((item) => item._id === quest._id);
+    const refusedOn = save.variables?.base;
+    if (refusedOn && (!row || !questMoved(refusedOn, row))) {
+      setChecked(
+        "The quest just read is still the copy the save was refused on, so the change is not saved yet. Reload again in a moment.",
+      );
+      setFocusOn("checked");
+      return;
+    }
     setChecked(null);
     save.reset();
   }
@@ -558,6 +574,7 @@ export default function EditQuestRewardsStep({
               tone="confirmation"
             >
               {done.text}
+              {needsRead && done.unread ? ` ${done.unread}` : null}
             </Notice>
           ) : null}
           <div role="status">
