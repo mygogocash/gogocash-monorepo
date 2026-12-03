@@ -509,6 +509,8 @@ export default function EditQuestRewardsStep({
     setAttempted(false);
     setChecked(null);
     save.reset();
+    // The notice and its button go: the rank list's heading takes focus.
+    document.getElementById(`${idBase}-list`)?.focus();
   }
 
   const when = payoutWhen(quest, draft);

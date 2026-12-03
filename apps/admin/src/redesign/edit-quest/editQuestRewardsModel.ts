@@ -110,12 +110,27 @@ function rowAmount(row: RewardRow): number | null {
  * trailing fraction zeros. Null when it is not a plain decimal.
  */
 function canonicalDecimal(text: string): string | null {
-  const clean = text.replace(/[\s,]/g, "");
+  const clean = plainDecimal(text.replace(/[\s,]/g, ""));
   const match = /^(\d+)(?:\.(\d+))?$/.exec(clean);
   if (!match) return null;
   const whole = (match[1] ?? "").replace(/^0+(?=\d)/, "");
   const fraction = (match[2] ?? "").replace(/0+$/, "");
   return fraction ? `${whole}.${fraction}` : whole;
+}
+
+/**
+ * A number JavaScript wrote in exponent form ("1e-7", "1.5e-8") as plain
+ * decimal digits, moved by text, never through a float (#7489 review).
+ * Other text is returned as it is.
+ */
+function plainDecimal(text: string): string {
+  const match = /^(\d+)(?:\.(\d+))?e([+-]?\d+)$/i.exec(text);
+  if (!match) return text;
+  const digits = `${match[1] ?? ""}${match[2] ?? ""}`;
+  const point = (match[1] ?? "").length + Number(match[3]);
+  if (point <= 0) return `0.${"0".repeat(-point)}${digits}`;
+  if (point >= digits.length) return digits + "0".repeat(point - digits.length);
+  return `${digits.slice(0, point)}.${digits.slice(point)}`;
 }
 
 /**
@@ -195,6 +210,14 @@ export function rewardsProblems(draft: EditQuestRewards): RewardsProblem[] {
     });
   }
   for (const row of draft.rows) {
+    // Putting back saved prizes can push a new one past the last rank.
+    if (row.rank > MAX_RANK) {
+      problems.push({
+        field: `rank-${row.rank}`,
+        message: `Rank ${row.rank} is past the last rank (${MAX_RANK}). Remove it to save.`,
+      });
+      continue;
+    }
     if (rowAmount(row) !== null) continue;
     const parsed = parsePrize(row.text, row.currency);
     problems.push({

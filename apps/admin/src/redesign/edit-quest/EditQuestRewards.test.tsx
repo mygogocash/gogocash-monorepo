@@ -35,6 +35,7 @@ const api = vi.hoisted(() => ({
 }));
 
 const perms = vi.hoisted(() => ({
+  canManage: true,
   apiRole: "superadmin" as string,
   canMutateGlobal: true,
   canChangeGlobalSetting: true,
@@ -51,7 +52,7 @@ vi.mock("@/lib/query/questQueries", async (importOriginal) => ({
 
 vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
-    can: () => true,
+    can: () => perms.canManage,
     canMutateGlobal: perms.canMutateGlobal,
     canChangeGlobalSetting: perms.canChangeGlobalSetting,
     apiRole: perms.apiRole,
@@ -252,6 +253,7 @@ beforeEach(() => {
   api.saveCampaign.mockReset();
   api.saveTasks.mockReset();
   api.saveRewards.mockReset();
+  perms.canManage = true;
   perms.apiRole = "superadmin";
   perms.canMutateGlobal = true;
   perms.canChangeGlobalSetting = true;
@@ -719,6 +721,9 @@ describe("EditQuestPage: Rewards, Save", () => {
       within(form).getByRole("button", { name: "Start again from the latest" }),
     );
     expect(amountBox(form, 1).value).toBe("9000");
+    // The button is gone: focus lands on the rank list's heading (#7489
+    // review).
+    expect(document.activeElement?.tagName).toMatch(/^H[1-6]$/);
   });
 
   it("while the rewards save, the other steps' Save waits too (one write at a time)", async () => {
@@ -876,6 +881,12 @@ describe("EditQuestPage: Rewards, a save with no clear answer", () => {
       ),
     ).toBeTruthy();
     expect(saveOff(form)).toBe(true);
+    // Still held: the Check is drawn, and can be pressed again (#7489
+    // review).
+    const again = within(form).getByRole("button", {
+      name: "Check if the rewards were saved",
+    }) as HTMLButtonElement;
+    expect(again.disabled).toBe(false);
   });
 
   it("given the save answered but the read after it failed > the answer stands", async () => {
@@ -1310,5 +1321,35 @@ describe("EditQuestPage: Rewards, review round 5", () => {
       ),
     ).toBeTruthy();
     expect(amountBox(form, 1).disabled).toBe(true);
+  });
+
+  it("given a head-office Super Admin without quest management > reads the rewards, never saves them", async () => {
+    perms.canManage = false;
+    renderPage();
+    expect(
+      await screen.findByText(
+        "Only a Super Admin with head-office scope can change a quest. You can read it here.",
+      ),
+    ).toBeTruthy();
+    const form = await rewardsForm();
+    await waitFor(() => expect(amountBox(form, 1).value).toBe("5000"));
+    expect(saveOff(form)).toBe(true);
+    expect(api.effective).not.toHaveBeenCalled();
+  });
+
+  it("given capabilities answered for a newer revision than the list > the rewards stay closed until the list catches up", async () => {
+    api.effective.mockResolvedValue({ ...caps(), config_revision: 8 });
+    const client = appClient();
+    renderPage(client);
+    const form = await rewardsForm();
+    await waitFor(() => expect(api.list.mock.calls.length).toBeGreaterThan(1));
+    await act(async () => {});
+    expect(saveOff(form)).toBe(true);
+    expect(amountBox(form, 1).disabled).toBe(true);
+    api.list.mockResolvedValue([quest({ config_revision: 8 })]);
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+    await waitFor(() => expect(amountBox(form, 1).disabled).toBe(false));
   });
 });

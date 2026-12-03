@@ -295,4 +295,42 @@ describe("editQuestRewardsModel", () => {
     ]);
     expect(lockedRankProblem(restored, base, new Set([1, 2]))).toBeNull();
   });
+
+  it("given a stored 1e-7 retyped as 0.0000001 > it travels as stored, never cut to 0 (#7489 review)", () => {
+    const base = quest({
+      rewards: [{ rank: 1, reward: 0.0000001, currency: "THB" }],
+    });
+    const draft = rewardsFromQuest(base);
+    const retyped = {
+      ...draft,
+      rows: draft.rows.map((row) => ({ ...row, text: "0.0000001" })),
+    };
+    expect(draftPrizes(retyped)?.[0]).toMatchObject({ reward: 0.0000001 });
+    expect(rewardsChanged(retyped, base)).toBe(false);
+  });
+
+  it("putting back saved prizes past the last rank > says so on that rank (#7489 review)", () => {
+    const base = quest({
+      rewards: [
+        { rank: 1, reward: 500, currency: "THB" },
+        { rank: 100, reward: 1, currency: "THB" },
+      ],
+    });
+    const edited = withNewRank(withoutRow(rewardsFromQuest(base), 1));
+    const typed = {
+      ...edited,
+      rows: edited.rows.map((row) =>
+        row.stored === null ? { ...row, text: "5" } : row,
+      ),
+    };
+    const restored = withSavedRanksRestored(typed, base, new Set([1, 100]));
+    expect(restored.rows.map((row) => row.rank)).toEqual([1, 100, 101]);
+    expect(rewardsProblems(restored)).toEqual([
+      {
+        field: "rank-101",
+        message: "Rank 101 is past the last rank (100). Remove it to save.",
+      },
+    ]);
+    expect(rewardsProblems(withoutRow(restored, 101))).toEqual([]);
+  });
 });
