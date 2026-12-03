@@ -45,11 +45,15 @@ import { describeError } from "../ui/errorCases";
 import { isRefusal } from "../ui/refusal";
 import EditQuestTasksStep, { EDIT_QUEST_WRITES } from "./EditQuestTasks";
 import {
+  heldNoticeShown,
+  noteUnread,
   noteWriteFailure,
+  readQuests,
   readQuestsAgain,
   releaseWrite,
   settleWrites,
   useHeldWrite,
+  useNeedsRead,
   type HeldWrite,
 } from "./editQuestHeld";
 import {
@@ -171,15 +175,41 @@ export default function EditQuestPage({ questId }: { questId: string }) {
       />
     );
   } else {
-    const capsPending = mayWrite && capsQ.isPending;
+    // A revisit draws the cached quest at once, but nothing is written from
+    // it until this visit's own reads of the quest and its capabilities
+    // have come back (#7489 review).
+    const listFresh = listQ.isFetchedAfterMount && listQ.isSuccess;
+    const capsPending =
+      mayWrite &&
+      !capsQ.isError &&
+      !(capsQ.isFetchedAfterMount && capsQ.isSuccess);
     const capsError = capsQ.isError ? capsQ.error : null;
     const capsMissing = capsQ.isSuccess && !capsQ.data?.capabilities;
     body = (
       <>
+        {listQ.isError ? (
+          isRefusal(listQ.error) ? (
+            <RefusalLine
+              error={listQ.error}
+              about="Could not read the quest again."
+            />
+          ) : (
+            <StateBlock
+              variant="read"
+              what="the quest"
+              shape="lines"
+              count={1}
+              label="Reading the quest again"
+              error={listQ.isFetching ? null : listQ.error}
+              onRetry={() => void listQ.refetch()}
+            />
+          )
+        ) : null}
         <GeneralEditor
           key={quest._id}
           quest={quest}
           mayWrite={mayWrite}
+          listFresh={listFresh}
           capsPending={capsPending}
           capsError={capsError}
           capsMissing={capsMissing}
@@ -190,7 +220,11 @@ export default function EditQuestPage({ questId }: { questId: string }) {
           key={`tasks-${quest._id}`}
           quest={quest}
           editable={
-            mayWrite && !capsPending && capsError === null && !capsMissing
+            mayWrite &&
+            listFresh &&
+            !capsPending &&
+            capsError === null &&
+            !capsMissing
           }
           locks={tasksLocks(capsQ.data?.capabilities)}
         />
@@ -210,6 +244,8 @@ export default function EditQuestPage({ questId }: { questId: string }) {
 type EditorProps = {
   quest: ResponseQuestDate;
   mayWrite: boolean;
+  /** This visit's own read of the quest list has come back. */
+  listFresh: boolean;
   capsPending: boolean;
   capsError: unknown;
   capsMissing: boolean;
@@ -222,6 +258,7 @@ type GeneralWrite = HeldWrite<EditQuestGeneral>;
 function GeneralEditor({
   quest,
   mayWrite,
+  listFresh,
   capsPending,
   capsError,
   capsMissing,
@@ -243,25 +280,32 @@ function GeneralEditor({
   );
   const [attempted, setAttempted] = useState(false);
   const [done, setDone] = useState<{ key: number; text: string } | null>(null);
-  // The save went through but the list could not be read after it: the
-  // page offers its own read, which never sends the save again.
-  const [unread, setUnread] = useState<"idle" | "reading" | "failed" | null>(
-    null,
-  );
+  // The save went through but the list could not be read after it: every
+  // write on the quest stays off until a read comes back, and the page
+  // offers its own read, which never sends the save again.
+  const needsRead = useNeedsRead(quest._id);
+  const [reading, setReading] = useState<"reading" | "failed" | null>(null);
+  const [readRefused, setReadRefused] = useState<unknown>(null);
+  const [readDone, setReadDone] = useState(false);
+  // The save landed or not, but the page cannot tell whose picture is
+  // stored now: it keeps the change and says so.
+  const [unsure, setUnsure] = useState(false);
   const [checking, setChecking] = useState(false);
   const [checked, setChecked] = useState<string | null>(null);
-  const [focusOn, setFocusOn] = useState<"done" | "checked" | "stale" | null>(
-    null,
-  );
+  const [focusOn, setFocusOn] = useState<
+    "done" | "checked" | "stale" | "read" | null
+  >(null);
   const doneRef = useRef<HTMLDivElement>(null);
   const checkedRef = useRef<HTMLDivElement>(null);
   const staleRef = useRef<HTMLParagraphElement>(null);
+  const readRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (focusOn === null) return;
     const target = {
       done: doneRef,
       checked: checkedRef,
       stale: staleRef,
+      read: readRef,
     }[focusOn].current;
     // The target can arrive a render later (the stale line waits for the
     // list read to reach the page): keep asking until it is there.
@@ -280,7 +324,8 @@ function GeneralEditor({
     setBase(quest);
     if (!changed) setDraft(generalFromQuest(quest));
   }
-  const stale = moved && changed && ownFieldsMoved && held === null;
+  const stale =
+    (moved && changed && ownFieldsMoved && held === null) || unsure;
 
   const save = useMutation({
     mutationKey: WRITE_KEY,
@@ -315,7 +360,7 @@ function GeneralEditor({
     onMutate: () => {
       setDone(null);
       setChecked(null);
-      setUnread(null);
+      setReadDone(false);
     },
     onError: (error, sent) => noteWriteFailure(sent.base._id, sent, error),
     onSuccess: ({ saved, rows }) => {
@@ -325,7 +370,11 @@ function GeneralEditor({
       setBase(latest);
       setDraft(generalFromQuest(latest));
       setAttempted(false);
-      setUnread(rows ? null : "idle");
+      if (!rows) {
+        setReading(null);
+        setReadRefused(null);
+        noteUnread(queryClient, latest._id);
+      }
       setDone({
         key: Date.now(),
         text: rows
@@ -345,8 +394,9 @@ function GeneralEditor({
       describeError(save.error, { op: "write" }).kind,
     );
   const capsKnown = !capsPending && capsError === null && !capsMissing;
-  const editable = mayWrite && capsKnown;
-  const locked = writing || held !== null || checking || waitingRetry;
+  const editable = mayWrite && capsKnown && listFresh;
+  const locked =
+    writing || held !== null || needsRead || checking || waitingRetry;
   const scheduleOff = !editable || locks.schedule || locked;
   const picturesOff = !editable || locks.pictures || locked;
   const textOff = !editable || locked;
@@ -362,6 +412,7 @@ function GeneralEditor({
     setDraft((current) => ({ ...current, ...next }));
     setDone(null);
     setChecked(null);
+    setReadDone(false);
   }
 
   function submit() {
@@ -375,9 +426,14 @@ function GeneralEditor({
     save.mutate({ step: "general", base, draft });
   }
 
-  /** Sends the held save again, exactly as it went: the same request key. */
+  /**
+   * Sends the held save again, exactly as it went: the same request key.
+   * Only with today's permission, and never over a newer copy someone else
+   * saved or one the page has not read.
+   */
   function sendAgain() {
-    if (checking || writing) return;
+    if (!editable || checking || writing || needsRead) return;
+    if (!heldHere && stale) return;
     const again = heldHere ?? save.variables;
     if (again) save.mutate(again);
   }
@@ -399,10 +455,17 @@ function GeneralEditor({
       setFocusOn("checked");
       return;
     }
+    const latest = rows.find((row) => row._id === write.base._id);
+    if (!latest) {
+      // A read without the quest says nothing about the save: keep it held.
+      setChecked(
+        "The quest was not in the list just read, so it is still not known whether the save went through. Check again in a moment.",
+      );
+      setFocusOn("checked");
+      return;
+    }
     releaseWrite(write.base._id, write);
     save.reset();
-    const latest = rows.find((row) => row._id === write.base._id);
-    if (!latest) return;
     const outcome = generalOutcome(write, latest);
     if (outcome === "saved") {
       setBase(latest);
@@ -415,21 +478,36 @@ function GeneralEditor({
     setBase(write.base);
     setDraft(write.draft);
     if (outcome === "notSaved") {
+      // The read shows the save had not landed when it ran, not that it
+      // never can: a late one moves the revision, so a second save built on
+      // the old one is refused, never applied twice.
       setChecked(
-        "It was not saved. Your changes are still here, and Save sends them.",
+        "Your save was not in the quest just read. Your changes are still here, and Save sends them. If the first save lands meanwhile, the server refuses the second as out of date.",
       );
       setFocusOn("checked");
     } else {
+      setUnsure(outcome === "unsure");
       setFocusOn("stale");
     }
   }
 
   /** Reads the quest after a save whose own read failed; never resends it. */
   async function readAfterSave() {
-    if (unread === "reading") return;
-    setUnread("reading");
-    const rows = await readQuestsAgain(queryClient);
-    setUnread(rows ? null : "failed");
+    if (reading === "reading") return;
+    setReading("reading");
+    const read = await readQuests(queryClient);
+    if (read.rows) {
+      setReading(null);
+      setReadDone(true);
+    } else if (isRefusal(read.error)) {
+      // Reading again cannot change a refusal: say why, with no retry.
+      setReading(null);
+      setReadRefused(read.error);
+    } else {
+      setReading("failed");
+    }
+    // The button goes away on success: focus lands on the words instead.
+    setFocusOn("read");
   }
 
   async function reload() {
@@ -438,6 +516,7 @@ function GeneralEditor({
   }
 
   function startFromLatest() {
+    setUnsure(false);
     setBase(quest);
     setDraft(generalFromQuest(quest));
     setAttempted(false);
@@ -461,23 +540,40 @@ function GeneralEditor({
         </Notice>
       ) : null}
 
-      {unread ? (
-        <div role="status" className="flex flex-col items-start gap-2">
-          <p className="text-ggc-body text-ggc-ink m-0">
-            {unread === "failed"
-              ? "The quest still could not be read. Try again in a moment."
-              : "The quest has not been read since the save. Read it again before the next change."}
-          </p>
+      <div className="flex flex-col items-start gap-2">
+        <div
+          ref={readRef}
+          tabIndex={-1}
+          role="status"
+          className="text-ggc-body text-ggc-ink"
+        >
+          {needsRead
+            ? readRefused !== null
+              ? null
+              : reading === "failed"
+                ? "The quest still could not be read, so nothing can be saved yet. Try again in a moment."
+                : "The quest has not been read since the save. Nothing can be saved until it is read again."
+            : readDone
+              ? "The quest was read again. Changes can be saved."
+              : null}
+        </div>
+        {needsRead && readRefused !== null ? (
+          <RefusalLine
+            error={readRefused}
+            about="Could not read the quest again."
+          />
+        ) : null}
+        {needsRead && readRefused === null ? (
           <Button
             type="button"
             variant="secondary"
-            disabled={unread === "reading"}
+            disabled={reading === "reading"}
             onClick={() => void readAfterSave()}
           >
-            {unread === "reading" ? "Reading…" : "Read the quest again"}
+            {reading === "reading" ? "Reading…" : "Read the quest again"}
           </Button>
-        </div>
-      ) : null}
+        ) : null}
+      </div>
 
       {checked ? (
         <Notice ref={checkedRef} tabIndex={-1} tone="rule">
@@ -644,7 +740,7 @@ function GeneralEditor({
         ))}
       </section>
 
-      {heldHere && !save.isError ? (
+      {heldHere && heldNoticeShown(save.error) ? (
         <div className="flex flex-col items-start gap-2">
           <p role="alert" className="text-ggc-body text-ggc-ink m-0">
             Your last save got no clear answer, so it may have gone through. The
@@ -659,14 +755,16 @@ function GeneralEditor({
             >
               {checking ? "Checking…" : "Check if it was saved"}
             </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={checking || writing}
-              onClick={sendAgain}
-            >
-              Send it again
-            </Button>
+            {editable ? (
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={checking || writing}
+                onClick={sendAgain}
+              >
+                Send it again
+              </Button>
+            ) : null}
           </div>
         </div>
       ) : null}
@@ -679,8 +777,9 @@ function GeneralEditor({
             role="alert"
             className="text-ggc-body text-ggc-ink m-0"
           >
-            Someone else saved this quest while you were editing, and what is
-            stored now is not your change.
+            {unsure
+              ? "The quest has a new picture since your save, and the page cannot tell whether it is yours or someone else's. Your changes are still here. Look at the quest as it is now before saving again."
+              : "Someone else saved this quest while you were editing, and what is stored now is not your change."}
           </p>
           <Button type="button" variant="secondary" onClick={startFromLatest}>
             Start again from the latest
@@ -692,7 +791,7 @@ function GeneralEditor({
         error={save.error}
         op="write"
         about="Could not save the quest."
-        onRetry={sendAgain}
+        onRetry={editable && !stale ? sendAgain : undefined}
         onCheck={() => void checkHeld()}
         onReload={() => void reload()}
       />

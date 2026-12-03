@@ -528,29 +528,109 @@ describe("EditQuestPage: Save", () => {
     expect(saveButton().disabled).toBe(true);
     expect(document.activeElement).toBe(notice.closest("[tabindex]"));
 
-    // Editing does not hide the way to read again; reading never resends.
-    await user.type(field("Name"), "?");
+    // Nothing can be changed or saved until the quest is read again, and
+    // reading never resends.
+    expect(field("Name").disabled).toBe(true);
     const readAgain = screen.getByRole("button", {
       name: "Read the quest again",
     });
     const listCalls = api.list.mock.calls.length;
     await user.click(readAgain);
-    expect(
-      await screen.findByText(/The quest still could not be read/),
-    ).toBeTruthy();
+    const failed = await screen.findByText(/The quest still could not be read/);
+    expect(failed.closest("[role='status']")).not.toBeNull();
+    expect(document.activeElement).toBe(failed.closest("[tabindex]"));
+    expect(saveButton().disabled).toBe(true);
     api.list.mockResolvedValue([
       quest({ name: "GGQ January 2027!", campaign_revision: 4 }),
     ]);
     await user.click(
       screen.getByRole("button", { name: "Read the quest again" }),
     );
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("button", { name: "Read the quest again" }),
-      ).toBeNull(),
-    );
+    // The button goes away: focus lands on the words, not on the page.
+    const read = await screen.findByText(/The quest was read again\./);
+    expect(document.activeElement).toBe(read.closest("[tabindex]"));
+    expect(
+      screen.queryByRole("button", { name: "Read the quest again" }),
+    ).toBeNull();
     expect(api.list.mock.calls.length).toBeGreaterThan(listCalls);
     expect(api.save).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(field("Name").disabled).toBe(false));
+    await user.type(field("Name"), "?");
+    expect(saveButton().disabled).toBe(false);
+  });
+
+  it("given the read after a save refused > the server's words, no retry, writes stay off", async () => {
+    const user = userEvent.setup();
+    api.save.mockResolvedValue(
+      quest({ name: "GGQ January 2027!", campaign_revision: 4 }),
+    );
+    renderPage();
+    await waitFor(() => expect(field("Name").disabled).toBe(false));
+    await user.type(field("Name"), "!");
+    api.list.mockRejectedValue(httpError(503, "Down"));
+    await user.click(saveButton());
+    await screen.findByText(/The quest could not be read again/);
+    api.list.mockRejectedValue(httpError(403, "Your access was removed."));
+    await user.click(
+      screen.getByRole("button", { name: "Read the quest again" }),
+    );
+    expect(
+      (await screen.findAllByText(/Your access was removed\./)).length,
+    ).toBeGreaterThan(0);
+    expect(
+      screen.queryByRole("button", { name: "Read the quest again" }),
+    ).toBeNull();
+    expect(screen.queryByRole("button", { name: /try again/i })).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(field("Name").disabled).toBe(true);
+    expect(saveButton().disabled).toBe(true);
+  });
+
+  it("given the read after a save held offline > writes stay off until a read comes back", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => expect(field("Name").disabled).toBe(false));
+    await user.type(field("Name"), "!");
+    api.save.mockImplementation(async () => {
+      // The save answers, then the connection drops before the read.
+      onlineManager.setOnline(false);
+      return quest({ name: "GGQ January 2027!", campaign_revision: 4 });
+    });
+    try {
+      await user.click(saveButton());
+      await screen.findByText(/The quest could not be read again/);
+      expect(field("Name").disabled).toBe(true);
+      expect(saveButton().disabled).toBe(true);
+    } finally {
+      onlineManager.setOnline(true);
+    }
+    // Back online, the held read goes out; once it is back, writes open.
+    await waitFor(() => expect(field("Name").disabled).toBe(false));
+  });
+
+  it("given a revisit > the cached quest shows, but nothing is written until this visit's read is back", async () => {
+    const client = appClient();
+    const view = renderPage(client);
+    await waitFor(() => expect(field("Name").disabled).toBe(false));
+    view.unmount();
+    let answer: (rows: ResponseQuestDate[]) => void = () => undefined;
+    api.list.mockReturnValueOnce(
+      new Promise<ResponseQuestDate[]>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    renderPage(client);
+    expect(field("Name").value).toBe("GGQ January 2027");
+    // The capabilities are back; the quest's own read is not.
+    await waitFor(() => expect(api.effective).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+    expect(field("Name").disabled).toBe(true);
+    expect(saveButton().disabled).toBe(true);
+    await act(async () => {
+      answer([quest({ name: "Renamed meanwhile", campaign_revision: 4 })]);
+    });
+    await waitFor(() => expect(field("Name").disabled).toBe(false));
+    expect(field("Name").value).toBe("Renamed meanwhile");
   });
 });
 
@@ -603,7 +683,9 @@ describe("EditQuestPage: a save with no clear answer", () => {
     await user.click(
       await screen.findByRole("button", { name: "Check if it was saved" }),
     );
-    const words = await screen.findByText(/It was not saved\./);
+    const words = await screen.findByText(
+      /Your save was not in the quest just read\./,
+    );
     expect(document.activeElement).toBe(words.closest("[tabindex]"));
     await waitFor(() => expect(field("Name").disabled).toBe(false));
     expect(field("Name").value).toBe("GGQ January 2027!");
@@ -676,6 +758,66 @@ describe("EditQuestPage: a save with no clear answer", () => {
     } finally {
       onlineManager.setOnline(true);
     }
+  });
+
+  it("Check, and the list lacks the quest > still held: a missing row says nothing", async () => {
+    const { user, view, client } = await saveWithNoAnswer();
+    view.unmount();
+    renderPage(client);
+    const check = await screen.findByRole("button", {
+      name: "Check if it was saved",
+    });
+    api.list.mockResolvedValue([quest({ _id: "other" })]);
+    await user.click(check);
+    await screen.findByText("This quest is not in the list");
+    // The read settled nothing: once the quest is back, so is the hold.
+    cleanup();
+    api.list.mockResolvedValue([quest()]);
+    renderPage(client);
+    expect(await screen.findByText(/no clear answer/)).toBeTruthy();
+    expect(field("Name").value).toBe("GGQ January 2027!");
+  });
+
+  it("given a refused resend > the first save's Check stays", async () => {
+    const { user, view, client } = await saveWithNoAnswer();
+    view.unmount();
+    renderPage(client);
+    api.save.mockRejectedValueOnce(httpError(403, "Super Admin only."));
+    await user.click(
+      await screen.findByRole("button", { name: "Send it again" }),
+    );
+    await screen.findAllByText(/Super Admin only\./);
+    expect(screen.getByText(/no clear answer/)).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Check if it was saved" }),
+    ).toBeTruthy();
+  });
+
+  it("given the role lost while a save is held > Check stays, no resend", async () => {
+    const { view, client } = await saveWithNoAnswer();
+    // Try again on the error line follows today's permission too.
+    perms.canChangeGlobalSetting = false;
+    const tree = (
+      <QueryClientProvider client={client}>
+        <main>
+          <EditQuestPage questId="q1" />
+        </main>
+      </QueryClientProvider>
+    );
+    view.rerender(tree);
+    expect(screen.queryByRole("button", { name: /try again/i })).toBeNull();
+    // After a revisit the held notice shows; losing the role in place hides
+    // its resend and keeps its Check.
+    perms.canChangeGlobalSetting = true;
+    view.unmount();
+    const again = renderPage(client);
+    await screen.findByRole("button", { name: "Send it again" });
+    perms.canChangeGlobalSetting = false;
+    again.rerender(tree);
+    expect(
+      screen.getByRole("button", { name: "Check if it was saved" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Send it again" })).toBeNull();
   });
 
   it("given a refusal > nothing is held: the fields open again", async () => {
