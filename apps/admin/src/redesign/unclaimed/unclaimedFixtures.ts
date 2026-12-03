@@ -12,7 +12,7 @@ export const MEMBER_A = "64b7f0c2a1e4d5f6a7b8c9d0";
 export const MEMBER_B = "64b7f0c2a1e4d5f6a7b8c9d1";
 
 /** Local noon, so the day reads the same in Bangkok, UTC and Los Angeles. */
-export const ORDERED_AT = "2026-11-20T05:00:00.000Z";
+const ORDERED_AT = "2026-11-20T05:00:00.000Z";
 
 export function claimRef(over: Partial<ClaimRef> = {}): ClaimRef {
   return {
