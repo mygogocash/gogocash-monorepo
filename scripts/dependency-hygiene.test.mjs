@@ -1715,11 +1715,12 @@ function apiDockerfile() {
   return readFileSync(resolve(repoRoot, "apps/api/Dockerfile"), "utf8");
 }
 
-// Where the api build runs. indexOf gives -1 for a line that is gone, and every
-// prune index is greater than -1, so an "after the build" check would pass with
-// no build to come after (#7420).
+// Where the api build runs: the line that starts with the build's RUN, so a
+// comment or another line that only mentions the command does not count. search
+// gives -1 for a line that is gone, and every prune index is greater than -1, so
+// an "after the build" check would pass with no build to come after (#7420).
 function apiBuildLineIndex(dockerfile) {
-  const build = dockerfile.indexOf("RUN npm run build -w gogocash-api");
+  const build = dockerfile.search(/^RUN npm run build -w gogocash-api(?=\s|$)/m);
   assert.ok(build >= 0, "apps/api/Dockerfile has no RUN npm run build -w gogocash-api line");
   return build;
 }

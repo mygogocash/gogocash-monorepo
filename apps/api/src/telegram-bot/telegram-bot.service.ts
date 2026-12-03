@@ -66,9 +66,14 @@ export class TelegramBotService {
     );
   }
 
-  private logSessionCacheError(action: string, error: unknown): void {
-    const reason = error instanceof Error ? error.message : String(error);
-    this.logger.warn(`Telegram login session ${action} failed: ${reason}`);
+  // The warning names the error's class, never its message: a store error can
+  // repeat the key, and the key carries the member's Telegram user ID.
+  private logSessionCacheError(
+    action: 'store' | 'expire' | 'delete',
+    error: unknown,
+  ): void {
+    const kind = error instanceof Error ? error.name : typeof error;
+    this.logger.warn(`Telegram login session ${action} failed (${kind})`);
   }
 
   /**

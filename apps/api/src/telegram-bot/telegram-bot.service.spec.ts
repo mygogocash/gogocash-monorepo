@@ -131,17 +131,24 @@ describe('TelegramBotService login session cache failures', () => {
   // storeLoginSession and deleteLoginSession return void, so no caller awaits
   // their cache calls. Each call handles its own rejection: an unhandled
   // rejection ends the process, and the api registers no handler for one.
-  const failure = new Error('cache unavailable');
+  const telegramUserId = 987654321;
+  const key = `telegram_login_session_${telegramUserId}`;
+  // A store error can repeat the key it was given, and the key carries the
+  // member's Telegram user ID.
+  const storeError = (failedKey: string) =>
+    Object.assign(new Error(`${failedKey} unavailable`), {
+      name: 'CacheStoreError',
+    });
   const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
 
   function makeWithCache({ setFails = false, delFails = false } = {}) {
     const cache = {
       get: jest.fn(async () => undefined),
-      set: jest.fn(async () => {
-        if (setFails) throw failure;
+      set: jest.fn(async (failedKey: string) => {
+        if (setFails) throw storeError(failedKey);
       }),
-      del: jest.fn(async () => {
-        if (delFails) throw failure;
+      del: jest.fn(async (failedKey: string) => {
+        if (delFails) throw storeError(failedKey);
       }),
     };
     const service = new TelegramBotService(
@@ -168,44 +175,55 @@ describe('TelegramBotService login session cache failures', () => {
     warn.mockRestore();
   });
 
-  it('storeLoginSession > given the cache write rejects > then it logs a warning', async () => {
+  // The warning names the error's class, never its message, so no warning may
+  // carry the member's Telegram user ID.
+  function expectNoUserIdLogged() {
+    expect(JSON.stringify(warn.mock.calls)).not.toContain(
+      String(telegramUserId),
+    );
+  }
+
+  it('storeLoginSession > given the cache write rejects > then it logs a warning without the user ID', async () => {
     const { service, cache } = makeWithCache({ setFails: true });
 
-    service.storeLoginSession(42, { telegramUserId: 42, timestamp: 1 });
+    service.storeLoginSession(telegramUserId, { telegramUserId, timestamp: 1 });
     await settle();
 
     expect(cache.set).toHaveBeenCalledTimes(1);
     expect(warn).toHaveBeenCalledWith(
-      'Telegram login session store failed: cache unavailable',
+      'Telegram login session store failed (CacheStoreError)',
     );
+    expectNoUserIdLogged();
   });
 
-  it('storeLoginSession > given the delete an hour later rejects > then it logs a warning', async () => {
+  it('storeLoginSession > given the delete an hour later rejects > then it logs a warning without the user ID', async () => {
     const { service, cache } = makeWithCache({ delFails: true });
 
-    service.storeLoginSession(42, { telegramUserId: 42, timestamp: 1 });
+    service.storeLoginSession(telegramUserId, { telegramUserId, timestamp: 1 });
     await settle();
     expect(cache.del).not.toHaveBeenCalled();
 
     jest.advanceTimersByTime(60 * 60 * 1000);
     await settle();
 
-    expect(cache.del).toHaveBeenCalledWith('telegram_login_session_42');
+    expect(cache.del).toHaveBeenCalledWith(key);
     expect(warn).toHaveBeenCalledTimes(1);
     expect(warn).toHaveBeenCalledWith(
-      'Telegram login session expire failed: cache unavailable',
+      'Telegram login session expire failed (CacheStoreError)',
     );
+    expectNoUserIdLogged();
   });
 
-  it('deleteLoginSession > given the cache delete rejects > then it logs a warning', async () => {
+  it('deleteLoginSession > given the cache delete rejects > then it logs a warning without the user ID', async () => {
     const { service, cache } = makeWithCache({ delFails: true });
 
-    service.deleteLoginSession(42);
+    service.deleteLoginSession(telegramUserId);
     await settle();
 
-    expect(cache.del).toHaveBeenCalledWith('telegram_login_session_42');
+    expect(cache.del).toHaveBeenCalledWith(key);
     expect(warn).toHaveBeenCalledWith(
-      'Telegram login session delete failed: cache unavailable',
+      'Telegram login session delete failed (CacheStoreError)',
     );
+    expectNoUserIdLogged();
   });
 });

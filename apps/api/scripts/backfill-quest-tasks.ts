@@ -129,8 +129,7 @@ async function run(): Promise<void> {
   }
 }
 
-// A failed disconnect is reported the same way as a failed run.
-void run().catch((error: unknown) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+// A failed disconnect stays fatal, as on main: its rejection is left unhandled,
+// so Node prints it and exits 1 at once, even while the driver holds sockets
+// open.
+void run();
