@@ -43,12 +43,12 @@ import RefusalLine from "../ui/RefusalLine";
 import StateBlock from "../ui/StateBlock";
 import { describeError } from "../ui/errorCases";
 import { isRefusal } from "../ui/refusal";
+import EditQuestReadAgain from "./EditQuestReadAgain";
 import EditQuestTasksStep, { EDIT_QUEST_WRITES } from "./EditQuestTasks";
 import {
   heldNoticeShown,
   noteUnread,
   noteWriteFailure,
-  readQuests,
   readQuestsAgain,
   releaseWrite,
   settleWrites,
@@ -205,6 +205,7 @@ export default function EditQuestPage({ questId }: { questId: string }) {
             />
           )
         ) : null}
+        <EditQuestReadAgain questId={quest._id} />
         <GeneralEditor
           key={quest._id}
           quest={quest}
@@ -284,28 +285,23 @@ function GeneralEditor({
   // write on the quest stays off until a read comes back, and the page
   // offers its own read, which never sends the save again.
   const needsRead = useNeedsRead(quest._id);
-  const [reading, setReading] = useState<"reading" | "failed" | null>(null);
-  const [readRefused, setReadRefused] = useState<unknown>(null);
-  const [readDone, setReadDone] = useState(false);
   // The save landed or not, but the page cannot tell whose picture is
   // stored now: it keeps the change and says so.
   const [unsure, setUnsure] = useState(false);
   const [checking, setChecking] = useState(false);
   const [checked, setChecked] = useState<string | null>(null);
-  const [focusOn, setFocusOn] = useState<
-    "done" | "checked" | "stale" | "read" | null
-  >(null);
+  const [focusOn, setFocusOn] = useState<"done" | "checked" | "stale" | null>(
+    null,
+  );
   const doneRef = useRef<HTMLDivElement>(null);
   const checkedRef = useRef<HTMLDivElement>(null);
   const staleRef = useRef<HTMLParagraphElement>(null);
-  const readRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (focusOn === null) return;
     const target = {
       done: doneRef,
       checked: checkedRef,
       stale: staleRef,
-      read: readRef,
     }[focusOn].current;
     // The target can arrive a render later (the stale line waits for the
     // list read to reach the page): keep asking until it is there.
@@ -360,7 +356,6 @@ function GeneralEditor({
     onMutate: () => {
       setDone(null);
       setChecked(null);
-      setReadDone(false);
     },
     onError: (error, sent) => noteWriteFailure(sent.base._id, sent, error),
     onSuccess: ({ saved, rows }) => {
@@ -370,11 +365,7 @@ function GeneralEditor({
       setBase(latest);
       setDraft(generalFromQuest(latest));
       setAttempted(false);
-      if (!rows) {
-        setReading(null);
-        setReadRefused(null);
-        noteUnread(queryClient, latest._id);
-      }
+      if (!rows) noteUnread(queryClient, latest._id);
       setDone({
         key: Date.now(),
         text: rows
@@ -412,7 +403,6 @@ function GeneralEditor({
     setDraft((current) => ({ ...current, ...next }));
     setDone(null);
     setChecked(null);
-    setReadDone(false);
   }
 
   function submit() {
@@ -491,25 +481,6 @@ function GeneralEditor({
     }
   }
 
-  /** Reads the quest after a save whose own read failed; never resends it. */
-  async function readAfterSave() {
-    if (reading === "reading") return;
-    setReading("reading");
-    const read = await readQuests(queryClient);
-    if (read.rows) {
-      setReading(null);
-      setReadDone(true);
-    } else if (isRefusal(read.error)) {
-      // Reading again cannot change a refusal: say why, with no retry.
-      setReading(null);
-      setReadRefused(read.error);
-    } else {
-      setReading("failed");
-    }
-    // The button goes away on success: focus lands on the words instead.
-    setFocusOn("read");
-  }
-
   async function reload() {
     await readQuestsAgain(queryClient);
     save.reset();
@@ -539,41 +510,6 @@ function GeneralEditor({
           {done.text}
         </Notice>
       ) : null}
-
-      <div className="flex flex-col items-start gap-2">
-        <div
-          ref={readRef}
-          tabIndex={-1}
-          role="status"
-          className="text-ggc-body text-ggc-ink"
-        >
-          {needsRead
-            ? readRefused !== null
-              ? null
-              : reading === "failed"
-                ? "The quest still could not be read, so nothing can be saved yet. Try again in a moment."
-                : "The quest has not been read since the save. Nothing can be saved until it is read again."
-            : readDone
-              ? "The quest was read again. Changes can be saved."
-              : null}
-        </div>
-        {needsRead && readRefused !== null ? (
-          <RefusalLine
-            error={readRefused}
-            about="Could not read the quest again."
-          />
-        ) : null}
-        {needsRead && readRefused === null ? (
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={reading === "reading"}
-            onClick={() => void readAfterSave()}
-          >
-            {reading === "reading" ? "Reading…" : "Read the quest again"}
-          </Button>
-        ) : null}
-      </div>
 
       {checked ? (
         <Notice ref={checkedRef} tabIndex={-1} tone="rule">
