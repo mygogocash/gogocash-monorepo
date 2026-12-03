@@ -37,6 +37,11 @@ import { useAddressView } from "../ui/useAddressView";
 import RecordTestOrderForm from "./RecordTestOrderForm";
 import TestOrderPanel, { type ResultSave } from "./TestOrderPanel";
 import {
+  noteWriteFailure,
+  settleWrites,
+  useUnsettledWrites,
+} from "./testOrdersUnsettled";
+import {
   countScope,
   loggedWords,
   phoneWords,
@@ -50,6 +55,9 @@ import {
 
 const TEST_ORDERS_QUERY_KEY = ["conversion", "test-orders"] as const;
 /** One write at a time on this page, across both forms and remounts. */
+const UNSETTLED_WORDS =
+  "A save got no clear answer, so it may have been saved. Writes stay off until the log is read again: check the log first.";
+
 const WRITE_KEY = ["conversion", "test-orders", "write"] as const;
 
 const TITLE = "Test orders";
@@ -77,13 +85,23 @@ export default function TestOrdersPage() {
   const address = useAddressView();
   const { openRecord, closeRecord, dropRecord } = address;
 
-  const [done, setDone] = useState<{ key: number; text: string } | null>(null);
+  const [done, setDone] = useState<{
+    key: number;
+    text: string;
+    /** False when a panel opened since now holds focus: it is only read out. */
+    focus: boolean;
+  } | null>(null);
   // A save empties the form or closes the panel, so focus moves to the
-  // message, which also reads it out (never to the page body).
+  // message, which also reads it out (never to the page body). A panel
+  // opened while the save ran keeps its focus (#7481 review).
   const doneRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (done) doneRef.current?.focus();
+    if (done?.focus) doneRef.current?.focus();
   }, [done]);
+  const openIdRef = useRef(address.openId);
+  useEffect(() => {
+    openIdRef.current = address.openId;
+  }, [address.openId]);
 
   const query = useQuery({
     queryKey: TEST_ORDERS_QUERY_KEY,
@@ -94,8 +112,26 @@ export default function TestOrdersPage() {
   });
 
   const writing = useIsMutating({ mutationKey: WRITE_KEY }) > 0;
+  // A write with no clear answer keeps every write off until the log is read
+  // again, across remounts too (#7481 review).
+  const unsettled = useUnsettledWrites();
+  const locked = writing || unsettled;
   const reread = () =>
     queryClient.invalidateQueries({ queryKey: TEST_ORDERS_QUERY_KEY });
+  /** Check first: read the log again, and only then unlock and clear the line. */
+  async function checkLog(clear: () => void) {
+    try {
+      await queryClient.refetchQueries(
+        { queryKey: TEST_ORDERS_QUERY_KEY, type: "active" },
+        { throwOnError: true },
+      );
+    } catch {
+      // The list's own error line says the read failed; writes stay off.
+      return;
+    }
+    settleWrites();
+    clear();
+  }
 
   const record = useMutation({
     mutationKey: WRITE_KEY,
@@ -106,7 +142,13 @@ export default function TestOrdersPage() {
       return row;
     },
     onMutate: () => setDone(null),
-    onSuccess: (row) => setDone({ key: Date.now(), text: recordedWords(row) }),
+    onError: noteWriteFailure,
+    onSuccess: (row) =>
+      setDone({
+        key: Date.now(),
+        text: recordedWords(row),
+        focus: openIdRef.current === null,
+      }),
   });
 
   const setResult = useMutation({
@@ -122,15 +164,23 @@ export default function TestOrdersPage() {
       return row;
     },
     onMutate: () => setDone(null),
+    onError: noteWriteFailure,
     onSuccess: (row) => {
-      setDone({ key: Date.now(), text: resultSavedWords(row) });
+      const current = openIdRef.current;
+      setDone({
+        key: Date.now(),
+        text: resultSavedWords(row),
+        // Its own panel closes, so focus goes to the message; a panel
+        // opened since keeps it.
+        focus: current === null || current === row.id,
+      });
       // Only the panel of the saved order closes: one opened since stays.
       dropRecord(row.id);
     },
   });
 
   async function recordOrder(input: RecordTrackingTestOrderInput) {
-    if (writing) return false;
+    if (locked) return false;
     try {
       await record.mutateAsync(input);
       return true;
@@ -215,17 +265,31 @@ export default function TestOrdersPage() {
           {done.text}
         </Notice>
       ) : null}
+      {unsettled && canWrite ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <Notice tone="rule">{UNSETTLED_WORDS}</Notice>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() =>
+              void checkLog(() => {
+                record.reset();
+                setResult.reset();
+              })
+            }
+          >
+            Read the log again
+          </Button>
+        </div>
+      ) : null}
       {rows ? <ResultTotals rows={rows} /> : null}
       {canWrite ? (
         <RecordTestOrderForm
           onRecord={recordOrder}
-          locked={writing}
+          locked={locked}
           saving={record.isPending}
           error={record.error}
-          onCheck={() => {
-            record.reset();
-            void reread();
-          }}
+          onCheck={() => void checkLog(record.reset)}
         />
       ) : null}
       {body}
@@ -237,19 +301,16 @@ export default function TestOrdersPage() {
             canSet={canWrite}
             onClose={closeRecord}
             onSave={(input) => {
-              if (!writing) setResult.mutate(input);
+              if (!locked) setResult.mutate(input);
             }}
-            locked={writing}
+            locked={locked}
             saving={
               setResult.isPending && setResult.variables?.id === openRow.id
             }
             error={
               setResult.variables?.id === openRow.id ? setResult.error : null
             }
-            onCheck={() => {
-              setResult.reset();
-              void reread();
-            }}
+            onCheck={() => void checkLog(setResult.reset)}
           />
         ) : null}
       </DetailPanelDock>

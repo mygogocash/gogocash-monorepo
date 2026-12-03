@@ -45,6 +45,7 @@ vi.mock(
 
 import { address, startAt } from "../testing/addressHistory";
 import TestOrdersPage from "./TestOrdersPage";
+import { settleWrites } from "./testOrdersUnsettled";
 
 // Local noon: the same day and time on every clock the tests run on.
 const NOON_03 = new Date(2026, 11, 3, 12, 0).toISOString();
@@ -134,6 +135,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  // The no-clear-answer lock outlives the page on purpose; tests start clean.
+  settleWrites();
 });
 
 async function logRow(shop: string) {
@@ -394,6 +397,69 @@ describe("TestOrdersPage: Record a test order", () => {
     ).toBe("Big C");
     expect(document.activeElement).not.toBe(document.body);
   });
+
+  it("given no clear answer > writes stay off, across a revisit, until the log is read again", async () => {
+    api.record.mockRejectedValue(httpError(502, "Bad gateway"));
+    const client = makeTestQueryClient();
+    const view = render(
+      <QueryClientProvider client={client}>
+        <TestOrdersPage />
+      </QueryClientProvider>,
+    );
+    const form = await fillRequired();
+    const save = () =>
+      within(
+        screen.getByRole("form", { name: "Record a test order" }),
+      ).getByRole("button", { name: "Save test order" }) as HTMLButtonElement;
+    await userEvent.click(save());
+    expect(await within(form).findByRole("alert")).toBeTruthy();
+    // It may have been saved: a second press could add the order twice.
+    expect(save().disabled).toBe(true);
+    await userEvent.click(save());
+    expect(api.record).toHaveBeenCalledTimes(1);
+
+    // Leaving and coming back does not unlock it.
+    view.unmount();
+    render(
+      <QueryClientProvider client={client}>
+        <TestOrdersPage />
+      </QueryClientProvider>,
+    );
+    const again = await screen.findByRole("button", {
+      name: "Read the log again",
+    });
+    await screen.findByRole("table", { name: "Test orders" });
+    expect(save().disabled).toBe(true);
+
+    // A failed read keeps it locked; a good one unlocks.
+    api.list.mockRejectedValueOnce(httpError(503, "Down"));
+    await userEvent.click(again);
+    expect(save().disabled).toBe(true);
+    const calls = api.list.mock.calls.length;
+    await userEvent.click(
+      screen.getByRole("button", { name: "Read the log again" }),
+    );
+    await waitFor(() => expect(save().disabled).toBe(false));
+    expect(api.list.mock.calls.length).toBeGreaterThan(calls);
+    expect(
+      screen.queryByRole("button", { name: "Read the log again" }),
+    ).toBeNull();
+  });
+
+  it("given a refusal > nothing was saved, so writes stay on", async () => {
+    api.record.mockRejectedValue(httpError(403, "Head office only."));
+    renderPage();
+    const form = await fillRequired();
+    const save = within(form).getByRole("button", {
+      name: "Save test order",
+    }) as HTMLButtonElement;
+    await userEvent.click(save);
+    expect(await within(form).findByText(/Head office only\./)).toBeTruthy();
+    expect(save.disabled).toBe(false);
+    expect(
+      screen.queryByRole("button", { name: "Read the log again" }),
+    ).toBeNull();
+  });
 });
 
 describe("TestOrdersPage: Set result", () => {
@@ -524,6 +590,93 @@ describe("TestOrdersPage: Set result", () => {
     expect(
       (within(stillB).getByLabelText("Result") as HTMLSelectElement).value,
     ).toBe("not_tracked");
+    // A's message is read out, but focus stays in B.
+    expect(stillB.contains(document.activeElement)).toBe(true);
+  });
+
+  it("given the order changed under an untouched panel > the panel follows it", async () => {
+    const client = makeTestQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <TestOrdersPage />
+      </QueryClientProvider>,
+    );
+    const panel = await openPanel("Lazada TH");
+    api.list.mockResolvedValue([
+      order({ result: "tracked", conversionId: "90512233" }),
+      SHOPEE,
+      AGODA,
+    ]);
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+    await waitFor(() =>
+      expect(
+        (within(panel).getByLabelText(/Partner record id/) as HTMLInputElement)
+          .value,
+      ).toBe("90512233"),
+    );
+    expect(
+      (within(panel).getByLabelText("Result") as HTMLSelectElement).value,
+    ).toBe("tracked");
+    expect(
+      (
+        within(panel).getByRole("button", {
+          name: "Save result",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+  });
+
+  it("given the order changed under an edit > no save until the admin starts from the latest, and the new link is kept", async () => {
+    api.update.mockResolvedValue(
+      order({ result: "not_tracked", conversionId: "90512233" }),
+    );
+    const client = makeTestQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <TestOrdersPage />
+      </QueryClientProvider>,
+    );
+    const panel = await openPanel("Lazada TH");
+    await userEvent.selectOptions(
+      within(panel).getByLabelText("Result"),
+      "not_tracked",
+    );
+    // Another admin links the order meanwhile.
+    api.list.mockResolvedValue([
+      order({ conversionId: "90512233" }),
+      SHOPEE,
+      AGODA,
+    ]);
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+    expect(
+      await within(panel).findByText(
+        /This order changed while you were editing/,
+      ),
+    ).toBeTruthy();
+    const save = within(panel).getByRole("button", {
+      name: "Save result",
+    }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    await userEvent.click(
+      within(panel).getByRole("button", {
+        name: "Start again from the latest",
+      }),
+    );
+    expect(
+      (within(panel).getByLabelText(/Partner record id/) as HTMLInputElement)
+        .value,
+    ).toBe("90512233");
+    await userEvent.selectOptions(
+      within(panel).getByLabelText("Result"),
+      "not_tracked",
+    );
+    await userEvent.click(save);
+    // The untouched link is left out, so the other admin's link stays.
+    expect(api.update).toHaveBeenCalledWith("t1", { result: "not_tracked" });
   });
 
   it("while a result save runs > Save test order waits too (one write at a time)", async () => {

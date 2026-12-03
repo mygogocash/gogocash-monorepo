@@ -66,15 +66,36 @@ export default function TestOrderPanel({
   onCheck,
 }: Props) {
   const idBase = useId();
+  // Edits are judged against the order as it was when the panel opened, so a
+  // re-read that brings another admin's change never turns an untouched
+  // field into a write (#7481 review).
+  const [base, setBase] = useState(row);
   const [choice, setChoice] = useState<TrackingTestOrderResult>(row.result);
   const [recordId, setRecordId] = useState(row.conversionId ?? "");
   const [problem, setProblem] = useState<string | null>(null);
-  const change = partnerRecordChange(row, recordId);
-  const unchanged = choice === row.result && change.kind === "keep";
+  const change = partnerRecordChange(base, recordId);
+  const unchanged = choice === base.result && change.kind === "keep";
+  const moved = rowMoved(base, row);
+  if (moved && unchanged) {
+    // Nothing typed yet: follow the order as it is now.
+    setBase(row);
+    setChoice(row.result);
+    setRecordId(row.conversionId ?? "");
+  }
+  // Something typed, and the order changed under it: saving waits until the
+  // admin starts again from the latest.
+  const stale = moved && !unchanged;
   const recordField = `${idBase}-record`;
 
+  function startFromLatest() {
+    setBase(row);
+    setChoice(row.result);
+    setRecordId(row.conversionId ?? "");
+    setProblem(null);
+  }
+
   function save() {
-    if (locked || unchanged) return;
+    if (locked || unchanged || stale) return;
     if (change.kind === "invalid") {
       setProblem("The partner record id is 1 to 16 digits.");
       document.getElementById(recordField)?.focus();
@@ -116,7 +137,7 @@ export default function TestOrderPanel({
             <Button
               type="button"
               variant="primary"
-              disabled={locked || unchanged}
+              disabled={locked || unchanged || stale}
               onClick={save}
             >
               {saving ? "Saving…" : "Save result"}
@@ -199,6 +220,20 @@ export default function TestOrderPanel({
                 setProblem(null);
               }}
             />
+            {stale ? (
+              <div className="flex flex-col items-start gap-2">
+                <p role="alert" className="text-ggc-body text-ggc-ink m-0">
+                  {staleWords(row)}
+                </p>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={startFromLatest}
+                >
+                  Start again from the latest
+                </Button>
+              </div>
+            ) : null}
             <ErrorLine
               error={error}
               op="write"
@@ -220,4 +255,19 @@ export default function TestOrderPanel({
       )}
     </DetailPanel>
   );
+}
+
+/** The order's result or partner record changed since the panel opened. */
+function rowMoved(base: TrackingTestOrder, row: TrackingTestOrder): boolean {
+  return (
+    base.result !== row.result ||
+    (base.conversionId ?? null) !== (row.conversionId ?? null)
+  );
+}
+
+function staleWords(row: TrackingTestOrder): string {
+  const link = row.conversionId
+    ? `partner record ${row.conversionId}`
+    : "no partner record";
+  return `This order changed while you were editing: it is now ${resultWords(row.result)}, with ${link}. Your changes were not saved.`;
 }
