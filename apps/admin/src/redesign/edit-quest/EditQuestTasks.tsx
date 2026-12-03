@@ -1,0 +1,799 @@
+"use client";
+
+import {
+  keepPreviousData,
+  useIsMutating,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+
+import type { TaskDraft } from "@/components/quest/questTaskEditor";
+import { getMembershipTiers } from "@/lib/api/adminModulesApi";
+import { getOfferDisplayName, type OfferLike } from "@/lib/offerDisplay";
+import { fetchOffersList, offersListQueryKey } from "@/lib/query/offersQueries";
+import {
+  questEffectiveTasksQueryKey,
+  questListQueryKey,
+  saveQuestTasks,
+} from "@/lib/query/questQueries";
+import type { QuestTaskType, ResponseQuestDate } from "@/types/quest";
+
+import BilingualFields from "../ui/BilingualFields";
+import Button from "../ui/Button";
+import ErrorLine from "../ui/ErrorLine";
+import FormField from "../ui/FormField";
+import Notice from "../ui/Notice";
+import SortableList from "../ui/SortableList";
+import StateBlock from "../ui/StateBlock";
+import StatusPill from "../ui/StatusPill";
+import { questMoved } from "./editQuestModel";
+import {
+  CAP_MAX_WORDS,
+  TASK_TYPES,
+  TASK_TYPE_WORDS,
+  brandWords,
+  changeTaskType,
+  customerWords,
+  hasProblems,
+  newTaskDraft,
+  storedTaskOffers,
+  tasksChanged,
+  tasksFromQuest,
+  tasksProblems,
+  tasksSaveInput,
+  tasksSavedWords,
+  type EditQuestTasks,
+  type TasksField,
+  type TasksLocks,
+} from "./editQuestTasksModel";
+
+/** Every Edit quest write shares this prefix: one write at a time on the page. */
+export const EDIT_QUEST_WRITES = ["quest", "edit"] as const;
+const WRITE_KEY = [...EDIT_QUEST_WRITES, "tasks", "write"] as const;
+const WORDING_MAX = 140;
+
+type Props = {
+  quest: ResponseQuestDate;
+  editable: boolean;
+  locks: TasksLocks;
+  onReread: () => Promise<unknown>;
+};
+
+/** Spend in THB as typed ("1000.5") to whole satang, or NaN when it is not money. */
+function satangOf(text: string): number {
+  const match = /^(\d{1,9})(?:\.(\d{1,2}))?$/.exec(text.trim());
+  if (!match) return Number.NaN;
+  return Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0"));
+}
+
+function bahtText(minor: number | undefined): string {
+  if (minor === undefined || !Number.isSafeInteger(minor) || minor < 0) {
+    return "";
+  }
+  const whole = Math.trunc(minor / 100);
+  const part = minor % 100;
+  return part === 0
+    ? String(whole)
+    : `${whole}.${String(part).padStart(2, "0")}`;
+}
+
+/**
+ * Edit quest, Tasks step (board 4, step 2). Saves
+ * `PATCH /point/admin-quest/:id/tasks` (`@Roles('superadmin')`) with the
+ * whole task list, the audience and the per-user caps, on the config
+ * revision the edit started from.
+ */
+export default function EditQuestTasksStep({
+  quest,
+  editable,
+  locks,
+  onReread,
+}: Props) {
+  const queryClient = useQueryClient();
+  const idBase = useId();
+  const [base, setBase] = useState(quest);
+  const [draft, setDraft] = useState<EditQuestTasks>(() =>
+    tasksFromQuest(quest),
+  );
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [attempted, setAttempted] = useState(false);
+  const [done, setDone] = useState<{ key: number; text: string } | null>(null);
+  const doneRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (done) doneRef.current?.focus();
+  }, [done]);
+
+  const changed = tasksChanged(draft, base);
+  const moved = questMoved(base, quest);
+  // A save that left the tasks, audience and caps as they were (General's own,
+  // say) moves only the revisions: the edit carries on from the latest. New
+  // dates rotate the task keys, which counts as a move.
+  const ownFieldsMoved = tasksChanged(tasksFromQuest(base), quest);
+  if (moved && (!changed || !ownFieldsMoved)) {
+    setBase(quest);
+    if (!changed) setDraft(tasksFromQuest(quest));
+  }
+  const stale = moved && changed && ownFieldsMoved;
+
+  const writing = useIsMutating({ mutationKey: EDIT_QUEST_WRITES }) > 0;
+  const tasksOff = !editable || locks.tasks || writing;
+  const eligibilityOff = !editable || locks.eligibility || writing;
+
+  const [brandSearch, setBrandSearch] = useState("");
+  const brandPickerOpen = draft.tasks.some(
+    (task) => task.clientId === openId && task.task_type === "brand_purchase",
+  );
+  const offersQuery = {
+    search: brandSearch.trim(),
+    limit: 100,
+    page: 1,
+    country: "",
+  };
+  const offersQ = useQuery({
+    queryKey: offersListQueryKey(offersQuery),
+    queryFn: () => fetchOffersList(offersQuery),
+    // Only while a brand task is open: the stored tasks carry their own names.
+    enabled: editable && !locks.tasks && brandPickerOpen,
+    staleTime: 30_000,
+    placeholderData: keepPreviousData,
+  });
+  const tiersQ = useQuery({
+    queryKey: ["admin", "membership", "tiers", "quest-audience"],
+    queryFn: getMembershipTiers,
+    enabled: draft.audience === "membership_tiers",
+    staleTime: 30_000,
+  });
+
+  // Names for every brand the page knows: the stored tasks' own, then the list.
+  const offers = useMemo(() => {
+    const map = new Map<string, OfferLike>(storedTaskOffers(base));
+    for (const offer of offersQ.data?.data ?? []) map.set(offer._id, offer);
+    return map;
+  }, [base, offersQ.data]);
+
+  const problems = tasksProblems(draft, offers);
+  const fieldProblem = (field: TasksField) =>
+    attempted
+      ? (problems.fields.find((p) => p.field === field)?.message ?? null)
+      : null;
+  const fieldId = (field: TasksField) => `${idBase}-${field}`;
+
+  const save = useMutation({
+    mutationKey: WRITE_KEY,
+    mutationFn: async (from: ResponseQuestDate) => {
+      const saved = await saveQuestTasks(
+        from._id,
+        tasksSaveInput(from, draft, offers),
+      );
+      // The list and what the quest lets you change are read again first.
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: questListQueryKey }),
+        queryClient.invalidateQueries({
+          queryKey: questEffectiveTasksQueryKey(from._id),
+        }),
+      ]);
+      return saved;
+    },
+    onMutate: () => setDone(null),
+    onSuccess: (saved) => {
+      const latest =
+        queryClient
+          .getQueryData<ResponseQuestDate[]>(questListQueryKey)
+          ?.find((row) => row._id === saved._id) ?? saved;
+      setBase(latest);
+      setDraft(tasksFromQuest(latest));
+      setOpenId(null);
+      setAttempted(false);
+      setDone({ key: Date.now(), text: tasksSavedWords(latest) });
+    },
+  });
+
+  function patch(next: Partial<EditQuestTasks>) {
+    setDraft((current) => ({ ...current, ...next }));
+    setDone(null);
+  }
+
+  function patchTask(clientId: string, next: TaskDraft) {
+    setDraft((current) => ({
+      ...current,
+      tasks: current.tasks.map((task) =>
+        task.clientId === clientId ? next : task,
+      ),
+    }));
+    setDone(null);
+  }
+
+  function addTask() {
+    const task = newTaskDraft();
+    patch({ tasks: [...draft.tasks, task] });
+    setOpenId(task.clientId);
+  }
+
+  function removeTask(clientId: string) {
+    patch({ tasks: draft.tasks.filter((task) => task.clientId !== clientId) });
+    if (openId === clientId) setOpenId(null);
+    // The row and its buttons are gone: the list's heading takes focus.
+    document.getElementById(`${idBase}-list`)?.focus();
+  }
+
+  function submit() {
+    if (!editable || writing || stale || !changed) return;
+    setAttempted(true);
+    if (hasProblems(problems)) {
+      const first = problems.fields[0];
+      if (first) {
+        document.getElementById(fieldId(first.field))?.focus();
+        return;
+      }
+      const index = problems.tasks.findIndex(Boolean);
+      const task = draft.tasks[index];
+      if (task) {
+        // Open it now, so focus can land on it.
+        flushSync(() => setOpenId(task.clientId));
+        document.getElementById(`${idBase}-task-${task.clientId}`)?.focus();
+      }
+      return;
+    }
+    save.mutate(base);
+  }
+
+  function startFromLatest() {
+    setBase(quest);
+    setDraft(tasksFromQuest(quest));
+    setOpenId(null);
+    setAttempted(false);
+    save.reset();
+  }
+
+  const openTask = draft.tasks.find((task) => task.clientId === openId) ?? null;
+  const referralTaken = (task: TaskDraft) =>
+    draft.tasks.some(
+      (other) =>
+        other.clientId !== task.clientId &&
+        other.task_type === "friend_referral" &&
+        other.enabled !== false,
+    );
+
+  return (
+    <form
+      aria-label="Tasks"
+      noValidate
+      className="flex flex-col gap-6"
+      onSubmit={(event) => {
+        event.preventDefault();
+        submit();
+      }}
+    >
+      <section className="flex flex-col gap-3">
+        <h2 className="text-ggc-card-title text-ggc-ink m-0 font-bold">
+          Tasks
+        </h2>
+        <p className="text-ggc-body text-ggc-ink-muted m-0">
+          Which brands and actions earn quest points, and how many. Backup
+          brands from the shop catalogue are not changed here.
+        </p>
+        {done ? (
+          <Notice
+            key={done.key}
+            ref={doneRef}
+            tabIndex={-1}
+            tone="confirmation"
+          >
+            {done.text}
+          </Notice>
+        ) : null}
+        {editable && locks.tasks ? (
+          <Notice tone="rule">
+            The quest's earning window has closed, so its tasks are locked.
+          </Notice>
+        ) : null}
+        {editable && !locks.tasks && locks.eligibility ? (
+          <Notice tone="rule">
+            The quest has started, so who can join and the per-user caps are
+            locked. Tasks can still change.
+          </Notice>
+        ) : null}
+      </section>
+
+      <div className="grid gap-3 md:grid-cols-3">
+        <FormField
+          id={fieldId("audience")}
+          as="select"
+          label="Audience"
+          value={draft.audience}
+          disabled={eligibilityOff}
+          state={fieldProblem("audience") ? "invalid" : "default"}
+          help={fieldProblem("audience") ?? undefined}
+          options={[
+            { value: "all", label: "All members" },
+            { value: "membership_tiers", label: "Membership tiers" },
+          ]}
+          onChange={(event) =>
+            patch({
+              audience:
+                event.target.value === "membership_tiers"
+                  ? "membership_tiers"
+                  : "all",
+            })
+          }
+        />
+        <FormField
+          id={fieldId("maxAwards")}
+          label="Max awards per member"
+          optional
+          inputMode="numeric"
+          placeholder="No cap"
+          value={draft.maxAwards}
+          disabled={eligibilityOff}
+          state={fieldProblem("maxAwards") ? "invalid" : "default"}
+          help={
+            fieldProblem("maxAwards") ??
+            `Blank is no cap. Up to ${CAP_MAX_WORDS}.`
+          }
+          onChange={(event) => patch({ maxAwards: event.target.value })}
+        />
+        <FormField
+          id={fieldId("maxReferrals")}
+          label="Max referrals per member"
+          optional
+          inputMode="numeric"
+          placeholder="No cap"
+          value={draft.maxReferrals}
+          disabled={eligibilityOff}
+          state={fieldProblem("maxReferrals") ? "invalid" : "default"}
+          help={
+            fieldProblem("maxReferrals") ??
+            `Blank is no cap. Up to ${CAP_MAX_WORDS}.`
+          }
+          onChange={(event) => patch({ maxReferrals: event.target.value })}
+        />
+      </div>
+
+      {draft.audience === "membership_tiers" ? (
+        <fieldset className="border-ggc-line rounded-ggc-md m-0 flex flex-col gap-2 border p-3">
+          <legend className="text-ggc-body text-ggc-ink px-1 font-bold">
+            Membership tiers that can join
+          </legend>
+          {tiersQ.isError || !tiersQ.data ? (
+            <StateBlock
+              variant="read"
+              what="the membership tiers"
+              shape="lines"
+              count={2}
+              error={tiersQ.isError && !tiersQ.isFetching ? tiersQ.error : null}
+              onRetry={() => void tiersQ.refetch()}
+            />
+          ) : (
+            [
+              ...tiersQ.data,
+              // A stored tier the list no longer has stays visible and can be unticked.
+              ...draft.tierIds
+                .filter((id) => !tiersQ.data.some((tier) => tier.id === id))
+                .map((id) => ({ id, name: `Tier ${id} (not in the list)` })),
+            ].map((tier) => (
+              <label
+                key={tier.id}
+                className="text-ggc-body text-ggc-ink flex min-h-9 items-center gap-2"
+              >
+                <input
+                  type="checkbox"
+                  checked={draft.tierIds.includes(tier.id)}
+                  disabled={eligibilityOff}
+                  onChange={(event) =>
+                    patch({
+                      tierIds: event.target.checked
+                        ? [...draft.tierIds, tier.id]
+                        : draft.tierIds.filter((id) => id !== tier.id),
+                    })
+                  }
+                />
+                {tier.name}
+              </label>
+            ))
+          )}
+        </fieldset>
+      ) : null}
+
+      <section className="flex flex-col gap-3">
+        <h3
+          id={`${idBase}-list`}
+          tabIndex={-1}
+          className="text-ggc-body text-ggc-ink m-0 font-bold"
+        >
+          {draft.tasks.length === 1 ? "1 task" : `${draft.tasks.length} tasks`}
+        </h3>
+        {draft.tasks.length === 0 ? (
+          <p className="text-ggc-body text-ggc-ink-muted m-0">
+            No tasks of its own yet. Members see the backup brands until one is
+            added.
+          </p>
+        ) : (
+          <SortableList
+            label="Tasks, in the order members see them"
+            disabled={tasksOff}
+            items={draft.tasks.map((task, index) => ({
+              ...task,
+              id: task.clientId,
+              label: `${TASK_TYPE_WORDS[task.task_type ?? "brand_purchase"]}, task ${index + 1}`,
+            }))}
+            onReorder={(items) =>
+              patch({
+                tasks: items.map(({ id: _id, label: _label, ...task }) => task),
+              })
+            }
+            renderItem={(item) => {
+              const index = draft.tasks.findIndex(
+                (task) => task.clientId === item.clientId,
+              );
+              const problem = attempted ? problems.tasks[index] : null;
+              return (
+                <TaskRow
+                  task={item}
+                  offers={offers}
+                  problem={problem ?? null}
+                  open={openId === item.clientId}
+                  disabled={tasksOff}
+                  onEdit={() =>
+                    setOpenId(openId === item.clientId ? null : item.clientId)
+                  }
+                  onRemove={() => removeTask(item.clientId)}
+                />
+              );
+            }}
+          />
+        )}
+        {openTask ? (
+          <TaskEditor
+            key={openTask.clientId}
+            id={`${idBase}-task-${openTask.clientId}`}
+            task={openTask}
+            number={draft.tasks.indexOf(openTask) + 1}
+            offers={offers}
+            brandOptions={offersQ.data?.data ?? []}
+            brandsLoading={offersQ.isFetching}
+            brandsError={offersQ.isError ? offersQ.error : null}
+            onBrandSearch={setBrandSearch}
+            referralTaken={referralTaken(openTask)}
+            problem={
+              attempted
+                ? (problems.tasks[draft.tasks.indexOf(openTask)] ?? null)
+                : null
+            }
+            disabled={tasksOff}
+            onChange={(next) => patchTask(openTask.clientId, next)}
+            onClose={() => {
+              setOpenId(null);
+              document.getElementById(`${idBase}-list`)?.focus();
+            }}
+          />
+        ) : null}
+        {!tasksOff ? (
+          <div>
+            <Button type="button" variant="secondary" onClick={addTask}>
+              Add task
+            </Button>
+          </div>
+        ) : null}
+      </section>
+
+      {stale ? (
+        <div className="flex flex-col items-start gap-2">
+          <p role="alert" className="text-ggc-body text-ggc-ink m-0">
+            Someone saved this quest while you were editing its tasks. If that
+            is already your change, there is nothing more to save.
+          </p>
+          <Button type="button" variant="secondary" onClick={startFromLatest}>
+            Start again from the latest
+          </Button>
+        </div>
+      ) : null}
+
+      <ErrorLine
+        error={save.error}
+        op="write"
+        about="Could not save the tasks."
+        onRetry={() => {
+          if (save.variables) save.mutate(save.variables);
+        }}
+        onCheck={() =>
+          void onReread().then(() => {
+            save.reset();
+          })
+        }
+        onReload={() =>
+          void onReread().then(() => {
+            save.reset();
+          })
+        }
+      />
+
+      {editable ? (
+        <div className="border-ggc-line flex flex-wrap items-center justify-end gap-2 border-t pt-4">
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={writing || stale || !changed}
+          >
+            {save.isPending ? "Saving…" : "Save tasks"}
+          </Button>
+        </div>
+      ) : null}
+    </form>
+  );
+}
+
+function TaskRow({
+  task,
+  offers,
+  problem,
+  open,
+  disabled,
+  onEdit,
+  onRemove,
+}: {
+  task: TaskDraft;
+  offers: ReadonlyMap<string, OfferLike>;
+  problem: string | null;
+  open: boolean;
+  disabled: boolean;
+  onEdit: () => void;
+  onRemove: () => void;
+}) {
+  const type = TASK_TYPE_WORDS[task.task_type ?? "brand_purchase"];
+  return (
+    <div className="flex min-w-0 flex-1 flex-col gap-1">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
+        <span className="text-ggc-body text-ggc-ink min-w-[140px]">{type}</span>
+        <span className="text-ggc-body text-ggc-ink min-w-[120px] font-bold">
+          {brandWords(task, offers)}
+        </span>
+        <span className="text-ggc-body text-ggc-ink tabular-nums">
+          {Number.isFinite(Number(task.points))
+            ? `${Number(task.points).toLocaleString("en-US")} points`
+            : "No points yet"}
+        </span>
+        <span className="text-ggc-body text-ggc-ink-muted min-w-0 flex-1 truncate">
+          {customerWords(task, offers)}
+        </span>
+        {task.enabled === false ? <StatusPill status="Inactive" /> : null}
+        {!disabled ? (
+          <span className="flex gap-1">
+            <Button
+              type="button"
+              variant="secondary"
+              aria-expanded={open}
+              onClick={onEdit}
+            >
+              {open ? "Close" : "Edit"}
+            </Button>
+            <Button type="button" variant="secondary" onClick={onRemove}>
+              Remove
+            </Button>
+          </span>
+        ) : null}
+      </div>
+      {problem ? (
+        <p className="text-ggc-caption text-ggc-danger m-0">{problem}</p>
+      ) : null}
+    </div>
+  );
+}
+
+function TaskEditor({
+  id,
+  task,
+  number,
+  offers,
+  brandOptions,
+  brandsLoading,
+  brandsError,
+  onBrandSearch,
+  referralTaken,
+  problem,
+  disabled,
+  onChange,
+  onClose,
+}: {
+  id: string;
+  task: TaskDraft;
+  number: number;
+  offers: ReadonlyMap<string, OfferLike>;
+  brandOptions: readonly { _id: string }[];
+  brandsLoading: boolean;
+  brandsError: unknown;
+  onBrandSearch: (text: string) => void;
+  referralTaken: boolean;
+  problem: string | null;
+  disabled: boolean;
+  onChange: (next: TaskDraft) => void;
+  onClose: () => void;
+}) {
+  const [spendText, setSpendText] = useState(() =>
+    bahtText(task.target_thb_minor),
+  );
+  const type = task.task_type ?? "brand_purchase";
+  const set = (next: Partial<TaskDraft>) => onChange({ ...task, ...next });
+
+  const brandIds = brandOptions.map((offer) => offer._id);
+  if (task.offer && !brandIds.includes(task.offer))
+    brandIds.unshift(task.offer);
+
+  return (
+    <section
+      id={id}
+      tabIndex={-1}
+      aria-label={`Task ${number}`}
+      className="border-ggc-line rounded-ggc-lg flex flex-col gap-3 border p-4"
+    >
+      <h4 className="text-ggc-body text-ggc-ink m-0 font-bold">{`Task ${number}`}</h4>
+      {problem ? (
+        <p className="text-ggc-body text-ggc-danger m-0">{problem}</p>
+      ) : null}
+      <div className="grid gap-3 md:grid-cols-2">
+        <FormField
+          as="select"
+          label="Task type"
+          value={type}
+          disabled={disabled}
+          options={TASK_TYPES.map((value: QuestTaskType) => ({
+            value,
+            label:
+              value === "friend_referral" && referralTaken
+                ? `${TASK_TYPE_WORDS[value]} (one per quest)`
+                : TASK_TYPE_WORDS[value],
+            disabled: value === "friend_referral" && referralTaken,
+          }))}
+          onChange={(event) =>
+            onChange(changeTaskType(task, event.target.value as QuestTaskType))
+          }
+        />
+        <FormField
+          label="Points"
+          inputMode="numeric"
+          value={
+            Number.isFinite(Number(task.points)) ? String(task.points) : ""
+          }
+          disabled={disabled}
+          help="2 to 10,000 quest points."
+          onChange={(event) =>
+            set({
+              points:
+                event.target.value.trim() === ""
+                  ? Number.NaN
+                  : Number(event.target.value),
+            })
+          }
+        />
+      </div>
+
+      {type === "brand_purchase" ? (
+        <div className="grid gap-3 md:grid-cols-2">
+          <FormField
+            label="Find a brand"
+            optional
+            disabled={disabled}
+            help={
+              brandsError
+                ? "Could not load brands. Type to search again."
+                : brandsLoading
+                  ? "Searching…"
+                  : "Narrows the brand list below."
+            }
+            onChange={(event) => onBrandSearch(event.target.value)}
+          />
+          <FormField
+            as="select"
+            label="Brand"
+            value={task.offer ?? ""}
+            disabled={disabled}
+            options={[
+              { value: "", label: "Choose a brand" },
+              ...brandIds.map((offerId) => ({
+                value: offerId,
+                label: getOfferDisplayName(
+                  offers.get(offerId),
+                  "Brand not in the list",
+                ),
+              })),
+            ]}
+            onChange={(event) => set({ offer: event.target.value })}
+          />
+        </div>
+      ) : null}
+
+      {type === "friend_referral" ? (
+        <FormField
+          as="select"
+          label="Counts when"
+          value={task.completion_rule ?? "account_created"}
+          disabled={disabled}
+          options={[
+            { value: "account_created", label: "The friend signs up" },
+            {
+              value: "first_earning_conversion",
+              label: "The friend signs up and earns cashback (split in half)",
+            },
+          ]}
+          onChange={(event) =>
+            set({
+              completion_rule:
+                event.target.value === "first_earning_conversion"
+                  ? "first_earning_conversion"
+                  : "account_created",
+            })
+          }
+        />
+      ) : null}
+
+      {type === "spend_target" ? (
+        <FormField
+          label="Spend target (THB)"
+          inputMode="decimal"
+          value={spendText}
+          disabled={disabled}
+          help="Any shop through GoGoCash. Up to 2 decimals."
+          onChange={(event) => {
+            setSpendText(event.target.value);
+            set({ target_thb_minor: satangOf(event.target.value) });
+          }}
+        />
+      ) : null}
+
+      {type === "partner_action" ? (
+        <div className="grid gap-3 md:grid-cols-2">
+          <FormField
+            label="Partner key"
+            mono
+            value={task.partner_key ?? ""}
+            disabled={disabled}
+            help="Lowercase letters, digits, - or _."
+            onChange={(event) => set({ partner_key: event.target.value })}
+          />
+          <FormField
+            label="Action key"
+            mono
+            value={task.action_key ?? ""}
+            disabled={disabled}
+            help="Lowercase letters, digits, - or _."
+            onChange={(event) => set({ action_key: event.target.value })}
+          />
+        </div>
+      ) : null}
+
+      <BilingualFields
+        label="What members see"
+        languages={[{ code: "th" }, { code: "en" }]}
+        value={{ th: task.wording_th ?? "", en: task.wording_en ?? "" }}
+        maxCharacters={WORDING_MAX}
+        disabled={disabled}
+        hint={
+          type === "brand_purchase"
+            ? "Blank uses the brand's default line."
+            : "Required in at least one language."
+        }
+        onChange={(next) =>
+          set({ wording_th: next.th ?? "", wording_en: next.en ?? "" })
+        }
+      />
+
+      <label className="text-ggc-body text-ggc-ink flex min-h-9 items-center gap-2">
+        <input
+          type="checkbox"
+          checked={task.enabled !== false}
+          disabled={disabled}
+          onChange={(event) => set({ enabled: event.target.checked })}
+        />
+        Shown to members and earning points
+      </label>
+
+      <div>
+        <Button type="button" variant="secondary" onClick={onClose}>
+          Done
+        </Button>
+      </div>
+    </section>
+  );
+}

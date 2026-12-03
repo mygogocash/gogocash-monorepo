@@ -42,6 +42,7 @@ import PageContainer from "../ui/PageContainer";
 import RefusalLine from "../ui/RefusalLine";
 import StateBlock from "../ui/StateBlock";
 import { isRefusal } from "../ui/refusal";
+import EditQuestTasksStep, { EDIT_QUEST_WRITES } from "./EditQuestTasks";
 import {
   CARD_LINE_MAX,
   QUEST_NAME_MAX,
@@ -57,6 +58,7 @@ import {
   type GeneralField,
   type GeneralLocks,
 } from "./editQuestModel";
+import { tasksLocks } from "./editQuestTasksModel";
 
 const TITLE = "Edit quest";
 const IMAGE_TYPES: readonly ImageType[] = [
@@ -65,7 +67,7 @@ const IMAGE_TYPES: readonly ImageType[] = [
   "image/webp",
 ];
 const SURFACES = ["hero", "howToEarn", "promo", "card"] as const;
-const WRITE_KEY = ["quest", "edit", "general", "write"] as const;
+const WRITE_KEY = [...EDIT_QUEST_WRITES, "general", "write"] as const;
 const SUPER_ADMIN_ONLY =
   "Only a Super Admin with head-office scope can change a quest. You can read it here.";
 
@@ -77,10 +79,10 @@ const SUPER_ADMIN_ONLY =
 const campaignRequests = new Map<string, QuestCampaignRequest>();
 
 /**
- * Edit quest, General step (leftover-pages canvas, board 4, approved 3 Dec
- * 2026). Behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=edit-quest on
- * `/quest/<id>/edit`. Tasks and Rewards follow in their own PRs; the piece
- * stays off until all three land.
+ * Edit quest, General and Tasks steps (leftover-pages canvas, board 4,
+ * approved 3 Dec 2026). Behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=edit-quest on
+ * `/quest/<id>/edit`. Rewards follows in its own PR; the piece stays off
+ * until all three land. Each step saves on its own, one write at a time.
  *
  * Saves `PATCH /point/admin-quest/:id/campaign` (`@Roles('superadmin')`): the
  * name, card lines, dates, share links and pictures, the same multipart body
@@ -119,7 +121,7 @@ export default function EditQuestPage({ questId }: { questId: string }) {
       record={quest?.name?.trim() || null}
       icon="grid"
       tile="gold"
-      subtitle="The quest's name, card lines, dates, share links and pictures."
+      subtitle="The quest's name, card lines, dates, pictures and tasks."
     />
   );
 
@@ -154,17 +156,28 @@ export default function EditQuestPage({ questId }: { questId: string }) {
       />
     );
   } else {
+    const capsPending = mayWrite && capsQ.isPending;
+    const capsError = capsQ.isError ? capsQ.error : null;
     body = (
-      <GeneralEditor
-        key={quest._id}
-        quest={quest}
-        mayWrite={mayWrite}
-        capsPending={mayWrite && capsQ.isPending}
-        capsError={capsQ.isError ? capsQ.error : null}
-        onCapsRetry={() => void capsQ.refetch()}
-        locks={generalLocks(capsQ.data?.capabilities)}
-        onReread={() => listQ.refetch()}
-      />
+      <>
+        <GeneralEditor
+          key={quest._id}
+          quest={quest}
+          mayWrite={mayWrite}
+          capsPending={capsPending}
+          capsError={capsError}
+          onCapsRetry={() => void capsQ.refetch()}
+          locks={generalLocks(capsQ.data?.capabilities)}
+          onReread={() => listQ.refetch()}
+        />
+        <EditQuestTasksStep
+          key={`tasks-${quest._id}`}
+          quest={quest}
+          editable={mayWrite && !capsPending && capsError === null}
+          locks={tasksLocks(capsQ.data?.capabilities)}
+          onReread={() => listQ.refetch()}
+        />
+      </>
     );
   }
 
@@ -214,13 +227,17 @@ function GeneralEditor({
 
   const changed = generalChanged(draft, base);
   const moved = questMoved(base, quest);
-  if (moved && !changed) {
+  // A save that left this step's fields as they were (the Tasks step's own,
+  // say) moves only the revisions: the edit carries on from the latest.
+  const ownFieldsMoved = generalChanged(generalFromQuest(base), quest);
+  if (moved && (!changed || !ownFieldsMoved)) {
     setBase(quest);
-    setDraft(generalFromQuest(quest));
+    if (!changed) setDraft(generalFromQuest(quest));
   }
-  const stale = moved && changed;
+  const stale = moved && changed && ownFieldsMoved;
 
-  const writing = useIsMutating({ mutationKey: WRITE_KEY }) > 0;
+  // Any Edit quest write, this step's or another's: one at a time.
+  const writing = useIsMutating({ mutationKey: EDIT_QUEST_WRITES }) > 0;
   const editable = mayWrite && !capsPending && capsError === null;
   const scheduleOff = !editable || locks.schedule || writing;
   const picturesOff = !editable || locks.pictures || writing;

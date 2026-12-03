@@ -1,0 +1,655 @@
+// @vitest-environment happy-dom
+/**
+ * Edit quest, Tasks step (leftover-pages canvas board 4, step 2): the stored
+ * tasks, audience and caps read in, the capability locks, and every save
+ * outcome of `PATCH /point/admin-quest/:id/tasks`.
+ */
+import React from "react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { makeQueryClient } from "@/lib/query/queryClient";
+import type { Offer } from "@/types/api";
+import type {
+  QuestEffectiveTasksResponse,
+  QuestMutationCapabilities,
+  QuestTaskConfigSavePayload,
+  ResponseQuestDate,
+} from "@/types/quest";
+
+const api = vi.hoisted(() => ({
+  list: vi.fn(),
+  effective: vi.fn(),
+  saveCampaign: vi.fn(),
+  saveTasks: vi.fn(),
+  offers: vi.fn(),
+  tiers: vi.fn(),
+}));
+
+const perms = vi.hoisted(() => ({
+  apiRole: "superadmin" as string,
+  canMutateGlobal: true,
+}));
+
+vi.mock("@/lib/query/questQueries", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/query/questQueries")>()),
+  fetchAdminQuests: api.list,
+  fetchQuestEffectiveTasks: api.effective,
+  saveQuestCampaign: api.saveCampaign,
+  saveQuestTasks: api.saveTasks,
+}));
+
+vi.mock("@/lib/query/offersQueries", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/query/offersQueries")>()),
+  fetchOffersList: api.offers,
+}));
+
+vi.mock("@/lib/api/adminModulesApi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/adminModulesApi")>()),
+  getMembershipTiers: api.tiers,
+}));
+
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({
+    can: () => true,
+    canMutateGlobal: perms.canMutateGlobal,
+    apiRole: perms.apiRole,
+  }),
+}));
+
+vi.mock("next/link", () => ({
+  default: ({ children, href, ...props }: React.ComponentProps<"a">) => (
+    <a href={String(href)} {...props}>
+      {children}
+    </a>
+  ),
+}));
+
+import EditQuestPage from "./EditQuestPage";
+
+function offer(id: string, name: string): Offer {
+  return { _id: id, offer_name_display: name } as unknown as Offer;
+}
+
+const LAZADA = offer("o1", "Lazada TH");
+const SHOPEE = offer("o2", "Shopee TH");
+
+function quest(over: Partial<ResponseQuestDate> = {}): ResponseQuestDate {
+  return {
+    _id: "q1",
+    name: "GGQ January 2027",
+    quest_type: "ggq",
+    campaign_revision: 3,
+    config_revision: 7,
+    reward_model: "task_v2",
+    audience: { kind: "all" },
+    reward_caps: { max_awards_per_user: null, max_referrals_per_user: 10 },
+    hidden_backup_offer_ids: ["o9"],
+    tasks: [
+      {
+        task_key: "k1",
+        task_type: "brand_purchase",
+        points: 200,
+        sort_order: 0,
+        enabled: true,
+        offer: LAZADA,
+        wording_en: "Shop Lazada once this month",
+        wording_th: "",
+      },
+      {
+        task_key: "k2",
+        task_type: "spend_target",
+        points: 500,
+        sort_order: 1,
+        enabled: true,
+        spend_scope: "any_shop_via_ggc",
+        target_thb_minor: 100_000,
+        wording_en: "Spend 1,000.00 THB in the month",
+        wording_th: "",
+      },
+      {
+        task_key: "k3",
+        task_type: "friend_referral",
+        points: 300,
+        sort_order: 2,
+        enabled: true,
+        completion_rule: "account_created",
+        wording_en: "Invite a friend",
+        wording_th: "",
+      },
+    ],
+    status: "scheduled",
+    __v: 0,
+    createdAt: "2026-11-01T00:00:00.000Z",
+    updatedAt: "2026-11-01T00:00:00.000Z",
+    start_date: "2026-12-31T17:00:00.000Z",
+    end_date: "2027-01-31T16:59:00.000Z",
+    facebook_page: "",
+    facebook_post: "",
+    line: "",
+    banner_en: "",
+    banner_th: "",
+    sub_banner_en: "",
+    sub_banner_th: "",
+    ...over,
+  } as ResponseQuestDate;
+}
+
+function caps(
+  over: Partial<QuestMutationCapabilities> = {},
+): QuestEffectiveTasksResponse {
+  return {
+    capabilities: {
+      can_edit_campaign_economics: true,
+      can_edit_task_economics: true,
+      can_edit_rewards: true,
+      can_edit_presentation: true,
+      can_create_revision: false,
+      freeze_reason: null,
+      ...over,
+    },
+  } as unknown as QuestEffectiveTasksResponse;
+}
+
+function httpError(status: number, message: string) {
+  return Object.assign(new Error(message), {
+    isAxiosError: true,
+    response: { status, data: { message }, headers: {} },
+  });
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
+/** The app's own client, retries and all, with only the wait zeroed. */
+function appClient() {
+  const client = makeQueryClient();
+  client.setDefaultOptions({
+    queries: { ...client.getDefaultOptions().queries, retryDelay: 0 },
+  });
+  return client;
+}
+
+function renderPage(client = appClient()) {
+  return render(
+    <QueryClientProvider client={client}>
+      <main>
+        <EditQuestPage questId="q1" />
+      </main>
+    </QueryClientProvider>,
+  );
+}
+
+async function tasksForm() {
+  return screen.findByRole("form", { name: "Tasks" });
+}
+
+/** The Tasks form once the quest's capabilities have answered and it is open. */
+async function openForm() {
+  const form = await tasksForm();
+  await within(form).findByRole("button", { name: "Add task" });
+  return form;
+}
+
+function sentTasks(call = 0): QuestTaskConfigSavePayload {
+  return api.saveTasks.mock.calls[call]?.[1] as QuestTaskConfigSavePayload;
+}
+
+const saveTasks = (form: HTMLElement) =>
+  within(form).getByRole("button", {
+    name: /^(Save tasks|Saving…)$/,
+  }) as HTMLButtonElement;
+
+function rows(form: HTMLElement) {
+  return within(
+    within(form).getByRole("list", {
+      name: "Tasks, in the order members see them",
+    }),
+  ).getAllByRole("listitem");
+}
+
+async function editTask(form: HTMLElement, index: number) {
+  const row = rows(form)[index] as HTMLElement;
+  await userEvent.click(within(row).getByRole("button", { name: "Edit" }));
+  return within(form).getByRole("region", { name: `Task ${index + 1}` });
+}
+
+beforeEach(() => {
+  api.list.mockReset().mockResolvedValue([quest()]);
+  api.effective.mockReset().mockResolvedValue(caps());
+  api.saveCampaign.mockReset();
+  api.saveTasks.mockReset();
+  api.offers
+    .mockReset()
+    .mockResolvedValue({ data: [LAZADA, SHOPEE], total: 2 });
+  api.tiers.mockReset().mockResolvedValue([
+    { id: "silver", name: "Silver" },
+    { id: "gold", name: "Gold" },
+  ]);
+  perms.apiRole = "superadmin";
+  perms.canMutateGlobal = true;
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+describe("EditQuestPage: Tasks, the stored list", () => {
+  it("reads the tasks in order with brand, points and what members see, and the caps", async () => {
+    renderPage();
+    const form = await openForm();
+    const list = rows(form);
+    expect(list).toHaveLength(3);
+    expect(list[0]?.textContent).toContain("Push on brand");
+    expect(list[0]?.textContent).toContain("Lazada TH");
+    expect(list[0]?.textContent).toContain("200 points");
+    expect(list[0]?.textContent).toContain("Shop Lazada once this month");
+    expect(list[1]?.textContent).toContain("Reach spend amount");
+    expect(list[2]?.textContent).toContain("Friend referral");
+    expect(
+      (within(form).getByLabelText("Audience") as HTMLSelectElement).value,
+    ).toBe("all");
+    expect(
+      (
+        within(form).getByLabelText(
+          /^Max awards per member/,
+        ) as HTMLInputElement
+      ).value,
+    ).toBe("");
+    expect(
+      (
+        within(form).getByLabelText(
+          /^Max referrals per member/,
+        ) as HTMLInputElement
+      ).value,
+    ).toBe("10");
+    expect(saveTasks(form).disabled).toBe(true);
+  });
+});
+
+describe("EditQuestPage: Tasks, who can change what", () => {
+  it("given an admin below Super Admin > reads only, no Edit and no Save", async () => {
+    perms.apiRole = "approver";
+    renderPage();
+    const form = await tasksForm();
+    expect(rows(form)).toHaveLength(3);
+    expect(within(form).queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(within(form).queryByRole("button", { name: "Add task" })).toBeNull();
+    expect(
+      within(form).queryByRole("button", { name: "Save tasks" }),
+    ).toBeNull();
+    expect(
+      (within(form).getByLabelText("Audience") as HTMLSelectElement).disabled,
+    ).toBe(true);
+  });
+
+  it("given a running quest > tasks still change, the audience and caps are locked", async () => {
+    api.effective.mockResolvedValue(
+      caps({
+        can_edit_task_economics: false,
+        can_edit_task_economics_live: true,
+      }),
+    );
+    renderPage();
+    const form = await tasksForm();
+    await within(form).findByText(/who can join and the per-user caps are/);
+    expect(
+      (within(form).getByLabelText("Audience") as HTMLSelectElement).disabled,
+    ).toBe(true);
+    expect(
+      (
+        within(form).getByLabelText(
+          /^Max referrals per member/,
+        ) as HTMLInputElement
+      ).disabled,
+    ).toBe(true);
+    expect(within(form).getByRole("button", { name: "Add task" })).toBeTruthy();
+  });
+
+  it("given a closed earning window > the tasks are locked too", async () => {
+    api.effective.mockResolvedValue(
+      caps({
+        can_edit_task_economics: false,
+        can_edit_task_economics_live: false,
+      }),
+    );
+    renderPage();
+    const form = await tasksForm();
+    await within(form).findByText(/earning window has closed/);
+    expect(within(form).queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(within(form).queryByRole("button", { name: "Add task" })).toBeNull();
+  });
+
+  it("given no answer about the capabilities > nothing can be changed", async () => {
+    api.effective.mockRejectedValue(httpError(500, "Down"));
+    renderPage();
+    const form = await tasksForm();
+    await screen.findAllByText(
+      /Could not load what this quest lets you change/,
+    );
+    expect(within(form).queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(
+      within(form).queryByRole("button", { name: "Save tasks" }),
+    ).toBeNull();
+  });
+});
+
+describe("EditQuestPage: Tasks, Save", () => {
+  it("saves the whole list once on a double click, on the revision it started from, then reads again and says so", async () => {
+    const reply = deferred<ResponseQuestDate>();
+    api.saveTasks.mockReturnValue(reply.promise);
+    renderPage();
+    const form = await openForm();
+    const editor = await editTask(form, 0);
+    const points = within(editor).getByLabelText("Points");
+    await userEvent.clear(points);
+    await userEvent.type(points, "250");
+    await userEvent.click(saveTasks(form));
+    await userEvent.click(saveTasks(form));
+    expect(api.saveTasks).toHaveBeenCalledTimes(1);
+    expect(api.saveTasks.mock.calls[0]?.[0]).toBe("q1");
+    const body = sentTasks();
+    expect(body.expected_config_revision).toBe(7);
+    expect(body.reward_model).toBe("task_v2");
+    expect(body.timezone).toBe("Asia/Bangkok");
+    expect(body.audience).toEqual({ kind: "all" });
+    expect(body.reward_caps).toEqual({
+      max_awards_per_user: null,
+      max_referrals_per_user: 10,
+    });
+    // Backup brands switched off are sent back as stored.
+    expect(body.hidden_backup_offer_ids).toEqual(["o9"]);
+    expect(body.tasks.map((task) => task.task_key)).toEqual(["k1", "k2", "k3"]);
+    expect(body.tasks[0]).toMatchObject({
+      task_type: "brand_purchase",
+      offer: "o1",
+      points: 250,
+    });
+    expect(body.tasks[1]).toMatchObject({ target_thb_minor: 100_000 });
+
+    // The re-read is held: nothing is claimed until it answers.
+    const saved = quest({ config_revision: 8 });
+    saved.tasks = saved.tasks?.map((task, index) =>
+      index === 0 ? { ...task, points: 250 } : task,
+    );
+    const reread = deferred<ResponseQuestDate[]>();
+    api.list.mockReturnValue(reread.promise);
+    await act(async () => {
+      reply.resolve(saved);
+    });
+    expect(within(form).queryByText(/tasks saved/)).toBeNull();
+    await act(async () => {
+      reread.resolve([saved]);
+    });
+    const done = await within(form).findByText(
+      "GGQ January 2027: tasks saved. Members now see 3 tasks as saved.",
+    );
+    await waitFor(() =>
+      expect(document.activeElement).toBe(done.closest("[tabindex]")),
+    );
+    expect(rows(form)[0]?.textContent).toContain("250 points");
+    expect(saveTasks(form).disabled).toBe(true);
+  });
+
+  it("removes a task and adds a new one with a brand", async () => {
+    api.saveTasks.mockResolvedValue(quest({ config_revision: 8 }));
+    renderPage();
+    const form = await openForm();
+    await userEvent.click(
+      within(rows(form)[1] as HTMLElement).getByRole("button", {
+        name: "Remove",
+      }),
+    );
+    expect(rows(form)).toHaveLength(2);
+    expect(document.activeElement?.textContent).toBe("2 tasks");
+    await userEvent.click(
+      within(form).getByRole("button", { name: "Add task" }),
+    );
+    const editor = within(form).getByRole("region", { name: "Task 3" });
+    await within(editor).findByRole("option", { name: "Shopee TH" });
+    await userEvent.selectOptions(within(editor).getByLabelText("Brand"), "o2");
+    await userEvent.click(saveTasks(form));
+    await waitFor(() => expect(api.saveTasks).toHaveBeenCalledTimes(1));
+    const body = sentTasks();
+    expect(body.tasks.map((task) => task.task_key ?? "new")).toEqual([
+      "k1",
+      "k3",
+      "new",
+    ]);
+    // A blank line on a brand task takes the brand's default.
+    expect(body.tasks[2]).toMatchObject({
+      task_type: "brand_purchase",
+      offer: "o2",
+      points: 50,
+      wording_en: "Make an order on Shopee TH",
+    });
+  });
+
+  it("given a new task with no brand > says why on the task, opens it, sends nothing", async () => {
+    renderPage();
+    const form = await openForm();
+    await userEvent.click(
+      within(form).getByRole("button", { name: "Add task" }),
+    );
+    await userEvent.click(within(form).getByRole("button", { name: "Done" }));
+    await userEvent.click(saveTasks(form));
+    const editor = await within(form).findByRole("region", { name: "Task 4" });
+    expect(
+      within(editor).getByText("Every push-on-brand task needs a brand."),
+    ).toBeTruthy();
+    expect(document.activeElement).toBe(editor);
+    expect(api.saveTasks).not.toHaveBeenCalled();
+  });
+
+  it("given a cap that is not a whole number > says why on the field, focuses it, sends nothing", async () => {
+    renderPage();
+    const form = await openForm();
+    const cap = within(form).getByLabelText(/^Max awards per member/);
+    await userEvent.type(cap, "0");
+    await userEvent.click(saveTasks(form));
+    expect(document.activeElement).toBe(cap);
+    expect(
+      within(form).getByText(/whole number from 1 to 1,000,000/),
+    ).toBeTruthy();
+    expect(api.saveTasks).not.toHaveBeenCalled();
+  });
+
+  it("sends a spend target typed in THB as whole satang", async () => {
+    api.saveTasks.mockResolvedValue(quest({ config_revision: 8 }));
+    renderPage();
+    const form = await openForm();
+    const editor = await editTask(form, 1);
+    const target = within(editor).getByLabelText("Spend target (THB)");
+    expect((target as HTMLInputElement).value).toBe("1000");
+    await userEvent.clear(target);
+    await userEvent.type(target, "1250.5");
+    await userEvent.click(saveTasks(form));
+    await waitFor(() => expect(api.saveTasks).toHaveBeenCalledTimes(1));
+    expect(sentTasks().tasks[1]).toMatchObject({ target_thb_minor: 125_050 });
+  });
+
+  it("limits the quest to the ticked membership tiers, and asks for one", async () => {
+    api.saveTasks.mockResolvedValue(quest({ config_revision: 8 }));
+    renderPage();
+    const form = await openForm();
+    await userEvent.selectOptions(
+      within(form).getByLabelText("Audience"),
+      "membership_tiers",
+    );
+    await userEvent.click(saveTasks(form));
+    expect(document.activeElement).toBe(
+      within(form).getByLabelText("Audience"),
+    );
+    expect(api.saveTasks).not.toHaveBeenCalled();
+    await userEvent.click(await within(form).findByLabelText("Gold"));
+    await userEvent.click(saveTasks(form));
+    await waitFor(() => expect(api.saveTasks).toHaveBeenCalledTimes(1));
+    expect(sentTasks().audience).toEqual({
+      kind: "membership_tiers",
+      tier_ids: ["gold"],
+    });
+  });
+
+  it("moves a task with the keyboard, and sends the new order", async () => {
+    api.saveTasks.mockResolvedValue(quest({ config_revision: 8 }));
+    renderPage();
+    const form = await openForm();
+    const handles = within(
+      within(form).getByRole("list", {
+        name: "Tasks, in the order members see them",
+      }),
+    ).getAllByRole("button", { name: /^Move/ });
+    (handles[2] as HTMLElement).focus();
+    await userEvent.keyboard("{Home}");
+    await userEvent.click(saveTasks(form));
+    await waitFor(() => expect(api.saveTasks).toHaveBeenCalledTimes(1));
+    expect(sentTasks().tasks.map((task) => task.task_key)).toEqual([
+      "k3",
+      "k1",
+      "k2",
+    ]);
+  });
+
+  it("while the tasks save, General's Save waits too (one write at a time), and General's edit carries on after", async () => {
+    const reply = deferred<ResponseQuestDate>();
+    api.saveTasks.mockReturnValue(reply.promise);
+    renderPage();
+    const form = await openForm();
+    await userEvent.type(
+      within(form).getByLabelText(/^Max awards per member/),
+      "3",
+    );
+    // General has an edit of its own waiting.
+    const general = screen.getByRole("form", { name: "General" });
+    await userEvent.type(within(general).getByLabelText("Name"), " edit");
+    await userEvent.click(saveTasks(form));
+    expect(
+      (within(general).getByLabelText("Name") as HTMLInputElement).disabled,
+    ).toBe(true);
+    expect(
+      (
+        within(general).getByRole("button", {
+          name: "Save",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+    api.list.mockResolvedValue([quest({ config_revision: 8 })]);
+    await act(async () => {
+      reply.resolve(quest({ config_revision: 8 }));
+    });
+    await within(form).findByText(/tasks saved/);
+    await waitFor(() =>
+      expect(
+        (
+          within(general).getByRole("button", {
+            name: "Save",
+          }) as HTMLButtonElement
+        ).disabled,
+      ).toBe(false),
+    );
+    // The tasks save moved only the revisions: General's edit is kept.
+    expect(
+      (within(general).getByLabelText("Name") as HTMLInputElement).value,
+    ).toBe("GGQ January 2027 edit");
+    expect(
+      within(general).queryByText(/saved this quest while you were editing/),
+    ).toBeNull();
+  });
+
+  it("given someone else's save while editing > says so and saves nothing until starting again", async () => {
+    const client = appClient();
+    renderPage(client);
+    const form = await openForm();
+    await userEvent.type(
+      within(form).getByLabelText(/^Max awards per member/),
+      "3",
+    );
+    // Another admin changed the referral cap.
+    api.list.mockResolvedValue([
+      quest({
+        config_revision: 9,
+        reward_caps: { max_awards_per_user: null, max_referrals_per_user: 20 },
+      }),
+    ]);
+    await act(async () => {
+      await client.refetchQueries();
+    });
+    expect(
+      await within(form).findByText(
+        /saved this quest while you were editing its tasks/,
+      ),
+    ).toBeTruthy();
+    expect(saveTasks(form).disabled).toBe(true);
+    await userEvent.click(
+      within(form).getByRole("button", { name: "Start again from the latest" }),
+    );
+    expect(
+      (
+        within(form).getByLabelText(
+          /^Max awards per member/,
+        ) as HTMLInputElement
+      ).value,
+    ).toBe("");
+    expect(api.saveTasks).not.toHaveBeenCalled();
+  });
+
+  it("given a conflict > the server's words and Reload, which reads again", async () => {
+    api.saveTasks.mockRejectedValue(
+      httpError(409, "Quest task configuration changed. Reload and try again."),
+    );
+    renderPage();
+    const form = await openForm();
+    await userEvent.type(
+      within(form).getByLabelText(/^Max awards per member/),
+      "3",
+    );
+    await userEvent.click(saveTasks(form));
+    const reload = await within(form).findByRole("button", { name: "Reload" });
+    const reads = api.list.mock.calls.length;
+    await userEvent.click(reload);
+    await waitFor(() =>
+      expect(api.list.mock.calls.length).toBeGreaterThan(reads),
+    );
+    expect(within(form).queryByText(/tasks saved/)).toBeNull();
+  });
+
+  it("given a refusal > nothing saved, the edit kept", async () => {
+    api.saveTasks.mockRejectedValue(
+      httpError(403, "Only a Super Admin can change quest tasks."),
+    );
+    renderPage();
+    const form = await openForm();
+    await userEvent.type(
+      within(form).getByLabelText(/^Max awards per member/),
+      "3",
+    );
+    await userEvent.click(saveTasks(form));
+    expect(
+      await within(form).findByText(
+        /Only a Super Admin can change quest tasks\./,
+      ),
+    ).toBeTruthy();
+    expect(
+      (
+        within(form).getByLabelText(
+          /^Max awards per member/,
+        ) as HTMLInputElement
+      ).value,
+    ).toBe("3");
+    expect(document.activeElement).not.toBe(document.body);
+  });
+});

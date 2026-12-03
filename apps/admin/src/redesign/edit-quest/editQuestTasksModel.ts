@@ -1,0 +1,315 @@
+import { resolveQuestRewardModel } from "@/components/quest/questRewardModel";
+import {
+  buildQuestTaskPayloads,
+  normalizeQuestTaskPoints,
+  questTaskErrors,
+  switchQuestTaskType,
+  type TaskDraft,
+} from "@/components/quest/questTaskEditor";
+import { getOfferDisplayName, type OfferLike } from "@/lib/offerDisplay";
+import {
+  defaultQuestTaskWording,
+  normalizeQuestTaskWordingDraft,
+} from "@/lib/questTaskWording";
+import type { Offer } from "@/types/api";
+import type {
+  QuestMutationCapabilities,
+  QuestTask,
+  QuestTaskConfigSavePayload,
+  QuestTaskType,
+  ResponseQuestDate,
+} from "@/types/quest";
+
+/** The API's per-user cap range (`normalizeQuestRewardCaps`): 1 to 1,000,000. */
+const CAP_MAX = 1_000_000;
+/** The same limit as members read it. */
+export const CAP_MAX_WORDS = "1,000,000";
+
+export const TASK_TYPE_WORDS: Readonly<Record<QuestTaskType, string>> = {
+  brand_purchase: "Push on brand",
+  spend_target: "Reach spend amount",
+  friend_referral: "Friend referral",
+  partner_action: "Partner action",
+};
+
+export const TASK_TYPES: readonly QuestTaskType[] = [
+  "brand_purchase",
+  "spend_target",
+  "friend_referral",
+  "partner_action",
+];
+
+/**
+ * The Tasks step of Edit quest: what `PATCH /point/admin-quest/:id/tasks`
+ * saves. Caps are typed text so a blank reads as "no cap".
+ */
+export type EditQuestTasks = {
+  audience: "all" | "membership_tiers";
+  tierIds: string[];
+  maxAwards: string;
+  maxReferrals: string;
+  tasks: TaskDraft[];
+};
+
+function taskOffer(task: QuestTask): Offer | null {
+  return task.offer && typeof task.offer !== "string" ? task.offer : null;
+}
+
+function taskOfferId(task: QuestTask): string {
+  if (!task.offer) return "";
+  return typeof task.offer === "string" ? task.offer : task.offer._id;
+}
+
+/** The brands the stored tasks already carry, by id, for names and defaults. */
+export function storedTaskOffers(quest: ResponseQuestDate): Map<string, Offer> {
+  const offers = new Map<string, Offer>();
+  for (const task of quest.tasks ?? []) {
+    const offer = taskOffer(task);
+    if (offer) offers.set(offer._id, offer);
+  }
+  return offers;
+}
+
+/** The quest's own tasks as drafts, in their order (as the classic `makeTaskDrafts`). */
+function taskDraftsFromQuest(quest: ResponseQuestDate): TaskDraft[] {
+  return [...(quest.tasks ?? [])]
+    .sort((a, b) => Number(a.sort_order ?? 0) - Number(b.sort_order ?? 0))
+    .map((task, index) => {
+      const type = task.task_type ?? "brand_purchase";
+      const wording = normalizeQuestTaskWordingDraft(task);
+      const draft: TaskDraft = {
+        clientId: task.task_key || `${type}-${index}`,
+        task_key: task.task_key,
+        task_type: type,
+        points: normalizeQuestTaskPoints(
+          Number(task.points ?? task.extra_point),
+          taskOffer(task),
+        ),
+        sort_order: index,
+        enabled: task.enabled !== false,
+        wording_en: wording.wording_en,
+        wording_th: wording.wording_th,
+        notes: task.notes ?? "",
+      };
+      if (type === "brand_purchase") draft.offer = taskOfferId(task);
+      if (type === "friend_referral") {
+        draft.completion_rule = task.completion_rule ?? "account_created";
+      }
+      if (type === "spend_target") {
+        draft.spend_scope = "any_shop_via_ggc";
+        draft.target_thb_minor = Number(task.target_thb_minor ?? 0);
+      }
+      if (type === "partner_action") {
+        draft.partner_key = task.partner_key ?? "";
+        draft.action_key = task.action_key ?? "";
+      }
+      return draft;
+    });
+}
+
+function capText(value: number | null | undefined): string {
+  return typeof value === "number" && Number.isFinite(value)
+    ? String(value)
+    : "";
+}
+
+export function tasksFromQuest(quest: ResponseQuestDate): EditQuestTasks {
+  const audience = quest.audience;
+  return {
+    audience:
+      audience?.kind === "membership_tiers" ? "membership_tiers" : "all",
+    tierIds:
+      audience?.kind === "membership_tiers" ? [...audience.tier_ids] : [],
+    maxAwards: capText(quest.reward_caps?.max_awards_per_user),
+    maxReferrals: capText(quest.reward_caps?.max_referrals_per_user),
+    tasks: taskDraftsFromQuest(quest),
+  };
+}
+
+/** The draft without the editor's own row ids, so two drafts compare by content. */
+function comparable(draft: EditQuestTasks): unknown {
+  return {
+    ...draft,
+    tierIds: [...draft.tierIds].sort(),
+    maxAwards: draft.maxAwards.trim(),
+    maxReferrals: draft.maxReferrals.trim(),
+    tasks: draft.tasks.map(({ clientId: _id, sort_order: _o, ...rest }) => ({
+      ...rest,
+      points: Number(rest.points),
+    })),
+  };
+}
+
+export function tasksChanged(
+  draft: EditQuestTasks,
+  quest: ResponseQuestDate,
+): boolean {
+  return (
+    JSON.stringify(comparable(draft)) !==
+    JSON.stringify(comparable(tasksFromQuest(quest)))
+  );
+}
+
+/** A cap as the API takes it: blank is no cap; anything else is 1 to 1,000,000. */
+function readCap(text: string): number | null | "bad" {
+  const trimmed = text.trim();
+  if (trimmed === "") return null;
+  if (!/^\d+$/.test(trimmed)) return "bad";
+  const value = Number(trimmed);
+  return Number.isSafeInteger(value) && value >= 1 && value <= CAP_MAX
+    ? value
+    : "bad";
+}
+
+export type TasksField = "audience" | "maxAwards" | "maxReferrals";
+
+export type TasksProblems = {
+  fields: { field: TasksField; message: string }[];
+  /** One message per task, in list order (the classic `questTaskErrors`). */
+  tasks: (string | null)[];
+};
+
+const CAP_WORDS = `Leave it blank for no cap, or enter a whole number from 1 to ${CAP_MAX_WORDS}.`;
+
+export function tasksProblems(
+  draft: EditQuestTasks,
+  offers: ReadonlyMap<string, OfferLike>,
+): TasksProblems {
+  const fields: TasksProblems["fields"] = [];
+  if (draft.audience === "membership_tiers" && draft.tierIds.length === 0) {
+    fields.push({
+      field: "audience",
+      message: "Choose at least one membership tier, or open it to everyone.",
+    });
+  }
+  if (readCap(draft.maxAwards) === "bad") {
+    fields.push({ field: "maxAwards", message: CAP_WORDS });
+  }
+  if (readCap(draft.maxReferrals) === "bad") {
+    fields.push({ field: "maxReferrals", message: CAP_WORDS });
+  }
+  return { fields, tasks: questTaskErrors(draft.tasks, offers) };
+}
+
+export function hasProblems(problems: TasksProblems): boolean {
+  return problems.fields.length > 0 || problems.tasks.some(Boolean);
+}
+
+/**
+ * The task save, built on the config revision of the quest the edit started
+ * from, so the API refuses it (409) when someone saved in between. The backup
+ * brands switched off are sent back as stored: this step does not change them.
+ */
+export function tasksSaveInput(
+  base: ResponseQuestDate,
+  draft: EditQuestTasks,
+  offers: ReadonlyMap<string, OfferLike>,
+): QuestTaskConfigSavePayload {
+  const maxAwards = readCap(draft.maxAwards);
+  const maxReferrals = readCap(draft.maxReferrals);
+  const audience =
+    draft.audience === "membership_tiers"
+      ? { kind: "membership_tiers" as const, tier_ids: [...draft.tierIds] }
+      : { kind: "all" as const };
+  const reward_caps = {
+    max_awards_per_user: maxAwards === "bad" ? null : maxAwards,
+    max_referrals_per_user: maxReferrals === "bad" ? null : maxReferrals,
+  };
+  return {
+    reward_model: resolveQuestRewardModel({
+      questType: base.quest_type === "sponsor" ? "sponsor" : "ggq",
+      hasAdvancedTasks: draft.tasks.some(
+        (task) =>
+          task.task_type === "friend_referral" ||
+          task.task_type === "spend_target",
+      ),
+      hasNarrowAudience: audience.kind !== "all",
+      hasRewardCaps:
+        reward_caps.max_awards_per_user !== null ||
+        reward_caps.max_referrals_per_user !== null,
+      isInitialCreate: false,
+      campaignRewardModel: base.reward_model,
+    }),
+    expected_config_revision: base.config_revision ?? 0,
+    timezone: "Asia/Bangkok",
+    audience,
+    reward_caps,
+    tasks: buildQuestTaskPayloads(draft.tasks, offers),
+    hidden_backup_offer_ids: [...(base.hidden_backup_offer_ids ?? [])],
+  };
+}
+
+/**
+ * What the quest's own capabilities let this step change. Tasks may move
+ * while a quest runs (`can_edit_task_economics_live`); the audience and caps
+ * are the terms entrants joined under, so they lock once it starts. With no
+ * answer, nothing is editable.
+ */
+export type TasksLocks = { tasks: boolean; eligibility: boolean };
+
+export function tasksLocks(
+  capabilities: QuestMutationCapabilities | null | undefined,
+): TasksLocks {
+  return {
+    tasks: !(
+      capabilities?.can_edit_task_economics === true ||
+      capabilities?.can_edit_task_economics_live === true
+    ),
+    eligibility: capabilities?.can_edit_task_economics !== true,
+  };
+}
+
+let nextNewTask = 0;
+
+/** A new row: a brand task with the classic editor's 50 points. */
+export function newTaskDraft(): TaskDraft {
+  nextNewTask += 1;
+  return {
+    clientId: `new-task-${nextNewTask}`,
+    task_type: "brand_purchase",
+    points: 50,
+    enabled: true,
+    wording_en: "",
+    wording_th: "",
+    notes: "",
+    offer: "",
+  };
+}
+
+export function changeTaskType(
+  task: TaskDraft,
+  type: QuestTaskType,
+): TaskDraft {
+  if (task.task_type === type) return task;
+  // The stored key names the old task's economics; a new type is a new task.
+  const { task_key: _key, ...rest } = switchQuestTaskType(task, type);
+  return rest;
+}
+
+export function brandWords(
+  task: TaskDraft,
+  offers: ReadonlyMap<string, OfferLike>,
+): string {
+  if (task.task_type !== "brand_purchase") return "—";
+  if (!task.offer) return "No brand yet";
+  return getOfferDisplayName(offers.get(task.offer), "Brand not in the list");
+}
+
+/** What the member reads: the English line, else Thai, else the brand default. */
+export function customerWords(
+  task: TaskDraft,
+  offers: ReadonlyMap<string, OfferLike>,
+): string {
+  const own = task.wording_en?.trim() || task.wording_th?.trim();
+  if (own) return own;
+  if (task.task_type === "brand_purchase" && task.offer) {
+    return defaultQuestTaskWording(offers.get(task.offer), "en") || "—";
+  }
+  return "—";
+}
+
+export function tasksSavedWords(quest: ResponseQuestDate): string {
+  const name = quest.name?.trim() || "The quest";
+  const count = quest.tasks?.length ?? 0;
+  return `${name}: tasks saved. Members now see ${count === 1 ? "1 task" : `${count} tasks`} as saved.`;
+}
