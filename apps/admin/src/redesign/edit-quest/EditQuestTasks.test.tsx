@@ -643,6 +643,8 @@ describe("EditQuestPage: Tasks, Save", () => {
         ) as HTMLInputElement
       ).value,
     ).toBe("");
+    // The button is gone: focus lands on the task list's heading.
+    expect(document.activeElement?.tagName).toMatch(/^H[1-6]$/);
     expect(api.saveTasks).not.toHaveBeenCalled();
   });
 
