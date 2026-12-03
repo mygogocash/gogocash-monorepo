@@ -61,7 +61,7 @@ vi.mock("next/link", () => ({
 }));
 
 import EditQuestPage from "./EditQuestPage";
-import { settleWrites } from "./editQuestHeld";
+import { clearUnsure, settleWrites } from "./editQuestHeld";
 
 function quest(over: Partial<ResponseQuestDate> = {}): ResponseQuestDate {
   return {
@@ -158,6 +158,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   settleWrites("q1");
+  clearUnsure("q1");
 });
 
 describe("EditQuestPage: the stored quest", () => {
@@ -792,6 +793,53 @@ describe("EditQuestPage: a save with no clear answer", () => {
     expect(
       screen.getByRole("button", { name: "Check if it was saved" }),
     ).toBeTruthy();
+  });
+
+  it("Check finds a new picture it cannot attribute > the doubt and the picked file survive a revisit, until Start again", async () => {
+    const user = userEvent.setup();
+    api.save.mockRejectedValueOnce(new Error("timeout of 30000ms exceeded"));
+    const client = appClient();
+    const view = renderPage(client);
+    await waitFor(() => expect(field("Name").disabled).toBe(false));
+    const file = new File([new Uint8Array([1, 2, 3])], "hero.png", {
+      type: "image/png",
+    });
+    await user.upload(field("Banner EN"), file);
+    await user.click(saveButton());
+    await screen.findByRole("button", { name: /try again/i });
+    view.unmount();
+    const second = renderPage(client);
+    api.list.mockResolvedValue([
+      quest({
+        campaign_revision: 4,
+        banner_en: "https://media.test/banner-en-new.png",
+      }),
+    ]);
+    await user.click(
+      await screen.findByRole("button", { name: "Check if it was saved" }),
+    );
+    expect(
+      await screen.findByText(/cannot tell whether it is yours/),
+    ).toBeTruthy();
+    second.unmount();
+    renderPage(client);
+    // Back again: the doubt and the picked file are still here, Save off.
+    expect(
+      await screen.findByText(/cannot tell whether it is yours/),
+    ).toBeTruthy();
+    expect(screen.getByText("hero.png")).toBeTruthy();
+    await waitFor(() => expect(api.effective).toHaveBeenCalledTimes(3));
+    expect(saveButton().disabled).toBe(true);
+    await user.click(
+      screen.getByRole("button", { name: "Start again from the latest" }),
+    );
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("heading", { name: "General" }),
+      ),
+    );
+    expect(screen.queryByText(/cannot tell whether it is yours/)).toBeNull();
+    expect(screen.queryByText("hero.png")).toBeNull();
   });
 
   it("given the role lost while a save is held > Check stays, no resend", async () => {

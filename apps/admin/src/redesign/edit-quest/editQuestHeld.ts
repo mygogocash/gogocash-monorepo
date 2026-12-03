@@ -72,6 +72,30 @@ export function settleWrites(questId: string): void {
   if (held.delete(questId)) emit();
 }
 
+/**
+ * Saves a Check could not settle: a picture landed, but the page cannot tell
+ * whose. The change and the doubt stay until the admin starts again from the
+ * latest, across remounts (#7484 review); no read can settle it.
+ */
+const unsure = new Map<string, HeldWrite>();
+
+export function noteUnsure(questId: string, write: HeldWrite): void {
+  unsure.set(questId, write);
+  emit();
+}
+
+export function clearUnsure(questId: string): void {
+  if (unsure.delete(questId)) emit();
+}
+
+export function useUnsureWrite(questId: string): HeldWrite | null {
+  return useSyncExternalStore(
+    subscribe,
+    () => unsure.get(questId) ?? null,
+    () => null,
+  );
+}
+
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   return () => {
@@ -95,22 +119,33 @@ export function useHeldWrite(questId: string): HeldWrite | null {
  * seen. Any read that comes back ends it, the page's own read on a revisit
  * included. Kept per query client, so one cache never answers for another.
  */
-const unread = new WeakMap<QueryClient, Map<string, number>>();
+const unread = new WeakMap<QueryClient, Map<string, UnreadMark>>();
 
-function listReads(queryClient: QueryClient): number {
-  return queryClient.getQueryState(questListQueryKey)?.dataUpdateCount ?? 0;
+/** The list query when the read was lost, and how many reads it had made. */
+type UnreadMark = { query: unknown; reads: number };
+
+function listQuery(queryClient: QueryClient) {
+  return queryClient
+    .getQueryCache()
+    .find({ queryKey: questListQueryKey, exact: true });
 }
 
 export function noteUnread(queryClient: QueryClient, questId: string): void {
-  const quests = unread.get(queryClient) ?? new Map<string, number>();
+  const quests = unread.get(queryClient) ?? new Map<string, UnreadMark>();
   unread.set(queryClient, quests);
-  quests.set(questId, listReads(queryClient));
+  const query = listQuery(queryClient);
+  quests.set(questId, { query, reads: query?.state.dataUpdateCount ?? 0 });
   emit();
 }
 
 function needsRead(queryClient: QueryClient, questId: string): boolean {
   const noted = unread.get(queryClient)?.get(questId);
-  return noted !== undefined && listReads(queryClient) <= noted;
+  if (noted === undefined) return false;
+  const query = listQuery(queryClient);
+  const reads = query?.state.dataUpdateCount ?? 0;
+  // The list query can be dropped and made again, its count back at 0: a
+  // new query that has read once has read after the loss (#7484 review).
+  return query === noted.query ? reads <= noted.reads : reads === 0;
 }
 
 export function useNeedsRead(questId: string): boolean {
