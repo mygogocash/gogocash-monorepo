@@ -29,10 +29,10 @@
     // (undefined) and crash `app.use(cookieParser())` in the boot smoke.
     "esModuleInterop": true,
     "target": "ES2021",
-    // Emit-only options (declaration/outDir/sourceMap/removeComments) live in
-    // tsconfig.build.json: this config's only job is `tsc --noEmit`, and under
-    // TS 7 an outDir+declaration pair forces a rootDir check that rejects the
-    // source-consumed @gogocash/contracts files outside apps/api (#19 P4-1).
+    // No emit options (declaration/outDir/sourceMap/removeComments): this
+    // config only type-checks, and under TS 7 an outDir+declaration pair
+    // forces a rootDir check that rejects the source-consumed
+    // @gogocash/contracts files outside apps/api (#19 P4-1).
     "incremental": true,
     "skipLibCheck": true,
     // TS 7 removed `baseUrl`; the bare `src/...` specifiers used across the app
