@@ -48,7 +48,7 @@ import {
   shopSubWords,
 } from "./testOrdersModel";
 
-export const TEST_ORDERS_QUERY_KEY = ["conversion", "test-orders"] as const;
+const TEST_ORDERS_QUERY_KEY = ["conversion", "test-orders"] as const;
 /** One write at a time on this page, across both forms and remounts. */
 const WRITE_KEY = ["conversion", "test-orders", "write"] as const;
 
