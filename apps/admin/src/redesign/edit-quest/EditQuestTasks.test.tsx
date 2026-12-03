@@ -99,6 +99,10 @@ function offer(id: string, name: string): Offer {
 const LAZADA = offer("o1", "Lazada TH");
 const SHOPEE = offer("o2", "Shopee TH");
 
+// 15/12/2026 12:00 in Bangkok: before the fixture's end (31/01/2027), so a
+// start set ten minutes after it is always a valid, future start.
+const FIXED_NOW = Date.parse("2026-12-15T05:00:00.000Z");
+
 function quest(over: Partial<ResponseQuestDate> = {}): ResponseQuestDate {
   return {
     _id: "q1",
@@ -1671,11 +1675,13 @@ describe("EditQuestTasks: review round 7", () => {
       shouldAdvanceTime: true,
       toFake: ["setTimeout", "clearTimeout", "Date"],
     });
+    // A fixed day inside the fixture's run, so the test never reads today.
+    vi.setSystemTime(FIXED_NOW);
     onTestFinished(() => {
       vi.useRealTimers();
     });
     api.list.mockResolvedValue([
-      quest({ start_date: new Date(Date.now() + 600_000).toISOString() }),
+      quest({ start_date: new Date(FIXED_NOW + 600_000).toISOString() }),
     ]);
     renderPage();
     const form = await openForm();
@@ -1723,11 +1729,13 @@ describe("EditQuestTasks: review round 7", () => {
       shouldAdvanceTime: true,
       toFake: ["setTimeout", "clearTimeout", "Date"],
     });
+    // A fixed day inside the fixture's run, so the test never reads today.
+    vi.setSystemTime(FIXED_NOW);
     onTestFinished(() => {
       vi.useRealTimers();
     });
     api.list.mockResolvedValue([
-      quest({ start_date: new Date(Date.now() + 600_000).toISOString() }),
+      quest({ start_date: new Date(FIXED_NOW + 600_000).toISOString() }),
     ]);
     const first = deferred<QuestEffectiveTasksResponse>();
     const second = deferred<QuestEffectiveTasksResponse>();
