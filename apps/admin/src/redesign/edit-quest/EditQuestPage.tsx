@@ -59,6 +59,7 @@ import {
   noteUnsure,
   noteWriteFailure,
   resendRefused,
+  readQuests,
   readQuestsAgain,
   releaseWrite,
   settleWrites,
@@ -226,6 +227,15 @@ export default function EditQuestPage({ questId }: { questId: string }) {
     "reading" | "missing" | "failed" | null
   >(null);
   const heldLineRef = useRef<HTMLParagraphElement>(null);
+  // A read the server refuses (403) cannot list the quest by trying again:
+  // the page shows its words with no Read again (#7489 review).
+  const [heldRefusal, setHeldRefusal] = useState<{ error: unknown } | null>(
+    null,
+  );
+  const heldRefusalRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (heldRefusal) heldRefusalRef.current?.focus();
+  }, [heldRefusal]);
   const focusHeldCheck = useRef(false);
   useEffect(() => {
     if (!focusHeldCheck.current || quest === null) return;
@@ -389,8 +399,11 @@ export default function EditQuestPage({ questId }: { questId: string }) {
     const read = async () => {
       setHeldRead("reading");
       heldLineRef.current?.focus();
-      const rows = await readQuestsAgain(queryClient);
-      if (!rows) setHeldRead("failed");
+      const { rows, error } = await readQuests(queryClient);
+      if (!rows && isRefusal(error)) {
+        setHeldRead(null);
+        setHeldRefusal({ error });
+      } else if (!rows) setHeldRead("failed");
       else if (!rows.some((row) => row._id === questId)) setHeldRead("missing");
       else {
         focusHeldCheck.current = true;
@@ -406,21 +419,32 @@ export default function EditQuestPage({ questId }: { questId: string }) {
           role="status"
           className="text-ggc-body text-ggc-ink m-0"
         >
-          {heldRead === "reading"
-            ? "Reading the quest again…"
-            : heldRead === "failed"
-              ? `The quest could not be read. Your last ${what} save got no clear answer, so it may have gone through. Read again in a moment.`
-              : `Your last ${what} save got no clear answer, so it may have gone through. The quest ${heldRead === "missing" ? "was still not" : "is not"} in the list just read, so the save cannot be checked yet, and nothing can be saved until a read lists the quest.`}
+          {heldRefusal
+            ? `Your last ${what} save got no clear answer, so it may have gone through. It cannot be checked until a read lists the quest.`
+            : heldRead === "reading"
+              ? "Reading the quest again…"
+              : heldRead === "failed"
+                ? `The quest could not be read. Your last ${what} save got no clear answer, so it may have gone through. Read again in a moment.`
+                : `Your last ${what} save got no clear answer, so it may have gone through. The quest ${heldRead === "missing" ? "was still not" : "is not"} in the list just read, so the save cannot be checked yet, and nothing can be saved until a read lists the quest.`}
         </p>
+        {heldRefusal ? (
+          <RefusalLine
+            ref={heldRefusalRef}
+            error={heldRefusal.error}
+            about="Could not read the quest."
+          />
+        ) : null}
         <div className="flex flex-wrap gap-2">
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={heldRead === "reading"}
-            onClick={() => void read()}
-          >
-            Read the quest again
-          </Button>
+          {heldRefusal ? null : (
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={heldRead === "reading"}
+              onClick={() => void read()}
+            >
+              Read the quest again
+            </Button>
+          )}
           <ButtonLink href="/quest" variant="secondary">
             Back to the quest list
           </ButtonLink>
