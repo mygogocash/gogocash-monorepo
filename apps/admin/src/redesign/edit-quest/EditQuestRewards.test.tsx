@@ -1138,4 +1138,41 @@ describe("EditQuestPage: Rewards, review round 5", () => {
       }),
     ).toBeNull();
   });
+
+  it("given a rate limit, then another step's save > the wait ends without the old revision; Save sends on the new one", async () => {
+    const client = appClient();
+    renderPage(client);
+    const form = await openForm();
+    await typeAmount(form, 1, "5500");
+    api.saveRewards.mockRejectedValueOnce(
+      Object.assign(new Error("Too many requests"), {
+        isAxiosError: true,
+        response: {
+          status: 429,
+          data: { message: "Too many requests" },
+          headers: { "retry-after": "1" },
+        },
+      }),
+    );
+    await userEvent.click(saveRewards(form));
+    await waitFor(() => expect(api.saveRewards).toHaveBeenCalledTimes(1));
+    // General saved meanwhile: a new name, the prizes untouched.
+    api.list.mockResolvedValue([
+      quest({ name: "Renamed", campaign_revision: 4, config_revision: 8 }),
+    ]);
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+    // The rate limit's wait runs on the clock, which these tests hold still.
+    vi.setSystemTime(new Date(NOW.getTime() + 2000));
+    await waitFor(() => expect(saveRewards(form).disabled).toBe(false), {
+      timeout: 3000,
+    });
+    expect(api.saveRewards).toHaveBeenCalledTimes(1);
+    api.saveRewards.mockResolvedValueOnce(quest({ config_revision: 9 }));
+    await userEvent.click(saveRewards(form));
+    await waitFor(() => expect(api.saveRewards).toHaveBeenCalledTimes(2));
+    expect(sent(1).expected_config_revision).toBe(8);
+    expect(sent(1).rewards[0]).toMatchObject({ reward: 5500 });
+  });
 });

@@ -201,14 +201,14 @@ export default function EditQuestRewardsStep({
       settleWrites(sent.base._id);
       // The list and what the quest lets you change are read again first.
       // The save's answer stands on its own: a failed read must not undo it.
-      const [rows] = await Promise.all([
-        readQuestsAgain(queryClient),
-        queryClient
-          .invalidateQueries({
-            queryKey: questEffectiveTasksQueryKey(sent.base._id),
-          })
-          .catch(() => undefined),
-      ]);
+      // The capabilities are read after the list, so they answer for the
+      // revision the list now shows.
+      const rows = await readQuestsAgain(queryClient);
+      await queryClient
+        .invalidateQueries({
+          queryKey: questEffectiveTasksQueryKey(sent.base._id),
+        })
+        .catch(() => undefined);
       return { saved, rows };
     },
     onMutate: () => {
@@ -357,6 +357,13 @@ export default function EditQuestRewardsStep({
       needsRead ||
       (held !== null && held !== heldHere) ||
       (!heldHere && stale) ||
+      // A refused save (a rate limit) went on revisions read since moved on
+      // by another step's save: resending it would be refused as out of
+      // date. The wait ends and the rebased draft waits for Save (#7485
+      // review). A held save keeps its own body.
+      (!heldHere &&
+        save.variables !== undefined &&
+        questMoved(save.variables.base, quest)) ||
       !again ||
       current.all ||
       lockedRankProblem(again.draft, again.base, current.ranks) !== null;
