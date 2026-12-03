@@ -299,6 +299,28 @@ describe("AttachMember: the attach", () => {
     expect(calls.onProblem).not.toHaveBeenCalled();
   });
 
+  it("on an uncoded 403, keeps the request and shows the server's words beside the warning", async () => {
+    h.previewClaimAttach.mockResolvedValue(attachablePreview());
+    h.claimAttach.mockRejectedValueOnce({
+      status: 403,
+      data: { message: "Head office only" },
+    });
+    const user = userEvent.setup();
+    const calls = setup();
+    await previewAndConfirm(user);
+    await user.click(attachButton());
+    expect(
+      await screen.findByText(`Head office only. ${ATTACH_UNKNOWN}`),
+    ).toBeInTheDocument();
+    expect(calls.onUnknown).toHaveBeenCalledWith(
+      `Head office only. ${ATTACH_UNKNOWN_CLOSED}`,
+      true,
+      h.claimAttach.mock.calls[0][0],
+    );
+    expect(calls.onProblem).not.toHaveBeenCalled();
+    expect(screen.getByRole("textbox", { name: "Reason" })).toBeDisabled();
+  });
+
   it("after a 4xx answer, the next attach is a new request id", async () => {
     h.previewClaimAttach.mockResolvedValue(attachablePreview());
     h.claimAttach

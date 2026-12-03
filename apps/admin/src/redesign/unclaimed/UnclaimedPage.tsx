@@ -101,6 +101,8 @@ export default function UnclaimedPage() {
     }[]
   >([]);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  /** Holds the list or its empty state: the focus target once no heading is left. */
+  const listRef = useRef<HTMLDivElement>(null);
   const outcomeRef = useRef<HTMLDivElement>(null);
 
   // The picked row stands in for the one render before the address lands.
@@ -129,14 +131,20 @@ export default function UnclaimedPage() {
   // own answer to that request. A list that no longer shows the order does
   // not say which request or member it went to, so it never settles one.
 
-  const openId = openRow?.conversion_id ?? null;
+  // Attach member draws an in-panel line itself only while it is mounted: when
+  // a re-read blocks the open order, the page draws the line again.
+  const attachOn =
+    openRow !== null && list != null
+      ? attachOffered(openRow, list, mayAttach)
+      : false;
+  const formId = attachOn ? (openRow?.conversion_id ?? null) : null;
   const shown =
     outcome &&
-    !(outcome.tone === "problem" && outcome.inPanel && openId === outcome.id)
+    !(outcome.tone === "problem" && outcome.inPanel && formId === outcome.id)
       ? outcome
       : null;
   const unsettledShown = unsettled.filter(
-    (line) => !(line.inPanel && openId === line.id),
+    (line) => !(line.inPanel && formId === line.id),
   );
 
   // The panel closed under the admin: focus goes to the outcome, never body.
@@ -310,16 +318,14 @@ export default function UnclaimedPage() {
           {`Order ${line.id}: ${line.words}`}
         </p>
       ))}
-      {body}
+      <div ref={listRef} tabIndex={-1} className="min-w-0 outline-none">
+        {body}
+      </div>
       <DetailPanelDock>
         <UnclaimedPanel
           row={openRow}
           onClose={closeOrder}
-          attachOn={
-            openRow !== null && list != null
-              ? attachOffered(openRow, list, mayAttach)
-              : false
-          }
+          attachOn={attachOn}
           attachOffWords={attachOffWords}
           onAttached={(id, words) => {
             settle(id);
@@ -346,7 +352,7 @@ export default function UnclaimedPage() {
             unsettled.find((line) => line.id === openRow?.conversion_id)
               ?.body ?? null
           }
-          returnFocus={() => headingRef.current}
+          returnFocus={() => headingRef.current ?? listRef.current}
         />
       </DetailPanelDock>
     </div>

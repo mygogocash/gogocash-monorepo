@@ -318,6 +318,18 @@ export function failedEarlier(error: unknown): boolean {
   );
 }
 
+/**
+ * A 401 (session expired) or a refusal with no operation code: the guard in
+ * front of the service answered, so the server has words, but it never read
+ * this request's stored run, and the first send may still have landed.
+ */
+export function refusedBeforeRead(error: unknown): boolean {
+  const reply = replyOf(error);
+  if (typeof reply?.status !== "number") return false;
+  if (reply.status === 401) return true;
+  return isRefusal(error) && replyCode(reply) === undefined;
+}
+
 export function hasServerAnswer(error: unknown): boolean {
   const reply = replyOf(error);
   if (typeof reply?.status !== "number") return false;
@@ -325,10 +337,8 @@ export function hasServerAnswer(error: unknown): boolean {
   // the attach may yet land, so it is no answer and the same request is sent
   // again (admin-money-operations.service.ts, the replay path).
   if (operationInProgress(reply)) return false;
-  // A 401 (session expired) or a refusal with no operation code is the guard in
-  // front of the service: it never read this request's stored run, so the
-  // first send may still have landed. Keep the request (#7459 review 3).
-  if (reply.status === 401) return false;
-  if (isRefusal(error) && replyCode(reply) === undefined) return false;
+  // Keep the request when the guard answered before the run was read (#7459
+  // review 3).
+  if (refusedBeforeRead(error)) return false;
   return reply.status >= 400 && reply.status < 500;
 }

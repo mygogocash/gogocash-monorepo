@@ -47,6 +47,7 @@ import {
   evidenceWords,
   failedEarlier,
   hasServerAnswer,
+  refusedBeforeRead,
   isMemberId,
   memberFixed,
   moneyText,
@@ -179,10 +180,15 @@ export default function AttachMember({
     void queryClient.resetQueries({ queryKey: previewKey(asked), exact: true });
   }
 
-  function noAnswer(body: AttachBody) {
+  /** `said` is the guard's own words (a 401, an uncoded 403), shown first. */
+  function noAnswer(body: AttachBody, said = "") {
+    const trimmed = said.trim();
+    const lead = trimmed
+      ? `${/[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`} `
+      : "";
     setUnanswered(body);
-    setProblem(ATTACH_UNKNOWN);
-    onUnknown(ATTACH_UNKNOWN_CLOSED, open.current, body);
+    setProblem(`${lead}${ATTACH_UNKNOWN}`);
+    onUnknown(`${lead}${ATTACH_UNKNOWN_CLOSED}`, open.current, body);
     setRound((count) => count + 1);
   }
 
@@ -212,7 +218,10 @@ export default function AttachMember({
     },
     onError: async (error, body) => {
       if (!hasServerAnswer(error)) {
-        noAnswer(body);
+        noAnswer(
+          body,
+          refusedBeforeRead(error) ? getApiErrorMessage(error, "") : "",
+        );
         return;
       }
       setUnanswered(null);
