@@ -34,6 +34,7 @@ import FormField from "../ui/FormField";
 import Notice from "../ui/Notice";
 import StatusPill from "../ui/StatusPill";
 import { describeError } from "../ui/errorCases";
+import { isRefusal } from "../ui/refusal";
 import {
   heldNoticeShown,
   noteUnread,
@@ -384,6 +385,9 @@ export default function EditQuestRewardsStep({
   const maySendAgain =
     editable &&
     !locks.all &&
+    // A resend the server refused (403) cannot go through by sending it
+    // again: Check stays, Send again goes (#7489 review).
+    !isRefusal(save.error) &&
     (heldHere === null ||
       lockedRankProblem(heldHere.draft, heldHere.base, locks.ranks) === null);
 

@@ -110,6 +110,17 @@ describe("rank prizes > typing a prize", () => {
     expect(parsePrize("0.0099999999999999999")).toEqual({ amount: 0 });
   });
 
+  it("given hundreds of typed digits > then it is over the limit, never a zero prize", () => {
+    const huge = "9".repeat(400);
+    expect(Number(huge)).toBe(Infinity);
+    expect(parsePrize(huge)).toEqual({
+      error: "The prize can be at most 1,000,000.00 THB.",
+    });
+    expect(parsePrize(`${huge}.5`, "USD")).toEqual({
+      error: "The prize can be at most 1,000,000.00 USD.",
+    });
+  });
+
   it("given a prize saved in USD > then the words name USD, not THB", () => {
     expect(parsePrize("", "USD")).toEqual({ error: "Type the prize in USD." });
     expect(parsePrize("1000000.01", "USD")).toEqual({

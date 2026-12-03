@@ -119,9 +119,13 @@ export function parsePrize(
   // Cut the typed text to two places before it becomes a number: Number()
   // would round "6000.9999999999999" up to 6001 first (#7489 review).
   const [whole, fraction = ""] = clean.split(".");
-  const amount = cutMoney2(
-    Number(fraction ? `${whole}.${fraction.slice(0, 2)}` : whole),
-  );
+  const typed = Number(fraction ? `${whole}.${fraction.slice(0, 2)}` : whole);
+  // Hundreds of digits read as Infinity, which the cut turns into 0: say it
+  // is over the limit instead of sending a zero prize (#7489 review).
+  if (!Number.isFinite(typed)) {
+    return { error: `The prize can be at most 1,000,000.00 ${unit}.` };
+  }
+  const amount = cutMoney2(typed);
   if (amount > MAX_PRIZE) {
     return { error: `The prize can be at most 1,000,000.00 ${unit}.` };
   }

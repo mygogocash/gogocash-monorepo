@@ -669,6 +669,12 @@ describe("EditQuestPage: Rewards, Save", () => {
     await typeAmount(form, 1, "5500");
     await userEvent.click(saveRewards(form));
     const reload = await within(form).findByRole("button", { name: "Reload" });
+    // The server's own reason, not a generic line (#7489 review).
+    expect(
+      within(form).getByText(
+        /Quest reward configuration changed\. Reload and try again\./,
+      ),
+    ).toBeTruthy();
     // The first read still returns the copy the save was refused on, so
     // the conflict stays and Reload is offered again.
     const reads = api.list.mock.calls.length;
@@ -1133,6 +1139,13 @@ describe("EditQuestPage: Rewards, review round 5", () => {
         name: "Check if the rewards were saved",
       }),
     ).toBeTruthy();
+    // Sending a refused save again cannot change the answer (#7489 review).
+    expect(
+      within(form).queryByRole("button", { name: "Send the rewards again" }),
+    ).toBeNull();
+    expect(
+      within(form).queryByRole("button", { name: /try again/i }),
+    ).toBeNull();
   });
 
   it("Check, and the list lacks the quest > still held: a missing row says nothing", async () => {
