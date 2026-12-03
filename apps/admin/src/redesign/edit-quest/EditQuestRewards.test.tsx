@@ -44,7 +44,10 @@ const perms = vi.hoisted(() => ({
 vi.mock("@/lib/query/questQueries", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/query/questQueries")>()),
   fetchAdminQuests: api.list,
-  fetchQuestEffectiveTasks: api.effective,
+  // Each read answers with the revision of that moment, as the real route
+  // does: a later list never changes an answer already given (#7489 review).
+  fetchQuestEffectiveTasks: (questId: string) =>
+    Promise.resolve(api.effective(questId)).then(answerNow),
   saveQuestCampaign: api.saveCampaign,
   saveQuestTasks: api.saveTasks,
   saveQuestRewards: api.saveRewards,
@@ -133,19 +136,32 @@ function serverRevision(): number {
 }
 
 /**
- * A capabilities answer in the API's shape. Its `config_revision` is the
- * fake server's at the moment it is read, so the list and the capabilities
- * always agree, as one server's would.
+ * The answer a read gets: a copy whose `config_revision` is the fake
+ * server's when the read answers, so the list and the capabilities agree as
+ * one server's would, and the answer never changes after it is given.
  */
+function answerNow(
+  answer: QuestEffectiveTasksResponse,
+): QuestEffectiveTasksResponse {
+  return {
+    ...answer,
+    config_revision: followsServer.has(answer)
+      ? serverRevision()
+      : answer.config_revision,
+  };
+}
+
+/** Answers from caps(): a test that names a revision builds its own copy. */
+const followsServer = new WeakSet<QuestEffectiveTasksResponse>();
+
+/** A capabilities answer in the API's shape (its revision: see answerNow). */
 function caps(
   over: Partial<QuestMutationCapabilities> = {},
 ): QuestEffectiveTasksResponse {
-  return {
+  const answer: QuestEffectiveTasksResponse = {
     contract_version: 1,
     quest_id: "q1",
-    get config_revision() {
-      return serverRevision();
-    },
+    config_revision: 0,
     catalog_source: "canonical",
     stored_task_count: 0,
     effective_task_count: 0,
@@ -169,6 +185,8 @@ function caps(
     },
     tasks: [],
   };
+  followsServer.add(answer);
+  return answer;
 }
 
 const RUNNING_CAPS = {
@@ -675,8 +693,14 @@ describe("EditQuestPage: Rewards, Save", () => {
         /Quest reward configuration changed\. Reload and try again\./,
       ),
     ).toBeTruthy();
-    // The first read still returns the copy the save was refused on, so
-    // the conflict stays and Reload is offered again.
+    // The same copy would be refused the same way: Save stays off (#7489
+    // review).
+    expect((saveRewards(form) as HTMLButtonElement).disabled).toBe(true);
+    // The first read moves only the campaign revision, which a Rewards save
+    // does not check: the conflict stays and Reload is offered again.
+    api.list.mockResolvedValue([
+      quest({ campaign_revision: (quest().campaign_revision ?? 0) + 1 }),
+    ]);
     const reads = api.list.mock.calls.length;
     await userEvent.click(reload);
     await waitFor(() =>
@@ -694,6 +718,7 @@ describe("EditQuestPage: Rewards, Save", () => {
     );
     expect(within(form).queryByText(/Rewards saved/)).toBeNull();
     expect(api.saveRewards).toHaveBeenCalledTimes(1);
+    expect((saveRewards(form) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("given a conflict and Reload's read fails > the conflict stays and says why", async () => {
@@ -1186,7 +1211,21 @@ describe("EditQuestPage: Rewards, review round 5", () => {
         name: "Check if the rewards were saved",
       }),
     );
-    await screen.findByText("This quest is not in the list");
+    // Never the empty state, which reads as a removed quest: the held save
+    // stays said, with a read (#7489 review).
+    await screen.findByText(
+      /Your last rewards save got no clear answer.*The quest is not in the list just read/,
+    );
+    expect(screen.queryByText("This quest is not in the list")).toBeNull();
+    api.list.mockResolvedValue([quest()]);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Read the quest again" }),
+    );
+    await waitFor(() =>
+      expect(document.activeElement?.textContent).toBe(
+        "Check if the rewards were saved",
+      ),
+    );
     again.unmount();
     api.list.mockResolvedValue([quest()]);
     renderPage(client);

@@ -48,7 +48,7 @@ import {
   unreadWords,
   type HeldWrite,
 } from "./editQuestHeld";
-import { questMoved } from "./editQuestModel";
+import { configMoved, questMoved } from "./editQuestModel";
 import {
   PAYOUT_MODES,
   canAddRank,
@@ -285,6 +285,14 @@ export default function EditQuestRewardsStep({
     },
   });
 
+  // A save refused for an older copy (409) would be refused again from the
+  // same copy: Save stays off until a read moves the settings revision past
+  // it, then Reload or Start again from the latest goes on (#7489 review).
+  const onRefusedCopy =
+    save.variables !== undefined &&
+    describeError(save.error, { op: "write" }).kind === "conflict" &&
+    !configMoved(save.variables.base, quest);
+
   const writing = useIsMutating({ mutationKey: EDIT_QUEST_WRITES }) > 0;
   // A rate limit or going offline resends on its own: keep the fields as
   // they were sent until it does.
@@ -358,7 +366,8 @@ export default function EditQuestRewardsStep({
   }
 
   function submit() {
-    if (!editable || locks.all || locked || stale || !changed) return;
+    if (!editable || locks.all || locked || stale || onRefusedCopy || !changed)
+      return;
     const current = locksNow();
     if (current.all) return;
     setAttempted(true);
@@ -510,11 +519,13 @@ export default function EditQuestRewardsStep({
       setFocusOn("checked");
       return;
     }
-    // The list must have moved past the copy the save was refused on, or a
-    // Save would be refused the same way: the conflict stays (#7485 review).
+    // The settings revision must have moved past the copy the save was
+    // refused on, or a Save would be refused the same way: the conflict
+    // stays. A General save moves only the campaign revision, which a
+    // Rewards save does not check (#7485 review).
     const row = rows.find((item) => item._id === quest._id);
     const refusedOn = save.variables?.base;
-    if (refusedOn && (!row || !questMoved(refusedOn, row))) {
+    if (refusedOn && (!row || !configMoved(refusedOn, row))) {
       setChecked(
         "The quest just read is still the copy the save was refused on, so the change is not saved yet. Reload again in a moment.",
       );
@@ -786,6 +797,7 @@ export default function EditQuestRewardsStep({
             </p>
             <div className="flex flex-wrap gap-2">
               <Button
+                data-held-check
                 type="button"
                 variant="secondary"
                 disabled={checking || writing}
@@ -844,7 +856,9 @@ export default function EditQuestRewardsStep({
             <Button
               type="submit"
               variant="primary"
-              disabled={locks.all || locked || stale || !changed}
+              disabled={
+                locks.all || locked || stale || onRefusedCopy || !changed
+              }
             >
               {save.isPending ? "Saving…" : "Save rewards"}
             </Button>
