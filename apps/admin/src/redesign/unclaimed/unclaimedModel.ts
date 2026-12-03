@@ -263,7 +263,7 @@ export const ATTACH_UNKNOWN =
 
 /** The same, once the panel that sent it has closed. */
 export const ATTACH_UNKNOWN_CLOSED =
-  "We could not confirm the result, so the member may have been attached. Open the order again and press Attach member: it repeats the same request, which is never applied twice. If the order is no longer listed, the attach went through.";
+  "We could not confirm the result, so the member may have been attached. Open the order again and press Attach member: it repeats the same request, which is never applied twice. If the order is no longer listed, check Platform activity for who attached it.";
 
 /** A 200 that says completed, refused, or nothing clear. */
 export function attachOutcome(result: unknown): "done" | "refused" | "unknown" {

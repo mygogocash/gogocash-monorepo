@@ -120,18 +120,9 @@ export default function UnclaimedPage() {
     else if (staleId !== null) dropRecord(staleId);
   }, [stalePage, staleId, replace, dropRecord]);
 
-  // A re-read that no longer lists an order settles its line: it went
-  // through. Only a read that holds the whole list can say so; one page of a
-  // longer list cannot, so the line (and its request) stays until an answer.
-  const [listSettled, setListSettled] = useState(list);
-  if (list && list !== listSettled) {
-    setListSettled(list);
-    const whole = list.page === 1 && list.rows.length >= list.total;
-    const listed = new Set(list.rows.map((row) => row.conversion_id));
-    if (whole && !unsettled.every((line) => listed.has(line.id))) {
-      setUnsettled(unsettled.filter((line) => listed.has(line.id)));
-    }
-  }
+  // An unclear attach's line (and its request) settles only on the server's
+  // own answer to that request. A list that no longer shows the order does
+  // not say which request or member it went to, so it never settles one.
 
   const openId = openRow?.conversion_id ?? null;
   const shown =
