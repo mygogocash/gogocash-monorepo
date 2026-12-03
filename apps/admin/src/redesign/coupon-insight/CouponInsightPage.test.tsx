@@ -576,6 +576,90 @@ describe("CouponInsightPage: Record a confirmed redemption", () => {
     ).toBe("ref-429");
   });
 
+  it("given a rate limit, then a revisit > says it was not recorded, keeps it, and Send it again sends it", async () => {
+    const busy = Object.assign(new Error("Too many requests"), {
+      isAxiosError: true,
+      response: {
+        status: 429,
+        data: { message: "Too many requests" },
+        headers: { "retry-after": "60" },
+      },
+    });
+    api.record
+      .mockRejectedValueOnce(busy)
+      .mockResolvedValueOnce({ recorded: true });
+    const client = appClient();
+    const view = renderPage(client);
+    const f = await form();
+    await userEvent.type(within(f).getByLabelText("Reference ID"), "ref-429");
+    await userEvent.click(
+      within(f).getByRole("button", { name: "Record redemption" }),
+    );
+    await waitFor(() => expect(api.record).toHaveBeenCalledTimes(1));
+    view.unmount();
+    renderPage(client);
+    const again = await form();
+    expect(
+      await within(again).findByText(/ref-429 was not recorded/),
+    ).toBeTruthy();
+    const box = within(again).getByLabelText(
+      "Reference ID",
+    ) as HTMLInputElement;
+    expect(box.value).toBe("ref-429");
+    expect(box.disabled).toBe(true);
+    expect(
+      (
+        within(again).getByRole("button", {
+          name: "Record redemption",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+    await userEvent.click(
+      within(again).getByRole("button", { name: "Send it again" }),
+    );
+    await waitFor(() => expect(api.record).toHaveBeenCalledTimes(2));
+    expect(api.record.mock.calls[1]?.[1]).toEqual(
+      api.record.mock.calls[0]?.[1],
+    );
+    await waitFor(() =>
+      expect(within(again).queryByText(/was not recorded/)).toBeNull(),
+    );
+  });
+
+  it("given a rate-limited redemption set aside > the form opens empty, focused", async () => {
+    api.record.mockRejectedValueOnce(
+      Object.assign(new Error("Too many requests"), {
+        isAxiosError: true,
+        response: {
+          status: 429,
+          data: { message: "Too many requests" },
+          headers: { "retry-after": "60" },
+        },
+      }),
+    );
+    const client = appClient();
+    const view = renderPage(client);
+    const f = await form();
+    await userEvent.type(within(f).getByLabelText("Reference ID"), "ref-429");
+    await userEvent.click(
+      within(f).getByRole("button", { name: "Record redemption" }),
+    );
+    await waitFor(() => expect(api.record).toHaveBeenCalledTimes(1));
+    view.unmount();
+    renderPage(client);
+    const again = await form();
+    await userEvent.click(
+      await within(again).findByRole("button", { name: "Set it aside" }),
+    );
+    const box = within(again).getByLabelText(
+      "Reference ID",
+    ) as HTMLInputElement;
+    expect(box.value).toBe("");
+    expect(box.disabled).toBe(false);
+    expect(document.activeElement).toBe(box);
+    expect(api.record).toHaveBeenCalledTimes(1);
+  });
+
   it("given a held redemption, Read the list again offline > still held, and it says so", async () => {
     api.record.mockRejectedValue(httpError(502, "Bad gateway"));
     renderPage(appClient());

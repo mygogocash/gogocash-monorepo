@@ -8,6 +8,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { usePermissions } from "@/hooks/usePermissions";
 import {
@@ -43,9 +44,11 @@ import {
   readInsightPageSize,
 } from "./couponInsightAddress";
 import {
+  dropTurnedAway,
   noteRedemptionFailure,
   releaseRedemption,
   useHeldRedemption,
+  useTurnedAwayRedemption,
 } from "./couponInsightHeld";
 import {
   copyRateWords,
@@ -410,7 +413,14 @@ function RecordRedemption({
     ["rateLimited", "offline"].includes(
       describeError(record.error, { op: "write" }).kind,
     );
-  const locked = writing || held !== null || waitingRetry;
+  // A redemption a rate limit turned away on an earlier visit: not recorded,
+  // and no resend is running for it now. It stays until sent or set aside.
+  const turnedAway = useTurnedAwayRedemption(couponId);
+  const turnedAwayHere =
+    turnedAway !== null && !writing && !waitingRetry ? turnedAway : null;
+  const locked =
+    writing || held !== null || waitingRetry || turnedAwayHere !== null;
+  const shown = held ?? turnedAwayHere;
 
   /**
    * Read the list again. Only a read that really came back and shows the held
@@ -533,7 +543,7 @@ function RecordRedemption({
           mono
           autoComplete="off"
           placeholder="merchant-order-123"
-          value={held ? held.referenceId : reference}
+          value={shown ? shown.referenceId : reference}
           disabled={locked}
           state={problem ? "invalid" : "default"}
           help={
@@ -550,7 +560,7 @@ function RecordRedemption({
           className="min-w-0 flex-[1_1_220px]"
           label="Redemption time"
           type="datetime-local"
-          value={held ? nowInputValue(new Date(held.occurredAt)) : when}
+          value={shown ? nowInputValue(new Date(shown.occurredAt)) : when}
           disabled={locked}
           state={whenProblem ? "invalid" : "default"}
           help={whenProblem ?? undefined}
@@ -565,6 +575,35 @@ function RecordRedemption({
           {writing ? "Recording…" : "Record redemption"}
         </Button>
       </div>
+      {turnedAwayHere && !held ? (
+        <Notice tone="rule">
+          <span>
+            The redemption {turnedAwayHere.referenceId} was not recorded: the
+            server was busy and asked to wait. Send it again, or set it aside to
+            record another.
+          </span>
+          <span className="mt-2 flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => record.mutate(turnedAwayHere)}
+            >
+              Send it again
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => {
+                // The form opens again at once, so focus can land on it.
+                flushSync(() => dropTurnedAway(couponId));
+                document.getElementById(referenceId)?.focus();
+              }}
+            >
+              Set it aside
+            </Button>
+          </span>
+        </Notice>
+      ) : null}
       {held && !writing ? (
         // Says why writes are off, on this visit and after coming back. The
         // error line, while it shows, already offers Try again.
