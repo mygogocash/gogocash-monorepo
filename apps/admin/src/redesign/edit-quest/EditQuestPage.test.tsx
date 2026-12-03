@@ -838,6 +838,11 @@ describe("EditQuestPage: a save with no clear answer", () => {
         screen.getByRole("heading", { name: "General" }),
       ),
     );
+    // happy-dom focuses any element, so pin the focus target itself.
+    expect(screen.getByRole("heading", { name: "General" })).toHaveAttribute(
+      "tabindex",
+      "-1",
+    );
     expect(screen.queryByText(/cannot tell whether it is yours/)).toBeNull();
     expect(screen.queryByText("hero.png")).toBeNull();
   });
