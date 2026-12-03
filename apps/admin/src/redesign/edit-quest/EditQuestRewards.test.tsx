@@ -117,10 +117,17 @@ function quest(over: Partial<ResponseQuestDate> = {}): ResponseQuestDate {
   } as ResponseQuestDate;
 }
 
+/** The capabilities answer in the API's own shape, checked by TypeScript. */
 function caps(
   over: Partial<QuestMutationCapabilities> = {},
 ): QuestEffectiveTasksResponse {
   return {
+    contract_version: 1,
+    quest_id: "q1",
+    config_revision: 7,
+    catalog_source: "canonical",
+    stored_task_count: 0,
+    effective_task_count: 0,
     capabilities: {
       can_edit_campaign_economics: true,
       can_edit_task_economics: true,
@@ -131,8 +138,16 @@ function caps(
       freeze_reason: null,
       ...over,
     },
-    revision_workflow: { workflow_enabled: false },
-  } as unknown as QuestEffectiveTasksResponse;
+    revision_workflow: {
+      workflow_enabled: false,
+      task_v2_enabled: false,
+      publish_ready: false,
+      can_create_revision: false,
+      can_publish: false,
+      blockers: [],
+    },
+    tasks: [],
+  };
 }
 
 const RUNNING_CAPS = {
@@ -304,6 +319,13 @@ describe("EditQuestPage: Rewards, the stored prizes", () => {
     expect(
       within(form).getByText("By hand", { selector: "span" }),
     ).toBeTruthy();
+    // No payout date, so no promise of one (#7489 review).
+    expect(
+      within(form).getByText(
+        "What each rank wins when the quest ends. Paid by hand, so there is no payout date.",
+      ),
+    ).toBeTruthy();
+    expect(within(form).queryByText(/winner's wallet/)).toBeNull();
   });
 });
 
@@ -941,10 +963,16 @@ describe("EditQuestPage: Rewards, review round 5", () => {
       within(form).getByRole("button", { name: "Add a rank" }),
     );
     await typeAmount(form, 4, "500");
+    const reads = api.effective.mock.calls.length;
     vi.setSystemTime(AFTER_START);
     await userEvent.click(saveRewards(form));
     expect(await screen.findByRole("dialog")).toBeTruthy();
     expect(api.saveRewards).not.toHaveBeenCalled();
+    // The click moved the step on, so it reads the capabilities the start
+    // timer would have read (#7489 review).
+    await waitFor(() =>
+      expect(api.effective.mock.calls.length).toBeGreaterThan(reads),
+    );
   });
 
   it("given the quest ended while the page was open > Save sends nothing", async () => {
@@ -967,6 +995,12 @@ describe("EditQuestPage: Rewards, review round 5", () => {
   it("given a country Super Admin > reads the rewards, never saves them", async () => {
     perms.canChangeGlobalSetting = false;
     renderPage();
+    // The head-office gate itself, not a capabilities read still out.
+    expect(
+      await screen.findByText(
+        "Only a Super Admin with head-office scope can change a quest. You can read it here.",
+      ),
+    ).toBeTruthy();
     const form = await rewardsForm();
     await waitFor(() => expect(amountBox(form, 1).value).toBe("5000"));
     expect(amountBox(form, 1).disabled).toBe(true);
@@ -1174,5 +1208,83 @@ describe("EditQuestPage: Rewards, review round 5", () => {
     await waitFor(() => expect(api.saveRewards).toHaveBeenCalledTimes(2));
     expect(sent(1).expected_config_revision).toBe(8);
     expect(sent(1).rewards[0]).toMatchObject({ reward: 5500 });
+  });
+
+  it("given the server says the quest runs while the clock and capabilities say not yet > the ask's Save sends no change to a saved rank", async () => {
+    api.saveRewards.mockRejectedValueOnce(
+      httpError(
+        409,
+        "This campaign is running.",
+        "QUEST_REWARD_LIVE_CHANGE_UNCONFIRMED",
+      ),
+    );
+    renderPage();
+    const form = await openForm();
+    await typeAmount(form, 1, "5500");
+    await userEvent.click(saveRewards(form));
+    const ask = await screen.findByRole("dialog");
+    await userEvent.click(
+      within(ask).getByRole("button", { name: "Save rewards" }),
+    );
+    expect(
+      await within(form).findByText(/Rank 1 differs from what is saved/),
+    ).toBeTruthy();
+    expect(api.saveRewards).toHaveBeenCalledTimes(1);
+  });
+
+  it("given a locked rank changed > Put back the saved prizes keeps the new rank, which then saves", async () => {
+    api.saveRewards
+      .mockRejectedValueOnce(
+        httpError(
+          409,
+          "This campaign is running.",
+          "QUEST_REWARD_LIVE_CHANGE_UNCONFIRMED",
+        ),
+      )
+      .mockResolvedValueOnce(quest({ config_revision: 8 }));
+    renderPage();
+    const form = await openForm();
+    await typeAmount(form, 1, "5500");
+    await userEvent.click(
+      within(form).getByRole("button", { name: "Add a rank" }),
+    );
+    await typeAmount(form, 4, "500");
+    await userEvent.click(saveRewards(form));
+    await userEvent.click(
+      within(await screen.findByRole("dialog")).getByRole("button", {
+        name: "Save rewards",
+      }),
+    );
+    await within(form).findByText(/Rank 1 differs from what is saved/);
+    await userEvent.click(
+      within(form).getByRole("button", { name: "Put back the saved prizes" }),
+    );
+    expect(amountBox(form, 1).value).toBe("5000");
+    expect(amountBox(form, 4).value).toBe("500");
+    expect(document.activeElement).not.toBe(document.body);
+    await userEvent.click(saveRewards(form));
+    await userEvent.click(
+      within(await screen.findByRole("dialog")).getByRole("button", {
+        name: "Save rewards",
+      }),
+    );
+    await waitFor(() => expect(api.saveRewards).toHaveBeenCalledTimes(2));
+    expect(sent(1)).toMatchObject({
+      acknowledge_live_reward_change: true,
+      rewards: [
+        { rank: 1, reward: 5000, currency: "THB" },
+        { rank: 2, reward: 3000, currency: "THB" },
+        { rank: 3, reward: 1500, currency: "THB" },
+        { rank: 4, reward: 500, currency: "THB" },
+      ],
+    });
+  });
+
+  it("names the prize table for screen readers", async () => {
+    renderPage();
+    const form = await rewardsForm();
+    expect(
+      await within(form).findByRole("table", { name: "Rank prizes" }),
+    ).toBeTruthy();
   });
 });

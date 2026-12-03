@@ -20,6 +20,7 @@ import {
   BANNER_ARTWORK_WARNING,
   LIVE_CHANGE_UNCONFIRMED,
   frozenWords,
+  lockedRanks,
   nextStageChangeAt,
   poolWords,
   questTitle,
@@ -60,6 +61,7 @@ import {
   rewardsSaveInput,
   rewardsSavedWords,
   withNewRank,
+  withSavedRanksRestored,
   withoutRow,
   type EditQuestRewards,
   type RewardsField,
@@ -166,7 +168,23 @@ export default function EditQuestRewardsStep({
     // the effect then arms the rest of the wait (#7489 review).
   }, [nextChange, nowMs, queryClient, quest._id]);
 
-  const locks = rewardsLocks(quest, capabilities, nowMs);
+  // The server said the quest runs (a save refused for want of consent).
+  // Until the capabilities are read again, the step counts it running,
+  // whatever the browser clock or the older capabilities say (#7489 review).
+  const [runningSaid, setRunningSaid] = useState<{
+    capabilities: QuestMutationCapabilities | undefined;
+  } | null>(null);
+  const serverSaysRunning =
+    runningSaid !== null && runningSaid.capabilities === capabilities;
+  function withServerStage(current: RewardsLocks): RewardsLocks {
+    if (!serverSaysRunning || current.stage !== "before") return current;
+    return {
+      stage: "running",
+      ranks: lockedRanks(quest, "running"),
+      all: current.all,
+    };
+  }
+  const locks = withServerStage(rewardsLocks(quest, capabilities, nowMs));
 
   const changed = rewardsChanged(draft, base);
   const moved = questMoved(base, quest);
@@ -223,6 +241,7 @@ export default function EditQuestRewardsStep({
         // It started between the lock read and the save: nothing was
         // written, so ask first, as a click on a running quest does.
         save.reset();
+        setRunningSaid({ capabilities });
         setNowMs(clockNow());
         setAsking(true);
         void queryClient.invalidateQueries({
@@ -274,9 +293,26 @@ export default function EditQuestRewardsStep({
    */
   function locksNow(): RewardsLocks {
     const now = clockNow();
-    const current = rewardsLocks(quest, capabilities, now);
-    if (current.stage !== locks.stage) setNowMs(now);
+    const current = withServerStage(rewardsLocks(quest, capabilities, now));
+    if (current.stage !== locks.stage) {
+      setNowMs(now);
+      // Moving nowMs re-aims the timer, which drops the read the start or
+      // end would have made: make it here instead (#7489 review).
+      void queryClient.invalidateQueries({
+        queryKey: questEffectiveTasksQueryKey(quest._id),
+      });
+    }
     return current;
+  }
+
+  /**
+   * Puts the locked ranks back as saved, keeping new ranks and the way of
+   * paying, so the rest of the edit can still go (#7489 review).
+   */
+  function restoreSavedRanks() {
+    patch(withSavedRanksRestored(draft, base, locks.ranks));
+    setAttempted(false);
+    document.getElementById(`${idBase}-list`)?.focus();
   }
 
   function patch(next: EditQuestRewards) {
@@ -473,6 +509,7 @@ export default function EditQuestRewardsStep({
 
   const when = payoutWhen(quest, draft);
   const listProblem = fieldProblem("list");
+  const rankProblemNow = lockedRankProblem(draft, base, locks.ranks);
   const savedRanks = new Set(sortedPrizes(base.rewards).map((p) => p.rank));
   const addsRanks = draft.rows.some((row) => !savedRanks.has(row.rank));
   const payoutPill =
@@ -503,8 +540,9 @@ export default function EditQuestRewardsStep({
             {payoutPill}
           </div>
           <p className="text-ggc-body text-ggc-ink-muted m-0">
-            What each rank wins when the quest ends. Paid into the winner's
-            wallet on the payout date below.
+            {draft.mode === "manual"
+              ? "What each rank wins when the quest ends. Paid by hand, so there is no payout date."
+              : "What each rank wins when the quest ends. Paid into the winner's wallet on the payout date below."}
           </p>
           {done ? (
             <Notice
@@ -606,9 +644,21 @@ export default function EditQuestRewardsStep({
               {listProblem}
             </p>
           ) : null}
+          {listProblem && rankProblemNow && !off ? (
+            <div>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={restoreSavedRanks}
+              >
+                Put back the saved prizes
+              </Button>
+            </div>
+          ) : null}
           {draft.rows.length > 0 ? (
             <div className="rounded-ggc-xl border-ggc-line overflow-x-auto border">
               <table className="w-full border-collapse text-left">
+                <caption className="sr-only">Rank prizes</caption>
                 <thead>
                   <tr className="text-ggc-caption text-ggc-ink-muted">
                     <th scope="col" className="px-3 py-2 font-medium">

@@ -92,7 +92,13 @@ export function rewardsFromQuest(quest: ResponseQuestDate): EditQuestRewards {
  * prize.
  */
 function rowAmount(row: RewardRow): number | null {
-  if (row.stored !== null && sameDecimal(row.text, storedText(row.stored))) {
+  // The stored number's own written form counts too, "1e-7" included: a
+  // saved prize left as it was must never block the save (#7489 review).
+  if (
+    row.stored !== null &&
+    (row.text.trim() === storedText(row.stored) ||
+      sameDecimal(row.text, storedText(row.stored)))
+  ) {
     return row.stored;
   }
   const parsed = parsePrize(row.text, row.currency);
@@ -335,12 +341,20 @@ export function lockedRankProblem(
   const saved = new Map(
     sortedPrizes(base.rewards).map((prize) => [
       Number(prize.rank),
-      Number(prize.reward),
+      { amount: Number(prize.reward), currency: prizeCurrency(prize.currency) },
     ]),
   );
   for (const rank of [...locked].sort((a, b) => a - b)) {
     const row = draft.rows.find((item) => item.rank === rank);
-    if (!row || rowAmount(row) !== saved.get(rank)) {
+    const stored = saved.get(rank);
+    // The amount and the currency: two locked prizes of the same amount in
+    // different currencies must not swap (#7489 review).
+    if (
+      !row ||
+      !stored ||
+      rowAmount(row) !== stored.amount ||
+      prizeCurrency(row.currency) !== stored.currency
+    ) {
       return {
         field: "list",
         message: `The quest has started, so saved ranks can no longer change or be removed. Rank ${rank} differs from what is saved: start again from the saved prizes.`,
@@ -348,4 +362,25 @@ export function lockedRankProblem(
     }
   }
   return null;
+}
+
+/**
+ * The draft with every locked rank put back as saved. New ranks follow the
+ * highest saved one, in the order they were added; the way of paying is
+ * kept. Saved ranks lock all at once (a quest that runs locks every one),
+ * so no unlocked saved rank needs to be carried.
+ */
+export function withSavedRanksRestored(
+  draft: EditQuestRewards,
+  base: ResponseQuestDate,
+  locked: ReadonlySet<number>,
+): EditQuestRewards {
+  const saved = rewardsFromQuest(base).rows.filter((row) =>
+    locked.has(row.rank),
+  );
+  const highest = saved.reduce((max, row) => Math.max(max, row.rank), 0);
+  const added = draft.rows
+    .filter((row) => row.stored === null)
+    .map((row, index) => ({ ...row, rank: highest + index + 1 }));
+  return { ...draft, rows: [...saved, ...added] };
 }

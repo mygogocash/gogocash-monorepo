@@ -13,6 +13,7 @@ import {
   rewardsOutcome,
   rewardsProblems,
   withNewRank,
+  withSavedRanksRestored,
   withoutRow,
 } from "./editQuestRewardsModel";
 
@@ -233,5 +234,65 @@ describe("editQuestRewardsModel", () => {
       [3, "300"],
       [4, "100"],
     ]);
+  });
+
+  it("given a stored prize in exponent form > it travels as stored and blocks nothing (#7489 review)", () => {
+    const base = quest({
+      rewards: [{ rank: 1, reward: 0.0000001, currency: "THB" }],
+    });
+    const draft = { ...rewardsFromQuest(base), mode: "manual" as const };
+    expect(draft.rows[0]?.text).toBe("1e-7");
+    expect(rewardsProblems(draft)).toEqual([]);
+    expect(draftPrizes(draft)?.[0]).toMatchObject({ reward: 0.0000001 });
+    expect(rewardsChanged(draft, base)).toBe(true);
+  });
+
+  it("a locked rank compares its currency too; an unchanged mixed ladder passes (#7489 review)", () => {
+    const base = quest({
+      rewards: [
+        { rank: 1, reward: 500, currency: "THB" },
+        { rank: 2, reward: 500, currency: "USD" },
+      ],
+    });
+    const locked = new Set([1, 2]);
+    const draft = rewardsFromQuest(base);
+    expect(lockedRankProblem(draft, base, locked)).toBeNull();
+    const swapped = {
+      ...draft,
+      rows: draft.rows.map((row) => ({
+        ...row,
+        currency: row.currency === "THB" ? "USD" : "THB",
+      })),
+    };
+    expect(lockedRankProblem(swapped, base, locked)?.message).toContain(
+      "Rank 1 differs",
+    );
+  });
+
+  it("putting back the saved prizes keeps new ranks after them and the way of paying", () => {
+    const base = quest({
+      rewards: [
+        { rank: 1, reward: 500, currency: "THB" },
+        { rank: 2, reward: 300, currency: "THB" },
+      ],
+    });
+    const edited = withNewRank({
+      ...withoutRow(rewardsFromQuest(base), 1),
+      mode: "manual",
+    });
+    const typed = {
+      ...edited,
+      rows: edited.rows.map((row) =>
+        row.stored === null ? { ...row, text: "50" } : row,
+      ),
+    };
+    const restored = withSavedRanksRestored(typed, base, new Set([1, 2]));
+    expect(restored.mode).toBe("manual");
+    expect(restored.rows.map((row) => [row.rank, row.text])).toEqual([
+      [1, "500"],
+      [2, "300"],
+      [3, "50"],
+    ]);
+    expect(lockedRankProblem(restored, base, new Set([1, 2]))).toBeNull();
   });
 });
