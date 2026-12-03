@@ -1299,7 +1299,7 @@ describe("EditQuestTasks: review round 5", () => {
     await userEvent.click(saveTasks(form));
     await within(form).findByRole("button", { name: /try again/i });
     view.unmount();
-    renderPage(client);
+    const again = renderPage(client);
     form = await tasksForm();
     api.saveTasks.mockRejectedValueOnce(httpError(403, "Super Admin only."));
     await userEvent.click(
@@ -1319,6 +1319,23 @@ describe("EditQuestTasks: review round 5", () => {
     expect(
       within(form).queryByRole("button", { name: /try again/i }),
     ).toBeNull();
+    // Nor after leaving and coming back (#7485 review).
+    again.unmount();
+    const reads = api.effective.mock.calls.length;
+    renderPage(client);
+    form = await tasksForm();
+    await within(form).findByRole("button", {
+      name: "Check if the tasks were saved",
+    });
+    // Wait for this visit's reads, which are what open the page's writes.
+    await waitFor(() =>
+      expect(api.effective.mock.calls.length).toBeGreaterThan(reads),
+    );
+    await act(async () => {});
+    expect(
+      within(form).queryByRole("button", { name: "Send the tasks again" }),
+    ).toBeNull();
+    expect(api.saveTasks).toHaveBeenCalledTimes(2);
   });
 });
 

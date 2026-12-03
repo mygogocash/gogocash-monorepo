@@ -5,6 +5,7 @@ import { questListQueryKey } from "@/lib/query/questQueries";
 import type { ResponseQuestDate } from "@/types/quest";
 
 import { describeError } from "../ui/errorCases";
+import { isRefusal } from "../ui/refusal";
 import { questMoved } from "./editQuestModel";
 
 /**
@@ -47,12 +48,30 @@ export function heldNoticeShown(error: unknown): boolean {
   return error === null || error === undefined || !mayHaveSaved(error);
 }
 
+/**
+ * Held saves whose resend the server refused (403). Kept with the hold, not
+ * the page, so leaving and coming back never offers the refused send again;
+ * Check stays (#7485 review).
+ */
+const refusedResends = new WeakSet<HeldWrite>();
+
+/** True when sending this held save again was refused by the server. */
+export function resendRefused(write: HeldWrite | null): boolean {
+  return write !== null && refusedResends.has(write);
+}
+
 /** Called with a failed save: an unclear one holds the write it sent. */
 export function noteWriteFailure(
   questId: string,
   write: HeldWrite,
   error: unknown,
 ): void {
+  const holding = held.get(questId);
+  if (holding && isRefusal(error)) {
+    refusedResends.add(holding);
+    emit();
+    return;
+  }
   if (!mayHaveSaved(error)) return;
   // A fresh copy each time: a check that began before this failure holds
   // the older copy, so it cannot release this one.

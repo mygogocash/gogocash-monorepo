@@ -838,7 +838,7 @@ describe("EditQuestPage: a save with no clear answer", () => {
   it("given a refused resend > the first save's Check stays", async () => {
     const { user, view, client } = await saveWithNoAnswer();
     view.unmount();
-    renderPage(client);
+    const again = renderPage(client);
     api.save.mockRejectedValueOnce(httpError(403, "Super Admin only."));
     await user.click(
       await screen.findByRole("button", { name: "Send it again" }),
@@ -851,6 +851,18 @@ describe("EditQuestPage: a save with no clear answer", () => {
     // Sending a refused save again cannot change the answer (#7489 review).
     expect(screen.queryByRole("button", { name: "Send it again" })).toBeNull();
     expect(screen.queryByRole("button", { name: /try again/i })).toBeNull();
+    // Nor after leaving and coming back (#7485 review).
+    again.unmount();
+    const reads = api.effective.mock.calls.length;
+    renderPage(client);
+    await screen.findByRole("button", { name: "Check if it was saved" });
+    // Wait for this visit's reads, which are what open the page's writes.
+    await waitFor(() =>
+      expect(api.effective.mock.calls.length).toBeGreaterThan(reads),
+    );
+    await act(async () => {});
+    expect(screen.queryByRole("button", { name: "Send it again" })).toBeNull();
+    expect(api.save).toHaveBeenCalledTimes(2);
   });
 
   it("Check finds a new picture it cannot attribute > the doubt and the picked file survive a revisit, until Start again", async () => {
