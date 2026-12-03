@@ -494,6 +494,7 @@ describe("EditQuestPage: Rewards, Save", () => {
       within(form).getByRole("button", { name: "Remove rank 2" }),
     );
     expect(document.activeElement?.textContent).toBe("2 ranks");
+    expect(document.activeElement).toHaveAttribute("tabindex", "-1");
     expect(amountBox(form, 2).value).toBe("1500");
     expect(within(form).getByText("6,500.00 THB")).toBeTruthy();
     await userEvent.click(
@@ -724,6 +725,7 @@ describe("EditQuestPage: Rewards, Save", () => {
     // The button is gone: focus lands on the rank list's heading (#7489
     // review).
     expect(document.activeElement?.tagName).toMatch(/^H[1-6]$/);
+    expect(document.activeElement).toHaveAttribute("tabindex", "-1");
   });
 
   it("while the rewards save, the other steps' Save waits too (one write at a time)", async () => {
@@ -864,6 +866,7 @@ describe("EditQuestPage: Rewards, a save with no clear answer", () => {
     );
     const line = await within(form).findByText(/while you were editing/);
     await waitFor(() => expect(document.activeElement).toBe(line));
+    expect(line).toHaveAttribute("tabindex", "-1");
   });
 
   it("Check, and the read fails > still held", async () => {
