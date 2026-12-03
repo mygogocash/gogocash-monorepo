@@ -445,6 +445,7 @@ describe("EditQuestPage: Tasks, Save", () => {
     );
     expect(rows(form)).toHaveLength(2);
     expect(document.activeElement?.textContent).toBe("2 tasks");
+    expect(document.activeElement).toHaveAttribute("tabindex", "-1");
     await userEvent.click(
       within(form).getByRole("button", { name: "Add task" }),
     );
@@ -645,6 +646,7 @@ describe("EditQuestPage: Tasks, Save", () => {
     ).toBe("");
     // The button is gone: focus lands on the task list's heading.
     expect(document.activeElement?.tagName).toMatch(/^H[1-6]$/);
+    expect(document.activeElement).toHaveAttribute("tabindex", "-1");
     expect(api.saveTasks).not.toHaveBeenCalled();
   });
 
@@ -1365,6 +1367,7 @@ describe("EditQuestTasks: review round 6", () => {
     fireEvent.submit(form);
     expect(api.saveTasks).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(words);
+    expect(words).toHaveAttribute("tabindex", "-1");
     await userEvent.click(
       within(form).getByRole("button", {
         name: "Undo the audience and cap changes",
