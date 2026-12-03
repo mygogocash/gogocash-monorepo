@@ -35,11 +35,14 @@ import StatusPill from "../ui/StatusPill";
 import { describeError } from "../ui/errorCases";
 import { isRefusal, refusalWords } from "../ui/refusal";
 import {
+  heldNoticeShown,
+  noteUnread,
   noteWriteFailure,
   readQuestsAgain,
   releaseWrite,
   settleWrites,
   useHeldWrite,
+  useNeedsRead,
   type HeldWrite,
 } from "./editQuestHeld";
 import { questMoved } from "./editQuestModel";
@@ -126,16 +129,34 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
   const [draft, setDraft] = useState<EditQuestTasks>(
     () => heldHere?.draft ?? tasksFromQuest(quest),
   );
+  // Bumped whenever the draft is replaced from outside the editor (a read,
+  // a check, a held save): the open task's editor starts over from it, so
+  // its own boxes never show an older copy (#7485 review).
+  const [draftGen, setDraftGen] = useState(0);
+  function replaceDraft(next: EditQuestTasks) {
+    setDraft(next);
+    setDraftGen((gen) => gen + 1);
+  }
+  // A save sent before a revisit can fail after it: the hold then appears
+  // here, and the fields take what it sent, so what shows is what Send the
+  // tasks again sends (#7485 review).
+  const [shownHeld, setShownHeld] = useState(heldHere);
+  if (heldHere !== shownHeld) {
+    setShownHeld(heldHere);
+    if (heldHere) {
+      setBase(heldHere.base);
+      replaceDraft(heldHere.draft);
+    }
+  }
   const [openId, setOpenId] = useState<string | null>(null);
   const [attempted, setAttempted] = useState(false);
   const [done, setDone] = useState<{ key: number; text: string } | null>(null);
   const [checking, setChecking] = useState(false);
   const [checked, setChecked] = useState<string | null>(null);
-  // The save went through but the list could not be read after it: the
-  // step offers its own read, which never sends the save again.
-  const [unread, setUnread] = useState<"idle" | "reading" | "failed" | null>(
-    null,
-  );
+  // The save went through but the list could not be read after it: every
+  // write on the quest stays off until a read comes back (the page offers
+  // that read once, for every step).
+  const needsRead = useNeedsRead(quest._id);
   const [focusOn, setFocusOn] = useState<"done" | "checked" | "stale" | null>(
     null,
   );
@@ -163,7 +184,7 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
   const ownFieldsMoved = tasksChanged(tasksFromQuest(base), quest);
   if (moved && (!changed || !ownFieldsMoved) && held === null) {
     setBase(quest);
-    if (!changed) setDraft(tasksFromQuest(quest));
+    if (!changed) replaceDraft(tasksFromQuest(quest));
   }
   const stale = moved && changed && ownFieldsMoved && held === null;
 
@@ -238,7 +259,6 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
     onMutate: () => {
       setDone(null);
       setChecked(null);
-      setUnread(null);
     },
     onError: (error, sent) => noteWriteFailure(sent.base._id, sent, error),
     onSuccess: ({ saved, rows }) => {
@@ -246,10 +266,10 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
       // The list row only when it is at least as new as the save's answer.
       const latest = row && !questMoved(row, saved) ? row : saved;
       setBase(latest);
-      setDraft(tasksFromQuest(latest));
+      replaceDraft(tasksFromQuest(latest));
       setOpenId(null);
       setAttempted(false);
-      setUnread(rows ? null : "idle");
+      if (!rows) noteUnread(queryClient, latest._id);
       setDone({
         key: Date.now(),
         text: rows
@@ -268,7 +288,8 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
     ["rateLimited", "offline"].includes(
       describeError(save.error, { op: "write" }).kind,
     );
-  const locked = writing || held !== null || checking || waitingRetry;
+  const locked =
+    writing || held !== null || needsRead || checking || waitingRetry;
   const tasksOff = !editable || locks.tasks || locked;
   const eligibilityOff = !editable || locks.eligibility || locked;
 
@@ -302,7 +323,9 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
   }
 
   function submit() {
-    if (!editable || locked || stale || !changed) return;
+    // Locked tasks mean a closed window: the audience and caps are locked
+    // then too, so nothing here can be saved.
+    if (!editable || locks.tasks || locked || stale || !changed) return;
     setAttempted(true);
     if (hasProblems(problems)) {
       const first = problems.fields[0];
@@ -331,9 +354,26 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
   // now, not of when the save was first sent.
   const maySendAgain = editable && !locks.tasks;
 
-  /** Sends the held save again, exactly as it went. */
+  /**
+   * Sends the held save again, exactly as it went. A rate limit or an
+   * offline wait calls this on its own when it ends: it goes only if no
+   * other write is out or held, the copy is the latest the page has read,
+   * and the permission of now allows it. Otherwise the wait ends without
+   * sending and the fields open again, so nothing stays locked for a
+   * retry that will never come (#7485 review).
+   */
   function sendAgain() {
-    if (!maySendAgain || checking || writing) return;
+    const blocked =
+      !maySendAgain ||
+      checking ||
+      writing ||
+      needsRead ||
+      (held !== null && held !== heldHere) ||
+      (!heldHere && stale);
+    if (blocked) {
+      if (!heldHere && save.isError) save.reset();
+      return;
+    }
     const again = heldHere ?? save.variables;
     if (again) save.mutate(again);
   }
@@ -355,14 +395,21 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
       setFocusOn("checked");
       return;
     }
+    const latest = rows.find((row) => row._id === write.base._id);
+    if (!latest) {
+      // A read without the quest says nothing about the save: keep it held.
+      setChecked(
+        "The quest was not in the list just read, so it is still not known whether the save went through. Check again in a moment.",
+      );
+      setFocusOn("checked");
+      return;
+    }
     releaseWrite(write.base._id, write);
     save.reset();
-    const latest = rows.find((row) => row._id === write.base._id);
-    if (!latest) return;
     const outcome = tasksOutcome(write, latest);
     if (outcome === "saved") {
       setBase(latest);
-      setDraft(tasksFromQuest(latest));
+      replaceDraft(tasksFromQuest(latest));
       setOpenId(null);
       setAttempted(false);
       setDone({ key: Date.now(), text: tasksSavedWords(latest) });
@@ -370,23 +417,18 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
       return;
     }
     setBase(write.base);
-    setDraft(write.draft);
+    replaceDraft(write.draft);
     if (outcome === "notSaved") {
+      // The read shows the save had not landed when it ran, not that it
+      // never can: a late one moves the config revision, so a second save
+      // built on the old one is refused, never applied twice.
       setChecked(
-        "It was not saved. Your changes are still here, and Save tasks sends them.",
+        "Your save was not in the quest just read. Your changes are still here, and Save tasks sends them. If the first save lands meanwhile, the server refuses the second as out of date.",
       );
       setFocusOn("checked");
     } else {
       setFocusOn("stale");
     }
-  }
-
-  /** Reads the quest after a save whose own read failed; never resends it. */
-  async function readAfterSave() {
-    if (unread === "reading") return;
-    setUnread("reading");
-    const rows = await readQuestsAgain(queryClient);
-    setUnread(rows ? null : "failed");
   }
 
   /** After a conflict: the 409 stays until a read can move the edit on. */
@@ -405,7 +447,7 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
 
   function startFromLatest() {
     setBase(quest);
-    setDraft(tasksFromQuest(quest));
+    replaceDraft(tasksFromQuest(quest));
     setOpenId(null);
     setAttempted(false);
     setChecked(null);
@@ -448,23 +490,6 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
           >
             {done.text}
           </Notice>
-        ) : null}
-        {unread ? (
-          <div role="status" className="flex flex-col items-start gap-2">
-            <p className="text-ggc-body text-ggc-ink m-0">
-              {unread === "failed"
-                ? "The quest still could not be read. Try again in a moment."
-                : "The quest has not been read since the save. Read it again before the next change."}
-            </p>
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={unread === "reading"}
-              onClick={() => void readAfterSave()}
-            >
-              {unread === "reading" ? "Reading…" : "Read the quest again"}
-            </Button>
-          </div>
         ) : null}
         <div role="status">
           {checked ? (
@@ -636,7 +661,7 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
         )}
         {openTask ? (
           <TaskEditor
-            key={openTask.clientId}
+            key={`${openTask.clientId}:${draftGen}`}
             id={`${idBase}-task-${openTask.clientId}`}
             task={openTask}
             number={draft.tasks.indexOf(openTask) + 1}
@@ -673,7 +698,7 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
         ) : null}
       </section>
 
-      {heldHere && !save.isError ? (
+      {heldHere && heldNoticeShown(save.error) ? (
         <div className="flex flex-col items-start gap-2">
           <p role="alert" className="text-ggc-body text-ggc-ink m-0">
             Your last task save got no clear answer, so it may have gone
@@ -724,7 +749,13 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
         error={save.error}
         op="write"
         about="Could not save the tasks."
-        onRetry={sendAgain}
+        onRetry={
+          maySendAgain && !stale
+            ? sendAgain
+            : waitingRetry
+              ? () => save.reset()
+              : undefined
+        }
         onCheck={() => void checkHeld()}
         onReload={() => void reload()}
       />
@@ -734,7 +765,7 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
           <Button
             type="submit"
             variant="primary"
-            disabled={locked || stale || !changed}
+            disabled={locks.tasks || locked || stale || !changed}
           >
             {save.isPending ? "Saving…" : "Save tasks"}
           </Button>

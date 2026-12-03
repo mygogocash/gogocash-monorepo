@@ -132,12 +132,18 @@ export function tasksFromQuest(quest: ResponseQuestDate): EditQuestTasks {
  * content. `withKeys: false` also drops the server's task keys, which a save
  * gives to new tasks.
  */
+function capComparable(text: string): string {
+  const trimmed = text.trim();
+  return /^\d+$/.test(trimmed) ? String(Number(trimmed)) : trimmed;
+}
+
 function comparable(draft: EditQuestTasks, withKeys = true): unknown {
   return {
     ...draft,
     tierIds: [...draft.tierIds].sort(),
-    maxAwards: draft.maxAwards.trim(),
-    maxReferrals: draft.maxReferrals.trim(),
+    // "003" and "3" store the same cap: neither is a change (#7485 review).
+    maxAwards: capComparable(draft.maxAwards),
+    maxReferrals: capComparable(draft.maxReferrals),
     tasks: draft.tasks.map(
       ({ clientId: _id, sort_order: _o, task_key: key, ...rest }) => ({
         ...rest,

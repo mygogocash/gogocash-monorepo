@@ -331,8 +331,7 @@ function GeneralEditor({
     setBase(quest);
     if (!changed) setDraft(generalFromQuest(quest));
   }
-  const stale =
-    (moved && changed && ownFieldsMoved && held === null) || unsure;
+  const stale = (moved && changed && ownFieldsMoved && held === null) || unsure;
 
   const save = useMutation({
     mutationKey: WRITE_KEY,
@@ -433,8 +432,20 @@ function GeneralEditor({
    * saved or one the page has not read.
    */
   function sendAgain() {
-    if (!editable || checking || writing || needsRead) return;
-    if (!heldHere && stale) return;
+    // A rate limit or offline wait calls this when it ends. With another
+    // write out or held (the Tasks step's, say), it ends without sending
+    // and the fields open again, rather than staying locked (#7485 review).
+    const blocked =
+      !editable ||
+      checking ||
+      writing ||
+      needsRead ||
+      (held !== null && held !== heldHere) ||
+      (!heldHere && stale);
+    if (blocked) {
+      if (!heldHere && save.isError) save.reset();
+      return;
+    }
     const again = heldHere ?? save.variables;
     if (again) save.mutate(again);
   }
@@ -738,7 +749,13 @@ function GeneralEditor({
         error={save.error}
         op="write"
         about="Could not save the quest."
-        onRetry={editable && !stale ? sendAgain : undefined}
+        onRetry={
+          editable && !stale
+            ? sendAgain
+            : waitingRetry
+              ? () => save.reset()
+              : undefined
+        }
         onCheck={() => void checkHeld()}
         onReload={() => void reload()}
       />
