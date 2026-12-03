@@ -96,8 +96,20 @@ describe("UnclaimedPage: the list", () => {
       page: 1,
       limit: 25,
     });
-    expect(within(table).getByText("42.10 THB")).toBeInTheDocument();
-    expect(within(table).getByText("18.75 USD")).toBeInTheDocument();
+    // The figure and its own currency code sit in one cell, the code in its
+    // own aligned slot (L, 3 Dec 2026).
+    const thb = within(table).getByText("42.10");
+    expect(thb.parentElement?.textContent).toBe("42.10THB");
+    const usd = within(table).getByText("18.75");
+    expect(usd.parentElement?.textContent).toBe("18.75USD");
+    // The partner's status is a pill under "Status", the country a tag.
+    expect(
+      within(table).getByRole("columnheader", { name: "Status" }),
+    ).toBeInTheDocument();
+    expect(
+      within(table).queryByRole("columnheader", { name: "Partner says" }),
+    ).toBeNull();
+    expect(within(table).getAllByText("Thailand").length).toBeGreaterThan(0);
     expect(screen.getByText("3 unclaimed orders")).toBeInTheDocument();
     expect(
       screen.getByText(

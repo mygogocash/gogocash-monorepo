@@ -24,7 +24,9 @@ import Notice from "../ui/Notice";
 import RefusalLine from "../ui/RefusalLine";
 import { isRefusal } from "../ui/refusal";
 import StateBlock from "../ui/StateBlock";
+import StatusPill from "../ui/StatusPill";
 import { useAddressView } from "../ui/useAddressView";
+import { countryLabel } from "@/components/brand/brandPageDisplay";
 import { formatDateTimeLine } from "../format";
 import type { AttachBody } from "./AttachMember";
 import UnclaimedPanel from "./UnclaimedPanel";
@@ -39,6 +41,7 @@ import {
   claimsLine,
   countLine,
   moneyText,
+  partnerTone,
   partnerWords,
   payoutByCurrency,
   shopName,
@@ -364,6 +367,25 @@ export default function UnclaimedPage() {
 }
 
 /** Below 768px an order is a card headed by its conversion ID. */
+/**
+ * `42.10 THB` as the figure in tabular digits and its currency code in a
+ * quieter fixed-width slot, so amounts and codes line up down the column
+ * (L, 3 Dec 2026). A blank or unknown currency prints the figure alone.
+ */
+function MoneyFigure({ text }: { text: string }) {
+  const split = text.lastIndexOf(" ");
+  const code = split > 0 ? text.slice(split + 1) : "";
+  const figure = /^[A-Z]{3}$/.test(code) ? text.slice(0, split) : text;
+  return (
+    <span className="text-ggc-body text-ggc-ink inline-flex items-baseline justify-end gap-1 whitespace-nowrap">
+      <span className="font-bold tabular-nums">{figure}</span>
+      <span className="text-ggc-caption text-ggc-ink-muted inline-block w-8 text-left">
+        {figure === text ? "" : code}
+      </span>
+    </span>
+  );
+}
+
 const UNCLAIMED_STACKED: DataTableStacked<UnclaimedRow> = {
   title: (row) => `Unclaimed order ${row.conversion_id}`,
   facts: ["shop", "partner", "payout", "claims"],
@@ -401,25 +423,35 @@ function unclaimedColumns(
       header: "Shop",
       width: "minmax(120px, 1fr)",
       cell: (row) => (
-        <TextCell strong sub={row.market ?? undefined}>
-          {shopName(row)}
-        </TextCell>
+        <span className="flex min-w-0 flex-col items-start gap-1">
+          <TextCell strong>{shopName(row)}</TextCell>
+          {row.market ? (
+            // A country is a tag, as on the other pages (L, 3 Dec 2026).
+            <span className="rounded-ggc-pill border-ggc-line bg-ggc-subtle text-ggc-caption text-ggc-ink-muted border px-2 py-px">
+              {countryLabel(row.market)}
+            </span>
+          ) : null}
+        </span>
       ),
     },
     {
       key: "partner",
-      header: "Partner says",
-      width: "120px",
-      cell: (row) => <TextCell>{partnerWords(row.partner_status)}</TextCell>,
+      // The partner's own status for the order (L, 3 Dec 2026: "Status").
+      header: "Status",
+      width: "130px",
+      cell: (row) => (
+        <StatusPill
+          label={partnerWords(row.partner_status)}
+          tone={partnerTone(row.partner_status)}
+        />
+      ),
     },
     {
       key: "payout",
       header: "Payout",
       width: "130px",
       type: "money",
-      cell: (row) => (
-        <TextCell strong>{moneyText(row.payout, row.currency)}</TextCell>
-      ),
+      cell: (row) => <MoneyFigure text={moneyText(row.payout, row.currency)} />,
     },
     {
       key: "claims",

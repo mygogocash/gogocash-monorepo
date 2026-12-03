@@ -1,3 +1,4 @@
+import type { StatusTone } from "../ui/statusTones";
 import type {
   ClaimAttachRefusal,
   ClaimAttachSummary,
@@ -128,6 +129,13 @@ export function partnerWords(status: string | null): string {
   if (status === "approved") return "Approved";
   if (status === "pending") return "Pending";
   return status ?? EMPTY_VALUE;
+}
+
+/** The pill's colour for the partner's status: approved green, pending amber. */
+export function partnerTone(status: string | null): StatusTone {
+  if (status === "approved") return "positive";
+  if (status === "pending") return "warning";
+  return "neutral";
 }
 
 export function shopName(row: UnclaimedRow): string {

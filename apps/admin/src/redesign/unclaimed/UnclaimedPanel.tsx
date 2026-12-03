@@ -1,5 +1,6 @@
 "use client";
 
+import { countryLabel } from "@/components/brand/brandPageDisplay";
 import Link from "next/link";
 
 import type { UnclaimedRow } from "@/lib/api/moneyOperationsApi";
@@ -126,8 +127,11 @@ function OrderFacts({ row }: { row: UnclaimedRow }) {
               },
             },
             { label: "Shop", value: shopName(row) },
-            { label: "Market", value: row.market ?? EMPTY_VALUE },
-            { label: "Partner says", value: partnerWords(row.partner_status) },
+            {
+              label: "Country",
+              value: row.market ? countryLabel(row.market) : EMPTY_VALUE,
+            },
+            { label: "Status", value: partnerWords(row.partner_status) },
             { label: "Payout", value: moneyText(row.payout, row.currency) },
             {
               label: "Sale amount",
