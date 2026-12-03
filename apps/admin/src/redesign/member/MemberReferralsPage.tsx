@@ -181,6 +181,7 @@ export default function MemberReferralsPage({
   const params = friendsQuery(
     { search, conversions, joined },
     { page, limit: pageSize },
+    // eslint-disable-next-line react-hooks/purity -- the joined-date filter is counted back from today
     new Date(),
   );
   const filtered = Boolean(search || conversions || joined);

@@ -6,103 +6,88 @@ import { describe, expect, it } from "vitest";
 
 const require = createRequire(import.meta.url);
 const adminRoot = process.cwd();
-const eslintBin = resolve(
-  dirname(require.resolve("eslint/package.json")),
-  "bin/eslint.js",
+const oxlintBin = resolve(
+  dirname(require.resolve("oxlint/package.json")),
+  "bin/oxlint",
 );
-const configPath = resolve(adminRoot, "eslint.react-contract.config.mjs");
+const configPath = resolve(adminRoot, ".oxlintrc.json");
 const invalidConfigPath = resolve(
   adminRoot,
-  "lint-fixtures/invalid-react-contract.config.mjs",
+  "lint-fixtures/invalid-react-contract.oxlintrc.json",
 );
 
 const contracts = [
-  ["directive-text-purity.tsx", "react-hooks/purity"],
-  ["purity.tsx", "react-hooks/purity"],
-  ["refs.tsx", "react-hooks/refs"],
-  ["set-state-in-effect.tsx", "react-hooks/set-state-in-effect"],
-  ["static-components.tsx", "react-hooks/static-components"],
+  ["directive-text-purity.tsx", "react(purity)"],
+  ["purity.tsx", "react(purity)"],
+  ["refs.tsx", "react(refs)"],
+  ["rules-of-hooks.tsx", "react-hooks(rules-of-hooks)"],
+  ["set-state-in-effect.tsx", "react(set-state-in-effect)"],
+  ["static-components.tsx", "react(static-components)"],
 ] as const;
 
-type EslintDiagnostic = {
-  fatal?: boolean;
-  ruleId: string | null;
-  severity: number;
+type OxlintReport = {
+  diagnostics: { code: string; severity: string }[];
+  number_of_files: number;
 };
 
-type EslintReport = {
-  fatalErrorCount: number;
-  messages: EslintDiagnostic[];
-};
-
-function runEslintPath(filePath: string, selectedConfigPath = configPath) {
+function runOxlint(fixtureName: string, selectedConfigPath = configPath) {
   return spawnSync(
     process.execPath,
-    [eslintBin, "--config", selectedConfigPath, filePath, "--format", "json"],
+    [
+      oxlintBin,
+      "--config",
+      selectedConfigPath,
+      "--format",
+      "json",
+      resolve(adminRoot, "lint-fixtures/react-hooks", fixtureName),
+    ],
     { cwd: adminRoot, encoding: "utf8" },
   );
 }
 
-function runEslint(fixtureName: string, selectedConfigPath = configPath) {
-  return runEslintPath(
-    resolve(adminRoot, "lint-fixtures/react-hooks", fixtureName),
-    selectedConfigPath,
-  );
+function parseReport(stdout: string): OxlintReport {
+  const report = JSON.parse(stdout) as OxlintReport;
+  // oxlint leaves some file names out without a word (a name with `.min.` is
+  // taken for a bundle), so a report on zero files would prove nothing.
+  expect(report.number_of_files).toBe(1);
+  return report;
 }
 
-describe("Admin React correctness lint contract", () => {
-  it.each(contracts)("rejects %s with %s", (fixtureName, expectedRuleId) => {
-    const result = runEslint(fixtureName);
+describe("Admin React correctness lint contract (.oxlintrc.json)", () => {
+  it.each(contracts)("rejects %s with %s", (fixtureName, expectedCode) => {
+    const result = runOxlint(fixtureName);
 
     expect(result.error).toBeUndefined();
     expect(result.status).toBe(1);
     expect(result.stderr).toBe("");
 
-    const parsed: unknown = JSON.parse(result.stdout);
-    expect(Array.isArray(parsed)).toBe(true);
-
-    const reports = parsed as EslintReport[];
-    expect(reports).toHaveLength(1);
-    expect(reports.every((report) => report.fatalErrorCount === 0)).toBe(true);
-
-    const diagnostics = reports.flatMap((report) => report.messages);
+    const { diagnostics } = parseReport(result.stdout);
     expect(diagnostics.length).toBeGreaterThan(0);
-    expect(diagnostics.every((diagnostic) => !diagnostic.fatal)).toBe(true);
     expect(
-      diagnostics.every(
-        (diagnostic) =>
-          diagnostic.severity === 2 && diagnostic.ruleId === expectedRuleId,
-      ),
-    ).toBe(true);
+      new Set(diagnostics.map(({ code, severity }) => `${severity} ${code}`)),
+    ).toEqual(new Set([`error ${expectedCode}`]));
   });
 
-  it("rejects an invalid rule configuration as a config error, not a lint finding", () => {
-    const result = runEslint("purity.tsx", invalidConfigPath);
+  it("rejects an unknown rule in the config as a config error, not a lint finding", () => {
+    const result = runOxlint("purity.tsx", invalidConfigPath);
 
+    // oxlint exits 1 for a config error, as for a finding. The text, which is
+    // not JSON, is what tells them apart.
     expect(result.error).toBeUndefined();
-    expect(result.status).toBe(2);
-    expect(result.stdout).toBe("");
-    expect(result.stderr).toContain("react-hooks/not-a-real-rule");
+    expect(result.status).toBe(1);
+    expect(result.stderr).toBe("");
+    expect(result.stdout).toContain(
+      "Failed to parse oxlint configuration file",
+    );
+    expect(result.stdout).toContain("not-a-real-rule");
   });
 
-  it("accepts the real disabled Next image directive without a config error", () => {
-    const result = runEslintPath(
-      resolve(
-        adminRoot,
-        "src/components/missing-orders/MissingOrdersManagement.tsx",
-      ),
-    );
+  it("honours admin's disable comments: ESLint rule names and Next rules", () => {
+    const result = runOxlint("disabled-directives.tsx");
 
     expect(result.error).toBeUndefined();
     expect(result.status).toBe(0);
     expect(result.stderr).toBe("");
-
-    const parsed: unknown = JSON.parse(result.stdout);
-    expect(Array.isArray(parsed)).toBe(true);
-
-    const reports = parsed as EslintReport[];
-    expect(reports).toHaveLength(1);
-    expect(reports[0]?.fatalErrorCount).toBe(0);
-    expect(reports[0]?.messages).toEqual([]);
+    expect(parseReport(result.stdout).diagnostics).toEqual([]);
   });
 });

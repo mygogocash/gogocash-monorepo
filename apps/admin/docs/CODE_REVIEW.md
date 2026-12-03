@@ -35,7 +35,7 @@ Use this for PRs and periodic audits. Check boxes when done; note exceptions in 
 - [ ] `npm run build`
 - [ ] No new `eslint-disable` without justification
 - [ ] Root `npx knip --no-progress` passes (dead-code gate in CI — see repo [`docs/CODE_QUALITY.md`](../../../docs/CODE_QUALITY.md))
-- [ ] `@typescript-eslint/no-unused-vars` — no new unused imports/locals (admin ESLint error; prefix with `_` if intentionally unused)
+- [ ] `no-unused-vars`: no new unused imports/locals (an oxlint error in admin; prefix with `_` if intentionally unused)
 
 ## Follow-up backlog (non-blocking)
 

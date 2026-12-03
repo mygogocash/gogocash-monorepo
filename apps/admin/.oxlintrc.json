@@ -1,5 +1,7 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
+  // A plugins list replaces oxlint's default set, so the four defaults are listed with react.
+  "plugins": ["eslint", "typescript", "unicorn", "oxc", "react"],
   "ignorePatterns": [
     ".next/**",
     "node_modules/**",
@@ -15,6 +17,33 @@
         "argsIgnorePattern": "^_",
         "varsIgnorePattern": "^_"
       }
-    ]
-  }
+    ],
+    // The React contract that ESLint's lint:react-contract enforced until #7420.
+    // src/lib/lintContract.test.ts proves each rule still fails its fixture.
+    // purity also flags a bare new Date(), which ESLint's port did not: admin
+    // runs no React Compiler, so a clock read during render is not cached, and
+    // each read admin keeps carries a disable comment with its reason.
+    "react/purity": "error",
+    "react/refs": "error",
+    "react/set-state-in-effect": "error",
+    "react/static-components": "error",
+    // In oxlint's pedantic group, so it is off unless named.
+    "react-hooks/rules-of-hooks": "error",
+    // React rules with findings on main, off so `oxlint --deny-warnings src`
+    // passes. exhaustive-deps had 37: src/redesign/ui/hookDeps.guard.test.ts
+    // still fails on a missing dependency under src/redesign.
+    "react-hooks/exhaustive-deps": "off",
+    "react/preserve-manual-memoization": "off",
+    "react/immutability": "off"
+  },
+  "overrides": [
+    {
+      // Matches the founder-locked glob **/referral/**, so #7420 leaves it
+      // unedited. Its one purity finding reads the clock on purpose
+      // (BonusPeriodSection's `now: new Date()`); a line directive can
+      // replace this override in the next founder-reviewed PR there.
+      "files": ["src/components/referral/BonusPeriodSection.tsx"],
+      "rules": { "react/purity": "off" }
+    }
+  ]
 }

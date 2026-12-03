@@ -1419,12 +1419,15 @@ test("lockfile > vite > every 8.x copy is >= 8.1.6 (CVE-2026-112942)", () => {
 // `@typescript/typescript6`, a thin wrapper that re-exports `@typescript/old`
 // (real typescript 6.0.3) and still ships `lib/typescript.js`.
 //
-// Blast radius: `gogocash-admin`'s `lint:ci` runs `lint:react-contract`, the
-// repo's only ESLint config (apps/admin/eslint.react-contract.config.mjs, which
-// loads @typescript-eslint/parser), so "cleaning up" the alias to a plain
-// `"typescript": "^7"` takes down `npm run check`. Note it is NOT type-aware
-// lint — that config sets no `project`/`projectService`; merely importing the
-// parser is enough to throw. `gogocash-api`'s `lint:ci` is oxlint + prettier and
+// Blast radius: `gogocash-admin`'s `lint:ci` runs `lint:redesign-guards`, whose
+// rules (apps/admin/scripts/redesign-guards.mjs) parse TSX with
+// @typescript-eslint/parser, and three admin tests parse with it too
+// (src/lib/redesignPortalsGate.test.ts, src/redesign/iconSweep.guard.test.ts,
+// src/redesign/ui/refusal.test.ts). So "cleaning up" the alias to a plain
+// `"typescript": "^7"` takes down `npm run check`. None of them is type-aware:
+// merely importing the parser is enough to throw. (Until #7420 the parser also
+// fed admin's ESLint pass, `lint:react-contract`, which moved to oxlint.)
+// `gogocash-api`'s `lint:ci` is oxlint + prettier and
 // is unaffected, which is part of what makes the breakage confusing: every
 // per-workspace `tsc --noEmit` also keeps working, since api/app/contracts and
 // (since 2026-08-08) admin all pin their own TS 7. One task in the graph fails,
@@ -1487,7 +1490,7 @@ test("manifest > typescript > the root alias pair stays intact", () => {
   assert.match(
     manifest.devDependencies?.typescript ?? "",
     /^npm:@typescript\/typescript6@/,
-    "root `typescript` must stay on the @typescript/typescript6 alias — root-hoisted @typescript-eslint resolves `typescript` here and throws `typescript-eslint does not support TS 7.0.` on the native port, breaking gogocash-admin's lint:react-contract",
+    "root `typescript` must stay on the @typescript/typescript6 alias — root-hoisted @typescript-eslint resolves `typescript` here and throws `typescript-eslint does not support TS 7.0.` on the native port, breaking gogocash-admin's lint:redesign-guards and the admin tests that parse with it",
   );
   assert.match(
     manifest.devDependencies?.["@typescript/native"] ?? "",
@@ -1539,7 +1542,7 @@ test("lockfile > typescript > the hoisted copy satisfies every root @typescript-
   assert.deepEqual(
     unsatisfied,
     [],
-    "the root `typescript` alias no longer satisfies a root-hoisted @typescript-eslint peer range — gogocash-admin's lint:react-contract will fail as soon as it imports @typescript-eslint/parser",
+    "the root `typescript` alias no longer satisfies a root-hoisted @typescript-eslint peer range — gogocash-admin's lint:redesign-guards will fail as soon as it imports @typescript-eslint/parser",
   );
 
   const nativeWouldSatisfy = peers
