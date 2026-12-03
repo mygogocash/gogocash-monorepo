@@ -55,7 +55,7 @@ import {
   startingOrderNumber,
 } from "./unclaimedModel";
 
-type AttachBody = Parameters<typeof claimAttach>[0];
+export type AttachBody = Parameters<typeof claimAttach>[0];
 type Attachable = Extract<ClaimAttachSummary, { attachable: true }>;
 
 /** Not under the list's key, so re-reading the list never re-previews. */
@@ -74,10 +74,16 @@ type Props = {
   onAttached: (words: string) => void;
   /** The server answered no: the page shows the words once no open panel does. */
   onProblem: (words: string, inPanel: boolean) => void;
-  /** No clear answer came: the page keeps the "may have been attached" line. */
-  onUnknown: (words: string, inPanel: boolean) => void;
+  /** No clear answer came: the page keeps the line and the request it sent. */
+  onUnknown: (words: string, inPanel: boolean, body: AttachBody) => void;
   /** The server answered an attach: the page reads its list again. */
-  onListChanged: () => void;
+  onListChanged: () => Promise<void>;
+  /**
+   * An attach on this order that got no clear answer, kept by the page across
+   * closing and reopening the panel: the form starts locked on it and the
+   * next press sends that same request again.
+   */
+  pending?: AttachBody | null;
 };
 
 /**
@@ -101,20 +107,33 @@ export default function AttachMember({
   onProblem,
   onUnknown,
   onListChanged,
+  pending = null,
 }: Props) {
   const queryClient = useQueryClient();
   const fixed = memberFixed(row);
-  const [memberId, setMemberId] = useState(() => startingMember(row));
-  const [orderNumber, setOrderNumber] = useState(() =>
-    startingOrderNumber(row),
+  const [memberId, setMemberId] = useState(
+    () => pending?.user_id ?? startingMember(row),
+  );
+  const [orderNumber, setOrderNumber] = useState(
+    () => pending?.order_id ?? startingOrderNumber(row),
   );
   /** The body the admin asked to preview; null until Preview is pressed. */
-  const [asked, setAsked] = useState<ClaimAttachBody | null>(null);
-  const [reason, setReason] = useState("");
+  const [asked, setAsked] = useState<ClaimAttachBody | null>(() =>
+    pending
+      ? {
+          conversion_id: pending.conversion_id,
+          user_id: pending.user_id,
+          order_id: pending.order_id,
+        }
+      : null,
+  );
+  const [reason, setReason] = useState(() => pending?.reason ?? "");
   const [round, setRound] = useState(0);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(() =>
+    pending ? ATTACH_UNKNOWN : null,
+  );
   /** The attach sent with no answer yet; the next press sends it again. */
-  const [unanswered, setUnanswered] = useState<AttachBody | null>(null);
+  const [unanswered, setUnanswered] = useState<AttachBody | null>(pending);
   const problemRef = useRef<HTMLParagraphElement>(null);
   const partOpen = useKitPartOpen();
   /** False once this panel closed: its outcome then shows on the page. */
@@ -149,20 +168,23 @@ export default function AttachMember({
   function noAnswer(body: AttachBody) {
     setUnanswered(body);
     setProblem(ATTACH_UNKNOWN);
-    onUnknown(ATTACH_UNKNOWN_CLOSED, open.current);
+    onUnknown(ATTACH_UNKNOWN_CLOSED, open.current, body);
     setRound((count) => count + 1);
   }
 
   const attach = useMutation({
     mutationKey: ATTACH_KEY,
     mutationFn: claimAttach,
-    onSuccess: (result, body) => {
+    // Every answered outcome re-reads the list first, so the words never
+    // claim what the table does not show yet (await before any notice).
+    onSuccess: async (result, body) => {
       const outcome = attachOutcome(result);
       if (outcome === "unknown") {
         noAnswer(body);
         return;
       }
       setUnanswered(null);
+      await onListChanged();
       if (outcome === "done") {
         onAttached(attachDoneWords(body.conversion_id, body.user_id));
         return;
@@ -174,12 +196,13 @@ export default function AttachMember({
       setRound((count) => count + 1);
       previewAgain();
     },
-    onError: (error, body) => {
+    onError: async (error, body) => {
       if (!hasServerAnswer(error)) {
         noAnswer(body);
         return;
       }
       setUnanswered(null);
+      await onListChanged();
       const words = getApiErrorMessage(
         error,
         "The member was not attached. Nothing was written.",
@@ -188,13 +211,6 @@ export default function AttachMember({
       onProblem(words, open.current);
       setRound((count) => count + 1);
       previewAgain();
-    },
-    onSettled: (result, error) => {
-      const answered =
-        result !== undefined
-          ? attachOutcome(result) !== "unknown"
-          : hasServerAnswer(error);
-      if (answered) onListChanged();
     },
   });
 

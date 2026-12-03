@@ -317,4 +317,109 @@ describe("UnclaimedPage: the panel and the attach", () => {
     await screen.findByRole("table", { name: "Unclaimed orders" });
     await waitFor(() => expect(address()).not.toContain("open="));
   });
+
+  it("keeps an unclear attach's request across closing the panel, and sends it again on reopen", async () => {
+    h.listUnclaimedConversions.mockResolvedValue(unclaimedList());
+    h.previewClaimAttach.mockResolvedValue(attachablePreview());
+    h.claimAttach
+      .mockRejectedValueOnce(new Error("Network Error"))
+      .mockResolvedValueOnce({ operation_status: "completed", replayed: true });
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Attach unclaimed order 90501",
+      }),
+    );
+    await user.click(await screen.findByRole("button", { name: "Preview" }));
+    await user.type(
+      await screen.findByRole("textbox", { name: "Reason" }),
+      "Member claim matches the order",
+    );
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: "Attach member" }));
+    await screen.findByText(/may have been attached\. Tick the box/);
+    await user.click(
+      screen.getByRole("button", { name: "Close unclaimed order" }),
+    );
+    await waitFor(() => expect(address()).not.toContain("open="));
+    await user.click(
+      screen.getByRole("button", { name: "Attach unclaimed order 90501" }),
+    );
+    expect(
+      await screen.findByRole("textbox", { name: "Reason" }),
+    ).toBeDisabled();
+    await user.click(await screen.findByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: "Attach member" }));
+    await screen.findByText(/^Order 90501 is attached/);
+    const [first, second] = h.claimAttach.mock.calls.map(([body]) => body);
+    expect(second).toEqual(first);
+  });
+
+  it("keeps an unclear attach's line when another page of a longer list is read", async () => {
+    h.listUnclaimedConversions.mockImplementation(
+      async ({ page }: { page: number }) =>
+        page === 1
+          ? unclaimedList({ total: 30 })
+          : unclaimedList({
+              page,
+              total: 30,
+              rows: [unclaimedRow({ conversion_id: "90999" })],
+            }),
+    );
+    h.previewClaimAttach.mockResolvedValue(attachablePreview());
+    h.claimAttach.mockRejectedValue(new Error("Network Error"));
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Attach unclaimed order 90501",
+      }),
+    );
+    await user.click(await screen.findByRole("button", { name: "Preview" }));
+    await user.type(
+      await screen.findByRole("textbox", { name: "Reason" }),
+      "Member claim matches the order",
+    );
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: "Attach member" }));
+    await screen.findByText(/may have been attached\. Tick the box/);
+    await user.click(
+      screen.getByRole("button", { name: "Close unclaimed order" }),
+    );
+    await user.click(screen.getByRole("button", { name: /next/i }));
+    await screen.findByRole("button", { name: "Attach unclaimed order 90999" });
+    expect(
+      screen.getByText(/^Order 90501: We could not confirm the result/),
+    ).toBeInTheDocument();
+  });
+
+  it("puts focus on the list heading when a re-read drops the open order", async () => {
+    h.listUnclaimedConversions
+      .mockResolvedValueOnce(unclaimedList())
+      .mockResolvedValue(
+        unclaimedList({ rows: unclaimedList().rows.slice(1), total: 2 }),
+      );
+    const user = userEvent.setup();
+    const client = makeTestQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <UnclaimedPage />
+      </QueryClientProvider>,
+    );
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Attach unclaimed order 90501",
+      }),
+    );
+    await screen.findByRole("dialog");
+    // Another admin attached it: the next read no longer lists it.
+    await client.invalidateQueries({ queryKey: ["money-operations"] });
+    await waitFor(() => expect(address()).not.toContain("open="));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("heading", { name: "Orders" }),
+      ),
+    );
+  });
 });

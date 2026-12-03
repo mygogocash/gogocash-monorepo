@@ -1643,7 +1643,7 @@ function buildMockWithdrawSummary(
  * /admin/money-operations/unclaimed (#3108 slice 3): one a member claimed,
  * one nobody claimed, one two members claimed. Dates count back from today.
  */
-function buildMockUnclaimedConversions() {
+function buildMockUnclaimedConversions(searchParams: URLSearchParams) {
   const day = 24 * 60 * 60 * 1000;
   const at = (daysAgo: number) =>
     new Date(Date.now() - daysAgo * day).toISOString();
@@ -1707,13 +1707,34 @@ function buildMockUnclaimedConversions() {
       attach_block: "claims_conflict",
     },
   ];
+  // As UnclaimedListQueryDto: page from 1, limit 1 to 100 (default 50); the
+  // payout sum covers only the rows on this page, per currency.
+  const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10) || 1);
+  const limit = Math.min(
+    100,
+    Math.max(1, parseInt(searchParams.get("limit") || "50", 10) || 50),
+  );
+  const pageRows = rows.slice((page - 1) * limit, page * limit);
+  const satang: Record<string, number> = {};
+  for (const row of pageRows) {
+    const [whole, part = ""] = row.payout.split(".");
+    satang[row.currency] =
+      (satang[row.currency] ?? 0) +
+      Number(whole) * 100 +
+      Number(part.padEnd(2, "0").slice(0, 2));
+  }
+  const payout_by_currency: Record<string, string> = {};
+  for (const [currency, minor] of Object.entries(satang)) {
+    payout_by_currency[currency] =
+      `${Math.floor(minor / 100)}.${String(minor % 100).padStart(2, "0")}`;
+  }
   return {
-    rows,
-    page: 1,
-    limit: 50,
+    rows: pageRows,
+    page,
+    limit,
     total: rows.length,
     claims_complete: true,
-    payout_by_currency: { THB: "68.15" },
+    payout_by_currency,
   };
 }
 
@@ -1910,7 +1931,7 @@ function handleMockGET(
   }
 
   if (joined === "admin/money-operations/unclaimed") {
-    return ok(buildMockUnclaimedConversions());
+    return ok(buildMockUnclaimedConversions(searchParams));
   }
 
   if (joined === "admin/regions") {

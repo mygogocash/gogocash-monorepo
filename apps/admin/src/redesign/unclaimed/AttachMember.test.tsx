@@ -18,7 +18,7 @@ vi.mock("@/lib/api/moneyOperationsApi", async (importOriginal) => ({
   claimAttach: h.claimAttach,
 }));
 
-import AttachMember from "./AttachMember";
+import AttachMember, { type AttachBody } from "./AttachMember";
 import {
   MEMBER_A,
   MEMBER_B,
@@ -35,17 +35,20 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-function setup(row: UnclaimedRow = unclaimedRow()) {
+function setup(
+  row: UnclaimedRow = unclaimedRow(),
+  pending: AttachBody | null = null,
+) {
   const calls = {
     onAttached: vi.fn(),
     onProblem: vi.fn(),
     onUnknown: vi.fn(),
-    onListChanged: vi.fn(),
+    onListChanged: vi.fn(async () => {}),
   };
   const client = makeTestQueryClient();
   render(
     <QueryClientProvider client={client}>
-      <AttachMember row={row} {...calls} />
+      <AttachMember row={row} pending={pending} {...calls} />
     </QueryClientProvider>,
   );
   return calls;
@@ -264,7 +267,11 @@ describe("AttachMember: the attach", () => {
     await previewAndConfirm(user);
     await user.click(attachButton());
     expect(await screen.findByText(ATTACH_UNKNOWN)).toBeInTheDocument();
-    expect(calls.onUnknown).toHaveBeenCalledWith(ATTACH_UNKNOWN_CLOSED, true);
+    expect(calls.onUnknown).toHaveBeenCalledWith(
+      ATTACH_UNKNOWN_CLOSED,
+      true,
+      h.claimAttach.mock.calls[0][0],
+    );
     expect(calls.onListChanged).not.toHaveBeenCalled();
     expect(screen.getByRole("textbox", { name: "Reason" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Preview" })).toBeDisabled();
@@ -310,5 +317,80 @@ describe("AttachMember: the attach", () => {
     await waitFor(() => expect(calls.onAttached).toHaveBeenCalled());
     const [first, second] = h.claimAttach.mock.calls.map(([body]) => body);
     expect(second.idempotency_key).not.toBe(first.idempotency_key);
+  });
+
+  it("says the attach worked only after the list re-read has finished", async () => {
+    h.previewClaimAttach.mockResolvedValue(attachablePreview());
+    h.claimAttach.mockResolvedValue({
+      operation_status: "completed",
+      replayed: false,
+    });
+    const user = userEvent.setup();
+    const calls = setup();
+    let reread: () => void = () => {};
+    calls.onListChanged.mockImplementation(
+      () => new Promise<void>((r) => (reread = r)),
+    );
+    await previewAndConfirm(user);
+    await user.click(attachButton());
+    await waitFor(() => expect(calls.onListChanged).toHaveBeenCalled());
+    expect(calls.onAttached).not.toHaveBeenCalled();
+    reread();
+    await waitFor(() => expect(calls.onAttached).toHaveBeenCalled());
+  });
+
+  it("treats a 409 OPERATION_IN_PROGRESS as no clear answer and sends the same request again", async () => {
+    h.previewClaimAttach.mockResolvedValue(attachablePreview());
+    h.claimAttach
+      .mockRejectedValueOnce({
+        status: 409,
+        data: {
+          code: "OPERATION_IN_PROGRESS",
+          message: "This change is still running.",
+        },
+      })
+      .mockResolvedValueOnce({ operation_status: "completed", replayed: true });
+    const user = userEvent.setup();
+    const calls = setup();
+    await previewAndConfirm(user);
+    await user.click(attachButton());
+    expect(await screen.findByText(ATTACH_UNKNOWN)).toBeInTheDocument();
+    expect(calls.onProblem).not.toHaveBeenCalled();
+    await user.click(tick());
+    await user.click(attachButton());
+    await waitFor(() => expect(calls.onAttached).toHaveBeenCalled());
+    const [first, second] = h.claimAttach.mock.calls.map(([body]) => body);
+    expect(second).toEqual(first);
+  });
+
+  it("reopened on a request with no clear answer, starts locked and sends exactly that request", async () => {
+    const pending: AttachBody = {
+      conversion_id: "90501",
+      user_id: MEMBER_A,
+      order_id: "240915ABCD01",
+      reason: REASON,
+      confirm: true,
+      preview_token: "pt-old",
+      idempotency_key: "key-from-the-first-try",
+    };
+    h.previewClaimAttach.mockResolvedValue(
+      attachablePreview({ token: "pt-new" }),
+    );
+    h.claimAttach.mockResolvedValue({
+      operation_status: "completed",
+      replayed: true,
+    });
+    const user = userEvent.setup();
+    const calls = setup(unclaimedRow(), pending);
+    expect(screen.getByText(ATTACH_UNKNOWN)).toBeInTheDocument();
+    expect(
+      await screen.findByRole("textbox", { name: "Reason" }),
+    ).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Preview" })).toBeDisabled();
+    await user.click(tick());
+    await user.click(attachButton());
+    await waitFor(() => expect(calls.onAttached).toHaveBeenCalled());
+    expect(h.claimAttach).toHaveBeenCalledTimes(1);
+    expect(h.claimAttach.mock.calls[0][0]).toEqual(pending);
   });
 });

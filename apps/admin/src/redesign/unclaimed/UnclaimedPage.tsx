@@ -26,6 +26,7 @@ import { isRefusal } from "../ui/refusal";
 import StateBlock from "../ui/StateBlock";
 import { useAddressView } from "../ui/useAddressView";
 import { formatDateTimeLine } from "../format";
+import type { AttachBody } from "./AttachMember";
 import UnclaimedPanel from "./UnclaimedPanel";
 import {
   UNCLAIMED_LIST_ROOT,
@@ -92,8 +93,9 @@ export default function UnclaimedPage() {
   } | null>(null);
   /** Attaches with no clear answer, one line per order, until a re-read drops the order. */
   const [unsettled, setUnsettled] = useState<
-    { id: string; words: string; inPanel: boolean }[]
+    { id: string; words: string; inPanel: boolean; body: AttachBody }[]
   >([]);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const outcomeRef = useRef<HTMLDivElement>(null);
 
   // The picked row stands in for the one render before the address lands.
@@ -118,12 +120,15 @@ export default function UnclaimedPage() {
     else if (staleId !== null) dropRecord(staleId);
   }, [stalePage, staleId, replace, dropRecord]);
 
-  // A re-read that no longer lists an order settles its line: it went through.
+  // A re-read that no longer lists an order settles its line: it went
+  // through. Only a read that holds the whole list can say so; one page of a
+  // longer list cannot, so the line (and its request) stays until an answer.
   const [listSettled, setListSettled] = useState(list);
   if (list && list !== listSettled) {
     setListSettled(list);
+    const whole = list.page === 1 && list.rows.length >= list.total;
     const listed = new Set(list.rows.map((row) => row.conversion_id));
-    if (!unsettled.every((line) => listed.has(line.id))) {
+    if (whole && !unsettled.every((line) => listed.has(line.id))) {
       setUnsettled(unsettled.filter((line) => listed.has(line.id)));
     }
   }
@@ -234,8 +239,10 @@ export default function UnclaimedPage() {
       >
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <h2
+            ref={headingRef}
             id="unclaimed-list-heading"
-            className="text-ggc-card-title text-ggc-ink m-0 font-bold"
+            tabIndex={-1}
+            className="text-ggc-card-title text-ggc-ink m-0 font-bold outline-none"
           >
             Orders
           </h2>
@@ -331,14 +338,19 @@ export default function UnclaimedPage() {
             settle(id);
             setOutcome({ id, tone: "problem", words, inPanel });
           }}
-          onUnknown={(id, words, inPanel) => {
+          onUnknown={(id, words, inPanel, body) => {
             setUnsettled((lines) => [
               ...lines.filter((line) => line.id !== id),
-              { id, words, inPanel },
+              { id, words, inPanel, body },
             ]);
             setOutcome((now) => (now?.id === id ? null : now));
           }}
-          onListChanged={() => void readAgain()}
+          onListChanged={readAgain}
+          pending={
+            unsettled.find((line) => line.id === openRow?.conversion_id)
+              ?.body ?? null
+          }
+          returnFocus={() => headingRef.current}
         />
       </DetailPanelDock>
     </div>

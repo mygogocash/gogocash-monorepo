@@ -7,7 +7,7 @@ import type { UnclaimedRow } from "@/lib/api/moneyOperationsApi";
 import { EMPTY_VALUE, formatDateTimeLine } from "../format";
 import DetailPanel, { DetailPanelSection } from "../ui/DetailPanel";
 import KeyValueList from "../ui/KeyValueList";
-import AttachMember from "./AttachMember";
+import AttachMember, { type AttachBody } from "./AttachMember";
 import {
   blockWords,
   claimHref,
@@ -27,8 +27,17 @@ type Props = {
   attachOffWords: string | null;
   onAttached: (id: string, words: string) => void;
   onProblem: (id: string, words: string, inPanel: boolean) => void;
-  onUnknown: (id: string, words: string, inPanel: boolean) => void;
-  onListChanged: () => void;
+  onUnknown: (
+    id: string,
+    words: string,
+    inPanel: boolean,
+    body: AttachBody,
+  ) => void;
+  onListChanged: () => Promise<void>;
+  /** The open order's attach that got no clear answer, if any. */
+  pending: AttachBody | null;
+  /** Where focus goes when a re-read drops the open row and its button. */
+  returnFocus: () => HTMLElement | null;
 };
 
 /**
@@ -45,6 +54,8 @@ export default function UnclaimedPanel({
   onProblem,
   onUnknown,
   onListChanged,
+  pending,
+  returnFocus,
 }: Props) {
   return (
     <DetailPanel
@@ -63,6 +74,7 @@ export default function UnclaimedPanel({
       onClose={onClose}
       closeLabel="Close unclaimed order"
       recordId={row?.conversion_id}
+      returnFocus={returnFocus}
     >
       {row ? (
         <>
@@ -78,10 +90,11 @@ export default function UnclaimedPanel({
               onProblem={(words, inPanel) =>
                 onProblem(row.conversion_id, words, inPanel)
               }
-              onUnknown={(words, inPanel) =>
-                onUnknown(row.conversion_id, words, inPanel)
+              onUnknown={(words, inPanel, body) =>
+                onUnknown(row.conversion_id, words, inPanel, body)
               }
               onListChanged={onListChanged}
+              pending={pending}
             />
           ) : attachOffWords ? (
             <DetailPanelSection title="Attach a member">

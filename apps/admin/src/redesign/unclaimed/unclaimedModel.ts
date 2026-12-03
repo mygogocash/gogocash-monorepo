@@ -263,7 +263,7 @@ export const ATTACH_UNKNOWN =
 
 /** The same, once the panel that sent it has closed. */
 export const ATTACH_UNKNOWN_CLOSED =
-  "We could not confirm the result, so the member may have been attached. Open the order again: if it is no longer listed, the attach went through.";
+  "We could not confirm the result, so the member may have been attached. Open the order again and press Attach member: it repeats the same request, which is never applied twice. If the order is no longer listed, the attach went through.";
 
 /** A 200 that says completed, refused, or nothing clear. */
 export function attachOutcome(result: unknown): "done" | "refused" | "unknown" {
@@ -285,6 +285,16 @@ export function appliedRefusal(result: unknown): unknown {
  * True when the API itself answered: a 4xx only. A 5xx, an edge 502 or 504,
  * or a network failure is no answer: the attach may have been saved.
  */
+function operationInProgress(reply: { status?: unknown }): boolean {
+  if (reply.status !== 409) return false;
+  const data = (reply as { data?: unknown }).data;
+  return (
+    !!data &&
+    typeof data === "object" &&
+    (data as { code?: unknown }).code === "OPERATION_IN_PROGRESS"
+  );
+}
+
 export function hasServerAnswer(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
   const reply = (
@@ -293,5 +303,9 @@ export function hasServerAnswer(error: unknown): boolean {
       : (error as { response?: unknown }).response
   ) as { status?: unknown } | null | undefined;
   if (typeof reply?.status !== "number") return false;
+  // A 409 OPERATION_IN_PROGRESS means the server still holds this request id:
+  // the attach may yet land, so it is no answer and the same request is sent
+  // again (admin-money-operations.service.ts, the replay path).
+  if (operationInProgress(reply)) return false;
   return reply.status >= 400 && reply.status < 500;
 }
