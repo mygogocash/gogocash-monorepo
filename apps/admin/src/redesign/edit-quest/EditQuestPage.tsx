@@ -307,6 +307,11 @@ export default function EditQuestPage({ questId }: { questId: string }) {
   // capabilities again as each passes, while the page stays open (#7485
   // review).
   const [nowMs, setNowMs] = useState(() => Date.now());
+  // After "Read the quest and its settings again", its words stay and take
+  // focus while the button goes, so focus never drops to the page (#7485
+  // review).
+  const [syncAsked, setSyncAsked] = useState(false);
+  const syncRef = useRef<HTMLParagraphElement>(null);
   const nextChange = quest ? nextStageChangeAt(quest, nowMs) : null;
   useEffect(() => {
     if (nextChange === null) return;
@@ -389,23 +394,35 @@ export default function EditQuestPage({ questId }: { questId: string }) {
       !capsQ.isFetching;
     body = (
       <>
-        {outOfStep ? (
+        {outOfStep || syncAsked ? (
           <div className="flex flex-col items-start gap-2">
-            <p role="status" className="text-ggc-body text-ggc-ink m-0">
-              The quest and what it allows were read at different moments, so
-              nothing can be saved yet. Read the quest again.
-            </p>
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => {
-                capsAskedFor.current = { at: 0, times: 0 };
-                void listQ.refetch();
-                void capsQ.refetch();
-              }}
+            <p
+              ref={syncRef}
+              tabIndex={-1}
+              role="status"
+              className="text-ggc-body text-ggc-ink m-0"
             >
-              Read the quest and its settings again
-            </Button>
+              {outOfStep
+                ? "The quest and what it allows were read at different moments, so nothing can be saved yet. Read the quest again."
+                : listQ.isFetching || capsQ.isFetching
+                  ? "Reading the quest and its settings again…"
+                  : "The quest and its settings were read again."}
+            </p>
+            {outOfStep ? (
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => {
+                  capsAskedFor.current = { at: 0, times: 0 };
+                  setSyncAsked(true);
+                  syncRef.current?.focus();
+                  void listQ.refetch();
+                  void capsQ.refetch();
+                }}
+              >
+                Read the quest and its settings again
+              </Button>
+            ) : null}
           </div>
         ) : null}
         {listQ.isError ? (

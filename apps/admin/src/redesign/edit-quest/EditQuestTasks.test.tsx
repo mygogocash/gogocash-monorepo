@@ -16,7 +16,15 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 
 import {
   questEffectiveTasksQueryKey,
@@ -1625,6 +1633,11 @@ describe("EditQuestTasks: review round 7", () => {
     api.effective.mockResolvedValue(caps({}, 8));
     await userEvent.click(again);
     await within(form).findByRole("button", { name: "Add task" });
+    // The button went; its words stay, say what happened and hold focus.
+    const words = screen.getByText(
+      "The quest and its settings were read again.",
+    );
+    expect(document.activeElement).toBe(words);
     expect(
       screen.queryByRole("button", {
         name: "Read the quest and its settings again",
@@ -1651,13 +1664,20 @@ describe("EditQuestTasks: review round 7", () => {
   });
 
   it("given the quest starts while the page is open > the capabilities are read again, and Save waits for them", async () => {
-    // The start is an hour off while the cap edit is prepared, however slow
-    // the runner is; only then does the list move it to just ahead.
+    // The clock is the test's: the start passes only when the test moves
+    // it, after the cap edit and the deferred answer are ready, however slow
+    // the runner is. Time still runs, so the page's own reads go on.
+    vi.useFakeTimers({
+      shouldAdvanceTime: true,
+      toFake: ["setTimeout", "clearTimeout", "Date"],
+    });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     api.list.mockResolvedValue([
-      quest({ start_date: new Date(Date.now() + 3_600_000).toISOString() }),
+      quest({ start_date: new Date(Date.now() + 600_000).toISOString() }),
     ]);
-    const client = appClient();
-    renderPage(client);
+    renderPage();
     const form = await openForm();
     await userEvent.type(
       within(form).getByLabelText(/^Max awards per member/),
@@ -1667,17 +1687,13 @@ describe("EditQuestTasks: review round 7", () => {
     const later = deferred<QuestEffectiveTasksResponse>();
     api.effective.mockReturnValue(later.promise);
     const reads = api.effective.mock.calls.length;
-    api.list.mockResolvedValue([
-      quest({ start_date: new Date(Date.now() + 300).toISOString() }),
-    ]);
-    await act(async () => {
-      await client.invalidateQueries({ queryKey: questListQueryKey });
-    });
     // Before the start passes, the edit is still open to Save.
     expect(api.effective.mock.calls.length).toBe(reads);
-    await waitFor(
-      () => expect(api.effective.mock.calls.length).toBeGreaterThan(reads),
-      { timeout: 4000 },
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(601_000);
+    });
+    await waitFor(() =>
+      expect(api.effective.mock.calls.length).toBeGreaterThan(reads),
     );
     // While the read after the start is out, the cap change cannot go.
     await waitFor(() => expect(saveOff(form)).toBe(true));
@@ -1701,8 +1717,17 @@ describe("EditQuestTasks: review round 7", () => {
   });
 
   it("given the first capabilities read is out when the quest starts > its answer opens nothing; a read sent after the start does", async () => {
+    // The test moves the clock past the start only once the first read is
+    // out, however slow the runner is.
+    vi.useFakeTimers({
+      shouldAdvanceTime: true,
+      toFake: ["setTimeout", "clearTimeout", "Date"],
+    });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     api.list.mockResolvedValue([
-      quest({ start_date: new Date(Date.now() + 400).toISOString() }),
+      quest({ start_date: new Date(Date.now() + 600_000).toISOString() }),
     ]);
     const first = deferred<QuestEffectiveTasksResponse>();
     const second = deferred<QuestEffectiveTasksResponse>();
@@ -1714,7 +1739,7 @@ describe("EditQuestTasks: review round 7", () => {
     await waitFor(() => expect(api.effective).toHaveBeenCalledTimes(1));
     // The start passes while the first read is still out.
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 700));
+      await vi.advanceTimersByTimeAsync(601_000);
     });
     await act(async () => {
       first.resolve(caps());
