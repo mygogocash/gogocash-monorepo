@@ -43,6 +43,7 @@ import RefusalLine from "../ui/RefusalLine";
 import StateBlock from "../ui/StateBlock";
 import { describeError } from "../ui/errorCases";
 import { isRefusal } from "../ui/refusal";
+import EditQuestRewardsStep from "./EditQuestRewards";
 import EditQuestTasksStep, { EDIT_QUEST_WRITES } from "./EditQuestTasks";
 import {
   noteWriteFailure,
@@ -135,7 +136,7 @@ export default function EditQuestPage({ questId }: { questId: string }) {
       record={quest?.name?.trim() || null}
       icon="grid"
       tile="gold"
-      subtitle="The quest's name, card lines, dates, pictures and tasks."
+      subtitle="The quest's name, card lines, dates, pictures, tasks and rewards."
     />
   );
 
@@ -192,6 +193,17 @@ export default function EditQuestPage({ questId }: { questId: string }) {
             mayWrite && !capsPending && capsError === null && !capsMissing
           }
           locks={tasksLocks(capsQ.data?.capabilities)}
+        />
+        <EditQuestRewardsStep
+          key={`rewards-${quest._id}`}
+          quest={quest}
+          editable={
+            mayWrite && !capsPending && capsError === null && !capsMissing
+          }
+          capabilities={capsQ.data?.capabilities}
+          revisionsEnabled={
+            capsQ.data?.revision_workflow?.workflow_enabled === true
+          }
         />
       </>
     );

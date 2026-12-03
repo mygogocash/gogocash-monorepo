@@ -506,6 +506,12 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     pieces: ["create-quest"],
   },
   {
+    route: "/quest/[questId]/edit",
+    url: "/quest/q_open_2026_06/edit",
+    heading: "Edit quest",
+    pieces: ["edit-quest"],
+  },
+  {
     route: "/quest/tasks",
     url: "/quest/tasks",
     heading: "Quest tasks",

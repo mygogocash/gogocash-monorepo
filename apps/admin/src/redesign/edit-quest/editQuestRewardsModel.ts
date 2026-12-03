@@ -1,0 +1,320 @@
+/**
+ * Edit quest, Rewards step (board 4, step 3): the rules the step draws and
+ * the body its save sends.
+ *
+ * The save is `PATCH /point/admin-quest/:id/rewards` (`@Roles('superadmin')`)
+ * with the body the Rank prizes page and the classic editor send
+ * (`rankPrizesSavePayload`, built on `buildQuestRewardSavePayload`). The
+ * locks are the Rank prizes page's own (`rankPrizesStage`, `lockedRanks`),
+ * so the two pages never disagree about what a quest lets you change.
+ */
+import type { RewardDistributionDraft } from "@/components/quest/questRewardEditor";
+import { DEFAULT_REWARD_DELAY_DAYS } from "@/components/quest/questWinnerGate";
+import type {
+  QuestMutationCapabilities,
+  QuestRewardDistributionMode,
+  QuestReward,
+  QuestRewardSavePayload,
+  ResponseQuestDate,
+} from "@/types/quest";
+
+import {
+  MAX_RANK,
+  distributionFromQuest,
+  lockedRanks,
+  parseDelayDays,
+  parsePrize,
+  payoutSummary,
+  poolWords,
+  prizeCurrency,
+  rankPrizesSavePayload,
+  rankPrizesStage,
+  sortedPrizes,
+  type RankPrizesStage,
+} from "../rank-prizes/rankPrizesModel";
+import { questMoved } from "./editQuestModel";
+
+/** One rank as typed. `stored` is the amount the quest saved, if any. */
+export type RewardRow = {
+  rank: number;
+  text: string;
+  currency: string;
+  stored: number | null;
+};
+
+export type EditQuestRewards = {
+  rows: RewardRow[];
+  mode: QuestRewardDistributionMode;
+  delayText: string;
+};
+
+export const PAYOUT_MODES: {
+  value: QuestRewardDistributionMode;
+  label: string;
+}[] = [
+  { value: "after_days", label: "Some days after the quest ends" },
+  { value: "campaign_end", label: "When the quest ends" },
+  { value: "manual", label: "By hand" },
+];
+
+/** The amount as the box shows it: the stored number, never re-cut. */
+function storedText(amount: number): string {
+  return String(amount);
+}
+
+export function rewardsFromQuest(quest: ResponseQuestDate): EditQuestRewards {
+  const distribution = distributionFromQuest(quest);
+  return {
+    rows: sortedPrizes(quest.rewards).map((prize) => {
+      const amount = Number(prize.reward);
+      return {
+        rank: Number(prize.rank),
+        text: storedText(amount),
+        currency: prizeCurrency(prize.currency),
+        stored: amount,
+      };
+    }),
+    mode: distribution.mode,
+    // A quest paid some days after the end keeps its days; any other way of
+    // paying starts the box at the default, should the admin switch to it.
+    delayText: String(
+      distribution.mode === "after_days"
+        ? distribution.delayDays
+        : DEFAULT_REWARD_DELAY_DAYS,
+    ),
+  };
+}
+
+/**
+ * The amount a row sends. A saved prize whose box still holds its stored
+ * text travels exactly as stored: the server compares saved prizes exactly
+ * and refuses any change once the quest runs. Null when the text is not a
+ * prize.
+ */
+function rowAmount(row: RewardRow): number | null {
+  if (row.stored !== null && row.text.trim() === storedText(row.stored)) {
+    return row.stored;
+  }
+  const parsed = parsePrize(row.text, row.currency);
+  return "amount" in parsed ? parsed.amount : null;
+}
+
+/** The prizes the draft would save, or null while a row is not a prize. */
+export function draftPrizes(draft: EditQuestRewards): QuestReward[] | null {
+  const prizes: QuestReward[] = [];
+  for (const row of draft.rows) {
+    const amount = rowAmount(row);
+    if (amount === null) return null;
+    prizes.push({ rank: row.rank, reward: amount, currency: row.currency });
+  }
+  return prizes;
+}
+
+/** How the draft pays, or null while the days are not a number. */
+export function draftDistribution(
+  draft: EditQuestRewards,
+): RewardDistributionDraft | null {
+  if (draft.mode !== "after_days") return { mode: draft.mode, delayDays: 0 };
+  const parsed = parseDelayDays(draft.delayText);
+  return "days" in parsed
+    ? { mode: "after_days", delayDays: parsed.days }
+    : null;
+}
+
+/** What a save compares: the prize list and the way of paying, as sent. */
+function comparable(draft: EditQuestRewards): string {
+  return JSON.stringify({
+    rows: draft.rows.map((row) => ({
+      rank: row.rank,
+      amount: rowAmount(row) ?? row.text.trim(),
+      currency: row.currency,
+    })),
+    mode: draft.mode,
+    days: draft.mode === "after_days" ? draft.delayText.trim() : "",
+  });
+}
+
+export function rewardsChanged(
+  draft: EditQuestRewards,
+  quest: ResponseQuestDate,
+): boolean {
+  return comparable(draft) !== comparable(rewardsFromQuest(quest));
+}
+
+export type RewardsField = "mode" | "delay" | `rank-${number}` | "list";
+
+export type RewardsProblem = { field: RewardsField; message: string };
+
+/** What stops the save, first problem first, in the order the step draws. */
+export function rewardsProblems(draft: EditQuestRewards): RewardsProblem[] {
+  const problems: RewardsProblem[] = [];
+  if (draft.mode === "after_days") {
+    const parsed = parseDelayDays(draft.delayText);
+    if ("error" in parsed) {
+      problems.push({ field: "delay", message: parsed.error });
+    }
+  }
+  if (draft.rows.length === 0) {
+    // The server refuses an empty list: members would compete for nothing.
+    problems.push({
+      field: "list",
+      message: "A quest needs at least one prize. Add a rank before saving.",
+    });
+  }
+  for (const row of draft.rows) {
+    if (rowAmount(row) !== null) continue;
+    const parsed = parsePrize(row.text, row.currency);
+    problems.push({
+      field: `rank-${row.rank}`,
+      message: "error" in parsed ? parsed.error : "Type the prize.",
+    });
+  }
+  return problems;
+}
+
+/** A new rank always goes after the highest one, in THB, the box empty. */
+export function withNewRank(draft: EditQuestRewards): EditQuestRewards {
+  const highest = draft.rows.reduce((max, row) => Math.max(max, row.rank), 0);
+  return {
+    ...draft,
+    rows: [
+      ...draft.rows,
+      { rank: highest + 1, text: "", currency: "THB", stored: null },
+    ],
+  };
+}
+
+/** Removing a rank moves the ranks after it up, so the ladder has no gap. */
+export function withoutRow(
+  draft: EditQuestRewards,
+  rank: number,
+): EditQuestRewards {
+  return {
+    ...draft,
+    rows: draft.rows
+      .filter((row) => row.rank !== rank)
+      .map((row, index) => ({ ...row, rank: index + 1 })),
+  };
+}
+
+export function canAddRank(draft: EditQuestRewards): boolean {
+  return draft.rows.every((row) => row.rank < MAX_RANK);
+}
+
+/** The pool of what is typed now; a box still being typed counts as 0. */
+export function draftPoolWords(draft: EditQuestRewards): string {
+  return poolWords(
+    draft.rows.map((row) => ({
+      rank: row.rank,
+      reward: rowAmount(row) ?? 0,
+      currency: row.currency,
+    })),
+  );
+}
+
+/**
+ * Board 4's Payout date and Payout time, on the Bangkok clock, from the
+ * quest's stored end date. Dashes when it pays by hand or the days are not a
+ * number yet.
+ */
+export function payoutWhen(
+  quest: ResponseQuestDate,
+  draft: EditQuestRewards,
+): { date: string; time: string } {
+  const distribution = draftDistribution(draft);
+  const at = distribution ? payoutSummary(quest, distribution).at : "";
+  const [date, time] = at.includes(" · ") ? at.split(" · ") : ["", ""];
+  return { date: date || "—", time: time || "—" };
+}
+
+/** What the server lets the step change now. */
+export type RewardsLocks = {
+  stage: RankPrizesStage;
+  /** Saved ranks nobody may change or remove. */
+  ranks: Set<number>;
+  /** Nothing may change: frozen, ended, or no lock read. */
+  all: boolean;
+};
+
+export function rewardsLocks(
+  quest: ResponseQuestDate,
+  capabilities: QuestMutationCapabilities | null | undefined,
+  nowMs: number,
+): RewardsLocks {
+  const stage = rankPrizesStage(quest, capabilities ?? undefined, nowMs);
+  return {
+    stage,
+    ranks: lockedRanks(quest, stage),
+    all: !capabilities || stage === "frozen" || stage === "ended",
+  };
+}
+
+export function rewardsSaveInput(
+  base: ResponseQuestDate,
+  draft: EditQuestRewards,
+  acknowledgeLive: boolean,
+): QuestRewardSavePayload {
+  const prizes = draftPrizes(draft);
+  const distribution = draftDistribution(draft);
+  if (!prizes || !distribution) {
+    throw new Error("The rewards have a problem; check them before saving.");
+  }
+  return rankPrizesSavePayload({
+    quest: base,
+    prizes,
+    distribution,
+    acknowledgeLive,
+  });
+}
+
+/**
+ * What a read made after an unclear save says about it, as in the other
+ * steps: `notSaved` when the quest or its prizes have not moved since the
+ * save's base, `saved` when they now hold exactly what was sent, `other`
+ * when someone else's change is stored.
+ */
+export function rewardsOutcome(
+  sent: { base: ResponseQuestDate; draft: EditQuestRewards },
+  latest: ResponseQuestDate,
+): "notSaved" | "saved" | "other" {
+  const ownMoved =
+    comparable(rewardsFromQuest(sent.base)) !==
+    comparable(rewardsFromQuest(latest));
+  if (!questMoved(sent.base, latest) || !ownMoved) return "notSaved";
+  return comparable(sent.draft) === comparable(rewardsFromQuest(latest))
+    ? "saved"
+    : "other";
+}
+
+export function rewardsSavedWords(quest: ResponseQuestDate): string {
+  const count = quest.rewards?.length ?? 0;
+  return `Rewards saved: ${count} ${count === 1 ? "rank" : "ranks"}, ${poolWords(sortedPrizes(quest.rewards))} in all.`;
+}
+
+/**
+ * A saved rank the draft changed or dropped while it was still open, and
+ * which has locked since (the quest started under the edit). The server
+ * would refuse the save, so the step says so first.
+ */
+export function lockedRankProblem(
+  draft: EditQuestRewards,
+  base: ResponseQuestDate,
+  locked: ReadonlySet<number>,
+): RewardsProblem | null {
+  const saved = new Map(
+    sortedPrizes(base.rewards).map((prize) => [
+      Number(prize.rank),
+      Number(prize.reward),
+    ]),
+  );
+  for (const rank of [...locked].sort((a, b) => a - b)) {
+    const row = draft.rows.find((item) => item.rank === rank);
+    if (!row || rowAmount(row) !== saved.get(rank)) {
+      return {
+        field: "list",
+        message: `The quest has started, so saved ranks can no longer change or be removed. Rank ${rank} differs from what is saved: start again from the saved prizes.`,
+      };
+    }
+  }
+  return null;
+}

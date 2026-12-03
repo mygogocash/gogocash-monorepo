@@ -1,0 +1,176 @@
+import { describe, expect, it } from "vitest";
+
+import type { ResponseQuestDate } from "@/types/quest";
+
+import {
+  draftPoolWords,
+  lockedRankProblem,
+  payoutWhen,
+  rewardsChanged,
+  rewardsFromQuest,
+  rewardsLocks,
+  rewardsOutcome,
+  rewardsProblems,
+  withNewRank,
+  withoutRow,
+} from "./editQuestRewardsModel";
+
+function quest(over: Partial<ResponseQuestDate> = {}): ResponseQuestDate {
+  return {
+    _id: "q1",
+    campaign_revision: 1,
+    config_revision: 4,
+    start_date: "2030-01-31T17:00:00.000Z",
+    end_date: "2030-02-28T16:59:00.000Z",
+    reward_distribution_mode: "after_days",
+    reward_distribution_delay_days: 7,
+    reward_distribution_scheduled_at: "2030-03-07T16:59:00.000Z",
+    rewards: [
+      { rank: 2, reward: 300, currency: "thb" },
+      { rank: 1, reward: 500.129, currency: "" },
+    ],
+    ...over,
+  } as ResponseQuestDate;
+}
+
+describe("editQuestRewardsModel", () => {
+  it("reads the prizes in rank order, currency as the server stores it", () => {
+    const draft = rewardsFromQuest(quest());
+    expect(draft.rows).toEqual([
+      { rank: 1, text: "500.129", currency: "THB", stored: 500.129 },
+      { rank: 2, text: "300", currency: "THB", stored: 300 },
+    ]);
+    expect(draft.delayText).toBe("7");
+  });
+
+  it("the same amount typed another way is no change; a new amount is", () => {
+    const base = quest();
+    const draft = rewardsFromQuest(base);
+    const same = {
+      ...draft,
+      rows: draft.rows.map((row) =>
+        row.rank === 2 ? { ...row, text: "300.00" } : row,
+      ),
+    };
+    expect(rewardsChanged(same, base)).toBe(false);
+    const other = {
+      ...draft,
+      rows: draft.rows.map((row) =>
+        row.rank === 2 ? { ...row, text: "301" } : row,
+      ),
+    };
+    expect(rewardsChanged(other, base)).toBe(true);
+  });
+
+  it("a new rank goes last and empty; removing one moves the rest up", () => {
+    const draft = withNewRank(rewardsFromQuest(quest()));
+    expect(draft.rows.map((row) => row.rank)).toEqual([1, 2, 3]);
+    expect(rewardsProblems(draft)).toEqual([
+      { field: "rank-3", message: "Type the prize in THB." },
+    ]);
+    expect(
+      withoutRow(draft, 1).rows.map((row) => [row.rank, row.text]),
+    ).toEqual([
+      [1, "300"],
+      [2, ""],
+    ]);
+  });
+
+  it("the pool is cut per prize and kept per currency", () => {
+    const draft = rewardsFromQuest(
+      quest({
+        rewards: [
+          { rank: 1, reward: 0.105, currency: "USD" },
+          { rank: 2, reward: 0.105, currency: "USD" },
+          { rank: 3, reward: 10, currency: "THB" },
+        ],
+      }),
+    );
+    expect(draftPoolWords(draft)).toBe("0.20 USD + 10.00 THB");
+  });
+
+  it("the payout on the Bangkok clock; by hand has none", () => {
+    const base = quest();
+    expect(payoutWhen(base, rewardsFromQuest(base))).toEqual({
+      date: "07/03/2030",
+      time: "23:59",
+    });
+    // A changed number of days is counted from the end, at its time of day.
+    expect(
+      payoutWhen(base, { ...rewardsFromQuest(base), delayText: "1" }),
+    ).toEqual({ date: "01/03/2030", time: "23:59" });
+    expect(
+      payoutWhen(base, { ...rewardsFromQuest(base), mode: "manual" }),
+    ).toEqual({ date: "—", time: "—" });
+  });
+
+  it("a locked rank changed or dropped under the edit stops the save", () => {
+    const base = quest();
+    const draft = rewardsFromQuest(base);
+    expect(lockedRankProblem(draft, base, new Set([1, 2]))).toBeNull();
+    const changed = {
+      ...draft,
+      rows: draft.rows.map((row) =>
+        row.rank === 1 ? { ...row, text: "600" } : row,
+      ),
+    };
+    expect(lockedRankProblem(changed, base, new Set([1, 2]))?.message).toMatch(
+      /Rank 1 differs/,
+    );
+    expect(
+      lockedRankProblem(withoutRow(draft, 1), base, new Set([1, 2]))?.message,
+    ).toMatch(/Rank 1 differs/);
+  });
+
+  it("judges an unclear save by what a later read holds", () => {
+    const base = quest();
+    const draft = {
+      ...rewardsFromQuest(base),
+      rows: rewardsFromQuest(base).rows.map((row) =>
+        row.rank === 2 ? { ...row, text: "350" } : row,
+      ),
+    };
+    const sent = { base, draft };
+    // Only another step moved the revisions: not saved.
+    expect(rewardsOutcome(sent, quest({ campaign_revision: 2 }))).toBe(
+      "notSaved",
+    );
+    expect(
+      rewardsOutcome(
+        sent,
+        quest({
+          config_revision: 5,
+          rewards: [
+            { rank: 1, reward: 500.129, currency: "THB" },
+            { rank: 2, reward: 350, currency: "THB" },
+          ],
+        }),
+      ),
+    ).toBe("saved");
+    expect(
+      rewardsOutcome(
+        sent,
+        quest({
+          config_revision: 5,
+          rewards: [{ rank: 1, reward: 1, currency: "THB" }],
+        }),
+      ),
+    ).toBe("other");
+  });
+
+  it("with no lock read, nothing may change", () => {
+    const base = quest();
+    const now = Date.parse("2026-12-03T00:00:00.000Z");
+    expect(rewardsLocks(base, undefined, now).all).toBe(true);
+    expect(
+      rewardsLocks(
+        base,
+        {
+          can_edit_rewards: true,
+          can_edit_rewards_live: false,
+        } as Parameters<typeof rewardsLocks>[1],
+        now,
+      ),
+    ).toMatchObject({ stage: "before", all: false });
+  });
+});
