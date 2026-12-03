@@ -33,6 +33,7 @@ import RefusalLine from "../ui/RefusalLine";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
 import SummaryFrames, { type SummaryTotal } from "../ui/SummaryFrames";
+import { describeError } from "../ui/errorCases";
 import { isRefusal } from "../ui/refusal";
 import { useAddressView } from "../ui/useAddressView";
 import {
@@ -379,7 +380,6 @@ function RecordRedemption({
   // A save with no clear answer holds what it sent until the list is read
   // again; only that same redemption can go again meanwhile.
   const held = useHeldRedemption(couponId);
-  const locked = writing || held !== null;
 
   const record = useMutation({
     mutationKey: recordKey,
@@ -402,6 +402,15 @@ function RecordRedemption({
       onRecorded();
     },
   });
+
+  // A rate limit or going offline resends on its own (ErrorLine): keep the
+  // fields as they were sent until it does (#7483 review).
+  const waitingRetry =
+    record.isError &&
+    ["rateLimited", "offline"].includes(
+      describeError(record.error, { op: "write" }).kind,
+    );
+  const locked = writing || held !== null || waitingRetry;
 
   /**
    * Read the list again. Only a read that really came back and shows the held

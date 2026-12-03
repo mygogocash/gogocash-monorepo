@@ -548,6 +548,34 @@ describe("CouponInsightPage: Record a confirmed redemption", () => {
     expect(api.record).toHaveBeenCalledTimes(1);
   });
 
+  it("given a rate limit > the fields keep what was sent until the automatic resend", async () => {
+    api.record.mockRejectedValue(
+      Object.assign(new Error("Too many requests"), {
+        isAxiosError: true,
+        response: {
+          status: 429,
+          data: { message: "Too many requests" },
+          headers: { "retry-after": "60" },
+        },
+      }),
+    );
+    renderPage(appClient());
+    const f = await form();
+    await userEvent.type(within(f).getByLabelText("Reference ID"), "ref-429");
+    await userEvent.click(
+      within(f).getByRole("button", { name: "Record redemption" }),
+    );
+    await waitFor(() => expect(api.record).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(
+        (within(f).getByLabelText("Reference ID") as HTMLInputElement).disabled,
+      ).toBe(true),
+    );
+    expect(
+      (within(f).getByLabelText("Reference ID") as HTMLInputElement).value,
+    ).toBe("ref-429");
+  });
+
   it("given a held redemption, Read the list again offline > still held, and it says so", async () => {
     api.record.mockRejectedValue(httpError(502, "Bad gateway"));
     renderPage(appClient());
