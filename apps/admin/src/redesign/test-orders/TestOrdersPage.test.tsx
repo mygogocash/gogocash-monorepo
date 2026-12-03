@@ -493,6 +493,86 @@ describe("TestOrdersPage: Record a test order", () => {
     }
   });
 
+  it("given no clear answer while the first read is still out > that read cannot unlock writes", async () => {
+    // The page's first read of the log has not come back yet.
+    const first = deferred<TrackingTestOrder[]>();
+    api.list.mockReturnValueOnce(first.promise);
+    api.record.mockRejectedValue(new Error("timeout of 30000ms exceeded"));
+    renderPage();
+    const form = await fillRequired();
+    const save = () =>
+      within(
+        screen.getByRole("form", { name: "Record a test order" }),
+      ).getByRole("button", { name: "Save test order" }) as HTMLButtonElement;
+    await userEvent.click(save());
+    const again = await screen.findByRole("button", {
+      name: "Read the log again",
+    });
+    expect(within(form).getByRole("alert")).toBeTruthy();
+    const fresh = deferred<TrackingTestOrder[]>();
+    api.list.mockReturnValueOnce(fresh.promise);
+    await userEvent.click(again);
+    // The read sent before the save answers: it may not hold the order.
+    await act(async () => {
+      first.resolve([LAZADA]);
+    });
+    expect(save().disabled).toBe(true);
+    expect(api.list).toHaveBeenCalledTimes(2);
+    // Only the read sent after it settles the writes.
+    await act(async () => {
+      fresh.resolve([LAZADA, SHOPEE, AGODA]);
+    });
+    await waitFor(() => expect(save().disabled).toBe(false));
+  });
+
+  it("given no clear answer > both recovery lines are announced", async () => {
+    api.record.mockRejectedValue(new Error("timeout of 30000ms exceeded"));
+    renderPage();
+    const form = await fillRequired();
+    await userEvent.click(
+      within(form).getByRole("button", { name: "Save test order" }),
+    );
+    const again = await screen.findByRole("button", {
+      name: "Read the log again",
+    });
+    expect(
+      screen
+        .getByText(/Writes stay off until the log is read again/)
+        .closest("[role='status']"),
+    ).not.toBeNull();
+    await userEvent.click(again);
+    const words = await screen.findByText(/Look for your order in it/);
+    expect(words.closest("[role='status']")).not.toBeNull();
+  });
+
+  it("given a panel opened while the log is read again > the result does not take its focus", async () => {
+    api.record.mockRejectedValue(new Error("timeout of 30000ms exceeded"));
+    renderPage();
+    const form = await fillRequired();
+    await userEvent.click(
+      within(form).getByRole("button", { name: "Save test order" }),
+    );
+    const again = await screen.findByRole("button", {
+      name: "Read the log again",
+    });
+    const reread = deferred<TrackingTestOrder[]>();
+    api.list.mockReturnValueOnce(reread.promise);
+    await userEvent.click(again);
+    const row = await logRow("Lazada TH");
+    await userEvent.click(
+      within(row).getByRole("button", { name: /^Set result/ }),
+    );
+    const panel = await screen.findByRole("dialog", { name: /Lazada TH/ });
+    await waitFor(() =>
+      expect(panel.contains(document.activeElement)).toBe(true),
+    );
+    await act(async () => {
+      reread.resolve([LAZADA, SHOPEE, AGODA]);
+    });
+    await screen.findByText(/Look for your order in it/);
+    expect(panel.contains(document.activeElement)).toBe(true);
+  });
+
   it("given a refusal > nothing was saved, so writes stay on", async () => {
     api.record.mockRejectedValue(httpError(403, "Head office only."));
     renderPage();

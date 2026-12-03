@@ -96,10 +96,13 @@ export default function TestOrdersPage() {
   const address = useAddressView();
   const { openRecord, closeRecord, dropRecord } = address;
 
+  const openIdRef = useRef(address.openId);
   const [checkWords, setCheckWords] = useState<string | null>(null);
   const checkRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (checkWords) checkRef.current?.focus();
+    // A panel opened while the log was read keeps its focus; the line is
+    // still read out from its status region (#7481 review).
+    if (checkWords && openIdRef.current === null) checkRef.current?.focus();
   }, [checkWords]);
   const [done, setDone] = useState<{
     key: number;
@@ -114,7 +117,6 @@ export default function TestOrdersPage() {
   useEffect(() => {
     if (done?.focus) doneRef.current?.focus();
   }, [done]);
-  const openIdRef = useRef(address.openId);
   // During commit, not after paint: a save answering between a remount's
   // commit and its effects must already see the new opening (#7481 review).
   useLayoutEffect(() => {
@@ -140,6 +142,10 @@ export default function TestOrdersPage() {
   /** Check first: read the log again, and only then unlock and clear the line. */
   async function checkLog(clear: () => void) {
     setCheckWords(null);
+    // A read already on its way began before the unclear write, so it cannot
+    // settle it: stop it, so the read below is a fresh one (#7481 review).
+    // Without this, a page with no list yet would join its first read.
+    await queryClient.cancelQueries({ queryKey: TEST_ORDERS_QUERY_KEY });
     const before =
       queryClient.getQueryState(TEST_ORDERS_QUERY_KEY)?.dataUpdateCount ?? 0;
     try {
@@ -305,14 +311,22 @@ export default function TestOrdersPage() {
           {done.text}
         </Notice>
       ) : null}
-      {checkWords && canWrite ? (
-        <Notice ref={checkRef} tabIndex={-1} tone="rule">
-          {checkWords}
-        </Notice>
-      ) : null}
+      {/* Recovery lines are announced: each sits in a status region that is
+          mounted before its words arrive (#7481 review). */}
+      <div role="status">
+        {checkWords && canWrite ? (
+          <Notice ref={checkRef} tabIndex={-1} tone="rule" live={false}>
+            {checkWords}
+          </Notice>
+        ) : null}
+      </div>
       {unsettled && canWrite ? (
         <div className="flex flex-wrap items-center gap-3">
-          <Notice tone="rule">{UNSETTLED_WORDS}</Notice>
+          <div role="status">
+            <Notice tone="rule" live={false}>
+              {UNSETTLED_WORDS}
+            </Notice>
+          </div>
           <Button
             type="button"
             variant="secondary"
