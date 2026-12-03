@@ -12,6 +12,7 @@ import { meetsApiRoleFloor } from "@/lib/rbac/roles";
 
 import { EMPTY_VALUE, formatMoney } from "../format";
 import { DEFAULT_PAGE_SIZE, PAGE_SIZE_OPTIONS } from "../ui/Pager";
+import { isRefusal } from "../ui/refusal";
 
 /**
  * Unclaimed orders (#3108 slice 3) in the redesign. The words come from the
@@ -324,10 +325,10 @@ export function hasServerAnswer(error: unknown): boolean {
   // the attach may yet land, so it is no answer and the same request is sent
   // again (admin-money-operations.service.ts, the replay path).
   if (operationInProgress(reply)) return false;
-  // A 401 (session expired) or a 403 with no operation code is the guard in
+  // A 401 (session expired) or a refusal with no operation code is the guard in
   // front of the service: it never read this request's stored run, so the
   // first send may still have landed. Keep the request (#7459 review 3).
   if (reply.status === 401) return false;
-  if (reply.status === 403 && replyCode(reply) === undefined) return false;
+  if (isRefusal(error) && replyCode(reply) === undefined) return false;
   return reply.status >= 400 && reply.status < 500;
 }
