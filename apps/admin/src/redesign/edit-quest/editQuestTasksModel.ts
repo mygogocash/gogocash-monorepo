@@ -162,6 +162,13 @@ function comparable(draft: EditQuestTasks, withKeys = true): unknown {
         ...rest,
         ...(withKeys ? { task_key: key } : {}),
         points: Number(rest.points),
+        // Partner keys go trimmed, as the save sends them (#7485 review).
+        ...(rest.partner_key === undefined
+          ? {}
+          : { partner_key: rest.partner_key.trim() }),
+        ...(rest.action_key === undefined
+          ? {}
+          : { action_key: rest.action_key.trim() }),
         wording: wordingSent(rest.wording),
         wording_en: wordingSent(rest.wording_en),
         wording_th: wordingSent(rest.wording_th),

@@ -136,9 +136,17 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
   // a check, a held save): the open task's editor starts over from it, so
   // its own boxes never show an older copy (#7485 review).
   const [draftGen, setDraftGen] = useState(0);
+  // What was typed in a task's Points and Spend boxes, by task. A value that
+  // is not a number stays here when the editor closes, so reopening the
+  // task shows the text to correct, not a blank box. Only checked numbers
+  // are ever sent; a draft replaced from outside drops it (#7485 review).
+  const [typed, setTyped] = useState<ReadonlyMap<string, TypedText>>(
+    () => new Map(),
+  );
   function replaceDraft(next: EditQuestTasks) {
     setDraft(next);
     setDraftGen((gen) => gen + 1);
+    setTyped(new Map());
   }
   // A save sent before a revisit can fail after it: the hold then appears
   // here, and the fields take what it sent, so what shows is what Send the
@@ -153,7 +161,13 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
   }
   const [openId, setOpenId] = useState<string | null>(null);
   const [attempted, setAttempted] = useState(false);
-  const [done, setDone] = useState<{ key: number; text: string } | null>(null);
+  // `unread` says to read the quest again; it shows only while that is still
+  // so, and goes once a read holds the save (#7485 review).
+  const [done, setDone] = useState<{
+    key: number;
+    text: string;
+    unread?: string;
+  } | null>(null);
   const [checking, setChecking] = useState(false);
   const [checked, setChecked] = useState<string | null>(null);
   // The save went through but the list could not be read after it: every
@@ -285,9 +299,8 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
       if (!readSaw) noteUnread(queryClient, latest._id, saved);
       setDone({
         key: Date.now(),
-        text: readSaw
-          ? tasksSavedWords(latest)
-          : `${tasksSavedWords(latest)} ${unreadWords(rows !== null)}`,
+        text: tasksSavedWords(latest),
+        ...(readSaw ? {} : { unread: unreadWords(rows !== null) }),
       });
       setFocusOn("done");
     },
@@ -494,6 +507,17 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
       setFocusOn("checked");
       return;
     }
+    // The list must have moved past the copy the save was refused on, or a
+    // Save would be refused the same way: the conflict stays (#7485 review).
+    const row = rows.find((item) => item._id === quest._id);
+    const refusedOn = save.variables?.base;
+    if (refusedOn && (!row || !questMoved(refusedOn, row))) {
+      setChecked(
+        "The quest just read is still the copy the save was refused on, so the change is not saved yet. Reload again in a moment.",
+      );
+      setFocusOn("checked");
+      return;
+    }
     setChecked(null);
     save.reset();
   }
@@ -544,6 +568,7 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
             tone="confirmation"
           >
             {done.text}
+            {needsRead && done.unread ? ` ${done.unread}` : null}
           </Notice>
         ) : null}
         <div role="status">
@@ -741,6 +766,13 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
             key={`${openTask.clientId}:${draftGen}`}
             id={`${idBase}-task-${openTask.clientId}`}
             task={openTask}
+            typed={typed.get(openTask.clientId)}
+            onTyped={(text) => {
+              const key = openTask.clientId;
+              setTyped((current) =>
+                new Map(current).set(key, { ...current.get(key), ...text }),
+              );
+            }}
             number={draft.tasks.indexOf(openTask) + 1}
             offers={offers}
             brandOptions={offersQ.data?.data ?? []}
@@ -920,9 +952,13 @@ function TaskRow({
   );
 }
 
+type TypedText = { points?: string; spend?: string };
+
 function TaskEditor({
   id,
   task,
+  typed,
+  onTyped,
   number,
   offers,
   brandOptions,
@@ -938,6 +974,8 @@ function TaskEditor({
 }: {
   id: string;
   task: TaskDraft;
+  typed: TypedText | undefined;
+  onTyped: (text: TypedText) => void;
   number: number;
   offers: ReadonlyMap<string, OfferLike>;
   brandOptions: readonly { _id: string }[];
@@ -951,11 +989,13 @@ function TaskEditor({
   onChange: (next: TaskDraft) => void;
   onClose: () => void;
 }) {
-  const [pointsText, setPointsText] = useState(() =>
-    Number.isFinite(Number(task.points)) ? String(task.points) : "",
+  const [pointsText, setPointsText] = useState(
+    () =>
+      typed?.points ??
+      (Number.isFinite(Number(task.points)) ? String(task.points) : ""),
   );
-  const [spendText, setSpendText] = useState(() =>
-    bahtText(task.target_thb_minor),
+  const [spendText, setSpendText] = useState(
+    () => typed?.spend ?? bahtText(task.target_thb_minor),
   );
   const type = task.task_type ?? "brand_purchase";
   const set = (next: Partial<TaskDraft>) => onChange({ ...task, ...next });
@@ -996,6 +1036,7 @@ function TaskEditor({
             );
             // A new type brings its own spend target: the box shows it.
             setSpendText(bahtText(next.target_thb_minor));
+            onTyped({ spend: bahtText(next.target_thb_minor) });
             onChange(next);
           }}
         />
@@ -1009,6 +1050,7 @@ function TaskEditor({
             // The box keeps what was typed; only a whole number becomes
             // points, so "2.5" reads as a problem, never as 2 (#7485 review).
             setPointsText(event.target.value);
+            onTyped({ points: event.target.value });
             const text = event.target.value.trim();
             set({ points: /^\d+$/.test(text) ? Number(text) : Number.NaN });
           }}
@@ -1084,6 +1126,7 @@ function TaskEditor({
           help="Any shop through GoGoCash. Up to 2 decimals."
           onChange={(event) => {
             setSpendText(event.target.value);
+            onTyped({ spend: event.target.value });
             set({ target_thb_minor: satangOf(event.target.value) });
           }}
         />

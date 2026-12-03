@@ -191,6 +191,35 @@ export function useNeedsRead(questId: string): boolean {
   );
 }
 
+/**
+ * The save's own answer while the quest is still unread, or null. When the
+ * read after a save leaves the quest out of the list, the page keeps
+ * drawing this confirmed copy, with every write off, until a read has it
+ * (#7485 review).
+ */
+export function useUnreadSaved(questId: string): ResponseQuestDate | null {
+  const queryClient = useQueryClient();
+  const watch = useCallback(
+    (listener: () => void) => {
+      const off = subscribe(listener);
+      const offCache = queryClient.getQueryCache().subscribe(listener);
+      return () => {
+        off();
+        offCache();
+      };
+    },
+    [queryClient],
+  );
+  return useSyncExternalStore(
+    watch,
+    () =>
+      needsRead(queryClient, questId)
+        ? (unread.get(queryClient)?.get(questId)?.saved ?? null)
+        : null,
+    () => null,
+  );
+}
+
 /** Why the page shows a save's own answer, and what to do before the next change. */
 export function unreadWords(listCameBack: boolean): string {
   return listCameBack

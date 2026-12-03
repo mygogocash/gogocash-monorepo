@@ -448,6 +448,31 @@ describe("EditQuestPage: Save", () => {
     expect(sent(1).campaign_revision).toBe("4");
   });
 
+  it("given a conflict and Reload reads the same copy > the conflict stays, nothing is sent", async () => {
+    const user = userEvent.setup();
+    api.save.mockRejectedValue(
+      httpError(409, "The quest changed since you opened it."),
+    );
+    renderPage();
+    await waitFor(() => expect(field("Name").disabled).toBe(false));
+    await user.type(field("Name"), "!");
+    await user.click(saveButton());
+    const reload = await screen.findByRole("button", { name: /reload/i });
+    const reads = api.list.mock.calls.length;
+    await user.click(reload);
+    await waitFor(() =>
+      expect(api.list.mock.calls.length).toBeGreaterThan(reads),
+    );
+    const still = await screen.findByText(
+      /still the copy the save was refused on/,
+    );
+    expect(document.activeElement).not.toBe(document.body);
+    expect(still).toBeTruthy();
+    expect(screen.getByRole("button", { name: /reload/i })).toBeTruthy();
+    expect(field("Name").value).toContain("!");
+    expect(api.save).toHaveBeenCalledTimes(1);
+  });
+
   it("given someone else's new picture while editing the name > says so instead of carrying on", async () => {
     const user = userEvent.setup();
     const client = appClient();
@@ -918,6 +943,32 @@ describe("EditQuestPage: a save with no clear answer", () => {
 });
 
 describe("EditQuestPage: General, review round 7", () => {
+  it("given a held save that changed a date, then the quest started > Check stays, no Send it again (#7485 review)", async () => {
+    const user = userEvent.setup();
+    const client = appClient();
+    const view = renderPage(client);
+    await waitFor(() => expect(field("Name").disabled).toBe(false));
+    fireEvent.change(field("Starts"), {
+      target: { value: "2027-01-02T00:00" },
+    });
+    api.save.mockRejectedValueOnce(new Error("timeout of 30000ms exceeded"));
+    await user.click(saveButton());
+    await screen.findByRole("button", { name: "Check if it was saved" });
+    view.unmount();
+    api.effective.mockResolvedValue(
+      caps({ can_edit_campaign_economics: false }),
+    );
+    renderPage(client);
+    expect(
+      await screen.findByText(/this save cannot be sent again/),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Check if it was saved" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Send it again" })).toBeNull();
+    expect(api.save).toHaveBeenCalledTimes(1);
+  });
+
   it("given a rate limit on a date change, then the quest started > the wait ends without sending, and Undo is offered", async () => {
     const user = userEvent.setup();
     const client = appClient();

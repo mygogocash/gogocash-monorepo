@@ -152,10 +152,34 @@ function quest(over: Partial<ResponseQuestDate> = {}): ResponseQuestDate {
   } as ResponseQuestDate;
 }
 
+/**
+ * The quest's config revision on the fake server: the one in the list's
+ * latest answer, as the real effective-tasks route reads the same quest.
+ */
+function serverRevision(): number {
+  const settled = [...api.list.mock.settledResults].reverse();
+  for (const result of settled) {
+    if (result.type !== "fulfilled" || !Array.isArray(result.value)) continue;
+    const row = (result.value as ResponseQuestDate[]).find(
+      (item) => item._id === "q1",
+    );
+    if (row) return row.config_revision ?? 0;
+  }
+  return 7;
+}
+
+/**
+ * A capabilities answer in the API's shape. Its `config_revision` is the
+ * fake server's at the moment it is read, unless a test names one.
+ */
 function caps(
   over: Partial<QuestMutationCapabilities> = {},
+  configRevision?: number,
 ): QuestEffectiveTasksResponse {
   return {
+    get config_revision() {
+      return configRevision ?? serverRevision();
+    },
     capabilities: {
       can_edit_campaign_economics: true,
       can_edit_task_economics: true,
@@ -498,6 +522,29 @@ describe("EditQuestPage: Tasks, Save", () => {
     expect(api.saveTasks).not.toHaveBeenCalled();
   });
 
+  it("given points and a spend target that are not numbers > reopening the task shows what was typed", async () => {
+    renderPage();
+    const form = await openForm();
+    let editor = await editTask(form, 1);
+    const target = within(editor).getByLabelText("Spend target (THB)");
+    await userEvent.clear(target);
+    await userEvent.type(target, "12.345");
+    const points = within(editor).getByLabelText("Points");
+    await userEvent.clear(points);
+    await userEvent.type(points, "2.5");
+    await userEvent.click(within(form).getByRole("button", { name: "Done" }));
+    editor = await editTask(form, 1);
+    expect(
+      (within(editor).getByLabelText("Points") as HTMLInputElement).value,
+    ).toBe("2.5");
+    expect(
+      (within(editor).getByLabelText("Spend target (THB)") as HTMLInputElement)
+        .value,
+    ).toBe("12.345");
+    await userEvent.click(saveTasks(form));
+    expect(api.saveTasks).not.toHaveBeenCalled();
+  });
+
   it("sends a spend target typed in THB as whole satang", async () => {
     api.saveTasks.mockResolvedValue(quest({ config_revision: 8 }));
     renderPage();
@@ -667,15 +714,26 @@ describe("EditQuestPage: Tasks, Save", () => {
         /Quest task configuration changed\. Reload and try again\./,
       ),
     ).toBeTruthy();
+    // The first read still returns the copy the save was refused on, so
+    // the conflict stays and Reload is offered again.
     const reads = api.list.mock.calls.length;
     await userEvent.click(reload);
     await waitFor(() =>
       expect(api.list.mock.calls.length).toBeGreaterThan(reads),
     );
+    const still = await within(form).findByText(
+      /still the copy the save was refused on/,
+    );
+    expect(document.activeElement).toBe(still.closest("[tabindex]"));
+    expect(within(form).getByRole("button", { name: "Reload" })).toBeTruthy();
+    // Once the server answers the newer copy, the conflict clears.
+    api.list.mockResolvedValue([quest({ config_revision: 8 })]);
+    await userEvent.click(within(form).getByRole("button", { name: "Reload" }));
     await waitFor(() =>
       expect(within(form).queryByRole("button", { name: "Reload" })).toBeNull(),
     );
     expect(within(form).queryByText(/tasks saved/)).toBeNull();
+    expect(api.saveTasks).toHaveBeenCalledTimes(1);
   });
 
   it("given a conflict and Reload's read fails > the conflict stays and says why", async () => {
@@ -1515,8 +1573,35 @@ describe("EditQuestTasks: review round 6", () => {
 });
 
 describe("EditQuestTasks: review round 7", () => {
+  it("given capabilities answered for an older revision than the list > they are read again, and nothing opens until they match (#7485 review)", async () => {
+    api.list.mockResolvedValue([quest({ config_revision: 8 })]);
+    api.effective.mockResolvedValue(caps({}, 7));
+    const client = appClient();
+    renderPage(client);
+    const form = await tasksForm();
+    await waitFor(() =>
+      expect(api.effective.mock.calls.length).toBeGreaterThan(1),
+    );
+    await act(async () => {});
+    expect(within(form).queryByRole("button", { name: "Add task" })).toBeNull();
+    expect(
+      (
+        within(screen.getByRole("form", { name: "General" })).getByLabelText(
+          "Name",
+        ) as HTMLInputElement
+      ).disabled,
+    ).toBe(true);
+    api.effective.mockResolvedValue(caps({}, 8));
+    await act(async () => {
+      await client.invalidateQueries({
+        queryKey: questEffectiveTasksQueryKey("q1"),
+      });
+    });
+    await within(form).findByRole("button", { name: "Add task" });
+  });
+
   it("given capabilities answered for a newer revision than the list > the list is read again, and nothing opens until it catches up", async () => {
-    api.effective.mockResolvedValue({ ...caps(), config_revision: 8 });
+    api.effective.mockResolvedValue(caps({}, 8));
     const client = appClient();
     renderPage(client);
     const form = await tasksForm();
@@ -1531,10 +1616,13 @@ describe("EditQuestTasks: review round 7", () => {
   });
 
   it("given the quest starts while the page is open > the capabilities are read again, and Save waits for them", async () => {
+    // The start is an hour off while the cap edit is prepared, however slow
+    // the runner is; only then does the list move it to just ahead.
     api.list.mockResolvedValue([
-      quest({ start_date: new Date(Date.now() + 1500).toISOString() }),
+      quest({ start_date: new Date(Date.now() + 3_600_000).toISOString() }),
     ]);
-    renderPage();
+    const client = appClient();
+    renderPage(client);
     const form = await openForm();
     await userEvent.type(
       within(form).getByLabelText(/^Max awards per member/),
@@ -1544,6 +1632,14 @@ describe("EditQuestTasks: review round 7", () => {
     const later = deferred<QuestEffectiveTasksResponse>();
     api.effective.mockReturnValue(later.promise);
     const reads = api.effective.mock.calls.length;
+    api.list.mockResolvedValue([
+      quest({ start_date: new Date(Date.now() + 300).toISOString() }),
+    ]);
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: questListQueryKey });
+    });
+    // Before the start passes, the edit is still open to Save.
+    expect(api.effective.mock.calls.length).toBe(reads);
     await waitFor(
       () => expect(api.effective.mock.calls.length).toBeGreaterThan(reads),
       { timeout: 4000 },
@@ -1614,6 +1710,37 @@ describe("EditQuestTasks: review round 7", () => {
       screen.getAllByRole("button", { name: "Read the quest again" })[0]!,
     );
     await waitFor(() => expect(name().disabled).toBe(false));
+    // The save's notice stays; the ask to read again goes (#7485 review).
+    expect(within(form).queryByText(/does not show this save yet/)).toBeNull();
+  });
+
+  it("given the read after a save leaves the quest out > the confirmed save and Read again stay, every write off", async () => {
+    const saved = quest({ config_revision: 8 });
+    api.saveTasks.mockImplementation(async () => {
+      api.list.mockResolvedValue([quest({ _id: "other" })]);
+      return saved;
+    });
+    renderPage();
+    const form = await openForm();
+    await userEvent.type(
+      within(form).getByLabelText(/^Max awards per member/),
+      "3",
+    );
+    await userEvent.click(saveTasks(form));
+    expect(await within(form).findByText(/tasks saved/i)).toBeTruthy();
+    expect(screen.queryByText("This quest is not in the list")).toBeNull();
+    const general = screen.getByRole("form", { name: "General" });
+    const name = () =>
+      within(general).getByLabelText("Name") as HTMLInputElement;
+    expect(name().disabled).toBe(true);
+    expect(saveOff(form)).toBe(true);
+    // A read that lists the quest at the saved copy ends the wait.
+    api.list.mockResolvedValue([saved]);
+    await userEvent.click(
+      screen.getAllByRole("button", { name: "Read the quest again" })[0]!,
+    );
+    await waitFor(() => expect(name().disabled).toBe(false));
+    expect(api.saveTasks).toHaveBeenCalledTimes(1);
   });
 
   it("Check, not saved, but a brand picked last visit is no longer known > says what to fix, not that Save sends it", async () => {

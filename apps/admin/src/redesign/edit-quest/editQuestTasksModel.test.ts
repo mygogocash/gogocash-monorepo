@@ -49,6 +49,32 @@ describe("editQuestTasksModel", () => {
     expect(tasksChanged(draft, quest())).toBe(true);
   });
 
+  it("given a partner key with spaces the save trims > no change; a new key is one (#7485 review)", () => {
+    const stored = quest({
+      tasks: [
+        {
+          task_key: "k1",
+          task_type: "partner_action",
+          points: 120,
+          sort_order: 0,
+          enabled: true,
+          partner_key: "acme",
+          action_key: "install",
+          wording_en: "Install Acme",
+        },
+      ],
+    } as never);
+    const draft = tasksFromQuest(stored);
+    const withKey = (action_key: string, partner_key = "acme") => ({
+      ...draft,
+      tasks: draft.tasks.map((task) => ({ ...task, action_key, partner_key })),
+    });
+    expect(tasksChanged(draft, stored)).toBe(false);
+    expect(tasksChanged(withKey("install "), stored)).toBe(false);
+    expect(tasksChanged(withKey("install", " acme"), stored)).toBe(false);
+    expect(tasksChanged(withKey("signup"), stored)).toBe(true);
+  });
+
   it("given a cap typed with leading zeros > the same stored cap is no change", () => {
     const stored = quest({
       reward_caps: { max_awards_per_user: 3, max_referrals_per_user: null },
