@@ -7,8 +7,10 @@ import {
   tasksChanged,
   tasksFromQuest,
   tasksLocks,
+  tasksOutcome,
   tasksProblems,
   tasksSaveInput,
+  tasksSavedWords,
 } from "./editQuestTasksModel";
 
 function quest(over: Partial<ResponseQuestDate> = {}): ResponseQuestDate {
@@ -73,6 +75,90 @@ describe("editQuestTasksModel", () => {
       tasksSaveInput(quest({ quest_type: "sponsor" }), draft, NO_OFFERS)
         .reward_model,
     ).toBe("task_v2");
+  });
+
+  it("given a partner action on a brand-only legacy quest > sends task_v2, which the server needs", () => {
+    const draft = tasksFromQuest(quest());
+    const partner = {
+      ...draft,
+      tasks: [changeTaskType(draft.tasks[0]!, "partner_action")],
+    };
+    expect(tasksSaveInput(quest(), partner, NO_OFFERS).reward_model).toBe(
+      "task_v2",
+    );
+  });
+
+  it("given an unclear save > compares the body it sent with what is stored, not the boxes as typed", () => {
+    const base = quest();
+    const draft = tasksFromQuest(base);
+    const typed = {
+      ...draft,
+      // Typed with a leading zero; sent as the number 3.
+      maxAwards: "003",
+      tasks: [
+        ...draft.tasks,
+        // A brand task left blank: the save fills in the brand's own line.
+        {
+          clientId: "new-1",
+          task_type: "brand_purchase" as const,
+          points: 40,
+          enabled: true,
+          wording_en: "",
+          wording_th: "",
+          notes: "",
+          offer: "o2",
+        },
+      ],
+    };
+    const offers = new Map([["o2", { _id: "o2", offer_name: "Shopee" }]]);
+    const payload = tasksSaveInput(base, typed, offers);
+    expect(payload.reward_caps.max_awards_per_user).toBe(3);
+    expect(payload.tasks[1]?.wording_en).not.toBe("");
+    const stored = {
+      ...base,
+      config_revision: 5,
+      reward_caps: { max_awards_per_user: 3, max_referrals_per_user: null },
+      tasks: payload.tasks.map((task, index) => ({
+        ...task,
+        task_key: task.task_key ?? `server-${index}`,
+        sort_order: index,
+      })),
+    } as ResponseQuestDate;
+    expect(tasksOutcome({ base, payload }, stored)).toBe("saved");
+    expect(tasksOutcome({ base, payload }, base)).toBe("notSaved");
+    expect(
+      tasksOutcome({ base, payload }, {
+        ...stored,
+        reward_caps: { max_awards_per_user: 4, max_referrals_per_user: null },
+      } as ResponseQuestDate),
+    ).toBe("other");
+    // Order counts: the same tasks the other way round are someone else's.
+    expect(
+      tasksOutcome({ base, payload }, {
+        ...stored,
+        tasks: stored.tasks!.map((task, index, all) => ({
+          ...task,
+          sort_order: all.length - 1 - index,
+        })),
+      } as ResponseQuestDate),
+    ).toBe("other");
+  });
+
+  it("says how many tasks the quest has, switched-off ones included", () => {
+    const one = quest({ name: "GGQ" });
+    expect(tasksSavedWords(one)).toBe(
+      "GGQ: tasks saved. The quest has 1 task.",
+    );
+    const two = quest({
+      name: "GGQ",
+      tasks: [
+        ...(one.tasks ?? []),
+        { ...one.tasks![0]!, task_key: "k2", enabled: false },
+      ],
+    });
+    expect(tasksSavedWords(two)).toBe(
+      "GGQ: tasks saved. The quest has 2 tasks, 1 of them switched off.",
+    );
   });
 
   it("a new task type drops the old key: it is a new task to the server", () => {

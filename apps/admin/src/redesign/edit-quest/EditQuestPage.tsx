@@ -58,6 +58,7 @@ import {
   QUEST_NAME_MAX,
   generalCampaignInput,
   generalChanged,
+  generalFieldsMoved,
   generalFromQuest,
   generalLocks,
   generalOutcome,
@@ -254,6 +255,11 @@ function GeneralEditor({
   );
   const [attempted, setAttempted] = useState(false);
   const [done, setDone] = useState<{ key: number; text: string } | null>(null);
+  // The save went through but the list could not be read after it: the
+  // page offers its own read, which never sends the save again.
+  const [unread, setUnread] = useState<"idle" | "reading" | "failed" | null>(
+    null,
+  );
   const [checking, setChecking] = useState(false);
   const [checked, setChecked] = useState<string | null>(null);
   const [focusOn, setFocusOn] = useState<"done" | "checked" | "stale" | null>(
@@ -281,7 +287,7 @@ function GeneralEditor({
   // A save that left this step's fields as they were (the Tasks step's own,
   // say) moves only the revisions: the edit carries on from the latest. A
   // held save keeps what it sent until it is settled.
-  const ownFieldsMoved = generalChanged(generalFromQuest(base), quest);
+  const ownFieldsMoved = generalFieldsMoved(base, quest);
   if (moved && (!changed || !ownFieldsMoved) && held === null) {
     setBase(quest);
     if (!changed) setDraft(generalFromQuest(quest));
@@ -321,6 +327,7 @@ function GeneralEditor({
     onMutate: () => {
       setDone(null);
       setChecked(null);
+      setUnread(null);
     },
     onError: (error, sent) => noteWriteFailure(sent.base._id, sent, error),
     onSuccess: ({ saved, rows }) => {
@@ -330,6 +337,7 @@ function GeneralEditor({
       setBase(latest);
       setDraft(generalFromQuest(latest));
       setAttempted(false);
+      setUnread(rows ? null : "idle");
       setDone({
         key: Date.now(),
         text: rows
@@ -428,6 +436,14 @@ function GeneralEditor({
     }
   }
 
+  /** Reads the quest after a save whose own read failed; never resends it. */
+  async function readAfterSave() {
+    if (unread === "reading") return;
+    setUnread("reading");
+    const rows = await readQuestsAgain(queryClient);
+    setUnread(rows ? null : "failed");
+  }
+
   async function reload() {
     await readQuestsAgain(queryClient);
     save.reset();
@@ -455,6 +471,24 @@ function GeneralEditor({
         <Notice key={done.key} ref={doneRef} tabIndex={-1} tone="confirmation">
           {done.text}
         </Notice>
+      ) : null}
+
+      {unread ? (
+        <div role="status" className="flex flex-col items-start gap-2">
+          <p className="text-ggc-body text-ggc-ink m-0">
+            {unread === "failed"
+              ? "The quest still could not be read. Try again in a moment."
+              : "The quest has not been read since the save. Read it again before the next change."}
+          </p>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={unread === "reading"}
+            onClick={() => void readAfterSave()}
+          >
+            {unread === "reading" ? "Reading…" : "Read the quest again"}
+          </Button>
+        </div>
       ) : null}
 
       {checked ? (

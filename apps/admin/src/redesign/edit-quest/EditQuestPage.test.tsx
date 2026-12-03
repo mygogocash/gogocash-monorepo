@@ -446,6 +446,30 @@ describe("EditQuestPage: Save", () => {
     expect(sent(1).campaign_revision).toBe("4");
   });
 
+  it("given someone else's new picture while editing the name > says so instead of carrying on", async () => {
+    const user = userEvent.setup();
+    const client = appClient();
+    renderPage(client);
+    await waitFor(() => expect(field("Name").disabled).toBe(false));
+    await user.type(field("Name"), "!");
+    // Only a stored picture moved: the words and dates are as they were.
+    api.list.mockResolvedValue([
+      quest({
+        banner_en: "https://media.example/someone-else.png",
+        campaign_revision: 4,
+      }),
+    ]);
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+    expect(
+      await screen.findByText(
+        /Someone else saved this quest while you were editing/,
+      ),
+    ).toBeTruthy();
+    expect(saveButton().disabled).toBe(true);
+  });
+
   it("given someone else's save while nothing is typed > the fields follow it", async () => {
     const client = appClient();
     renderPage(client);
@@ -503,6 +527,30 @@ describe("EditQuestPage: Save", () => {
     expect(field("Name").value).toBe("GGQ January 2027!");
     expect(saveButton().disabled).toBe(true);
     expect(document.activeElement).toBe(notice.closest("[tabindex]"));
+
+    // Editing does not hide the way to read again; reading never resends.
+    await user.type(field("Name"), "?");
+    const readAgain = screen.getByRole("button", {
+      name: "Read the quest again",
+    });
+    const listCalls = api.list.mock.calls.length;
+    await user.click(readAgain);
+    expect(
+      await screen.findByText(/The quest still could not be read/),
+    ).toBeTruthy();
+    api.list.mockResolvedValue([
+      quest({ name: "GGQ January 2027!", campaign_revision: 4 }),
+    ]);
+    await user.click(
+      screen.getByRole("button", { name: "Read the quest again" }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Read the quest again" }),
+      ).toBeNull(),
+    );
+    expect(api.list.mock.calls.length).toBeGreaterThan(listCalls);
+    expect(api.save).toHaveBeenCalledTimes(1);
   });
 });
 

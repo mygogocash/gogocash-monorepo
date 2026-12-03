@@ -18,7 +18,11 @@ import {
   questEffectiveTasksQueryKey,
   saveQuestTasks,
 } from "@/lib/query/questQueries";
-import type { QuestTaskType, ResponseQuestDate } from "@/types/quest";
+import type {
+  QuestTaskConfigSavePayload,
+  QuestTaskType,
+  ResponseQuestDate,
+} from "@/types/quest";
 
 import BilingualFields from "../ui/BilingualFields";
 import Button from "../ui/Button";
@@ -29,6 +33,7 @@ import SortableList from "../ui/SortableList";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
 import { describeError } from "../ui/errorCases";
+import { isRefusal, refusalWords } from "../ui/refusal";
 import {
   noteWriteFailure,
   readQuestsAgain,
@@ -70,7 +75,14 @@ type Props = {
   locks: TasksLocks;
 };
 
-type TasksWrite = HeldWrite<EditQuestTasks>;
+/**
+ * The body is built once, when Save is pressed, and kept with the held
+ * write: Send again repeats exactly that request (the brand's default
+ * wording included), and a check compares the stored quest with it.
+ */
+type TasksWrite = HeldWrite<EditQuestTasks> & {
+  payload: QuestTaskConfigSavePayload;
+};
 
 /** Spend in THB as typed ("1000.5") to whole satang, or NaN when it is not money. */
 function satangOf(text: string): number {
@@ -88,6 +100,13 @@ function bahtText(minor: number | undefined): string {
   return part === 0
     ? String(whole)
     : `${whole}.${String(part).padStart(2, "0")}`;
+}
+
+/** A refusal in the server's words, with no "search again"; else what failed and the retry. */
+function brandsErrorWords(error: unknown): string {
+  if (isRefusal(error)) return refusalWords(error);
+  const found = describeError(error, { op: "read" });
+  return `${[found.title, found.detail].filter(Boolean).join(" ")} Type to search again.`;
 }
 
 /**
@@ -112,6 +131,11 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
   const [done, setDone] = useState<{ key: number; text: string } | null>(null);
   const [checking, setChecking] = useState(false);
   const [checked, setChecked] = useState<string | null>(null);
+  // The save went through but the list could not be read after it: the
+  // step offers its own read, which never sends the save again.
+  const [unread, setUnread] = useState<"idle" | "reading" | "failed" | null>(
+    null,
+  );
   const [focusOn, setFocusOn] = useState<"done" | "checked" | "stale" | null>(
     null,
   );
@@ -168,12 +192,24 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
     staleTime: 30_000,
   });
 
-  // Names for every brand the page knows: the stored tasks' own, then the list.
+  // Brands picked in this edit, kept when a later search no longer lists them.
+  const [picked, setPicked] = useState<ReadonlyMap<string, OfferLike>>(
+    () => new Map(),
+  );
+  // Names for every brand the page knows: the stored tasks' own, the ones
+  // picked here, then the current list.
   const offers = useMemo(() => {
     const map = new Map<string, OfferLike>(storedTaskOffers(base));
+    for (const [id, offer] of picked) map.set(id, offer);
     for (const offer of offersQ.data?.data ?? []) map.set(offer._id, offer);
     return map;
-  }, [base, offersQ.data]);
+  }, [base, picked, offersQ.data]);
+
+  function pickBrand(offerId: string) {
+    const offer = offers.get(offerId);
+    if (!offer || picked.has(offerId)) return;
+    setPicked((current) => new Map(current).set(offerId, offer));
+  }
 
   const problems = tasksProblems(draft, offers);
   const fieldProblem = (field: TasksField) =>
@@ -185,10 +221,7 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
   const save = useMutation({
     mutationKey: WRITE_KEY,
     mutationFn: async (sent: TasksWrite) => {
-      const saved = await saveQuestTasks(
-        sent.base._id,
-        tasksSaveInput(sent.base, sent.draft, offers),
-      );
+      const saved = await saveQuestTasks(sent.base._id, sent.payload);
       settleWrites(sent.base._id);
       // The list and what the quest lets you change are read again first.
       // The save's answer stands on its own: a failed read must not undo it.
@@ -205,6 +238,7 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
     onMutate: () => {
       setDone(null);
       setChecked(null);
+      setUnread(null);
     },
     onError: (error, sent) => noteWriteFailure(sent.base._id, sent, error),
     onSuccess: ({ saved, rows }) => {
@@ -215,6 +249,7 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
       setDraft(tasksFromQuest(latest));
       setOpenId(null);
       setAttempted(false);
+      setUnread(rows ? null : "idle");
       setDone({
         key: Date.now(),
         text: rows
@@ -284,12 +319,21 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
       }
       return;
     }
-    save.mutate({ step: "tasks", base, draft });
+    save.mutate({
+      step: "tasks",
+      base,
+      draft,
+      payload: tasksSaveInput(base, draft, offers),
+    });
   }
+
+  // Sending again is a write: it needs the role, scope and quest stage of
+  // now, not of when the save was first sent.
+  const maySendAgain = editable && !locks.tasks;
 
   /** Sends the held save again, exactly as it went. */
   function sendAgain() {
-    if (checking || writing) return;
+    if (!maySendAgain || checking || writing) return;
     const again = heldHere ?? save.variables;
     if (again) save.mutate(again);
   }
@@ -337,8 +381,25 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
     }
   }
 
+  /** Reads the quest after a save whose own read failed; never resends it. */
+  async function readAfterSave() {
+    if (unread === "reading") return;
+    setUnread("reading");
+    const rows = await readQuestsAgain(queryClient);
+    setUnread(rows ? null : "failed");
+  }
+
+  /** After a conflict: the 409 stays until a read can move the edit on. */
   async function reload() {
-    await readQuestsAgain(queryClient);
+    const rows = await readQuestsAgain(queryClient);
+    if (!rows) {
+      setChecked(
+        "The quest could not be read, so the tasks are still the older copy. Reload again in a moment.",
+      );
+      setFocusOn("checked");
+      return;
+    }
+    setChecked(null);
     save.reset();
   }
 
@@ -388,11 +449,30 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
             {done.text}
           </Notice>
         ) : null}
-        {checked ? (
-          <Notice ref={checkedRef} tabIndex={-1} tone="rule">
-            {checked}
-          </Notice>
+        {unread ? (
+          <div role="status" className="flex flex-col items-start gap-2">
+            <p className="text-ggc-body text-ggc-ink m-0">
+              {unread === "failed"
+                ? "The quest still could not be read. Try again in a moment."
+                : "The quest has not been read since the save. Read it again before the next change."}
+            </p>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={unread === "reading"}
+              onClick={() => void readAfterSave()}
+            >
+              {unread === "reading" ? "Reading…" : "Read the quest again"}
+            </Button>
+          </div>
         ) : null}
+        <div role="status">
+          {checked ? (
+            <Notice ref={checkedRef} tabIndex={-1} tone="rule" live={false}>
+              {checked}
+            </Notice>
+          ) : null}
+        </div>
         {editable && locks.tasks ? (
           <Notice tone="rule">
             The quest's earning window has closed, so its tasks are locked.
@@ -540,6 +620,7 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
               return (
                 <TaskRow
                   task={item}
+                  number={index + 1}
                   offers={offers}
                   problem={problem ?? null}
                   open={openId === item.clientId}
@@ -571,7 +652,12 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
                 : null
             }
             disabled={tasksOff}
-            onChange={(next) => patchTask(openTask.clientId, next)}
+            onChange={(next) => {
+              if (next.offer && next.offer !== openTask.offer) {
+                pickBrand(next.offer);
+              }
+              patchTask(openTask.clientId, next);
+            }}
             onClose={() => {
               setOpenId(null);
               document.getElementById(`${idBase}-list`)?.focus();
@@ -603,14 +689,16 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
             >
               {checking ? "Checking…" : "Check if the tasks were saved"}
             </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={checking || writing}
-              onClick={sendAgain}
-            >
-              Send the tasks again
-            </Button>
+            {maySendAgain ? (
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={checking || writing}
+                onClick={sendAgain}
+              >
+                Send the tasks again
+              </Button>
+            ) : null}
           </div>
         </div>
       ) : null}
@@ -658,6 +746,7 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
 
 function TaskRow({
   task,
+  number,
   offers,
   problem,
   open,
@@ -666,6 +755,7 @@ function TaskRow({
   onRemove,
 }: {
   task: TaskDraft;
+  number: number;
   offers: ReadonlyMap<string, OfferLike>;
   problem: string | null;
   open: boolean;
@@ -696,11 +786,17 @@ function TaskRow({
               type="button"
               variant="secondary"
               aria-expanded={open}
+              aria-label={`${open ? "Close" : "Edit"} task ${number}, ${type}`}
               onClick={onEdit}
             >
               {open ? "Close" : "Edit"}
             </Button>
-            <Button type="button" variant="secondary" onClick={onRemove}>
+            <Button
+              type="button"
+              variant="secondary"
+              aria-label={`Remove task ${number}, ${type}`}
+              onClick={onRemove}
+            >
               Remove
             </Button>
           </span>
@@ -777,9 +873,15 @@ function TaskEditor({
                 : TASK_TYPE_WORDS[value],
             disabled: value === "friend_referral" && referralTaken,
           }))}
-          onChange={(event) =>
-            onChange(changeTaskType(task, event.target.value as QuestTaskType))
-          }
+          onChange={(event) => {
+            const next = changeTaskType(
+              task,
+              event.target.value as QuestTaskType,
+            );
+            // A new type brings its own spend target: the box shows it.
+            setSpendText(bahtText(next.target_thb_minor));
+            onChange(next);
+          }}
         />
         <FormField
           label="Points"
@@ -808,7 +910,7 @@ function TaskEditor({
             disabled={disabled}
             help={
               brandsError
-                ? "Could not load brands. Type to search again."
+                ? brandsErrorWords(brandsError)
                 : brandsLoading
                   ? "Searching…"
                   : "Narrows the brand list below."

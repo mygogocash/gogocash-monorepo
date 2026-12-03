@@ -107,6 +107,35 @@ describe("editQuestModel", () => {
     );
   });
 
+  it("given a picture-only save > counts it saved only when that slot holds a new picture", () => {
+    const base = { ...QUEST, banner_en: "https://media.example/old.png" };
+    const file = new File(["x"], "hero.png", { type: "image/png" });
+    const plain = generalFromQuest(base);
+    const sent = {
+      base,
+      draft: { ...plain, banners: { ...plain.banners, bannerEn: file } },
+    };
+    // Someone else's save moved only the revision: the picture did not go.
+    expect(generalOutcome(sent, { ...base, config_revision: 9 })).toBe(
+      "notSaved",
+    );
+    // Someone else changed another picture: ours is still the old one.
+    expect(
+      generalOutcome(sent, {
+        ...base,
+        banner_th: "https://media.example/th.png",
+        campaign_revision: 4,
+      }),
+    ).toBe("other");
+    expect(
+      generalOutcome(sent, {
+        ...base,
+        banner_en: "https://media.example/new.png",
+        campaign_revision: 4,
+      }),
+    ).toBe("saved");
+  });
+
   it("locks everything when the capabilities are unknown", () => {
     expect(generalLocks(undefined)).toEqual({ schedule: true, pictures: true });
     expect(
