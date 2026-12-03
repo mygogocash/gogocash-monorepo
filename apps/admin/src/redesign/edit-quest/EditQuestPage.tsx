@@ -279,6 +279,17 @@ function GeneralEditor({
   const [draft, setDraft] = useState<EditQuestGeneral>(
     () => heldHere?.draft ?? generalFromQuest(quest),
   );
+  // A save sent before a revisit can fail after it: the hold then appears
+  // here, and the fields take what it sent, so what shows is what Send it
+  // again sends (#7485 review).
+  const [shownHeld, setShownHeld] = useState(heldHere);
+  if (heldHere !== shownHeld) {
+    setShownHeld(heldHere);
+    if (heldHere) {
+      setBase(heldHere.base);
+      setDraft(heldHere.draft);
+    }
+  }
   const [attempted, setAttempted] = useState(false);
   const [done, setDone] = useState<{ key: number; text: string } | null>(null);
   // The save went through but the list could not be read after it: every
