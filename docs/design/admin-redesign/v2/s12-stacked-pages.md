@@ -90,7 +90,8 @@ wallet, withdrawals), `membership` (members and tiers), `roles`,
 
 ## Brands and partners (#5760)
 
-`brands` (list and the brand page's programs), `coupons`, `create-brand`
+`brands` (list and the brand page's programs), `coupons`, `coupon-insight`
+(one coupon's confirmed redemptions), `create-brand`
 (group links), `fee` (fee change history and the withdrawal fee table; the
 frame files Fee structure under Money), `fee-coupons`, `legal`,
 `marketplace-shops`, `markets`, `no-offer-brands`, `partner-apps`,
