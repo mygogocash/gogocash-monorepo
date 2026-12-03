@@ -1303,16 +1303,15 @@ describe("EditQuestPage: Rewards, review round 5", () => {
   });
 
   it("given the read after a save returns an older copy > says so, and every write waits for a read that has the save", async () => {
-    api.saveRewards.mockResolvedValue(
-      quest({
-        config_revision: 8,
-        rewards: [
-          { rank: 1, reward: 5500, currency: "THB" },
-          { rank: 2, reward: 3000, currency: "THB" },
-          { rank: 3, reward: 1500, currency: "THB" },
-        ],
-      }),
-    );
+    const saved = quest({
+      config_revision: 8,
+      rewards: [
+        { rank: 1, reward: 5500, currency: "THB" },
+        { rank: 2, reward: 3000, currency: "THB" },
+        { rank: 3, reward: 1500, currency: "THB" },
+      ],
+    });
+    api.saveRewards.mockResolvedValue(saved);
     renderPage();
     const form = await openForm();
     await typeAmount(form, 1, "5500");
@@ -1324,6 +1323,26 @@ describe("EditQuestPage: Rewards, review round 5", () => {
       ),
     ).toBeTruthy();
     expect(amountBox(form, 1).disabled).toBe(true);
+    // A second read that still holds revision 7 keeps every write off.
+    const reads = api.list.mock.calls.length;
+    await userEvent.click(
+      screen.getAllByRole("button", { name: "Read the quest again" })[0]!,
+    );
+    await waitFor(() =>
+      expect(api.list.mock.calls.length).toBeGreaterThan(reads),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole("button", { name: "Read the quest again" })[0],
+      ).not.toBeDisabled(),
+    );
+    expect(amountBox(form, 1).disabled).toBe(true);
+    // A read that holds the save ends the wait.
+    api.list.mockResolvedValue([saved]);
+    await userEvent.click(
+      screen.getAllByRole("button", { name: "Read the quest again" })[0]!,
+    );
+    await waitFor(() => expect(amountBox(form, 1).disabled).toBe(false));
   });
 
   it("given a head-office Super Admin without quest management > reads the rewards, never saves them", async () => {
