@@ -37,6 +37,7 @@ import { describeError } from "../ui/errorCases";
 import { isRefusal } from "../ui/refusal";
 import {
   heldNoticeShown,
+  isRevisionConflict,
   noteUnread,
   noteWriteFailure,
   resendRefused,
@@ -290,7 +291,7 @@ export default function EditQuestRewardsStep({
   // it, then Reload or Start again from the latest goes on (#7489 review).
   const onRefusedCopy =
     save.variables !== undefined &&
-    describeError(save.error, { op: "write" }).kind === "conflict" &&
+    isRevisionConflict(save.error) &&
     !configMoved(save.variables.base, quest);
 
   const writing = useIsMutating({ mutationKey: EDIT_QUEST_WRITES }) > 0;
@@ -525,7 +526,11 @@ export default function EditQuestRewardsStep({
     // Rewards save does not check (#7485 review).
     const row = rows.find((item) => item._id === quest._id);
     const refusedOn = save.variables?.base;
-    if (refusedOn && (!row || !configMoved(refusedOn, row))) {
+    if (
+      refusedOn &&
+      isRevisionConflict(save.error) &&
+      (!row || !configMoved(refusedOn, row))
+    ) {
       setChecked(
         "The quest just read is still the copy the save was refused on, so the change is not saved yet. Reload again in a moment.",
       );
