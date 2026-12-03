@@ -760,9 +760,13 @@ describe("EditQuestPage: Rewards, Save", () => {
     const reload = await within(form).findByRole("button", { name: "Reload" });
     api.list.mockRejectedValue(httpError(403, "Super Admin only."));
     await userEvent.click(reload);
-    const refusal = await within(form).findByText(/Super Admin only\./, {
+    const refusal = await screen.findByText(/Super Admin only\./, {
       selector: "[role='alert']",
     });
+    // Said once, by the page's own list line (#7485 review).
+    expect(
+      screen.getAllByText(/Super Admin only\./, { selector: "[role='alert']" }),
+    ).toHaveLength(1);
     // Reloading again cannot change a refusal (#7489 review).
     expect(within(form).queryByRole("button", { name: "Reload" })).toBeNull();
     expect(document.activeElement).toBe(refusal);
@@ -1013,9 +1017,13 @@ describe("EditQuestPage: Rewards, a save with no clear answer", () => {
     });
     api.list.mockRejectedValue(httpError(403, "Super Admin only."));
     await userEvent.click(check);
-    const refusal = await within(form).findByText(/Super Admin only\./, {
+    const refusal = await screen.findByText(/Super Admin only\./, {
       selector: "[role='alert']",
     });
+    // Said once, by the page's own list line (#7485 review).
+    expect(
+      screen.getAllByText(/Super Admin only\./, { selector: "[role='alert']" }),
+    ).toHaveLength(1);
     // Checking again cannot change a refusal (#7489 review).
     expect(
       within(form).queryByRole("button", {
