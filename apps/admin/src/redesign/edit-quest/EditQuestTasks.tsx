@@ -42,6 +42,8 @@ import {
   resendRefused,
   readQuests,
   readQuestsAgain,
+  questListReads,
+  useQuestListReads,
   releaseWrite,
   settleWrites,
   useHeldWrite,
@@ -183,9 +185,14 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
   // A Check or Reload read the server refused (403): trying it again cannot
   // change the answer, so there is no Check or Reload, and the save stays
   // held (#7489 review).
-  const [readRefused, setReadRefused] = useState<{ error: unknown } | null>(
-    null,
-  );
+  const [refusedAt, setRefusedAt] = useState<{
+    error: unknown;
+    reads: number;
+  } | null>(null);
+  // A list read that lands after the refusal shows access is back: Check
+  // and Reload return, and the save stays held (#7485 review).
+  const listReads = useQuestListReads();
+  const readRefused = refusedAt !== null && listReads <= refusedAt.reads;
   // The page already draws the list read's refusal: focus goes to it, so the
   // words are said once (#7485 review).
   const refusedRef = {
@@ -253,7 +260,11 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
     queryKey: ["admin", "membership", "tiers", "quest-audience"],
     queryFn: getMembershipTiers,
     enabled: draft.audience === "membership_tiers",
-    staleTime: 30_000,
+    // A tier picked here goes into the save: read the list fresh on every
+    // visit, never from the cache, so a tier removed since is not offered
+    // (#7485 review).
+    refetchOnMount: "always",
+    staleTime: 0,
   });
 
   // Brands picked in this edit, kept when a later search no longer lists them.
@@ -501,7 +512,7 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
     setChecking(false);
     if (!rows && isRefusal(error)) {
       setChecked(null);
-      setReadRefused({ error });
+      setRefusedAt({ error, reads: questListReads(queryClient) });
       setFocusOn("refused");
       return;
     }
@@ -560,7 +571,7 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
     const { rows, error } = await readQuests(queryClient);
     if (!rows && isRefusal(error)) {
       setChecked(null);
-      setReadRefused({ error });
+      setRefusedAt({ error, reads: questListReads(queryClient) });
       setFocusOn("refused");
       return;
     }
@@ -742,7 +753,7 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
           <legend className="text-ggc-body text-ggc-ink px-1 font-bold">
             Membership tiers that can join
           </legend>
-          {tiersQ.isError || !tiersQ.data ? (
+          {tiersQ.isError || !tiersQ.data || !tiersQ.isFetchedAfterMount ? (
             <StateBlock
               variant="read"
               what="the membership tiers"

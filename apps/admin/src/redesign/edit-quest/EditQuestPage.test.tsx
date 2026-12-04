@@ -19,6 +19,10 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeQueryClient } from "@/lib/query/queryClient";
+import {
+  questEffectiveTasksQueryKey,
+  questListQueryKey,
+} from "@/lib/query/questQueries";
 import type {
   QuestEffectiveTasksResponse,
   QuestMutationCapabilities,
@@ -40,7 +44,10 @@ const perms = vi.hoisted(() => ({
 vi.mock("@/lib/query/questQueries", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/query/questQueries")>()),
   fetchAdminQuests: api.list,
-  fetchQuestEffectiveTasks: api.effective,
+  // Each read answers with the revision of that moment, as the real route
+  // does: a later list never changes an answer already given (#7485 review).
+  fetchQuestEffectiveTasks: (questId: string) =>
+    Promise.resolve(api.effective(questId)).then(answerNow),
   saveQuestCampaign: api.save,
 }));
 
@@ -91,10 +98,59 @@ function quest(over: Partial<ResponseQuestDate> = {}): ResponseQuestDate {
   };
 }
 
+/**
+ * The quest's config revision on the fake server: the one in the list's
+ * latest answer, as the real effective-tasks route reads the same quest.
+ */
+function serverRevision(): number {
+  const settled = [...api.list.mock.settledResults].reverse();
+  for (const result of settled) {
+    if (result.type !== "fulfilled" || !Array.isArray(result.value)) continue;
+    const row = (result.value as ResponseQuestDate[]).find(
+      (item) => item._id === "q1",
+    );
+    if (row) return row.config_revision ?? 0;
+  }
+  return 7;
+}
+
+/** Answers whose revision is the fake server's when the read answers. */
+const followsServer = new WeakSet<QuestEffectiveTasksResponse>();
+
+/** The answer a read gets: a copy, with the revision fixed at that moment. */
+function answerNow(
+  answer: QuestEffectiveTasksResponse,
+): QuestEffectiveTasksResponse {
+  // A deliberately incomplete answer (no capabilities) passes as it is.
+  if (!followsServer.has(answer)) return answer;
+  return { ...answer, config_revision: serverRevision() };
+}
+
+/**
+ * A capabilities answer in the API's shape. Its `config_revision` is the
+ * fake server's when each read answers, unless a test names one.
+ */
 function caps(
   over: Partial<QuestMutationCapabilities> = {},
+  configRevision?: number,
 ): QuestEffectiveTasksResponse {
-  return {
+  const answer: QuestEffectiveTasksResponse = {
+    contract_version: 1,
+    quest_id: "q1",
+    config_revision: configRevision ?? 0,
+    catalog_source: "canonical",
+    stored_task_count: 0,
+    // The customer-facing list is not drawn here: none is sent.
+    effective_task_count: 0,
+    revision_workflow: {
+      workflow_enabled: false,
+      task_v2_enabled: false,
+      publish_ready: false,
+      can_create_revision: false,
+      can_publish: false,
+      blockers: [],
+    },
+    tasks: [],
     capabilities: {
       can_edit_campaign_economics: true,
       can_edit_task_economics: true,
@@ -104,7 +160,9 @@ function caps(
       freeze_reason: null,
       ...over,
     },
-  } as unknown as QuestEffectiveTasksResponse;
+  };
+  if (configRevision === undefined) followsServer.add(answer);
+  return answer;
 }
 
 function httpError(status: number, message: string, code?: string) {
@@ -836,6 +894,34 @@ describe("EditQuestPage: a save with no clear answer", () => {
     expect(field("Name").disabled).toBe(true);
   });
 
+  it("Check refused, then a list read lands > Check is back, the save still held (#7485 review)", async () => {
+    const { user, view, client } = await saveWithNoAnswer();
+    view.unmount();
+    renderPage(client);
+    const check = await screen.findByRole("button", {
+      name: "Check if it was saved",
+    });
+    api.list.mockRejectedValue(httpError(403, "Super Admin only."));
+    await user.click(check);
+    await screen.findByText(/Super Admin only\./, {
+      selector: "[role='alert']",
+    });
+    expect(
+      screen.queryByRole("button", { name: "Check if it was saved" }),
+    ).toBeNull();
+    // Access is back and the list reads again.
+    api.list.mockResolvedValue([quest()]);
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: questListQueryKey });
+    });
+    expect(
+      await screen.findByRole("button", { name: "Check if it was saved" }),
+    ).toBeTruthy();
+    expect(screen.getByText(/no clear answer/)).toBeTruthy();
+    expect(field("Name").disabled).toBe(true);
+    expect(api.save).toHaveBeenCalledTimes(1);
+  });
+
   it("Check, and the read fails > still held, and it says so", async () => {
     const { user, view, client } = await saveWithNoAnswer();
     view.unmount();
@@ -1189,5 +1275,56 @@ describe("EditQuestPage: General, review round 7", () => {
       ),
     ).toBeTruthy();
     expect(field("Name").disabled).toBe(true);
+  });
+});
+
+describe("EditQuestPage: General, review round 23", () => {
+  it("given a held date change and the quest starts while the page is open > no Try again, Check stays (#7485 review)", async () => {
+    const user = userEvent.setup();
+    const client = appClient();
+    renderPage(client);
+    await waitFor(() => expect(field("Name").disabled).toBe(false));
+    fireEvent.change(field("Starts"), {
+      target: { value: "2027-01-02T00:00" },
+    });
+    api.save.mockRejectedValueOnce(new Error("timeout of 30000ms exceeded"));
+    await user.click(saveButton());
+    await screen.findByRole("button", { name: /try again/i });
+    // The quest starts: the next capabilities read locks the dates.
+    api.effective.mockResolvedValue(
+      caps({ can_edit_campaign_economics: false }),
+    );
+    await act(async () => {
+      await client.invalidateQueries({
+        queryKey: questEffectiveTasksQueryKey("q1"),
+      });
+    });
+    await waitFor(() => expect(api.effective).toHaveBeenCalledTimes(2));
+    // Try again would resend a date that is locked now: it goes, and Check
+    // stays on the same line.
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: /try again/i })).toBeNull(),
+    );
+    expect(
+      screen.getByRole("button", { name: "Check if it was saved" }),
+    ).toBeTruthy();
+    expect(field("Starts").disabled).toBe(true);
+    expect(api.save).toHaveBeenCalledTimes(1);
+  });
+
+  it("given capabilities that answer for an older revision than the list > every write off until they catch up (#7485 review)", async () => {
+    api.list.mockResolvedValue([quest({ config_revision: 8 })]);
+    // The first read answers for revision 7; the read after it, for 8.
+    api.effective
+      .mockResolvedValueOnce(caps({}, 7))
+      .mockResolvedValueOnce(caps({}, 7));
+    renderPage();
+    await screen.findByRole("form", { name: "General" });
+    await waitFor(() => expect(api.effective).toHaveBeenCalledTimes(2));
+    expect(field("Name").disabled).toBe(true);
+    expect(saveButton().disabled).toBe(true);
+    // A read that answers for the list's revision opens the step.
+    await waitFor(() => expect(field("Name").disabled).toBe(false));
+    expect(api.effective.mock.calls.length).toBeGreaterThanOrEqual(3);
   });
 });
