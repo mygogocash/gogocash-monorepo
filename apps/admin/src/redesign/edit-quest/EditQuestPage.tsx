@@ -62,6 +62,8 @@ import {
   resendRefused,
   readQuests,
   readQuestsAgain,
+  questListReads,
+  useQuestListReads,
   releaseWrite,
   settleWrites,
   useHeldWrite,
@@ -671,9 +673,14 @@ function GeneralEditor({
   // A Check or Reload read the server refused (403): trying it again cannot
   // change the answer, so there is no Check or Reload, and the save stays
   // held (#7489 review).
-  const [readRefused, setReadRefused] = useState<{ error: unknown } | null>(
-    null,
-  );
+  const [refusedAt, setRefusedAt] = useState<{
+    error: unknown;
+    reads: number;
+  } | null>(null);
+  // A list read that lands after the refusal shows access is back: Check
+  // and Reload return, and the save stays held (#7485 review).
+  const listReads = useQuestListReads();
+  const readRefused = refusedAt !== null && listReads <= refusedAt.reads;
   // The page already draws the list read's refusal: focus goes to it, so the
   // words are said once (#7485 review).
   const refusedRef = {
@@ -919,7 +926,7 @@ function GeneralEditor({
     setChecking(false);
     if (!rows && isRefusal(error)) {
       setChecked(null);
-      setReadRefused({ error });
+      setRefusedAt({ error, reads: questListReads(queryClient) });
       setFocusOn("refused");
       return;
     }
@@ -971,7 +978,7 @@ function GeneralEditor({
     const { rows, error } = await readQuests(queryClient);
     if (!rows && isRefusal(error)) {
       setChecked(null);
-      setReadRefused({ error });
+      setRefusedAt({ error, reads: questListReads(queryClient) });
       setFocusOn("refused");
       return;
     }
@@ -1281,8 +1288,11 @@ function GeneralEditor({
         error={save.error}
         op="write"
         about="Could not save the quest."
+        // Try again is a resend: none for a held date change that has
+        // locked since, where only Check can help (#7485 review). A rate
+        // limit or offline wait still ends below.
         onRetry={
-          editable && !stale
+          maySendAgain && !stale
             ? sendAgain
             : waitingRetry
               ? () => save.reset()

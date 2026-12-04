@@ -291,6 +291,26 @@ export async function readQuests(queryClient: QueryClient): Promise<QuestRead> {
   return { rows: after.data, error: null };
 }
 
+/**
+ * How many times the quest list has come back with data. A Check or Reload
+ * the server refused records this count; once a later read lands, access is
+ * back, so Check and Reload return. Sending again stays as it was, and the
+ * held save stays held until a Check settles it (#7485 review).
+ */
+export function useQuestListReads(): number {
+  const queryClient = useQueryClient();
+  const subscribe = useCallback(
+    (onChange: () => void) => queryClient.getQueryCache().subscribe(onChange),
+    [queryClient],
+  );
+  return useSyncExternalStore(subscribe, () => questListReads(queryClient));
+}
+
+/** The same count, read now (after an await, say). */
+export function questListReads(queryClient: QueryClient): number {
+  return queryClient.getQueryState(questListQueryKey)?.dataUpdateCount ?? 0;
+}
+
 /** The rows a read made now returned, or null when none came back. */
 export async function readQuestsAgain(
   queryClient: QueryClient,

@@ -630,6 +630,35 @@ describe("EditQuestPage: Tasks, Save", () => {
     });
   });
 
+  it("reads the membership tiers again on the next visit > a tier removed since is never offered (#7485 review)", async () => {
+    const client = appClient();
+    const view = renderPage(client);
+    let form = await openForm();
+    await userEvent.selectOptions(
+      within(form).getByLabelText("Audience"),
+      "membership_tiers",
+    );
+    await within(form).findByLabelText("Gold");
+    view.unmount();
+    // Gold is removed while the operator is away; the next read is slow.
+    const tiers = deferred<{ id: string; name: string }[]>();
+    api.tiers.mockReturnValue(tiers.promise);
+    renderPage(client);
+    form = await openForm();
+    await userEvent.selectOptions(
+      within(form).getByLabelText("Audience"),
+      "membership_tiers",
+    );
+    await waitFor(() => expect(api.tiers).toHaveBeenCalledTimes(2));
+    // The cached list is not offered while the fresh one is out.
+    expect(within(form).queryByLabelText("Gold")).toBeNull();
+    await act(async () => {
+      tiers.resolve([{ id: "silver", name: "Silver" }]);
+    });
+    expect(await within(form).findByLabelText("Silver")).toBeTruthy();
+    expect(within(form).queryByLabelText("Gold")).toBeNull();
+  });
+
   it("moves a task with the keyboard, and sends the new order", async () => {
     api.saveTasks.mockResolvedValue(quest({ config_revision: 8 }));
     renderPage();
@@ -673,9 +702,15 @@ describe("EditQuestPage: Tasks, Save", () => {
         }) as HTMLButtonElement
       ).disabled,
     ).toBe(true);
-    api.list.mockResolvedValue([quest({ config_revision: 8 })]);
+    // The tasks save sends the cap typed above, and the server keeps it.
+    expect(sentTasks().reward_caps.max_awards_per_user).toBe(3);
+    const capped = quest({
+      config_revision: 8,
+      reward_caps: { max_awards_per_user: 3, max_referrals_per_user: 10 },
+    });
+    api.list.mockResolvedValue([capped]);
     await act(async () => {
-      reply.resolve(quest({ config_revision: 8 }));
+      reply.resolve(capped);
     });
     await within(form).findByText(/tasks saved/);
     await waitFor(() =>
@@ -694,9 +729,20 @@ describe("EditQuestPage: Tasks, Save", () => {
     expect(
       within(general).queryByText(/saved this quest while you were editing/),
     ).toBeNull();
+    expect(
+      (
+        within(form).getByLabelText(
+          /^Max awards per member/,
+        ) as HTMLInputElement
+      ).value,
+    ).toBe("3");
     // General's next save goes on the revision the tasks save made.
     api.saveCampaign.mockResolvedValue(
-      quest({ name: "GGQ January 2027 edit", config_revision: 8 }),
+      quest({
+        name: "GGQ January 2027 edit",
+        config_revision: 8,
+        reward_caps: { max_awards_per_user: 3, max_referrals_per_user: 10 },
+      }),
     );
     await userEvent.click(
       within(general).getByRole("button", { name: "Save" }),
@@ -1207,6 +1253,38 @@ describe("EditQuestPage: Tasks, a save with no clear answer", () => {
     expect(document.activeElement).toBe(refusal);
     expect(within(form).getByText(/no clear answer/)).toBeTruthy();
     expect(saveOff(form)).toBe(true);
+  });
+
+  it("Check refused, then a list read lands > Check is back, the save still held, no resend (#7485 review)", async () => {
+    const { view, client } = await saveWithNoAnswer();
+    view.unmount();
+    const form = await remount(client);
+    const check = await within(form).findByRole("button", {
+      name: "Check if the tasks were saved",
+    });
+    api.list.mockRejectedValue(httpError(403, "Super Admin only."));
+    await userEvent.click(check);
+    await screen.findByText(/Super Admin only\./, {
+      selector: "[role='alert']",
+    });
+    expect(
+      within(form).queryByRole("button", {
+        name: "Check if the tasks were saved",
+      }),
+    ).toBeNull();
+    // Access is back and the list reads again.
+    api.list.mockResolvedValue([quest()]);
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: questListQueryKey });
+    });
+    expect(
+      await within(form).findByRole("button", {
+        name: "Check if the tasks were saved",
+      }),
+    ).toBeTruthy();
+    expect(within(form).getByText(/no clear answer/)).toBeTruthy();
+    expect(saveOff(form)).toBe(true);
+    expect(api.saveTasks).toHaveBeenCalledTimes(1);
   });
 
   it("Check, and the read fails > still held", async () => {
