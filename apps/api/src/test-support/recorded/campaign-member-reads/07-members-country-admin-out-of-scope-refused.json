@@ -1,0 +1,25 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/emails/members?market=VN"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "164",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a4-i2odou54TR+Sek9I1ByUbhMWx30\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This record is outside your assigned markets.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/emails/members?market=[redacted]"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "exact": []
+  }
+}

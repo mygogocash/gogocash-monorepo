@@ -19,8 +19,10 @@ import {
 
 import { MongoResendWebhookAdapter } from './resend-webhook.mongo.adapter';
 import {
+  describeResendWebhookLedgerContract,
   describeResendWebhookPortContract,
   type ContractIndex,
+  type ContractLedger,
 } from './resend-webhook.port.contract';
 import {
   ResendWebhookEvent,
@@ -130,6 +132,32 @@ describeLocalMongo(
         notificationLedger: await listed(notifications as never),
         opsAlertLedger: await listed(opsAlerts as never),
       }),
+      brokenPort: () =>
+        new MongoResendWebhookAdapter(
+          brokenInbox,
+          brokenNotifications,
+          brokenOpsAlerts,
+        ),
+    }));
+
+    const ledgerOf = (ledger: ContractLedger) =>
+      ledger === 'notification' ? notifications : opsAlerts;
+
+    describeResendWebhookLedgerContract('MongoDB', () => ({
+      port: () =>
+        new MongoResendWebhookAdapter(inbox, notifications, opsAlerts),
+      reset: async () => {
+        await notifications.collection.deleteMany({});
+        await opsAlerts.collection.deleteMany({});
+      },
+      storeLedgerRow: async (ledger, row) => {
+        await ledgerOf(ledger).collection.insertOne({ ...row });
+      },
+      ledgerRows: (ledger) =>
+        ledgerOf(ledger)
+          .collection.find({})
+          .sort({ _id: 1 })
+          .toArray() as Promise<Array<Record<string, unknown>>>,
       brokenPort: () =>
         new MongoResendWebhookAdapter(
           brokenInbox,

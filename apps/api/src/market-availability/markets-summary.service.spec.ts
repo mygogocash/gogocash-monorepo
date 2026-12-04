@@ -9,6 +9,7 @@ import { HQ_ACCESS, type AdminGeoAccess } from '../admin/scope/admin-geo-scope';
 import { ADMIN_V2_SUMMARY_MAX_TIME_MS } from '../admin/summary/admin-v2-summary';
 import { MongoMarketAvailabilityAdapter } from './market-availability.mongo.adapter';
 import { MarketAvailabilityService } from './market-availability.service';
+import { MongoMarketsSummaryAdapter } from './markets-summary.mongo.adapter';
 import { MarketsSummaryService } from './markets-summary.service';
 
 /*
@@ -228,10 +229,13 @@ function makeService(users: Row[] = USERS, withdraws: Row[] = WITHDRAWS) {
   };
   const userStore = countModel(users);
   const withdrawStore = countModel(withdraws);
+  // #6396 Part 9: the counts go through the real adapter over the fakes.
   const service = new MarketsSummaryService(
     availability as never,
-    userStore.model as never,
-    withdrawStore.model as never,
+    new MongoMarketsSummaryAdapter(
+      userStore.model as never,
+      withdrawStore.model as never,
+    ),
   );
   return { service, availability, userStore, withdrawStore };
 }
@@ -280,9 +284,11 @@ describe('MarketsSummaryService.summary (#4361)', () => {
       })),
     };
     const availability = new MarketAvailabilityService(
-      new MongoMarketAvailabilityAdapter(entryModel as never),
-      feeRateModel as never,
-      legalModel as never,
+      new MongoMarketAvailabilityAdapter(
+        entryModel as never,
+        feeRateModel as never,
+        legalModel as never,
+      ),
       {} as never,
       countries as never,
     );
@@ -290,8 +296,10 @@ describe('MarketsSummaryService.summary (#4361)', () => {
     const withdrawStore = countModel([]);
     const service = new MarketsSummaryService(
       availability,
-      userStore.model as never,
-      withdrawStore.model as never,
+      new MongoMarketsSummaryAdapter(
+        userStore.model as never,
+        withdrawStore.model as never,
+      ),
     );
     const listShows = Object.keys(
       (await availability.getView()).availability,

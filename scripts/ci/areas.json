@@ -66,6 +66,10 @@
           "command": "npm run typecheck -w @gogocash/mobile"
         },
         {
+          "label": "app  · lint",
+          "command": "npm run lint:ci -w @gogocash/mobile"
+        },
+        {
           "label": "app  · tests",
           "command": "npm run test:coverage -w @gogocash/mobile",
           "kind": "test"
@@ -106,16 +110,9 @@
         "apps/api/Dockerfile",
         "apps/api/tsconfig.json",
         "apps/app/Dockerfile.web.railway",
-        "apps/app/src/**/__tests__/**",
-        "apps/api/lib/**/__tests__/**",
-        "apps/app/lib/**/__tests__/**",
-        "apps/app/src/api/backendIntegrationScope.ts",
         "apps/app/src/api/upsizeEndDate.ts",
-        "apps/app/src/auth/pendingReferral.ts",
         "apps/app/src/components/shop/ShopCouponDeals.tsx",
-        "apps/app/src/design/webDesignParity.ts",
         "apps/app/src/messages/mobile-overlay.en.json",
-        "apps/app/src/pdpa/cookieConsentStorage.ts",
         "apps/app/src/theme/categoryIcons.ts",
         "apps/app/src/theme/colorPalettes.ts",
         "apps/app/src/theme/motion.ts",
@@ -130,7 +127,7 @@
       "localCommands": [],
       "ciJobs": ["admin-test"],
       "shellKey": null,
-      "notes": "CI-only (#7345): files outside apps/admin that admin tests read or import. The contract-parity tests pin lines of API source and two of them walk all of apps/api/src; other tests pin named app files, the redesign tokens, docs, one cross-system e2e spec, a skill file and a shared script. noHardcodedFirebaseSecrets also walks every non-test file under apps/*/src and apps/*/lib; that walk is left to the secrets job (gitleaks on every PR), so only what .gitleaks.toml skips there is listed for it: four named app files and any __tests__ directory (no test files, which both skip). A change to one runs CI's admin-test job; the push gate leaves that run to CI. packages/** and root files already reach admin-test through their own areas; apps/*/package.json changes usually arrive with package-lock.json. An admin test that starts reading another file outside apps/admin, or a new gitleaks allowlist entry under apps/*/src, adds it here."
+      "notes": "CI-only (#7345): files outside apps/admin that admin tests read or import. The contract-parity tests pin lines of API source and two of them walk all of apps/api/src; other tests pin named app files, the redesign tokens, docs, one cross-system e2e spec, a skill file and a shared script. No admin test walks app source: the Google API key walk moved to the repo-wide job (#7359), so app __tests__ directories and the app files .gitleaks.toml skips are not listed (#7360). A change to one runs CI's admin-test job; the push gate leaves that run to CI. packages/** and root files already reach admin-test through their own areas; apps/*/package.json changes usually arrive with package-lock.json. An admin test that starts reading another file outside apps/admin adds it here."
     },
     {
       "id": "packages",
@@ -152,6 +149,10 @@
         {
           "label": "pkg  · brand-shell tests",
           "command": "npm run test -w @gogocash/brand-shell"
+        },
+        {
+          "label": "pkg  · lint",
+          "command": "npm run lint:ci -w @gogocash/admin-mcp -w @gogocash/analytics-schema -w @gogocash/brand-shell -w @gogocash/contracts -w @gogocash/customer-web-worker -w @gogocash/gototrack-mcp"
         }
       ],
       "ciJobs": ["packages"],
@@ -235,6 +236,28 @@
       ],
       "ciJobs": ["knowledge"],
       "shellKey": "KNOWLEDGE"
+    },
+    {
+      "id": "migrations",
+      "ci": true,
+      "paths": [
+        "apps/api/src/data-access/postgres/migrations/**",
+        "tools/squawk/**",
+        "scripts/lint-postgres-migrations*",
+        "scripts/fixtures/postgres-migrations/**"
+      ],
+      "localCommands": [
+        {
+          "label": "mig  · Squawk",
+          "command": "npm run lint:postgres-migrations"
+        },
+        {
+          "label": "mig  · linter tests",
+          "command": "npm run test:postgres-migration-lint"
+        }
+      ],
+      "ciJobs": ["migration-lint"],
+      "shellKey": "MIGRATIONS"
     },
     {
       "id": "delivery",

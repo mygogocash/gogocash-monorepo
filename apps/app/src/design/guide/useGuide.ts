@@ -9,7 +9,8 @@ import { GUIDE, GUIDE_DARK, GUIDE_DARK_SOFT_CARD_STOPS, GUIDE_SOFT_CARD_STOPS, t
 /** True at night: for the few pieces that pick a different drawing, not just a colour. */
 export function useGuideIsDark(): boolean {
   const night = useOptionalTheme()?.resolved === "dark";
-  // Design mix `guideDark`: night mode for the guide pages, off on every lane until the owner turns it on.
+  // Design mix `guideDark`: night mode for the guide pages. It is on wherever the mix is unset, empty or
+  // `all`, production included (knowledge/delivery/design-mix-default.md). `none`, or a list without it, turns it off.
   return night && isDesignMixOn("guideDark");
 }
 

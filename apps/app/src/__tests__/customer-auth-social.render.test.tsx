@@ -116,13 +116,15 @@ vi.mock("@mobile/auth/nativeFacebookAuth", () => ({
     signInWithNativeFacebook(...args),
 }));
 
-const { useNativeAppleSignInAvailable } = vi.hoisted(() => ({
+// A vi.fn stand-in, not named use*: called from the mock's plain functions, a hook-shaped
+// name reads as a hook call to the rules-of-hooks lint.
+const { appleSignInAvailableMock } = vi.hoisted(() => ({
   // Option B default: entitlement off → phone + email only on iOS.
-  useNativeAppleSignInAvailable: vi.fn(() => false),
+  appleSignInAvailableMock: vi.fn(() => false),
 }));
 vi.mock("@mobile/auth/useNativeAppleSignInAvailable", () => ({
-  isAppleSignInEntitlementEnabled: () => useNativeAppleSignInAvailable(),
-  useNativeAppleSignInAvailable: () => useNativeAppleSignInAvailable(),
+  isAppleSignInEntitlementEnabled: () => appleSignInAvailableMock(),
+  useNativeAppleSignInAvailable: () => appleSignInAvailableMock(),
 }));
 
 const exchangeFirebaseIdToken = vi.fn();
@@ -187,8 +189,8 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
     isNativeFacebookSignInEnabled.mockReset();
     // Default build: no Meta config, so native Facebook is off unless a test turns it on.
     isNativeFacebookSignInEnabled.mockReturnValue(false);
-    useNativeAppleSignInAvailable.mockReset();
-    useNativeAppleSignInAvailable.mockReturnValue(false);
+    appleSignInAvailableMock.mockReset();
+    appleSignInAvailableMock.mockReturnValue(false);
     exchangeFirebaseIdToken.mockReset();
     signInWithSocialProvider.mockResolvedValue({ idToken: "google-id-token" });
     completeFirebaseSocialRedirect.mockResolvedValue(null);
@@ -547,7 +549,7 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
     // Public 1.0 / Option B: no Sign In with Apple entitlement while org
     // enrollment is pending. Apple unavailable ⇒ Google coupled off (4.8).
     platformState.OS = "ios";
-    useNativeAppleSignInAvailable.mockReturnValue(false);
+    appleSignInAvailableMock.mockReturnValue(false);
     isNativeFacebookSignInEnabled.mockReturnValue(true);
 
     renderLogin();
@@ -570,7 +572,7 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
     // Facebook and LINE need their native SDK probes (off here) and Telegram a
     // browser-only flow — so this also pins that Apple did not reopen those.
     platformState.OS = "ios";
-    useNativeAppleSignInAvailable.mockReturnValue(true);
+    appleSignInAvailableMock.mockReturnValue(true);
     isNativeFacebookSignInEnabled.mockReturnValue(false);
 
     renderLogin();
@@ -586,7 +588,7 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
 
   it("native social > iOS Meta SDK configured > Facebook (Limited Login) after Apple", () => {
     platformState.OS = "ios";
-    useNativeAppleSignInAvailable.mockReturnValue(true);
+    appleSignInAvailableMock.mockReturnValue(true);
     isNativeFacebookSignInEnabled.mockReturnValue(true);
 
     renderLogin();

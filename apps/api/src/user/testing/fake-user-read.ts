@@ -103,7 +103,8 @@ function listQuery(matched: FakeUserRow[]) {
     ) => Promise.resolve(resolve()).then(onFulfilled, onRejected),
   };
   const query: Record<string, unknown> = {
-    ...finished,
+    exec: finished.exec,
+    then: finished.then,
     select: (next: Record<string, number> | string) => {
       fields = asProjection(next);
       return query;
@@ -125,8 +126,12 @@ function listQuery(matched: FakeUserRow[]) {
   return query;
 }
 
-function queryFor(row: FakeUserRow | null) {
-  let fields: Record<string, number> | null = null;
+function queryFor(
+  row: FakeUserRow | null,
+  projection: Record<string, number> | string | null = null,
+) {
+  let fields: Record<string, number> | null =
+    projection == null ? null : asProjection(projection);
   let asPlain = false;
   const resolve = () => {
     if (!row) return null;
@@ -142,7 +147,8 @@ function queryFor(row: FakeUserRow | null) {
     ) => Promise.resolve(resolve()).then(onFulfilled, onRejected),
   };
   const query: Record<string, unknown> = {
-    ...finished,
+    exec: finished.exec,
+    then: finished.then,
     select: (next: Record<string, number> | string) => {
       fields = asProjection(next);
       return query;
@@ -159,7 +165,14 @@ function queryFor(row: FakeUserRow | null) {
 export function createFakeUserRead() {
   const rows: FakeUserRow[] = [];
 
-  function findById(id: unknown) {
+  /**
+   * `findById(id)` or `findById(id, projection)`: a projection given as
+   * the second argument applies as `.select()` does (#6466 Part 8).
+   */
+  function findById(
+    id: unknown,
+    projection: Record<string, number> | string | null = null,
+  ) {
     const objectId = castUserId(id);
     if (!objectId) {
       const error = new Error(
@@ -169,7 +182,7 @@ export function createFakeUserRead() {
       throw error;
     }
     const found = rows.find((row) => sameObjectId(row._id, objectId)) ?? null;
-    return queryFor(found);
+    return queryFor(found, projection);
   }
 
   return {
