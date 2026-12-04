@@ -1,0 +1,61 @@
+{
+  "call": {
+    "service": "insights",
+    "method": "getInsights",
+    "id": "6403a1300000000000000001",
+    "access": {
+      "scope": {
+        "kind": "country",
+        "countryCodes": [
+          "TH"
+        ]
+      },
+      "countrySet": [
+        "TH"
+      ]
+    }
+  },
+  "output": {
+    "resolved": {
+      "tasks": [],
+      "totals": {
+        "clicks": 0,
+        "clickPeople": 0,
+        "clickPeopleAuthed": 0,
+        "views": 0,
+        "viewPeople": 0,
+        "clickThroughRatePct": null
+      }
+    }
+  },
+  "effects": {
+    "wire": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403a1300000000000000001\"}},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "transaction": "none",
+        "command": "{\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"6403a1300000000000000101\"}]}},\"projection\":{\"countries_iso\":1,\"countries\":1}}"
+      },
+      {
+        "op": "aggregate",
+        "collection": "quest_task_activities",
+        "transaction": "none",
+        "command": "{\"aggregate\":\"quest_task_activities\",\"pipeline\":[{\"$match\":{\"quest_id\":{\"$oid\":\"6403a1300000000000000001\"}}},{\"$group\":{\"_id\":{\"task_key\":\"$task_key\",\"event_type\":\"$event_type\",\"actor_key\":\"$actor_key\",\"actor_kind\":\"$actor_kind\"},\"task_type\":{\"$first\":\"$task_type\"},\"occurrences\":{\"$sum\":\"$occurrences\"}}},{\"$group\":{\"_id\":{\"task_key\":\"$_id.task_key\",\"event_type\":\"$_id.event_type\"},\"task_type\":{\"$first\":\"$task_type\"},\"totalOccurrences\":{\"$sum\":\"$occurrences\"},\"people\":{\"$sum\":1},\"peopleAuthed\":{\"$sum\":{\"$cond\":[{\"$eq\":[\"$_id.actor_kind\",\"user\"]},1,0]}}}}],\"cursor\":{}}"
+      }
+    ],
+    "failedStoreWire": [],
+    "preflightReadRound": [],
+    "quests": [],
+    "activity": [],
+    "partnerRegistry": [],
+    "closeQuest": [],
+    "duplicates": [],
+    "logs": []
+  }
+}

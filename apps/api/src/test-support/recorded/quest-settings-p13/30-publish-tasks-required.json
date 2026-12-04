@@ -1,0 +1,55 @@
+{
+  "call": {
+    "service": "revision",
+    "method": "publishRevision",
+    "id": "6403a1300000000000000002",
+    "actor": "6403a1300000000000000003",
+    "input": {
+      "request_key": "recorded-publication",
+      "expected_campaign_revision": 0,
+      "expected_config_revision": 0
+    }
+  },
+  "output": {
+    "rejected": {
+      "name": "BadRequestException",
+      "status": 400,
+      "response": {
+        "message": "Quest revision has no enabled tasks.",
+        "error": "Bad Request",
+        "statusCode": 400
+      }
+    }
+  },
+  "effects": {
+    "wire": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403a1300000000000000002\"}},\"limit\":1,\"singleBatch\":true}"
+      }
+    ],
+    "failedStoreWire": [],
+    "preflightReadRound": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "6403a1300000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "quests": [],
+    "activity": [],
+    "partnerRegistry": [],
+    "closeQuest": [],
+    "duplicates": [],
+    "logs": []
+  }
+}

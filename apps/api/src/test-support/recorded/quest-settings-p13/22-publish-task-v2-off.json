@@ -1,0 +1,37 @@
+{
+  "call": {
+    "service": "revision",
+    "method": "publishRevision",
+    "id": "6403a1300000000000000002",
+    "actor": "6403a1300000000000000003",
+    "input": {
+      "request_key": "recorded-publication",
+      "expected_campaign_revision": 0,
+      "expected_config_revision": 0
+    },
+    "switches": {
+      "QUEST_TASK_V2_ENABLED": "false"
+    }
+  },
+  "output": {
+    "rejected": {
+      "name": "ServiceUnavailableException",
+      "status": 503,
+      "response": {
+        "code": "QUEST_TASK_V2_UNAVAILABLE",
+        "message": "Quest task-v2 must be enabled before publishing a revision."
+      }
+    }
+  },
+  "effects": {
+    "wire": [],
+    "failedStoreWire": [],
+    "preflightReadRound": [],
+    "quests": [],
+    "activity": [],
+    "partnerRegistry": [],
+    "closeQuest": [],
+    "duplicates": [],
+    "logs": []
+  }
+}

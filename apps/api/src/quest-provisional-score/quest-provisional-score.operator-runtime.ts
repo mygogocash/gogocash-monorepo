@@ -29,11 +29,7 @@ import {
 } from 'src/data-access/transaction.mongo.adapter';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { Point, PointSchema } from 'src/point/schemas/point.schema';
-import {
-  Quest,
-  QuestDocument,
-  QuestSchema,
-} from 'src/point/schemas/quest.schema';
+import { Quest, QuestSchema } from 'src/point/schemas/quest.schema';
 import {
   DefaultQuestFxRateProvider,
   QUEST_FX_RATE_PROVIDER,
@@ -50,7 +46,6 @@ import {
 } from 'src/tasks/quest-conversion-score-operator';
 import {
   Conversion,
-  ConversionDocument,
   ConversionSchema,
 } from 'src/withdraw/schemas/conversion.schema';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
@@ -762,10 +757,6 @@ export class QuestProvisionalScoreOperatorRuntime {
 
   constructor(
     @InjectConnection() private readonly connection: Connection,
-    @InjectModel(Quest.name)
-    private readonly questModel: Model<QuestDocument>,
-    @InjectModel(Conversion.name)
-    private readonly conversionModel: Model<ConversionDocument>,
     @InjectModel(QuestConversionScoreEvent.name)
     private readonly eventModel: Model<QuestConversionScoreEventDocument>,
     @InjectModel(QuestConversionScoreState.name)
@@ -1105,11 +1096,10 @@ export class QuestProvisionalScoreOperatorRuntime {
       );
     }
     if (manifest.projectionOnlyUsers.length > 0) {
-      const quest = await this.questModel
-        .findById(plan.quest_id, null, {
-          session: session as unknown as MongooseClientSession,
-        })
-        .lean();
+      const quest = await this.evidence.readQuest(
+        plan.quest_id,
+        mongoTokenFor(session as unknown as MongooseClientSession),
+      );
       if (!quest) throw new Error('Quest disappeared before point projection.');
       for (const userId of manifest.projectionOnlyUsers) {
         const projectionCollection = this.db().collection(
@@ -1125,7 +1115,7 @@ export class QuestProvisionalScoreOperatorRuntime {
           { session },
         );
         await this.scoreService.rebuildUserProjectionInSession(
-          quest as Quest & { _id?: unknown },
+          quest as unknown as Quest & { _id?: unknown },
           userId,
           QUEST_SCORE_POLICY_VERSION,
           new Date(),
@@ -1398,10 +1388,10 @@ export class QuestProvisionalScoreOperatorRuntime {
       expectedCompletedAt,
       new Date(),
     );
-    const quest = await this.questModel
-      .findById(manifest.questId)
-      .session(session as unknown as MongooseClientSession)
-      .lean();
+    const quest = await this.evidence.readQuest(
+      manifest.questId,
+      mongoTokenFor(session as unknown as MongooseClientSession),
+    );
     if (!quest) {
       throw new Error('Quest disappeared before reconciliation apply.');
     }
@@ -1509,21 +1499,17 @@ export class QuestProvisionalScoreOperatorRuntime {
   ): Promise<RuntimeCandidate[]> {
     const config = quest.provisional_scoring;
     if (!config) throw new Error('Quest provisional scoring is not activated.');
-    const query = this.conversionModel
-      .find({
-        datetime_conversion: {
-          $gte: new Date(CURRENT_QUEST_SCORE_SCOPE.window_start_at),
-          $lt: new Date(CURRENT_QUEST_SCORE_SCOPE.window_end_exclusive_at),
-        },
-      })
-      .select(
-        '_id conversion_id provider_conversion_id provider_account source network_account user_id conversion_status datetime_conversion currency sale_amount payout merchant_id flagged flag_reason quest_synthetic_reward lifecycle_transition_version updatedAt',
-      )
-      .sort({ datetime_conversion: 1, _id: 1 });
-    if (session) {
-      query.session(session as unknown as MongooseClientSession);
-    }
-    const rows = (await query.lean()) as unknown as SourceConversion[];
+    const rows = (await this.evidence.readWindowConversions(
+      {
+        start: new Date(CURRENT_QUEST_SCORE_SCOPE.window_start_at),
+        endExclusive: new Date(
+          CURRENT_QUEST_SCORE_SCOPE.window_end_exclusive_at,
+        ),
+      },
+      session
+        ? mongoTokenFor(session as unknown as MongooseClientSession)
+        : undefined,
+    )) as unknown as SourceConversion[];
     return rows.map((conversion) => {
       const observedAt = questScoreDurableConversionObservedAt(
         conversion.updatedAt,
@@ -2072,11 +2058,10 @@ export class QuestProvisionalScoreOperatorRuntime {
         db
           .collection('points')
           .findOne({ _id: candidate.legacyPurchasePointId }, { session }),
-        this.questModel
-          .findById(prepared.quest_id, null, {
-            session: session as unknown as MongooseClientSession,
-          })
-          .lean(),
+        this.evidence.readQuest(
+          prepared.quest_id,
+          mongoTokenFor(session as unknown as MongooseClientSession),
+        ),
       ],
     );
     if (preimageState) {
@@ -2110,7 +2095,7 @@ export class QuestProvisionalScoreOperatorRuntime {
       session: session as unknown as MongooseClientSession,
     });
     await this.scoreService.rebuildUserProjectionInSession(
-      quest as Quest & { _id?: unknown },
+      quest as unknown as Quest & { _id?: unknown },
       prepared.user_id,
       prepared.projection_version,
       candidate.observedAt,
