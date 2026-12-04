@@ -214,15 +214,6 @@ test('admin-reads is CI-only: the files admin tests read outside apps/admin ligh
     'apps/app/src/messages/mobile-overlay.en.json',
     'apps/app/src/api/upsizeEndDate.ts',
     'apps/app/src/theme/colorPalettes.ts',
-    // noHardcodedFirebaseSecrets walks apps/*/src; gitleaks covers that walk on every
-    // PR except the app files .gitleaks.toml allowlists, so those are listed.
-    'apps/app/src/auth/pendingReferral.ts',
-    'apps/app/src/pdpa/cookieConsentStorage.ts',
-    // .gitleaks.toml also skips every __tests__ directory, where the secrets test still
-    // reads files not named *.test.* / *.spec.* (#7346 review).
-    'apps/app/src/components/__tests__/fixtures.ts',
-    'apps/api/lib/__tests__/keys.ts',
-    'apps/app/lib/__tests__/keys.ts',
     'docs/design/admin-redesign/guide/tokens.json',
     // iconSweep.guard reads the icon list.
     'docs/design/icon-names.md',
@@ -248,9 +239,18 @@ test('admin-reads is CI-only: the files admin tests read outside apps/admin ligh
   );
   for (const file of [
     'apps/api/test/app.e2e-spec.ts',
-    // The secrets walk alone is left to gitleaks, so other app source does not run the admin suite.
+    // No admin test walks app source: the Google API key walk is a repo-wide check (#7359),
+    // so app source, the app files .gitleaks.toml skips and __tests__ directories do not
+    // run the admin suite (#7360).
     'apps/app/src/theme/appFonts.ts',
     'apps/app/lib/keys.ts',
+    'apps/app/src/api/backendIntegrationScope.ts',
+    'apps/app/src/auth/pendingReferral.ts',
+    'apps/app/src/design/webDesignParity.ts',
+    'apps/app/src/pdpa/cookieConsentStorage.ts',
+    'apps/app/src/components/__tests__/fixtures.ts',
+    'apps/api/lib/__tests__/keys.ts',
+    'apps/app/lib/__tests__/keys.ts',
     'apps/app/app.config.js',
     'docs/migration/money-rule.md',
     'e2e/cross-system/e2e-01-brands.spec.ts',

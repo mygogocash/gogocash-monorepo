@@ -2849,27 +2849,18 @@ export class AdminService {
     // #3107 D3-B follow-up 2: an order whose take-back line is open is marked
     // `partner_reversal_open: true`; its stored status stays approved.
     labelOpenPartnerReversal(allConversions);
-    const [data, counted] = await Promise.all([
-      // this.conversionModel
-      //   .find(filter)
-      //   .skip(skip)
-      //   .limit(limit)
-      //   .sort({ datetime_conversion: -1 })
-      //   .exec(),
-      allConversions,
-      // #3053: count with the rows' own uncast `$match`. `countDocuments`
-      // casts the filter to the schema, so a Conversion ID search counted a
-      // row the list never returned, and a non-numeric one threw a CastError.
-      this.conversionModel
-        .aggregate<{ total: number }>([{ $match: filter }, { $count: 'total' }])
-        .exec(),
-    ]);
+    // #3053: count with the rows' own uncast `$match`. `countDocuments`
+    // casts the filter to the schema, so a Conversion ID search counted a
+    // row the list never returned, and a non-numeric one threw a CastError.
+    const counted = await this.conversionModel
+      .aggregate<{ total: number }>([{ $match: filter }, { $count: 'total' }])
+      .exec();
     const total = counted[0]?.total ?? 0;
 
     const totalPages = Math.ceil(total / limit);
 
     return {
-      data,
+      data: allConversions,
       pagination: {
         page,
         limit,

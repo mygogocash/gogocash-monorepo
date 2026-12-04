@@ -229,6 +229,10 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // #6403 Part 2b-2: one file. The daily points run (TasksService) reads and
   // writes only through DailyPointsPort; the rest of point/ has not moved.
   'point/tasksService.ts',
+  // #6403 Part 12a: one file. The quest media clean-up journal reads and
+  // writes only through QuestMediaCleanupPort; QuestMediaWriteCommand and
+  // Quest are read inside the adapter (#6402 question 2, option A).
+  'point/quest-media-cleanup.service.ts',
   // #6403 Part 9a: one file. Quest-task awards read and write only through
   // QuestTaskAwardsPort. The rest of quest-task-engine/ has not moved, and
   // quest-referral-earnings.service.ts stays founder-locked.
@@ -379,6 +383,12 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // is behind AdminAccountsPort; the note maps belong to the involve module's
   // RejectionReasonService. No named exception.
   'admin/rejection-reasons',
+  // #6402 Part 18: the admin role catalog. AdminRoleService reads and writes
+  // the catalog and the holder counts through AdminRolesPort; only the
+  // adapter holds the AdminRoleRecord and UserAdmin models, and a catalog
+  // change runs on TransactionPort.run. The change's activity row is the one
+  // named exception below.
+  'admin/roles',
   // #6403 Part 4: one file. Registration reads and writes go through
   // AccountRegistrationPort. User stays for the referral helpers, and the
   // compensating path still reads 11000 (the exceptions below). The rest of
@@ -406,8 +416,10 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'quest-provisional-score/quest-prize-confirmation.service.ts',
   'quest-provisional-score/quest-provisional-score.coordinator.ts',
   'quest-provisional-score/quest-provisional-score.worker.ts',
-  // #6403 Part 7: the operator evidence reads. The candidate, reconciliation
-  // and journal slices still use the named exceptions below.
+  // #6403 Part 7: the operator evidence reads. Part 7b-1 moved the quest
+  // reads and the window conversion scan onto the same port. The journal,
+  // cursor, canary write and remaining reconciliation slices still use the
+  // named exceptions below.
   'quest-provisional-score/quest-provisional-score.operator-runtime.ts',
   // #6402 Part 17: one file and one folder. The admin invite and password
   // reset service reads and writes the admin accounts, the invite and reset
@@ -726,6 +738,13 @@ export const EXCEPTIONS = Object.freeze([
     ticket: '#6402',
     why: "Changing one's own password writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the transaction of the password write. The admin activity module moves behind the layer in #6402 Part 3.",
   },
+  // #6402 Part 18
+  {
+    file: 'admin/roles/admin-role.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6402',
+    why: "Creating, editing or deleting a custom role writes its activity event through the controller's recorder, AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the transaction of the catalog change (recordIn). The admin activity module moves behind the layer in #6402 Part 3.",
+  },
   // #6398 Part 7 PR B: chain claims stay on PartnerChainClaim until a follow-on
   // part extends PartnerPort (Plan: four registry/ingest models only).
   {
@@ -791,18 +810,6 @@ export const EXCEPTIONS = Object.freeze([
     call: 'getConnectionToken()',
     ticket: '#6403',
     why: 'The operator CLI still opens and ends its own MongoDB sessions through the exported context.',
-  },
-  {
-    file: 'quest-provisional-score/quest-provisional-score.operator-runtime.ts',
-    call: '@InjectModel(Quest.name)',
-    ticket: '#6403',
-    why: 'The apply and reconciliation quest checks and canary still use their original model queries.',
-  },
-  {
-    file: 'quest-provisional-score/quest-provisional-score.operator-runtime.ts',
-    call: '@InjectModel(Conversion.name)',
-    ticket: '#6403',
-    why: 'Conversion candidate selection stays on the model until its own slice.',
   },
   {
     file: 'quest-provisional-score/quest-provisional-score.operator-runtime.ts',
