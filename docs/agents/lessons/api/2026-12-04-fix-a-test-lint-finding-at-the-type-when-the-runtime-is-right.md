@@ -1,0 +1,5 @@
+# Fix a test's lint finding at the type when the runtime is right
+
+- Lesson: When `no-misused-promises` or `no-floating-promises` flags test code whose runtime behaviour is right, fix the type the rule reads, not the behaviour. `jest.fn(f)` on an overloaded `f` takes the last overload (bcrypt's callback form of `hash`, which returns void): pass a typed arrow. An array literal of objects with no declared type can take its first element's `() => void` member: declare the callback's return type (`: Step[]`). `.finally()` types its callback as returning void, although it waits for a returned promise: use try/finally in an async hook. A cast such as `callback as never` can pick another overload (pg's promise form of `query`): drop it. A test double that spreads a thenable copies its `then`: name `exec` and `then`. node:test's `test()` returns a promise that is fulfilled even when the test fails: `void test(...)`.
+- Why: 16 of the 58 findings in the api's tests outside the founder-locked set were of this kind. The fix keeps each test's behaviour, and the rule still guards the code against a real unhandled promise.
+- Source: #7420 (Part 5b, area 2)
