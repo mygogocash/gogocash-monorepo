@@ -70,7 +70,14 @@ type HitBucket = { _id: string; hits: number[]; expiresAt: Date };
 // The service's wildcard import retains the function captured at load time.
 jest.mock('bcrypt', () => {
   const bcrypt = jest.requireActual<typeof import('bcrypt')>('bcrypt');
-  return { ...bcrypt, hash: jest.fn(bcrypt.hash) };
+  // A typed arrow picks the promise overload of hash. jest.fn(bcrypt.hash)
+  // infers the last overload, the callback form that returns void.
+  return {
+    ...bcrypt,
+    hash: jest.fn((value: string, rounds: number) =>
+      bcrypt.hash(value, rounds),
+    ),
+  };
 });
 
 const bcrypt = require('bcrypt') as Pick<

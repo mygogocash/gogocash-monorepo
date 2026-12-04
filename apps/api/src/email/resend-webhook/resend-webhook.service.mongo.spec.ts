@@ -148,8 +148,6 @@ describeLocalMongo(
         provider_message_id: 'ops-message-1',
       });
       service = new ResendWebhookService(
-        notifications,
-        opsAlerts,
         new MongoResendWebhookAdapter(inbox, notifications, opsAlerts),
         new Resend('re_test_local_key') as unknown as ResendLike,
         // #5724 slice 3.2: the hard bounce marks no one here (no such member);

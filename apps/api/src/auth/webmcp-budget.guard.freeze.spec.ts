@@ -73,7 +73,7 @@ describe('WebMcpBudgetGuard while the write freeze is on', () => {
     it.each(['POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', undefined])(
       'still counts an agent %s (writes are refused earlier, by the gate)',
       (method) => {
-        guard().canActivate(ctx(method));
+        expect(guard().canActivate(ctx(method))).toBe(true);
         expect(tryConsume).toHaveBeenCalledTimes(1);
       },
     );
@@ -89,8 +89,8 @@ describe('WebMcpBudgetGuard while the write freeze is on', () => {
       });
 
       it('counts an agent GET and HEAD as today', () => {
-        guard().canActivate(ctx('GET'));
-        guard().canActivate(ctx('HEAD'));
+        expect(guard().canActivate(ctx('GET'))).toBe(true);
+        expect(guard().canActivate(ctx('HEAD'))).toBe(true);
         expect(tryConsume).toHaveBeenCalledTimes(2);
         expect(tryConsume).toHaveBeenCalledWith(
           expect.stringContaining('webmcp::/admin/missing-orders::'),

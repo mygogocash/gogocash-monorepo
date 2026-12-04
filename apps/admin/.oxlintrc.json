@@ -1,5 +1,11 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
+  // A plugins list replaces oxlint's default set, so the four defaults are
+  // listed with react. Each plugin also turns on its correctness rules as
+  // warnings, and lint:ci's --deny-warnings fails on any warning. For react
+  // that is more than the contract below: jsx-key, no-children-prop, use-memo
+  // and the rest (`npx oxlint --print-config` lists them).
+  "plugins": ["eslint", "typescript", "unicorn", "oxc", "react"],
   "ignorePatterns": [
     ".next/**",
     "node_modules/**",
@@ -15,6 +21,41 @@
         "argsIgnorePattern": "^_",
         "varsIgnorePattern": "^_"
       }
-    ]
-  }
+    ],
+    // The React contract that ESLint's lint:react-contract enforced until #7420.
+    // src/lib/lintContract.test.ts proves each rule still fails its fixture.
+    // purity also flags a bare new Date(), which ESLint's port did not: admin
+    // runs no React Compiler, so a clock read during render is not cached, and
+    // each read admin keeps carries a disable comment with its reason, or, in
+    // a founder-locked file, the override below.
+    "react/purity": "error",
+    "react/refs": "error",
+    "react/set-state-in-effect": "error",
+    "react/static-components": "error",
+    // In oxlint's pedantic group, so it is off unless named.
+    "react-hooks/rules-of-hooks": "error",
+    // React rules with findings on main, off so `oxlint --deny-warnings src`
+    // passes. exhaustive-deps had 37: src/redesign/ui/hookDeps.guard.test.ts
+    // still fails on a missing dependency under src/redesign.
+    "react-hooks/exhaustive-deps": "off",
+    "react/preserve-manual-memoization": "off",
+    "react/immutability": "off"
+  },
+  "overrides": [
+    {
+      // Founder-locked files, so #7420 leaves them unedited. BonusPeriodSection
+      // matches **/referral/**. MemberReferralsPage matches **/*referral* once
+      // case is ignored; scripts/risk-tier.mjs matches case-sensitively and
+      // misses it (lesson 2026-11-11). Each has one purity finding that reads
+      // the clock on purpose: BonusPeriodSection's `now: new Date()`, and the
+      // `new Date()` that MemberReferralsPage counts its joined-date filter
+      // back from. A line directive can replace this override in the next
+      // founder-reviewed PR in each file.
+      "files": [
+        "src/components/referral/BonusPeriodSection.tsx",
+        "src/redesign/member/MemberReferralsPage.tsx"
+      ],
+      "rules": { "react/purity": "off" }
+    }
+  ]
 }

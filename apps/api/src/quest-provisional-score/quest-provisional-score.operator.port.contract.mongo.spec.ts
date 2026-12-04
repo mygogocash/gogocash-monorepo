@@ -1,6 +1,16 @@
 import mongoose, { type Connection, type Model } from 'mongoose';
 import { mongoTokenFor } from 'src/data-access/transaction.mongo.adapter';
 import {
+  Quest,
+  QuestSchema,
+  type QuestDocument,
+} from 'src/point/schemas/quest.schema';
+import {
+  Conversion,
+  ConversionSchema,
+  type ConversionDocument,
+} from 'src/withdraw/schemas/conversion.schema';
+import {
   localMongoDatabaseUri,
   optionalLocalMongoUri,
 } from 'src/test-support/local-mongo-uri';
@@ -22,6 +32,8 @@ const describeMongo = baseUri ? describe : describe.skip;
 describeMongo('operator evidence on a MongoDB replica set', () => {
   let connection: Connection;
   let projection: Model<QuestUserScoreProjection>;
+  let quests: Model<QuestDocument>;
+  let conversions: Model<ConversionDocument>;
   let broken: MongoQuestProvisionalScoreOperatorAdapter;
 
   beforeAll(async () => {
@@ -41,6 +53,11 @@ describeMongo('operator evidence on a MongoDB replica set', () => {
     );
     await projection.createCollection();
     await projection.createIndexes();
+    quests = connection.model<QuestDocument>(Quest.name, QuestSchema);
+    conversions = connection.model<ConversionDocument>(
+      Conversion.name,
+      ConversionSchema,
+    );
     for (const name of Object.values(OPERATOR_EVIDENCE_COLLECTIONS)) {
       if (name !== projection.collection.name) {
         await connection.db!.createCollection(name);
@@ -56,6 +73,8 @@ describeMongo('operator evidence on a MongoDB replica set', () => {
         QuestUserScoreProjection.name,
         QuestUserScoreProjectionSchema,
       ),
+      disconnected.model<QuestDocument>(Quest.name, QuestSchema),
+      disconnected.model<ConversionDocument>(Conversion.name, ConversionSchema),
     );
     await disconnected.close();
   });
@@ -71,7 +90,12 @@ describeMongo('operator evidence on a MongoDB replica set', () => {
 
   describeOperatorEvidenceContract('MongoDB', () => ({
     port: () =>
-      new MongoQuestProvisionalScoreOperatorAdapter(connection, projection),
+      new MongoQuestProvisionalScoreOperatorAdapter(
+        connection,
+        projection,
+        quests,
+        conversions,
+      ),
     reset: async () => {
       for (const key of Object.keys(
         OPERATOR_EVIDENCE_COLLECTIONS,

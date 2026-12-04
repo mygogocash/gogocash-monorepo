@@ -43,6 +43,7 @@ import {
   REAUTH_PROOF_TTL_MS,
   ReauthProofSchema,
 } from './schemas/reauth-proof.schema';
+import { thrownBy } from 'src/test-support/thrown-by';
 
 /**
  * #3664 — changing an email: step 1 proves it is the member (the account's
@@ -1418,12 +1419,9 @@ describe('email-change routes: wiring and rate limits (#3664)', () => {
       for (let call = 0; call < max; call += 1) {
         expect(guard.canActivate(context(MEMBER_A.toHexString()))).toBe(true);
       }
-      let limited: unknown;
-      try {
-        guard.canActivate(context(MEMBER_A.toHexString()));
-      } catch (error) {
-        limited = error;
-      }
+      const limited = thrownBy(() =>
+        guard.canActivate(context(MEMBER_A.toHexString())),
+      );
       expect(limited).toBeInstanceOf(HttpException);
       expect((limited as HttpException).getStatus()).toBe(429);
       // Another member behind the same address keeps their own budget.

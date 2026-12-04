@@ -33,10 +33,16 @@ alias pair — see below.
 > `apps/admin/src/lib/next-typescript-compat.test.ts` fails if either drifts:
 > TS 7 without the flag is the broken build the old pin existed to prevent.
 >
-> Admin therefore keeps its ESLint config. oxlint 1.75.0 does not implement
-> `react-hooks/purity`, `/refs`, `/set-state-in-effect` or
-> `/static-components`, so removing it would lose four working checks for no
-> gain.
+> Admin kept an ESLint config for four React rules that oxlint 1.75.0 did not
+> implement: `react-hooks/purity`, `/refs`, `/set-state-in-effect` and
+> `/static-components`.
+>
+> **Superseded, 2026-12-03 (#7420).** oxlint 1.95.0 implements all four, so
+> admin no longer runs ESLint or installs `eslint`. `apps/admin/.oxlintrc.json`
+> turns them on as `react/*` rules, with `react-hooks/rules-of-hooks`, and
+> `apps/admin/src/lib/lintContract.test.ts` proves that each one still fails
+> its fixture. `@typescript-eslint/parser` stays: admin's redesign guard
+> script and three tests parse TSX with it.
 
 ## Consequence
 
