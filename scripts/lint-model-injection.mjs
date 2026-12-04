@@ -404,8 +404,10 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'quest-provisional-score/quest-prize-confirmation.service.ts',
   'quest-provisional-score/quest-provisional-score.coordinator.ts',
   'quest-provisional-score/quest-provisional-score.worker.ts',
-  // #6403 Part 7: the operator evidence reads. The candidate, reconciliation
-  // and journal slices still use the named exceptions below.
+  // #6403 Part 7: the operator evidence reads. Part 7b-1 moved the quest
+  // reads and the window conversion scan onto the same port. The journal,
+  // cursor, canary write and remaining reconciliation slices still use the
+  // named exceptions below.
   'quest-provisional-score/quest-provisional-score.operator-runtime.ts',
   // #6402 Part 17: one file and one folder. The admin invite and password
   // reset service reads and writes the admin accounts, the invite and reset
@@ -789,18 +791,6 @@ export const EXCEPTIONS = Object.freeze([
     call: 'getConnectionToken()',
     ticket: '#6403',
     why: 'The operator CLI still opens and ends its own MongoDB sessions through the exported context.',
-  },
-  {
-    file: 'quest-provisional-score/quest-provisional-score.operator-runtime.ts',
-    call: '@InjectModel(Quest.name)',
-    ticket: '#6403',
-    why: 'The apply and reconciliation quest checks and canary still use their original model queries.',
-  },
-  {
-    file: 'quest-provisional-score/quest-provisional-score.operator-runtime.ts',
-    call: '@InjectModel(Conversion.name)',
-    ticket: '#6403',
-    why: 'Conversion candidate selection stays on the model until its own slice.',
   },
   {
     file: 'quest-provisional-score/quest-provisional-score.operator-runtime.ts',
