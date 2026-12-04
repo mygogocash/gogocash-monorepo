@@ -121,7 +121,6 @@ import { UserAdmin } from './user-admin/schemas/user-admin.schema';
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 const describeLocalMongo = baseMongoUri ? describe : describe.skip;
 
-const NAME = 'admin-money-b';
 /** 12:00 on 15 Nov 2026 in Bangkok; a step's clock adds its number in minutes. */
 const STEP_BASE = new Date('2026-11-15T05:00:00.000Z');
 /** The read events' TTL index on `admin_activity_events`. */
@@ -131,7 +130,7 @@ const SERVICE_CALL_DIR = path.join(
   '..',
   'test-support',
   'recorded',
-  NAME,
+  'admin-money-b',
   'add-manual-conversion',
 );
 
@@ -847,36 +846,40 @@ describeLocalMongo(
       failures: failures.source,
     };
 
-    const { replay, connection, nestApp } = useAdminSlice(NAME, baseMongoUri!, {
-      module: AdminOfferRoutesRecordedModule,
-      guards: [
-        AuthAdminGuard,
-        AdminForwarderGuard,
-        RateLimitGuard,
-        WebMcpBudgetGuard,
-      ],
-      user: caller,
-      standIns: [[MediaModule, MoneyRoutesMediaStandInModule]],
-      providers: [
-        [ConversionIngestService, ingestProxy],
-        [JobService, jobStandIn],
-      ],
-      bootstrapWork: [[CountriesService.prototype, 'seedCompiledCountries']],
-      env: {
-        JWT_ADMIN_SECRET: 'recorded-secret',
-        R2_PUBLIC_BASE_URL: 'https://media.example.invalid',
-        R2_TRUSTED_EXTRA_ORIGINS: undefined,
-        RAILWAY_ENVIRONMENT_NAME: undefined,
-        MAINTENANCE_WRITES_FROZEN_ENABLED: undefined,
-        // On (the default): only the exact word `false` stops a re-read.
-        INVOLVE_RECONCILIATION_ENABLED: undefined,
-        [CONVERSION_MERCHANT_ORDER_CLAIMS_READY_FLAG]: undefined,
+    const { replay, connection, nestApp } = useAdminSlice(
+      'admin-money-b',
+      baseMongoUri!,
+      {
+        module: AdminOfferRoutesRecordedModule,
+        guards: [
+          AuthAdminGuard,
+          AdminForwarderGuard,
+          RateLimitGuard,
+          WebMcpBudgetGuard,
+        ],
+        user: caller,
+        standIns: [[MediaModule, MoneyRoutesMediaStandInModule]],
+        providers: [
+          [ConversionIngestService, ingestProxy],
+          [JobService, jobStandIn],
+        ],
+        bootstrapWork: [[CountriesService.prototype, 'seedCompiledCountries']],
+        env: {
+          JWT_ADMIN_SECRET: 'recorded-secret',
+          R2_PUBLIC_BASE_URL: 'https://media.example.invalid',
+          R2_TRUSTED_EXTRA_ORIGINS: undefined,
+          RAILWAY_ENVIRONMENT_NAME: undefined,
+          MAINTENANCE_WRITES_FROZEN_ENABLED: undefined,
+          // On (the default): only the exact word `false` stops a re-read.
+          INVOLVE_RECONCILIATION_ENABLED: undefined,
+          [CONVERSION_MERCHANT_ORDER_CLAIMS_READY_FLAG]: undefined,
+        },
+        mongo: { monitorCommands: true },
+        // The audit rows are read by `rows`, through the second connection.
+        newRowsIn: [],
+        effects,
       },
-      mongo: { monitorCommands: true },
-      // The audit rows are read by `rows`, through the second connection.
-      newRowsIn: [],
-      effects,
-    });
+    );
     booted = connection;
 
     const serviceReplay = recordedServiceCalls(SERVICE_CALL_DIR, { effects });
