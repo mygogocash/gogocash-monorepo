@@ -49,6 +49,7 @@ import { describeError } from "../ui/errorCases";
 import { isRefusal } from "../ui/refusal";
 import { nextStageChangeAt } from "../rank-prizes/rankPrizesModel";
 import EditQuestReadAgain from "./EditQuestReadAgain";
+import EditQuestRewardsStep from "./EditQuestRewards";
 import EditQuestTasksStep, { EDIT_QUEST_WRITES } from "./EditQuestTasks";
 import {
   unreadWords,
@@ -376,7 +377,7 @@ export default function EditQuestPage({ questId }: { questId: string }) {
       record={quest?.name?.trim() || null}
       icon="grid"
       tile="gold"
-      subtitle="The quest's name, card lines, dates, pictures and tasks."
+      subtitle="The quest's name, card lines, dates, pictures, tasks and rewards."
     />
   );
 
@@ -565,6 +566,21 @@ export default function EditQuestPage({ questId }: { questId: string }) {
             !capsMissing
           }
           locks={tasksLocks(capsQ.data?.capabilities)}
+        />
+        <EditQuestRewardsStep
+          key={`rewards-${quest._id}`}
+          quest={quest}
+          editable={
+            mayWrite &&
+            listFresh &&
+            !capsPending &&
+            capsError === null &&
+            !capsMissing
+          }
+          capabilities={capsQ.data?.capabilities}
+          revisionsEnabled={
+            capsQ.data?.revision_workflow?.workflow_enabled === true
+          }
         />
       </>
     );

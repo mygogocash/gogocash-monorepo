@@ -60,15 +60,15 @@ describe("/quest/<id>/edit: the design-mix switch", () => {
     expect(screen.queryByTestId("edit-quest-redesign")).toBeNull();
   });
 
-  it('given "all" > still the classic page, until every step has landed', async () => {
+  it('given "all" > the redesigned page, now that every step has landed', async () => {
     vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "all");
     const ui = await EditQuestRoute({
       params: Promise.resolve({ questId: "q42" }),
       searchParams: Promise.resolve({}),
     });
     render(ui);
-    expect(screen.getByTestId("edit-quest-classic")).toBeTruthy();
-    expect(screen.queryByTestId("edit-quest-redesign")).toBeNull();
+    expect(screen.getByTestId("edit-quest-redesign")).toBeTruthy();
+    expect(screen.queryByTestId("edit-quest-classic")).toBeNull();
   });
 
   it('given "none" with it > the classic page', async () => {

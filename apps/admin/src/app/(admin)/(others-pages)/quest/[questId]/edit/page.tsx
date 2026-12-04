@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import QuestSubNav from "@/components/quest/QuestSubNav";
-import { isAdminDesignMixNamed } from "@/config/adminDesignMix";
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
 import {
   awaitPageDynamicProps,
   type DefaultAppPageProps,
@@ -26,10 +26,9 @@ export default async function EditQuestRoute(props: DefaultAppPageProps) {
   const questId = Array.isArray(rawQuestId)
     ? (rawQuestId[0] ?? "")
     : (rawQuestId ?? "");
-  // Leftover-pages canvas board 4, behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=edit-quest.
-  // Named only, not through "all", until the Rewards step lands: a build with
-  // "all" keeps the classic page, Tasks and Rewards included.
-  if (isAdminDesignMixNamed("edit-quest")) {
+  // Leftover-pages canvas board 4, behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=edit-quest:
+  // General, Tasks and Rewards.
+  if (isAdminDesignMixOn("edit-quest")) {
     return <EditQuestPage questId={questId} />;
   }
 
