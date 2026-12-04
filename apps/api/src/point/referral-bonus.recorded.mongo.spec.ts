@@ -1,3 +1,5 @@
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+
 import { Logger } from '@nestjs/common';
 import mongoose, { Types, type Connection, type Model } from 'mongoose';
 
@@ -397,15 +399,19 @@ function normalize(
   );
 }
 
-/** One driver command, its full wire body without the session fields. */
-function wireCommand(
+/** The collection a driver command names, or the transaction marker. */
+function commandCollection(
   commandName: string,
   command: Record<string, unknown>,
-): unknown[] {
+): string | undefined {
   const ends =
     commandName === 'commitTransaction' || commandName === 'abortTransaction';
   const collection = ends ? TRANSACTION : command[commandName];
-  if (typeof collection !== 'string') return [];
+  return typeof collection === 'string' ? collection : undefined;
+}
+
+/** A command's body without the session fields, which change on every run. */
+function withoutSession(command: Record<string, unknown>) {
   const {
     $db: _database,
     $clusterTime: _clusterTime,
@@ -414,13 +420,212 @@ function wireCommand(
     recoveryToken: _recoveryToken,
     ...body
   } = command;
+  return body;
+}
+
+/** One driver command, its full wire body without the session fields. */
+function wireCommand(
+  commandName: string,
+  command: Record<string, unknown>,
+): unknown[] {
+  const collection = commandCollection(commandName, command);
+  if (collection === undefined) return [];
   const { BSON } = mongoose.mongo;
   const wire = BSON.deserialize(
-    BSON.serialize(body, { ignoreUndefined: false }),
+    BSON.serialize(withoutSession(command), { ignoreUndefined: false }),
   );
   return [
     { collection, command: commandName, body: BSON.EJSON.serialize(wire) },
   ];
+}
+
+/**
+ * The BSON type manifest (#7541 CR1). The recordings are relaxed JSON, where a
+ * Double, an Int32 and an Int64 of one value read the same, so a writer that
+ * changes the type of any field is invisible to them. Each step also reduces
+ * the commands the code sends and the rows it stores to a map of field path to
+ * BSON type, read without promotion, and compares it with this file. The
+ * default run only compares, and a missing file fails; `RECORD_BSON_TYPES=1`
+ * writes the file from the unchanged code and never overwrites it.
+ */
+const BSON_TYPES = `${__dirname}/referral-bonus.recorded.bson-types.json`;
+const RECORD_BSON_TYPES = process.env.RECORD_BSON_TYPES === '1';
+
+/** A field path and its BSON type; two types seen at one path read `A|B`. */
+type TypeMap = Record<string, string>;
+type CommandTypes = { collection: string; command: string; types: TypeMap };
+type StepTypes = {
+  commands: CommandTypes[];
+  rows: Record<string, TypeMap[]>;
+};
+
+function collectTypes(
+  value: unknown,
+  path: string,
+  seen: Map<string, Set<string>>,
+): void {
+  const add = (type: string) => {
+    const types = seen.get(path) ?? new Set<string>();
+    types.add(type);
+    seen.set(path, types);
+  };
+  if (value === null || value === undefined) return add('null');
+  if (Array.isArray(value)) {
+    add('array');
+    for (const entry of value) collectTypes(entry, `${path}[]`, seen);
+    return;
+  }
+  if (value instanceof Date) return add('date');
+  if (typeof value === 'object') {
+    const bsonType = (value as { _bsontype?: string })._bsontype;
+    if (bsonType) return add(bsonType);
+    add('object');
+    for (const [key, entry] of Object.entries(value)) {
+      collectTypes(entry, path ? `${path}.${key}` : key, seen);
+    }
+    return;
+  }
+  if (typeof value === 'number') {
+    throw new Error(`A number was promoted, so its BSON type is lost: ${path}`);
+  }
+  add(typeof value);
+}
+
+/** `value`'s field paths and BSON types, in the order of the paths. */
+function typeMap(value: unknown): TypeMap {
+  const seen = new Map<string, Set<string>>();
+  collectTypes(value, '', seen);
+  return Object.fromEntries(
+    [...seen]
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([path, types]) => [path || '.', [...types].sort().join('|')]),
+  );
+}
+
+/** Each entry once, in the order of its JSON text, so a replay compares sets. */
+function uniqueByText<T>(entries: readonly T[]): T[] {
+  const byText = new Map(
+    entries.map((entry) => [JSON.stringify(entry), entry]),
+  );
+  return [...byText]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([, entry]) => entry);
+}
+
+/** The BSON types of every command a step sends to a watched collection. */
+function commandTypeLog(client: ReturnType<Connection['getClient']>) {
+  const { BSON } = mongoose.mongo;
+  const names = new Set<string>([...WATCHED, TRANSACTION]);
+  const sent: CommandTypes[] = [];
+  const listener = (event: {
+    commandName: string;
+    command: Record<string, unknown>;
+  }) => {
+    const collection = commandCollection(event.commandName, event.command);
+    if (collection === undefined || !names.has(collection)) return;
+    const raw = BSON.deserialize(
+      BSON.serialize(withoutSession(event.command), { ignoreUndefined: false }),
+      { promoteValues: false, promoteLongs: false },
+    );
+    sent.push({
+      collection,
+      command: event.commandName,
+      types: typeMap(raw),
+    });
+  };
+  client.on('commandStarted', listener);
+  return {
+    stop(): CommandTypes[] {
+      client.off('commandStarted', listener);
+      return uniqueByText(sent);
+    },
+  };
+}
+
+function readTypeManifest(): Record<string, StepTypes> {
+  if (!existsSync(BSON_TYPES)) {
+    throw new Error(
+      `No BSON type manifest at ${BSON_TYPES}. Write it on the unchanged code: RECORD_BSON_TYPES=1 npm run test:mongo -w gogocash-api -- src/point/referral-bonus.recorded.mongo.spec.ts`,
+    );
+  }
+  return JSON.parse(readFileSync(BSON_TYPES, 'utf8'));
+}
+
+/** Compares one step's BSON types with the manifest, naming the step. */
+function checkStepTypes(name: string, actual: StepTypes): void {
+  const expected = readTypeManifest()[name];
+  if (!expected) {
+    throw new Error(
+      `The BSON type manifest ${BSON_TYPES} has no entry for step ${name}.`,
+    );
+  }
+  try {
+    expect(JSON.parse(JSON.stringify(actual))).toStrictEqual(expected);
+  } catch (error) {
+    throw new Error(
+      `The BSON types of step ${name} differ from the manifest ${BSON_TYPES}:\n${(error as Error).message}`,
+    );
+  }
+}
+
+/** One map to a line, so each pinned shape is one line of the file. */
+function manifestText(value: unknown, indent = ''): string {
+  const inner = `${indent}  `;
+  if (Array.isArray(value)) {
+    if (value.length === 0) return '[]';
+    return `[\n${value.map((entry) => `${inner}${manifestText(entry, inner)}`).join(',\n')}\n${indent}]`;
+  }
+  if (value && typeof value === 'object') {
+    const entries = Object.entries(value);
+    if (entries.length === 0) return '{}';
+    if (entries.every(([, entry]) => typeof entry === 'string')) {
+      return JSON.stringify(value);
+    }
+    return `{\n${entries
+      .map(
+        ([key, entry]) =>
+          `${inner}${JSON.stringify(key)}: ${manifestText(entry, inner)}`,
+      )
+      .join(',\n')}\n${indent}}`;
+  }
+  return JSON.stringify(value);
+}
+
+/**
+ * The end of the suite. With `RECORD_BSON_TYPES=1` it writes the manifest
+ * (never over an existing one) when every recorded step ran; otherwise it
+ * fails a manifest entry no recorded step owns, unless the run is narrowed.
+ */
+function finishTypes(
+  pinned: ReadonlyMap<string, StepTypes>,
+  steps: ReadonlySet<string>,
+  filter: string | undefined,
+): void {
+  if (RECORD_BSON_TYPES) {
+    const all = readdirSync(RECORDINGS)
+      .filter((file) => file.endsWith('.json'))
+      .map((file) => file.replace(/\.json$/, ''))
+      .sort();
+    if (filter || [...pinned.keys()].sort().join('\n') !== all.join('\n')) {
+      throw new Error(
+        'RECORD_BSON_TYPES=1 writes the manifest from a run of every recorded step; this run was narrowed or missed one.',
+      );
+    }
+    const manifest = Object.fromEntries(
+      all.map((name) => [name, pinned.get(name)]),
+    );
+    writeFileSync(BSON_TYPES, `${manifestText(manifest)}\n`, { flag: 'wx' });
+    return;
+  }
+  if (filter) return;
+  const orphans = Object.keys(readTypeManifest()).filter(
+    (name) => !steps.has(name),
+  );
+  if (orphans.length > 0) {
+    throw new Error(
+      `The BSON type manifest has entries no step replayed: ${orphans.join(', ')}. A step was dropped or renamed: change the manifest in the same change.`,
+    );
+  }
 }
 
 /** Calls to the stand-ins a step passes in, in call order. */
@@ -508,6 +713,8 @@ describeMongo(
     let activityModel: Model<AdminActivityEvent>;
     let programme: ReferralProgrammeService;
     const labels = new Map<string, string>();
+    const pinned = new Map<string, StepTypes>();
+    const steps = new Set<string>();
     const store = () => connection.db!;
     const calls = callLog();
 
@@ -525,6 +732,20 @@ describeMongo(
             ] as const,
         ),
       );
+    }
+
+    /** Each watched collection's stored rows as BSON types, read unpromoted. */
+    async function storedTypes(): Promise<Record<string, TypeMap[]>> {
+      const out: Record<string, TypeMap[]> = {};
+      for (const name of WATCHED) {
+        const stored = await store()
+          .collection(name)
+          .find({}, { promoteValues: false, promoteLongs: false })
+          .sort({ _id: 1 })
+          .toArray();
+        if (stored.length > 0) out[name] = uniqueByText(stored.map(typeMap));
+      }
+      return out;
     }
 
     /** Names each row the server minted by its natural key. */
@@ -752,12 +973,14 @@ describeMongo(
 
     afterAll(() =>
       tearDown({
-        check: () =>
+        check: () => {
           checkEveryStepReplayed(
             recorded.unreplayed(),
             RECORDINGS,
             jestRunFilter(),
-          ),
+          );
+          finishTypes(pinned, steps, jestRunFilter());
+        },
         rival,
         connection,
       }),
@@ -826,7 +1049,27 @@ describeMongo(
       prepare?: () => Promise<void>,
     ) {
       it(name, async () => {
-        await recorded(name, call, run, prepare);
+        steps.add(name);
+        let sent: CommandTypes[] = [];
+        await recorded(
+          name,
+          call,
+          async () => {
+            // Listens only while the call runs, as the command log does. The
+            // rows are read after the step: a read inside it would be one of
+            // the commands the recording lists.
+            const commands = commandTypeLog(connection.getClient());
+            try {
+              return await run();
+            } finally {
+              sent = commands.stop();
+            }
+          },
+          prepare,
+        );
+        const actual = { commands: sent, rows: await storedTypes() };
+        if (RECORD_BSON_TYPES) pinned.set(name, actual);
+        else checkStepTypes(name, actual);
       });
     }
 
