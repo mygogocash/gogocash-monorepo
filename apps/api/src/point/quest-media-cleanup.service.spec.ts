@@ -113,7 +113,7 @@ describe('QuestMediaCleanupService', () => {
       media as never,
     );
 
-    await service.onModuleInit();
+    service.onModuleInit();
 
     await service.runForKey(row.cleanup_key);
 

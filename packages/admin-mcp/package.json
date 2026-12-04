@@ -22,7 +22,8 @@
     "worker:deploy": "npx wrangler@4 deploy --config wrangler.jsonc",
     "test": "npm run build && node --test dist/*.test.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "lint": "oxlint --deny-warnings ."
+    "lint": "oxlint --deny-warnings .",
+    "lint:ci": "oxlint --deny-warnings ."
   },
   "dependencies": {
     "@cloudflare/workers-oauth-provider": "^1.2.4",
