@@ -964,9 +964,8 @@ export class OfferService implements OnApplicationBootstrap {
 
   /**
    * The linked brands' names for the customer-facing coupon names (#6463
-   * Part 13) and the claim form's brand options (#6463 Part 18). `Brand` is
-   * owned by #6464 and read in the offer module's own adapter (#6402
-   * question 2, option A).
+   * Part 13) and the claim form's brand options (#6463 Part 18). The lookup
+   * delegates to BrandReadPort (#6464 Part 21).
    */
   @Inject(BrandNameLookupPort)
   private readonly brandNames!: BrandNameLookupPort;

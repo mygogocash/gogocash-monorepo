@@ -5,7 +5,7 @@ import { OfferService } from './offer.service';
 import { OfferController } from './offer.controller';
 import { MongooseModule } from '@nestjs/mongoose';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
-import { Brand, BrandSchema } from 'src/brand/schemas/brand.schema';
+import { BrandReadModule } from 'src/brand/brand-read.module';
 import { Deeplink, DeeplinkSchema } from 'src/involve/schemas/deeplink.schema';
 import {
   TrackingTap,
@@ -123,12 +123,12 @@ import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.ada
     // TasksService (the offer-sync cron) injects OfferPendingReviewAlertService.
     OpsAlertModule,
     CountriesModule,
+    BrandReadModule,
     // The member check of `POST /offer/my-offers` reads through UserReadPort
     // (#6463 Part 11, #6399 Part 0).
     UserDataModule,
     MongooseModule.forFeature([
       { name: Offer.name, schema: OfferSchema },
-      { name: Brand.name, schema: BrandSchema },
       {
         name: Deeplink.name,
         schema: DeeplinkSchema,

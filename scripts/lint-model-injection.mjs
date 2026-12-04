@@ -490,10 +490,11 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // through the offer ports (the browse, catalogue, category, coupon,
   // favorite, public CMS, search catalogue, storage, create, delete and
   // missing-order claim ports, the brand name lookup, the cashback-allowed,
-  // top-brand and coupon insight ports, and the home feed). Brand, Deeplink,
-  // User, Quest, Conversion, TrackingTap, InvolveCampaign, FeaturedSearchTerm,
-  // SearchBoostRule and SearchBlacklist are read only inside the offer
-  // adapters (#6402 question 2, option A), so they take no named exception.
+  // top-brand and coupon insight ports, and the home feed). Brand reads use
+  // BrandReadPort (#6464 Part 21). Deeplink, User, Quest, Conversion,
+  // TrackingTap, InvolveCampaign, FeaturedSearchTerm, SearchBoostRule and
+  // SearchBlacklist are read inside the offer adapters (#6402 question 2,
+  // option A), so they take no named exception.
   // The one exception is the coupon activity bridge, below.
   'offer',
 ]);

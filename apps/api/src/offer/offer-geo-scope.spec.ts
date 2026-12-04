@@ -1,4 +1,5 @@
 import { ForbiddenException } from '@nestjs/common';
+import { MongoBrandReadAdapter } from 'src/brand/brand-read.mongo.adapter';
 
 import {
   ADMIN_GEO_OUT_OF_SCOPE,
@@ -64,7 +65,9 @@ function makeOfferService(
       (over.offerModel ?? {}) as never,
     ),
     transactions: new MongoTransactionAdapter({} as never),
-    brandNames: new MongoBrandNameLookupAdapter({} as never),
+    brandNames: new MongoBrandNameLookupAdapter(
+      MongoBrandReadAdapter.forPublicReads({} as never),
+    ),
     offerCreate: new MongoOfferCreateAdapter((over.offerModel ?? {}) as never),
   });
   return service;
