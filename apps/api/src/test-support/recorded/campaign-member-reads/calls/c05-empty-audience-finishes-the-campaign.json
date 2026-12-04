@@ -1,0 +1,47 @@
+{
+  "call": {
+    "method": "drainOne",
+    "outbox": {
+      "_id": "64b205000000000000000005",
+      "campaign_id": "64b203000000000000000005",
+      "send_token": "recorded-send-5",
+      "batch_number": 1,
+      "idempotency_key": "64b203000000000000000005:recorded-send-5:start",
+      "status": "retryable",
+      "attempts": 0,
+      "available_at": "2026-11-15T04:00:00.000Z",
+      "createdAt": "2026-11-15T04:00:00.000Z",
+      "updatedAt": "2026-11-15T04:00:00.000Z"
+    }
+  },
+  "output": true,
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "market": "MY",
+          "disabled": {
+            "$ne": true
+          },
+          "anonymized_at": null,
+          "country": {
+            "$in": [
+              "ZZ"
+            ]
+          }
+        },
+        "limit": 200,
+        "sort": {},
+        "projection": {
+          "_id": 1
+        }
+      }
+    ],
+    "exact": [
+      "{\"find\":\"users\",\"filter\":{\"market\":\"MY\",\"disabled\":{\"$ne\":true},\"anonymized_at\":null,\"country\":{\"$in\":[\"ZZ\"]}},\"sort\":{\"_id\":1},\"projection\":{\"_id\":1},\"limit\":200}"
+    ],
+    "emails": []
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "call": "dailyCheckinBoost:unclaimed",
+  "output": {
+    "ok": true,
+    "value": {
+      "available": false,
+      "points": 15,
+      "claimed": false
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {
+      "points": [],
+      "rewarded_ad_permits": []
+    },
+    "warnings": []
+  }
+}

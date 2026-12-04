@@ -14,9 +14,12 @@ import { mongoFilterMatches } from 'src/test-support/mongo-filter-match';
  *
  * - filters: MongoDB's semantics through `mongoFilterMatches` (a `null`
  *   matches a missing field, `$in` with null too, `$gt` and `$lte` compare
- *   within one type), plus ranges on ObjectIds (the gap scan's cursor);
+ *   within one type), plus ranges on ObjectIds (the gap scan's cursor) and
+ *   ranges over an array field (each bound is met by some element, the same
+ *   element or not, as MongoDB does);
  * - sorts: BSON order across types (a missing or null value sorts first
- *   ascending and last descending);
+ *   ascending and last descending); an array field sorts by its least element
+ *   ascending and its greatest descending, as MongoDB does;
  * - `aggregate`: `$match`, `$sort`, `$lookup` (a missing local field joins a
  *   foreign `null`), `$unset`, `$unwind`, `$project` (field paths, `$ifNull`,
  *   `$literal`, inclusion) and `$group` by one field with `$sum: 1`;
@@ -119,6 +122,20 @@ function valueAtPath(row: unknown, path: string): unknown {
     );
 }
 
+/**
+ * The value a sort compares for one row. MongoDB sorts an array field by its
+ * least element ascending and its greatest element descending; a scalar sorts
+ * as itself. An empty array and an array of arrays are refused.
+ */
+function sortKey(value: unknown, descending: boolean): unknown {
+  if (!Array.isArray(value)) return value;
+  if (value.length === 0) return refuse('a sort on an empty array');
+  return value.reduce((best, element) => {
+    const order = compareValues(element, best);
+    return (descending ? order > 0 : order < 0) ? element : best;
+  });
+}
+
 function sortRows(rows: Row[], spec: unknown): Row[] {
   const entries =
     spec instanceof Map
@@ -126,9 +143,10 @@ function sortRows(rows: Row[], spec: unknown): Row[] {
       : Object.entries((spec ?? {}) as Row);
   return [...rows].sort((left, right) => {
     for (const [field, direction] of entries) {
+      const descending = Number(direction) < 0;
       const order = compareValues(
-        valueAtPath(left, field),
-        valueAtPath(right, field),
+        sortKey(valueAtPath(left, field), descending),
+        sortKey(valueAtPath(right, field), descending),
       );
       if (order !== 0) return Number(direction) < 0 ? -order : order;
     }
@@ -165,7 +183,31 @@ function objectIdInRange(value: unknown, condition: Row): boolean {
   });
 }
 
-/** `mongoFilterMatches`, with `$or`, `$and` and ObjectId ranges read here. */
+/**
+ * A range over an array field, as MongoDB reads it without `$elemMatch`: each
+ * operator is met when some element meets it, so one element, or two, can
+ * settle the range. `mongoFilterMatches` compares a scalar only.
+ */
+function arrayInRange(value: unknown[], condition: Row): boolean {
+  return Object.entries(condition).every(([operator, operand]) =>
+    value.some((element) =>
+      mongoFilterMatches(
+        { field: element },
+        { field: { [operator]: operand } },
+      ),
+    ),
+  );
+}
+
+function isRange(condition: unknown): boolean {
+  if (!condition || typeof condition !== 'object') return false;
+  if (condition instanceof Types.ObjectId || condition instanceof Date)
+    return false;
+  const entries = Object.entries(condition as Row);
+  return entries.length > 0 && entries.every(([key]) => RANGES.has(key));
+}
+
+/** `mongoFilterMatches`, with `$or`, `$and`, ObjectId ranges and array ranges read here. */
 function rowMatches(row: Row, filter: Row): boolean {
   return Object.entries(filter).every(([key, condition]) => {
     if (key === '$or') {
@@ -176,6 +218,10 @@ function rowMatches(row: Row, filter: Row): boolean {
     }
     if (isObjectIdRange(condition)) {
       return objectIdInRange(valueAtPath(row, key), condition as Row);
+    }
+    const stored = valueAtPath(row, key);
+    if (isRange(condition) && Array.isArray(stored)) {
+      return arrayInRange(stored, condition as Row);
     }
     return mongoFilterMatches(row, { [key]: condition });
   });

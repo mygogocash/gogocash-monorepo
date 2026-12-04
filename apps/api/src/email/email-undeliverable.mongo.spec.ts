@@ -203,8 +203,6 @@ describeLocalMongo(
       otps = connection.model(UserContactOtp.name, UserContactOtpSchema);
       await Promise.all([users.init(), deliveries.init(), otps.init()]);
       webhook = new ResendWebhookService(
-        deliveries,
-        opsAlerts,
         new MongoResendWebhookAdapter(inbox, deliveries, opsAlerts),
         new Resend('re_test_local_key') as unknown as ResendLike,
         users,

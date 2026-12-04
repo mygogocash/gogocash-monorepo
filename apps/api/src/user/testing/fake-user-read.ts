@@ -103,7 +103,8 @@ function listQuery(matched: FakeUserRow[]) {
     ) => Promise.resolve(resolve()).then(onFulfilled, onRejected),
   };
   const query: Record<string, unknown> = {
-    ...finished,
+    exec: finished.exec,
+    then: finished.then,
     select: (next: Record<string, number> | string) => {
       fields = asProjection(next);
       return query;
@@ -135,9 +136,8 @@ function queryFor(
   projection?: Record<string, number> | string | null,
   options?: { lean?: unknown } | null,
 ) {
-  let fields: Record<string, number> | null = projection
-    ? asProjection(projection)
-    : null;
+  let fields: Record<string, number> | null =
+    projection == null ? null : asProjection(projection);
   let asPlain = options?.lean === true;
   const resolve = () => {
     if (!row) return null;
@@ -153,7 +153,8 @@ function queryFor(
     ) => Promise.resolve(resolve()).then(onFulfilled, onRejected),
   };
   const query: Record<string, unknown> = {
-    ...finished,
+    exec: finished.exec,
+    then: finished.then,
     select: (next: Record<string, number> | string) => {
       fields = asProjection(next);
       return query;
@@ -170,6 +171,11 @@ function queryFor(
 export function createFakeUserRead() {
   const rows: FakeUserRow[] = [];
 
+  /**
+   * `findById(id)` or `findById(id, projection)`: a projection given as
+   * the second argument applies as `.select()` does (#6466 Part 8).
+   * The third argument applies `{ lean: true }` as `.lean()` does (#6400 Part 24a).
+   */
   function findById(
     id: unknown,
     projection?: Record<string, number> | string | null,

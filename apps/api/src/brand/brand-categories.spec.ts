@@ -7,6 +7,7 @@ import { ADMIN_V2_UNKNOWN_CATEGORY_MESSAGE } from '@gogocash/contracts';
 
 import { BrandService } from './brand.service';
 import { BrandCategoryResolver } from './brand-category-resolver';
+import { MongoBrandCategoryListAdapter } from './brand-category-list.mongo.adapter';
 
 /*
  * #4365 (BE-26): Create brand takes categories from the category list
@@ -117,7 +118,9 @@ function harness(
     // No provider: the service's own resolver has no category model.
     options.categories === null
       ? undefined
-      : new BrandCategoryResolver(categoryModel as never),
+      : new BrandCategoryResolver(
+          new MongoBrandCategoryListAdapter(categoryModel as never),
+        ),
   );
   return {
     service,

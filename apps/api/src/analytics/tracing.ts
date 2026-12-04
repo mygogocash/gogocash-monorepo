@@ -5,17 +5,30 @@
  * patches the right modules. Kill-switched via POSTHOG_TRACING_ENABLED=true.
  */
 
-import { diag, DiagConsoleLogger, DiagLogLevel } from '@opentelemetry/api';
+import {
+  context,
+  diag,
+  DiagConsoleLogger,
+  DiagLogLevel,
+  propagation,
+  trace,
+} from '@opentelemetry/api';
 import { getNodeAutoInstrumentations } from '@opentelemetry/auto-instrumentations-node';
+import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
+import {
+  CompositePropagator,
+  W3CBaggagePropagator,
+  W3CTraceContextPropagator,
+} from '@opentelemetry/core';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-proto';
 import { resourceFromAttributes } from '@opentelemetry/resources';
 import {
   BatchSpanProcessor,
   ParentBasedSampler,
   TraceIdRatioBasedSampler,
+  TracerProvider,
   type SpanProcessor,
-} from '@opentelemetry/sdk-trace-base';
-import { NodeTracerProvider } from '@opentelemetry/sdk-trace-node';
+} from '@opentelemetry/sdk-trace';
 import {
   ATTR_SERVICE_NAME,
   ATTR_SERVICE_VERSION,
@@ -24,7 +37,7 @@ import { QueryRedactingSpanProcessor } from './tracing-query-redaction';
 import { resolveTracingConfig, type TracingConfig } from './tracing.config';
 
 type StartedTracing = {
-  provider: NodeTracerProvider;
+  provider: TracerProvider;
   shutdown: () => Promise<void>;
 };
 
@@ -39,7 +52,7 @@ function buildSpanProcessor(
       Authorization: config.authorizationHeader,
     },
   });
-  return new BatchSpanProcessor(exporter);
+  return new BatchSpanProcessor({ exporter });
 }
 
 /**
@@ -62,7 +75,7 @@ export function startPostHogTracing(
     diag.setLogger(new DiagConsoleLogger(), DiagLogLevel.INFO);
   }
 
-  const provider = new NodeTracerProvider({
+  const provider = new TracerProvider({
     resource: resourceFromAttributes({
       [ATTR_SERVICE_NAME]: config.serviceName,
       [ATTR_SERVICE_VERSION]:
@@ -110,7 +123,21 @@ export function startPostHogTracing(
     instrumentation.enable();
   }
 
-  provider.register();
+  // SDK 3 removed NodeTracerProvider.register(). These three globals are what
+  // that method used to install: the provider, an async context manager so
+  // spans survive await, and W3C propagation for outbound calls.
+  trace.setGlobalTracerProvider(provider);
+  context.setGlobalContextManager(
+    new AsyncLocalStorageContextManager().enable(),
+  );
+  propagation.setGlobalPropagator(
+    new CompositePropagator({
+      propagators: [
+        new W3CTraceContextPropagator(),
+        new W3CBaggagePropagator(),
+      ],
+    }),
+  );
 
   started = {
     provider,

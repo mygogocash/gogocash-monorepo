@@ -1,0 +1,59 @@
+{
+  "call": {
+    "service": "MyCashbackClaimService",
+    "method": "verifyEmailClaim",
+    "gate": "lifted"
+  },
+  "output": {
+    "error": {
+      "name": "BadRequestException",
+      "message": "No active code. Request a new one.",
+      "status": 400,
+      "response": {
+        "message": "No active code. Request a new one.",
+        "error": "Bad Request",
+        "statusCode": 400
+      }
+    }
+  },
+  "effects": {
+    "codeRows": [],
+    "memberRows": [],
+    "accountRows": [],
+    "emails": [],
+    "codeHashes": [],
+    "phoneTokens": [],
+    "warnings": [],
+    "errors": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "6650000000000000000a0001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "mycashbackclaimotps",
+        "filter": {
+          "userId": {
+            "$oid": "6650000000000000000a0001"
+          },
+          "channel": "email",
+          "target": "claim-owner@example.test"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ]
+  }
+}

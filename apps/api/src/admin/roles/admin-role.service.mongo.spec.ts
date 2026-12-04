@@ -5,6 +5,7 @@ import mongoose, {
   type Model,
 } from 'mongoose';
 
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 import {
   localMongoDatabaseUri,
   optionalLocalMongoUri,
@@ -25,6 +26,7 @@ import {
   type AdminRoleChange,
   type AdminRoleChangeRecorder,
 } from './admin-role.service';
+import { MongoAdminRolesAdapter } from './admin-roles.mongo.adapter';
 
 /**
  * #5862 R-M2 on a REAL MongoDB replica set: a custom role change and its
@@ -109,9 +111,8 @@ describeLocalMongo(
       await userAdminModel.createCollection();
       activity = new AdminActivityService(activityModel as never);
       service = new AdminRoleService(
-        roleModel as never,
-        userAdminModel as never,
-        connection,
+        new MongoAdminRolesAdapter(roleModel as never, userAdminModel as never),
+        new MongoTransactionAdapter(connection),
       );
     });
 
