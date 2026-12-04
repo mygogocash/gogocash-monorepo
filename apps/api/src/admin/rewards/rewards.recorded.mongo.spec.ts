@@ -42,6 +42,7 @@ import { rejectAtExec, withEnv } from '../gogopass/testing/recorded-reads';
 import {
   STEP_CLOCK,
   beforeExec,
+  fixedId,
   newRowsVia,
   replaceRows,
   warmPool,
@@ -216,6 +217,22 @@ const release = (key: string, headers?: Record<string, string>) =>
 const m = (n: number) => hex(member(n));
 const p = (n: number) => hex(payout(n));
 
+/**
+ * Ids with hexadecimal letters, for the steps that send an id in capitals:
+ * the first twelve ids of each group are digits only, so their capitals are
+ * the same text. Member 10 and payout 10 end in `a`; the admin is a made-up
+ * giver no row names, so its step shows the filter sent lowercase.
+ */
+const MEMBER_WITH_LETTER = m(10);
+const PAYOUT_WITH_LETTER = p(10);
+const ADMIN_WITH_LETTER = hex(fixedId(0x18, 10));
+/** The capitals each uppercase step sends; each must differ from its id. */
+const CAPITALS = [
+  MEMBER_WITH_LETTER,
+  PAYOUT_WITH_LETTER,
+  ADMIN_WITH_LETTER,
+].map((id) => [id, id.toUpperCase()] as const);
+
 /** A list row: 10.00 THB giveaway to member 1 unless a field says otherwise. */
 const row = (n: number, change: Row = {}): Row => ({
   key: `give-key-${n}`,
@@ -299,6 +316,10 @@ type Opts = {
   env?: Record<string, string | undefined>;
   fail?: Fail;
   seam?: Seam;
+  /** Rows only this step holds, planted after the seeds and before the call. */
+  plant?: (side: Connection) => Promise<unknown>;
+  /** The payout (hex id) a worker must hold an unexpired lease on at the call. */
+  leased?: string;
 };
 type Request = RecordedRequest | ((now: Date) => RecordedRequest);
 type Step = [name: string, req: Request, opts?: Opts];
@@ -555,6 +576,14 @@ const HISTORY_STEPS: Step[] = [
     '99-country-team-member-read-fails',
     history({ user: m(1) }),
     { as: COUNTRY('TH'), ...failing(User.name, 'findById') },
+  ],
+  [
+    '100-member-id-with-a-letter-in-capitals-is-read-as-lowercase',
+    history({ user: MEMBER_WITH_LETTER.toUpperCase() }),
+  ],
+  [
+    '101-given-by-with-a-letter-in-capitals-is-read-as-lowercase',
+    history({ given_by: ADMIN_WITH_LETTER.toUpperCase() }),
   ],
 ];
 
@@ -1048,13 +1077,21 @@ const GIVE_STEPS: Step[] = [
     give([row(1)]),
     { env: { [DUAL_WRITE]: 'dry-run' } },
   ],
+  [
+    '294-member-id-with-a-letter-in-capitals-pays-the-member',
+    give([row(1, { user: MEMBER_WITH_LETTER.toUpperCase() })]),
+  ],
 ];
 
 // ---------------------------------------------------------------- cancel
 
 const CANCEL_STEPS: Step[] = [
   ['400-cancels-a-later-payout', cancel(p(2))],
-  ['401-cancels-a-payout-the-worker-holds-a-lease-on', cancel(p(7))],
+  [
+    '401-cancels-a-payout-the-worker-holds-a-lease-on',
+    cancel(p(7)),
+    { leased: p(7) },
+  ],
   ['402-an-id-in-capitals-is-read', cancel(p(1).toUpperCase())],
   [
     '403-a-payout-of-a-member-with-no-account-answers-no-username',
@@ -1161,6 +1198,18 @@ const CANCEL_STEPS: Step[] = [
             },
           ),
       },
+    },
+  ],
+  [
+    '430-an-id-with-a-letter-in-capitals-is-read',
+    cancel(PAYOUT_WITH_LETTER.toUpperCase()),
+    {
+      plant: (side) =>
+        side.collection('scheduled_rewards').insertOne({
+          ...SCHEDULED[1],
+          _id: payout(10),
+          idempotency_key: 'sched-key-10',
+        }),
     },
   ],
 ];
@@ -1415,11 +1464,26 @@ describeLocalMongo('admin rewards, recorded responses (#6405 Part 14)', () => {
     expect(new Set(numbers).size).toBe(numbers.length);
   });
 
+  it('sends capitals that differ from the lowercase id they name', () => {
+    for (const [id, capitals] of CAPITALS) {
+      expect(capitals).not.toBe(id);
+      expect(capitals).toMatch(/^[0-9A-F]{24}$/);
+    }
+  });
+
   it.each(STEPS)('%s', async (name, req, opts = {}) => {
     setStepClock(name, STEP_CLOCK);
     const request = typeof req === 'function' ? req(new Date()) : req;
     for (const seed of Object.values(SEEDS)) {
       await replaceRows(side, collectionOf(seed.model), seed.rows);
+    }
+    await opts.plant?.(side);
+    if (opts.leased) {
+      const held = await side
+        .collection('scheduled_rewards')
+        .findOne({ _id: new mongoose.Types.ObjectId(opts.leased) });
+      expect(held?.lease_token).toBeTruthy();
+      expect(held?.lease_expires_at.getTime()).toBeGreaterThan(Date.now());
     }
     pinObjectIds();
     const spies: jest.SpyInstance[] = [];

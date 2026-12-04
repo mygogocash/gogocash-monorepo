@@ -581,13 +581,15 @@ export const SCHEDULED: Row[] = [
     { status: 'failed', not_given_code: 'failed', attempts: 5 },
     at('2099-11-14T03:00:00.000Z'),
   ),
-  // A payout the worker holds a lease on.
+  // A payout the worker holds a lease on. The lease runs past the clock of
+  // every step (the last is 526 minutes after `STEP_CLOCK`, 13:46Z on the
+  // 15th), so step 401 cancels while the lease is still active.
   scheduled(
     7,
     member(1),
     {
       lease_token: 'synthetic-lease',
-      lease_expires_at: at('2099-11-15T05:30:00.000Z'),
+      lease_expires_at: at('2099-11-16T00:00:00.000Z'),
       attempts: 1,
     },
     at('2099-11-15T06:00:00.000Z'),
