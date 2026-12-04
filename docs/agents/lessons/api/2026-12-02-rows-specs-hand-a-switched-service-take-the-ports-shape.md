@@ -1,0 +1,5 @@
+# Rows a spec hands a switched service take the port's shape
+
+- Lesson: When a switch Part moves a service onto a port whose rows differ from the stored documents (for example a member id as lower-case hex where the store holds an ObjectId), split the spec rows in two. Rows a spec seeds into a store stay in the stored shape, because the adapter maps them on the way out. Rows a spec passes straight into a service method take the port's shape, because in production that row now arrives from the port. Build both from one test helper, not from a private service method the switch deletes.
+- Why: In #6465 Part 8, `involve-click-write.service.spec.ts` and two diagnostics tests in `involve.service.spec.ts` handed `finalizePersistedProviderResult` a row built by the deleted `newReservation`, with an ObjectId member id. The service now compares the id as hex, so the tests failed with "Affiliate mint reservation identity collision" instead of the outcome they test. `testing/mint-reservation-rows.ts` now gives `storedMintReservation` for seeds and `mintReservationRow` for hand-offs.
+- Source: #6465 Part 8
