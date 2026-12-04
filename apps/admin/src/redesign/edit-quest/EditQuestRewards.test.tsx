@@ -798,6 +798,14 @@ describe("EditQuestPage: Rewards, Save", () => {
     ).toBeTruthy();
     expect(amountBox(form, 1).value).toBe("5500");
     expect(document.activeElement).not.toBe(document.body);
+    // Sending the same draft again cannot change a refusal: Save stays off,
+    // by button and by Enter, until the draft changes (#7489 review).
+    expect(saveRewards(form).disabled).toBe(true);
+    fireEvent.submit(form);
+    await act(async () => {});
+    expect(api.saveRewards).toHaveBeenCalledTimes(1);
+    await typeAmount(form, 1, "5600");
+    expect(saveRewards(form).disabled).toBe(false);
   });
 
   it("given your own save still finishing > its read never says someone else saved (#7489 review)", async () => {
@@ -1045,6 +1053,31 @@ describe("EditQuestPage: Rewards, a save with no clear answer", () => {
     expect(saveOff(form)).toBe(true);
   });
 
+  it("Check from the error line, in place, and the read is refused > the server's words, no Check again, still held", async () => {
+    await saveWithNoAnswer();
+    const form = await rewardsForm();
+    const check = within(form).getByRole("button", {
+      name: "Check if it was saved",
+    });
+    api.list.mockRejectedValue(httpError(403, "Super Admin only."));
+    await userEvent.click(check);
+    const refusal = await screen.findByText(/Super Admin only\./, {
+      selector: "[role='alert']",
+    });
+    expect(
+      screen.getAllByText(/Super Admin only\./, { selector: "[role='alert']" }),
+    ).toHaveLength(1);
+    // Checking again cannot change a refusal, from either place (#7489
+    // review).
+    expect(
+      within(form).queryByRole("button", { name: /^Check if/ }),
+    ).toBeNull();
+    expect(document.activeElement).toBe(refusal);
+    expect(amountBox(form, 1).value).toBe("5500");
+    expect(saveOff(form)).toBe(true);
+    expect(api.saveRewards).toHaveBeenCalledTimes(1);
+  });
+
   it("Check, and the read fails > still held", async () => {
     const { view, client } = await saveWithNoAnswer();
     view.unmount();
@@ -1187,6 +1220,27 @@ describe("EditQuestPage: Rewards, review round 5", () => {
       within(ask).getByRole("button", { name: "Save rewards" }),
     );
     await waitFor(() => expect(api.saveRewards).toHaveBeenCalledTimes(1));
+  });
+
+  it("given the read after the start says nothing can change > focus lands on the notice, not the disabled Save", async () => {
+    api.list.mockResolvedValue([quest(SOON)]);
+    renderPage();
+    const form = await openForm();
+    await userEvent.click(
+      within(form).getByRole("button", { name: "Add a rank" }),
+    );
+    await typeAmount(form, 4, "500");
+    const afterStart = deferred<QuestEffectiveTasksResponse>();
+    api.effective.mockReturnValueOnce(afterStart.promise);
+    vi.setSystemTime(AFTER_START);
+    await userEvent.click(saveRewards(form));
+    const reading = await within(form).findByText(/is being read again/);
+    await waitFor(() => expect(document.activeElement).toBe(reading));
+    afterStart.resolve(caps({ ...RUNNING_CAPS, can_edit_rewards_live: false }));
+    const locked = await within(form).findByText(/This quest has ended/);
+    await waitFor(() => expect(document.activeElement).toBe(locked));
+    expect(saveOff(form)).toBe(true);
+    expect(api.saveRewards).not.toHaveBeenCalled();
   });
 
   it("given a save with no clear answer and the quest starts > Try again waits for a read sent after the start", async () => {

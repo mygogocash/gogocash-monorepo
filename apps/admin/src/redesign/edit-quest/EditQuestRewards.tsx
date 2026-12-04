@@ -205,7 +205,10 @@ export default function EditQuestRewardsStep({
     }
     if (!readingHadFocus.current) return;
     readingHadFocus.current = false;
-    (saveButtonRef.current ?? stageRef.current)?.focus();
+    // Save only when it is on: a disabled button cannot hold focus. A read
+    // that brings a frozen or ended quest lands on its notice (#7489 review).
+    const button = saveButtonRef.current;
+    (button && !button.disabled ? button : stageRef.current)?.focus();
   });
   const nextChange = nextStageChangeAt(quest, nowMs);
   useEffect(() => {
@@ -345,6 +348,12 @@ export default function EditQuestRewardsStep({
     save.variables !== undefined &&
     isRevisionConflict(save.error) &&
     !configMoved(save.variables.base, quest);
+  // The server refused this draft (403): sending it again cannot change
+  // that. Save stays off until the draft changes (#7489 review).
+  const refusedDraft =
+    save.variables !== undefined &&
+    isRefusal(save.error) &&
+    save.variables.draft === draft;
 
   const writing = useIsMutating({ mutationKey: EDIT_QUEST_WRITES }) > 0;
   // A rate limit or going offline resends on its own: keep the fields as
@@ -425,7 +434,15 @@ export default function EditQuestRewardsStep({
   }
 
   function submit() {
-    if (!editable || locks.all || locked || stale || onRefusedCopy || !changed)
+    if (
+      !editable ||
+      locks.all ||
+      locked ||
+      stale ||
+      onRefusedCopy ||
+      refusedDraft ||
+      !changed
+    )
       return;
     const current = locksNow();
     // The quest ended or froze at the click: nothing is sent, and the
@@ -972,7 +989,12 @@ export default function EditQuestRewardsStep({
               type="submit"
               variant="primary"
               disabled={
-                locks.all || locked || stale || onRefusedCopy || !changed
+                locks.all ||
+                locked ||
+                stale ||
+                onRefusedCopy ||
+                refusedDraft ||
+                !changed
               }
             >
               {save.isPending ? "Saving…" : "Save rewards"}
