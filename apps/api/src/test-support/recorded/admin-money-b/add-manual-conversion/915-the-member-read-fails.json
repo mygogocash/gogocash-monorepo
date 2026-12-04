@@ -1,0 +1,44 @@
+{
+  "call": {
+    "method": "AdminService.addManualConversion",
+    "input": {
+      "offer_id": 7001,
+      "user": "640531b00300000000000002",
+      "sale_amount": 1000,
+      "payout": 40,
+      "order_id": "SYN-ORDER-1",
+      "remark": "  Matched the partner export  "
+    },
+    "actor": {
+      "id": "recorder-admin",
+      "label": "recorder@example.invalid"
+    },
+    "access": {
+      "scope": {
+        "kind": "hq"
+      },
+      "countrySet": "all"
+    }
+  },
+  "output": {
+    "threw": "Error",
+    "status": null,
+    "response": "mongo down"
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "calls": [],
+    "logs": [],
+    "failures": [
+      {
+        "model": "User",
+        "method": "findById",
+        "nth": 1,
+        "call": [
+          "640531b00300000000000002"
+        ]
+      }
+    ]
+  }
+}

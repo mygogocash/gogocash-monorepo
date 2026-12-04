@@ -1,0 +1,61 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/withdraw-all?search=zzz-no-row"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "71",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"47-wzO1/Q8QAopjleAmYevDn15sm+Q\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [],
+      "pagination": {
+        "page": 1,
+        "limit": 10,
+        "total": 0,
+        "totalPages": 0
+      }
+    }
+  },
+  "effects": {
+    "wire": [
+      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{\"$or\":[{\"method\":{\"$regex\":\"zzz-no-row\",\"$options\":\"i\"}},{\"status\":{\"$regex\":\"zzz-no-row\",\"$options\":\"i\"}},{\"address\":{\"$regex\":\"zzz-no-row\",\"$options\":\"i\"}},{\"bank_name\":{\"$regex\":\"zzz-no-row\",\"$options\":\"i\"}},{\"account_number\":{\"$regex\":\"zzz-no-row\",\"$options\":\"i\"}},{\"account_name\":{\"$regex\":\"zzz-no-row\",\"$options\":\"i\"}}],\"parent_withdraw_id\":null}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "distinct withdraws {\"distinct\":\"withdraws\",\"key\":\"user_id\",\"query\":{\"parent_withdraw_id\":null}}",
+      "find users {\"find\":\"users\",\"filter\":{\"$or\":[{\"email\":{\"$regex\":\"zzz-no-row\",\"$options\":\"i\"}},{\"username\":{\"$regex\":\"zzz-no-row\",\"$options\":\"i\"}}],\"_id\":{\"$in\":[{\"$oid\":\"6405031a0100000000000001\"},{\"$oid\":\"6405031a0100000000000002\"},{\"$oid\":\"6405031a0100000000000004\"},{\"$oid\":\"6405031a0100000000000063\"}]}},\"projection\":{\"_id\":1}}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"$or\":[{\"method\":{\"$regex\":\"zzz-no-row\",\"$options\":\"i\"}},{\"status\":{\"$regex\":\"zzz-no-row\",\"$options\":\"i\"}},{\"address\":{\"$regex\":\"zzz-no-row\",\"$options\":\"i\"}},{\"bank_name\":{\"$regex\":\"zzz-no-row\",\"$options\":\"i\"}},{\"account_number\":{\"$regex\":\"zzz-no-row\",\"$options\":\"i\"}},{\"account_name\":{\"$regex\":\"zzz-no-row\",\"$options\":\"i\"}}],\"parent_withdraw_id\":null},\"sort\":{\"createdAt\":-1},\"skip\":0,\"limit\":10}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2026-11-15T07:24:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"withdraw.list_viewed\",\"entity_type\":\"withdraw\",\"summary\":\"Viewed withdrawal queue\",\"metadata\":{\"result_count\":0,\"page\":1,\"limit\":10,\"query_kind\":\"text\",\"query_len\":10,\"subject_ids\":[]},\"access_kind\":\"read\",\"expire_at\":{\"$date\":\"2027-11-15T07:24:00.000Z\"},\"_id\":{\"$oid\":\"6af95e100305060402000001\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "ordered": "not kept: a read route starts its reads together",
+    "rows": {},
+    "activity": [
+      {
+        "occurred_at": "2026-11-15T07:24:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "withdraw.list_viewed",
+        "entity_type": "withdraw",
+        "summary": "Viewed withdrawal queue",
+        "metadata": {
+          "result_count": 0,
+          "page": 1,
+          "limit": 10,
+          "query_kind": "text",
+          "query_len": 10,
+          "subject_ids": []
+        },
+        "access_kind": "read",
+        "expire_at": "occurred_at + 365 days"
+      }
+    ],
+    "media": [],
+    "outside": [],
+    "fx": [],
+    "logs": [],
+    "failures": []
+  }
+}

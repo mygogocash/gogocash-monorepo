@@ -1,0 +1,45 @@
+{
+  "call": {
+    "service": "MyCashbackClaimService",
+    "method": "requestEmailClaim",
+    "gate": "lifted"
+  },
+  "output": {
+    "error": {
+      "name": "BadRequestException",
+      "message": "Enter a valid email address",
+      "status": 400,
+      "response": {
+        "message": "Enter a valid email address",
+        "error": "Bad Request",
+        "statusCode": 400
+      }
+    }
+  },
+  "effects": {
+    "codeRows": [],
+    "memberRows": [],
+    "accountRows": [],
+    "emails": [],
+    "codeHashes": [],
+    "phoneTokens": [],
+    "warnings": [],
+    "errors": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "6650000000000000000a0001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      }
+    ]
+  }
+}

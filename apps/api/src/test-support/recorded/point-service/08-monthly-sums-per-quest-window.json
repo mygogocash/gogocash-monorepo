@@ -1,0 +1,236 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/point/get-my-point-sum-all-month"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "450",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1c2-iywEgvnqa1kDLWhDj2ILrWfIwAM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "point": [
+        {
+          "start": "2026-11-01",
+          "end": "2026-11-30",
+          "sumPoint": 15,
+          "list_of_point": [
+            {
+              "point": 15,
+              "conversion_id": 7002,
+              "action": "purchase",
+              "createdAt": "2026-11-05T03:00:00.000Z"
+            }
+          ]
+        },
+        {
+          "start": "2026-10-01",
+          "end": "2026-10-31",
+          "sumPoint": 24,
+          "list_of_point": [
+            {
+              "point": 20,
+              "conversion_id": 7001,
+              "action": "purchase",
+              "createdAt": "2026-11-20T03:00:00.000Z"
+            },
+            {
+              "point": 4,
+              "conversion_id": 0,
+              "action": "reward_quest_social:line",
+              "createdAt": "2026-10-01T00:00:00.000Z"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "publication_status": {
+            "$ne": "draft"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "inTransaction": false
+      },
+      {
+        "op": "aggregate",
+        "collection": "points",
+        "pipeline": [
+          {
+            "$match": {
+              "user_id": {
+                "$oid": "64030b000000000000000001"
+              },
+              "type": "add"
+            }
+          },
+          {
+            "$lookup": {
+              "from": "conversion",
+              "localField": "conversion_id",
+              "foreignField": "conversion_id",
+              "as": "conversion"
+            }
+          },
+          {
+            "$unwind": {
+              "path": "$conversion",
+              "preserveNullAndEmptyArrays": true
+            }
+          },
+          {
+            "$match": {
+              "$or": [
+                {
+                  "conversion.datetime_conversion": {
+                    "$gte": {
+                      "$date": "2026-11-01T00:00:00.000Z"
+                    },
+                    "$lte": {
+                      "$date": "2026-11-30T00:00:00.000Z"
+                    }
+                  }
+                },
+                {
+                  "conversion": {
+                    "$eq": null
+                  },
+                  "createdAt": {
+                    "$gte": {
+                      "$date": "2026-11-01T00:00:00.000Z"
+                    },
+                    "$lte": {
+                      "$date": "2026-11-30T00:00:00.000Z"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "$group": {
+              "_id": null,
+              "totalPoints": {
+                "$sum": "$point"
+              },
+              "list_of_point": {
+                "$push": {
+                  "point": "$point",
+                  "conversion_id": "$conversion_id",
+                  "action": "$action",
+                  "createdAt": "$createdAt"
+                }
+              }
+            }
+          },
+          {
+            "$project": {
+              "_id": 0,
+              "totalPoints": 1,
+              "list_of_point": 1
+            }
+          }
+        ],
+        "inTransaction": false
+      },
+      {
+        "op": "aggregate",
+        "collection": "points",
+        "pipeline": [
+          {
+            "$match": {
+              "user_id": {
+                "$oid": "64030b000000000000000001"
+              },
+              "type": "add"
+            }
+          },
+          {
+            "$lookup": {
+              "from": "conversion",
+              "localField": "conversion_id",
+              "foreignField": "conversion_id",
+              "as": "conversion"
+            }
+          },
+          {
+            "$unwind": {
+              "path": "$conversion",
+              "preserveNullAndEmptyArrays": true
+            }
+          },
+          {
+            "$match": {
+              "$or": [
+                {
+                  "conversion.datetime_conversion": {
+                    "$gte": {
+                      "$date": "2026-10-01T00:00:00.000Z"
+                    },
+                    "$lte": {
+                      "$date": "2026-10-31T00:00:00.000Z"
+                    }
+                  }
+                },
+                {
+                  "conversion": {
+                    "$eq": null
+                  },
+                  "createdAt": {
+                    "$gte": {
+                      "$date": "2026-10-01T00:00:00.000Z"
+                    },
+                    "$lte": {
+                      "$date": "2026-10-31T00:00:00.000Z"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "$group": {
+              "_id": null,
+              "totalPoints": {
+                "$sum": "$point"
+              },
+              "list_of_point": {
+                "$push": {
+                  "point": "$point",
+                  "conversion_id": "$conversion_id",
+                  "action": "$action",
+                  "createdAt": "$createdAt"
+                }
+              }
+            }
+          },
+          {
+            "$project": {
+              "_id": 0,
+              "totalPoints": 1,
+              "list_of_point": 1
+            }
+          }
+        ],
+        "inTransaction": false
+      }
+    ],
+    "points": [],
+    "users": [],
+    "admin_activity_events": [],
+    "AnalyticsService.capture": [],
+    "QuestProvisionalScoreService.refreshPointDerivedProjection": [],
+    "errors": []
+  }
+}

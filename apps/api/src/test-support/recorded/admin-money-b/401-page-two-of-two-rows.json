@@ -1,0 +1,105 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/fee-rate-history?page=2&limit=2"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "511",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1ff-d4BBaRWEpnxnWxF/FQOfQ9dC1R8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "id": "640531b00500000000000001",
+          "occurred_at": "2026-10-10T03:00:00.000Z",
+          "actor": {
+            "id": "synthetic-admin-1",
+            "label": "synthetic-admin-1@example.invalid",
+            "role": "superadmin"
+          },
+          "changes": [
+            {
+              "field": "system",
+              "before": 25,
+              "after": 30
+            }
+          ]
+        },
+        {
+          "id": "640531b00500000000000006",
+          "occurred_at": "2026-10-08T03:00:00.000Z",
+          "actor": {
+            "id": "synthetic-admin-2",
+            "label": "synthetic-admin-2@example.invalid",
+            "role": "superadmin"
+          },
+          "changes": [
+            {
+              "field": "referral_bonus_percent",
+              "before": 10,
+              "after": 15
+            }
+          ]
+        }
+      ],
+      "total": 5,
+      "page": 2,
+      "limit": 2
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "admin_activity_events",
+        "pipeline": [
+          {
+            "$match": {
+              "action": "fee_rate.updated",
+              "access_kind": {
+                "$ne": "read"
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_activity_events",
+        "filter": {
+          "action": "fee_rate.updated",
+          "access_kind": {
+            "$ne": "read"
+          }
+        },
+        "limit": 2,
+        "sort": [
+          [
+            "occurred_at",
+            -1
+          ]
+        ],
+        "projection": null,
+        "skip": 2,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "calls": [],
+    "logs": [],
+    "failures": []
+  }
+}

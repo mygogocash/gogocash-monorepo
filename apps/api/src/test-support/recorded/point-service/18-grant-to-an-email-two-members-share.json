@@ -1,0 +1,57 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/point/admin-create-point",
+    "body": {
+      "point_name": "Welcome bonus",
+      "point_amount": 100,
+      "user": "Twin@gogocash.test"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "206",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ce-ckR9QojbSSU9k309IQ913KNuVpg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "That contact matches more than one member, so the recipient is ambiguous. Grant by member id instead.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/point/admin-create-point"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "email": {
+            "$in": [
+              "Twin@gogocash.test",
+              "twin@gogocash.test"
+            ]
+          }
+        },
+        "limit": 5,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "email": 1
+        },
+        "inTransaction": false
+      }
+    ],
+    "points": [],
+    "users": [],
+    "admin_activity_events": [],
+    "AnalyticsService.capture": [],
+    "QuestProvisionalScoreService.refreshPointDerivedProjection": [],
+    "errors": [
+      "POST /point/admin-create-point -> 409: That contact matches more than one member, so the recipient is ambiguous. Grant by member id instead."
+    ]
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/point"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "11",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b-D6vD8Wi3uuxjsCYlBNRnylwxfug\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "point": 0
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "64030b000000000000000099"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": false
+      }
+    ],
+    "points": [],
+    "users": [],
+    "admin_activity_events": [],
+    "AnalyticsService.capture": [],
+    "QuestProvisionalScoreService.refreshPointDerivedProjection": [],
+    "errors": []
+  }
+}

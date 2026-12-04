@@ -96,7 +96,8 @@ function query<T>(produce: () => T, call?: ReadCall) {
     ) => Promise.resolve(produce()).then(onFulfilled, onRejected),
   };
   const chain: Record<string, unknown> = {
-    ...finished,
+    exec: finished.exec,
+    then: finished.then,
     select: (projection: unknown) => {
       if (call) call.projection = projection;
       return chain;

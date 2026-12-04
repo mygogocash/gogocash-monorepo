@@ -1,0 +1,67 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/point/admin-create-point",
+    "headers": {
+      "idempotency-key": "grant-req-0001"
+    },
+    "body": {
+      "point_name": "Welcome bonus",
+      "point_amount": 999,
+      "user": "64030b000000000000000001"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "178",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b2-N5/cAq/asBS8JVVDaLry69iTZlo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This point idempotency key is already bound to a different ledger effect.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/point/admin-create-point"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "64030b000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "idempotency_key": "<ledger key: request key grant-req-0001>"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      }
+    ],
+    "points": [],
+    "users": [],
+    "admin_activity_events": [],
+    "AnalyticsService.capture": [],
+    "QuestProvisionalScoreService.refreshPointDerivedProjection": [],
+    "errors": [
+      "POST /point/admin-create-point -> 409: This point idempotency key is already bound to a different ledger effect."
+    ]
+  }
+}

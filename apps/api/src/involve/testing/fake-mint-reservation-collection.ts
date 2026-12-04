@@ -2,6 +2,8 @@ import { Types } from 'mongoose';
 
 import { mongoFilterMatches } from 'src/test-support/mongo-filter-match';
 
+import { isTextMemberId } from './mint-reservation-rows';
+
 /**
  * The raw driver collection `MongoInvolveMintReservationAdapter` sends its
  * commands to, in memory (#6465 Part 7b), so CI runs the port's contract on
@@ -214,7 +216,8 @@ function applyUpdate(row: Doc, update: Doc): void {
 
 /**
  * A contract seed row as the service stores one: the member's id, given as
- * hex, as an ObjectId; a null stays null; an `undefined` is left out.
+ * hex, as an ObjectId, or as the text it names when the row says so
+ * (`textMemberId`); a null stays null; an `undefined` is left out.
  */
 export function storedReservation(row: Doc): Doc {
   return Object.fromEntries(
@@ -222,9 +225,11 @@ export function storedReservation(row: Doc): Doc {
       .filter(([, value]) => value !== undefined)
       .map(([key, value]) => [
         key,
-        key === 'user_id' && typeof value === 'string'
-          ? new Types.ObjectId(value)
-          : value,
+        key === 'user_id' && isTextMemberId(value)
+          ? value.storedAsText
+          : key === 'user_id' && typeof value === 'string'
+            ? new Types.ObjectId(value)
+            : value,
       ]),
   );
 }

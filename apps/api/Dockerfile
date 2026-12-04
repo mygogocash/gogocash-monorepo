@@ -111,6 +111,16 @@ RUN rm -rf /app/node_modules/@stryker-mutator \
            /app/node_modules/verkit \
            /app/node_modules/weapon-regex
 
+# oxlint-tsgolint (#7420) leaves the tree here too, in the build stage for the
+# same reason as braces. It runs the type-aware rules of the api's lint:ci and
+# never runs in this image. Its platform package is a Go binary built on
+# typescript-go (about 23 MB on linux-x64), which Trivy scans as a Go binary,
+# as it scanned TypeScript 7's tsc (see the runtime stage below).
+# scripts/dependency-hygiene.test.mjs checks that every copy in
+# package-lock.json sits in one of these folders and is still dev-only. After
+# the build, so nothing that runs in this stage needs it.
+RUN rm -rf /app/node_modules/oxlint-tsgolint /app/node_modules/@oxlint-tsgolint /app/apps/api/node_modules/oxlint-tsgolint /app/apps/api/node_modules/@oxlint-tsgolint
+
 # ── Stage 2: production runtime ──────────────────────────────────────────────
 FROM node:26.5.1-alpine@sha256:233761595746769ebfdb6090f44fc7cdf818ae0ce62d2b37e0367723b9823e36
 WORKDIR /app

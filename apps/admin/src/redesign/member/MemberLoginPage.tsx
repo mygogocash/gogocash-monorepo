@@ -184,6 +184,7 @@ export default function MemberLoginPage({
   const logTitleRef = useRef<HTMLHeadingElement>(null);
   const trackingTitleRef = useRef<HTMLHeadingElement>(null);
   const logQuery = signInsQuery({
+    // eslint-disable-next-line react-hooks/purity -- the period filter is counted back from today
     from: periodStartDay(period, new Date()),
     ip,
     page: logPage,

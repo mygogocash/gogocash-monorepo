@@ -221,6 +221,7 @@ import { AdminSessionController } from './session/admin-session.controller';
 import { AdminSessionService } from './session/admin-session.service';
 import { ADMIN_SESSION_PORT_PROVIDER } from './session/admin-session.mongo.adapter';
 import { StuckReservationAdminService } from './stuck-reservations/stuck-reservation-admin.service';
+import { STUCK_RESERVATIONS_PORT_PROVIDER } from './stuck-reservations/stuck-reservations.mongo.adapter';
 import { StuckReservationAutoClearCron } from './stuck-reservations/stuck-reservation-autoclear.cron';
 import {
   WithdrawFeeCoupon,
@@ -802,6 +803,10 @@ import {
     COMMISSION_MANAGEMENT_PORT_PROVIDER,
     WithdrawFeeCouponsService,
     StuckReservationAdminService,
+    // #6402 Part 32: the stuck mint reservations and their cached links' port
+    // (the Deeplink model and its connection's raw reservation collection);
+    // an adoption and a clear run in TRANSACTION_PORT_PROVIDER, listed above.
+    STUCK_RESERVATIONS_PORT_PROVIDER,
     AdminMoneyOperationsService,
     UniversalSearchService,
     // #6402 Part 8: the universal search reads' port (Conversion, MissionOrder,

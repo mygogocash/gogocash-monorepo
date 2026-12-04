@@ -460,6 +460,7 @@ export function resolveNormalizedLocation(
  * none may reach a response header. The Worker refuses them whatever nginx
  * does with the rarer ones (not run against nginx).
  */
+// eslint-disable-next-line no-control-regex -- refusing control characters in a request line is the point
 const UNSAFE_IN_REQUEST_LINE = /[\x00-\x20\x7f]/;
 
 /**

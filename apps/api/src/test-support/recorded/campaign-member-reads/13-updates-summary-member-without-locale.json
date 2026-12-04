@@ -1,0 +1,42 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/notifications/updates/summary"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "cache-control": "private, no-cache",
+      "content-length": "56",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "\"db5147bcdbe7897fa020bf233a4fe06d\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "unread_count": 0,
+      "has_more_unread": false,
+      "latest": null
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "64b201000000000000000022"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "locale": 1
+        }
+      }
+    ],
+    "exact": [
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64b201000000000000000022\"}},\"projection\":{\"locale\":1},\"limit\":1,\"singleBatch\":true}"
+    ]
+  }
+}

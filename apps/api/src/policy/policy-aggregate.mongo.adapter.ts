@@ -32,6 +32,7 @@ import {
   type PolicyAggregateNewCommand,
   type PolicyAggregatePolicyChange,
   type PolicyAggregateStoredRow,
+  type PolicyAggregateUploadPlan,
 } from './policy-aggregate.port';
 import {
   inspectPolicyTransactionCapability,
@@ -142,6 +143,11 @@ function mappedWhenAwaited<T, R>(
  * for call, each on the token's session: the category's create stays a
  * hydrated insert answered by its `toObject()`, and the reads and updates
  * stay lean.
+ *
+ * The save's upload (Part 12C) sends the two fenced updates `journalAndPut`
+ * sent, call for call, each on the token's session: the plan before the media
+ * put, and the confirmation after it. Neither sets a unique key, so neither
+ * meets a duplicate; a store failure leaves as the store threw it.
  */
 @Injectable()
 export class MongoPolicyAggregateAdapter extends PolicyAggregatePort {
@@ -696,6 +702,62 @@ export class MongoPolicyAggregateAdapter extends PolicyAggregatePort {
               compensation_token: 1,
               compensation_claimed_at: 1,
               last_error: 1,
+            },
+          },
+          { returnDocument: 'after', session },
+        )
+        .lean(),
+    );
+  }
+
+  async planUpload(
+    fence: PolicyAggregateAttemptFence,
+    plan: PolicyAggregateUploadPlan,
+    tx: TransactionToken,
+  ): Promise<PolicyAggregateCommandRow | null> {
+    const session = mongoSessionOf(tx);
+    return commandOf(
+      await this.commandModel
+        .findOneAndUpdate(
+          {
+            ...fenceFilter(fence),
+            status: 'processing',
+            'planned_asset.object_key': { $exists: false },
+            upload_state: { $exists: false },
+          },
+          {
+            $set: {
+              planned_asset: plan.asset,
+              upload_state: 'planned',
+              lease_expires_at: plan.lease_expires_at,
+            },
+          },
+          { returnDocument: 'after', session },
+        )
+        .lean(),
+    );
+  }
+
+  async confirmUpload(
+    fence: PolicyAggregateAttemptFence,
+    upload: PolicyAggregateCommandUpload,
+    leaseExpiresAt: Date,
+    tx: TransactionToken,
+  ): Promise<PolicyAggregateCommandRow | null> {
+    const session = mongoSessionOf(tx);
+    return commandOf(
+      await this.commandModel
+        .findOneAndUpdate(
+          {
+            ...fenceFilter(fence),
+            status: 'processing',
+            upload_state: 'planned',
+            'planned_asset.object_key': upload.object_key,
+          },
+          {
+            $set: {
+              upload_state: 'confirmed',
+              lease_expires_at: leaseExpiresAt,
             },
           },
           { returnDocument: 'after', session },

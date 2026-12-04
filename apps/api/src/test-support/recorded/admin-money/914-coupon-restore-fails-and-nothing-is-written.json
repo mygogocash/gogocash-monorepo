@@ -1,0 +1,229 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-request-withdraw",
+    "body": {
+      "id": "6405031a0200000000000015",
+      "status": "rejected",
+      "rejection_reason": "Synthetic reason the admin typed"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "131",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"83-l6szeX1JgzUs7S69484zwHr5X9w\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T20:14:00.000Z",
+      "path": "/admin/update-request-withdraw"
+    }
+  },
+  "effects": {
+    "wire": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"6405031a0100000000000001\"}},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$oid\":\"6405031a0200000000000015\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true,\"autocommit\":false,\"startTransaction\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"parent_withdraw_id\":{\"$oid\":\"6405031a0200000000000015\"},\"mycashback_voided_at\":null},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"autocommit\":false}",
+      "findAndModify gogopass_benefit_redemptions {\"findAndModify\":\"gogopass_benefit_redemptions\",\"query\":{\"withdraw_id\":{\"$oid\":\"6405031a0200000000000015\"}},\"remove\":true,\"new\":false,\"upsert\":false,\"autocommit\":false}",
+      "findAndModify withdraw_fee_coupon_redemptions {\"findAndModify\":\"withdraw_fee_coupon_redemptions\",\"query\":{\"withdraw_id\":{\"$oid\":\"6405031a0200000000000015\"}},\"remove\":true,\"new\":false,\"upsert\":false,\"autocommit\":false}",
+      "findAndModify withdraws {\"findAndModify\":\"withdraws\",\"query\":{\"_id\":{\"$oid\":\"6405031a0200000000000015\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"fields\":{\"return_reason\":0,\"return_evidence_file\":0},\"update\":{\"$set\":{\"status\":\"rejected\",\"rejection_reason\":\"Synthetic reason the admin typed\",\"updatedAt\":{\"$date\":\"2026-11-15T20:14:00.000Z\"}}},\"autocommit\":false}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2026-11-15T20:14:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"withdraw.gogopass_benefit.released\",\"entity_type\":\"withdraw\",\"entity_id\":\"6405031a0200000000000015\",\"summary\":\"Released GoGoPass benefit slot 1 after withdraw reject\",\"metadata\":{\"redemption_id\":\"6405031a0800000000000015\",\"membership_id\":\"6405031a0a00000000000001\",\"benefit_key\":\"withdraw_fee_waiver\",\"period_start\":{\"$date\":\"2026-11-01T05:00:00.000Z\"},\"period_end\":{\"$date\":\"2026-12-01T05:00:00.000Z\"},\"slot\":1,\"discount_amount\":10,\"previous_status\":\"pending\",\"next_status\":\"rejected\"},\"_id\":{\"$oid\":\"6afa12880305060402000001\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}",
+      "update withdraws {\"update\":\"withdraws\",\"updates\":[{\"q\":{\"parent_withdraw_id\":{\"$oid\":\"6405031a0200000000000015\"},\"mycashback_voided_at\":null,\"status\":\"pending\"},\"u\":{\"$set\":{\"status\":\"rejected\",\"updatedAt\":{\"$date\":\"2026-11-15T20:14:00.000Z\"}}},\"multi\":true}],\"ordered\":true,\"autocommit\":false}"
+    ],
+    "ordered": [
+      {
+        "op": "find",
+        "collection": "withdraws",
+        "filter": {
+          "_id": {
+            "$oid": "6405031a0200000000000015"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "return_reason": 0,
+          "return_evidence_file": 0
+        },
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "6405031a0100000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "withdraws",
+        "filter": {
+          "parent_withdraw_id": {
+            "$oid": "6405031a0200000000000015"
+          },
+          "mycashback_voided_at": null
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "return_reason": 0,
+          "return_evidence_file": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "withdraws",
+        "filter": {
+          "_id": {
+            "$oid": "6405031a0200000000000015"
+          },
+          "status": "pending"
+        },
+        "update": {
+          "$set": {
+            "status": "rejected",
+            "rejection_reason": "Synthetic reason the admin typed",
+            "updatedAt": {
+              "$date": "2026-11-15T20:14:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "update",
+        "collection": "withdraws",
+        "filter": {
+          "parent_withdraw_id": {
+            "$oid": "6405031a0200000000000015"
+          },
+          "mycashback_voided_at": null,
+          "status": "pending"
+        },
+        "update": {
+          "$set": {
+            "status": "rejected",
+            "updatedAt": {
+              "$date": "2026-11-15T20:14:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "gogopass_benefit_redemptions",
+        "filter": {
+          "withdraw_id": {
+            "$oid": "6405031a0200000000000015"
+          }
+        },
+        "upsert": false,
+        "new": false,
+        "session": "in the transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T20:14:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "withdraw.gogopass_benefit.released",
+          "entity_type": "withdraw",
+          "entity_id": "6405031a0200000000000015",
+          "summary": "Released GoGoPass benefit slot 1 after withdraw reject",
+          "metadata": {
+            "redemption_id": "6405031a0800000000000015",
+            "membership_id": "6405031a0a00000000000001",
+            "benefit_key": "withdraw_fee_waiver",
+            "period_start": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "period_end": {
+              "$date": "2026-12-01T05:00:00.000Z"
+            },
+            "slot": 1,
+            "discount_amount": 10,
+            "previous_status": "pending",
+            "next_status": "rejected"
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "withdraw_fee_coupon_redemptions",
+        "filter": {
+          "withdraw_id": {
+            "$oid": "6405031a0200000000000015"
+          }
+        },
+        "upsert": false,
+        "new": false,
+        "session": "in the transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "rows": {},
+    "activity": [],
+    "media": [],
+    "outside": [],
+    "fx": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/update-request-withdraw -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "failures": [
+      [
+        {
+          "model": "WithdrawFeeCoupon",
+          "method": "updateOne",
+          "nth": 1,
+          "call": [
+            {
+              "_id": "6405031a0600000000000001",
+              "quantity_used": {
+                "$gt": 0
+              }
+            },
+            {
+              "$inc": {
+                "quantity_used": -1
+              }
+            },
+            {
+              "session": "<the transaction>"
+            }
+          ]
+        }
+      ]
+    ]
+  }
+}

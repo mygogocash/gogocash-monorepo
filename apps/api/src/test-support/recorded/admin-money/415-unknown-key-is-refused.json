@@ -1,0 +1,42 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/conversion-all?search=x&key=offer_name"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "175",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"af-tNX0Lhe97luqWUiK5CrMDBDDJrc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The search key you provided is not valid.",
+      "timestamp": "2026-11-15T11:55:00.000Z",
+      "path": "/admin/conversion-all?search=[redacted]&key=[redacted]"
+    }
+  },
+  "effects": {
+    "wire": [
+      "find feerates {\"find\":\"feerates\",\"filter\":{},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "ordered": "not kept: a read route starts its reads together",
+    "rows": {},
+    "activity": [],
+    "media": [],
+    "outside": [],
+    "fx": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/conversion-all?search=[redacted]&key=[redacted] -> 400: The search key you provided is not valid.",
+          "BadRequestException: The search key you provided is not valid."
+        ]
+      }
+    ],
+    "failures": []
+  }
+}
