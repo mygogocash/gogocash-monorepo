@@ -78,6 +78,14 @@ jest.mock('src/utils/helper', () => ({
 import { convertToUSD, convertToTHB } from 'src/utils/helper';
 import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
 import { AFFILIATE_CATALOGUE_PORT_PROVIDER } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
+import {
+  INVOLVE_MINT_RESERVATION_PORT_PROVIDER,
+  MongoInvolveMintReservationAdapter,
+} from './involve-mint-reservation.mongo.adapter';
+import {
+  mintReservationRow,
+  storedMintReservation,
+} from './testing/mint-reservation-rows';
 const mockConvertToUSD = convertToUSD as jest.Mock;
 const mockConvertToTHB = convertToTHB as jest.Mock;
 
@@ -319,6 +327,8 @@ describe('InvolveService', () => {
         InvolveService,
         // #6398 Part 7a: InvolveService takes the catalogue port.
         AFFILIATE_CATALOGUE_PORT_PROVIDER,
+        // #6465 Part 8: and the mint reservation port.
+        INVOLVE_MINT_RESERVATION_PORT_PROVIDER,
         INVOLVE_STORAGE_INDEX_PORT_PROVIDER,
         INVOLVE_READ_PORT_PROVIDER,
         INVOLVE_CLICK_WRITE_PORT_PROVIDER,
@@ -385,6 +395,7 @@ describe('InvolveService', () => {
         userModel as never,
       ),
       new MongoAffiliateCatalogueAdapter(offerModel as never, {} as never),
+      new MongoInvolveMintReservationAdapter(deeplinkModel as never),
     );
 
   it('should be defined', () => {
@@ -970,6 +981,7 @@ describe('InvolveService', () => {
           userModel as never,
         ),
         new MongoAffiliateCatalogueAdapter(offerModel as never, {} as never),
+        new MongoInvolveMintReservationAdapter(deeplinkModel as never),
         undefined,
         mintQuota as never,
       );
@@ -1031,6 +1043,7 @@ describe('InvolveService', () => {
           userModel as never,
         ),
         new MongoAffiliateCatalogueAdapter(offerModel as never, {} as never),
+        new MongoInvolveMintReservationAdapter(deeplinkModel as never),
         undefined,
         mintQuota as never,
       );
@@ -1464,6 +1477,7 @@ describe('InvolveService', () => {
           userModel as never,
         ),
         new MongoAffiliateCatalogueAdapter(offerModel as never, {} as never),
+        new MongoInvolveMintReservationAdapter(deeplinkModel as never),
         undefined,
         mintQuota as never,
       );
@@ -2783,8 +2797,7 @@ describe('InvolveService', () => {
       warn.mockRestore();
     });
 
-    it('gives each new provider-unstarted reservation an absolute 90-day expiry', () => {
-      const now = new Date('2026-07-17T00:00:00.000Z');
+    it('gives each new provider-unstarted reservation an absolute 90-day expiry', async () => {
       const identity = (service as any).destinationIdentity(
         {
           offer_id: 339,
@@ -2794,16 +2807,20 @@ describe('InvolveService', () => {
         new Types.ObjectId().toString(),
       );
 
-      const reservation = (service as any).newReservation(
+      // #6465 Part 8: the port's adapter builds the row; the take is read
+      // back through the service.
+      const reservation = await (service as any).acquireMintReservation(
         identity,
         'owner',
         'attempt',
-        now,
       );
 
       expect(reservation.status).toBe('reserved');
       expect(reservation.expires_at).toEqual(
-        new Date(now.getTime() + AFFILIATE_MINT_RESERVATION_RETENTION_MS),
+        new Date(
+          reservation.created_at.getTime() +
+            AFFILIATE_MINT_RESERVATION_RETENTION_MS,
+        ),
       );
     });
 
@@ -2816,7 +2833,7 @@ describe('InvolveService', () => {
         },
         new Types.ObjectId().toString(),
       );
-      const expired = (service as any).newReservation(
+      const expired = storedMintReservation(
         identity,
         'old-owner',
         'old-attempt',
@@ -3066,7 +3083,7 @@ describe('InvolveService', () => {
         dto,
         user._id.toString(),
       );
-      const expired = (service as any).newReservation(
+      const expired = storedMintReservation(
         identity,
         'dead-owner',
         'dead-attempt',
@@ -3394,7 +3411,7 @@ describe('InvolveService', () => {
         deeplink: 'https://merchant.example/new-owner',
       } as never;
       const identity = (service as any).destinationIdentity(dto, userId);
-      const reservation = (service as any).newReservation(
+      const reservation = storedMintReservation(
         identity,
         'current-owner',
         'current-attempt',
@@ -3759,11 +3776,7 @@ describe('InvolveService', () => {
         dto,
         user._id.toString(),
       );
-      const reservation = (service as any).newReservation(
-        identity,
-        'owner',
-        'attempt',
-      );
+      const reservation = storedMintReservation(identity, 'owner', 'attempt');
       reservation.status = 'provider_succeeded';
       reservation.tracked_deeplink = 'https://track.example/reservation';
       reservation.provider_succeeded_at = new Date();
@@ -3802,11 +3815,7 @@ describe('InvolveService', () => {
         dto,
         user._id.toString(),
       );
-      const reservation = (service as any).newReservation(
-        identity,
-        'owner',
-        'attempt',
-      );
+      const reservation = storedMintReservation(identity, 'owner', 'attempt');
       reservation.status = 'provider_succeeded';
       reservation.tracked_deeplink = 'https://track.example/no-index';
       reservation.provider_succeeded_at = new Date();
@@ -3853,11 +3862,7 @@ describe('InvolveService', () => {
         dto,
         user._id.toString(),
       );
-      const reservation = (service as any).newReservation(
-        identity,
-        'owner',
-        'attempt',
-      );
+      const reservation = storedMintReservation(identity, 'owner', 'attempt');
       reservation.status = 'provider_succeeded';
       reservation.tracked_deeplink = 'https://track.example/retry';
       reservation.provider_succeeded_at = new Date();
@@ -3909,7 +3914,7 @@ describe('InvolveService', () => {
         dto,
         user._id.toString(),
       );
-      const uncertain = (service as any).newReservation(
+      const uncertain = storedMintReservation(
         identity,
         'lost-owner',
         'lost-attempt',
@@ -3946,7 +3951,7 @@ describe('InvolveService', () => {
         user._id.toString(),
       );
       const startedAt = Date.now() - STUCK_RESERVATION_GRACE_MS - 180_000;
-      const uncertain = (service as any).newReservation(
+      const uncertain = storedMintReservation(
         identity,
         'lost-owner',
         'lost-attempt',
@@ -3988,7 +3993,7 @@ describe('InvolveService', () => {
         user._id.toString(),
       );
       const startedAt = Date.now() - STUCK_RESERVATION_GRACE_MS - 180_000;
-      const uncertain = (service as any).newReservation(
+      const uncertain = storedMintReservation(
         identity,
         'lost-owner',
         'lost-attempt',
@@ -4021,7 +4026,7 @@ describe('InvolveService', () => {
         user._id.toString(),
       );
       const startedAt = Date.now() - STUCK_RESERVATION_GRACE_MS - 180_000;
-      const uncertain = (service as any).newReservation(
+      const uncertain = storedMintReservation(
         identity,
         'lost-owner',
         'lost-attempt',
@@ -4050,7 +4055,7 @@ describe('InvolveService', () => {
         deeplink: 'https://merchant.example/fenced',
       } as never;
       const identity = (service as any).destinationIdentity(dto, userId);
-      const reservation = (service as any).newReservation(
+      const reservation = storedMintReservation(
         identity,
         'new-owner',
         'new-attempt',
@@ -4073,8 +4078,11 @@ describe('InvolveService', () => {
 
       reservation.status = 'provider_succeeded';
       reservation.tracked_deeplink = 'https://track.example/current';
+      // The row the port answers: the member's id as hex, so the identity
+      // check passes and the call reaches the fence it is named for.
       const staleResult = {
         ...reservation,
+        user_id: identity.user_id.toHexString(),
         owner_token: 'stale-owner',
         attempt_token: 'stale-attempt',
       };
@@ -4089,11 +4097,14 @@ describe('InvolveService', () => {
             attemptToken: 'stale-attempt',
           },
         ),
-      ).rejects.toMatchObject({ status: 503 });
+      ).rejects.toMatchObject({
+        status: 503,
+        message: 'Affiliate provider result completion fence was lost',
+      });
       expect(deeplinkModel.create).not.toHaveBeenCalled();
     });
 
-    it.each(['provider_succeeded', 'committed'])(
+    it.each(['provider_succeeded', 'committed'] as const)(
       'replays a durable %s provider result without another provider call',
       async (status) => {
         const user = { _id: new Types.ObjectId() };
@@ -4109,11 +4120,7 @@ describe('InvolveService', () => {
           dto,
           user._id.toString(),
         );
-        const reservation = (service as any).newReservation(
-          identity,
-          'owner',
-          'attempt',
-        );
+        const reservation = storedMintReservation(identity, 'owner', 'attempt');
         reservation.status = status;
         reservation.tracked_deeplink = 'https://track.example/durable';
         reservation.provider_succeeded_at = new Date();
@@ -4278,7 +4285,7 @@ describe('InvolveService', () => {
           deeplink: requestedDeeplink,
         } as never;
         const identity = (service as any).destinationIdentity(dto, userId);
-        const reservation = (service as any).newReservation(
+        const reservation = storedMintReservation(
           identity,
           'private-owner-token',
           'private-attempt-token',
@@ -4333,7 +4340,7 @@ describe('InvolveService', () => {
           deeplink: requestedDeeplink,
         } as never;
         const identity = (service as any).destinationIdentity(dto, userId);
-        const reservation = (service as any).newReservation(
+        const reservation = storedMintReservation(
           identity,
           'current-private-owner',
           'current-private-attempt',
@@ -4382,7 +4389,7 @@ describe('InvolveService', () => {
           deeplink: 'https://merchant.example/diagnostic-identity-collision',
         } as never;
         const identity = (service as any).destinationIdentity(dto, userId);
-        const reservation = (service as any).newReservation(
+        const reservation = storedMintReservation(
           identity,
           'private-owner-token',
           'private-attempt-token',
@@ -4421,7 +4428,7 @@ describe('InvolveService', () => {
           deeplink: requestedDeeplink,
         } as never;
         const identity = (service as any).destinationIdentity(dto, userId);
-        const reservation = (service as any).newReservation(
+        const reservation = mintReservationRow(
           identity,
           'private-owner-token',
           'private-attempt-token',
@@ -4465,7 +4472,7 @@ describe('InvolveService', () => {
           deeplink: requestedDeeplink,
         } as never;
         const identity = (service as any).destinationIdentity(dto, userId);
-        const reservation = (service as any).newReservation(
+        const reservation = mintReservationRow(
           identity,
           'private-owner-token',
           'private-attempt-token',
@@ -4517,7 +4524,7 @@ describe('InvolveService', () => {
             deeplink: requestedDeeplink,
           } as never;
           const identity = (service as any).destinationIdentity(dto, userId);
-          const reservation = (service as any).newReservation(
+          const reservation = storedMintReservation(
             identity,
             'private-owner-token',
             'private-attempt-token',

@@ -16,6 +16,7 @@ import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { ApiKeyGuard } from 'src/common/api-key.guard';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 import { QuestConversionLifecycleService } from 'src/quest-task-engine/conversion-lifecycle.service';
+import { MongoConversionLifecycleAdapter } from 'src/quest-task-engine/conversion-lifecycle.mongo.adapter';
 
 import { queryReturning } from 'src/test-support/query-returning';
 
@@ -169,6 +170,7 @@ describe('postback duplicate vendor-id credit (#2066)', () => {
       const realLifecycle = new QuestConversionLifecycleService(
         { collection: jest.fn() } as never,
         lifecycleConversions as never,
+        new MongoConversionLifecycleAdapter(lifecycleConversions as never),
         { create: jest.fn() } as never,
         quarantine as never,
         { create: jest.fn() } as never,

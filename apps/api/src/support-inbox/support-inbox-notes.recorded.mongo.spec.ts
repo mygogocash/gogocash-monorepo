@@ -12,6 +12,7 @@ import {
   adminV2InboxSavedReplyPath,
 } from '@gogocash/contracts';
 
+import { ADMIN_ACTIVITY_PORT_PROVIDER } from '../admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from '../admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -65,6 +66,7 @@ import { SupportInboxNotesService } from './support-inbox-notes.service';
     SUPPORT_INBOX_NOTES_PORT_PROVIDER,
     SupportInboxNotesService,
     AdminActivityService,
+    ADMIN_ACTIVITY_PORT_PROVIDER,
   ],
 })
 class SupportInboxNotesRecordedModule {}

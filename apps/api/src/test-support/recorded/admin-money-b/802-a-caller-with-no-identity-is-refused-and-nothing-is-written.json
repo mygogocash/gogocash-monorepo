@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/add-conversion"
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "165",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a5-hgBbTxIaWBt3oEh/Vz44HV9PcDA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "Your admin session is missing an identity. Please sign in again.",
+      "timestamp": "2026-11-15T18:22:00.000Z",
+      "path": "/admin/add-conversion"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "calls": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/add-conversion -> 401: Your admin session is missing an identity. Please sign in again.",
+          "UnauthorizedException: Your admin session is missing an identity. Please sign in again."
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

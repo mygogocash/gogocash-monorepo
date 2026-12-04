@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import mongoose, { type Connection } from 'mongoose';
 
+import { ADMIN_ACTIVITY_PORT_PROVIDER } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -67,7 +68,12 @@ import { MemberLookupService } from './member-lookup.service';
     ]),
   ],
   controllers: [MemberLookupController],
-  providers: [MemberLookupService, AdminActivityService, RolesGuard],
+  providers: [
+    MemberLookupService,
+    AdminActivityService,
+    ADMIN_ACTIVITY_PORT_PROVIDER,
+    RolesGuard,
+  ],
 })
 class MemberLookupRecordedModule {}
 

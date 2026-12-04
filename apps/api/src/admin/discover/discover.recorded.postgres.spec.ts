@@ -6,6 +6,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 import type { Connection } from 'mongoose';
 import request from 'supertest';
 
+import { ADMIN_ACTIVITY_PORT_PROVIDER } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -122,6 +123,7 @@ const DO_NOT_FAKE = [
     DiscoverService,
     DISCOVER_SECTION_PORT_PROVIDER,
     AdminActivityService,
+    ADMIN_ACTIVITY_PORT_PROVIDER,
     RolesGuard,
   ],
 })

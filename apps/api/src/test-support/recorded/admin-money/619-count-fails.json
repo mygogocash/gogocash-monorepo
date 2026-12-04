@@ -1,0 +1,56 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/conversion-all/export"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "129",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"81-76AGkWz1Q9x01sle/pEA5WukqXU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T15:19:00.000Z",
+      "path": "/admin/conversion-all/export"
+    }
+  },
+  "effects": {
+    "wire": [],
+    "ordered": "not kept: a read route starts its reads together",
+    "rows": {},
+    "activity": [],
+    "media": [],
+    "outside": [],
+    "fx": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/conversion-all/export -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "failures": [
+      {
+        "model": "Conversion",
+        "method": "aggregate",
+        "nth": 1,
+        "call": [
+          [
+            {
+              "$match": {}
+            },
+            {
+              "$count": "total"
+            }
+          ]
+        ]
+      }
+    ]
+  }
+}

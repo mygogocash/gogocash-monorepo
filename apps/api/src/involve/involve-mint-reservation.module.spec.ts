@@ -1,5 +1,8 @@
 import 'reflect-metadata';
-import { MODULE_METADATA } from '@nestjs/common/constants';
+import {
+  MODULE_METADATA,
+  OPTIONAL_DEPS_METADATA,
+} from '@nestjs/common/constants';
 import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 
@@ -9,6 +12,7 @@ import {
 } from './involve-mint-reservation.mongo.adapter';
 import { InvolveMintReservationPort } from './involve-mint-reservation.port';
 import { InvolveModule } from './involve.module';
+import { InvolveService } from './involve.service';
 import { Deeplink } from './schemas/deeplink.schema';
 
 /**
@@ -28,6 +32,25 @@ describe('InvolveMintReservationPort wiring (#6465 Part 7b)', () => {
       provide: InvolveMintReservationPort,
       useClass: MongoInvolveMintReservationAdapter,
     });
+  });
+
+  // #6465 Part 8 (binding review N2): the service takes the port as a
+  // required argument, so a later edit cannot make it optional and let the
+  // service boot without one. Index 14 follows the catalogue port (13).
+  it('is a required argument of InvolveService, at index 14', () => {
+    const paramtypes = Reflect.getMetadata(
+      'design:paramtypes',
+      InvolveService,
+    ) as unknown[];
+
+    expect(paramtypes[14]).toBe(InvolveMintReservationPort);
+    expect(
+      paramtypes.filter((type) => type === InvolveMintReservationPort),
+    ).toHaveLength(1);
+    expect(
+      (Reflect.getMetadata(OPTIONAL_DEPS_METADATA, InvolveService) ??
+        []) as number[],
+    ).not.toContain(14);
   });
 
   it('registers the Deeplink model the adapter injects', () => {

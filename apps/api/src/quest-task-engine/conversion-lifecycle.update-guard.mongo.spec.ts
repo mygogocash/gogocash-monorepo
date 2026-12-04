@@ -15,6 +15,7 @@ import {
   type ConversionLifecycleOutcome,
   QuestConversionLifecycleService,
 } from './conversion-lifecycle.service';
+import { MongoConversionLifecycleAdapter } from './conversion-lifecycle.mongo.adapter';
 import {
   QuestConversionQuarantine,
   QuestConversionQuarantineSchema,
@@ -150,6 +151,7 @@ describeLocalMongo(
       new QuestConversionLifecycleService(
         connection,
         conversionModel as never,
+        new MongoConversionLifecycleAdapter(conversionModel as never),
         connection.model(
           QuestConversionTransition.name,
           QuestConversionTransitionSchema,

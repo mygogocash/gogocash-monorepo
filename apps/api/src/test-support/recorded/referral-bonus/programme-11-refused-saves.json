@@ -1,0 +1,202 @@
+{
+  "call": {
+    "inputs": [
+      [
+        {
+          "cash_tag_en": "Hi"
+        },
+        {
+          "id": "nobody",
+          "label": " "
+        }
+      ],
+      [
+        {
+          "cash_tag_en": "Hi",
+          "expected_updated_at": "yesterday"
+        },
+        {
+          "id": "fixture-admin-6403",
+          "label": "Fixture operator"
+        }
+      ],
+      [
+        {
+          "referral_bonus_paused": true,
+          "cash_tag_en": "Hi"
+        },
+        {
+          "id": "fixture-admin-6403",
+          "label": "Fixture operator"
+        }
+      ],
+      [
+        {
+          "hold_reason": "Fixture reason"
+        },
+        {
+          "id": "fixture-admin-6403",
+          "label": "Fixture operator"
+        }
+      ],
+      [
+        {
+          "inviter_reward_percent": 0
+        },
+        {
+          "id": "fixture-admin-6403",
+          "label": "Fixture operator"
+        }
+      ]
+    ]
+  },
+  "output": [
+    {
+      "threw": {
+        "name": "BadRequestException",
+        "status": 400,
+        "response": {
+          "message": "Referral copy cannot be saved without an identified operator.",
+          "errors": [
+            {
+              "field": "updated_by",
+              "reason": "These words are quoted to members as the terms of a payout, so a change has to carry a name."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "threw": {
+        "name": "BadRequestException",
+        "status": 400,
+        "response": {
+          "message": "expected_updated_at must be an ISO-8601 timestamp.",
+          "error": "Bad Request",
+          "statusCode": 400
+        }
+      }
+    },
+    {
+      "threw": {
+        "name": "BadRequestException",
+        "status": 400,
+        "response": {
+          "message": "Nothing was saved. Pausing or resuming payouts must be saved on its own, without other changes. Reload the page and try again.",
+          "errors": [
+            {
+              "field": "referral_bonus_paused",
+              "reason": "Pausing or resuming payouts is saved on its own, so a form opened before a pause cannot release it by saving other settings."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "threw": {
+        "name": "BadRequestException",
+        "status": 400,
+        "response": {
+          "message": "Nothing was saved. A reason is saved only with Pause payouts or Resume payouts.",
+          "errors": [
+            {
+              "field": "hold_reason",
+              "reason": "A reason describes a pause or a resume, so it is saved only with one."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "threw": {
+        "name": "BadRequestException",
+        "status": 400,
+        "response": {
+          "message": "The inviter reward was not saved.",
+          "errors": [
+            {
+              "field": "inviter_reward_percent",
+              "reason": "The reward must be greater than 0 and no more than 100. A zero would advertise a bonus nobody earns."
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "effects": {
+    "commands": [
+      {
+        "concurrent": [
+          {
+            "collection": "referralprogrammes",
+            "command": "find",
+            "body": {
+              "find": "referralprogrammes",
+              "filter": {},
+              "limit": 1,
+              "singleBatch": true
+            }
+          }
+        ]
+      },
+      {
+        "concurrent": [
+          {
+            "collection": "referralprogrammes",
+            "command": "find",
+            "body": {
+              "find": "referralprogrammes",
+              "filter": {},
+              "limit": 1,
+              "singleBatch": true
+            }
+          }
+        ]
+      }
+    ],
+    "rows": {
+      "conversions": [],
+      "referralpayouts": [],
+      "walletadjustments": [],
+      "users": [],
+      "feerates": [],
+      "referralprogrammes": [
+        {
+          "_id": {
+            "$oid": "000000000000000000000701"
+          },
+          "singleton_key": "referral-programme",
+          "cash_tag_en": "Invite friends",
+          "cash_tag_th": "ชวนเพื่อน",
+          "inviter_reward_percent": 18,
+          "inviter_max_cap": 40,
+          "inviter_max_conversions": 5,
+          "friend_purchase_window_days": 60,
+          "referral_bonus_enabled": true,
+          "referral_bonus_paused": false,
+          "inviter_bonus_started_at": {
+            "$date": "2026-10-01T00:00:00Z"
+          },
+          "bonus_period_starts_at": {
+            "$date": "2026-11-20T17:00:00Z"
+          },
+          "bonus_period_ends_at": {
+            "$date": "2026-11-30T16:59:59.999Z"
+          },
+          "bonus_period_max_conversions": 8,
+          "bonus_period_max_cap": 60,
+          "createdAt": {
+            "$date": "2026-10-01T00:00:00Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-01T00:00:00Z"
+          }
+        }
+      ],
+      "admin_activity_events": [],
+      "payout_records": []
+    },
+    "calls": [],
+    "logs": []
+  }
+}

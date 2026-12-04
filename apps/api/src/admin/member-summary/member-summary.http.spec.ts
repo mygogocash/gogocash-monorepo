@@ -38,6 +38,7 @@ import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
 import { UserReadPort } from 'src/user/user-read.port';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
+import { ADMIN_ACTIVITY_PORT_PROVIDER } from '../activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import { AdminActivityEvent } from '../activity/schemas/admin-activity-event.schema';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
@@ -293,6 +294,7 @@ async function makeApp() {
       // #6402 Part 6: the real adapter, over the stand-in models below.
       MEMBER_SUMMARY_PORT_PROVIDER,
       AdminActivityService,
+      ADMIN_ACTIVITY_PORT_PROVIDER,
       { provide: AdminScopeService, useValue: scope },
       {
         provide: getModelToken(AdminActivityEvent.name),

@@ -1,0 +1,69 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/mycashback-claim/verify",
+    "body": {
+      "userId": "640501000000000000000001",
+      "channel": "email",
+      "target": "claim-one@example.invalid",
+      "code": "654321"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "131",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"83-V2QIb7uPyURcRuEjqn7meJGPyf0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T08:48:00.000Z",
+      "path": "/admin/mycashback-claim/verify"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "transaction": "none",
+        "command": "{\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "transaction": "none",
+        "command": "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640501000000000000000001\"}},\"projection\":{\"market\":1,\"country\":1,\"disabled\":1,\"anonymized_at\":1,\"deletion_requested_at\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "find",
+        "collection": "mycashbackclaimotps",
+        "transaction": "none",
+        "command": "{\"find\":\"mycashbackclaimotps\",\"filter\":{\"userId\":{\"$oid\":\"640501000000000000000001\"},\"channel\":\"email\",\"target\":\"claim-one@example.invalid\"},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "update",
+        "collection": "mycashbackclaimotps",
+        "transaction": "none",
+        "command": "{\"update\":\"mycashbackclaimotps\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"640503000000000000000001\"}},\"u\":{\"$set\":{\"attempts\":1,\"updatedAt\":{\"$date\":\"2026-11-15T08:48:00.000Z\"}}}}],\"ordered\":true}"
+      }
+    ],
+    "rows": {},
+    "activity": [],
+    "emails": [],
+    "codeHashes": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/mycashback-claim/verify -> 500: Plan executor error during update :: caused by :: Document failed validation",
+          "MongoServerError: Plan executor error during update :: caused by :: Document failed validation"
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

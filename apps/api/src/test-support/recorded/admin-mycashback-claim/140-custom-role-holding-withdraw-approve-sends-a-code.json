@@ -1,0 +1,135 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/mycashback-claim/request",
+    "body": {
+      "userId": "640501000000000000000001",
+      "channel": "email",
+      "target": "claim-one@example.invalid"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "76",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"4c-vJyhDE1ms9Qq47fB7pjLRK0zfDA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "success": true,
+      "message": "Verification code sent to c***@example.invalid."
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "transaction": "none",
+        "command": "{\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "transaction": "none",
+        "command": "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640501000000000000000001\"}},\"projection\":{\"market\":1,\"country\":1,\"disabled\":1,\"anonymized_at\":1,\"deletion_requested_at\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "find",
+        "collection": "usermycashbacks",
+        "transaction": "none",
+        "command": "{\"find\":\"usermycashbacks\",\"filter\":{\"email\":{\"$in\":[\"claim-one@example.invalid\"]}},\"projection\":{\"phoneNumber\":1,\"email\":1,\"banned\":1},\"limit\":21,\"collation\":{\"locale\":\"en\",\"strength\":2}}"
+      },
+      {
+        "op": "delete",
+        "collection": "mycashbackclaimotps",
+        "transaction": "none",
+        "command": "{\"delete\":\"mycashbackclaimotps\",\"deletes\":[{\"q\":{\"channel\":\"email\",\"target\":\"claim-one@example.invalid\",\"verified\":{\"$ne\":true},\"expiresAt\":{\"$lte\":{\"$date\":\"2026-11-15T07:20:00.000Z\"}}},\"limit\":0}],\"ordered\":true}"
+      },
+      {
+        "op": "find",
+        "collection": "mycashbackclaimotps",
+        "transaction": "none",
+        "command": "{\"find\":\"mycashbackclaimotps\",\"filter\":{\"channel\":\"email\",\"target\":\"claim-one@example.invalid\",\"userId\":{\"$ne\":{\"$oid\":\"640501000000000000000001\"}},\"verified\":{\"$ne\":true},\"otpHash\":{\"$ne\":\"consumed\"},\"expiresAt\":{\"$gt\":{\"$date\":\"2026-11-15T07:20:00.000Z\"}}},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "mycashbackclaimotps",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"mycashbackclaimotps\",\"query\":{\"userId\":{\"$oid\":\"640501000000000000000001\"},\"channel\":\"email\",\"target\":\"claim-one@example.invalid\"},\"remove\":false,\"new\":true,\"upsert\":true,\"update\":{\"$setOnInsert\":{\"createdAt\":{\"$date\":\"2026-11-15T07:20:00.000Z\"},\"__v\":0,\"linkedMyCashbackIds\":[],\"conflictedMyCashbackIds\":[],\"verifiedAt\":null},\"$set\":{\"otpHash\":\"<bcrypt of the synthetic code 123456>\",\"deliveryEmail\":\"claim-one@example.invalid\",\"expiresAt\":{\"$date\":\"2026-11-15T07:30:00.000Z\"},\"attempts\":0,\"verified\":false,\"updatedAt\":{\"$date\":\"2026-11-15T07:20:00.000Z\"}}}}"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "transaction": "none",
+        "command": "{\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2026-11-15T07:20:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"admin_user.mycashback_claim_requested\",\"entity_type\":\"user\",\"entity_id\":\"640501000000000000000001\",\"summary\":\"Requested MyCashback email claim OTP for user 640501000000000000000001\",\"metadata\":{\"channel\":\"email\",\"delivery_hint\":\"c***@example.invalid\"},\"_id\":{\"$oid\":\"6af95d200305060402000001\"},\"__v\":0}],\"ordered\":true}"
+      }
+    ],
+    "rows": {
+      "mycashbackclaimotps": [
+        {
+          "op": "inserted",
+          "row": {
+            "attempts": 0,
+            "channel": "email",
+            "conflictedMyCashbackIds": [],
+            "createdAt": {
+              "$date": "2026-11-15T07:20:00.000Z"
+            },
+            "deliveryEmail": "claim-one@example.invalid",
+            "expiresAt": {
+              "$date": "2026-11-15T07:30:00.000Z"
+            },
+            "linkedMyCashbackIds": [],
+            "otpHash": "<bcrypt of the synthetic code 123456>",
+            "target": "claim-one@example.invalid",
+            "updatedAt": {
+              "$date": "2026-11-15T07:20:00.000Z"
+            },
+            "userId": {
+              "$oid": "640501000000000000000001"
+            },
+            "verified": false,
+            "verifiedAt": null
+          }
+        }
+      ]
+    },
+    "activity": [
+      {
+        "occurred_at": "2026-11-15T07:20:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "admin_user.mycashback_claim_requested",
+        "entity_type": "user",
+        "entity_id": "640501000000000000000001",
+        "summary": "Requested MyCashback email claim OTP for user 640501000000000000000001",
+        "metadata": {
+          "channel": "email",
+          "delivery_hint": "c***@example.invalid"
+        }
+      }
+    ],
+    "emails": [
+      [
+        "sendMyCashbackLinkOtp",
+        {
+          "to": "claim-one@example.invalid",
+          "otp": "123456",
+          "userHint": "…0001",
+          "validForMinutes": 10
+        }
+      ]
+    ],
+    "codeHashes": [
+      [
+        "123456",
+        10
+      ]
+    ],
+    "logs": [],
+    "failures": []
+  }
+}

@@ -20,6 +20,7 @@ import { WebMcpBudgetGuard } from 'src/auth/webmcp-budget.guard';
 import { SanitisedExceptionFilter } from 'src/common/sanitised-exception.filter';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
+import { ADMIN_ACTIVITY_PORT_PROVIDER } from '../activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import { AdminActivityEvent } from '../activity/schemas/admin-activity-event.schema';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
@@ -255,6 +256,7 @@ async function makeApp() {
       // #6402 Part 6: the real adapter, over the stand-in model below.
       WITHDRAWAL_DETAIL_PORT_PROVIDER,
       AdminActivityService,
+      ADMIN_ACTIVITY_PORT_PROVIDER,
       { provide: AdminScopeService, useValue: scope },
       {
         provide: getModelToken(AdminActivityEvent.name),

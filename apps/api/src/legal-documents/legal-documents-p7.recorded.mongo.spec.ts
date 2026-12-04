@@ -14,6 +14,7 @@ import path from 'node:path';
 import mongoose, { Schema, Types, type Connection, type Model } from 'mongoose';
 import request from 'supertest';
 
+import { MongoAdminActivityAdapter } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -491,7 +492,9 @@ describeLocalMongo(
       service = app.get(LegalDocumentService);
       const build = (docs: any, revs: any, activityModel: any) =>
         new LegalDocumentService(
-          new AdminActivityService(activityModel as never),
+          new AdminActivityService(
+            new MongoAdminActivityAdapter(activityModel as never),
+          ),
           usersPort,
           new MongoLegalDocumentsAdapter(
             docs,

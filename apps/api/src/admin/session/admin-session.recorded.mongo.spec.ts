@@ -16,6 +16,7 @@ import {
   type RecordedRequest,
 } from 'src/test-support/recorded-response';
 
+import { ADMIN_ACTIVITY_PORT_PROVIDER } from '../activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -253,6 +254,7 @@ const presenting =
     ADMIN_ACCOUNTS_PORT_PROVIDER,
     TRANSACTION_PORT_PROVIDER,
     AdminActivityService,
+    ADMIN_ACTIVITY_PORT_PROVIDER,
     AdminLoginLockout,
     ADMIN_LOGIN_LOCKOUT_PORT_PROVIDER,
   ],

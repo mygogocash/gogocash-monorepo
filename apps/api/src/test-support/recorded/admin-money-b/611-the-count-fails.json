@@ -1,0 +1,94 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/created-conversions"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "127",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7f-Fve2iwrb3zjf+nGlIBJtYRgztD0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T15:11:00.000Z",
+      "path": "/admin/created-conversions"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "$or": [
+            {
+              "raw.source": "admin_manual"
+            },
+            {
+              "offer_name": "reward_conversion_quest"
+            }
+          ]
+        },
+        "limit": 10,
+        "sort": [
+          [
+            "datetime_conversion",
+            -1
+          ]
+        ],
+        "projection": {
+          "raw": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "calls": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/created-conversions -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "failures": [
+      {
+        "model": "Conversion",
+        "method": "countDocuments",
+        "nth": 1,
+        "call": [
+          {
+            "$or": [
+              {
+                "raw.source": "admin_manual"
+              },
+              {
+                "offer_name": "reward_conversion_quest"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

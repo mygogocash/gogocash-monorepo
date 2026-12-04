@@ -1,0 +1,184 @@
+{
+  "call": {
+    "calls": [
+      "getForApp",
+      "getForAdmin",
+      "rewardSettings"
+    ]
+  },
+  "output": {
+    "app": {
+      "referral_bonus_percent": 15,
+      "inviter_max_conversions": 10,
+      "friend_purchase_window_days": 90,
+      "referral_bonus_enabled": false,
+      "copy": {
+        "en": {},
+        "th": {}
+      }
+    },
+    "admin": {
+      "referral_bonus_percent": 15,
+      "copy": {},
+      "reward": {
+        "inviter_reward_percent": 15,
+        "inviter_max_cap": 0,
+        "inviter_max_conversions": 10,
+        "friend_purchase_window_days": 90,
+        "referral_bonus_enabled": false,
+        "referral_bonus_paused": false,
+        "inviter_bonus_started_at": null,
+        "bonus_period_starts_at": null,
+        "bonus_period_ends_at": null,
+        "bonus_period_max_conversions": null,
+        "bonus_period_max_cap": null
+      },
+      "errors": [],
+      "updated_at": null
+    },
+    "reward": {
+      "inviter_reward_percent": 15,
+      "inviter_max_cap": 0,
+      "inviter_max_conversions": 10,
+      "friend_purchase_window_days": 90,
+      "referral_bonus_enabled": false,
+      "referral_bonus_paused": false,
+      "inviter_bonus_started_at": null,
+      "bonus_period_starts_at": null,
+      "bonus_period_ends_at": null,
+      "bonus_period_max_conversions": null,
+      "bonus_period_max_cap": null
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "concurrent": [
+          {
+            "collection": "feerates",
+            "command": "find",
+            "body": {
+              "find": "feerates",
+              "filter": {},
+              "projection": {
+                "referral_bonus_percent": 1
+              },
+              "limit": 1,
+              "singleBatch": true
+            }
+          },
+          {
+            "collection": "referralprogrammes",
+            "command": "find",
+            "body": {
+              "find": "referralprogrammes",
+              "filter": {},
+              "limit": 1,
+              "singleBatch": true
+            }
+          },
+          {
+            "collection": "referralprogrammes",
+            "command": "find",
+            "body": {
+              "find": "referralprogrammes",
+              "filter": {},
+              "limit": 1,
+              "singleBatch": true
+            }
+          }
+        ]
+      },
+      {
+        "concurrent": [
+          {
+            "collection": "referralprogrammes",
+            "command": "find",
+            "body": {
+              "find": "referralprogrammes",
+              "filter": {},
+              "limit": 1,
+              "singleBatch": true
+            }
+          }
+        ]
+      },
+      {
+        "concurrent": [
+          {
+            "collection": "feerates",
+            "command": "find",
+            "body": {
+              "find": "feerates",
+              "filter": {},
+              "projection": {
+                "referral_bonus_percent": 1
+              },
+              "limit": 1,
+              "singleBatch": true
+            }
+          },
+          {
+            "collection": "referralprogrammes",
+            "command": "find",
+            "body": {
+              "find": "referralprogrammes",
+              "filter": {},
+              "limit": 1,
+              "singleBatch": true
+            }
+          },
+          {
+            "collection": "referralprogrammes",
+            "command": "find",
+            "body": {
+              "find": "referralprogrammes",
+              "filter": {},
+              "limit": 1,
+              "singleBatch": true
+            }
+          }
+        ]
+      },
+      {
+        "concurrent": [
+          {
+            "collection": "feerates",
+            "command": "find",
+            "body": {
+              "find": "feerates",
+              "filter": {},
+              "projection": {
+                "referral_bonus_percent": 1
+              },
+              "limit": 1,
+              "singleBatch": true
+            }
+          },
+          {
+            "collection": "referralprogrammes",
+            "command": "find",
+            "body": {
+              "find": "referralprogrammes",
+              "filter": {},
+              "limit": 1,
+              "singleBatch": true
+            }
+          }
+        ]
+      }
+    ],
+    "rows": {
+      "conversions": [],
+      "referralpayouts": [],
+      "walletadjustments": [],
+      "users": [],
+      "feerates": [],
+      "referralprogrammes": [],
+      "admin_activity_events": [],
+      "payout_records": []
+    },
+    "calls": [],
+    "logs": []
+  }
+}

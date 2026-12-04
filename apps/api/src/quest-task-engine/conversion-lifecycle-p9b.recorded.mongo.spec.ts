@@ -28,6 +28,7 @@ import {
   type ConversionLifecycleOptions,
   type ConversionLifecycleOutcome,
 } from './conversion-lifecycle.service';
+import { MongoConversionLifecycleAdapter } from './conversion-lifecycle.mongo.adapter';
 import { canonicalConversionAddress } from './conversion-provider-identity';
 import { MERCHANT_ORDER_CLAIMS_COLLECTION } from './merchant-order-claim';
 import { MongoQuestConfigFenceAdapter } from './quest-config-fence.mongo.adapter';
@@ -353,6 +354,7 @@ describeMongo(
       service = new QuestConversionLifecycleService(
         connection,
         conversion as never,
+        new MongoConversionLifecycleAdapter(conversion as never),
         transition as never,
         quarantine as never,
         event as never,

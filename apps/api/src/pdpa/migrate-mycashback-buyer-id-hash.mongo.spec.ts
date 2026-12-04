@@ -32,6 +32,7 @@ import {
   QuestConversionLifecycleService,
   conversionLifecyclePayloadHash,
 } from '../quest-task-engine/conversion-lifecycle.service';
+import { MongoConversionLifecycleAdapter } from 'src/quest-task-engine/conversion-lifecycle.mongo.adapter';
 import {
   QuestConversionQuarantine,
   QuestConversionQuarantineSchema,
@@ -1373,6 +1374,7 @@ suite('migrate-mycashback-buyer-id-hash on a real Mongo (#2229)', () => {
       lifecycle = new QuestConversionLifecycleService(
         connection,
         conversionModel as never,
+        new MongoConversionLifecycleAdapter(conversionModel as never),
         transitionModel as never,
         quarantineModel as never,
         outboxModel as never,

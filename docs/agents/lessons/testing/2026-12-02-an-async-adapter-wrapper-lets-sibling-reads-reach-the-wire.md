@@ -1,0 +1,5 @@
+# An async adapter wrapper lets sibling reads reach the wire
+
+- Lesson: When a service runs reads side by side (`Promise.all`) and a recorded step pins that a failure of one read stops the others before they are sent, an adapter method that wraps the query in `async` adds microtask turns, so the sibling reads reach the wire before the failure lands and the recorded command log gains commands. Write such a method without `async` and return the query's own promise (`return model.findOne().lean().exec();`), and pin it in a CI test with `expect(adapter.method()).toBe(answer)`.
+- Why: #6396 Part 9 moved the fee read of `MarketAvailabilityService.readReadiness` into `MongoMarketAvailabilityAdapter.readFeeRate`. With `async readFeeRate`, the recorded step `07-view-fee-down` of `market-availability.services.recorded.mongo.spec.ts` replayed with two extra commands (a `legal_documents` find and a `market_availability` find). The non-async form replayed green with no recording edited.
+- Source: #6396 Part 9

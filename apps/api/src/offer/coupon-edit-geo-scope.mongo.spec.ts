@@ -1,6 +1,7 @@
 import { ForbiddenException } from '@nestjs/common';
 import mongoose from 'mongoose';
 
+import { MongoAdminActivityAdapter } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -111,7 +112,9 @@ suite('Brand coupon edit country scope on a real replica set (#5603)', () => {
     // the coupon write port over the two models, and the transaction port on
     // their connection (#6463 Part 15).
     Object.assign(service, {
-      adminActivity: new AdminActivityService(activityModel),
+      adminActivity: new AdminActivityService(
+        new MongoAdminActivityAdapter(activityModel),
+      ),
       couponWrites: new MongoOfferCouponWriteAdapter(couponModel, offerModel),
       transactions: new MongoTransactionAdapter(connection),
     });

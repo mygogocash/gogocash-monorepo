@@ -11,6 +11,7 @@ import { optionalLocalMongoUri } from 'src/test-support/local-mongo-uri';
 import type { EffectSource } from 'src/test-support/recorded-response';
 
 import type { AdminActor } from '../activity/admin-activity.actor';
+import { ADMIN_ACTIVITY_PORT_PROVIDER } from '../activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -361,6 +362,7 @@ const rolesStandIn = {
     ADMIN_ACCOUNTS_PORT_PROVIDER,
     TRANSACTION_PORT_PROVIDER,
     AdminActivityService,
+    ADMIN_ACTIVITY_PORT_PROVIDER,
     { provide: AdminLoginLockout, useValue: lockoutStandIn },
     { provide: AdminScopeService, useValue: scopeStandIn },
     { provide: AdminRoleService, useValue: rolesStandIn },

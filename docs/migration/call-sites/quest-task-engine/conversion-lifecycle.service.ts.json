@@ -1,14 +1,14 @@
 {
   "file": "quest-task-engine/conversion-lifecycle.service.ts",
   "module": "quest-task-engine",
-  "calls": 19,
+  "calls": 10,
   "inTransaction": 10,
   "moved": false,
   "locked": false,
   "models": [
     {
       "model": "Conversion",
-      "calls": 14,
+      "calls": 5,
       "passingSession": 5
     },
     {

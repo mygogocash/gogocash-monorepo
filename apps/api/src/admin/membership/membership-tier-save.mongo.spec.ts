@@ -7,6 +7,7 @@ import {
 } from 'src/test-support/local-mongo-uri';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 
+import { MongoAdminActivityAdapter } from '../activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -82,7 +83,7 @@ suite('Tier create and edit on a real replica set (#3960)', () => {
         tierModel,
         connection.model<Membership>(Membership.name, MembershipSchema),
       ),
-      new AdminActivityService(activityModel),
+      new AdminActivityService(new MongoAdminActivityAdapter(activityModel)),
       createRevenueCatOptions({}),
       new MongoTransactionAdapter(connection),
     );
