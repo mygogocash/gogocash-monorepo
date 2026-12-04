@@ -808,8 +808,23 @@ function GeneralEditor({
     setFocusOn("heading");
   }
 
+  // The server refused this draft (403): sending it again cannot change
+  // that. Save stays off until the draft changes (#7489 review).
+  const refusedDraft =
+    save.variables !== undefined &&
+    isRefusal(save.error) &&
+    save.variables.draft === draft;
+
   function submit() {
-    if (!editable || locked || stale || onRefusedCopy || !changed) return;
+    if (
+      !editable ||
+      locked ||
+      stale ||
+      onRefusedCopy ||
+      refusedDraft ||
+      !changed
+    )
+      return;
     setAttempted(true);
     if (scheduleStuck) {
       document.getElementById(`${idBase}-schedule`)?.focus();
@@ -1274,6 +1289,7 @@ function GeneralEditor({
               locked ||
               stale ||
               onRefusedCopy ||
+              refusedDraft ||
               !changed ||
               scheduleStuck
             }
