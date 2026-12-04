@@ -1,15 +1,15 @@
 {
   "file": "policy/policy-aggregate.mongo.adapter.ts",
   "module": "policy",
-  "calls": 23,
-  "inTransaction": 15,
+  "calls": 25,
+  "inTransaction": 17,
   "moved": true,
   "locked": false,
   "models": [
     {
       "model": "PolicyLifecycleCommand",
-      "calls": 11,
-      "passingSession": 9
+      "calls": 13,
+      "passingSession": 11
     },
     {
       "model": "Category",

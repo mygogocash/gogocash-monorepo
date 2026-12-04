@@ -1,0 +1,52 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/withdraw-all?search=alpha"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "138",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8a-4OQd0IYpUXqo3cLNWQSk4XPIabA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T07:33:00.000Z",
+      "path": "/admin/withdraw-all?search=[redacted]"
+    }
+  },
+  "effects": {
+    "wire": [],
+    "ordered": "not kept: a read route starts its reads together",
+    "rows": {},
+    "activity": [],
+    "media": [],
+    "outside": [],
+    "fx": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/withdraw-all?search=[redacted] -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "failures": [
+      {
+        "model": "Withdraw",
+        "method": "distinct",
+        "nth": 1,
+        "call": [
+          "user_id",
+          {
+            "parent_withdraw_id": null
+          }
+        ]
+      }
+    ]
+  }
+}

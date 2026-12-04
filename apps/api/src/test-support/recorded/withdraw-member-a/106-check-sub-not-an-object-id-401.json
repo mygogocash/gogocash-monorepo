@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/check"
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "109",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"6d-fP10IkdLj8xe4DFAQI5Qc7Qh3sE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "User not found",
+      "timestamp": "2099-11-15T06:46:00.000Z",
+      "path": "/withdraw/check"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/check -> 401: User not found",
+          "UnauthorizedException: User not found"
+        ]
+      }
+    ],
+    "fx": [],
+    "outside": []
+  }
+}

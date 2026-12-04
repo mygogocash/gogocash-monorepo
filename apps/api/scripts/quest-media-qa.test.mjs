@@ -16,7 +16,10 @@ function jsonResponse(body, status = 200) {
   });
 }
 
-test('parseArgs defaults to read-only and requires explicit apply confirmation', () => {
+// node:test runs each top-level test and reports its failure itself. The
+// promise test() returns is fulfilled even when the test fails, so `void`
+// leaves it to the runner.
+void test('parseArgs defaults to read-only and requires explicit apply confirmation', () => {
   assert.deepEqual(parseArgs([]), {
     apply: false,
     confirmStaging: false,
@@ -29,7 +32,7 @@ test('parseArgs defaults to read-only and requires explicit apply confirmation',
   });
 });
 
-test('read-only mode performs only health and authenticated readiness GETs', async () => {
+void test('read-only mode performs only health and authenticated readiness GETs', async () => {
   const calls = [];
   const fetchImpl = async (url, options) => {
     calls.push({ url, options });
@@ -52,7 +55,7 @@ test('read-only mode performs only health and authenticated readiness GETs', asy
   assert.equal(calls[1].options.headers.Authorization, 'Bearer secret-token');
 });
 
-test('mutation refuses to start without both CLI confirmation and deployed enablement', async () => {
+void test('mutation refuses to start without both CLI confirmation and deployed enablement', async () => {
   await assert.rejects(
     runQuestMediaQa({ token: 'secret', apply: true }),
     /--apply requires --confirm-staging/,
@@ -79,7 +82,7 @@ test('mutation refuses to start without both CLI confirmation and deployed enabl
   assert.deepEqual(methods, ['GET', 'GET']);
 });
 
-test('preflight rejects a partial route bundle', () => {
+void test('preflight rejects a partial route bundle', () => {
   assert.throws(
     () =>
       assertReadinessContract(
@@ -194,7 +197,7 @@ function acceptanceFixture({
   return { calls, createdRefs, fetchImpl, refReads, replacementRefs };
 }
 
-test('applied acceptance replaces four existing banners and cleans both generations', async () => {
+void test('applied acceptance replaces four existing banners and cleans both generations', async () => {
   const fixture = acceptanceFixture({ initialAvailabilityFailures: 1 });
 
   const result = await runQuestMediaQa({
@@ -224,7 +227,7 @@ test('applied acceptance replaces four existing banners and cleans both generati
   );
 });
 
-test('applied acceptance fails when any replacement object remains readable after cleanup', async () => {
+void test('applied acceptance fails when any replacement object remains readable after cleanup', async () => {
   const fixture = acceptanceFixture({ replacementRemains: true });
 
   await assert.rejects(
@@ -252,7 +255,7 @@ test('applied acceptance fails when any replacement object remains readable afte
  * from apps/api. It had drifted: the two right-hand sub banners were missing,
  * so staging acceptance never exercised them for as long as they existed.
  */
-test('BANNER_ROLES covers every slot in the quest media registry', async () => {
+void test('BANNER_ROLES covers every slot in the quest media registry', async () => {
   const { QUEST_MEDIA_SLOT_KEYS } = await import(
     '../../../packages/contracts/src/quest-media.ts'
   );

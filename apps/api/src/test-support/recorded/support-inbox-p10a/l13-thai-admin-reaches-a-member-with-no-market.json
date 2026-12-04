@@ -1,0 +1,250 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/customer-inbox/64e10000000000000000000c/send",
+    "body": {
+      "body": "made up late reply",
+      "client_request_id": "0000000d-0000-4000-8000-00000000000d"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "203",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"cb-Is4btie3FSFXeW/eAc0cYNjlVl8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "ok": true,
+      "providerMessageId": "out:64e10000000000000000000c:0000000d-0000-4000-8000-00000000000d",
+      "messageId": "6af93c500102030405000001",
+      "deliveryState": "sent",
+      "duplicate": false,
+      "deliveredVia": "in_app"
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "log",
+        "support.outbound channel=in_app delivery_kind=in_app"
+      ],
+      [
+        "log",
+        "support.wake_push result=skipped_disabled"
+      ],
+      [
+        "log",
+        "support.late_messenger_reply via=in_app delivery_kind=in_app"
+      ]
+    ],
+    "activity": [
+      {
+        "op": "inserted",
+        "row": {
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "support_inbox.reply_sent",
+          "entity_type": "support_thread",
+          "entity_id": "64e10000000000000000000c",
+          "summary": "Sent a customer inbox reply",
+          "metadata": {
+            "message_id": "6af93c500102030405000001",
+            "body_length": 18,
+            "duplicate": false,
+            "delivery_state": "sent",
+            "delivered_via": "in_app"
+          }
+        }
+      }
+    ],
+    "threads": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "64e10000000000000000000c"
+          },
+          "gogocash_user_id": {
+            "$oid": "64e000000000000000000003"
+          },
+          "linked_how": "admin",
+          "messaging_window_ends_at": null,
+          "member_last_read_at": null,
+          "member_last_read_id": null,
+          "staff_last_read_at": null,
+          "last_member_push_at": null,
+          "last_auto_ack_at": null,
+          "closed_at": null,
+          "closed_by_admin_id": null,
+          "resolved_via": null,
+          "csat": null,
+          "support_blocked_until": null,
+          "support_block": null,
+          "staff_marked_unread": null,
+          "staff_following": null,
+          "staff_alerts_muted": null,
+          "retain_until": {
+            "$date": "2028-11-14T05:00:00.000Z"
+          },
+          "assigned_admin_id": null,
+          "createdAt": {
+            "$date": "2026-11-08T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "channel": "messenger",
+          "channel_user_id": "PSID-made-up-12",
+          "status": "waiting_customer",
+          "last_inbound_at": {
+            "$date": "2026-11-13T05:00:00.000Z"
+          },
+          "last_message_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "64e10000000000000000002b"
+          },
+          "gogocash_user_id": {
+            "$oid": "64e000000000000000000003"
+          },
+          "linked_how": "app_session",
+          "messaging_window_ends_at": null,
+          "member_last_read_at": null,
+          "member_last_read_id": null,
+          "staff_last_read_at": null,
+          "last_member_push_at": null,
+          "last_auto_ack_at": null,
+          "closed_at": null,
+          "closed_by_admin_id": null,
+          "resolved_via": null,
+          "csat": null,
+          "support_blocked_until": null,
+          "support_block": null,
+          "staff_marked_unread": null,
+          "staff_following": null,
+          "staff_alerts_muted": null,
+          "retain_until": {
+            "$date": "2028-11-14T05:00:00.000Z"
+          },
+          "assigned_admin_id": null,
+          "createdAt": {
+            "$date": "2026-11-08T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "channel": "in_app",
+          "channel_user_id": "64e000000000000000000003",
+          "status": "waiting_customer",
+          "last_inbound_at": {
+            "$date": "2026-11-12T05:00:00.000Z"
+          },
+          "last_message_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "messages": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500102030405000001"
+          },
+          "thread_id": {
+            "$oid": "64e10000000000000000000c"
+          },
+          "channel": "messenger",
+          "provider_message_id": "out:64e10000000000000000000c:0000000d-0000-4000-8000-00000000000d",
+          "provider_retry_key": "00000000-0000-4000-8000-000000000001",
+          "direction": "outbound",
+          "body": "made up late reply",
+          "sent_by_admin_id": "recorder-admin",
+          "kind": "text",
+          "system_code": null,
+          "system_vars": null,
+          "topic": null,
+          "context": null,
+          "outcome": null,
+          "sender_display_name": null,
+          "delivery_kind": "in_app",
+          "delivery_state": "sent",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500102030405000002"
+          },
+          "thread_id": {
+            "$oid": "64e10000000000000000002b"
+          },
+          "channel": "in_app",
+          "provider_message_id": "out:64e10000000000000000002b:0000000d-0000-4000-8000-00000000000d",
+          "provider_retry_key": "00000000-0000-4000-8000-000000000002",
+          "direction": "outbound",
+          "body": "made up late reply",
+          "sent_by_admin_id": "recorder-admin",
+          "kind": "text",
+          "system_code": null,
+          "system_vars": null,
+          "topic": null,
+          "context": null,
+          "outcome": null,
+          "sender_display_name": null,
+          "delivery_kind": "in_app",
+          "delivery_state": "sent",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "provider": [],
+    "commands": [
+      "{\"find\":\"support_threads\",\"filter\":{\"_id\":{\"$oid\":\"64e10000000000000000000c\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64e000000000000000000003\"},\"market\":{\"$in\":[\"TH\",null]}},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"support_threads\",\"filter\":{\"_id\":{\"$oid\":\"64e10000000000000000000c\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64e000000000000000000003\"}},\"projection\":{\"_id\":1,\"merged_into_user_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64e000000000000000000003\"},\"anonymized_at\":null,\"market\":{\"$in\":[\"TH\",null]}},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"support_messages\",\"filter\":{\"channel\":\"messenger\",\"provider_message_id\":\"out:64e10000000000000000000c:0000000d-0000-4000-8000-00000000000d\"},\"limit\":1,\"singleBatch\":true}",
+      "{\"update\":\"support_threads\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"64e10000000000000000000c\"}},\"u\":{\"$set\":{\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}},\"$max\":{\"retain_until\":{\"$date\":\"2028-11-14T05:00:00.000Z\"}}}}],\"ordered\":true}",
+      "{\"insert\":\"support_messages\",\"documents\":[{\"thread_id\":{\"$oid\":\"64e10000000000000000000c\"},\"channel\":\"messenger\",\"provider_message_id\":\"out:64e10000000000000000000c:0000000d-0000-4000-8000-00000000000d\",\"provider_retry_key\":\"00000000-0000-4000-8000-000000000001\",\"direction\":\"outbound\",\"body\":\"made up late reply\",\"sent_by_admin_id\":\"recorder-admin\",\"kind\":\"text\",\"system_code\":null,\"system_vars\":null,\"topic\":null,\"context\":null,\"outcome\":null,\"sender_display_name\":null,\"delivery_kind\":\"in_app\",\"delivery_state\":\"pending\",\"_id\":{\"$oid\":\"6af93c500102030405000001\"},\"createdAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"__v\":0}],\"ordered\":true}",
+      "{\"findAndModify\":\"support_threads\",\"query\":{\"channel\":\"in_app\",\"channel_user_id\":\"64e000000000000000000003\"},\"remove\":false,\"new\":true,\"upsert\":true,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}},\"$max\":{\"retain_until\":{\"$date\":\"2028-11-14T05:00:00.000Z\"}},\"$setOnInsert\":{\"channel\":\"in_app\",\"channel_user_id\":\"64e000000000000000000003\",\"gogocash_user_id\":{\"$oid\":\"64e000000000000000000003\"},\"linked_how\":\"app_session\",\"status\":\"self_serve\",\"last_inbound_at\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"messaging_window_ends_at\":null,\"last_message_at\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"createdAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"__v\":0,\"member_last_read_at\":null,\"member_last_read_id\":null,\"staff_last_read_at\":null,\"last_member_push_at\":null,\"last_auto_ack_at\":null,\"closed_at\":null,\"closed_by_admin_id\":null,\"resolved_via\":null,\"csat\":null,\"support_blocked_until\":null,\"support_block\":null,\"staff_marked_unread\":null,\"staff_following\":null,\"staff_alerts_muted\":null,\"assigned_admin_id\":null}}}",
+      "{\"find\":\"support_threads\",\"filter\":{\"_id\":{\"$oid\":\"64e10000000000000000002b\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"support_messages\",\"filter\":{\"channel\":\"in_app\",\"provider_message_id\":\"out:64e10000000000000000002b:0000000d-0000-4000-8000-00000000000d\"},\"limit\":1,\"singleBatch\":true}",
+      "{\"update\":\"support_threads\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"64e10000000000000000002b\"}},\"u\":{\"$set\":{\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}},\"$max\":{\"retain_until\":{\"$date\":\"2028-11-14T05:00:00.000Z\"}}}}],\"ordered\":true}",
+      "{\"insert\":\"support_messages\",\"documents\":[{\"thread_id\":{\"$oid\":\"64e10000000000000000002b\"},\"channel\":\"in_app\",\"provider_message_id\":\"out:64e10000000000000000002b:0000000d-0000-4000-8000-00000000000d\",\"provider_retry_key\":\"00000000-0000-4000-8000-000000000002\",\"direction\":\"outbound\",\"body\":\"made up late reply\",\"sent_by_admin_id\":\"recorder-admin\",\"kind\":\"text\",\"system_code\":null,\"system_vars\":null,\"topic\":null,\"context\":null,\"outcome\":null,\"sender_display_name\":null,\"delivery_kind\":\"in_app\",\"delivery_state\":\"pending\",\"_id\":{\"$oid\":\"6af93c500102030405000002\"},\"createdAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"__v\":0}],\"ordered\":true}",
+      "{\"update\":\"support_messages\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"6af93c500102030405000002\"}},\"u\":{\"$set\":{\"delivery_state\":\"sent\",\"createdAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}}],\"ordered\":true}",
+      "{\"update\":\"support_threads\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"64e10000000000000000002b\"}},\"u\":{\"$set\":{\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}},\"$max\":{\"last_message_at\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"retain_until\":{\"$date\":\"2028-11-14T05:00:00.000Z\"}}}}],\"ordered\":true}",
+      "{\"update\":\"support_threads\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"64e10000000000000000002b\"},\"status\":\"open\",\"last_inbound_at\":{\"$date\":\"2026-11-12T05:00:00.000Z\"}},\"u\":{\"$set\":{\"status\":\"waiting_customer\",\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}}],\"ordered\":true}",
+      "{\"update\":\"support_messages\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"6af93c500102030405000001\"}},\"u\":{\"$set\":{\"delivery_state\":\"sent\",\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}}],\"ordered\":true}",
+      "{\"update\":\"support_threads\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"64e10000000000000000000c\"}},\"u\":{\"$set\":{\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}},\"$max\":{\"last_message_at\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"retain_until\":{\"$date\":\"2028-11-14T05:00:00.000Z\"}}}}],\"ordered\":true}",
+      "{\"update\":\"support_threads\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"64e10000000000000000000c\"},\"status\":\"open\",\"last_inbound_at\":{\"$date\":\"2026-11-13T05:00:00.000Z\"}},\"u\":{\"$set\":{\"status\":\"waiting_customer\",\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}}],\"ordered\":true}",
+      "{\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@gogocash.co\",\"action\":\"support_inbox.reply_sent\",\"entity_type\":\"support_thread\",\"entity_id\":\"64e10000000000000000000c\",\"summary\":\"Sent a customer inbox reply\",\"metadata\":{\"message_id\":\"6af93c500102030405000001\",\"body_length\":18,\"duplicate\":false,\"delivery_state\":\"sent\",\"delivered_via\":\"in_app\"},\"_id\":{\"$oid\":\"6af93c500102030405000003\"},\"__v\":0}],\"ordered\":true}"
+    ]
+  }
+}

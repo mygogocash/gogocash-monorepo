@@ -12,6 +12,15 @@ SQL files the migration runner applies
   `npx --yes npm@<root packageManager> ci --include=dev --include=optional --ignore-scripts --no-audit --no-fund`.
 - `npm run test:postgres-migration-lint` runs the linter's tests.
 
+## Where it runs
+
+- CI's `migrations · Squawk` job (`migration-lint` in
+  `.depot/workflows/ci.yml`) runs the check and the linter's tests when a
+  change touches a migration, this folder, the script, its tests or its
+  fixtures: the `migrations` area in `scripts/ci/areas.json`. The CI gate fails
+  when that job fails.
+- The pre-push hook runs the same two commands for the same paths.
+
 ## Write a migration that passes
 
 - Start the file with `SET LOCAL lock_timeout = '...';` and

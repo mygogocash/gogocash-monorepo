@@ -20,15 +20,13 @@ import { describe, expect, it } from "vitest";
  * without the flag is the broken build the old pin existed to prevent. Never
  * relax one without the other.
  *
- * This does NOT require removing admin's `@typescript-eslint`. Those packages
- * are hoisted at the repo root only, so `@typescript-eslint/parser` resolves
- * `typescript` through the root alias pair (`typescript` =
- * `@typescript/typescript6`), not through this workspace — see the long note in
- * `scripts/dependency-hygiene.test.mjs`. The four `react-hooks` rules in
- * `eslint.react-contract.config.mjs` therefore keep working, and oxlint 1.75.0
- * does not implement any of them (`purity`, `refs`, `set-state-in-effect`,
- * `static-components` are absent from its configuration schema), so dropping
- * that config would lose real coverage for no gain.
+ * This does NOT require removing admin's `@typescript-eslint/parser`. It is
+ * hoisted at the repo root only, so it resolves `typescript` through the root
+ * alias pair (`typescript` = `@typescript/typescript6`), not through this
+ * workspace; see the long note in `scripts/dependency-hygiene.test.mjs`. Admin
+ * parses TSX with it in `scripts/redesign-guards.mjs` and three tests. The
+ * ESLint pass it once also served moved to oxlint in #7420, and
+ * `src/lib/lintContract.test.ts` pins those rules.
  */
 describe("admin TypeScript 7 build contract", () => {
   const adminRoot = join(__dirname, "../..");
