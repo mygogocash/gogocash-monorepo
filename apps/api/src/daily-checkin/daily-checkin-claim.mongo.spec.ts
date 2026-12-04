@@ -3,6 +3,7 @@ import {
   HttpException,
   Logger,
   NotFoundException,
+  UnauthorizedException,
 } from '@nestjs/common';
 import mongoose, { Types } from 'mongoose';
 
@@ -140,11 +141,14 @@ suite('Daily Rewards claim — real Mongo stress', () => {
         Array.from({ length: 40 }, () => h.member()),
       );
       const now = bangkokNoon(BASE_DAY);
-      const calls = members.flatMap((userHex) =>
-        Array.from({ length: 5 }, () => h.service.claim(userHex, now)),
+      const starts = members.flatMap((userHex) =>
+        Array.from({ length: 5 }, () => () => h.service.claim(userHex, now)),
       );
-      // Shuffle so duplicates for one member interleave with other members.
-      calls.sort(() => Math.random() - 0.5);
+      // Shuffle before any claim starts, so duplicates for one member
+      // interleave with other members. A claim starts when it is called, so
+      // shuffling the started promises would not change the order.
+      starts.sort(() => Math.random() - 0.5);
+      const calls = starts.map((start) => start());
 
       const { fulfilled, rejected } = await settleAll(calls);
 
@@ -605,6 +609,33 @@ suite('Daily Rewards claim — real Mongo stress', () => {
       } finally {
         await fresh.drop();
       }
+    });
+  });
+
+  describe('member gate (#6403 Part 8r)', () => {
+    it('a member whose user row is gone gets 401 for claim and status, and nothing is written', async () => {
+      const userHex = await h.member();
+      await h.userModel.collection.deleteOne({
+        _id: new Types.ObjectId(userHex),
+      });
+      await expect(
+        h.service.claim(userHex, bangkokNoon(BASE_DAY)),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      await expect(
+        h.service.getStatus(userHex, bangkokNoon(BASE_DAY)),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(await h.counts(userHex)).toEqual({ checkins: 0, points: 0 });
+    });
+
+    it('a disabled or deletion-scheduled member still exists and is granted once', async () => {
+      const userHex = await h.member({
+        disabled: true,
+        deletion_requested_at: new Date('2026-08-30T00:00:00.000Z'),
+        deletion_scheduled_for: new Date('2026-09-30T00:00:00.000Z'),
+      });
+      const answer = await h.service.claim(userHex, bangkokNoon(BASE_DAY));
+      expect(answer.replayed).toBe(false);
+      expect(await h.counts(userHex)).toEqual({ checkins: 1, points: 1 });
     });
   });
 

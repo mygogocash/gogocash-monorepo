@@ -19,6 +19,7 @@ import {
 } from './notification-ports.fake';
 import { NotificationService } from './notification.service';
 import type { LineNotifyTransport } from './line-notify.transport';
+import { MongoNotificationMemberReadAdapter } from './notification-member-read.mongo.adapter';
 
 /**
  * The LINE branch of `NotificationService.dispatch`.
@@ -74,7 +75,7 @@ function buildHarness(
   const transport = { pushText } as unknown as LineNotifyTransport;
 
   const service = new NotificationService(
-    userModel as never,
+    new MongoNotificationMemberReadAdapter(userModel as never),
     asPreferencePort(preferences),
     asDeliveryPort(deliveries),
     {} as never,

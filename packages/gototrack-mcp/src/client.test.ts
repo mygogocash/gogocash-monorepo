@@ -4,7 +4,7 @@ import { createGototrackClient, resolveGototrackMcpConfig } from './client.js';
 
 describe('createGototrackClient', () => {
   it('searchMerchants > given query > calls the agent search endpoint', async () => {
-    const fetchMock = mock.fn(async (url: string) => ({
+    const fetchMock = mock.fn(async (_url: string) => ({
       ok: true,
       json: async () => ({ type: 'gototrack_merchant_options', options: [] }),
       text: async () => '',
@@ -46,7 +46,7 @@ describe('createGototrackClient', () => {
   });
 
   it('matchMerchant > given auth token > sends bearer header', async () => {
-    const fetchMock = mock.fn(async (_url: string, init?: RequestInit) => ({
+    const fetchMock = mock.fn(async (_url: string, _init?: RequestInit) => ({
       ok: true,
       json: async () => ({ type: 'gototrack_merchant_match', matched: true }),
       text: async () => '',

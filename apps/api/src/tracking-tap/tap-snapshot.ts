@@ -1,7 +1,6 @@
-import { isValidObjectId, Model, Types } from 'mongoose';
+import { isValidObjectId, Types } from 'mongoose';
 
 import { toTapClient } from './tap-client';
-import { TrackingTap } from './schemas/tracking-tap.schema';
 
 /**
  * #3109 — the key facts of a tap, copied onto the order (conversion) and onto
@@ -75,45 +74,4 @@ export function buildTapSnapshot(
     snapshot.tap_client_version = client.version;
   }
   return snapshot;
-}
-
-const DAY_MS = 24 * 60 * 60 * 1000;
-/** The claim read sits on the member's submit; it uses the member index. */
-const CLAIM_TAP_LOOKUP_MAX_TIME_MS = 500;
-
-/**
- * #3109 — the tap a new missing-order claim copies onto itself: the member's
- * latest successful tap on this partner programme up to the end of the
- * purchase day (the date may carry no time). Served by
- * `tracking_tap_member_offer_time_v1`. Never throws: a claim is saved without
- * a snapshot when the tap log cannot answer.
- */
-export async function readClaimTapSnapshot(
-  tapModel: Pick<Model<TrackingTap>, 'findOne'> | undefined,
-  claim: {
-    userId: Types.ObjectId;
-    partner: string;
-    providerOfferId: number;
-    purchaseDate: Date;
-  },
-): Promise<TapSnapshotFields | undefined> {
-  try {
-    if (!tapModel || typeof tapModel.findOne !== 'function') return undefined;
-    if (!Number.isFinite(claim.providerOfferId)) return undefined;
-    const tap = (await tapModel
-      .findOne({
-        user_id: claim.userId,
-        offer_id: claim.providerOfferId,
-        partner: claim.partner,
-        result: 'success',
-        occurred_at: { $lt: new Date(claim.purchaseDate.getTime() + DAY_MS) },
-      })
-      .sort({ occurred_at: -1 })
-      .select(TAP_SNAPSHOT_SOURCE_FIELDS)
-      .maxTimeMS(CLAIM_TAP_LOOKUP_MAX_TIME_MS)
-      .lean()) as TapSnapshotSource | null;
-    return buildTapSnapshot(tap);
-  } catch {
-    return undefined;
-  }
 }

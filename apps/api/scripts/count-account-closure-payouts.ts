@@ -516,9 +516,12 @@ export function closureCountModule(uri: string): DynamicModule {
           countries: CountriesService,
         ): MarketAvailabilityService =>
           new MarketAvailabilityService(
-            new MongoMarketAvailabilityAdapter(entryModel),
-            feeRateModel,
-            legalModel,
+            // #6396 Part 9: the fee and legal reads moved into the adapter.
+            new MongoMarketAvailabilityAdapter(
+              entryModel,
+              feeRateModel,
+              legalModel,
+            ),
             activity,
             countries,
           ),

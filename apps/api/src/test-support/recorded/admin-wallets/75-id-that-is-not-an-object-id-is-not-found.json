@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/wallets/nope/freeze",
+    "body": {
+      "reason": "Synthetic chargeback"
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "125",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7d-x/uBBLSbPoaZUNa1QtJNolZM7+w\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "User nope not found",
+      "timestamp": "2099-11-15T06:15:00.000Z",
+      "path": "/admin/wallets/nope/freeze"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "balance_reads": [],
+    "commands": [],
+    "payout_records": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/wallets/nope/freeze -> 404: User nope not found",
+          "NotFoundException: User nope not found"
+        ]
+      }
+    ]
+  }
+}

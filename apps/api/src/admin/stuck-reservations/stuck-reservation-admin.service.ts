@@ -1,20 +1,19 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
 import { createHash } from 'node:crypto';
-import type { ClientSession, Collection } from 'mongoose';
-import { Model } from 'mongoose';
 
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import type { AppendActivityInput } from 'src/admin/activity/admin-activity.service';
 import { isTrustedInvolveTrackingLink } from 'src/affiliate/tracking-link-authority';
-import { currentWriteFence } from 'src/common/scheduler-lock/scheduler-fence';
-import { Deeplink } from 'src/involve/schemas/deeplink.schema';
+import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import {
-  AFFILIATE_MINT_RESERVATION_COLLECTION,
-  type AffiliateMintReservation,
-} from 'src/involve/schemas/affiliate-mint-reservation.schema';
+  TransactionPort,
+  type TransactionToken,
+} from 'src/data-access/transaction.port';
+import type { AffiliateMintReservation } from 'src/involve/schemas/affiliate-mint-reservation.schema';
 import { STUCK_RESERVATION_GRACE_MS } from 'src/ops-alert/stuck-mint-reservation-alert.service';
 import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
+
+import { StuckReservationsPort } from './stuck-reservations.port';
 
 export type ClearRefusal =
   | 'not_stuck'
@@ -75,16 +74,14 @@ type CachedDeeplinkEvidence =
 @Injectable()
 export class StuckReservationAdminService {
   constructor(
-    @InjectModel(Deeplink.name)
-    private readonly deeplinkModel: Model<Deeplink>,
+    // #6402 Part 32: the reservations and the cached links are read and
+    // written only through the port, and the adoption and the clear each run
+    // in one transaction of the transaction port. `adminActivity` stays
+    // parameter 1.
+    private readonly port: StuckReservationsPort,
     private readonly adminActivity: AdminActivityService,
+    private readonly transactions: TransactionPort,
   ) {}
-
-  private reservations(): Collection<AffiliateMintReservation> {
-    return this.deeplinkModel.db.collection<AffiliateMintReservation>(
-      AFFILIATE_MINT_RESERVATION_COLLECTION,
-    );
-  }
 
   private canonicalHttpUrl(value: unknown, allowEmpty = false): string | null {
     if (allowEmpty && value === '') return '';
@@ -98,12 +95,6 @@ export class StuckReservationAdminService {
     return createHash('sha256')
       .update(destination || GENERAL_DESTINATION_SENTINEL, 'utf8')
       .digest('hex');
-  }
-
-  private providerStatusFence(row: AffiliateMintReservation) {
-    return Object.prototype.hasOwnProperty.call(row, 'provider_status_code')
-      ? { provider_status_code: row.provider_status_code }
-      : { provider_status_code: { $exists: false } };
   }
 
   /**
@@ -126,7 +117,7 @@ export class StuckReservationAdminService {
    */
   private async cachedDeeplinkEvidence(
     row: AffiliateMintReservation,
-    session?: ClientSession,
+    tx?: TransactionToken,
   ): Promise<CachedDeeplinkEvidence> {
     const destination = this.canonicalHttpUrl(row.destination_url, true);
     if (
@@ -141,19 +132,7 @@ export class StuckReservationAdminService {
       return { kind: 'review_required', hasCandidate: false };
     }
 
-    const candidates = await this.deeplinkModel.collection
-      .find(
-        {
-          source: row.source,
-          user_id: row.user_id,
-          offer_id: row.offer_id,
-          merchant_id: row.merchant_id,
-          destination_hash: row.destination_hash,
-        },
-        { session },
-      )
-      .limit(2)
-      .toArray();
+    const candidates = await this.port.findCachedDeeplinks(row, tx);
     if (candidates.length === 0) return { kind: 'missing' };
     if (candidates.length !== 1) {
       return { kind: 'review_required', hasCandidate: true };
@@ -178,9 +157,7 @@ export class StuckReservationAdminService {
 
   async listStuck(): Promise<StuckReservationRow[]> {
     const cutoff = new Date(Date.now() - STUCK_RESERVATION_GRACE_MS);
-    const rows = await this.reservations()
-      .find({ status: 'provider_started', lease_expires_at: { $lte: cutoff } })
-      .toArray();
+    const rows = await this.port.listStartedLeasedBy(cutoff);
 
     return Promise.all(
       rows.map(async (r) => {
@@ -275,81 +252,55 @@ export class StuckReservationAdminService {
    * link we are holding.
    */
   private async adoptExistingDeeplink(id: string): Promise<boolean> {
-    const session = await this.deeplinkModel.db.startSession();
     let adopted = false;
-    try {
-      await session.withTransaction(async () => {
-        // The first write (#6358 Part 2): inside the cron's run, refuses with
-        // WriteFenceLostError when the scheduler lock changed hands since the
-        // run started, so this row commits nothing. Null outside a fenced run.
-        await currentWriteFence()?.assertInSession(session);
-        const cutoff = new Date(Date.now() - STUCK_RESERVATION_GRACE_MS);
-        const row = await this.reservations().findOne(
-          {
-            _id: id,
-            status: 'provider_started',
-            lease_expires_at: { $lte: cutoff },
-          },
-          { session },
-        );
-        if (
-          !row ||
-          typeof row.provider_status_code === 'number' ||
-          this.hasReservationTrackedDeeplink(row)
-        )
-          return;
-        const evidence = await this.cachedDeeplinkEvidence(row, session);
-        if (evidence.kind !== 'adoptable') return;
+    await this.transactions.run(async (tx) => {
+      // The first write (#6358 Part 2): inside the cron's run, refuses with
+      // WriteFenceLostError when the scheduler lock changed hands since the
+      // run started, so this row commits nothing. Nothing outside a fenced run.
+      await this.port.assertWriteFence(tx);
+      const cutoff = new Date(Date.now() - STUCK_RESERVATION_GRACE_MS);
+      const row = await this.port.findAdoptable(id, cutoff, tx);
+      if (
+        !row ||
+        typeof row.provider_status_code === 'number' ||
+        this.hasReservationTrackedDeeplink(row)
+      )
+        return;
+      const evidence = await this.cachedDeeplinkEvidence(row, tx);
+      if (evidence.kind !== 'adoptable') return;
 
-        const now = new Date();
-        const result = await this.reservations().updateOne(
-          {
-            _id: id,
-            status: 'provider_started',
-            source: row.source,
-            user_id: row.user_id,
-            offer_id: row.offer_id,
+      const now = new Date();
+      // Guarded on the row's identity and state as read. The write also drops
+      // `ops_alerted_at`, for the clear path's reason: leaving it stamped makes
+      // a row that gets stuck again permanently invisible to the alert sweep.
+      const written = await this.port.adoptTrackedDeeplink(
+        {
+          id,
+          seen: row,
+          cutoff,
+          trackedDeeplink: evidence.trackedDeeplink,
+          at: now,
+        },
+        tx,
+      );
+      if (written !== 'adopted') return;
+      await this.appendActivity(
+        {
+          actor_type: 'system' as const,
+          actor_id: AUTO_CLEAR_ACTOR_ID,
+          action: AUTO_ADOPT_ACTION,
+          entity_type: CLEAR_ENTITY_TYPE,
+          entity_id: id,
+          summary: `Adopted existing deeplink for stuck reservation on offer ${row.offer_id} merchant ${row.merchant_id}`,
+          metadata: {
             merchant_id: row.merchant_id,
-            destination_hash: row.destination_hash,
-            destination_url: row.destination_url,
-            lease_expires_at: { $lte: cutoff },
-            ...this.providerStatusFence(row),
-            tracked_deeplink: { $exists: false },
+            offer_id: row.offer_id,
           },
-          {
-            $set: {
-              status: 'provider_succeeded',
-              tracked_deeplink: evidence.trackedDeeplink,
-              provider_succeeded_at: now,
-              updated_at: now,
-            },
-            // Same reasoning as the clear path: leaving this stamped makes a row
-            // that gets stuck again permanently invisible to the alert sweep.
-            $unset: { ops_alerted_at: '' },
-          },
-          { session },
-        );
-        if (result.matchedCount !== 1 || result.modifiedCount !== 1) return;
-        await this.adminActivity.appendRequired(
-          {
-            actor_type: 'system' as const,
-            actor_id: AUTO_CLEAR_ACTOR_ID,
-            action: AUTO_ADOPT_ACTION,
-            entity_type: CLEAR_ENTITY_TYPE,
-            entity_id: id,
-            summary: `Adopted existing deeplink for stuck reservation on offer ${row.offer_id} merchant ${row.merchant_id}`,
-            metadata: {
-              merchant_id: row.merchant_id,
-              offer_id: row.offer_id,
-            },
-          },
-          session,
-        );
-        adopted = true;
-      });
-    } finally {
-      await session.endSession();
-    }
+        },
+        tx,
+      );
+      adopted = true;
+    });
     return adopted;
   }
 
@@ -436,7 +387,7 @@ export class StuckReservationAdminService {
     let cleared = 0;
 
     for (const id of ids) {
-      const row = await this.reservations().findOne({ _id: id });
+      const row = await this.port.findReservation(id);
       if (!row) {
         refused.push({ reservation_id: id, reason: 'not_found' });
         continue;
@@ -465,86 +416,50 @@ export class StuckReservationAdminService {
       // reservation write and its audit entry commit atomically: a failure
       // to record the audit rolls the reservation write back rather than
       // leaving a durably cleared row with no forensic record.
-      const session = await this.deeplinkModel.db.startSession();
       let transactionRefusal: ClearRefusal | null = null;
-      try {
-        await session.withTransaction(async () => {
-          const current = await this.reservations().findOne(
-            {
-              _id: id,
-              status: 'provider_started',
-              source: row.source,
-              user_id: row.user_id,
-              offer_id: row.offer_id,
-              merchant_id: row.merchant_id,
-              destination_hash: row.destination_hash,
-              destination_url: row.destination_url,
-              lease_expires_at: row.lease_expires_at,
-              ...this.providerStatusFence(row),
-              tracked_deeplink: { $exists: false },
-            },
-            { session },
-          );
-          if (!current) {
-            transactionRefusal = 'not_stuck';
-            return;
-          }
-          // Read cache evidence in the same transaction as the clear so a newly
-          // inserted exact link cannot land between the safety check and release.
-          // Truly unrelated bounded identities remain invisible. One exact trusted
-          // row refuses as already issued; ambiguous/malformed exact-key evidence
-          // refuses with its own explicit manual-review reason.
-          const evidence = await this.cachedDeeplinkEvidence(current, session);
-          if (evidence.kind === 'adoptable') {
-            transactionRefusal = 'deeplink_exists';
-            return;
-          }
-          if (evidence.kind === 'review_required') {
-            transactionRefusal = 'deeplink_review_required';
-            return;
-          }
-          const result = await this.reservations().updateOne(
-            {
-              _id: id,
-              status: 'provider_started',
-              source: row.source,
-              user_id: row.user_id,
-              offer_id: row.offer_id,
-              merchant_id: row.merchant_id,
-              destination_hash: row.destination_hash,
-              destination_url: row.destination_url,
-              lease_expires_at: row.lease_expires_at,
-              ...this.providerStatusFence(row),
-              tracked_deeplink: { $exists: false },
-            },
-            {
-              $set: { status: 'provider_rejected', updated_at: new Date() },
-              // Nothing else in the codebase ever unsets this once the sweep
-              // stamps it (stuck-mint-reservation-alert.service.ts), and the
-              // reservation `_id` is deterministic per
-              // (source, user, offer, merchant, destination_hash) — so without
-              // this, a member who gets stuck again on the SAME document is
-              // permanently invisible to the alert after the first clear.
-              // `reclaimProviderRejectedReservation` (involve.service.ts) does
-              // not need the same unset: a retry that thaws `provider_started`
-              // (#2161) or reclaims `provider_rejected` already drops
-              // `ops_alerted_at` on the reservation write. This clear is the
-              // operator path that also reaches `provider_rejected`.
-              $unset: { ops_alerted_at: '' },
-            },
-            { session },
-          );
-          if (result.matchedCount !== 1 || result.modifiedCount !== 1) {
-            throw new Error('Stuck reservation clear lost its identity fence');
-          }
-          await this.adminActivity.appendRequired(
-            activityFor(id, current),
-            session,
-          );
-        });
-      } finally {
-        await session.endSession();
-      }
+      await this.transactions.run(async (tx) => {
+        const current = await this.port.findUnchanged(id, row, tx);
+        if (!current) {
+          transactionRefusal = 'not_stuck';
+          return;
+        }
+        // Read cache evidence in the same transaction as the clear so a newly
+        // inserted exact link cannot land between the safety check and release.
+        // Truly unrelated bounded identities remain invisible. One exact trusted
+        // row refuses as already issued; ambiguous/malformed exact-key evidence
+        // refuses with its own explicit manual-review reason.
+        const evidence = await this.cachedDeeplinkEvidence(current, tx);
+        if (evidence.kind === 'adoptable') {
+          transactionRefusal = 'deeplink_exists';
+          return;
+        }
+        if (evidence.kind === 'review_required') {
+          transactionRefusal = 'deeplink_review_required';
+          return;
+        }
+        // Guarded on the row exactly as first read. The write also drops
+        // `ops_alerted_at`: nothing else in the codebase ever unsets it once
+        // the sweep stamps it (stuck-mint-reservation-alert.service.ts), and
+        // the reservation `_id` is deterministic per
+        // (source, user, offer, merchant, destination_hash), so without this
+        // a member who gets stuck again on the SAME document is permanently
+        // invisible to the alert after the first clear.
+        // `reclaimProviderRejectedReservation` (involve.service.ts) does not
+        // need the same unset: a retry that thaws `provider_started` (#2161)
+        // or reclaims `provider_rejected` already drops `ops_alerted_at` on
+        // the reservation write. This clear is the operator path that also
+        // reaches `provider_rejected`.
+        const written = await this.port.releaseAsRejected(
+          id,
+          row,
+          new Date(),
+          tx,
+        );
+        if (written !== 'released') {
+          throw new Error('Stuck reservation clear lost its identity fence');
+        }
+        await this.appendActivity(activityFor(id, current), tx);
+      });
       if (transactionRefusal) {
         refused.push({ reservation_id: id, reason: transactionRefusal });
         continue;
@@ -553,5 +468,21 @@ export class StuckReservationAdminService {
     }
 
     return { cleared, refused };
+  }
+
+  /**
+   * An adoption's or a clear's activity row, written in its run.
+   * `AdminActivityService.appendRequired` still takes a MongoDB session, so
+   * the run's token hands its session over until the admin activity module
+   * moves behind the data-access layer (#6402 Part 3). This is the one
+   * reference to `mongoSessionOf` in this file, the named exception the lint
+   * lists for it (#6402 Part 32). A failed write is not caught: it ends the
+   * run, and the reservation write with it.
+   */
+  private appendActivity(
+    input: AppendActivityInput,
+    tx: TransactionToken,
+  ): Promise<void> {
+    return this.adminActivity.appendRequired(input, mongoSessionOf(tx));
   }
 }

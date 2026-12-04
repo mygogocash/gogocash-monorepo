@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/wallets/cashback-request/abc",
+    "body": {
+      "action": "approve"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "170",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"aa-GYgid4f3HnaTdgT/jBEH9lr379A\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "That cashback request id is not a usable conversion id.",
+      "timestamp": "2099-11-15T08:51:00.000Z",
+      "path": "/admin/wallets/cashback-request/abc"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "balance_reads": [],
+    "commands": [],
+    "payout_records": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/wallets/cashback-request/abc -> 400: That cashback request id is not a usable conversion id.",
+          "BadRequestException: That cashback request id is not a usable conversion id."
+        ]
+      }
+    ]
+  }
+}

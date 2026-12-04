@@ -1,0 +1,257 @@
+{
+  "call": {
+    "service": "MyCashbackClaimService",
+    "method": "verifyEmailClaim",
+    "gate": "lifted"
+  },
+  "output": {
+    "result": {
+      "success": true,
+      "linked": [
+        "6650000000000000000b0001"
+      ],
+      "conflicted": [
+        "6650000000000000000b0003"
+      ],
+      "alreadyLinked": []
+    }
+  },
+  "effects": {
+    "codeRows": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "6650000000000000000c0001"
+          },
+          "attempts": 0,
+          "channel": "email",
+          "conflictedMyCashbackIds": [
+            {
+              "$oid": "6650000000000000000b0003"
+            }
+          ],
+          "createdAt": {
+            "$date": "2098-12-31T23:55:00.000Z"
+          },
+          "expiresAt": {
+            "$date": "2099-01-01T00:05:00.000Z"
+          },
+          "linkedMyCashbackIds": [
+            {
+              "$oid": "6650000000000000000b0001"
+            }
+          ],
+          "otpHash": "consumed",
+          "target": "claim-owner@example.test",
+          "updatedAt": {
+            "$date": "2099-01-01T00:00:00.000Z"
+          },
+          "userId": {
+            "$oid": "6650000000000000000a0001"
+          },
+          "verified": true,
+          "verifiedAt": {
+            "$date": "2099-01-01T00:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "memberRows": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6650000000000000000a0003"
+          },
+          "id_firebase": "firebase-uid-fixture-rival",
+          "mycashback_linked_ids": [
+            {
+              "$oid": "6650000000000000000b0003"
+            }
+          ]
+        }
+      },
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "6650000000000000000a0001"
+          },
+          "username": "member-0001",
+          "id_firebase": "firebase-uid-fixture-0001",
+          "mycashback_linked_ids": [
+            {
+              "$oid": "6650000000000000000b0001"
+            }
+          ],
+          "updatedAt": {
+            "$date": "2099-01-01T00:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "accountRows": [],
+    "emails": [],
+    "codeHashes": [],
+    "phoneTokens": [],
+    "warnings": [],
+    "errors": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "6650000000000000000a0001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "mycashbackclaimotps",
+        "filter": {
+          "userId": {
+            "$oid": "6650000000000000000a0001"
+          },
+          "channel": "email",
+          "target": "claim-owner@example.test"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "usermycashbacks",
+        "filter": {
+          "email": {
+            "$in": [
+              "claim-owner@example.test"
+            ]
+          }
+        },
+        "limit": 21,
+        "sort": null,
+        "projection": {
+          "email": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "mycashback_linked_ids": {
+            "$oid": "6650000000000000000b0003"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "update",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "6650000000000000000a0001"
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2099-01-01T00:00:00.000Z"
+            }
+          },
+          "$addToSet": {
+            "mycashback_linked_ids": {
+              "$oid": "6650000000000000000b0003"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "mycashback_linked_ids": {
+            "$oid": "6650000000000000000b0001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "update",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "6650000000000000000a0001"
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2099-01-01T00:00:00.000Z"
+            }
+          },
+          "$addToSet": {
+            "mycashback_linked_ids": {
+              "$oid": "6650000000000000000b0001"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "update",
+        "collection": "mycashbackclaimotps",
+        "filter": {
+          "_id": {
+            "$oid": "6650000000000000000c0001"
+          }
+        },
+        "update": {
+          "$set": {
+            "verified": true,
+            "otpHash": "consumed",
+            "verifiedAt": {
+              "$date": "2099-01-01T00:00:00.000Z"
+            },
+            "linkedMyCashbackIds": [
+              {
+                "$oid": "6650000000000000000b0001"
+              }
+            ],
+            "conflictedMyCashbackIds": [
+              {
+                "$oid": "6650000000000000000b0003"
+              }
+            ],
+            "updatedAt": {
+              "$date": "2099-01-01T00:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "__v": 1
+          }
+        },
+        "upsert": false,
+        "multi": false
+      }
+    ]
+  }
+}

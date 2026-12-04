@@ -1,6 +1,4 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, type PipelineStage } from 'mongoose';
 import type {
   AdminV2MarketSummaryItem,
   AdminV2MarketsSummary,
@@ -11,23 +9,16 @@ import {
   ADMIN_GEO_OUT_OF_SCOPE,
   isEmptyCountryAssignment,
   isHqCountrySet,
-  mergeMarketScope,
   type AdminCountrySet,
   type AdminGeoAccess,
 } from '../admin/scope/admin-geo-scope';
 import {
-  ADMIN_V2_SUMMARY_MAX_TIME_MS,
   adminV2SummaryBlock,
   noSummaryPart,
 } from '../admin/summary/admin-v2-summary';
-import { mongoFilter } from '../common/mongo-query';
-import { User, type UserDocument } from '../user/schemas/user.schema';
 import { DEFAULT_MARKET } from '../utils/market';
-import {
-  Withdraw,
-  type WithdrawDocument,
-} from '../withdraw/schemas/withdraw.schema';
 import { MarketAvailabilityService } from './market-availability.service';
+import { type MarketCount, MarketsSummaryPort } from './markets-summary.port';
 
 /**
  * A sign-up counts when the account was made in the 7 x 24 h before `asOf`,
@@ -35,8 +26,6 @@ import { MarketAvailabilityService } from './market-availability.service';
  * Bangkok days since #5540 (`dashboard-range.ts`).
  */
 const SIGNUP_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
-
-type MarketCountGroup = { _id?: unknown; count?: unknown };
 
 /**
  * #4361 slice 7, owner question Q1 (option B, decided on 1 Nov 2026): the
@@ -53,27 +42,16 @@ function marketsSummaryCountrySet(access: AdminGeoAccess): AdminCountrySet {
   return access.countrySet;
 }
 
-/** One count per stored `market`, restricted to the admin's markets. */
-function marketCountPipeline(
-  filter: Record<string, any>,
-  countrySet: AdminCountrySet,
-): PipelineStage[] {
-  return [
-    { $match: mongoFilter(mergeMarketScope(filter, countrySet)) },
-    { $group: { _id: '$market', count: { $sum: 1 } } },
-  ];
-}
-
 /**
  * Counts per country code. A row with no market (missing or null, which
  * MongoDB groups together under null) is the home market, as
  * `marketScopeFilter` reads it. Nothing else is folded, so a lower-case,
  * padded or blank market counts under no listed country.
  */
-function countsByMarket(groups: MarketCountGroup[]): Map<string, number> {
+function countsByMarket(groups: MarketCount[]): Map<string, number> {
   const counted = new Map<string, number>();
   for (const group of groups) {
-    const market = group._id == null ? DEFAULT_MARKET : group._id;
+    const market = group.market == null ? DEFAULT_MARKET : group.market;
     if (typeof market !== 'string') continue;
     counted.set(
       market,
@@ -87,10 +65,7 @@ function countsByMarket(groups: MarketCountGroup[]): Map<string, number> {
 export class MarketsSummaryService {
   constructor(
     private readonly availability: MarketAvailabilityService,
-    @InjectModel(User.name)
-    private readonly userModel: Model<UserDocument>,
-    @InjectModel(Withdraw.name)
-    private readonly withdrawModel: Model<WithdrawDocument>,
+    private readonly counts: MarketsSummaryPort,
   ) {}
 
   /**
@@ -118,28 +93,10 @@ export class MarketsSummaryService {
       (code) => isHqCountrySet(countrySet) || countrySet.includes(code),
     );
     const since = new Date(now.getTime() - SIGNUP_WINDOW_MS);
-    const membersFilter = { disabled: { $ne: true } };
-    const signupsFilter = { createdAt: { $gte: since, $lte: now } };
-    const inReviewFilter = { status: 'pending', parent_withdraw_id: null };
     const [members, signups, inReview] = await Promise.all([
-      this.userModel
-        .aggregate<MarketCountGroup>(
-          marketCountPipeline(membersFilter, countrySet),
-          { maxTimeMS: ADMIN_V2_SUMMARY_MAX_TIME_MS },
-        )
-        .exec(),
-      this.userModel
-        .aggregate<MarketCountGroup>(
-          marketCountPipeline(signupsFilter, countrySet),
-          { maxTimeMS: ADMIN_V2_SUMMARY_MAX_TIME_MS },
-        )
-        .exec(),
-      this.withdrawModel
-        .aggregate<MarketCountGroup>(
-          marketCountPipeline(inReviewFilter, countrySet),
-          { maxTimeMS: ADMIN_V2_SUMMARY_MAX_TIME_MS },
-        )
-        .exec(),
+      this.counts.countMembersByMarket(countrySet),
+      this.counts.countSignupsByMarket(since, now, countrySet),
+      this.counts.countWithdrawalsInReviewByMarket(countrySet),
     ]);
     const membersBy = countsByMarket(members);
     const signupsBy = countsByMarket(signups);

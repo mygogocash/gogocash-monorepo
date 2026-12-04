@@ -35,6 +35,7 @@ import { DEFAULT_MARKET, marketListFilterMatch } from 'src/utils/market';
 import { mapAccesstradeConversionToConversionPayload } from 'src/accesstrade/accesstrade.mappers';
 import { mapImpactNoticeToConversionPayload } from 'src/impact/impact.mappers';
 import { mapOptimiseConversionToConversionPayload } from 'src/optimise/optimise.mappers';
+import { USER_READ_PORT_PROVIDER } from 'src/user/user-read.mongo.adapter';
 
 // #3107 D36: a test that pins the earlier postback rule sets the brake off
 // itself; every other test runs with the guard on, as production does.
@@ -147,6 +148,7 @@ describe('ConversionIngestService', () => {
     const moduleRef: TestingModule = await Test.createTestingModule({
       providers: [
         ConversionIngestService,
+        USER_READ_PORT_PROVIDER,
         CONVERSION_INGEST_PORT_PROVIDER,
         // #6466 Part 7: the adapter also takes the activation and
         // wallet-adjustment models. The service is given neither here, as
@@ -789,6 +791,7 @@ describe('ConversionIngestService', () => {
       const moduleRef: TestingModule = await Test.createTestingModule({
         providers: [
           ConversionIngestService,
+          USER_READ_PORT_PROVIDER,
           CONVERSION_INGEST_PORT_PROVIDER,
           // #6466 Part 7: the adapter also takes the activation model. The
           // service is given none here, as before, so the token resolves to

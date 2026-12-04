@@ -1,14 +1,24 @@
 {
   "file": "email/resend-webhook/resend-webhook.mongo.adapter.ts",
   "module": "email/resend-webhook",
-  "calls": 2,
+  "calls": 5,
   "inTransaction": 0,
   "moved": true,
   "locked": false,
   "models": [
     {
+      "model": "NotificationDelivery",
+      "calls": 2,
+      "passingSession": 0
+    },
+    {
       "model": "ResendWebhookEvent",
       "calls": 2,
+      "passingSession": 0
+    },
+    {
+      "model": "OpsAlertDelivery",
+      "calls": 1,
       "passingSession": 0
     }
   ]
