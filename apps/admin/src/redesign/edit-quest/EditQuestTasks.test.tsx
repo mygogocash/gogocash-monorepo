@@ -926,6 +926,10 @@ describe("EditQuestPage: Tasks, Save", () => {
     // Reloading again cannot change a refusal (#7489 review).
     expect(within(form).queryByRole("button", { name: "Reload" })).toBeNull();
     expect(document.activeElement).toBe(refusal);
+    // The conflict is still said: the refusal saved and read nothing.
+    expect(
+      within(form).getByText(/Quest task configuration changed\./),
+    ).toBeTruthy();
     expect(api.saveTasks).toHaveBeenCalledTimes(1);
   });
 
