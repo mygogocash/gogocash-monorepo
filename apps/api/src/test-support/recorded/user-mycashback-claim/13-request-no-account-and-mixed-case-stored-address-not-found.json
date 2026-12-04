@@ -1,0 +1,55 @@
+{
+  "call": {
+    "service": "MyCashbackClaimService",
+    "method": "requestEmailClaim",
+    "gate": "lifted"
+  },
+  "output": {
+    "result": {
+      "success": true,
+      "message": "If that email is registered with MyCashBack, a verification code has been sent to it."
+    }
+  },
+  "effects": {
+    "codeRows": [],
+    "memberRows": [],
+    "accountRows": [],
+    "emails": [],
+    "codeHashes": [],
+    "phoneTokens": [],
+    "warnings": [],
+    "errors": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "6650000000000000000a0001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "usermycashbacks",
+        "filter": {
+          "email": {
+            "$in": [
+              "claim-owner@example.test"
+            ]
+          }
+        },
+        "limit": 21,
+        "sort": null,
+        "projection": {
+          "email": 1
+        }
+      }
+    ]
+  }
+}

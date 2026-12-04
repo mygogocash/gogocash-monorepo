@@ -1,0 +1,21 @@
+{
+  "call": {
+    "service": "autoClose",
+    "method": "run",
+    "switches": {
+      "CRON_ENABLED": "false"
+    }
+  },
+  "output": {},
+  "effects": {
+    "wire": [],
+    "failedStoreWire": [],
+    "preflightReadRound": [],
+    "quests": [],
+    "activity": [],
+    "partnerRegistry": [],
+    "closeQuest": [],
+    "duplicates": [],
+    "logs": []
+  }
+}

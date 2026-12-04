@@ -8,7 +8,7 @@ Monorepo-wide static analysis and dead-code policies for GoGoCash.
 |------|-------|---------|
 | **CodeQL** | Security (`.github/workflows/codeql.yml`) | On `staging` / `main` PRs |
 | **Knip** | Unused files, exports, dependencies | **Gate** — `npx knip --no-progress` in root CI |
-| **ESLint** | Per-workspace lint rules | API + app gated; admin lint informational (react-hooks debt) |
+| **oxlint** | Per-workspace lint rules | API + admin gated by each workspace's `lint:ci` (`--deny-warnings`) |
 | **TypeScript** | `tsc --noEmit` / build | App: `noUnusedLocals`; API/admin via build |
 
 ## Knip
@@ -25,9 +25,9 @@ Run locally:
 npx knip --no-progress
 ```
 
-## ESLint — admin unused vars
+## oxlint: admin unused vars
 
-`apps/admin/eslint.config.mjs` enables `@typescript-eslint/no-unused-vars` as **error** with `argsIgnorePattern: ^_` for intentionally unused parameters.
+`apps/admin/.oxlintrc.json` sets `no-unused-vars` to **error**, with `argsIgnorePattern` and `varsIgnorePattern` set to `^_` for intentionally unused bindings.
 
 ## TypeScript — mobile app
 

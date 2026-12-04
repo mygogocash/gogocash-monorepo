@@ -53,6 +53,7 @@ import {
   AdminRoleRecordSchema,
 } from '../roles/admin-role.schema';
 import { AdminRoleService } from '../roles/admin-role.service';
+import { ADMIN_ROLES_PORT_PROVIDER } from '../roles/admin-roles.mongo.adapter';
 import {
   AdminInviteState,
   AdminInviteStateSchema,
@@ -300,6 +301,8 @@ const unusedDependencies = [
     ADMIN_INVITE_PORT_PROVIDER,
     ADMIN_LOGIN_LOCKOUT_PORT_PROVIDER,
     ADMIN_SESSION_PORT_PROVIDER,
+    // #6402 Part 18: the role catalog behind its port.
+    ADMIN_ROLES_PORT_PROVIDER,
     TRANSACTION_PORT_PROVIDER,
     {
       provide: ConfigService,

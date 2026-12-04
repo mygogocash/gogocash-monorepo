@@ -1,0 +1,5 @@
+# A timed fake kills a dropped time bound on the CI leg
+
+- Lesson: When a port promises a `maxTimeMS` bound, give the contract two timed stores: one whose read runs past the bound and one whose read ends inside it. On MongoDB, use slow views (`createSlowView`, one second per row; seven rows and three rows for a five-second bound). On the fake, wrap the fake model so a read whose `maxTimeMS` is below a simulated store time rejects with code 50, and any other read answers in full (`apps/api/src/brand/testing/timed-fake-category-store.ts`). The fake does not sleep. Then the bound has two contract cases that run on both legs. Dropping the bound fails the past-bound case, and tightening it fails the within-bound case.
+- Why: The offer category contract marks its time-bound cases optional, and the fake leg skips them. So a dropped `maxTimeMS` passes the CI leg and only fails on `npm run test:mongo`, which CI does not run. In #6464 Part 2, mutants C7 (bound dropped) and C8 (bound set to one second) failed on both legs.
+- Source: #6464 Part 2 PR B (`brand-category-list.port.contract.ts`)

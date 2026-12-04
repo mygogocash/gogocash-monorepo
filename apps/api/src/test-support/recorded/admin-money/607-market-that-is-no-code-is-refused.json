@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/conversion-all/export?market=Thailand"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "177",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b1-/QtEMj7KZzPhuHUVoGNC+CJIWKA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "market must be a two-letter ISO 3166-1 alpha-2 code",
+      "timestamp": "2026-11-15T15:07:00.000Z",
+      "path": "/admin/conversion-all/export?market=[redacted]"
+    }
+  },
+  "effects": {
+    "wire": [],
+    "ordered": "not kept: a read route starts its reads together",
+    "rows": {},
+    "activity": [],
+    "media": [],
+    "outside": [],
+    "fx": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/conversion-all/export?market=[redacted] -> 400: market must be a two-letter ISO 3166-1 alpha-2 code",
+          "BadRequestException: market must be a two-letter ISO 3166-1 alpha-2 code"
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

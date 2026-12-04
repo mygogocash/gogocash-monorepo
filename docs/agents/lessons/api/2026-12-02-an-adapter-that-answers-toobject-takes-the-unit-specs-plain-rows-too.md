@@ -1,0 +1,5 @@
+# An adapter that answers toObject() takes the unit specs' plain rows too
+
+- Lesson: Before a move wraps a service's unit-spec model stand-ins in the new Mongo adapter, check what the stand-ins answer. Hand-written stand-ins answer plain objects, so an adapter that calls `doc.toObject()` on every read fails each of those specs with `doc.toObject is not a function`. Unwrap the way `offer/offer-browse-read.mongo.adapter.ts` does: call `toObject()` when the answer has it, and pass a row that is plain already unchanged. Keep `expectPlainRow` in the shared contract, so the real MongoDB leg still catches an adapter that answers a hydrated document.
+- Why: In #6399 Part 5 PR B, `otp.service.spec.ts` and seven re-auth proof specs build `OtpService` and `ReauthProofService` on one-row stand-ins. After the construction-only change to `new MongoEmailOtpAdapter(model)`, 16 OTP cases and every proof spend failed until the adapters accepted plain rows. Changing the stand-ins to add `toObject` would have edited test bodies, which a construction-only rule forbids.
+- Source: #7385 (#6399 Part 5, PR B)

@@ -15,15 +15,18 @@ import { useSuppressHostedBottomNav } from "@mobile/navigation/bottomNavHost";
 import { useScreenFocused } from "@mobile/navigation/useScreenFocused";
 import type { ShopsGuideStore } from "@mobile/screens/guide/shops/ShopsGuide";
 import { isSavedListLoading, resolveSavedBrands, type FavoriteBrandRow } from "@mobile/screens/v2/favorite/favoritesV2Model";
+import { type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { useGuide } from "@mobile/design/guide/useGuide";
 import { goBackOr } from "@mobile/navigation/goBackOr";
 
 import { SavedGuide } from "./SavedGuide";
 import { filterSavedProducts, filterSavedStores, savedProducts, type SavedTab } from "./savedGuideModel";
 
-/** A saved brand as the Explore Brands tile; its heart stays on today's brand favourites. */
-function brandTile(brand: FavoriteBrandRow): ShopsGuideStore {
-  const g = useGuide();
+/**
+ * A saved brand as the Explore Brands tile; its heart stays on today's brand favourites.
+ * The caller passes its palette: this runs inside a useMemo, where a hook must not be called.
+ */
+function brandTile(g: GuidePalette, brand: FavoriteBrandRow): ShopsGuideStore {
   return {
     brand: brand.name,
     cashback: brand.cashback,
@@ -71,13 +74,15 @@ export function SavedGuideScreen() {
   // Today's full shop list: a saved product's shop and rate, and a saved brand's rate (the
   // saved brands list carries no rate, so it read "0%").
   const liveShops = useDirectoryOfferBrowse(tab !== "shops");
+  // The tile's fallback tint follows the theme, so the palette is a dependency.
+  const g = useGuide();
   const brands = useMemo(() => {
     const liveRate = new Map((liveShops.stores ?? []).map((store) => [store.id, store.cashback]));
     return resolveSavedBrands({ catalogBrands, favoriteBrands, favoriteIds }).map((brand) => ({
-      ...brandTile(brand),
+      ...brandTile(g, brand),
       cashback: liveRate.get(brand.id) ?? brand.cashback,
     }));
-  }, [catalogBrands, favoriteBrands, favoriteIds, liveShops.stores]);
+  }, [catalogBrands, favoriteBrands, favoriteIds, g, liveShops.stores]);
   const productCards = useMemo(() => savedProducts(products.refs, liveShops.stores ?? []), [liveShops.stores, products.refs]);
 
   // The live list's state, once the tab's own list is in.

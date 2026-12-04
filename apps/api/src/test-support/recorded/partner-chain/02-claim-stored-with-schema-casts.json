@@ -1,0 +1,97 @@
+{
+  "call": {
+    "service": "EvmChainReceiptVerifier",
+    "method": "verify",
+    "input": {
+      "partner_key": "  MiniPay  ",
+      "event_id": "  evt-padded  ",
+      "action_key": "transfer",
+      "chain_id": 42220,
+      "tx_hash": "0xABC0000000000000000000000000000000000000000000000000000000009B01",
+      "log_index": 0,
+      "claimed_recipient": "0xFEED000000000000000000000000000000000042",
+      "chain_config": {
+        "chain_id": 42220,
+        "confirmations": 3,
+        "token_allowlist": [
+          "0xfeed000000000000000000000000000000000001"
+        ]
+      }
+    },
+    "chain": {
+      "logs": [
+        {
+          "index": 0,
+          "event": "Transfer",
+          "token": "0xfeed000000000000000000000000000000000001",
+          "from": "0xfeed000000000000000000000000000000000099",
+          "to": "0xfeed000000000000000000000000000000000042",
+          "value": "1000000"
+        }
+      ],
+      "status": 1,
+      "blockNumber": 100,
+      "head": 110,
+      "missing": false,
+      "down": null
+    },
+    "seed": [],
+    "refuse": null
+  },
+  "output": {
+    "ok": true,
+    "amount_minor": 1000000,
+    "token_address": "0xfeed000000000000000000000000000000000001",
+    "recipient": "0xfeed000000000000000000000000000000000042",
+    "confirmations": 11
+  },
+  "effects": {
+    "logs": [],
+    "commands": [
+      {
+        "op": "insert",
+        "collection": "partner_chain_claims",
+        "document": {
+          "partner_key": "minipay",
+          "chain_id": 42220,
+          "tx_hash": "0xabc0000000000000000000000000000000000000000000000000000000009b01",
+          "log_index": 0,
+          "event_id": "evt-padded",
+          "token_address": "0xfeed000000000000000000000000000000000001",
+          "recipient": "0xfeed000000000000000000000000000000000042",
+          "amount_minor": "1000000",
+          "confirmations": 11,
+          "createdAt": {
+            "$date": "2026-12-02T05:02:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-12-02T05:02:00.000Z"
+          },
+          "__v": 0
+        }
+      }
+    ],
+    "claims": [
+      {
+        "op": "inserted",
+        "row": {
+          "partner_key": "minipay",
+          "chain_id": 42220,
+          "tx_hash": "0xabc0000000000000000000000000000000000000000000000000000000009b01",
+          "log_index": 0,
+          "event_id": "evt-padded",
+          "token_address": "0xfeed000000000000000000000000000000000001",
+          "recipient": "0xfeed000000000000000000000000000000000042",
+          "amount_minor": "1000000",
+          "confirmations": 11,
+          "createdAt": {
+            "$date": "2026-12-02T05:02:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-12-02T05:02:00.000Z"
+          }
+        }
+      }
+    ]
+  }
+}

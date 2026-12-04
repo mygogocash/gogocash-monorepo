@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/withdraw/detail/640524000000000000000003"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "292",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"124-m+8Jw+LRYGPtmnjf0P9VeaQCxow\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "640524000000000000000003",
+      "status": "approved",
+      "method": "bank",
+      "currency": "THB",
+      "amount_net": 18.5,
+      "amount_total": 20,
+      "bank_name": "Krung Example Bank",
+      "account_number": "0000000001",
+      "account_name": "Member One",
+      "createdAt": "2026-10-03T06:00:00.000Z",
+      "updatedAt": "2026-10-03T07:00:00.000Z"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"640522000000000000000001\"}]}},\"projection\":{\"email\":1,\"mobile\":1}}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$oid\":\"640524000000000000000003\"},\"user_id\":{\"$oid\":\"640522000000000000000001\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "fx": [],
+    "outside": []
+  }
+}

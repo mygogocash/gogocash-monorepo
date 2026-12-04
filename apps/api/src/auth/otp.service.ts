@@ -1,12 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 import { randomInt } from 'crypto';
 import * as bcrypt from 'bcrypt';
-import {
-  EmailOtpVerification,
-  EmailOtpVerificationDocument,
-} from './schemas/email-otp.schema';
+import { EmailOtpPort, type EmailOtpRow } from './email-otp.port';
 
 /**
  * Lifetime of an EmailOtpVerification code, in minutes. The code email states
@@ -45,31 +40,19 @@ export class OtpService {
   // Live email-OTP: EmailOtpVerification + bcrypt (Profile → Link Email).
   // The legacy UserOtp subsystem (/auth/send-otp, /auth/verify-otp) was
   // deleted in #2216.
-  constructor(
-    @InjectModel(EmailOtpVerification.name)
-    private otpModel: Model<EmailOtpVerificationDocument>,
-  ) {}
+  // #6399 Part 5: every read and write goes through the port.
+  constructor(private readonly otpStore: EmailOtpPort) {}
 
   /**
    * Find pending (unverified, non-expired) OTP record by email
    */
-  private async findPendingOtp(
-    email: string,
-  ): Promise<EmailOtpVerificationDocument | null> {
-    return this.otpModel
-      .findOne({
-        email,
-        verified: false,
-        expiresAt: { $gt: new Date() },
-      })
-      .exec();
+  private async findPendingOtp(email: string): Promise<EmailOtpRow | null> {
+    return this.otpStore.findPending(email, new Date());
   }
 
   /** Any row for this address, expired or not — locks outlive their code. */
-  private async findOtpRow(
-    email: string,
-  ): Promise<EmailOtpVerificationDocument | null> {
-    return this.otpModel.findOne({ email }).exec();
+  private async findOtpRow(email: string): Promise<EmailOtpRow | null> {
+    return this.otpStore.findByEmail(email);
   }
 
   /**
@@ -92,8 +75,9 @@ export class OtpService {
   }
 
   /**
-   * Upsert OTP record - one email = one record (single source of truth)
-   * Uses findOneAndUpdate with upsert to ensure only ONE record per email
+   * Upsert OTP record - one email = one record (single source of truth).
+   * The per-code budget is fresh; the running total is not, unless a lock
+   * has just been served (`clearLock`).
    */
   private async upsertOtp(data: {
     email: string;
@@ -101,33 +85,14 @@ export class OtpService {
     expiresAt: Date;
     /** Set once a lock has expired, so the served sentence is not re-served. */
     clearLock?: boolean;
-  }): Promise<EmailOtpVerificationDocument> {
+  }): Promise<EmailOtpRow> {
     try {
-      const saved = await this.otpModel
-        .findOneAndUpdate(
-          { email: data.email }, // Find by email
-          {
-            $set: {
-              otpHash: data.otpHash,
-              expiresAt: data.expiresAt,
-              attempts: 0, // Per-code budget is fresh...
-              verified: false,
-              ...(data.clearLock ? { failedTotal: 0, lockedUntil: null } : {}),
-            },
-            // ...the running total is not, unless a lock has just been served.
-            $setOnInsert: data.clearLock
-              ? {}
-              : { failedTotal: 0, lockedUntil: null },
-          },
-          {
-            upsert: true, // Create if doesn't exist
-            returnDocument: 'after', // Return updated document
-            setDefaultsOnInsert: true,
-          },
-        )
-        .exec();
-
-      return saved;
+      return await this.otpStore.replaceCode({
+        email: data.email,
+        otpHash: data.otpHash,
+        expiresAt: data.expiresAt,
+        clearLock: data.clearLock === true,
+      });
     } catch (error) {
       // The error's name only (#5722 slice 1.3): the address must not reach a
       // log line, and a duplicate-key error repeats it in its own message,
@@ -143,7 +108,7 @@ export class OtpService {
    */
   private async updateOtpAttempts(id: string, attempts: number): Promise<void> {
     try {
-      await this.otpModel.findByIdAndUpdate(id, { attempts }).exec();
+      await this.otpStore.setAttempts(id, attempts);
     } catch (error) {
       console.error(
         `[OtpService] ❌ Failed to update OTP attempts for ID ${id}:`,
@@ -158,7 +123,7 @@ export class OtpService {
    */
   private async markAsVerified(id: string): Promise<void> {
     try {
-      await this.otpModel.findByIdAndUpdate(id, { verified: true }).exec();
+      await this.otpStore.setVerified(id);
     } catch (error) {
       console.error(
         `[OtpService] ❌ Failed to mark OTP as verified for ID ${id}:`,
@@ -258,18 +223,11 @@ export class OtpService {
     // Business Rules 1+2: reserve one guess atomically BEFORE comparing. A
     // read-then-write let every request in a parallel burst see the same
     // `attempts`, so neither the per-code nor the running limit ever held.
-    const record = await this.otpModel
-      .findOneAndUpdate(
-        {
-          email,
-          verified: false,
-          expiresAt: { $gt: new Date() },
-          attempts: { $lt: EMAIL_OTP_MAX_ATTEMPTS },
-        },
-        { $inc: { attempts: 1 } },
-        { returnDocument: 'after' },
-      )
-      .exec();
+    const record = await this.otpStore.reserveGuess(
+      email,
+      new Date(),
+      EMAIL_OTP_MAX_ATTEMPTS,
+    );
 
     if (!record) {
       // Messaging only — the reservation above is what enforces the budget.
@@ -287,29 +245,21 @@ export class OtpService {
     const isValid = await bcrypt.compare(otp, record.otpHash);
 
     if (!isValid) {
-      const counted = await this.otpModel
-        .findOneAndUpdate(
-          { _id: record._id },
-          { $inc: { failedTotal: 1 } },
-          { returnDocument: 'after' },
-        )
-        .exec();
+      const counted = await this.otpStore.countFailure(record._id);
       // Crossing the running total locks the address; exhausting a single
       // code does not, because "request a new one" is the remedy the failure
       // message names and it has to keep working.
       if ((counted?.failedTotal ?? 0) >= EMAIL_OTP_MAX_TOTAL_FAILURES) {
         const lockedUntil = new Date(Date.now() + EMAIL_OTP_LOCKOUT_MS);
-        await this.otpModel
-          .findByIdAndUpdate(record._id.toString(), {
-            lockedUntil,
-            // The TTL index deletes this row at `expiresAt`, taking the lock
-            // with it. Keep the row for the whole lock — and spend the code,
-            // so the stretched row can never accept a guess even if the lock
-            // is cleared early.
-            expiresAt: lockedUntil,
-            attempts: EMAIL_OTP_MAX_ATTEMPTS,
-          })
-          .exec();
+        await this.otpStore.lockAddress(record._id.toString(), {
+          lockedUntil,
+          // The TTL index deletes this row at `expiresAt`, taking the lock
+          // with it. Keep the row for the whole lock — and spend the code,
+          // so the stretched row can never accept a guess even if the lock
+          // is cleared early.
+          expiresAt: lockedUntil,
+          attempts: EMAIL_OTP_MAX_ATTEMPTS,
+        });
       }
       return false;
     }
@@ -317,13 +267,7 @@ export class OtpService {
     // Business Rule 4: Mark as verified on success. A correct code is the only
     // thing that clears the running total — otherwise the next honest mistype
     // would land on a counter inherited from a previous bad day.
-    await this.otpModel
-      .findByIdAndUpdate(record._id.toString(), {
-        verified: true,
-        failedTotal: 0,
-        lockedUntil: null,
-      })
-      .exec();
+    await this.otpStore.acceptCode(record._id.toString());
 
     return true;
   }

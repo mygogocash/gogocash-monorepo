@@ -4,6 +4,7 @@ import { MongoInvolveClickWriteAdapter } from './involve-click-write.mongo.adapt
 import { MongoInvolveReadAdapter } from './involve-read.mongo.adapter';
 import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
 import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
+import { MongoInvolveMintReservationAdapter } from './involve-mint-reservation.mongo.adapter';
 
 type Row = Record<string, unknown>;
 
@@ -95,6 +96,7 @@ function setup(input: {
       offerModel as never,
       feedBaselines as never,
     ),
+    new MongoInvolveMintReservationAdapter({} as never),
     opsAlerts as never,
     undefined,
     adminActivity as never,

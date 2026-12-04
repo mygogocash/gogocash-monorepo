@@ -1,0 +1,243 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-request-withdraw",
+    "headers": {
+      "content-type": "multipart/form-data; boundary=SyntheticBoundary31a"
+    },
+    "body": "--SyntheticBoundary31a\r\nContent-Disposition: form-data; name=\"id\"\r\n\r\n6405031a0200000000000018\r\n--SyntheticBoundary31a\r\nContent-Disposition: form-data; name=\"status\"\r\n\r\napproved\r\n--SyntheticBoundary31a\r\nContent-Disposition: form-data; name=\"file\"; filename=\"slip-24.png\"\r\nContent-Type: image/png\r\n\r\nsynthetic image bytes of slip-24.png\r\n--SyntheticBoundary31a--\r\n"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "131",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"83-bD+DO645rMHUH7SlOA3L0jOy/5o\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T19:03:00.000Z",
+      "path": "/admin/update-request-withdraw"
+    }
+  },
+  "effects": {
+    "wire": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"6405031a0100000000000001\"}},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$oid\":\"6405031a0200000000000018\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true,\"autocommit\":false,\"startTransaction\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$oid\":\"6405031a0200000000000018\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"parent_withdraw_id\":{\"$oid\":\"6405031a0200000000000018\"},\"mycashback_voided_at\":null},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"autocommit\":false}",
+      "findAndModify users {\"findAndModify\":\"users\",\"query\":{\"_id\":{\"$oid\":\"6405031a0100000000000001\"},\"wallet_frozen\":{\"$ne\":true},\"merged_into_user_id\":null},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2026-11-15T19:03:00.000Z\"}},\"$inc\":{\"withdraw_lock_seq\":1}},\"autocommit\":false}",
+      "findAndModify withdraws {\"findAndModify\":\"withdraws\",\"query\":{\"$or\":[{\"slip_file\":{\"$exists\":false}},{\"slip_file\":null},{\"slip_file\":\"\"}],\"_id\":{\"$oid\":\"6405031a0200000000000018\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"fields\":{\"return_reason\":0,\"return_evidence_file\":0},\"update\":{\"$set\":{\"status\":\"approved\",\"slip_file\":\"withdraw-slips/synthetic-uploaded-slip-24.png\",\"approved_by\":\"recorder-admin\",\"approved_at\":{\"$date\":\"2026-11-15T19:03:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-15T19:03:00.000Z\"}}},\"autocommit\":false}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2026-11-15T19:03:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"withdraw.slip_updated\",\"entity_type\":\"withdraw\",\"entity_id\":\"6405031a0200000000000018\",\"summary\":\"Updated withdrawal payout evidence\",\"metadata\":{\"slip_file\":\"withdraw-slips/synthetic-uploaded-slip-24.png\",\"status\":\"approved\"},\"_id\":{\"$oid\":\"6afa01e40305060402000001\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}",
+      "update withdraws {\"update\":\"withdraws\",\"updates\":[{\"q\":{\"parent_withdraw_id\":{\"$oid\":\"6405031a0200000000000018\"},\"mycashback_voided_at\":null,\"status\":\"pending\"},\"u\":{\"$set\":{\"status\":\"approved\",\"updatedAt\":{\"$date\":\"2026-11-15T19:03:00.000Z\"}}},\"multi\":true}],\"ordered\":true,\"autocommit\":false}"
+    ],
+    "ordered": [
+      {
+        "op": "find",
+        "collection": "withdraws",
+        "filter": {
+          "_id": {
+            "$oid": "6405031a0200000000000018"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "return_reason": 0,
+          "return_evidence_file": 0
+        },
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "6405031a0100000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "6405031a0100000000000001"
+          },
+          "wallet_frozen": {
+            "$ne": true
+          },
+          "merged_into_user_id": null
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T19:03:00.000Z"
+            }
+          },
+          "$inc": {
+            "withdraw_lock_seq": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "withdraws",
+        "filter": {
+          "parent_withdraw_id": {
+            "$oid": "6405031a0200000000000018"
+          },
+          "mycashback_voided_at": null
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "return_reason": 0,
+          "return_evidence_file": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "withdraws",
+        "filter": {
+          "$or": [
+            {
+              "slip_file": {
+                "$exists": false
+              }
+            },
+            {
+              "slip_file": null
+            },
+            {
+              "slip_file": ""
+            }
+          ],
+          "_id": {
+            "$oid": "6405031a0200000000000018"
+          },
+          "status": "pending"
+        },
+        "update": {
+          "$set": {
+            "status": "approved",
+            "slip_file": "withdraw-slips/synthetic-uploaded-slip-24.png",
+            "approved_by": "recorder-admin",
+            "approved_at": {
+              "$date": "2026-11-15T19:03:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T19:03:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "update",
+        "collection": "withdraws",
+        "filter": {
+          "parent_withdraw_id": {
+            "$oid": "6405031a0200000000000018"
+          },
+          "mycashback_voided_at": null,
+          "status": "pending"
+        },
+        "update": {
+          "$set": {
+            "status": "approved",
+            "updatedAt": {
+              "$date": "2026-11-15T19:03:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T19:03:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "withdraw.slip_updated",
+          "entity_type": "withdraw",
+          "entity_id": "6405031a0200000000000018",
+          "summary": "Updated withdrawal payout evidence",
+          "metadata": {
+            "slip_file": "withdraw-slips/synthetic-uploaded-slip-24.png",
+            "status": "approved"
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "abortTransaction"
+      },
+      {
+        "op": "find",
+        "collection": "withdraws",
+        "filter": {
+          "_id": {
+            "$oid": "6405031a0200000000000018"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "return_reason": 0,
+          "return_evidence_file": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "activity": [],
+    "media": [
+      [
+        "upload",
+        {
+          "originalname": "slip-24.png",
+          "mimetype": "image/png",
+          "size": 36,
+          "bytes": "synthetic image bytes of slip-24.png",
+          "folder": "withdraw-slips"
+        }
+      ],
+      [
+        "deleteStored",
+        "withdraw-slips/synthetic-uploaded-slip-24.png"
+      ]
+    ],
+    "outside": [],
+    "fx": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/update-request-withdraw -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

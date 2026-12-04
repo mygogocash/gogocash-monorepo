@@ -1,0 +1,94 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/wallets?page=2&limit=4"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "768",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"300-gOmiuIhXAQdWrVhdJfWEuUnyl5I\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "640511000000000000000007",
+          "email": "recorder@example.invalid",
+          "username": "Synthetic Seven",
+          "country": "TH",
+          "wallet_frozen": false,
+          "createdAt": "2026-11-01T03:07:00.000Z"
+        },
+        {
+          "_id": "640511000000000000000006",
+          "email": "member.six@example.invalid",
+          "username": "Synthetic Six",
+          "country": "TH",
+          "wallet_frozen": false,
+          "createdAt": "2026-11-01T03:06:00.000Z"
+        },
+        {
+          "_id": "640511000000000000000005",
+          "email": "member.five@example.invalid",
+          "username": "Synthetic Five",
+          "country": "TH",
+          "wallet_frozen": false,
+          "createdAt": "2026-11-01T03:05:00.000Z"
+        },
+        {
+          "_id": "640511000000000000000004",
+          "email": "member.four@example.invalid",
+          "username": "Synthetic Four",
+          "country": "TH",
+          "wallet_frozen": false,
+          "createdAt": "2026-11-01T03:04:00.000Z"
+        }
+      ],
+      "meta": {
+        "total": 11,
+        "page": 2,
+        "limit": 4,
+        "totalPages": 3
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2099-11-15T05:02:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "wallet.list_viewed",
+        "entity_type": "wallet",
+        "summary": "Viewed wallet list",
+        "metadata": {
+          "result_count": 11,
+          "page": 2,
+          "limit": 4,
+          "query_kind": "empty",
+          "query_len": 0,
+          "subject_ids": [
+            "640511000000000000000007",
+            "640511000000000000000006",
+            "640511000000000000000005",
+            "640511000000000000000004"
+          ]
+        },
+        "access_kind": "read",
+        "expire_at": "2100-11-15T05:02:00.000Z"
+      }
+    ],
+    "balance_reads": [],
+    "commands": [
+      "aggregate users {\"aggregate\":\"users\",\"pipeline\":[{\"$match\":{}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find users {\"find\":\"users\",\"filter\":{},\"sort\":{\"createdAt\":-1},\"projection\":{\"email\":1,\"username\":1,\"country\":1,\"wallet_frozen\":1,\"createdAt\":1},\"skip\":4,\"limit\":4}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T05:02:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"wallet.list_viewed\",\"entity_type\":\"wallet\",\"summary\":\"Viewed wallet list\",\"metadata\":{\"result_count\":11,\"page\":2,\"limit\":4,\"query_kind\":\"empty\",\"query_len\":0,\"subject_ids\":[\"640511000000000000000007\",\"640511000000000000000006\",\"640511000000000000000005\",\"640511000000000000000004\"]},\"access_kind\":\"read\",\"expire_at\":{\"$date\":\"2100-11-15T05:02:00.000Z\"},\"_id\":{\"$oid\":\"f448a7480305060402000001\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "payout_records": [],
+    "rows": {},
+    "logs": []
+  }
+}
