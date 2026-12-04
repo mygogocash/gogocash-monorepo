@@ -1,11 +1,12 @@
 "use client";
 
 import {
+  notifyManager,
   useIsMutating,
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import {
   questEffectiveTasksQueryKey,
@@ -183,24 +184,37 @@ export default function EditQuestRewardsStep({
   // The step moves on at the quest's start and end on its own: the saved
   // ranks lock at the start, and what the quest allows is read again then.
   const [nowMs, setNowMs] = useState(() => Date.now());
-  // When the step last saw the quest start or end. Writes wait until a
-  // capabilities read sent after it has answered: the ones held now were
-  // read before it (#7489 review). Marking it re-reads the capabilities,
-  // which cancels a read still out from before, so the first answer to land
-  // after it comes from a read sent after it. A read that fails keeps the
-  // writes shut, and the page then shows the error.
-  const [crossedAt, setCrossedAt] = useState<number | null>(null);
-  const capsKey = questEffectiveTasksQueryKey(quest._id);
-  const capsReadAt = queryClient.getQueryState(capsKey)?.dataUpdatedAt ?? 0;
-  const stageReadPending = crossedAt !== null && capsReadAt < crossedAt;
+  // When the step sees the quest start or end, it reads the capabilities
+  // again, and every write waits until that read, the one it sent itself,
+  // has settled: the capabilities held now were read before the boundary
+  // (#7489 review). Which read it is goes by its own request, never by
+  // when an answer landed: an older read can answer in the same millisecond.
+  // A later read that replaces it carries the same wait (the cache hands
+  // the replaced read the later one's answer). A read that fails ends the
+  // wait, and the page then shows the error with nothing writable.
+  const stageReads = useRef(0);
+  const [stageReadOut, setStageReadOut] = useState(false);
+  const stageReadPending = stageReadOut;
+  const readAfterStage = useCallback(() => {
+    const asked = ++stageReads.current;
+    setStageReadOut(true);
+    void queryClient
+      .invalidateQueries({ queryKey: questEffectiveTasksQueryKey(quest._id) })
+      .finally(() =>
+        // After the cache has passed the answer on to the page, so the
+        // wait never ends on a render that still shows the old locks.
+        notifyManager.schedule(() => {
+          if (stageReads.current === asked) setStageReadOut(false);
+        }),
+      );
+  }, [queryClient, quest._id]);
   // The reading line goes when the answer lands: focus it held moves on to
   // Save, never to the page body.
   const readingHadFocus = useRef(false);
   useEffect(() => {
-    if (stageReadPending) {
-      readingHadFocus.current =
-        readingRef.current !== null &&
-        document.activeElement === readingRef.current;
+    const line = readingRef.current;
+    if (line) {
+      readingHadFocus.current = document.activeElement === line;
       return;
     }
     if (!readingHadFocus.current) return;
@@ -217,17 +231,12 @@ export default function EditQuestRewardsStep({
     const timer = setTimeout(() => {
       const now = Date.now();
       setNowMs(now);
-      if (now >= nextChange) {
-        setCrossedAt(now);
-        void queryClient.invalidateQueries({
-          queryKey: questEffectiveTasksQueryKey(quest._id),
-        });
-      }
+      if (now >= nextChange) readAfterStage();
     }, wait);
     return () => clearTimeout(timer);
     // A wait longer than a timer can hold fires early and moves nowMs on:
     // the effect then arms the rest of the wait (#7489 review).
-  }, [nextChange, nowMs, queryClient, quest._id]);
+  }, [nextChange, nowMs, readAfterStage]);
 
   // The server said the quest runs (a save refused for want of consent).
   // Until the capabilities are read again, the step counts it running,
@@ -382,12 +391,9 @@ export default function EditQuestRewardsStep({
     const current = withServerStage(rewardsLocks(quest, capabilities, now));
     if (current.stage !== locks.stage) {
       setNowMs(now);
-      setCrossedAt(now);
       // Moving nowMs re-aims the timer, which drops the read the start or
       // end would have made: make it here instead (#7489 review).
-      void queryClient.invalidateQueries({
-        queryKey: questEffectiveTasksQueryKey(quest._id),
-      });
+      readAfterStage();
     }
     return current;
   }
@@ -730,17 +736,26 @@ export default function EditQuestRewardsStep({
               being read again. Save opens when the answer comes back.
             </p>
           ) : null}
-          {editable && locks.stage === "ended" ? (
-            <Notice ref={stageRef} tabIndex={-1} tone="rule">
-              This quest has ended, so its rewards are paid from the final
-              standings and can no longer change.
-            </Notice>
-          ) : null}
-          {editable && locks.stage === "frozen" ? (
-            <Notice ref={stageRef} tabIndex={-1} tone="rule">
-              {frozenWords(capabilities?.freeze_reason, revisionsEnabled, true)}
-            </Notice>
-          ) : null}
+          {/* Always drawn, so a notice that appears when the quest ends or
+              freezes (by the step's timer or a read) is announced, and is
+              focused when a Save finds it (#7489 review). */}
+          <div role="status">
+            {editable && locks.stage === "ended" ? (
+              <Notice ref={stageRef} tabIndex={-1} tone="rule" live={false}>
+                This quest has ended, so its rewards are paid from the final
+                standings and can no longer change.
+              </Notice>
+            ) : null}
+            {editable && locks.stage === "frozen" ? (
+              <Notice ref={stageRef} tabIndex={-1} tone="rule" live={false}>
+                {frozenWords(
+                  capabilities?.freeze_reason,
+                  revisionsEnabled,
+                  true,
+                )}
+              </Notice>
+            ) : null}
+          </div>
           {editable && locks.stage === "running" ? (
             <Notice tone="rule">
               The quest is running, so saved ranks are locked. You can still add

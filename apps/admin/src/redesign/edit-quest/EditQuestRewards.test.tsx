@@ -20,6 +20,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeQueryClient } from "@/lib/query/queryClient";
+import { questEffectiveTasksQueryKey } from "@/lib/query/questQueries";
 import type {
   QuestEffectiveTasksResponse,
   QuestMutationCapabilities,
@@ -1202,6 +1203,7 @@ describe("EditQuestPage: Rewards, review round 5", () => {
       /start or end has just passed, so what it allows is being read again/,
     );
     await waitFor(() => expect(document.activeElement).toBe(reading));
+    expect(reading).toHaveAttribute("tabindex", "-1");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(saveOff(form)).toBe(true);
     // Pressing Save again, by keyboard, cannot send while the read is out.
@@ -1222,6 +1224,76 @@ describe("EditQuestPage: Rewards, review round 5", () => {
     await waitFor(() => expect(api.saveRewards).toHaveBeenCalledTimes(1));
   });
 
+  it("given an older capabilities read that answers in the same moment the start is seen > Save still waits for the step's own read", async () => {
+    api.list.mockResolvedValue([quest(SOON)]);
+    api.saveRewards.mockReturnValue(new Promise(() => {}));
+    const client = appClient();
+    renderPage(client);
+    const form = await openForm();
+    await userEvent.click(
+      within(form).getByRole("button", { name: "Add a rank" }),
+    );
+    await typeAmount(form, 4, "500");
+    // The clock passes the start and a read the step did not send answers
+    // at that very moment, before the step has seen the start.
+    vi.setSystemTime(AFTER_START);
+    await act(async () => {
+      await client.refetchQueries({
+        queryKey: questEffectiveTasksQueryKey("q1"),
+      });
+    });
+    const own = deferred<QuestEffectiveTasksResponse>();
+    api.effective.mockReturnValueOnce(own.promise);
+    await userEvent.click(saveRewards(form));
+    await within(form).findByText(/is being read again/);
+    fireEvent.submit(form);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.saveRewards).not.toHaveBeenCalled();
+    own.resolve(caps(RUNNING_CAPS));
+    await waitFor(() => expect(saveOff(form)).toBe(false));
+    await userEvent.click(saveRewards(form));
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+  });
+
+  it("given the step's own read after the start is replaced by a later one > Save waits for the later one too", async () => {
+    api.list.mockResolvedValue([quest(SOON)]);
+    api.saveRewards.mockReturnValue(new Promise(() => {}));
+    const client = appClient();
+    renderPage(client);
+    const form = await openForm();
+    await userEvent.click(
+      within(form).getByRole("button", { name: "Add a rank" }),
+    );
+    await typeAmount(form, 4, "500");
+    const own = deferred<QuestEffectiveTasksResponse>();
+    const later = deferred<QuestEffectiveTasksResponse>();
+    api.effective
+      .mockReturnValueOnce(own.promise)
+      .mockReturnValueOnce(later.promise);
+    vi.setSystemTime(AFTER_START);
+    await userEvent.click(saveRewards(form));
+    await within(form).findByText(/is being read again/);
+    // Another read replaces the step's own (it is cancelled, so it settles).
+    void client.refetchQueries({
+      queryKey: questEffectiveTasksQueryKey("q1"),
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(within(form).getByText(/is being read again/)).toBeTruthy();
+    fireEvent.submit(form);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    later.resolve(caps(RUNNING_CAPS));
+    await waitFor(() => expect(saveOff(form)).toBe(false));
+    expect(api.saveRewards).not.toHaveBeenCalled();
+  });
+
   it("given the read after the start says nothing can change > focus lands on the notice, not the disabled Save", async () => {
     api.list.mockResolvedValue([quest(SOON)]);
     renderPage();
@@ -1236,9 +1308,13 @@ describe("EditQuestPage: Rewards, review round 5", () => {
     await userEvent.click(saveRewards(form));
     const reading = await within(form).findByText(/is being read again/);
     await waitFor(() => expect(document.activeElement).toBe(reading));
+    expect(reading).toHaveAttribute("tabindex", "-1");
     afterStart.resolve(caps({ ...RUNNING_CAPS, can_edit_rewards_live: false }));
     const locked = await within(form).findByText(/This quest has ended/);
     await waitFor(() => expect(document.activeElement).toBe(locked));
+    expect(locked).toHaveAttribute("tabindex", "-1");
+    // Announced as it appears, whoever found the end (#7489 review).
+    expect(locked.closest("[role='status']")).not.toBeNull();
     expect(saveOff(form)).toBe(true);
     expect(api.saveRewards).not.toHaveBeenCalled();
   });
@@ -1289,6 +1365,9 @@ describe("EditQuestPage: Rewards, review round 5", () => {
     expect(api.saveRewards).not.toHaveBeenCalled();
     const ended = await within(form).findByText(/This quest has ended/);
     await waitFor(() => expect(document.activeElement).toBe(ended));
+    expect(ended).toHaveAttribute("tabindex", "-1");
+    // Announced as it appears, whoever found the end (#7489 review).
+    expect(ended.closest("[role='status']")).not.toBeNull();
   });
 
   it("given the ask is open and the quest ends under it > its Save sends nothing, and the ended notice takes focus", async () => {
@@ -1312,6 +1391,9 @@ describe("EditQuestPage: Rewards, review round 5", () => {
     expect(api.saveRewards).not.toHaveBeenCalled();
     const ended = await within(form).findByText(/This quest has ended/);
     await waitFor(() => expect(document.activeElement).toBe(ended));
+    expect(ended).toHaveAttribute("tabindex", "-1");
+    // Announced as it appears, whoever found the end (#7489 review).
+    expect(ended.closest("[role='status']")).not.toBeNull();
   });
 
   it("given a country Super Admin > reads the rewards, never saves them", async () => {
