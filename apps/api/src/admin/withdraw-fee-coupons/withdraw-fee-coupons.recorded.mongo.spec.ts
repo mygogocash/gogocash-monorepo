@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 
+import { ADMIN_ACTIVITY_PORT_PROVIDER } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { optionalLocalMongoUri } from 'src/test-support/local-mongo-uri';
 import type { RecordedRequest } from 'src/test-support/recorded-response';
 import {
@@ -121,7 +122,12 @@ const NEXT_MONTH_START = at('2099-11-30T17:00:00.000Z');
     AdminRoleModule,
   ],
   controllers: [WithdrawFeeCouponsController],
-  providers: [WithdrawFeeCouponsService, AdminActivityService],
+  providers: [
+    WithdrawFeeCouponsService,
+    AdminActivityService,
+    // #7389: AdminActivityService writes through this port.
+    ADMIN_ACTIVITY_PORT_PROVIDER,
+  ],
 })
 class WithdrawFeeCouponsRecordedModule {}
 
