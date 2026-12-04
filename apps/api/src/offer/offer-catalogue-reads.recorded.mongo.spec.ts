@@ -1,4 +1,5 @@
 import { HttpException } from '@nestjs/common';
+import { MongoBrandReadAdapter } from 'src/brand/brand-read.mongo.adapter';
 import mongoose, { Types, type Connection, type Model } from 'mongoose';
 
 import { Brand, BrandSchema } from 'src/brand/schemas/brand.schema';
@@ -436,7 +437,9 @@ describeLocalMongo(
           {} as never,
         ),
         // The claim form's linked brand names (#6463 Part 18).
-        brandNames: new MongoBrandNameLookupAdapter(brands as never),
+        brandNames: new MongoBrandNameLookupAdapter(
+          MongoBrandReadAdapter.forPublicReads(brands as never),
+        ),
         categoryRead: new MongoOfferCategoryReadAdapter(
           (models.categories ?? categories) as never,
         ),
@@ -453,7 +456,7 @@ describeLocalMongo(
           {} as never,
           {} as never,
           (models.offers ?? offers) as never,
-          brands as never,
+          MongoBrandReadAdapter.forPublicReads(brands as never),
           {} as never,
         ),
         couponModel: coupons,

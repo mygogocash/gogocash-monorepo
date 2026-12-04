@@ -370,14 +370,12 @@ describeLocalMongo(
      * changes.
      */
     function makeService(): OfferService {
-      const positional: unknown[] = Array.from({ length: 23 }, () => ({}));
-      positional[0] = m.offers;
-      positional[4] = m.categories;
-      positional[16] = media;
-      positional[17] = categoryIntegrity;
-      positional[18] = mediaWrite;
-      positional[19] = registry;
-      positional[20] = cleanup;
+      const positional: unknown[] = Array.from({ length: 6 }, () => ({}));
+      positional[0] = media;
+      positional[1] = categoryIntegrity;
+      positional[2] = mediaWrite;
+      positional[3] = registry;
+      positional[4] = cleanup;
       const service = new (
         OfferService as unknown as new (...args: unknown[]) => OfferService
       )(...positional);

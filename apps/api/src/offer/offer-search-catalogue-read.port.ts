@@ -7,9 +7,8 @@ import type { MarketDedupeBrand } from './offer-market-dedupe';
  * `offer-search-catalogue-read.port.contract.ts`.
  *
  * The three search collections (blacklist, boost rules, featured terms) are
- * owned by the admin search module (#6402) and Brand by #6464. The offer
- * module reads them in its own adapter, so this adapter is the offer module's
- * named exception for them, as the category and brand-name ports are.
+ * owned by the admin search module (#6402) and read inside the Offer adapter.
+ * The market dedupe Brand read uses BrandReadPort (#6464 Part 21).
  *
  * What a rule means (a blacklisted term hides an offer, a pinned rule lifts
  * one, a featured term seeds the ranking) stays in `OfferService` and

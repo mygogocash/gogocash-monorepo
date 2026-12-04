@@ -1,0 +1,56 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/mycashback-claim/request",
+    "body": {
+      "userId": "640501000000000000000001",
+      "channel": "email",
+      "target": "claim-one-at-example"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "138",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8a-LOSAbMiTlgcNPu0KC1EndudL86U\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Enter a valid email address",
+      "timestamp": "2026-11-15T06:53:00.000Z",
+      "path": "/admin/mycashback-claim/request"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "transaction": "none",
+        "command": "{\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "transaction": "none",
+        "command": "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640501000000000000000001\"}},\"projection\":{\"market\":1,\"country\":1,\"disabled\":1,\"anonymized_at\":1,\"deletion_requested_at\":1},\"limit\":1,\"singleBatch\":true}"
+      }
+    ],
+    "rows": {},
+    "activity": [],
+    "emails": [],
+    "codeHashes": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/mycashback-claim/request -> 400: Enter a valid email address",
+          "BadRequestException: Enter a valid email address"
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

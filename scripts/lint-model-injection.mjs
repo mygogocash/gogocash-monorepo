@@ -486,6 +486,17 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // only inside the adapter. A caller's MongoDB session reaches the port as
   // a token (open transaction) or as the session the insert goes on (idle).
   'admin/activity',
+  // #6463 Part 18: the whole offer module. Its services read and write only
+  // through the offer ports (the browse, catalogue, category, coupon,
+  // favorite, public CMS, search catalogue, storage, create, delete and
+  // missing-order claim ports, the brand name lookup, the cashback-allowed,
+  // top-brand and coupon insight ports, and the home feed). Brand reads use
+  // BrandReadPort (#6464 Part 21). Deeplink, User, Quest, Conversion,
+  // TrackingTap, InvolveCampaign, FeaturedSearchTerm, SearchBoostRule and
+  // SearchBlacklist are read inside the offer adapters (#6402 question 2,
+  // option A), so they take no named exception.
+  // The one exception is the coupon activity bridge, below.
+  'offer',
 ]);
 
 /**
@@ -860,6 +871,13 @@ export const EXCEPTIONS = Object.freeze([
     call: '@InjectModel(User.name)',
     ticket: '#6400',
     why: "A hard bounce or complaint marks the member's address undeliverable through markEmailUndeliverable in email/email-undeliverable.ts, which takes the member model. It moves behind the layer in #6400 Part 25b.",
+  },
+  // #6463 Part 18
+  {
+    file: 'offer/offer.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6402',
+    why: "The coupon create, edit and archive write their Platform activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the coupon write's run. The admin activity module moves behind the layer in #6402.",
   },
 ]);
 
