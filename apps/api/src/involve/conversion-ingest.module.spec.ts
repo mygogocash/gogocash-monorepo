@@ -30,6 +30,8 @@ import { ConversionIngestPort } from './conversion-ingest.port';
 import { ConversionIngestService } from './conversion-ingest.service';
 import { InvolveModule } from './involve.module';
 import { Deeplink } from './schemas/deeplink.schema';
+import { USER_READ_PORT_PROVIDER } from 'src/user/user-read.mongo.adapter';
+import { UserReadPort } from 'src/user/user-read.port';
 
 // The exchange-rate lookup is the one call that leaves the process (an
 // exchange-rate website), and CI must never reach it: the stub-port case below
@@ -153,6 +155,7 @@ describe('ConversionIngestPort wiring (#6466 Parts 4 to 7)', () => {
       return Test.createTestingModule({
         providers: [
           ConversionIngestService,
+          USER_READ_PORT_PROVIDER,
           CONVERSION_INGEST_PORT_PROVIDER,
           { provide: getModelToken(Offer.name), useValue: models.offers },
           { provide: getModelToken(Deeplink.name), useValue: models.deeplinks },
@@ -494,6 +497,7 @@ describe('ConversionIngestPort wiring (#6466 Parts 4 to 7)', () => {
       const moduleRef = await Test.createTestingModule({
         providers: [
           ConversionIngestService,
+          USER_READ_PORT_PROVIDER,
           { provide: ConversionIngestPort, useValue: port },
           { provide: getModelToken(Offer.name), useValue: { who: 'offer' } },
           {
@@ -981,6 +985,7 @@ describe('ConversionIngestPort wiring (#6466 Parts 4 to 7)', () => {
       const moduleRef = await Test.createTestingModule({
         providers: [
           ConversionIngestService,
+          USER_READ_PORT_PROVIDER,
           { provide: ConversionIngestPort, useValue: port },
           { provide: getModelToken(Offer.name), useValue: { who: 'offer' } },
           {
@@ -1347,13 +1352,15 @@ describe('ConversionIngestPort wiring (#6466 Parts 4 to 7)', () => {
       ).toEqual([5, 6, 7]);
     });
 
-    it('keeps the 17 service parameters in their places: the port at 2, the models at 0, 1, 3, 7, 13, 14 and 15', () => {
+    // #6466 Part 8 appended UserReadPort as the 18th, after them all.
+    it('keeps the service parameters in their places: the port at 2, the models at 0, 1, 3, 7, 13, 14 and 15, UserReadPort last at 17', () => {
       const params = Reflect.getMetadata(
         'design:paramtypes',
         ConversionIngestService,
       ) as unknown[];
-      expect(params).toHaveLength(17);
+      expect(params).toHaveLength(18);
       expect(params.indexOf(ConversionIngestPort)).toBe(2);
+      expect(params.indexOf(UserReadPort)).toBe(17);
       expect(
         declaredOf(ConversionIngestService).map((d) => [d.index, d.param]),
       ).toEqual([
@@ -1637,6 +1644,7 @@ describe('ConversionIngestPort wiring (#6466 Parts 4 to 7)', () => {
       const moduleRef = await Test.createTestingModule({
         providers: [
           ConversionIngestService,
+          USER_READ_PORT_PROVIDER,
           { provide: ConversionIngestPort, useValue: port },
           { provide: getModelToken(Offer.name), useValue: models.offers },
           {

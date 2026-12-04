@@ -1,6 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
 import {
   NOTIFICATION_ACTIVITY_CATEGORIES,
@@ -13,13 +12,13 @@ import {
   type NotificationActivityItem,
   type NotificationActivityListResponse,
 } from '@gogocash/contracts';
-import { User } from 'src/user/schemas/user.schema';
 import { NOTIFICATION_EVENT_CATALOG } from './notification-event.catalog';
 import { renderNotificationCopy } from './notification-copy.catalog';
 import {
   NotificationDeliveryPort,
   type NotificationDeliveryRow,
 } from './notification-delivery.port';
+import { NotificationMemberReadPort } from './notification-member-read.port';
 
 export const NOTIFICATION_ACTIVITY_DEFAULT_LIMIT = 20;
 export const NOTIFICATION_ACTIVITY_MAX_LIMIT = 50;
@@ -74,9 +73,9 @@ const EMPTY_PAGE: NotificationActivityListResponse = {
 @Injectable()
 export class NotificationActivityService {
   constructor(
-    @InjectModel(User.name) private readonly userModel: Model<User>,
-    // #6400 Part 4: the ledger's rows come through its port. The locale read
-    // stays on the User model: `UserReadPort` has no locale read yet.
+    // #6400 Part 24a: the member's locale comes through the module's own port.
+    private readonly members: NotificationMemberReadPort,
+    // #6400 Part 4: the ledger's rows come through its port.
     private readonly deliveries: NotificationDeliveryPort,
   ) {}
 
@@ -106,7 +105,7 @@ export class NotificationActivityService {
         NOTIFICATION_ACTIVITY_CHANNEL,
         { skip: (page - 1) * limit, limit },
       ),
-      this.userModel.findById(userObjectId).select({ locale: 1 }).lean(),
+      this.members.findLocale(userObjectId),
     ]);
 
     // Legacy documents predate `User.locale`; an absent or unrecognised value

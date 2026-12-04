@@ -1,0 +1,42 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/wallets/640511000000000000000001/freeze",
+    "body": {
+      "reason": "Synthetic chargeback"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "147",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"93-RownlK8j9tCm5W/PUYZVQpsTzkc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-11-15T06:21:00.000Z",
+      "path": "/admin/wallets/640511000000000000000001/freeze"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "balance_reads": [],
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640511000000000000000001\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "payout_records": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/wallets/640511000000000000000001/freeze -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

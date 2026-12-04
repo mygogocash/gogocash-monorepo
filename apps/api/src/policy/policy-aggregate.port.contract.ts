@@ -2133,6 +2133,128 @@ export function describePolicyAggregatePortContract(
       });
     });
 
+    describe('the save upload (#6462 Part 12C)', () => {
+      const PLAN = { asset: ASSET, lease_expires_at: NEW_LEASE };
+      const MEDIA_UPLOAD = { object_key: ASSET.object_key };
+      const inRun = <T>(fn: (tx: TransactionToken) => Promise<T>) =>
+        h.transactions().run(fn);
+      const planned = (fields: Row = {}): Row =>
+        command({
+          upload_state: 'planned',
+          planned_asset: { object_key: ASSET.object_key },
+          ...fields,
+        });
+
+      describe('planUpload', () => {
+        const plan = () => inRun((tx) => port.planUpload(FENCE, PLAN, tx));
+
+        it("plans the attempt's processing command that carries no media, whatever its lease: the asset as given, the upload planned, the new lease; answers it after the write; another request key stored first stays", async () => {
+          const wanted = command({ lease_expires_at: LIVE });
+
+          const answer = await expectDecoyKeyKept(plan, wanted);
+
+          const expected = {
+            ...plain(wanted),
+            planned_asset: ASSET,
+            upload_state: 'planned',
+            lease_expires_at: NEW_LEASE,
+            updatedAt: expect.any(Date),
+          };
+          expectExactPortRow(answer, Object.keys(expected));
+          expect(answer).toEqual(expected);
+          expect(
+            plain((await commands()).find((row) => row.request_key === KEY)!),
+          ).toEqual(expected);
+        });
+
+        it('plans a command with no lease, and one whose planned asset holds no object key (it carries no media)', async () => {
+          for (const stored of [
+            without(command(), 'lease_expires_at'),
+            command({ planned_asset: { sha256: 'x' } }),
+          ]) {
+            await h.reset();
+            await h.store('commands', [stored]);
+
+            const answer = await plan();
+
+            expect(answer?.upload_state).toBe('planned');
+            expect(answer?.planned_asset).toEqual(ASSET);
+          }
+        });
+
+        it('leaves a planned object key, an object key stored null, an upload state, an upload state stored null, another payload, another attempt and every other status', async () => {
+          for (const stored of [
+            command({ planned_asset: { object_key: 'k' } }),
+            command({ planned_asset: { object_key: null } }),
+            command({ upload_state: 'confirmed' }),
+            command({ upload_state: null }),
+            command({ payload_hash: 'c'.repeat(64) }),
+            command({ attempt_token: 'another-attempt' }),
+            ...OTHER_STATUSES.processing.map((status) => command({ status })),
+          ]) {
+            await expectNoMatch(plan, stored);
+          }
+        });
+
+        it('a run that throws after the write leaves the command as it was', async () => {
+          await expectRolledBack(
+            (tx) => port.planUpload(FENCE, PLAN, tx),
+            [command()],
+          );
+        });
+      });
+
+      describe('confirmUpload', () => {
+        const confirm = () =>
+          inRun((tx) => port.confirmUpload(FENCE, MEDIA_UPLOAD, NEW_LEASE, tx));
+
+        it("confirms the attempt's processing command planned under exactly the upload's object key, whatever its lease, with the new lease; answers it after the write; another request key stored first stays", async () => {
+          const wanted = planned({ lease_expires_at: LIVE });
+
+          const answer = await expectDecoyKeyKept(confirm, wanted);
+
+          const expected = {
+            ...plain(wanted),
+            upload_state: 'confirmed',
+            lease_expires_at: NEW_LEASE,
+            updatedAt: expect.any(Date),
+          };
+          expectExactPortRow(answer, Object.keys(expected));
+          expect(answer).toEqual(expected);
+          expect(
+            plain((await commands()).find((row) => row.request_key === KEY)!),
+          ).toEqual(expected);
+        });
+
+        it('confirms a planned command with no lease', async () => {
+          await h.store('commands', [without(planned(), 'lease_expires_at')]);
+
+          expect((await confirm())?.upload_state).toBe('confirmed');
+        });
+
+        it('leaves a confirmed upload, no upload state, another object key, no media, another payload, another attempt and every other status', async () => {
+          for (const stored of [
+            planned({ upload_state: 'confirmed' }),
+            without(planned(), 'upload_state'),
+            planned({ planned_asset: { object_key: 'another/object.png' } }),
+            command(),
+            planned({ payload_hash: 'c'.repeat(64) }),
+            planned({ attempt_token: 'another-attempt' }),
+            ...OTHER_STATUSES.processing.map((status) => planned({ status })),
+          ]) {
+            await expectNoMatch(confirm, stored);
+          }
+        });
+
+        it('a run that throws after the write leaves the command as it was', async () => {
+          await expectRolledBack(
+            (tx) => port.confirmUpload(FENCE, MEDIA_UPLOAD, NEW_LEASE, tx),
+            [planned()],
+          );
+        });
+      });
+    });
+
     describe('a broken store', () => {
       it('the capability probe answers unsupported, never throws', async () => {
         expect(await h.brokenPort().inspectTransactionCapability()).toEqual({
@@ -2229,6 +2351,19 @@ export function describePolicyAggregatePortContract(
           (tx: TransactionToken) => broken.savePolicy(id, { $set: {} }, tx),
           (tx: TransactionToken) => broken.saveSource(id, 'k', 'r', tx),
           (tx: TransactionToken) => broken.commitCommand(FENCE, null, {}, tx),
+          (tx: TransactionToken) =>
+            broken.planUpload(
+              FENCE,
+              { asset: ASSET, lease_expires_at: NEW_LEASE },
+              tx,
+            ),
+          (tx: TransactionToken) =>
+            broken.confirmUpload(
+              FENCE,
+              { object_key: ASSET.object_key },
+              NEW_LEASE,
+              tx,
+            ),
         ]) {
           let attempts = 0;
           await expectStoreFailure(() =>

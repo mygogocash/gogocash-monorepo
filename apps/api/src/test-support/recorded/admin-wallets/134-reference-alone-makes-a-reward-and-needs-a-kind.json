@@ -1,0 +1,47 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/wallets/640511000000000000000001/adjust",
+    "headers": {
+      "idempotency-key": "step-key-0001"
+    },
+    "body": {
+      "type": "credit",
+      "amount": 5,
+      "currency": "THB",
+      "reason": "Synthetic reason the admin typed",
+      "reference": "Synthetic campaign"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "177",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b1-wMoNVwVCjv5G9oONSyPqhct+3J4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "reward_kind must be giveaway, prize or compensation",
+      "timestamp": "2099-11-15T07:14:00.000Z",
+      "path": "/admin/wallets/640511000000000000000001/adjust"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "balance_reads": [],
+    "commands": [],
+    "payout_records": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/wallets/640511000000000000000001/adjust -> 400: reward_kind must be giveaway, prize or compensation",
+          "BadRequestException: reward_kind must be giveaway, prize or compensation"
+        ]
+      }
+    ]
+  }
+}

@@ -7,6 +7,7 @@ import { RateLimitSharedModule } from './auth/rate-limit-shared.module';
 import { AuthProviderAvailabilityModule } from './auth-provider-availability/auth-provider-availability.module';
 import { AdminModule } from './admin/admin.module';
 import { AdminGuardAccountsModule } from './admin/user-admin/admin-guard-accounts.module';
+import { ReauthProofDataModule } from './auth/reauth-proof-data.module';
 import envConfig from './config/env.config';
 import { MongooseModule } from '@nestjs/mongoose';
 import { UserModule } from './user/user.module';
@@ -106,6 +107,9 @@ import { ShutdownModule } from './common/shutdown/shutdown.module';
     // #6402 Part 15: the admin auth guard's port, global, so each of the 30
     // modules that list AuthAdminGuard gets it with no change of its own.
     AdminGuardAccountsModule,
+    // #6399 Part 5: the re-authentication proof port, global, for AuthModule
+    // and the founder-locked WithdrawModule, which both list ReauthProofService.
+    ReauthProofDataModule,
     AdminModule,
     UserModule,
     OfferModule,
