@@ -1057,7 +1057,9 @@ export function describeMissingOrderClaimPortContract(
         expect(badVersion?.tap_id).toBe(h.idAt(202));
       });
 
-      it('answers undefined and reads nothing for a provider id that is not a number', async () => {
+      // The answer half only. That nothing is read is pinned by the fake and
+      // MongoDB specs, which see the store calls (#6398 Part 9a).
+      it('answers undefined for a provider id that is not a number', async () => {
         await h.insertTaps([tap(1)]);
 
         await expect(
@@ -1066,6 +1068,22 @@ export function describeMissingOrderClaimPortContract(
             .findClaimTapSnapshot(lookup({ providerOfferId: Number.NaN })),
         ).resolves.toBeUndefined();
       });
+
+      // MongoDB casts an infinity and matches a stored one, so a guard that
+      // lets it through answers with the stored tap's snapshot.
+      it.each([
+        ['positive infinity', Number.POSITIVE_INFINITY],
+        ['negative infinity', Number.NEGATIVE_INFINITY],
+      ])(
+        'answers undefined for a provider id of %s, though a tap of that programme is stored',
+        async (_name, providerOfferId) => {
+          await h.insertTaps([tap(1, { offer_id: providerOfferId })]);
+
+          await expect(
+            h.port().findClaimTapSnapshot(lookup({ providerOfferId })),
+          ).resolves.toBeUndefined();
+        },
+      );
 
       it('answers undefined when the tap log is down: the claim is saved without a tap, never refused', async () => {
         await expect(

@@ -151,6 +151,7 @@ function MissingConversionsPage() {
     replace({ search: null, page: null, open: null });
   }, [search, replace]);
 
+  // eslint-disable-next-line react-hooks/purity -- the preset range is counted back from the current time
   const { from, to } = presetRangeDates(RANGE_PRESET[range], new Date());
   const ranged = range !== "All";
 

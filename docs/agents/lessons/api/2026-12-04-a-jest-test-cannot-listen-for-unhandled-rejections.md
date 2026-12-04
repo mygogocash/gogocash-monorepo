@@ -1,0 +1,5 @@
+# A Jest test cannot listen for unhandled rejections
+
+- Lesson: To check that code settles a promise it does not return, never add `process.on('unhandledRejection', listener)` inside a Jest test and assert the listener was not called: in the api's Jest (30.5.2, Node 26) such a listener is never called. Jest's own handler fails the running test with the rejection's error instead. Keep the test running for two turns of the event loop (`await new Promise((resolve) => setImmediate(resolve))`, twice) after the code under test, so Node reports the rejection while the test still runs, and prove it with a mutant that removes the settle.
+- Why: The first `thrownBy` spec asserted `expect(unhandled).not.toHaveBeenCalled()` on such a listener. A probe test that left a rejection unhandled showed 0 listener calls, and Jest failed it with the rejection's message. The mutant that removed the settle went red only through Jest's handler, so the listener assertion checked nothing.
+- Source: #7420 (Part 5b, area 2)

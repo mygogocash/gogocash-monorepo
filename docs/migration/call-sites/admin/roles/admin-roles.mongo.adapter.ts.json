@@ -1,0 +1,20 @@
+{
+  "file": "admin/roles/admin-roles.mongo.adapter.ts",
+  "module": "admin/roles",
+  "calls": 11,
+  "inTransaction": 3,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "AdminRoleRecord",
+      "calls": 10,
+      "passingSession": 3
+    },
+    {
+      "model": "UserAdmin",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}
