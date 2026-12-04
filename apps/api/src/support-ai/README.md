@@ -22,6 +22,18 @@ because a person reads and sends every draft. If replies are ever sent without
 a person, change that rule first so the AI hands this question to staff
 instead of claiming to be human.
 
+## Auto-send (not wired yet)
+
+`support-ai-auto-send.ts` decides whether a draft may go out without a person
+pressing Send. Nothing calls it yet, so every reply is still sent by staff.
+It says yes only when `SUPPORT_AI_AUTO_SEND_ENABLED` is `1`, the question's
+topic, tagged on the very message the draft answers, is named in
+`SUPPORT_AI_AUTO_SEND_TOPICS`, the AI is sure, asks no re-check and hands
+nothing to staff, the reply has at most 3 bubbles and does not say it is a
+person, and the customer never asked "are you a bot?" or "are you human?" in
+the thread. When it is wired, send all of a reply's bubbles and pictures in one
+LINE call (owner, 4 Dec 2026).
+
 ## How to switch it on
 
 Set these on the API service (keys go in secrets only, never in chat or code):
