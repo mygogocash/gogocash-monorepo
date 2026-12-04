@@ -1715,6 +1715,16 @@ function apiDockerfile() {
   return readFileSync(resolve(repoRoot, "apps/api/Dockerfile"), "utf8");
 }
 
+// Where the api build runs: the line that starts with the build's RUN, so a
+// comment or another line that only mentions the command does not count. search
+// gives -1 for a line that is gone, and every prune index is greater than -1, so
+// an "after the build" check would pass with no build to come after (#7420).
+function apiBuildLineIndex(dockerfile) {
+  const build = dockerfile.search(/^RUN npm run build -w gogocash-api(?=\s|$)/m);
+  assert.ok(build >= 0, "apps/api/Dockerfile has no RUN npm run build -w gogocash-api line");
+  return build;
+}
+
 // The folders the Dockerfile's Stryker prune deletes.
 function strykerPruneInDockerfile() {
   const run = apiDockerfile()
@@ -1741,7 +1751,7 @@ test("Dockerfile > api > the Stryker prune runs in the build stage, after the bu
   // stage is pruned before `COPY --from=build /app/node_modules`.
   const dockerfile = apiDockerfile();
   const prune = dockerfile.indexOf("/app/node_modules/@stryker-mutator");
-  assert.ok(prune > dockerfile.indexOf("RUN npm run build -w gogocash-api"), "after the build");
+  assert.ok(prune > apiBuildLineIndex(dockerfile), "after the build");
   assert.ok(prune < dockerfile.indexOf("# ── Stage 2"), "in the build stage");
 });
 
@@ -1772,7 +1782,7 @@ test("Dockerfile > api > the build stage deletes every oxlint-tsgolint copy, aft
     assert.equal(lock.packages[key].dev, true, `${key} is no longer dev-only, so the prune would delete a package the api needs`);
   }
   const prune = dockerfile.search(/^RUN rm -rf \/app\/node_modules\/oxlint-tsgolint /m);
-  assert.ok(prune > dockerfile.indexOf("RUN npm run build -w gogocash-api"), "after the build");
+  assert.ok(prune > apiBuildLineIndex(dockerfile), "after the build");
   assert.ok(prune < dockerfile.indexOf("# ── Stage 2"), "in the build stage");
 });
 
