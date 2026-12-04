@@ -406,8 +406,15 @@ function GeneralEditor({
     setChecked(null);
   }
 
+  // The server refused this draft (403): sending it again cannot change
+  // that. Save stays off until the draft changes (#7489 review).
+  const refusedDraft =
+    save.variables !== undefined &&
+    isRefusal(save.error) &&
+    save.variables.draft === draft;
+
   function submit() {
-    if (!editable || locked || stale || !changed) return;
+    if (!editable || locked || stale || refusedDraft || !changed) return;
     setAttempted(true);
     const first = problems[0];
     if (first) {
@@ -748,7 +755,7 @@ function GeneralEditor({
           <Button
             type="submit"
             variant="primary"
-            disabled={!editable || locked || stale || !changed}
+            disabled={!editable || locked || stale || refusedDraft || !changed}
           >
             {save.isPending ? "Saving…" : "Save"}
           </Button>

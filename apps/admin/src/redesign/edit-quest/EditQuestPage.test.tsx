@@ -9,6 +9,7 @@ import { QueryClientProvider, onlineManager } from "@tanstack/react-query";
 import {
   act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -473,6 +474,14 @@ describe("EditQuestPage: Save", () => {
     expect(await within(form).findByText(/Super Admin only\./)).toBeTruthy();
     expect(screen.queryByText(/is saved\./)).toBeNull();
     expect(screen.queryByRole("button", { name: /try again/i })).toBeNull();
+    // Sending the same draft again cannot change a refusal: Save stays off,
+    // by button and by Enter, until the draft changes (#7489 review).
+    expect(saveButton().disabled).toBe(true);
+    fireEvent.submit(form);
+    expect(api.save).toHaveBeenCalledTimes(1);
+    expect(field("Name").value).toMatch(/!$/);
+    await user.type(field("Name"), "?");
+    expect(saveButton().disabled).toBe(false);
   });
 
   it("given a cleared name > says why on the field, sends nothing", async () => {
