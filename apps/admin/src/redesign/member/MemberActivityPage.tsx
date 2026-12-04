@@ -51,6 +51,7 @@ export default function MemberActivityPage({
 }) {
   const [filter, setFilter] = useState<ActivityFilter>(START_FILTER);
   const [search, settleSearch] = useDebouncedState(filter.search);
+  // eslint-disable-next-line react-hooks/purity -- the period filter is counted back from today
   const query = activityQuery({ ...filter, search }, new Date());
   const activityQ = useQuery({
     queryKey: ["admin", "member-activity", userId, query],

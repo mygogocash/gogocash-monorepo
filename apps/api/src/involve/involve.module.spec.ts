@@ -10,6 +10,7 @@ import { Deeplink } from './schemas/deeplink.schema';
 import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
 import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module';
 import { SponsorAttributionModule } from 'src/sponsor/sponsor-attribution.module';
+import { UserDataModule } from 'src/user/user-data.module';
 import { INVOLVE_TRACKING_LIVENESS_PORT_PROVIDER } from './involve-tracking-liveness.mongo.adapter';
 import { InvolveTrackingLivenessPort } from './involve-tracking-liveness.port';
 import { InvolveModule } from './involve.module';
@@ -95,6 +96,12 @@ describe('InvolveModule wiring', () => {
     ['SponsorAttributionModule', SponsorAttributionModule],
   ])('imports %s for an @Optional() ingest dependency', (_label, module) => {
     expect(importedModules()).toContain(module);
+  });
+
+  // #6466 Part 8 — ConversionIngestService injects UserReadPort, not
+  // optionally, for its member reads; UserDataModule provides it.
+  it('imports UserDataModule for the UserReadPort the ingest injects', () => {
+    expect(importedModules()).toContain(UserDataModule);
   });
 
   // #3112 S1 — injected @Optional() into InvolveService for hand-built specs.

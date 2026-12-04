@@ -21,6 +21,7 @@ import {
   type PolicyAggregateNewCommand,
   type PolicyAggregatePolicyChange,
   type PolicyAggregateStoredRow,
+  type PolicyAggregateUploadPlan,
 } from '../policy-aggregate.port';
 import type { PolicyTransactionCapability } from '../policy-transaction-capability';
 
@@ -772,6 +773,50 @@ export class FakePolicyAggregateStore extends PolicyAggregatePort {
           'last_error',
         ]);
       },
+    );
+  }
+
+  async planUpload(
+    fence: PolicyAggregateAttemptFence,
+    plan: PolicyAggregateUploadPlan,
+    tx: TransactionToken,
+  ): Promise<PolicyAggregateCommandRow | null> {
+    return this.updateCommand(
+      tx,
+      (row) =>
+        matchesFence(row, fence) &&
+        row.status === 'processing' &&
+        carriesNoMedia(row),
+      (row) =>
+        setFields(row, {
+          planned_asset: plan.asset,
+          upload_state: 'planned',
+          lease_expires_at: plan.lease_expires_at,
+        }),
+    );
+  }
+
+  async confirmUpload(
+    fence: PolicyAggregateAttemptFence,
+    upload: PolicyAggregateCommandUpload,
+    leaseExpiresAt: Date,
+    tx: TransactionToken,
+  ): Promise<PolicyAggregateCommandRow | null> {
+    return this.updateCommand(
+      tx,
+      (row) =>
+        matchesFence(row, fence) &&
+        row.status === 'processing' &&
+        row.upload_state === 'planned' &&
+        sameValue(
+          (row.planned_asset as Row | undefined)?.object_key,
+          upload.object_key,
+        ),
+      (row) =>
+        setFields(row, {
+          upload_state: 'confirmed',
+          lease_expires_at: leaseExpiresAt,
+        }),
     );
   }
 

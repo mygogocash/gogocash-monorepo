@@ -109,31 +109,41 @@ describeLocalMongo(
         },
       };
       const countries = stubCountries();
+      // #6396 Part 9: the fee and legal models are the adapter's now. The
+      // same models, so the same commands.
       service = new MarketAvailabilityService(
-        new MongoMarketAvailabilityAdapter(entries as never),
-        fees as never,
-        legal as never,
+        new MongoMarketAvailabilityAdapter(
+          entries as never,
+          fees as never,
+          legal as never,
+        ),
         activity as never,
         countries as never,
       );
       entryDown = new MarketAvailabilityService(
-        new MongoMarketAvailabilityAdapter(failingFind() as never),
-        fees as never,
-        legal as never,
+        new MongoMarketAvailabilityAdapter(
+          failingFind() as never,
+          fees as never,
+          legal as never,
+        ),
         activity as never,
         countries as never,
       );
       writeDown = new MarketAvailabilityService(
-        new MongoMarketAvailabilityAdapter(failingWrite() as never),
-        fees as never,
-        legal as never,
+        new MongoMarketAvailabilityAdapter(
+          failingWrite() as never,
+          fees as never,
+          legal as never,
+        ),
         activity as never,
         countries as never,
       );
       feeDown = new MarketAvailabilityService(
-        new MongoMarketAvailabilityAdapter(entries as never),
-        failingFee() as never,
-        legal as never,
+        new MongoMarketAvailabilityAdapter(
+          entries as never,
+          failingFee() as never,
+          legal as never,
+        ),
         activity as never,
         countries as never,
       );

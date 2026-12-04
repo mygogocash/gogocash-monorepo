@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/customer-inbox/members/64e000000000000000000006/notes"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "161",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a1-nigcrnTucyyIUyuz/RBKKylhVng\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/customer-inbox/members/64e000000000000000000006/notes"
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "error",
+        "GET /admin/customer-inbox/members/64e000000000000000000006/notes → 500: made-up failure: the member store is down (find)"
+      ]
+    ],
+    "activity": [],
+    "threads": [],
+    "messages": [],
+    "provider": [],
+    "commands": [
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64e000000000000000000006\"}},\"projection\":{\"_id\":1,\"merged_into_user_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64e000000000000000000006\"},\"anonymized_at\":null},\"projection\":{\"_id\":1,\"merged_account_ids\":1},\"limit\":1,\"singleBatch\":true}"
+    ]
+  }
+}

@@ -30,6 +30,7 @@ import {
 } from './auth.service';
 import { ProveForPhoneAddDto, ProveForSignInAddDto } from './dto/auth.dto';
 import { ReauthProofService, hashReauthSubject } from './reauth-proof.service';
+import { MongoReauthProofAdapter } from './reauth-proof.mongo.adapter';
 import {
   ADD_SIGN_IN_PURPOSES,
   REAUTH_PROOF_TTL_MS,
@@ -264,7 +265,7 @@ function makeHarness() {
     unused,
     unused,
     undefined,
-    new ReauthProofService(proofModel as never),
+    new ReauthProofService(new MongoReauthProofAdapter(proofModel as never)),
   );
   return {
     service,

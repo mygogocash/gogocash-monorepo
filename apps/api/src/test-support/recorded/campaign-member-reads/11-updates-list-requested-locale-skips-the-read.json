@@ -1,0 +1,23 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/notifications/updates?locale=vi"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "31",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1f-Yz3JbSPaDvxamfQn56Ie7eUuOxg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "items": [],
+      "next_cursor": null
+    }
+  },
+  "effects": {
+    "commands": [],
+    "exact": []
+  }
+}

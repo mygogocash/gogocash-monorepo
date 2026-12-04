@@ -55,6 +55,7 @@ export type PayoutIdentifierResult =
     };
 
 /** C0/C1 control characters, including newline and tab. */
+// eslint-disable-next-line no-control-regex -- matching control characters is this pattern's job
 const CONTROL_CHARS = /[\u0000-\u001F\u007F-\u009F]/;
 
 /**

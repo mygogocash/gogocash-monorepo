@@ -57,7 +57,7 @@ let staticMockReady = false;
  * Mock mode, as the static review build runs it: the static-export marker,
  * no API URL, every design piece on. Once per test file.
  */
-async function useStaticMockApi(): Promise<void> {
+async function installStaticMockApi(): Promise<void> {
   vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "all");
   vi.stubEnv("NEXT_PUBLIC_API_URL", "");
   if (staticMockReady) return;
@@ -106,7 +106,7 @@ async function settle(): Promise<void> {
  * API's answers while it drew are in `sweepMockAnswers` afterwards.
  */
 export async function renderBuiltPage(page: BuiltPage): Promise<void> {
-  await useStaticMockApi();
+  await installStaticMockApi();
   getQueryClient().clear();
   sweepMockAnswers.length = 0;
 
