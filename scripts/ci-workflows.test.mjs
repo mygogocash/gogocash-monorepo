@@ -869,6 +869,37 @@ test('app-web nginx runtime pins a libxml2 floor past CVE-2026-86144', () => {
   }
 });
 
+test('app-web nginx runtime pins busybox, busybox-binsh and ssl_client floors past CVE-2026-140044', () => {
+  // The app-web candidate scan on 76a560aebc (2026-12-04) failed closed on HIGH
+  // CVE-2026-140044 in busybox, busybox-binsh and ssl_client 1.37.0-r31, all
+  // built from Alpine's one busybox source package and shipped by nginx:alpine
+  // itself, so the preview app was not repinned. Alpine v3.24 main carries the
+  // fix (1.37.0-r32). Floor all three: one left at r31 keeps the scan red. Same
+  // quoted floor as libexpat and the rest, for the same cache and redirect
+  // reasons; the unquoted check is a lookbehind, as for curl.
+  for (const file of [
+    'apps/app/Dockerfile.web',
+    'apps/app/Dockerfile.web.depot',
+    'apps/app/Dockerfile.web.railway',
+  ]) {
+    const source = read(file);
+    const runtime = source.slice(source.lastIndexOf('\nFROM nginx:alpine\n'));
+    for (const pkg of ['busybox', 'busybox-binsh', 'ssl_client']) {
+      const escaped = pkg.replace('-', '\\-');
+      assert.match(
+        runtime,
+        new RegExp(`apk add --no-cache --upgrade [^\\n]*"${escaped}>=1\\.37\\.0-r32"`),
+        `${file} runtime must upgrade ${pkg} to >=1.37.0-r32, quoted (CVE-2026-140044)`,
+      );
+      assert.doesNotMatch(
+        runtime,
+        new RegExp(`apk add[^\\n]*(?<!")\\b${escaped}>=`),
+        `${file} must quote the ${pkg} floor so the shell does not redirect`,
+      );
+    }
+  }
+});
+
 test('app-web nginx runtime upgrades Alpine libuuid past util-linux CVEs', () => {
   // Images retry on 1fc90210 (2026-09-05) cleared the Trivy DB CDN blip, then
   // failed closed on seven HIGH findings in libuuid 2.42.1-r0. Alpine then
