@@ -19,6 +19,7 @@ import {
   ADMIN_MCP_WRITES_FLAG,
 } from './session/admin-mcp-session';
 import { ADMIN_MCP_READ_KEY, ADMIN_MCP_WRITE_KEY } from './admin-mcp-write';
+import { MongoAdminGuardAccountsAdapter } from './user-admin/admin-guard-accounts.mongo.adapter';
 
 function context(headers: Record<string, string>, method = 'GET') {
   const req: {
@@ -59,7 +60,7 @@ describe('AuthAdminGuard', () => {
     const guard = new AuthAdminGuard(
       jwt,
       reflectorReturning(true),
-      db as never,
+      new MongoAdminGuardAccountsAdapter(db as never),
     );
     const { ctx } = context({});
     await expect(guard.canActivate(ctx)).resolves.toBe(true);
@@ -71,7 +72,7 @@ describe('AuthAdminGuard', () => {
     const guard = new AuthAdminGuard(
       jwt,
       reflectorReturning(false),
-      connection() as never,
+      new MongoAdminGuardAccountsAdapter(connection() as never),
     );
     const { ctx } = context({});
     await expect(guard.canActivate(ctx)).rejects.toBeInstanceOf(
@@ -92,7 +93,7 @@ describe('AuthAdminGuard', () => {
     const guard = new AuthAdminGuard(
       jwt,
       reflectorReturning(false),
-      connection() as never,
+      new MongoAdminGuardAccountsAdapter(connection() as never),
     );
     const { ctx, req } = context({ authorization: 'Bearer good.token' });
     await expect(guard.canActivate(ctx)).resolves.toBe(true);
@@ -119,7 +120,7 @@ describe('AuthAdminGuard', () => {
     const guard = new AuthAdminGuard(
       jwt,
       reflectorReturning(false),
-      connection() as never,
+      new MongoAdminGuardAccountsAdapter(connection() as never),
     );
     const { ctx } = context({ authorization: 'Bearer stale.token' });
 
@@ -139,7 +140,7 @@ describe('AuthAdminGuard', () => {
     const guard = new AuthAdminGuard(
       { verify: jest.fn().mockReturnValue(claims) } as never,
       reflectorReturning(false),
-      connection(legacyAdmin) as never,
+      new MongoAdminGuardAccountsAdapter(connection(legacyAdmin) as never),
     );
     const { ctx } = context({ authorization: 'Bearer legacy.token' });
 
@@ -161,7 +162,7 @@ describe('AuthAdminGuard', () => {
     const guard = new AuthAdminGuard(
       jwt,
       reflectorReturning(false),
-      connection(null) as never,
+      new MongoAdminGuardAccountsAdapter(connection(null) as never),
     );
     const { ctx } = context({ authorization: 'Bearer revoked.token' });
 
@@ -179,7 +180,7 @@ describe('AuthAdminGuard', () => {
     const guard = new AuthAdminGuard(
       jwt,
       reflectorReturning(false),
-      connection() as never,
+      new MongoAdminGuardAccountsAdapter(connection() as never),
     );
     const { ctx } = context({ authorization: 'Bearer bad.token' });
     await expect(guard.canActivate(ctx)).rejects.toBeInstanceOf(
@@ -219,7 +220,7 @@ describe('AuthAdminGuard rejects refresh tokens presented as access tokens', () 
     const guard = new AuthAdminGuard(
       jwt,
       { getAllAndOverride: () => false } as never,
-      connection as never,
+      new MongoAdminGuardAccountsAdapter(connection as never),
     );
     return { guard, jwt };
   };
@@ -314,7 +315,7 @@ describe('AuthAdminGuard session-channel write gate', () => {
     return new AuthAdminGuard(
       { verify: jest.fn().mockReturnValue(claims) } as never,
       reflector as never,
-      connection as never,
+      new MongoAdminGuardAccountsAdapter(connection as never),
     );
   };
 

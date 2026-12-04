@@ -1,0 +1,207 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/commerce/cart/items",
+    "body": {
+      "product_id": "000000000000000000646411",
+      "variant_sku": "TEA-BOX",
+      "quantity": 1
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "356",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"164-n/GLP7aOGOQCV3JjoHHtIyxuBKg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "f32148c00604060400000001",
+      "user_id": "000000000000000000646431",
+      "items": [
+        {
+          "product_id": "000000000000000000646411",
+          "variant_sku": "TEA-BOX",
+          "quantity": 1,
+          "unit_amount": 120,
+          "currency": "THB",
+          "title": "Tea box"
+        }
+      ],
+      "currency": "THB",
+      "subtotal_amount": 120,
+      "status": "active",
+      "createdAt": "2099-04-05T04:00:00.000Z",
+      "updatedAt": "2099-04-05T04:00:00.000Z",
+      "__v": 0
+    }
+  },
+  "effects": {
+    "activity": [],
+    "banners": [],
+    "brands": [],
+    "products": [],
+    "carts": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "f32148c00604060400000001"
+          },
+          "user_id": "000000000000000000646431",
+          "items": [
+            {
+              "product_id": {
+                "$oid": "000000000000000000646411"
+              },
+              "variant_sku": "TEA-BOX",
+              "quantity": 1,
+              "unit_amount": 120,
+              "currency": "THB",
+              "title": "Tea box"
+            }
+          ],
+          "currency": "THB",
+          "subtotal_amount": 120,
+          "status": "active",
+          "createdAt": {
+            "$date": "2099-04-05T04:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-04-05T04:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "orders": [],
+    "attempts": [],
+    "reservations": [],
+    "checkouts": [],
+    "webhooks": [],
+    "uploads": [],
+    "commands": [
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "catalog_products",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "scheduled_start_at": {
+                    "$exists": false
+                  }
+                },
+                {
+                  "scheduled_start_at": {
+                    "$lte": {
+                      "$date": "2099-04-05T04:00:00Z"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "$or": [
+                {
+                  "scheduled_end_at": {
+                    "$exists": false
+                  }
+                },
+                {
+                  "scheduled_end_at": {
+                    "$gte": {
+                      "$date": "2099-04-05T04:00:00Z"
+                    }
+                  }
+                }
+              ]
+            }
+          ],
+          "_id": {
+            "$oid": "000000000000000000646411"
+          },
+          "status": "published"
+        },
+        "limit": 1,
+        "singleBatch": true
+      },
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "commerce_carts",
+        "filter": {
+          "user_id": "000000000000000000646431",
+          "status": "active"
+        },
+        "limit": 1,
+        "singleBatch": true
+      },
+      {
+        "op": "insert",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "insert": "commerce_carts",
+        "documents": [
+          {
+            "user_id": "000000000000000000646431",
+            "items": [],
+            "currency": "THB",
+            "subtotal_amount": 0,
+            "status": "active",
+            "_id": {
+              "$oid": "f32148c00604060400000001"
+            },
+            "createdAt": {
+              "$date": "2099-04-05T04:00:00Z"
+            },
+            "updatedAt": {
+              "$date": "2099-04-05T04:00:00Z"
+            },
+            "__v": 0
+          }
+        ],
+        "ordered": true
+      },
+      {
+        "op": "findAndModify",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "findAndModify": "commerce_carts",
+        "query": {
+          "_id": {
+            "$oid": "f32148c00604060400000001"
+          }
+        },
+        "remove": false,
+        "new": true,
+        "upsert": false,
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2099-04-05T04:00:00Z"
+            },
+            "subtotal_amount": 120,
+            "currency": "THB",
+            "items": [
+              {
+                "product_id": {
+                  "$oid": "000000000000000000646411"
+                },
+                "variant_sku": "TEA-BOX",
+                "quantity": 1,
+                "unit_amount": 120,
+                "currency": "THB",
+                "title": "Tea box"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  }
+}

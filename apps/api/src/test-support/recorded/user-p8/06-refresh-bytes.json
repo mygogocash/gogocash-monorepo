@@ -1,0 +1,54 @@
+{
+  "call": {
+    "method": "POST",
+    "path": "/auth/refresh"
+  },
+  "output": {
+    "status": 201,
+    "contentType": "application/json; charset=utf-8",
+    "sha256": "f42f94064c2762c1c8f464650e0da21d72b4a738a9ec0f4d7ff3986fb68d2e6e",
+    "byteLength": 591
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "op": "find",
+          "collection": "users",
+          "filter": {
+            "_id": {
+              "$oid": "639908000000000000000001"
+            }
+          },
+          "limit": 1,
+          "sort": null,
+          "projection": null
+        },
+        {
+          "op": "find",
+          "collection": "users",
+          "filter": {
+            "_id": {
+              "$oid": "639908000000000000000001"
+            }
+          },
+          "limit": 1,
+          "sort": null,
+          "projection": {
+            "_id": 1,
+            "merged_into_user_id": 1
+          }
+        }
+      ],
+      "rows": {
+        "users": [],
+        "data-export-claim": [],
+        "notificationdeliveries": [],
+        "pushdevices": [],
+        "notificationpreferences": [],
+        "push_outbox": []
+      },
+      "errors": []
+    }
+  }
+}

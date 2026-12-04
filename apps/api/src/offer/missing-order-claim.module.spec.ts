@@ -8,6 +8,7 @@ import { Test } from '@nestjs/testing';
 
 import { TrackingTap } from 'src/tracking-tap/schemas/tracking-tap.schema';
 import { User } from 'src/user/schemas/user.schema';
+import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 
 import {
   MISSING_ORDER_CLAIM_PORT_PROVIDER,
@@ -24,8 +25,9 @@ import { Offer } from './schemas/offer.schema';
  * database, so the wiring is pinned here: a dropped provider would leave the
  * service's port undefined and both claim routes would fail.
  *
- * The adapter takes four models, in this order: `MissionOrder`, `Offer`,
- * `User`, `TrackingTap`. A pair of them swapped, or one named twice, hands the
+ * The adapter takes five models, in this order: `MissionOrder`, `Offer`,
+ * `User`, `TrackingTap`, `Conversion` (#6463 Part 18). A pair of them
+ * swapped, or one named twice, hands the
  * adapter the wrong collection and still compiles, boots and answers. So the
  * constructor's tokens are compared as written, and the resolve test gives
  * each token its own stub and reads which stub each field of the adapter holds
@@ -61,24 +63,25 @@ describe('Missing-order claims wiring (#6463 Part 12)', () => {
     });
   });
 
-  it('registers the four models the adapter injects', () => {
+  it('registers the five models the adapter injects', () => {
     const tokens = metadata(MODULE_METADATA.IMPORTS).flatMap(
       (imported) =>
         (imported as { providers?: { provide?: unknown }[] })?.providers?.map(
           (provider) => provider.provide,
         ) ?? [],
     );
-    for (const model of [MissionOrder, Offer, User, TrackingTap]) {
+    for (const model of [MissionOrder, Offer, User, TrackingTap, Conversion]) {
       expect(tokens).toContain(getModelToken(model.name));
     }
   });
 
-  it('injects the claims, offers, users and taps models in that order, each once', () => {
+  it('injects the claims, offers, users, taps and conversions models in that order, each once', () => {
     expect(injectedTokensOf(MongoMissingOrderClaimAdapter)).toEqual([
       getModelToken(MissionOrder.name),
       getModelToken(Offer.name),
       getModelToken(User.name),
       getModelToken(TrackingTap.name),
+      getModelToken(Conversion.name),
     ]);
   });
 
@@ -88,6 +91,7 @@ describe('Missing-order claims wiring (#6463 Part 12)', () => {
       offerModel: { stub: 'Offer' },
       userModel: { stub: 'User' },
       trackingTapModel: { stub: 'TrackingTap' },
+      conversionModel: { stub: 'Conversion' },
     };
     const moduleRef = await Test.createTestingModule({
       providers: [
@@ -101,6 +105,10 @@ describe('Missing-order claims wiring (#6463 Part 12)', () => {
         {
           provide: getModelToken(TrackingTap.name),
           useValue: stubs.trackingTapModel,
+        },
+        {
+          provide: getModelToken(Conversion.name),
+          useValue: stubs.conversionModel,
         },
       ],
     }).compile();

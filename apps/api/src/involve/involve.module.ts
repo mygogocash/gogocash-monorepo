@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { InvolveService } from './involve.service';
+import { INVOLVE_CATALOGUE_SYNC_PORT_PROVIDER } from './involve-catalogue-sync.mongo.adapter';
 import { INVOLVE_CLICK_WRITE_PORT_PROVIDER } from './involve-click-write.mongo.adapter';
+import { INVOLVE_MINT_RESERVATION_PORT_PROVIDER } from './involve-mint-reservation.mongo.adapter';
 import { INVOLVE_READ_PORT_PROVIDER } from './involve-read.mongo.adapter';
 import { INVOLVE_STORAGE_INDEX_PORT_PROVIDER } from './involve-storage-index.mongo.adapter';
 import { InvolveMintQuotaService } from './involve-mint-quota.service';
@@ -182,6 +184,14 @@ import {
     // InvolveService injects the port non-optionally, so a dropped provider
     // fails Nest bootstrap; involve-click-write.module.spec pins the wiring.
     INVOLVE_CLICK_WRITE_PORT_PROVIDER,
+    // #6465 Part 7b: the distributed mint reservation lock. Nothing injects it
+    // until Part 8 moves InvolveService onto it;
+    // involve-mint-reservation.module.spec pins the wiring.
+    INVOLVE_MINT_RESERVATION_PORT_PROVIDER,
+    // #6465 Part 9: the catalogue sync's offer and Fee Structure calls. Nothing
+    // injects it until Part 10 moves InvolveService onto it;
+    // involve-catalogue-sync.module.spec pins the wiring.
+    INVOLVE_CATALOGUE_SYNC_PORT_PROVIDER,
     // #6398 Part 7a: the catalogue port (the short-list guard's baseline, the
     // hide sweep and the cap-currency guard). InvolveService and
     // FlaggedProgrammeHoldService inject it non-optionally, so a dropped

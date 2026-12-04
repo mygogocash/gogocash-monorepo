@@ -66,6 +66,7 @@ import {
 } from 'src/test-support/recorded-boot';
 import { registerInvolveLivenessFixRoundSteps } from './testing/involve-tracking-liveness.fixround-steps';
 import { persistHopObservationAndMaybeHide } from './involve-tracking-liveness-persist';
+import { withAdminGuardAccounts } from 'src/admin/user-admin/testing/with-admin-guard-accounts';
 
 jest.mock('./involve-tracking-hop', () => {
   const actual = jest.requireActual('./involve-tracking-hop');
@@ -549,7 +550,7 @@ describeLocalMongo(
       'involve-liveness-p4',
       baseMongoUri!,
       {
-        module: TrackingLivenessRecordedModule,
+        module: withAdminGuardAccounts(TrackingLivenessRecordedModule),
         guards: [AuthAdminGuard],
         user: caller,
         env: {

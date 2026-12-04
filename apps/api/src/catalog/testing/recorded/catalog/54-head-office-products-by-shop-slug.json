@@ -1,0 +1,79 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/catalog/products?shop_slug=Zulu%20Shop"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "374",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"176-gWWdBl6S3yy7ZRSQxpjQylcVSA4\"",
+      "x-powered-by": "Express"
+    },
+    "body": [
+      {
+        "_id": "000000000000000000646412",
+        "brand_id": "000000000000000000646402",
+        "slug": "tea-tin",
+        "title": "Tea tin",
+        "shop_slug": "zulu-shop",
+        "status": "published",
+        "default_sku": "TIN",
+        "price_amount": 90,
+        "currency": "THB",
+        "inventory_quantity": 4,
+        "reserved_quantity": 0,
+        "published_at": "2099-04-03T04:00:00.000Z",
+        "createdAt": "2099-04-03T04:00:00.000Z",
+        "updatedAt": "2099-04-03T04:00:00.000Z"
+      }
+    ]
+  },
+  "effects": {
+    "activity": [],
+    "banners": [],
+    "brands": [],
+    "products": [],
+    "carts": [],
+    "orders": [],
+    "attempts": [],
+    "reservations": [],
+    "checkouts": [],
+    "webhooks": [],
+    "uploads": [],
+    "commands": [
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "admin_regions",
+        "filter": {},
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ]
+      },
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "catalog_products",
+        "filter": {
+          "shop_slug": {
+            "$eq": "zulu-shop"
+          }
+        },
+        "sort": [
+          [
+            "updatedAt",
+            -1
+          ]
+        ],
+        "limit": 50
+      }
+    ]
+  }
+}

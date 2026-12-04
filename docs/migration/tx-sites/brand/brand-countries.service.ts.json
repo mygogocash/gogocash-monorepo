@@ -8,14 +8,12 @@
       "enclosing": "BrandCountriesService.setCountries > enforced",
       "via": "withIntegrityMutation",
       "ordinal": 1,
-      "models": [
-        "brandModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
         "write"
       ],
-      "unresolved": false
+      "unresolved": true
     }
   ]
 }

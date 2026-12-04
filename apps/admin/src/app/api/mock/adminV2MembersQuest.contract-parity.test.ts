@@ -878,7 +878,9 @@ describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
     ]) {
       expect(purge, kept).not.toMatch(new RegExp(`\\n\\s+${kept}:`));
     }
-    expect(API_USERS).toContain("await this.withdrawMethodModel.deleteMany({");
+    expect(API_USERS).toContain(
+      "await this.userErasurePort.deleteWithdrawMethods(",
+    );
     const { status, body } = await call(
       "POST",
       "withdraw/list-check-admin/u82",

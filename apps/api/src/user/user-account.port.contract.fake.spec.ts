@@ -45,6 +45,17 @@ const harness: UserAccountContractHarness = {
     });
     return broken;
   },
+  refuseScheduleWrites: async (run) => {
+    fake.fail = Object.assign(new Error('Document failed validation'), {
+      name: 'MongoServerError',
+      code: 121,
+    });
+    try {
+      await run();
+    } finally {
+      fake.fail = null;
+    }
+  },
 };
 
 describeUserAccountPortContract('fake', harness);

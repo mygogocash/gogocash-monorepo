@@ -1,0 +1,210 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/catalog/shops/000000000000000000646401",
+    "body": {
+      "shop_slug": "new-tea-shop",
+      "shop_visible": false
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "349",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"15d-8kV3c4LgO2xQKy4HD4bJNi+PCtQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "000000000000000000646401",
+      "disabled": false,
+      "shop_visible": false,
+      "shop_status": "published",
+      "createdAt": "2099-04-03T04:00:00.000Z",
+      "updatedAt": "2099-04-05T04:00:00.000Z",
+      "brand_name": "Alpha shop",
+      "brand_slug": "alpha-brand",
+      "shop_slug": "new-tea-shop",
+      "default_country": "TH",
+      "fulfillment_owner": "gogocash",
+      "logo": "",
+      "logo_circle": "",
+      "banner": ""
+    }
+  },
+  "effects": {
+    "activity": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "f32148c00604060400000001"
+          },
+          "occurred_at": {
+            "$date": "2099-04-05T04:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "catalog-recorder",
+          "actor_label": "catalog-recorder",
+          "action": "catalog.shop.updated",
+          "entity_type": "brand",
+          "entity_id": "000000000000000000646401",
+          "summary": "Updated catalog shop",
+          "metadata": {
+            "market": "TH",
+            "scope_kind": "hq",
+            "brand_id": "000000000000000000646401"
+          }
+        }
+      }
+    ],
+    "banners": [],
+    "brands": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "000000000000000000646401"
+          },
+          "disabled": false,
+          "shop_visible": false,
+          "shop_status": "published",
+          "createdAt": {
+            "$date": "2099-04-03T04:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-04-05T04:00:00.000Z"
+          },
+          "brand_name": "Alpha shop",
+          "brand_slug": "alpha-brand",
+          "shop_slug": "new-tea-shop",
+          "default_country": "TH",
+          "fulfillment_owner": "gogocash"
+        }
+      }
+    ],
+    "products": [],
+    "carts": [],
+    "orders": [],
+    "attempts": [],
+    "reservations": [],
+    "checkouts": [],
+    "webhooks": [],
+    "uploads": [],
+    "commands": [
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "admin_regions",
+        "filter": {},
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ]
+      },
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "brands",
+        "filter": {
+          "shop_slug": {
+            "$eq": "new-tea-shop"
+          },
+          "_id": {
+            "$ne": {
+              "$oid": "000000000000000000646401"
+            }
+          }
+        },
+        "limit": 1,
+        "singleBatch": true
+      },
+      {
+        "op": "findAndModify",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "findAndModify": "brands",
+        "query": {
+          "_id": {
+            "$oid": "000000000000000000646401"
+          }
+        },
+        "remove": false,
+        "new": true,
+        "upsert": false,
+        "update": {
+          "$set": {
+            "shop_slug": "new-tea-shop",
+            "shop_visible": false,
+            "fulfillment_owner": "gogocash",
+            "updatedAt": {
+              "$date": "2099-04-05T04:00:00Z"
+            }
+          }
+        }
+      },
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "brands",
+        "filter": {
+          "_id": {
+            "$oid": "000000000000000000646401"
+          }
+        },
+        "limit": 1,
+        "singleBatch": true
+      },
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "offers",
+        "filter": {
+          "brand_id": {
+            "$oid": "000000000000000000646401"
+          }
+        },
+        "projection": {
+          "countries_iso": 1,
+          "countries": 1
+        }
+      },
+      {
+        "op": "insert",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "insert": "admin_activity_events",
+        "documents": [
+          {
+            "occurred_at": {
+              "$date": "2099-04-05T04:00:00Z"
+            },
+            "actor_type": "admin",
+            "actor_id": "catalog-recorder",
+            "actor_label": "catalog-recorder",
+            "action": "catalog.shop.updated",
+            "entity_type": "brand",
+            "entity_id": "000000000000000000646401",
+            "summary": "Updated catalog shop",
+            "metadata": {
+              "market": "TH",
+              "scope_kind": "hq",
+              "brand_id": "000000000000000000646401"
+            },
+            "_id": {
+              "$oid": "f32148c00604060400000001"
+            },
+            "__v": 0
+          }
+        ],
+        "ordered": true
+      }
+    ]
+  }
+}

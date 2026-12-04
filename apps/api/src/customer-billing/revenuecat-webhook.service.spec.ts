@@ -5,6 +5,7 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { MongoRevenueCatWebhookInboxAdapter } from './revenuecat-webhook-inbox.mongo.adapter';
 import { RevenueCatWebhookService } from './revenuecat-webhook.service';
 import type { RevenueCatOptions } from './revenuecat.types';
 
@@ -75,7 +76,7 @@ function makeService(
     entitlements,
     inboxModel,
     service: new RevenueCatWebhookService(
-      inboxModel as never,
+      new MongoRevenueCatWebhookInboxAdapter(inboxModel as never),
       entitlements as never,
       options,
       indexReadiness as never,

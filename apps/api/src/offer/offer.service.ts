@@ -137,7 +137,6 @@ import { parseProductTypeRowsField } from './product-type.util';
 import { resolvePublicOfferLogo } from './offer-logo.util';
 import { Quest, QuestTask } from 'src/point/schemas/quest.schema';
 import { effectiveQuestRewardModel } from 'src/point/quest-task.contract';
-import { activeQuestFilter } from 'src/point/quest-active-filter';
 import { FeaturedSearchTerm } from 'src/admin/search/schemas/featured-term.schema';
 import { SearchBoostRule } from 'src/admin/search/schemas/boost-rule.schema';
 import { SearchBlacklist } from 'src/admin/search/schemas/blacklist.schema';
@@ -202,10 +201,8 @@ import {
   toCustomerMissionOrderClaim,
 } from './mission-order.contract';
 import {
-  TRACKED_ORDER_PROJECTION,
   combinedTrackedOrderStatus,
   normalizeClaimOrderNumber,
-  trackedOrderFilter,
   trackedOrderIdentity,
 } from './missing-order-tracked-order';
 import { MISSING_ORDER_CLAIM_MAX_AGE_DAYS } from './missing-order-claim-window';
@@ -232,7 +229,6 @@ import {
 } from './offer-display-name';
 import {
   customerOfferName,
-  loadLinkedBrandNames,
   loadLinkedBrandNamesFrom,
   withCustomerOfferName,
 } from './customer-offer-names';
@@ -281,11 +277,6 @@ const MISSING_ORDER_ALREADY_TRACKED_MESSAGES: Record<
 };
 const MISSING_ORDER_ALREADY_CLAIMED_MESSAGE =
   'You already filed a claim for this order.';
-/**
- * Rows the narrowing read may return. One order is a handful of order lines;
- * the identity then keeps only the rows that really are this order.
- */
-const MISSING_ORDER_TRACKED_LOOKUP_LIMIT = 20;
 
 // #498 — Top Brands rail always shows at least this many; short admin curation
 // is auto-filled with the highest-conversion brands.
@@ -837,6 +828,9 @@ function withMemberTaggedXtraClickLink<
 export class OfferService implements OnApplicationBootstrap {
   private readonly logger = new Logger(OfferService.name);
 
+  // No model injected below has a use left in this file (#6463 Part 18): every
+  // read and write goes through a port. They stay, unused, for the positional
+  // constructions until the Part's next PR removes them and lists the module.
   constructor(
     @InjectModel(Offer.name) private offerModel: Model<Offer>,
     @InjectModel(Brand.name) private readonly brandModel: Model<Brand>,
@@ -868,9 +862,10 @@ export class OfferService implements OnApplicationBootstrap {
     private readonly policyMediaWrite: PolicyMediaWriteService,
     private readonly policyMediaRegistry: PolicyMediaAssetRegistryService,
     private readonly policyMediaCleanup: PolicyMediaCleanupService,
-    // #498 — conversion counts drive the Top Brands min-10 auto-fill ranking.
-    // Placed at the end of the required params so positional test construction
-    // stays aligned.
+    // Unused, as above: the Top Brands fill reads its conversion counts through
+    // `publicCms` (#6463 Part 8) and the missing-order guard its conversions
+    // through `missingOrders` (Part 18). It sits after the services so the
+    // positional constructions stay aligned.
     @InjectModel(Conversion.name)
     private conversionModel: Model<Conversion>,
     @Inject(CACHE_MANAGER) private cacheManager: Cache,
@@ -984,10 +979,10 @@ export class OfferService implements OnApplicationBootstrap {
    * The member's missing-order claims: the offer a claim is filed against, the
    * tap it copies, the open-claim check, the write, and the list and its count
    * (#6463 Part 12). Property-injected like `categoryRead`. OfferModule
-   * provides the port, so a missing one fails boot. The two reads of models
-   * that belong to other modules stay here as named exceptions: `Conversion`
-   * (#6405) in `assertMissingOrderNotRepeated` and `User` (#6399) in
-   * `saveMissingOrder`.
+   * provides the port, so a missing one fails boot. The member's own row and
+   * the conversions that may already hold the order, records of other
+   * modules (`User`, #6399; `Conversion`, #6405), moved behind it in #6463
+   * Part 18 (#6402 question 2, option A).
    */
   @Inject(MissingOrderClaimPort)
   private readonly missingOrders!: MissingOrderClaimPort;
@@ -1020,8 +1015,9 @@ export class OfferService implements OnApplicationBootstrap {
 
   /**
    * The linked brands' names for the customer-facing coupon names (#6463
-   * Part 13). `Brand` is owned by #6464; the adapter is the named exception.
-   * `brandModel` stays for the three other reads of it, until their Parts.
+   * Part 13) and the claim form's brand options (#6463 Part 18). `Brand` is
+   * owned by #6464 and read in the offer module's own adapter (#6402
+   * question 2, option A).
    */
   @Inject(BrandNameLookupPort)
   private readonly brandNames!: BrandNameLookupPort;
@@ -1332,8 +1328,9 @@ export class OfferService implements OnApplicationBootstrap {
     // applies it, so a blank country reads every offer.
     const rows = await this.catalogueRead.findClaimBrandOffers(country);
     // #2839: the shop name the member sees. Two rows that show the same name
-    // ("Adidas" and "Adidas MY - CPS") collapse to one option below.
-    const brandNames = await loadLinkedBrandNames(this.brandModel, rows);
+    // ("Adidas" and "Adidas MY - CPS") collapse to one option below. The
+    // linked brands are read through the brand-name port (#6463 Part 18).
+    const brandNames = await loadLinkedBrandNamesFrom(this.brandNames, rows);
 
     const byBrand = new Map<
       string,
@@ -2178,13 +2175,12 @@ export class OfferService implements OnApplicationBootstrap {
       Math.max(1, Math.trunc(Number(payload.limit)) || MY_OFFERS_DEFAULT_LIMIT),
     );
     // `_id` desc gives newest-first paging a stable order; without a sort,
-    // skip/limit pages over natural order and can repeat or drop rows.
-    const list = await this.deeplinkModel
-      .find({ user_id: memberId })
-      .sort({ _id: -1 })
-      .skip((page - 1) * limit)
-      .limit(limit)
-      .lean();
+    // skip/limit pages over natural order and can repeat or drop rows. The
+    // member's links are read through the catalogue port (#6463 Part 18).
+    const list = await this.catalogueRead.findMemberLinks(
+      memberId.toHexString(),
+      { skip: (page - 1) * limit, limit },
+    );
     if (list.length === 0) return [];
 
     // One query for the whole page instead of a full offer load per link.
@@ -3166,10 +3162,8 @@ export class OfferService implements OnApplicationBootstrap {
   }
 
   async getOfferExtraPoint() {
-    const quest = await this.questModel
-      .findOne(activeQuestFilter(new Date(), { questType: 'ggq' }))
-      .sort({ start_date: -1, _id: -1 })
-      .lean();
+    // The current GoGoQuest, through the catalogue port (#6463 Part 18).
+    const quest = await this.catalogueRead.findCurrentGgqQuest(new Date());
     const tasks = ((quest as any)?.tasks ?? [])
       .filter(
         (task: Partial<QuestTask>) =>
@@ -3281,11 +3275,14 @@ export class OfferService implements OnApplicationBootstrap {
     const orderNumber = normalizeClaimOrderNumber(typedOrderId);
     if (!orderNumber) return;
     const [candidates, openClaim] = await Promise.all([
-      this.conversionModel
-        .find(trackedOrderFilter(userObjectId, orderNumber) as never)
-        .select(TRACKED_ORDER_PROJECTION)
-        .limit(MISSING_ORDER_TRACKED_LOOKUP_LIMIT)
-        .lean(),
+      // Built at the call and sent when `Promise.all` takes it, after the
+      // open claim read below, as the service's own conversion query was
+      // (#6463 Part 18). A model that throws while it is built stops the
+      // open claim read from starting.
+      this.missingOrders.findTrackedOrderCandidates(
+        userObjectId.toHexString(),
+        orderNumber,
+      ),
       // Not awaited here: this call starts its read at once, as the service's
       // own `findOne` did when `Promise.all` took it, and throws at the call
       // when the model throws while the query is built.
@@ -3417,14 +3414,14 @@ export class OfferService implements OnApplicationBootstrap {
         throw error;
       }
     }
-    // The member's own row stays a named exception (`User`, #6399). Its query
+    // The member's own row, through the claims port (#6463 Part 18). Its read
     // is built before the offer read starts, so a model that throws while
     // building it stops the offer read from ever starting, as it did when both
-    // sat in one array.
-    const memberQuery = this.userModel
-      .findOne({ _id: userObjectId })
-      .select('username name email mobile phone merged_into_user_id')
-      .lean();
+    // sat in one array; it is sent when `Promise.all` takes it, after the
+    // offer read, as the service's own member query was.
+    const memberQuery = this.missingOrders.findClaimMember(
+      userObjectId.toHexString(),
+    );
     const [offer, user] = await Promise.all([
       this.missingOrders.findClaimOffer(offerObjectId.toHexString()),
       memberQuery,

@@ -9,6 +9,11 @@
     "module": "node20",
     "moduleResolution": "node16",
     "allowImportingTsExtensions": true,
+    // allowImportingTsExtensions needs noEmit (TS5096). `tsc --noEmit` passes it
+    // on the command line, but oxlint's type-aware rules (oxlint-tsgolint) read
+    // this file without that flag (#7420). Nothing emits through this file: swc
+    // builds the api from .swcrc.
+    "noEmit": true,
     // react-email templates (src/email/templates/*.tsx) are typechecked with the
     // React 19 automatic runtime. Only affects .tsx files; .ts emit is unchanged.
     // Matches apps/app (also TS 7 + jsx:react-jsx); swc handles the build/runtime.
@@ -24,10 +29,10 @@
     // (undefined) and crash `app.use(cookieParser())` in the boot smoke.
     "esModuleInterop": true,
     "target": "ES2021",
-    // Emit-only options (declaration/outDir/sourceMap/removeComments) live in
-    // tsconfig.build.json: this config's only job is `tsc --noEmit`, and under
-    // TS 7 an outDir+declaration pair forces a rootDir check that rejects the
-    // source-consumed @gogocash/contracts files outside apps/api (#19 P4-1).
+    // No emit options (declaration/outDir/sourceMap/removeComments): this
+    // config only type-checks, and under TS 7 an outDir+declaration pair
+    // forces a rootDir check that rejects the source-consumed
+    // @gogocash/contracts files outside apps/api (#19 P4-1).
     "incremental": true,
     "skipLibCheck": true,
     // TS 7 removed `baseUrl`; the bare `src/...` specifiers used across the app

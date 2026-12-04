@@ -1,0 +1,88 @@
+{
+  "call": {
+    "at": "2026-11-29T06:50:00.000Z",
+    "operation": "execute",
+    "requestKey": "synthetic-media-p12",
+    "questId": "640312000000000000000001",
+    "expectedRevision": 0,
+    "questPatch": {
+      "name": "Synthetic edited quest",
+      "start_date": "2026-12-01T05:00:00.000Z",
+      "end_date": "2026-12-31T05:00:00.000Z"
+    },
+    "payloadHash": "bbe0b02a61693349a560753897232943d5258623209899746a4bd09735c4cc07",
+    "roles": [
+      "banner_en"
+    ],
+    "commitFence": false
+  },
+  "output": {
+    "error": {
+      "status": 409,
+      "body": {
+        "code": "IN_FLIGHT",
+        "message": "This quest media write is still in progress. Please retry shortly."
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"find\":\"quest_media_write_commands\",\"filter\":{\"request_key\":\"synthetic-media-p12\"},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"640312000000000000000001\"},\"media_command_key\":\"synthetic-media-p12\",\"media_attempt_token\":\"synthetic-prior-attempt\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "find",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"find\":\"quest_media_write_commands\",\"filter\":{\"request_key\":\"synthetic-media-p12\"},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"640312000000000000000001\"},\"media_command_key\":\"synthetic-media-p12\",\"media_attempt_token\":\"synthetic-prior-attempt\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "find",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"find\":\"quest_media_write_commands\",\"filter\":{\"request_key\":\"synthetic-media-p12\"},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"640312000000000000000001\"},\"media_command_key\":\"synthetic-media-p12\",\"media_attempt_token\":\"synthetic-prior-attempt\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "find",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"find\":\"quest_media_write_commands\",\"filter\":{\"request_key\":\"synthetic-media-p12\"},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"640312000000000000000001\"},\"media_command_key\":\"synthetic-media-p12\",\"media_attempt_token\":\"synthetic-prior-attempt\",\"campaign_revision\":1},\"limit\":1,\"singleBatch\":true}"
+      }
+    ],
+    "rows": {
+      "quests": [],
+      "quest_media_write_commands": [],
+      "quest_media_cleanup": []
+    },
+    "media": [],
+    "fence": [],
+    "logs": []
+  }
+}

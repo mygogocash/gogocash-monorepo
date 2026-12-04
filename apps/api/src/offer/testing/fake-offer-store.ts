@@ -21,7 +21,8 @@ import { mongoFilterMatches } from 'src/test-support/mongo-filter-match';
  * else changes for the other ports:
  *
  * - `skip`, `limit` (zero is no limit, as on the server), `findOne` and
- *   `findById`;
+ *   `findById`; `findOne` sorts before it takes the first row, so a sort
+ *   it was given decides which row it answers (#6463 Part 18, the quest);
  * - a read that never called `lean()` answers documents, as Mongoose does: an
  *   object with `toObject()`, which is not a plain object, so an adapter that
  *   hands a document out fails `expectPlainRow`;
@@ -184,7 +185,9 @@ export function fakeOfferStore(
   if (browse) {
     const one = (call: FakeCall) =>
       query(call, (hydrated) => {
-        const [row] = matching(call.filter);
+        const rows = matching(call.filter);
+        if (call.sort) rows.sort(sortBy(call.sort));
+        const [row] = rows;
         return row ? shown(row, call.select, hydrated) : null;
       });
     model.findOne = (filter: Row) => one({ method: 'findOne', filter });

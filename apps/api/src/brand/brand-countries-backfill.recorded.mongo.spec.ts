@@ -15,6 +15,7 @@ import {
   runBrandCountriesBackfill,
   type BrandCountriesBackfillDeps,
 } from './brand-countries-backfill';
+import { MongoBrandCountriesAdapter } from './brand-countries.mongo.adapter';
 import { Brand, BrandSchema } from './schemas/brand.schema';
 import { brandCountryCommands } from './testing/recorded-brand-country-commands';
 
@@ -72,8 +73,11 @@ describeLocalMongo(
       await offerModel.createIndexes();
       await connection.createCollection('admin_activity_events');
       deps = {
-        brandModel,
-        offerModel,
+        // The same two models, behind the port since #6464 Part 3 PR B.
+        port: new MongoBrandCountriesAdapter(
+          brandModel as never,
+          offerModel as never,
+        ),
         activity: activity(),
         // The script opens a session and runs the work once per candidate.
         runInTransaction: async (work) => {

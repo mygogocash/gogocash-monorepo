@@ -1,6 +1,6 @@
 import { Injectable, type Provider } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import type { Model } from 'mongoose';
+import type { HydratedDocument, Model } from 'mongoose';
 
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
 import { isMongoDuplicateKey } from 'src/data-access/transaction.mongo.adapter';
@@ -8,6 +8,8 @@ import { isMongoDuplicateKey } from 'src/data-access/transaction.mongo.adapter';
 import { User } from './schemas/user.schema';
 import {
   UserAccountPort,
+  type UserAccountProjection,
+  type UserAccountReadRow,
   type UserAccountWriteOptions,
 } from './user-account.port';
 
@@ -40,6 +42,110 @@ export class MongoUserAccountAdapter extends UserAccountPort {
 
   count(filter: Record<string, unknown>, limit: number): Promise<number> {
     return this.users.countDocuments(filter, { limit }).exec();
+  }
+
+  findByIdSelect(
+    id: unknown,
+    fields: string,
+  ): Promise<Record<string, unknown> | null> {
+    return this.users
+      .findById(id)
+      .select(fields)
+      .lean<Record<string, unknown> | null>()
+      .exec();
+  }
+
+  findByIdProject(
+    id: unknown,
+    projection: UserAccountProjection,
+  ): Promise<Record<string, unknown> | null> {
+    return this.users
+      .findById(id, projection)
+      .lean<Record<string, unknown> | null>()
+      .exec();
+  }
+
+  findOneSelect(
+    filter: Record<string, unknown>,
+    fields: string,
+  ): Promise<Record<string, unknown> | null> {
+    return this.users
+      .findOne(filter)
+      .select(fields)
+      .lean<Record<string, unknown> | null>()
+      .exec();
+  }
+
+  async findPage(
+    filter: Record<string, unknown>,
+    projection: UserAccountProjection,
+    skip: number,
+    limit: number,
+  ): Promise<Record<string, unknown>[]> {
+    const rows = await this.users
+      .find(filter)
+      .select(projection)
+      .skip(skip)
+      .limit(limit)
+      .exec();
+    return rows.map((row) => this.plainRead(row));
+  }
+
+  countAll(filter: Record<string, unknown>): Promise<number> {
+    return this.users.countDocuments(filter).exec();
+  }
+
+  async findFirst(
+    filter: Record<string, unknown>,
+  ): Promise<Record<string, unknown>[]> {
+    const rows = await this.users.find(filter).limit(1).exec();
+    return rows.map((row) => this.plainRead(row));
+  }
+
+  async findMany(
+    filter: Record<string, unknown>,
+    projection?: UserAccountProjection,
+  ): Promise<UserAccountReadRow[]> {
+    const rows = projection
+      ? await this.users.find(filter, projection).exec()
+      : await this.users.find(filter).exec();
+    return rows.map((row) => this.plainRead(row) as UserAccountReadRow);
+  }
+
+  async findManyLean(
+    filter: Record<string, unknown>,
+    projection: UserAccountProjection,
+  ): Promise<Record<string, unknown>[]> {
+    return this.users.find(filter, projection, { lean: true }).exec();
+  }
+
+  async findByIdLean(
+    id: unknown,
+    projection: UserAccountProjection,
+  ): Promise<Record<string, unknown> | null> {
+    return this.users.findById(id, projection, { lean: true });
+  }
+
+  async updateOne(
+    filter: Record<string, unknown>,
+    update: Record<string, unknown>,
+    options?: { strict: false },
+  ): Promise<void> {
+    if (options) await this.users.updateOne(filter, update, options);
+    else await this.users.updateOne(filter, update);
+  }
+
+  async updateMany(
+    filter: Record<string, unknown>,
+    update: Record<string, unknown>,
+  ): Promise<void> {
+    await this.users.updateMany(filter, update);
+  }
+
+  private plainRead(row: HydratedDocument<User>): Record<string, unknown> {
+    return typeof row.toObject === 'function'
+      ? row.toObject<Record<string, unknown>>()
+      : (row as unknown as Record<string, unknown>);
   }
 
   async exists(

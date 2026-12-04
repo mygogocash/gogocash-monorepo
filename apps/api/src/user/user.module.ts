@@ -67,6 +67,7 @@ import {
 import { GOGOPASS_ACCOUNT_LIFECYCLE_PORT_PROVIDER } from './gogopass-account-lifecycle.mongo.adapter';
 import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.service';
 import { USER_ACCOUNT_PORT_PROVIDER } from './user-account.mongo.adapter';
+import { USER_ERASURE_PORT_PROVIDER } from './user-erasure.mongo.adapter';
 import { USER_IDENTITY_PORT_PROVIDER } from './user-identity.mongo.adapter';
 import { ReferralReconcileCron } from './referral-reconcile.cron';
 import { ReferralReconcileService } from './referral-reconcile.service';
@@ -250,6 +251,7 @@ import { SpendDataErasureService } from './spend-data-erasure.service';
     MyCashbackLinkingClosedGuard,
     USER_IDENTITY_PORT_PROVIDER,
     USER_ACCOUNT_PORT_PROVIDER,
+    USER_ERASURE_PORT_PROVIDER,
     UserIdentityService,
     GOGOPASS_ACCOUNT_LIFECYCLE_PORT_PROVIDER,
     GoGoPassAccountLifecycleService,

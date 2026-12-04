@@ -59,6 +59,7 @@ export type Fetch = (request: Request) => Promise<Response>;
  */
 export function rawTargetOf(url: string): string | undefined {
   const m = /^[a-z][a-z0-9+.-]*:\/\/[^/?#]*([^#]*)/i.exec(url);
+  // eslint-disable-next-line no-control-regex -- the range is all of ASCII: this refuses any non-ASCII character
   if (!m || /[^\x00-\x7f]/.test(m[1]!)) return undefined;
   const rest = m[1]!;
   return rest === "" ? "/" : rest.startsWith("?") ? `/${rest}` : rest;

@@ -83,21 +83,51 @@ describeLocalMongo('MongoUserAccountAdapter on a real MongoDB (#6399)', () => {
         name: 'MongoServerError',
       });
       const reject = () => Promise.reject(down);
+      const then = (
+        onFulfilled: (value: unknown) => unknown,
+        onRejected: (reason: unknown) => unknown,
+      ) => reject().then(onFulfilled, onRejected);
+      const select = () => ({ lean: () => ({ exec: reject }) });
       const model = {
-        findOne: reject,
-        findById: reject,
+        findOne: () => ({ then, select }),
+        findById: () => ({
+          then,
+          select,
+          lean: () => ({ exec: reject }),
+        }),
+        find: () => {
+          const chain = {
+            select: () => chain,
+            skip: () => chain,
+            limit: () => chain,
+            exec: reject,
+          };
+          return chain;
+        },
         countDocuments: () => ({ exec: reject }),
         exists: () => ({
           hint: reject,
-          then: (
-            onFulfilled: (value: unknown) => unknown,
-            onRejected: (reason: unknown) => unknown,
-          ) => reject().then(onFulfilled, onRejected),
+          then,
         }),
         findByIdAndUpdate: reject,
         findOneAndUpdate: reject,
+        updateOne: reject,
+        updateMany: reject,
       };
       return new MongoUserAccountAdapter(model as never);
+    },
+    refuseScheduleWrites: async (run) => {
+      // After either schedule update the field exists. The raw seed is
+      // inserted before the validator is installed.
+      await connection.db!.command({
+        collMod: 'users',
+        validator: { deletion_scheduled_for: { $exists: false } },
+      });
+      try {
+        await run();
+      } finally {
+        await connection.db!.command({ collMod: 'users', validator: {} });
+      }
     },
   };
 
@@ -154,6 +184,69 @@ describeLocalMongo('MongoUserAccountAdapter on a real MongoDB (#6399)', () => {
     const find = seen.find((command) => command.filter);
     expect(find?.projection).toBeUndefined();
     expect(find?.sort).toBeUndefined();
+  });
+
+  it('sends the erasure reads without a sort and projects only when asked', async () => {
+    const seen: Record<string, unknown>[] = [];
+    const listen = (event: { command: Record<string, unknown> }) => {
+      if (event.command.find === 'users') seen.push(event.command);
+    };
+    const filter = { deletion_scheduled_for: { $ne: null } };
+    const projection = { id_password: 1 } as const;
+    connection.on('commandStarted', listen);
+    try {
+      await port.findMany(filter);
+      await port.findMany(filter, projection);
+    } finally {
+      connection.off('commandStarted', listen);
+    }
+    expect(seen).toHaveLength(2);
+    expect(seen[0]).toMatchObject({ filter });
+    expect(seen[0]).not.toHaveProperty('projection');
+    expect(seen[1]).toMatchObject({ filter, projection });
+    for (const command of seen) expect(command).not.toHaveProperty('sort');
+  });
+
+  it('sends the old page and first-row options and counts without a limit', async () => {
+    const page = {
+      _id: 1,
+      username: 1,
+      email: 1,
+      address: 1,
+      market: 1,
+    } as const;
+    const filter = { market: { $in: ['TH', null] } };
+    const seen: Record<string, unknown>[] = [];
+    const listener = (event: { command: Record<string, unknown> }) => {
+      const { command } = event;
+      if (command.find === 'users' || command.aggregate === 'users') {
+        seen.push(command);
+      }
+    };
+    connection.on('commandStarted', listener);
+    try {
+      await port.findPage(filter, page, 3, 2);
+      await port.countAll(filter);
+      await port.findFirst(filter);
+    } finally {
+      connection.off('commandStarted', listener);
+    }
+    expect(seen).toHaveLength(3);
+    expect(seen[0]).toMatchObject({
+      find: 'users',
+      filter,
+      projection: page,
+      skip: 3,
+      limit: 2,
+    });
+    expect(seen[0]).not.toHaveProperty('sort');
+    expect(seen[1]).toMatchObject({
+      aggregate: 'users',
+      pipeline: [{ $match: filter }, { $group: expect.any(Object) }],
+    });
+    expect(seen[2]).toMatchObject({ find: 'users', filter, limit: 1 });
+    expect(seen[2]).not.toHaveProperty('projection');
+    expect(seen[2]).not.toHaveProperty('sort');
   });
 
   it('matches the model on found, missing, bad id, legacy, duplicate and store down', async () => {
