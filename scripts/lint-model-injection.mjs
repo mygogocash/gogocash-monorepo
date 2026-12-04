@@ -279,6 +279,11 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // writes through BrandPagesPort. Offer, Brand, Coupon and FeeRate stay in
   // the adapter only (#6402 question 2, option A).
   'admin/brand-pages',
+  // #6402 Part 39: the admin brand grouping folder (the grouping, Part 37;
+  // the join, Part 38; the Involve duplicate reads and holds, Part 39).
+  // Offer, Brand and BrandRoute are owned by other modules and injected only
+  // inside the two adapters (#6402 question 2, option A).
+  'admin/brand-grouping',
   'admin/find-campaign',
   'admin/affiliate-catalog',
   'admin/commission-management',
@@ -733,6 +738,20 @@ export const EXCEPTIONS = Object.freeze([
     call: 'mongoSessionOf(tx)',
     ticket: '#6402',
     why: "A claim's hand-off or note writes its activity row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the transaction of the claim write (appendActivity). The admin activity module moves behind the layer in #6402 Part 3.",
+  },
+  // #6402 Part 39: the admin/brand-grouping folder is listed; each service
+  // keeps its one sessionOf for the callers that still take a session.
+  {
+    file: 'admin/brand-grouping/brand-grouping.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6402',
+    why: "A grouping's Apply and Undo write their activity row with AdminActivityService.appendRequired and touch the media registry with touchAttachInSession, which both still take a MongoDB session, so they commit in the unit's transaction (sessionOf). The admin activity module moves behind the layer in #6402 Part 3.",
+  },
+  {
+    file: 'admin/brand-grouping/brand-join.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6402',
+    why: "A join and its Undo write their activity row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the unit's transaction (sessionOf). The admin activity module moves behind the layer in #6402 Part 3.",
   },
   // #6402 Part 30
   {
