@@ -29,7 +29,9 @@ import { QUEST_BRAND_POPULARITY_PORT_PROVIDER } from './quest-brand-popularity.m
 import { QuestEconomicMutationPolicy } from './quest-economic-mutation-policy.service';
 import { QuestRevisionPreflightService } from './quest-revision-preflight.service';
 import { QUEST_TASK_ACTIVITY_PORT_PROVIDER } from './quest-task-activity.mongo.adapter';
+import { QUEST_TASK_CATALOG_PORT_PROVIDER } from './quest-task-catalog.mongo.adapter';
 import { QuestTaskCatalogService } from './quest-task-catalog.service';
+import { QUEST_TASK_INSIGHTS_PORT_PROVIDER } from './quest-task-insights.mongo.adapter';
 import { QuestTaskInsightsService } from './quest-task-insights.service';
 import {
   QuestTaskActivity,
@@ -525,7 +527,9 @@ describeLocalMongo(
     ): Promise<Services> {
       const providers: Provider[] = [
         QuestTaskCatalogService,
+        QUEST_TASK_CATALOG_PORT_PROVIDER,
         QuestTaskInsightsService,
+        QUEST_TASK_INSIGHTS_PORT_PROVIDER,
         QuestEconomicMutationPolicy,
         QUEST_BRAND_POPULARITY_PORT_PROVIDER,
         QUEST_TASK_ACTIVITY_PORT_PROVIDER,
