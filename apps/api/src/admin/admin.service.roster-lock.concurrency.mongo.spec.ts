@@ -122,8 +122,10 @@ describeLocalMongo(
       hold('takeRosterLock', start);
       hold('updateRosterAccount', write);
       hold('deleteRosterAccount', write);
-      const service = Object.assign(
-        Object.create(AdminService.prototype) as AdminService,
+      // The roster methods read only these three fields; the fields are
+      // private, so the object is typed as the service after it is built.
+      const service: AdminService = Object.assign(
+        Object.create(AdminService.prototype) as object,
         {
           accounts: port,
           transactions: new MongoTransactionAdapter(connection),
@@ -131,7 +133,7 @@ describeLocalMongo(
             new MongoAdminActivityAdapter(activityModel as never),
           ),
         },
-      );
+      ) as unknown as AdminService;
       return { service, start: start.state, write: write.state };
     };
 
