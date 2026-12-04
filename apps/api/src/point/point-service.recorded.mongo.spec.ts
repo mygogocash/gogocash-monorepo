@@ -1632,11 +1632,27 @@ describeLocalMongo(
      * recordings cannot tell one sort from another. This reads the field and
      * direction as ordered pairs. The latest referral bonus decides the
      * currency of the whole friends list, so its sort is part of the answer.
+     *
+     * One case for every friends-list step, each from the step's own fixture
+     * and caller. Recordings 05 and 06 both hold a sorted find (`"sort": {}`),
+     * so a sort that changes only on one of those paths fails its own case;
+     * the other steps read no sorted find.
      */
-    it('reads the latest referral bonus newest first', async () => {
-      await resetTo(FRIENDS_FIXTURE);
+    const latestBonusSort = {
+      collection: 'conversions',
+      sort: [['datetime_conversion', -1]],
+    };
+    const FRIENDS_LIST_SORTS: [string, unknown[]][] = [
+      ['05-friends-credited-joined-and-shopped', [latestBonusSort]],
+      ['06-friends-of-a-member-who-invited-nobody', [latestBonusSort]],
+      ['06a-friends-of-a-member-with-no-referral-rows', []],
+      ['07-friends-of-an-unknown-member', []],
+    ];
+    it.each(FRIENDS_LIST_SORTS)('reads the sorts of %s', async (name, want) => {
+      const step = ROUTE_STEPS.find((candidate) => candidate.name === name)!;
+      await resetTo(step.fixture);
       for (const key of Object.keys(caller)) delete caller[key];
-      Object.assign(caller, memberCaller(INVITER_ID));
+      Object.assign(caller, step.caller);
       const client = connection().getClient();
       const sorts: { collection: unknown; sort: [string, unknown][] }[] = [];
       const listener = (event: {
@@ -1655,14 +1671,12 @@ describeLocalMongo(
       };
       client.on('commandStarted', listener);
       try {
-        const answer = await request(server()).get('/point/referral-list');
+        const answer = await request(server()).get(step.request.path);
         expect(answer.status).toBe(200);
       } finally {
         client.off('commandStarted', listener);
       }
-      expect(sorts).toEqual([
-        { collection: 'conversions', sort: [['datetime_conversion', -1]] },
-      ]);
+      expect(sorts).toEqual(want);
     });
 
     /**
