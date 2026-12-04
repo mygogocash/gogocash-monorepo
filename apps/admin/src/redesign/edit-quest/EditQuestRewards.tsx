@@ -129,6 +129,9 @@ export default function EditQuestRewardsStep({
   }
   const [attempted, setAttempted] = useState(false);
   const [asking, setAsking] = useState(false);
+  // A save refused because the quest has started: the ask waits for the
+  // read of what it allows now, then Save runs again from the top.
+  const askAfterRead = useRef(false);
   const [done, setDone] = useState<{
     key: number;
     text: string;
@@ -231,7 +234,9 @@ export default function EditQuestRewardsStep({
     if (document.activeElement && document.activeElement !== document.body)
       return;
     // Save only when it is on: a disabled button cannot hold focus. A read
-    // that brings a frozen or ended quest lands on its notice (#7489 review).
+    // that brings a frozen or ended quest lands on its notice (#7489
+    // review). A read that fails needs nothing here: the page's error line
+    // for it takes focus as it appears.
     const button = saveButtonRef.current;
     (button && !button.disabled ? button : stageRef.current)?.focus();
   });
@@ -257,8 +262,11 @@ export default function EditQuestRewardsStep({
   } | null>(null);
   const serverSaysRunning =
     runningSaid !== null && runningSaid.capabilities === capabilities;
-  function withServerStage(current: RewardsLocks): RewardsLocks {
-    if (!serverSaysRunning || current.stage !== "before") return current;
+  function withServerStage(
+    current: RewardsLocks,
+    running = serverSaysRunning,
+  ): RewardsLocks {
+    if (!running || current.stage !== "before") return current;
     return {
       stage: "running",
       ranks: lockedRanks(quest, "running"),
@@ -321,13 +329,15 @@ export default function EditQuestRewardsStep({
       ) {
         // It started between the lock read and the save: nothing was
         // written, so ask first, as a click on a running quest does.
+        // The ask opens only once what the quest allows now has been read
+        // again: the capabilities held were read before the start, and the
+        // read may say nothing can change (#7489 review).
         save.reset();
         setRunningSaid({ capabilities });
         setNowMs(clockNow());
-        setAsking(true);
-        void queryClient.invalidateQueries({
-          queryKey: questEffectiveTasksQueryKey(sent.base._id),
-        });
+        readAfterStage();
+        askAfterRead.current = true;
+        setFocusOn("reading");
         return;
       }
       // The answer shows on the step, never behind the ask.
@@ -493,6 +503,37 @@ export default function EditQuestRewardsStep({
     }
     save.mutate({ step: "rewards", base, draft, acknowledgeLive: false });
   }
+
+  // The read the refusal asked for has answered: ask now, if what the quest
+  // allows still lets the change through. The server has said the quest
+  // runs, so the ask opens whatever the browser clock says, and a save
+  // without consent is never sent again from here.
+  useEffect(() => {
+    if (!askAfterRead.current || stageReadPending) return;
+    askAfterRead.current = false;
+    // A read that failed or a step that cannot write: the reading line's
+    // hand-off places focus.
+    if (!editable || locked || stale || !changed) return;
+    // The server's word that the quest runs carries over to the answer just
+    // read: the read says what may change, never that it has not started.
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the read's answer is only known once its update is on the page
+    setRunningSaid({ capabilities });
+    const current = withServerStage(
+      rewardsLocks(quest, capabilities, clockNow()),
+      true,
+    );
+    if (current.all) {
+      setFocusOn("stage");
+      return;
+    }
+    const rankProblem = lockedRankProblem(draft, base, current.ranks);
+    if (rankProblem) {
+      setAttempted(true);
+      document.getElementById(`${idBase}-list`)?.focus();
+      return;
+    }
+    setAsking(true);
+  });
 
   // Sending again is a write: it needs the role, scope and quest stage of
   // now, not of when the save was first sent.

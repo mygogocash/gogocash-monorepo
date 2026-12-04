@@ -218,10 +218,12 @@ function httpError(
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((res) => {
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
     resolve = res;
+    reject = rej;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
 
 /** The app's own client, retries and all, with only the wait zeroed. */
@@ -1210,13 +1212,12 @@ describe("EditQuestPage: Rewards, review round 5", () => {
     const form = await openForm();
     await typeAmount(form, 1, "5500");
     await userEvent.click(saveRewards(form));
-    const ask = await screen.findByRole("dialog");
-    await userEvent.click(
-      within(ask).getByRole("button", { name: "Save rewards" }),
-    );
+    // Once the read after the refusal answers, the saved rank is locked:
+    // the step says so, and no ask opens (#7489 review).
     expect(
       await within(form).findByText(/Rank 1 differs from what is saved/),
     ).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(api.saveRewards).toHaveBeenCalledTimes(1);
   });
@@ -1266,6 +1267,79 @@ describe("EditQuestPage: Rewards, review round 5", () => {
     await waitFor(() => expect(api.saveRewards).toHaveBeenCalledTimes(1));
   });
 
+  it("given the server says the quest started > no ask and no save until the read after it answers, then the ask (#7489 review)", async () => {
+    api.saveRewards
+      .mockRejectedValueOnce(
+        httpError(
+          409,
+          "This campaign is running.",
+          "QUEST_REWARD_LIVE_CHANGE_UNCONFIRMED",
+        ),
+      )
+      .mockResolvedValueOnce(quest({ config_revision: 8 }));
+    renderPage();
+    const form = await openForm();
+    await userEvent.click(
+      within(form).getByRole("button", { name: "Add a rank" }),
+    );
+    await typeAmount(form, 4, "500");
+    const fresh = deferred<QuestEffectiveTasksResponse>();
+    api.effective.mockReturnValueOnce(fresh.promise);
+    await userEvent.click(saveRewards(form));
+    const reading = await within(form).findByText(/is being read again/);
+    expect(document.activeElement).toBe(reading);
+    fireEvent.submit(form);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.saveRewards).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      fresh.resolve(caps());
+    });
+    const ask = await screen.findByRole("dialog");
+    await userEvent.click(
+      within(ask).getByRole("button", { name: "Save rewards" }),
+    );
+    await waitFor(() => expect(api.saveRewards).toHaveBeenCalledTimes(2));
+    expect(sent(1)).toMatchObject({ acknowledge_live_reward_change: true });
+  });
+
+  it("given the read after the start fails > focus lands on its error, never the page body (#7489 review)", async () => {
+    api.saveRewards.mockRejectedValueOnce(
+      httpError(
+        409,
+        "This campaign is running.",
+        "QUEST_REWARD_LIVE_CHANGE_UNCONFIRMED",
+      ),
+    );
+    renderPage();
+    const form = await openForm();
+    await userEvent.click(
+      within(form).getByRole("button", { name: "Add a rank" }),
+    );
+    await typeAmount(form, 4, "500");
+    const fresh = deferred<QuestEffectiveTasksResponse>();
+    api.effective.mockReturnValueOnce(fresh.promise);
+    await userEvent.click(saveRewards(form));
+    const reading = await within(form).findByText(/is being read again/);
+    expect(document.activeElement).toBe(reading);
+    api.effective.mockRejectedValue(httpError(503, "Down"));
+    await act(async () => {
+      fresh.reject(httpError(503, "Down"));
+    });
+    await waitFor(() =>
+      expect(within(form).queryByText(/is being read again/)).toBeNull(),
+    );
+    // The failed read's words hold focus: visible, and they say why.
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement?.textContent).toMatch(
+      /Could not load what this quest lets you change/,
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.saveRewards).toHaveBeenCalledTimes(1);
+  });
+
   it("given an older capabilities read that answers in the same moment the start is seen > Save still waits for the step's own read", async () => {
     api.list.mockResolvedValue([quest(SOON)]);
     api.saveRewards.mockReturnValue(new Promise(() => {}));
@@ -1276,13 +1350,23 @@ describe("EditQuestPage: Rewards, review round 5", () => {
       within(form).getByRole("button", { name: "Add a rank" }),
     );
     await typeAmount(form, 4, "500");
-    // The clock passes the start and a read the step did not send answers
-    // at that very moment, before the step has seen the start.
-    vi.setSystemTime(AFTER_START);
-    await act(async () => {
-      await client.refetchQueries({
+    const reads = api.effective.mock.calls.length;
+    // A read the step did not send goes out before the start. The clock
+    // passes the start, and that older read answers at that very moment,
+    // before the step has seen the start (#7489 review).
+    const older = deferred<QuestEffectiveTasksResponse>();
+    api.effective.mockReturnValueOnce(older.promise);
+    let olderRead: Promise<void> = Promise.resolve();
+    act(() => {
+      olderRead = client.refetchQueries({
         queryKey: questEffectiveTasksQueryKey("q1"),
       });
+    });
+    await waitFor(() => expect(api.effective).toHaveBeenCalledTimes(reads + 1));
+    vi.setSystemTime(AFTER_START);
+    await act(async () => {
+      older.resolve(caps());
+      await olderRead;
     });
     const own = deferred<QuestEffectiveTasksResponse>();
     api.effective.mockReturnValueOnce(own.promise);
@@ -1747,14 +1831,25 @@ describe("EditQuestPage: Rewards, review round 5", () => {
     renderPage();
     const form = await openForm();
     await typeAmount(form, 1, "5500");
-    await userEvent.click(saveRewards(form));
-    const ask = await screen.findByRole("dialog");
-    await userEvent.click(
-      within(ask).getByRole("button", { name: "Save rewards" }),
+    // The read after the refusal answers with different capabilities: the
+    // server's word that the quest runs still holds (#7489 review).
+    api.effective.mockResolvedValue(
+      caps({ can_edit_campaign_economics: false }),
     );
+    await userEvent.click(saveRewards(form));
+    // Once the read after the refusal answers, the saved rank is locked:
+    // the step says so, and no ask opens (#7489 review).
     expect(
       await within(form).findByText(/Rank 1 differs from what is saved/),
     ).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.saveRewards).toHaveBeenCalledTimes(1);
+    // Save again: the saved rank is still locked, and nothing is sent.
+    fireEvent.submit(form);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(api.saveRewards).toHaveBeenCalledTimes(1);
   });
 
@@ -1776,12 +1871,8 @@ describe("EditQuestPage: Rewards, review round 5", () => {
     );
     await typeAmount(form, 4, "500");
     await userEvent.click(saveRewards(form));
-    await userEvent.click(
-      within(await screen.findByRole("dialog")).getByRole("button", {
-        name: "Save rewards",
-      }),
-    );
     await within(form).findByText(/Rank 1 differs from what is saved/);
+    expect(screen.queryByRole("dialog")).toBeNull();
     await userEvent.click(
       within(form).getByRole("button", { name: "Put back the saved prizes" }),
     );
