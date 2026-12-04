@@ -1,0 +1,193 @@
+{
+  "call": {
+    "writer": "awardReconciledPurchaseConversion",
+    "snapshot": {
+      "_id": "000000000000000000064150",
+      "conversion_id": 640315,
+      "source": "involve",
+      "provider_account": "th",
+      "provider_conversion_id": "fixture-p15",
+      "offer_id": 15,
+      "offer_name": "Fixture shop",
+      "user_id": "000000000000000000064151",
+      "conversion_status": "approved",
+      "datetime_conversion": "2026-11-20T09:00:00.000Z",
+      "currency": "THB",
+      "sale_amount": 250,
+      "payout": 20,
+      "legacy_point_reconciliation_status": "ready",
+      "legacy_point_reconciliation_version": 1,
+      "createdAt": "2026-11-20T10:00:00.000Z",
+      "updatedAt": "2026-11-20T10:00:00.000Z",
+      "legacy_point_payout_key": "legacy:purchase:conversion:involve:th:fixture-p15"
+    },
+    "store": {
+      "legacy_point_reconciliation_status": "quarantined"
+    },
+    "member": {
+      "wallet_frozen": true
+    },
+    "script": {}
+  },
+  "output": {
+    "payout_key": "legacy:purchase:conversion:involve:th:fixture-p15",
+    "amount": null,
+    "skipped": "member_on_hold",
+    "hold_reason": "frozen",
+    "hold_recorded": true,
+    "member_id": "000000000000000000064151"
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "000000000000000000064151"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "wallet_frozen": 1,
+          "anonymized_at": 1,
+          "deletion_scheduled_for": 1,
+          "disabled": 1
+        }
+      },
+      {
+        "op": "update",
+        "collection": "conversions",
+        "filter": {
+          "_id": {
+            "$oid": "000000000000000000064150"
+          },
+          "add_point": {
+            "$ne": true
+          },
+          "legacy_point_reconciliation_status": "ready",
+          "legacy_point_payout_key": "legacy:purchase:conversion:involve:th:fixture-p15"
+        },
+        "update": {
+          "$set": {
+            "purchase_points_hold_reason": "frozen",
+            "updatedAt": {
+              "$date": "2026-12-02T03:00:00.000Z"
+            }
+          },
+          "$min": {
+            "purchase_points_held_at": {
+              "$date": "2026-12-02T03:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      }
+    ],
+    "rows": [
+      {
+        "_id": {
+          "$oid": "00000000000000000006414a"
+        },
+        "conversion_id": 640313,
+        "source": "involve",
+        "provider_account": "th",
+        "provider_conversion_id": "fixture-p15-neighbour-640313",
+        "offer_id": 15,
+        "offer_name": "Fixture shop",
+        "user_id": {
+          "$oid": "000000000000000000064151"
+        },
+        "conversion_status": "approved",
+        "datetime_conversion": {
+          "$date": "2026-11-20T08:59:00Z"
+        },
+        "currency": "THB",
+        "sale_amount": 250,
+        "payout": 20,
+        "legacy_point_reconciliation_status": "ready",
+        "legacy_point_reconciliation_version": 1,
+        "createdAt": {
+          "$date": "2026-11-20T10:00:00Z"
+        },
+        "updatedAt": {
+          "$date": "2026-11-20T10:00:00Z"
+        },
+        "legacy_point_payout_key": "legacy:purchase:conversion:involve:th:fixture-p15"
+      },
+      {
+        "_id": {
+          "$oid": "00000000000000000006414b"
+        },
+        "conversion_id": 640314,
+        "source": "involve",
+        "provider_account": "th",
+        "provider_conversion_id": "fixture-p15-neighbour-640314",
+        "offer_id": 15,
+        "offer_name": "Fixture shop",
+        "user_id": {
+          "$oid": "000000000000000000064151"
+        },
+        "conversion_status": "approved",
+        "datetime_conversion": {
+          "$date": "2026-11-20T08:59:00Z"
+        },
+        "currency": "THB",
+        "sale_amount": 250,
+        "payout": 20,
+        "legacy_point_reconciliation_status": "ready",
+        "legacy_point_reconciliation_version": 1,
+        "createdAt": {
+          "$date": "2026-11-20T10:00:00Z"
+        },
+        "updatedAt": {
+          "$date": "2026-11-20T10:00:00Z"
+        },
+        "legacy_point_payout_key": "legacy:purchase:conversion:involve:th:fixture-p15",
+        "legacy_point_amount": 250
+      },
+      {
+        "_id": {
+          "$oid": "000000000000000000064150"
+        },
+        "conversion_id": 640315,
+        "source": "involve",
+        "provider_account": "th",
+        "provider_conversion_id": "fixture-p15",
+        "offer_id": 15,
+        "offer_name": "Fixture shop",
+        "user_id": {
+          "$oid": "000000000000000000064151"
+        },
+        "conversion_status": "approved",
+        "datetime_conversion": {
+          "$date": "2026-11-20T09:00:00Z"
+        },
+        "currency": "THB",
+        "sale_amount": 250,
+        "payout": 20,
+        "legacy_point_reconciliation_status": "quarantined",
+        "legacy_point_reconciliation_version": 1,
+        "createdAt": {
+          "$date": "2026-11-20T10:00:00Z"
+        },
+        "updatedAt": {
+          "$date": "2026-11-20T10:00:00Z"
+        },
+        "legacy_point_payout_key": "legacy:purchase:conversion:involve:th:fixture-p15"
+      }
+    ],
+    "collaborators": [
+      {
+        "hasOtherPurchaseCredit": [
+          "000000000000000000064151",
+          640315,
+          "legacy:purchase:conversion:involve:th:fixture-p15"
+        ]
+      }
+    ]
+  }
+}

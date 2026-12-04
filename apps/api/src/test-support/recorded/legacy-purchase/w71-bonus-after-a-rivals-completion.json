@@ -1,0 +1,295 @@
+{
+  "call": {
+    "writer": "awardReconciledPurchaseConversion",
+    "snapshot": {
+      "_id": "000000000000000000064150",
+      "conversion_id": 640315,
+      "source": "involve",
+      "provider_account": "th",
+      "provider_conversion_id": "fixture-p15",
+      "offer_id": 15,
+      "offer_name": "Fixture shop",
+      "user_id": "000000000000000000064151",
+      "conversion_status": "approved",
+      "datetime_conversion": "2026-11-20T09:00:00.000Z",
+      "currency": "THB",
+      "sale_amount": 250,
+      "payout": 20,
+      "legacy_point_reconciliation_status": "ready",
+      "legacy_point_reconciliation_version": 1,
+      "createdAt": "2026-11-20T10:00:00.000Z",
+      "updatedAt": "2026-11-20T10:00:00.000Z",
+      "legacy_point_payout_key": "legacy:purchase:conversion:involve:th:fixture-p15",
+      "legacy_point_amount": 250
+    },
+    "store": {
+      "add_point": true,
+      "legacy_point_reconciliation_status": "completed",
+      "legacy_point_completed_at": "2026-11-30T00:00:00.000Z"
+    },
+    "member": {},
+    "script": {
+      "bonus": {
+        "status": "paid"
+      },
+      "percent": 15,
+      "offerMaxCaps": [
+        [
+          "involve",
+          15,
+          40
+        ]
+      ]
+    }
+  },
+  "output": {
+    "payout_key": "legacy:purchase:conversion:involve:th:fixture-p15",
+    "amount": 250
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "000000000000000000064151"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "wallet_frozen": 1,
+          "anonymized_at": 1,
+          "deletion_scheduled_for": 1,
+          "disabled": 1
+        }
+      },
+      {
+        "op": "update",
+        "collection": "conversions",
+        "filter": {
+          "_id": {
+            "$oid": "000000000000000000064150"
+          },
+          "legacy_point_reconciliation_status": "ready",
+          "legacy_point_reconciliation_version": 1,
+          "legacy_point_payout_key": "legacy:purchase:conversion:involve:th:fixture-p15",
+          "legacy_point_amount": 250
+        },
+        "update": {
+          "$set": {
+            "add_point": true,
+            "legacy_point_reconciliation_status": "completed",
+            "legacy_point_completed_at": {
+              "$date": "2026-12-02T03:00:00.000Z"
+            },
+            "referral_bonus_dispatch_status": "pending",
+            "referral_bonus_dispatch_attempts": 0,
+            "referral_bonus_dispatch_percent": 15,
+            "updatedAt": {
+              "$date": "2026-12-02T03:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "_id": {
+            "$oid": "000000000000000000064150"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "update",
+        "collection": "conversions",
+        "filter": {
+          "_id": {
+            "$oid": "000000000000000000064150"
+          }
+        },
+        "update": {
+          "$set": {
+            "referral_bonus_dispatch_status": "settled",
+            "referral_bonus_dispatch_outcome": "paid",
+            "referral_bonus_dispatch_settled_at": {
+              "$date": "2026-12-02T03:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-12-02T03:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      }
+    ],
+    "rows": [
+      {
+        "_id": {
+          "$oid": "00000000000000000006414a"
+        },
+        "conversion_id": 640313,
+        "source": "involve",
+        "provider_account": "th",
+        "provider_conversion_id": "fixture-p15-neighbour-640313",
+        "offer_id": 15,
+        "offer_name": "Fixture shop",
+        "user_id": {
+          "$oid": "000000000000000000064151"
+        },
+        "conversion_status": "approved",
+        "datetime_conversion": {
+          "$date": "2026-11-20T08:59:00Z"
+        },
+        "currency": "THB",
+        "sale_amount": 250,
+        "payout": 20,
+        "legacy_point_reconciliation_status": "ready",
+        "legacy_point_reconciliation_version": 1,
+        "createdAt": {
+          "$date": "2026-11-20T10:00:00Z"
+        },
+        "updatedAt": {
+          "$date": "2026-11-20T10:00:00Z"
+        },
+        "legacy_point_payout_key": "legacy:purchase:conversion:involve:th:fixture-p15"
+      },
+      {
+        "_id": {
+          "$oid": "00000000000000000006414b"
+        },
+        "conversion_id": 640314,
+        "source": "involve",
+        "provider_account": "th",
+        "provider_conversion_id": "fixture-p15-neighbour-640314",
+        "offer_id": 15,
+        "offer_name": "Fixture shop",
+        "user_id": {
+          "$oid": "000000000000000000064151"
+        },
+        "conversion_status": "approved",
+        "datetime_conversion": {
+          "$date": "2026-11-20T08:59:00Z"
+        },
+        "currency": "THB",
+        "sale_amount": 250,
+        "payout": 20,
+        "legacy_point_reconciliation_status": "ready",
+        "legacy_point_reconciliation_version": 1,
+        "createdAt": {
+          "$date": "2026-11-20T10:00:00Z"
+        },
+        "updatedAt": {
+          "$date": "2026-11-20T10:00:00Z"
+        },
+        "legacy_point_payout_key": "legacy:purchase:conversion:involve:th:fixture-p15",
+        "legacy_point_amount": 250
+      },
+      {
+        "_id": {
+          "$oid": "000000000000000000064150"
+        },
+        "conversion_id": 640315,
+        "source": "involve",
+        "provider_account": "th",
+        "provider_conversion_id": "fixture-p15",
+        "offer_id": 15,
+        "offer_name": "Fixture shop",
+        "user_id": {
+          "$oid": "000000000000000000064151"
+        },
+        "conversion_status": "approved",
+        "datetime_conversion": {
+          "$date": "2026-11-20T09:00:00Z"
+        },
+        "currency": "THB",
+        "sale_amount": 250,
+        "payout": 20,
+        "legacy_point_reconciliation_status": "completed",
+        "legacy_point_reconciliation_version": 1,
+        "createdAt": {
+          "$date": "2026-11-20T10:00:00Z"
+        },
+        "updatedAt": {
+          "$date": "2026-12-02T03:00:00Z"
+        },
+        "legacy_point_payout_key": "legacy:purchase:conversion:involve:th:fixture-p15",
+        "legacy_point_amount": 250,
+        "add_point": true,
+        "legacy_point_completed_at": {
+          "$date": "2026-11-30T00:00:00Z"
+        },
+        "referral_bonus_dispatch_outcome": "paid",
+        "referral_bonus_dispatch_settled_at": {
+          "$date": "2026-12-02T03:00:00Z"
+        },
+        "referral_bonus_dispatch_status": "settled"
+      }
+    ],
+    "collaborators": [
+      {
+        "hasOtherPurchaseCredit": [
+          "000000000000000000064151",
+          640315,
+          "legacy:purchase:conversion:involve:th:fixture-p15"
+        ]
+      },
+      {
+        "addPointsToUser": [
+          "000000000000000000064151",
+          250,
+          640315,
+          null,
+          "legacy:purchase:conversion:involve:th:fixture-p15"
+        ]
+      },
+      {
+        "referralBonusPercent": []
+      },
+      {
+        "referralBonus": {
+          "keys": [
+            "percentOverride",
+            "refereeSameAs",
+            "refereeUserId",
+            "sourceApprovedAt",
+            "sourceConversionId",
+            "sourceCurrency",
+            "sourceDatetimeConversion",
+            "sourceFirstStoredAt",
+            "sourceMaxCap",
+            "sourcePayoutKey",
+            "sourcePurchaseTerms",
+            "sourceRawPayout"
+          ],
+          "input": {
+            "percentOverride": 15,
+            "refereeUserId": "000000000000000000064151",
+            "refereeSameAs": [
+              "000000000000000000064151"
+            ],
+            "sourceRawPayout": 20,
+            "sourceDatetimeConversion": "2026-11-20T09:00:00.000Z",
+            "sourceFirstStoredAt": "2026-11-20T10:00:00.000Z",
+            "sourceCurrency": "THB",
+            "sourceConversionId": 640315,
+            "sourcePayoutKey": "legacy:purchase:conversion:involve:th:fixture-p15",
+            "sourceApprovedAt": "2026-11-20T09:00:00.000Z"
+          },
+          "sourceMaxCap": {
+            "value": 40
+          }
+        }
+      }
+    ]
+  }
+}

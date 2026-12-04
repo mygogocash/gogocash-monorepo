@@ -1,14 +1,22 @@
 import { Injectable, type Provider } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import type { Connection, Model, Types } from 'mongoose';
+import { Quest, type QuestDocument } from 'src/point/schemas/quest.schema';
+import {
+  Conversion,
+  type ConversionDocument,
+} from 'src/withdraw/schemas/conversion.schema';
 import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 
 import type { QuestScoreProjectionEvidenceRow } from './quest-provisional-score.evidence';
 import {
   QuestProvisionalScoreOperatorPort,
+  type QuestScoreConversionWindow,
   type QuestScoreFallbackOfferEvidenceRow,
   type QuestScoreMoneyBoundarySnapshot,
+  type QuestScoreOperatorQuestRow,
+  type QuestScoreWindowConversionRow,
 } from './quest-provisional-score.operator.port';
 import { QuestUserScoreProjection } from './schemas/quest-user-score-projection.schema';
 
@@ -18,6 +26,10 @@ export class MongoQuestProvisionalScoreOperatorAdapter extends QuestProvisionalS
     @InjectConnection() private readonly connection: Connection,
     @InjectModel(QuestUserScoreProjection.name)
     private readonly projectionModel: Model<QuestUserScoreProjection>,
+    @InjectModel(Quest.name)
+    private readonly questModel: Model<QuestDocument>,
+    @InjectModel(Conversion.name)
+    private readonly conversionModel: Model<ConversionDocument>,
   ) {
     super();
   }
@@ -173,6 +185,34 @@ export class MongoQuestProvisionalScoreOperatorAdapter extends QuestProvisionalS
         },
       )
       .toArray();
+  }
+
+  async readQuest(
+    questId: Types.ObjectId | string,
+    tx?: TransactionToken,
+  ): Promise<QuestScoreOperatorQuestRow | null> {
+    const query = this.questModel.findById(questId);
+    if (tx) query.session(mongoSessionOf(tx));
+    return (await query.lean()) as unknown as QuestScoreOperatorQuestRow | null;
+  }
+
+  async readWindowConversions(
+    window: QuestScoreConversionWindow,
+    tx?: TransactionToken,
+  ): Promise<QuestScoreWindowConversionRow[]> {
+    const query = this.conversionModel
+      .find({
+        datetime_conversion: {
+          $gte: window.start,
+          $lt: window.endExclusive,
+        },
+      })
+      .select(
+        '_id conversion_id provider_conversion_id provider_account source network_account user_id conversion_status datetime_conversion currency sale_amount payout merchant_id flagged flag_reason quest_synthetic_reward lifecycle_transition_version updatedAt',
+      )
+      .sort({ datetime_conversion: 1, _id: 1 });
+    if (tx) query.session(mongoSessionOf(tx));
+    return (await query.lean()) as unknown as QuestScoreWindowConversionRow[];
   }
 
   async readRankedProjections(

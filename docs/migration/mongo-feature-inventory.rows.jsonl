@@ -116,7 +116,7 @@
 
 {"file":"apps/api/src/admin/rewards/scheduled-reward-payout.service.ts","countedUses":[{"kind":"find-and-update","enclosing":"ScheduledRewardPayoutService.claim","count":1},{"kind":"find-and-update","enclosing":"ScheduledRewardPayoutService.closeOut","count":1},{"kind":"find-and-update","enclosing":"ScheduledRewardPayoutService.markPaid","count":1},{"kind":"increment","enclosing":"ScheduledRewardPayoutService.claim","count":1}]}
 
-{"file":"apps/api/src/admin/roles/admin-role.service.ts","aggregations":[{"enclosing":"AdminRoleService.holderCountsByUiRole","ordinal":1,"stages":["$group"],"nestedStages":[],"pipeline":"in call"}],"countedUses":[{"kind":"find-and-update","enclosing":"AdminRoleService.update","count":1},{"kind":"upsert","enclosing":"AdminRoleService.onModuleInit","count":1}]}
+{"file":"apps/api/src/admin/roles/admin-roles.mongo.adapter.ts","aggregations":[{"enclosing":"MongoAdminRolesAdapter.countHoldersByRole","ordinal":1,"stages":["$group"],"nestedStages":[],"pipeline":"in call"}],"countedUses":[{"kind":"find-and-update","enclosing":"MongoAdminRolesAdapter.updateCustomRole","count":1},{"kind":"upsert","enclosing":"MongoAdminRolesAdapter.upsertBuiltInRole","count":1}]}
 
 {"file":"apps/api/src/admin/schemas/admin-token.schema.ts","expiryIndexes":[{"enclosing":"(module)","ordinal":1,"on":"AdminTokenSchema","fields":["expiresAt"],"time":"0","resolvedTime":"0","partialFilter":""}],"countedUses":[{"kind":"free-form-field","enclosing":"AdminToken","count":1}]}
 
@@ -134,7 +134,7 @@
 
 {"file":"apps/api/src/admin/shop-links/shop-links.mongo.adapter.ts","aggregations":[{"enclosing":"MongoShopLinksAdapter.countShopOrders","ordinal":1,"stages":["$match","$group","$group"],"nestedStages":[],"pipeline":"followed"}],"rawDriverCalls":[{"enclosing":"MongoShopLinksAdapter.uniqueIndexesReady","ordinal":1,"via":"collection kept","target":""}],"countedUses":[{"kind":"bulk-write","enclosing":"MongoShopLinksAdapter.importXtraShops","count":1},{"kind":"find-and-update","enclosing":"MongoShopLinksAdapter.updateShopLink","count":1},{"kind":"pattern-match","enclosing":"criteriaFilter","count":1}]}
 
-{"file":"apps/api/src/admin/stuck-reservations/stuck-reservation-admin.service.ts","rawDriverCalls":[{"enclosing":"StuckReservationAdminService.reservations","ordinal":1,"via":"collection()","target":"AFFILIATE_MINT_RESERVATION_COLLECTION"},{"enclosing":"StuckReservationAdminService.cachedDeeplinkEvidence","ordinal":1,"via":"find","target":""}]}
+{"file":"apps/api/src/admin/stuck-reservations/stuck-reservations.mongo.adapter.ts","rawDriverCalls":[{"enclosing":"MongoStuckReservationsAdapter.reservations","ordinal":1,"via":"collection()","target":"AFFILIATE_MINT_RESERVATION_COLLECTION"},{"enclosing":"MongoStuckReservationsAdapter.findCachedDeeplinks","ordinal":1,"via":"find","target":""}]}
 
 {"file":"apps/api/src/admin/subscriptions/subscription-plans.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoSubscriptionPlansAdapter.update","count":1}]}
 
@@ -289,6 +289,10 @@
 {"file":"apps/api/src/involve/deeplink-identity-index.migration.ts","rawDriverCalls":[{"enclosing":"migrateDeeplinkOwnerOfferMerchantIndex","ordinal":1,"via":"collection()","target":"DEEPLINK_OWNER_OFFER_MERCHANT_INDEX.collection"}]}
 
 {"file":"apps/api/src/involve/hold-release-receipt-backfill.ts","rawDriverCalls":[{"enclosing":"mongoHoldReleaseBackfillStore","ordinal":1,"via":"collection()","target":"'conversions'"},{"enclosing":"mongoHoldReleaseBackfillStore","ordinal":2,"via":"collection()","target":"'admin_activity_events'"},{"enclosing":"mongoHoldReleaseBackfillStore","ordinal":3,"via":"collection()","target":"'users'"}]}
+
+{"file":"apps/api/src/involve/involve-catalogue-sync.mongo.adapter.ts","countedUses":[{"kind":"upsert","enclosing":"MongoInvolveCatalogueSyncAdapter.insertImportedOffer","count":2},{"kind":"upsert","enclosing":"MongoInvolveCatalogueSyncAdapter.refreshProgramme","count":1}]}
+
+{"file":"apps/api/src/involve/involve-catalogue-sync.port.contract.ts","countedUses":[{"kind":"upsert","enclosing":"describeInvolveCatalogueSyncPortContract","count":1}]}
 
 {"file":"apps/api/src/involve/involve-click-write.mongo.adapter.ts","rawDriverCalls":[{"enclosing":"MongoInvolveClickWriteAdapter.insertManualActivationReceipt","ordinal":1,"via":"collection()","target":"GOTOTRACK_ACTIVATION_EVENT_COLLECTION"}],"countedUses":[{"kind":"find-and-update","enclosing":"MongoInvolveClickWriteAdapter.countBrandMintFailure","count":1},{"kind":"find-and-update","enclosing":"MongoInvolveClickWriteAdapter.touchExactDestination","count":1},{"kind":"increment","enclosing":"MongoInvolveClickWriteAdapter.countBrandMintFailure","count":1},{"kind":"upsert","enclosing":"MongoInvolveClickWriteAdapter.recordXtraClick","count":2}]}
 
@@ -454,7 +458,7 @@
 
 {"file":"apps/api/src/point/quest-brand-popularity.mongo.adapter.ts","aggregations":[{"enclosing":"MongoQuestBrandPopularityAdapter.mostConvertingMerchants","ordinal":1,"stages":["$match","$group","$sort","$limit"],"nestedStages":[],"pipeline":"followed"}]}
 
-{"file":"apps/api/src/point/quest-media-cleanup.service.ts","countedUses":[{"kind":"array-match","enclosing":"QuestMediaCleanupService.deleteRow","count":1},{"kind":"find-and-update","enclosing":"QuestMediaCleanupService.deleteRow","count":1},{"kind":"increment","enclosing":"QuestMediaCleanupService.deleteRow","count":1},{"kind":"upsert","enclosing":"QuestMediaCleanupService.journal","count":2}]}
+{"file":"apps/api/src/point/quest-media-cleanup.mongo.adapter.ts","countedUses":[{"kind":"array-match","enclosing":"MongoQuestMediaCleanupAdapter.ownerCommandHolds","count":1},{"kind":"find-and-update","enclosing":"MongoQuestMediaCleanupAdapter.claimTombstone","count":1},{"kind":"increment","enclosing":"MongoQuestMediaCleanupAdapter.claimTombstone","count":1},{"kind":"upsert","enclosing":"MongoQuestMediaCleanupAdapter.recordTombstone","count":2}]}
 
 {"file":"apps/api/src/point/quest-media-qa.service.ts","countedUses":[{"kind":"find-and-update","enclosing":"QuestMediaQaService.cleanupAcceptance","count":2},{"kind":"pattern-match","enclosing":"QuestMediaQaService.status","count":1}]}
 
