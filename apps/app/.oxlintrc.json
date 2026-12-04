@@ -1,0 +1,54 @@
+{
+  "$schema": "../../node_modules/oxlint/configuration_schema.json",
+  // A plugins list replaces oxlint's default set, so the four defaults are listed with react.
+  "plugins": ["eslint", "typescript", "unicorn", "oxc", "react"],
+  // Generated output only. public/sw.js (the web push service worker) is hand-written, so it is linted.
+  "ignorePatterns": [
+    "dist/**",
+    "web-build/**",
+    ".expo/**",
+    "coverage/**",
+    "test-results/**",
+    "evidence/**",
+    "ios/**",
+    "android/**",
+    "node_modules/**"
+  ],
+  // A correctness rule with no findings fails at once. The rules named below keep their own
+  // level: they stay warnings, held by the --max-warnings count in lint:ci, until fixed.
+  "categories": { "correctness": "error" },
+  "rules": {
+    // In oxlint's pedantic group, so it is off unless named. A plain function that calls a
+    // hook breaks hook order as soon as that hook does more than read context.
+    "react-hooks/rules-of-hooks": "error",
+    // Rules with findings on main when this file was added. Each stays a warning until its
+    // findings are fixed; then its line goes, so new findings of that rule fail at once.
+    "react/refs": "warn",
+    "react/set-state-in-effect": "warn",
+    "react-hooks/exhaustive-deps": "warn",
+    "react/purity": "warn",
+    "react/no-children-prop": "warn",
+    "unicorn/no-useless-spread": "warn",
+    "react/immutability": "warn",
+    "eslint/no-unsafe-optional-chaining": "warn",
+    "unicorn/no-thenable": "warn",
+    "unicorn/prefer-string-starts-ends-with": "warn",
+    "unicorn/no-useless-fallback-in-spread": "warn",
+    "react/static-components": "warn",
+    "eslint/no-useless-escape": "warn",
+    "eslint/no-control-regex": "warn",
+    "eslint/no-misleading-character-class": "warn",
+    "react/use-memo": "warn",
+    "react/globals": "warn",
+    "eslint/no-unused-vars": "warn",
+    "eslint/no-constant-binary-expression": "warn",
+    "react/preserve-manual-memoization": "warn"
+  },
+  "overrides": [
+    {
+      // Playwright fixtures pass their value on with use(value); the rule takes that for React's use hook.
+      "files": ["e2e/**"],
+      "rules": { "react-hooks/rules-of-hooks": "off" }
+    }
+  ]
+}

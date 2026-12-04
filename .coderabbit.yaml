@@ -523,7 +523,7 @@ reviews:
       enabled: true
     oxc:
       enabled: true
-    # The repo lints with oxlint, ESLint and Prettier. Biome's defaults disagree with them.
+    # The repo lints with oxlint and formats with Prettier. Biome's defaults disagree with them.
     biome:
       enabled: false
     semgrep:
