@@ -1,0 +1,5 @@
+# Run every scan before the step that runs checked-out code
+
+- Lesson: In a CI job that checks out a pull request, put every scan (secret scan, workflow scan) before the first step that runs code from that checkout, such as `node --test` on the repo's own tests, and pin the job's exact step order in a test. That code runs as the same user in the same tree, so it can rewrite a file a later scan reads, replace a scanner installed with `sudo`, or read the job token Depot CI puts in every job's environment (`DEPOT_TOKEN`, `docs/depot.md`). So never describe such a job or step as holding no token: say what the step adds (no `env:`, no secret).
+- Why: #7439 Part A first put zizmor after the gitleaks job's validate step, which runs the pull request's `scripts/gitleaks-baseline.test.mjs`. The review appended a rewrite of `.depot/workflows/images.yml` to that test: the scan reported 1 High before the test ran and "No findings to report" after it.
+- Source: #7439 Part A (review round 1, H1 and M3)

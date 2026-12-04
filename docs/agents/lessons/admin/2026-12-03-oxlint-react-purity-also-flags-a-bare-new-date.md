@@ -1,0 +1,5 @@
+# oxlint's React purity rule also flags a bare `new Date()` in render
+
+- Lesson: Since #7420, admin's React contract runs on oxlint: `react/purity`, `react/refs`, `react/set-state-in-effect`, `react/static-components` and `react-hooks/rules-of-hooks` in `apps/admin/.oxlintrc.json`. Unlike eslint-plugin-react-hooks 7.1.1, oxlint's purity rule flags `new Date()` during render, and also inside a `useMemo` callback, which runs during render too: moving the read into a memo does not satisfy it. Admin runs no React Compiler, so a clock read during render is not cached. Where the current time is meant, keep the read under `// eslint-disable-next-line react-hooks/purity -- <reason>`; oxlint honours ESLint rule names in these comments. Neither tool flags a component declared during render when only a `.map` callback uses it, so a clean `static-components` run does not prove that list rows are hoisted.
+- Why: The move to oxlint found 17 `new Date()` reads that ESLint had passed. Scratch files with one planted violation each got the same findings from both tools, apart from those two `new Date()` cases.
+- Source: #7420 Part 2

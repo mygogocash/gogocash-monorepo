@@ -1,0 +1,34 @@
+{
+  "call": {
+    "service": "autoClose",
+    "method": "run"
+  },
+  "output": {
+    "$undefined": true
+  },
+  "effects": {
+    "wire": [],
+    "failedStoreWire": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"status\":{\"$ne\":\"close\"}},\"projection\":{\"_id\":1,\"status\":1,\"start_date\":1,\"end_date\":1,\"campaign_revision\":1}}"
+      }
+    ],
+    "preflightReadRound": [],
+    "quests": [],
+    "activity": [],
+    "partnerRegistry": [],
+    "closeQuest": [],
+    "duplicates": [],
+    "logs": [
+      {
+        "level": "error",
+        "args": [
+          "Quest auto-close sweep failed: Failed to optimize pipeline :: caused by :: can't $divide by zero"
+        ]
+      }
+    ]
+  }
+}
