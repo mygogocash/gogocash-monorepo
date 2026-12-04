@@ -27,7 +27,7 @@ export function createAdminMcpClient(options: {
           Accept: "application/json",
           "Content-Type": "application/json",
           Authorization: `Bearer ${options.accessToken}`,
-          ...(init.headers ?? {}),
+          ...init.headers,
         },
       });
       const body = await response.text();

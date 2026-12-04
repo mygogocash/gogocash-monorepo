@@ -1,5 +1,10 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "options": {
+    // Type-aware rules run through oxlint-tsgolint, which builds the program
+    // from tsconfig.json (#7420).
+    "typeAware": true
+  },
   "ignorePatterns": ["dist/**", "coverage/**", "node_modules/**"],
   "rules": {
     "no-unused-vars": [
@@ -12,6 +17,82 @@
     ],
     "unicorn/no-thenable": "off",
     "unicorn/no-single-promise-in-promise-methods": "off",
-    "unicorn/no-useless-fallback-in-spread": "off"
-  }
+    "unicorn/no-useless-fallback-in-spread": "off",
+    "typescript/no-floating-promises": "error",
+    // checksConditionals is off because the api compiles with
+    // strictNullChecks: false. TypeScript then drops `| undefined` from a
+    // Map.get() result, so a check for a promise that is already running, such
+    // as `if (inFlight) return inFlight;`, reads as a test of a promise that is
+    // always truthy. Turn it back on once the api compiles with
+    // strictNullChecks: true.
+    "typescript/no-misused-promises": [
+      "error",
+      { "checksConditionals": false }
+    ],
+    "typescript/await-thenable": "error",
+    // Type-aware rules in oxlint's correctness category are on by default once
+    // typeAware is set. These have findings on main, so they stay off until
+    // their own Part of #7420 fixes or lists them. no-useless-default-assignment
+    // also needs strictNullChecks.
+    "typescript/no-base-to-string": "off",
+    "typescript/no-duplicate-type-constituents": "off",
+    "typescript/no-misused-spread": "off",
+    "typescript/no-redundant-type-constituents": "off",
+    "typescript/no-useless-default-assignment": "off",
+    "typescript/require-array-sort-compare": "off",
+    "typescript/restrict-template-expressions": "off",
+    "typescript/unbound-method": "off"
+  },
+  // The files that had findings on main when these three rules were turned on
+  // (#7420 Part 5a). Later Parts fix them area by area and take them off these
+  // lists. Never add a file here: fix the finding instead.
+  "overrides": [
+    {
+      "files": [
+        "scripts/quest-media-qa.test.mjs",
+        "src/admin/admin-rbac-guards.spec.ts",
+        "src/admin/admin.controller.spec.ts",
+        "src/admin/roles.guard.spec.ts",
+        "src/auth/email-change-proof.spec.ts",
+        "src/auth/phone-change-proof.spec.ts",
+        "src/auth/rate-limit.guard.freeze.spec.ts",
+        "src/auth/rate-limit.guard.spec.ts",
+        "src/auth/webmcp-budget.guard.freeze.spec.ts",
+        "src/customer-billing/customer-billing.controller.spec.ts",
+        "src/daily-checkin/daily-checkin-claim.mongo.spec.ts",
+        "src/daily-checkin/daily-checkin-claim.postgres.spec.ts",
+        "src/offer/offer.controller.spec.ts",
+        "src/point/point.controller.spec.ts",
+        "src/test-support/local-postgres.spec.ts",
+        "src/withdraw/withdraw.controller.spec.ts"
+      ],
+      "rules": {
+        "typescript/no-floating-promises": "off"
+      }
+    },
+    {
+      "files": [
+        "src/admin/member-activity/member-activity.recorded.mongo.spec.ts",
+        "src/admin/member-merge/testing/fake-member-merge-store.ts",
+        "src/auth/auth-stores-p5.recorded.mongo.spec.ts",
+        "src/ops-alert/ops-alert-delivery.recorded.postgres.spec.ts",
+        "src/test-support/product-access-gate.ts",
+        "src/test-support/query-returning.ts",
+        "src/user/testing/fake-user-read.ts"
+      ],
+      "rules": {
+        "typescript/no-misused-promises": "off"
+      }
+    },
+    {
+      "files": [
+        "src/fx/bot-fx-rates.spec.ts",
+        "src/point/quest-media-cleanup.service.spec.ts",
+        "src/quest-task-engine/quest-task-awards-p9.recorded.mongo.spec.ts"
+      ],
+      "rules": {
+        "typescript/await-thenable": "off"
+      }
+    }
+  ]
 }
