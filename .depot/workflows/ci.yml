@@ -140,8 +140,7 @@ jobs:
             # Files outside apps/admin that admin tests read or import (#7345):
             # the contract-parity tests pin lines of API source and two of
             # them walk all of apps/api/src; others pin named app files and
-            # docs. The secrets test's walk of apps/*/src is left to gitleaks,
-            # except the paths .gitleaks.toml skips there. A change here
+            # docs. No admin test walks app source (#7360). A change here
             # runs admin-test only. #7330 changed a pinned line with the admin
             # suite skipped, so main stayed green while the next admin pull
             # request failed.
@@ -150,16 +149,9 @@ jobs:
               - 'apps/api/Dockerfile'
               - 'apps/api/tsconfig.json'
               - 'apps/app/Dockerfile.web.railway'
-              - 'apps/app/src/**/__tests__/**'
-              - 'apps/api/lib/**/__tests__/**'
-              - 'apps/app/lib/**/__tests__/**'
-              - 'apps/app/src/api/backendIntegrationScope.ts'
               - 'apps/app/src/api/upsizeEndDate.ts'
-              - 'apps/app/src/auth/pendingReferral.ts'
               - 'apps/app/src/components/shop/ShopCouponDeals.tsx'
-              - 'apps/app/src/design/webDesignParity.ts'
               - 'apps/app/src/messages/mobile-overlay.en.json'
-              - 'apps/app/src/pdpa/cookieConsentStorage.ts'
               - 'apps/app/src/theme/categoryIcons.ts'
               - 'apps/app/src/theme/colorPalettes.ts'
               - 'apps/app/src/theme/motion.ts'
