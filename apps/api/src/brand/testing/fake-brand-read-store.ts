@@ -100,6 +100,11 @@ function matches(row: Row, filter: Row): boolean {
     }
     if (!isOperatorClause(clause)) return fieldEquals(row, field, clause);
     return Object.entries(clause).every(([operator, operand]) => {
+      if (operator === '$in') {
+        return (operand as unknown[]).some((item) =>
+          fieldEquals(row, field, item),
+        );
+      }
       if (operator === '$ne') return !fieldEquals(row, field, operand);
       throw new Error(`fake brand read store: no ${operator} operator`);
     });
@@ -163,6 +168,10 @@ class FakeQuery<T> implements PromiseLike<T> {
     return this;
   }
 
+  exec(): Promise<T> {
+    return this.then();
+  }
+
   then<A = T, B = never>(
     onFulfilled?: ((value: T) => A | PromiseLike<A>) | null,
     onRejected?: ((reason: unknown) => B | PromiseLike<B>) | null,
@@ -180,7 +189,7 @@ class FakeQuery<T> implements PromiseLike<T> {
 }
 
 /** A schema setter Mongoose also runs on a query value (`lowercase`, `trim`). */
-type QuerySetter = (value: string) => string;
+type QuerySetter = (value: string) => unknown;
 
 /** One collection, in insertion (natural) order. */
 class FakeCollection {
@@ -209,7 +218,9 @@ class FakeCollection {
         : Object.fromEntries(
             Object.entries(clause).map(([operator, operand]) => [
               operator,
-              value(operand),
+              operator === '$in'
+                ? (operand as unknown[]).map(value)
+                : value(operand),
             ]),
           );
     }
@@ -294,6 +305,7 @@ export class FakeBrandReadStore {
   // `brand_slug` and `shop_slug` are `trim` and `lowercase` paths;
   // `former_slugs` has no setter.
   readonly brands = new FakeCollection({
+    _id: (value) => new Types.ObjectId(value),
     brand_slug: slugSetter,
     shop_slug: slugSetter,
   });
