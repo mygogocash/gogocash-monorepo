@@ -1314,17 +1314,25 @@ describe("EditQuestPage: General, review round 23", () => {
 
   it("given capabilities that answer for an older revision than the list > every write off until they catch up (#7485 review)", async () => {
     api.list.mockResolvedValue([quest({ config_revision: 8 })]);
-    // The first read answers for revision 7; the read after it, for 8.
-    api.effective
-      .mockResolvedValueOnce(caps({}, 7))
-      .mockResolvedValueOnce(caps({}, 7));
+    // The first read answers for revision 7. The read it asks for is held
+    // open, so the checks below run while the older answer is the only one.
+    let answerSecond: (answer: QuestEffectiveTasksResponse) => void = () => {};
+    api.effective.mockResolvedValueOnce(caps({}, 7)).mockReturnValueOnce(
+      new Promise<QuestEffectiveTasksResponse>((resolve) => {
+        answerSecond = resolve;
+      }),
+    );
     renderPage();
     await screen.findByRole("form", { name: "General" });
     await waitFor(() => expect(api.effective).toHaveBeenCalledTimes(2));
     expect(field("Name").disabled).toBe(true);
     expect(saveButton().disabled).toBe(true);
     // A read that answers for the list's revision opens the step.
+    await act(async () => {
+      answerSecond(caps({}, 8));
+    });
     await waitFor(() => expect(field("Name").disabled).toBe(false));
-    expect(api.effective.mock.calls.length).toBeGreaterThanOrEqual(3);
+    expect(field("Starts").disabled).toBe(false);
+    expect(api.effective).toHaveBeenCalledTimes(2);
   });
 });
