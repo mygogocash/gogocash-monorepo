@@ -444,6 +444,12 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // modules that list the guard; the connection is injected only inside the
   // adapter (admin/user-admin, already listed). No named exception.
   'admin/jwt-auth-admin.guard.ts',
+  // #6403 Part 8r: one file. The Daily Rewards claim and status read the
+  // check-in rows through DailyCheckinPort, the Point row through PointPort,
+  // and the member through DailyCheckinMemberPort; User is injected only
+  // inside that adapter. No named exception. The store providers, which
+  // choose the claim's stores from DATA_STORE, stay out until their own part.
+  'daily-checkin/daily-checkin.service.ts',
 ]);
 
 /**

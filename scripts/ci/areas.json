@@ -66,6 +66,10 @@
           "command": "npm run typecheck -w @gogocash/mobile"
         },
         {
+          "label": "app  · lint",
+          "command": "npm run lint:ci -w @gogocash/mobile"
+        },
+        {
           "label": "app  · tests",
           "command": "npm run test:coverage -w @gogocash/mobile",
           "kind": "test"
@@ -145,6 +149,10 @@
         {
           "label": "pkg  · brand-shell tests",
           "command": "npm run test -w @gogocash/brand-shell"
+        },
+        {
+          "label": "pkg  · lint",
+          "command": "npm run lint:ci -w @gogocash/admin-mcp -w @gogocash/analytics-schema -w @gogocash/brand-shell -w @gogocash/contracts -w @gogocash/customer-web-worker -w @gogocash/gototrack-mcp"
         }
       ],
       "ciJobs": ["packages"],
@@ -228,6 +236,28 @@
       ],
       "ciJobs": ["knowledge"],
       "shellKey": "KNOWLEDGE"
+    },
+    {
+      "id": "migrations",
+      "ci": true,
+      "paths": [
+        "apps/api/src/data-access/postgres/migrations/**",
+        "tools/squawk/**",
+        "scripts/lint-postgres-migrations*",
+        "scripts/fixtures/postgres-migrations/**"
+      ],
+      "localCommands": [
+        {
+          "label": "mig  · Squawk",
+          "command": "npm run lint:postgres-migrations"
+        },
+        {
+          "label": "mig  · linter tests",
+          "command": "npm run test:postgres-migration-lint"
+        }
+      ],
+      "ciJobs": ["migration-lint"],
+      "shellKey": "MIGRATIONS"
     },
     {
       "id": "delivery",

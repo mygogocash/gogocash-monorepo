@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 import { stableLegacyTaskKey } from './quest-task.contract';
@@ -131,6 +132,48 @@ describe('planQuestTaskBackfill', () => {
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('MONGO_URI is not set. Aborting.');
     expect(result.stderr).not.toContain('ts.Extension');
+  });
+
+  it('exits 1 at once when the disconnect after a failed run rejects (#7420)', () => {
+    // A failed disconnect stays fatal: Node prints the unhandled rejection and
+    // exits 1 at once. A logged error with a natural exit would wait for the
+    // event loop to drain, which open driver sockets can hold forever. The
+    // preload makes disconnect reject and holds the loop open as they would.
+    const apiRoot = path.resolve(__dirname, '../..');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'backfill-disconnect-'));
+    const preload = path.join(dir, 'reject-disconnect.cjs');
+    fs.writeFileSync(
+      preload,
+      [
+        "const { createRequire } = require('node:module');",
+        `const mongoose = createRequire(${JSON.stringify(path.join(apiRoot, 'package.json'))})('mongoose');`,
+        "mongoose.disconnect = () => Promise.reject(new Error('disconnect failed (fixture)'));",
+        'setInterval(() => {}, 1 << 30);',
+        '',
+      ].join('\n'),
+    );
+    try {
+      const env = { ...process.env };
+      delete env.MONGO_URI;
+      const result = spawnSync(
+        process.execPath,
+        [
+          '-r',
+          './scripts/register-swc-runtime.cjs',
+          '-r',
+          preload,
+          'scripts/backfill-quest-tasks.ts',
+          '--dry-run',
+        ],
+        { cwd: apiRoot, env, encoding: 'utf8', timeout: 30_000 },
+      );
+      expect(result.signal).toBeNull();
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('MONGO_URI is not set. Aborting.');
+      expect(result.stderr).toContain('disconnect failed (fixture)');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('skips task-v2 documents instead of rewriting their identities', () => {
