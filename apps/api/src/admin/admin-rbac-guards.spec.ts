@@ -57,6 +57,7 @@ import {
   AdminProblemReportsController,
   PROBLEM_REPORT_RATE_LIMIT,
 } from 'src/problem-report/admin-problem-reports.controller';
+import { thrownBy } from 'src/test-support/thrown-by';
 
 /**
  * Pins the admin-controller authorization contract so a future edit that drops
@@ -276,15 +277,13 @@ describe('#3113 accountant-only money approval', () => {
     );
 
     it('names the Accountant role in the 403 without echoing the caller role', () => {
-      try {
-        run(WithdrawController, 'approveWithdraw', superadmin);
-        throw new Error('expected ForbiddenException');
-      } catch (error) {
-        expect(error).toBeInstanceOf(ForbiddenException);
-        const message = (error as ForbiddenException).message;
-        expect(message).toMatch(/Accountant role/);
-        expect(message).not.toMatch(/superadmin/i);
-      }
+      const error = thrownBy(() =>
+        run(WithdrawController, 'approveWithdraw', superadmin),
+      );
+      expect(error).toBeInstanceOf(ForbiddenException);
+      const message = (error as ForbiddenException).message;
+      expect(message).toMatch(/Accountant role/);
+      expect(message).not.toMatch(/superadmin/i);
     });
   });
 
