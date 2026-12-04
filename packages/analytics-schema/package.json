@@ -14,10 +14,12 @@
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "oxlint --deny-warnings .",
     "analytics:posthog:plan": "node posthog/bin/plan.ts",
     "analytics:posthog:apply": "node posthog/bin/apply.ts"
   },
   "devDependencies": {
+    "oxlint": "^1.94.0",
     "typescript": "^7.0.2",
     "vitest": "^4.1.12"
   }

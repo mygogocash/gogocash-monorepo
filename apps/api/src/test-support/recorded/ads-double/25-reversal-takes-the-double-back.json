@@ -1,0 +1,227 @@
+{
+  "call": "reverseDoubleIfAwardReversed:1:task_scan",
+  "output": {
+    "ok": true,
+    "value": {
+      "reversed": true,
+      "points": 20,
+      "created": true
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "command": "find",
+        "body": {
+          "find": "points",
+          "filter": {
+            "idempotency_key": {
+              "$gte": "quest:6600000000000000000000c1:task:task_scan:user:6500000000000000000000a1:epoch:",
+              "$lt": "quest:6600000000000000000000c1:task:task_scan:user:6500000000000000000000a1:epoch:￿",
+              "$type": "string"
+            },
+            "user_id": {
+              "$oid": "6500000000000000000000a1"
+            }
+          }
+        }
+      },
+      {
+        "command": "find",
+        "body": {
+          "find": "points",
+          "filter": {
+            "idempotency_key": {
+              "$eq": "ad_double:v1:quest:6600000000000000000000c1:task:task_scan:user:6500000000000000000000a1",
+              "$type": "string"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true
+        }
+      },
+      {
+        "command": "update",
+        "body": {
+          "update": "points",
+          "updates": [
+            {
+              "q": {
+                "idempotency_key": {
+                  "$eq": "ad_double:v1:quest:6600000000000000000000c1:task:task_scan:user:6500000000000000000000a1:compensation",
+                  "$type": "string"
+                }
+              },
+              "u": {
+                "$set": {
+                  "updatedAt": {
+                    "$date": {
+                      "$numberLong": "1796189100000"
+                    }
+                  }
+                },
+                "$setOnInsert": {
+                  "user_id": {
+                    "$oid": "6500000000000000000000a1"
+                  },
+                  "conversion_id": {
+                    "$numberInt": "0"
+                  },
+                  "point": {
+                    "$numberInt": "20"
+                  },
+                  "type": "remove",
+                  "action": "quest_task_ad_double",
+                  "idempotency_key": "ad_double:v1:quest:6600000000000000000000c1:task:task_scan:user:6500000000000000000000a1:compensation",
+                  "__v": {
+                    "$numberInt": "0"
+                  },
+                  "createdAt": {
+                    "$date": {
+                      "$numberLong": "1796189100000"
+                    }
+                  }
+                }
+              },
+              "upsert": true
+            }
+          ],
+          "ordered": true
+        }
+      },
+      {
+        "command": "find",
+        "body": {
+          "find": "points",
+          "filter": {
+            "idempotency_key": {
+              "$eq": "ad_double:v1:quest:6600000000000000000000c1:task:task_scan:user:6500000000000000000000a1:compensation",
+              "$type": "string"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true
+        }
+      }
+    ],
+    "rows": {
+      "points": [
+        {
+          "_id": {
+            "$oid": "670000000000000000000001"
+          },
+          "action": "quest_task_v2",
+          "conversion_id": {
+            "$numberInt": "0"
+          },
+          "createdAt": {
+            "$date": {
+              "$numberLong": "1796176800000"
+            }
+          },
+          "idempotency_key": "quest:6600000000000000000000c1:task:task_scan:user:6500000000000000000000a1:epoch:0",
+          "point": {
+            "$numberInt": "20"
+          },
+          "type": "add",
+          "updatedAt": {
+            "$date": {
+              "$numberLong": "1796176800000"
+            }
+          },
+          "user_id": {
+            "$oid": "6500000000000000000000a1"
+          }
+        },
+        {
+          "_id": {
+            "$oid": "670000000000000000000002"
+          },
+          "action": "quest_task_v2",
+          "conversion_id": {
+            "$numberInt": "0"
+          },
+          "createdAt": {
+            "$date": {
+              "$numberLong": "1796182200000"
+            }
+          },
+          "idempotency_key": "quest:6600000000000000000000c1:task:task_scan:user:6500000000000000000000a1:epoch:0:compensation",
+          "point": {
+            "$numberInt": "20"
+          },
+          "type": "remove",
+          "updatedAt": {
+            "$date": {
+              "$numberLong": "1796182200000"
+            }
+          },
+          "user_id": {
+            "$oid": "6500000000000000000000a1"
+          }
+        },
+        {
+          "_id": {
+            "$oid": "670000000000000000000003"
+          },
+          "action": "quest_task_ad_double",
+          "conversion_id": {
+            "$numberInt": "0"
+          },
+          "createdAt": {
+            "$date": {
+              "$numberLong": "1796184000000"
+            }
+          },
+          "idempotency_key": "ad_double:v1:quest:6600000000000000000000c1:task:task_scan:user:6500000000000000000000a1",
+          "point": {
+            "$numberInt": "20"
+          },
+          "type": "add",
+          "updatedAt": {
+            "$date": {
+              "$numberLong": "1796184000000"
+            }
+          },
+          "user_id": {
+            "$oid": "6500000000000000000000a1"
+          }
+        },
+        {
+          "__v": {
+            "$numberInt": "0"
+          },
+          "_id": "server-minted",
+          "action": "quest_task_ad_double",
+          "conversion_id": {
+            "$numberInt": "0"
+          },
+          "createdAt": {
+            "$date": {
+              "$numberLong": "1796189100000"
+            }
+          },
+          "idempotency_key": "ad_double:v1:quest:6600000000000000000000c1:task:task_scan:user:6500000000000000000000a1:compensation",
+          "point": {
+            "$numberInt": "20"
+          },
+          "type": "remove",
+          "updatedAt": {
+            "$date": {
+              "$numberLong": "1796189100000"
+            }
+          },
+          "user_id": {
+            "$oid": "6500000000000000000000a1"
+          }
+        }
+      ],
+      "rewarded_ad_permits": []
+    },
+    "warnings": []
+  }
+}

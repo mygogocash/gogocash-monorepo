@@ -282,7 +282,7 @@ describe("projectEventPayload", () => {
         { side: "client" },
       );
 
-      expect((result?.query_length_band as string).length).toBe(256);
+      expect(result?.query_length_band).toHaveLength(256);
       expect(result?.source_section).toBe("home");
     });
 
