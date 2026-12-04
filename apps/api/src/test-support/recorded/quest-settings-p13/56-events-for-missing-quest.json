@@ -1,0 +1,42 @@
+{
+  "call": {
+    "service": "insights",
+    "method": "recordEvents",
+    "input": {
+      "questId": "6403a1300000000000000001",
+      "events": [
+        {
+          "eventType": "click",
+          "taskKey": "task_recorded_spend_target",
+          "taskType": "spend_target"
+        }
+      ]
+    },
+    "actor": {
+      "actorKey": "u:recorded-shopper",
+      "actorKind": "user"
+    }
+  },
+  "output": {
+    "recorded": 0,
+    "skipped": 1
+  },
+  "effects": {
+    "wire": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403a1300000000000000001\"}},\"limit\":1,\"singleBatch\":true}"
+      }
+    ],
+    "failedStoreWire": [],
+    "preflightReadRound": [],
+    "quests": [],
+    "activity": [],
+    "partnerRegistry": [],
+    "closeQuest": [],
+    "duplicates": [],
+    "logs": []
+  }
+}
