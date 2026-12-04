@@ -279,7 +279,7 @@
     "jwks-rsa": "^4.1.0",
     "mime-types": "^3.0.1",
     "mongodb": "^7.9.1",
-    "mongoose": "^9.11.4",
+    "mongoose": "^9.12.3",
     "multer": "^2.5.0",
     "nestjs-telegraf": "^2.9.1",
     "passport": "^0.7.0",
