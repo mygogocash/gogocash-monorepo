@@ -1,0 +1,112 @@
+{
+  "call": {
+    "method": "addPointsToUser",
+    "args": [
+      "64030b000000000000000001",
+      15,
+      9302,
+      "referral"
+    ]
+  },
+  "output": {
+    "outcome": "returned",
+    "value": {
+      "__v": 0,
+      "_id": "6af93c50060400030b000001",
+      "action": "referral",
+      "conversion_id": 9302,
+      "createdAt": "2026-11-15T05:00:00.000Z",
+      "point": 15,
+      "type": "add",
+      "updatedAt": "2026-11-15T05:00:00.000Z",
+      "user_id": "64030b000000000000000001"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "user_id": {
+            "$oid": "64030b000000000000000001"
+          },
+          "conversion_id": 9302,
+          "type": "add",
+          "action": "referral"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": false
+      },
+      {
+        "op": "insert",
+        "collection": "points",
+        "document": {
+          "user_id": {
+            "$oid": "64030b000000000000000001"
+          },
+          "conversion_id": 9302,
+          "point": 15,
+          "type": "add",
+          "action": "referral",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "__v": 0
+        },
+        "inTransaction": false
+      }
+    ],
+    "points": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c50060400030b000001"
+          },
+          "action": "referral",
+          "conversion_id": 9302,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "point": 15,
+          "type": "add",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "user_id": {
+            "$oid": "64030b000000000000000001"
+          }
+        }
+      }
+    ],
+    "users": [],
+    "admin_activity_events": [],
+    "AnalyticsService.capture": [
+      [
+        "points_granted",
+        {
+          "userId": "64030b000000000000000001",
+          "distinctId": "64030b000000000000000001",
+          "platform": "api"
+        },
+        {
+          "points": 15,
+          "reason": "referral",
+          "source": "conversion_approval"
+        }
+      ]
+    ],
+    "QuestProvisionalScoreService.refreshPointDerivedProjection": [
+      [
+        "6af93c50060400030b000001"
+      ]
+    ],
+    "errors": []
+  }
+}

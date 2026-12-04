@@ -1,0 +1,39 @@
+{
+  "call": {
+    "method": "AdminService.addManualConversion",
+    "input": {
+      "offer_id": 7001,
+      "user": "640531b00300000000000002",
+      "sale_amount": 1000,
+      "payout": 40,
+      "order_id": "   ",
+      "remark": "  Matched the partner export  "
+    },
+    "actor": {
+      "id": "recorder-admin",
+      "label": "recorder@example.invalid"
+    },
+    "access": {
+      "scope": {
+        "kind": "hq"
+      },
+      "countrySet": "all"
+    }
+  },
+  "output": {
+    "threw": "BadRequestException",
+    "status": 400,
+    "response": {
+      "message": "An order id is required.",
+      "error": "Bad Request",
+      "statusCode": 400
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "calls": [],
+    "logs": [],
+    "failures": []
+  }
+}

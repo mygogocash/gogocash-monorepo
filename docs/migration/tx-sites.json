@@ -6,10 +6,10 @@
     "unresolved": "A site where no model and no raw collection is visible in the transaction's work (the callback, a hook, or a function of the same file passed by name), nor, one step on, in a method or function of the same file that the work hands the session to. `sessionPassedTo` names real destinations only: a call that is given the session; a function passed as the work; `name (work passed in)` for work the enclosing function received as a parameter; and `callee (no session)` for a call the work makes when it never uses the session itself. In a `TransactionPort.run` callback a call on a port with the token is read through the same method of the port's MongoDB adapter (the one `*.mongo.adapter.ts` class that extends the port and imports it from the same file as the service); `Port.method (no adapter found)`, `Port.method (more than one adapter)` and `Port.method (no adapter method found)` say why one is not, and list no models. A receiver is read from its own class or function; one with no declaration there (a call result, an alias, a subclass type) is not followed."
   },
   "counts": {
-    "opening": 54,
-    "wrapper": 47,
-    "wrapper-caller": 101,
-    "unresolved": 99
+    "opening": 57,
+    "wrapper": 43,
+    "wrapper-caller": 102,
+    "unresolved": 101
   },
   "wrappers": [
     {
@@ -41,26 +41,6 @@
       "name": "transaction",
       "file": "admin/referrals/referral-attribution-repair.service.ts",
       "reach": "function"
-    },
-    {
-      "name": "create",
-      "file": "admin/roles/admin-role.service.ts",
-      "reach": "public"
-    },
-    {
-      "name": "inTransaction",
-      "file": "admin/roles/admin-role.service.ts",
-      "reach": "private"
-    },
-    {
-      "name": "remove",
-      "file": "admin/roles/admin-role.service.ts",
-      "reach": "public"
-    },
-    {
-      "name": "update",
-      "file": "admin/roles/admin-role.service.ts",
-      "reach": "public"
     },
     {
       "name": "clearRows",
@@ -230,6 +210,19 @@
   ],
   "sites": [
     {
+      "kind": "wrapper-caller",
+      "file": "admin/activity/admin-activity.port.contract.ts",
+      "enclosing": "describeAdminActivityPortContract",
+      "via": "(session work) h.idleSession",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "h.port().insertRequiredChange"
+      ],
+      "unresolved": true
+    },
+    {
       "kind": "opening",
       "file": "admin/admin-invite.service.ts",
       "enclosing": "AdminInviteService.resetPassword",
@@ -251,7 +244,7 @@
       "kind": "wrapper-caller",
       "file": "admin/admin.controller.ts",
       "enclosing": "AdminController.createRole",
-      "via": "create",
+      "via": "(session work) roles.create",
       "ordinal": 1,
       "models": [],
       "collections": [],
@@ -264,7 +257,7 @@
       "kind": "wrapper-caller",
       "file": "admin/admin.controller.ts",
       "enclosing": "AdminController.updateRole",
-      "via": "update",
+      "via": "(session work) roles.update",
       "ordinal": 1,
       "models": [],
       "collections": [],
@@ -277,7 +270,7 @@
       "kind": "wrapper-caller",
       "file": "admin/admin.controller.ts",
       "enclosing": "AdminController.deleteRole",
-      "via": "remove",
+      "via": "(session work) roles.remove",
       "ordinal": 1,
       "models": [],
       "collections": [],
@@ -1038,60 +1031,50 @@
       "unresolved": false
     },
     {
-      "kind": "wrapper",
-      "file": "admin/roles/admin-role.service.ts",
-      "enclosing": "AdminRoleService.inTransaction",
-      "via": "withTransaction",
-      "ordinal": 1,
-      "models": [],
-      "collections": [],
-      "sessionPassedTo": [
-        "work"
-      ],
-      "unresolved": true
-    },
-    {
-      "kind": "wrapper",
+      "kind": "opening",
       "file": "admin/roles/admin-role.service.ts",
       "enclosing": "AdminRoleService.create",
-      "via": "inTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
         "roleModel"
       ],
       "collections": [],
       "sessionPassedTo": [
-        "record"
+        "AdminRolesPort.insertCustomRole",
+        "this.recordIn"
       ],
       "unresolved": false
     },
     {
-      "kind": "wrapper",
+      "kind": "opening",
       "file": "admin/roles/admin-role.service.ts",
       "enclosing": "AdminRoleService.update",
-      "via": "inTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
         "roleModel"
       ],
       "collections": [],
       "sessionPassedTo": [
-        "record"
+        "AdminRolesPort.updateCustomRole",
+        "this.recordIn"
       ],
       "unresolved": false
     },
     {
-      "kind": "wrapper",
+      "kind": "opening",
       "file": "admin/roles/admin-role.service.ts",
       "enclosing": "AdminRoleService.remove",
-      "via": "inTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
         "roleModel"
       ],
       "collections": [],
       "sessionPassedTo": [
-        "record"
+        "AdminRolesPort.deleteCustomRole",
+        "this.recordIn"
       ],
       "unresolved": false
     },
@@ -1116,18 +1099,19 @@
       "kind": "opening",
       "file": "admin/stuck-reservations/stuck-reservation-admin.service.ts",
       "enclosing": "StuckReservationAdminService.adoptExistingDeeplink",
-      "via": "withTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
         "deeplinkModel"
       ],
       "collections": [],
       "sessionPassedTo": [
-        "currentWriteFence()?.assertInSession",
-        "this.adminActivity.appendRequired",
-        "this.cachedDeeplinkEvidence",
-        "this.reservations().findOne",
-        "this.reservations().updateOne"
+        "StuckReservationsPort.adoptTrackedDeeplink",
+        "StuckReservationsPort.assertWriteFence",
+        "StuckReservationsPort.findAdoptable",
+        "StuckReservationsPort.findCachedDeeplinks",
+        "this.appendActivity",
+        "this.cachedDeeplinkEvidence"
       ],
       "unresolved": false
     },
@@ -1148,17 +1132,18 @@
       "kind": "wrapper",
       "file": "admin/stuck-reservations/stuck-reservation-admin.service.ts",
       "enclosing": "StuckReservationAdminService.clearRows",
-      "via": "withTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
         "deeplinkModel"
       ],
       "collections": [],
       "sessionPassedTo": [
-        "this.adminActivity.appendRequired",
-        "this.cachedDeeplinkEvidence",
-        "this.reservations().findOne",
-        "this.reservations().updateOne"
+        "StuckReservationsPort.findCachedDeeplinks",
+        "StuckReservationsPort.findUnchanged",
+        "StuckReservationsPort.releaseAsRejected",
+        "this.appendActivity",
+        "this.cachedDeeplinkEvidence"
       ],
       "unresolved": false
     },
@@ -2680,28 +2665,28 @@
       "enclosing": "PolicyAggregateService.journalAndPut",
       "via": "withTransaction",
       "ordinal": 1,
-      "models": [
-        "commandModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
         "this.categoryIntegrity.fenceReady",
-        "this.mediaRegistry.registerCommandOwnedInSession"
+        "this.mediaRegistry.registerCommandOwnedInSession",
+        "this.sessionToken",
+        "this.store.planUpload"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
       "file": "policy/policy-aggregate.service.ts",
       "enclosing": "PolicyAggregateService.journalAndPut",
-      "via": "withIntegrityMutation",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 1,
-      "models": [
-        "commandModel"
-      ],
+      "models": [],
       "collections": [],
-      "sessionPassedTo": [],
-      "unresolved": false
+      "sessionPassedTo": [
+        "this.store.confirmUpload"
+      ],
+      "unresolved": true
     },
     {
       "kind": "opening",
@@ -2713,9 +2698,9 @@
       "collections": [],
       "sessionPassedTo": [
         "this.categoryIntegrity.fenceReady",
-        "this.commitToken",
         "this.mediaCleanup.journalCommandOwnedAssets",
-        "this.mediaRegistry.touchAttachInSession"
+        "this.mediaRegistry.touchAttachInSession",
+        "this.sessionToken"
       ],
       "unresolved": true
     },

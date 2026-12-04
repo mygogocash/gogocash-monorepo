@@ -1,0 +1,112 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-request-withdraw",
+    "headers": {
+      "content-type": "multipart/form-data; boundary=SyntheticBoundary31a"
+    },
+    "body": "--SyntheticBoundary31a\r\nContent-Disposition: form-data; name=\"id\"\r\n\r\n6405031a0200000000000015\r\n--SyntheticBoundary31a\r\nContent-Disposition: form-data; name=\"status\"\r\n\r\napproved\r\n--SyntheticBoundary31a\r\nContent-Disposition: form-data; name=\"file\"; filename=\"slip-21.png\"\r\nContent-Type: image/png\r\n\r\nsynthetic image bytes of slip-21.png\r\n--SyntheticBoundary31a--\r\n"
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "content-length": "213",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d5-a97PQos+S/JCnZ5F3NKuVimYUGo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 503,
+      "message": "The withdrawal update failed and uploaded evidence cleanup is pending. Contact support before retrying.",
+      "timestamp": "2026-11-15T18:44:00.000Z",
+      "path": "/admin/update-request-withdraw"
+    }
+  },
+  "effects": {
+    "wire": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"6405031a0100000000000001\"}},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$oid\":\"6405031a0200000000000015\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true,\"autocommit\":false,\"startTransaction\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$oid\":\"6405031a0200000000000015\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "ordered": [
+      {
+        "op": "find",
+        "collection": "withdraws",
+        "filter": {
+          "_id": {
+            "$oid": "6405031a0200000000000015"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "return_reason": 0,
+          "return_evidence_file": 0
+        },
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "6405031a0100000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "abortTransaction"
+      },
+      {
+        "op": "find",
+        "collection": "withdraws",
+        "filter": {
+          "_id": {
+            "$oid": "6405031a0200000000000015"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "return_reason": 0,
+          "return_evidence_file": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "activity": [],
+    "media": [
+      [
+        "upload",
+        {
+          "originalname": "slip-21.png",
+          "mimetype": "image/png",
+          "size": 36,
+          "bytes": "synthetic image bytes of slip-21.png",
+          "folder": "withdraw-slips"
+        }
+      ],
+      [
+        "deleteStored",
+        "withdraw-slips/synthetic-uploaded-slip-21.png"
+      ]
+    ],
+    "outside": [],
+    "fx": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/update-request-withdraw -> 503: The withdrawal update failed and uploaded evidence cleanup is pending. Contact support before retrying.",
+          "ServiceUnavailableException: The withdrawal update failed and uploaded evidence cleanup is pending. Contact support before retrying."
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

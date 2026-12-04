@@ -17,6 +17,7 @@ import { Withdraw, WithdrawSchema } from '../withdraw/schemas/withdraw.schema';
 import { AdminMarketAvailabilityController } from './admin-market-availability.controller';
 import { MARKET_AVAILABILITY_PORT_PROVIDER } from './market-availability.mongo.adapter';
 import { MarketAvailabilityService } from './market-availability.service';
+import { MARKETS_SUMMARY_PORT_PROVIDER } from './markets-summary.mongo.adapter';
 import { MarketsSummaryService } from './markets-summary.service';
 import {
   MarketAvailabilityEntry,
@@ -38,11 +39,13 @@ import {
       },
       // Read-only, for the readiness report: does each market actually have a
       // withdrawal fee rule, and does it carry its own legal variants? This
-      // module never writes either collection.
+      // module never writes either collection. Only the market-availability
+      // adapter injects them (#6396 Part 9).
       { name: FeeRate.name, schema: FeeRateSchema },
       { name: LegalDocument.name, schema: LegalDocumentSchema },
       // Read-only, for the market counts (#4361): members and sign-ups per
       // market, and the withdrawals waiting for review. Never written here.
+      // Only the markets-summary adapter injects them (#6396 Part 9).
       { name: User.name, schema: UserSchema },
       { name: Withdraw.name, schema: WithdrawSchema },
     ]),
@@ -54,6 +57,7 @@ import {
   providers: [
     MARKET_AVAILABILITY_PORT_PROVIDER,
     MarketAvailabilityService,
+    MARKETS_SUMMARY_PORT_PROVIDER,
     MarketsSummaryService,
     AuthAdminGuard,
     RolesGuard,

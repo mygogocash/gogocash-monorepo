@@ -78,6 +78,7 @@ export default function AppOpenPopupLiveStrip() {
     });
   }, [load]);
 
+  // eslint-disable-next-line react-hooks/purity -- popup status is judged at the current time
   const now = new Date();
   const summary = summarizeAppOpenPopupStatuses(popups, now, timezone);
   const publicFeedUrl = publicAppOpenPopupsFeedUrl(market);

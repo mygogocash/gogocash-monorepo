@@ -1,0 +1,48 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/wallets/cashback-request/64051213",
+    "body": {
+      "action": "approve"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "357",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"165-MOINK9eUYIsGw52/vZebo3RFx+0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This cashback request names two different members (its user_id and its aff_sub1), so approving it would credit both. Nothing was credited. Reject it, or correct the member on the conversion first.",
+      "code": "CASHBACK_REQUEST_OWNER_CONFLICT",
+      "timestamp": "2099-11-15T08:39:00.000Z",
+      "path": "/admin/wallets/cashback-request/64051213"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "balance_reads": [],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"conversion_id\":64051213,\"offer_name\":\"Extra cashback\",\"conversion_status\":\"pending\"},\"limit\":1,\"singleBatch\":true,\"autocommit\":false,\"startTransaction\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640511000000000000000001\"}},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640511000000000000000009\"}},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"conversion_id\":64051213,\"offer_name\":\"Extra cashback\",\"conversion_status\":\"pending\"}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{},\"autocommit\":false}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"conversion_id\":64051213,\"offer_name\":\"Extra cashback\",\"conversion_status\":\"pending\",\"_id\":{\"$oid\":\"640512000000000000000071\"}},\"projection\":{\"user_id\":1,\"aff_sub1\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "abortTransaction"
+    ],
+    "payout_records": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/wallets/cashback-request/64051213 -> 409: This cashback request names two different members (its user_id and its aff_sub1), so approving it would credit both. Nothing was credited. Reject it, or correct the member on the conversion first.",
+          "ConflictException: This cashback request names two different members (its user_id and its aff_sub1), so approving it would credit both. Nothing was credited. Reject it, or correct the member on the conversion first."
+        ]
+      }
+    ]
+  }
+}

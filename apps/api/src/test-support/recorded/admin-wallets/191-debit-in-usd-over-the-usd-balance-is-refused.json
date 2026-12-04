@@ -1,0 +1,56 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/wallets/640511000000000000000001/adjust",
+    "headers": {
+      "idempotency-key": "step-key-0001"
+    },
+    "body": {
+      "type": "debit",
+      "amount": 10.51,
+      "currency": "USD",
+      "reason": "Synthetic reason the admin typed"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "169",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a9-9oCkaE7H/Cgn2miPUJBegHFE7FA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "Debit exceeds available balance (10.50 USD)",
+      "timestamp": "2099-11-15T08:11:00.000Z",
+      "path": "/admin/wallets/640511000000000000000001/adjust"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "balance_reads": [
+      [
+        "checkWithdraw",
+        "640511000000000000000001"
+      ]
+    ],
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640511000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify users {\"findAndModify\":\"users\",\"query\":{\"_id\":{\"$oid\":\"640511000000000000000001\"},\"merged_into_user_id\":null},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T08:11:00.000Z\"}},\"$inc\":{\"withdraw_lock_seq\":1}},\"autocommit\":false,\"startTransaction\":true}",
+      "find walletadjustments {\"find\":\"walletadjustments\",\"filter\":{\"user_id\":{\"$oid\":\"640511000000000000000001\"},\"idempotency_key\":\"step-key-0001\"},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "abortTransaction"
+    ],
+    "payout_records": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/wallets/640511000000000000000001/adjust -> 409: Debit exceeds available balance (10.50 USD)",
+          "ConflictException: Debit exceeds available balance (10.50 USD)"
+        ]
+      }
+    ]
+  }
+}

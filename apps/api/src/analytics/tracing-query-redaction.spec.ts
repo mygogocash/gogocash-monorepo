@@ -1,8 +1,8 @@
 import {
-  BasicTracerProvider,
   InMemorySpanExporter,
   SimpleSpanProcessor,
-} from '@opentelemetry/sdk-trace-base';
+  TracerProvider,
+} from '@opentelemetry/sdk-trace';
 import { QueryRedactingSpanProcessor } from './tracing-query-redaction';
 
 /**
@@ -14,14 +14,14 @@ describe('QueryRedactingSpanProcessor', () => {
   const VERIFY_TOKEN = 'dummy-verify-0001';
 
   let exporter: InMemorySpanExporter;
-  let provider: BasicTracerProvider;
+  let provider: TracerProvider;
 
   beforeEach(() => {
     exporter = new InMemorySpanExporter();
-    provider = new BasicTracerProvider({
+    provider = new TracerProvider({
       spanProcessors: [
         new QueryRedactingSpanProcessor(),
-        new SimpleSpanProcessor(exporter),
+        new SimpleSpanProcessor({ exporter }),
       ],
     });
   });

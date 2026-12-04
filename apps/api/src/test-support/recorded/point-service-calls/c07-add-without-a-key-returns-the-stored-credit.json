@@ -1,0 +1,54 @@
+{
+  "call": {
+    "method": "addPointsToUser",
+    "args": [
+      "64030b000000000000000001",
+      15,
+      9302,
+      "reward_quest_social:line"
+    ]
+  },
+  "output": {
+    "outcome": "returned",
+    "value": {
+      "_id": "64030b000000000000000777",
+      "action": "reward_quest_social:line",
+      "conversion_id": 9302,
+      "createdAt": "2026-11-03T03:00:00.000Z",
+      "point": 15,
+      "type": "add",
+      "updatedAt": "2026-11-03T03:00:00.000Z",
+      "user_id": "64030b000000000000000001"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "user_id": {
+            "$oid": "64030b000000000000000001"
+          },
+          "conversion_id": 9302,
+          "type": "add",
+          "action": "reward_quest_social:line"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": false
+      }
+    ],
+    "points": [],
+    "users": [],
+    "admin_activity_events": [],
+    "AnalyticsService.capture": [],
+    "QuestProvisionalScoreService.refreshPointDerivedProjection": [
+      [
+        "64030b000000000000000777"
+      ]
+    ],
+    "errors": []
+  }
+}

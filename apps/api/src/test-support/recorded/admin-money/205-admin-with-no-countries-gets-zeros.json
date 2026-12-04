@@ -1,0 +1,59 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/withdraw-summary"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "300",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"12c-INZhxR/u6av3wm8kHcofhi9r9Yg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "pending": {
+        "count": 0,
+        "totalThb": 0,
+        "approx": false,
+        "oldestAt": null
+      },
+      "transferred": {
+        "count": 0,
+        "totalThb": 0,
+        "approx": false
+      },
+      "byMethod": [
+        {
+          "key": "bank",
+          "count": 0,
+          "totalThb": 0,
+          "approx": false
+        },
+        {
+          "key": "promptpay",
+          "count": 0,
+          "totalThb": 0,
+          "approx": false
+        },
+        {
+          "key": "crypto",
+          "count": 0,
+          "totalThb": 0,
+          "approx": false
+        }
+      ]
+    }
+  },
+  "effects": {
+    "wire": [],
+    "ordered": "not kept: a read route starts its reads together",
+    "rows": {},
+    "activity": [],
+    "media": [],
+    "outside": [],
+    "fx": [],
+    "logs": [],
+    "failures": []
+  }
+}

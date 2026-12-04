@@ -1,0 +1,95 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-request-withdraw",
+    "body": {
+      "id": "6405031a0200000000000015",
+      "status": "pending"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "737",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"2e1-RpH68FBbg89F26siapQCQsJrJj4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "conversion_id": [],
+      "mycashback_id": [],
+      "mycashback_voided_at": null,
+      "mycashback_void_reason": null,
+      "chain_record_attempts": 0,
+      "flagged": false,
+      "payout_correction_fields": [],
+      "withdraw_mode": "auto",
+      "_id": "6405031a0200000000000015",
+      "user_id": "6405031a0100000000000001",
+      "method": "bank_transfer",
+      "status": "pending",
+      "amount_total": 100,
+      "amount_net": 99,
+      "percent_fee": 1,
+      "withdraw_fee_final": 1,
+      "currency": "THB",
+      "bank_name": "Kasikornbank",
+      "account_number": "000-0-000021",
+      "account_name": "Synthetic Account 21",
+      "market": "TH",
+      "createdAt": "2026-11-02T02:00:00.000Z",
+      "updatedAt": "2026-11-02T02:00:00.000Z",
+      "slip_file": "withdraw-slips/synthetic-existing-21.png",
+      "coupon_id": "6405031a0600000000000001",
+      "coupon_code": "SYNTH10",
+      "mycashback_companion_amount": 20
+    }
+  },
+  "effects": {
+    "wire": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"6405031a0100000000000001\"}},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$oid\":\"6405031a0200000000000015\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true,\"autocommit\":false,\"startTransaction\":true}"
+    ],
+    "ordered": [
+      {
+        "op": "find",
+        "collection": "withdraws",
+        "filter": {
+          "_id": {
+            "$oid": "6405031a0200000000000015"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "return_reason": 0,
+          "return_evidence_file": 0
+        },
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "6405031a0100000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ],
+    "rows": {},
+    "activity": [],
+    "media": [],
+    "outside": [],
+    "fx": [],
+    "logs": [],
+    "failures": []
+  }
+}

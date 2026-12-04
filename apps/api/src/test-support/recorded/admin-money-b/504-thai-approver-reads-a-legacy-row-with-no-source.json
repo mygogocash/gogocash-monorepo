@@ -1,0 +1,66 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-conversion/5103"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "38",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"26-F/Vyo+lK5hEJgdhmX1wP8VQuRs0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "synced": true,
+      "conversion_id": "5103"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "conversion_id": 5103,
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "market": 1,
+          "_id": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "calls": [
+      [
+        "JobService.syncConversionByConversionId",
+        "5103"
+      ]
+    ],
+    "logs": [],
+    "failures": []
+  }
+}

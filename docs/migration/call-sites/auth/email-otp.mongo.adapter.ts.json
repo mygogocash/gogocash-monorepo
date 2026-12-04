@@ -1,0 +1,15 @@
+{
+  "file": "auth/email-otp.mongo.adapter.ts",
+  "module": "auth",
+  "calls": 9,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "EmailOtpVerification",
+      "calls": 9,
+      "passingSession": 0
+    }
+  ]
+}

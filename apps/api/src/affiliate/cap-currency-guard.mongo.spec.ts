@@ -19,6 +19,7 @@ import {
   withCapCurrencyPlan,
 } from './cap-currency-guard';
 import { MongoAffiliateCatalogueAdapter } from './affiliate-catalogue.mongo.adapter';
+import { MongoInvolveMintReservationAdapter } from 'src/involve/involve-mint-reservation.mongo.adapter';
 import type { AffiliateCataloguePort } from './affiliate-catalogue.port';
 
 /**
@@ -434,6 +435,7 @@ suite('Partner currency guard on a real Mongo (#5438)', () => {
         {} as never,
       ),
       new MongoAffiliateCatalogueAdapter(offerModel as never, {} as never),
+      new MongoInvolveMintReservationAdapter({} as never),
       {
         dispatch: async (input: Record<string, unknown>) => {
           dispatched.push(input);

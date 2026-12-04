@@ -14,6 +14,8 @@ import {
 import { MongoAdminActivityAdapter } from '../src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from '../src/admin/activity/admin-activity.service';
 import { StuckReservationAdminService } from '../src/admin/stuck-reservations/stuck-reservation-admin.service';
+import { MongoStuckReservationsAdapter } from '../src/admin/stuck-reservations/stuck-reservations.mongo.adapter';
+import { MongoTransactionAdapter } from '../src/data-access/transaction.mongo.adapter';
 
 /**
  * Drives the REAL `StuckReservationAdminService` — real session, real
@@ -72,7 +74,11 @@ suite('stuck reservation clear — real Mongo', () => {
     adminActivity = new AdminActivityService(
       new MongoAdminActivityAdapter(activityModel),
     );
-    service = new StuckReservationAdminService(deeplinkModel, adminActivity);
+    service = new StuckReservationAdminService(
+      new MongoStuckReservationsAdapter(deeplinkModel),
+      adminActivity,
+      new MongoTransactionAdapter(connection),
+    );
   });
 
   afterAll(async () => {
@@ -259,8 +265,9 @@ suite('stuck reservation clear — real Mongo', () => {
       },
     };
     const failingService = new StuckReservationAdminService(
-      deeplinkModel,
+      new MongoStuckReservationsAdapter(deeplinkModel),
       failingAdminActivity as never,
+      new MongoTransactionAdapter(connection),
     );
 
     await expect(failingService.clear([id], ACTOR)).rejects.toThrow();
@@ -323,14 +330,18 @@ suite('stuck reservation clear — real Mongo', () => {
       `stuck_adopt_e2e_failing_audit_${RUN}`,
     );
     await failingAuditCollection.insertOne({ _id: 'dup' as never });
-    const failingService = new StuckReservationAdminService(deeplinkModel, {
-      appendRequired: async (_input: unknown, session: ClientSession) => {
-        await failingAuditCollection.insertOne(
-          { _id: 'dup' as never },
-          { session },
-        );
-      },
-    } as never);
+    const failingService = new StuckReservationAdminService(
+      new MongoStuckReservationsAdapter(deeplinkModel),
+      {
+        appendRequired: async (_input: unknown, session: ClientSession) => {
+          await failingAuditCollection.insertOne(
+            { _id: 'dup' as never },
+            { session },
+          );
+        },
+      } as never,
+      new MongoTransactionAdapter(connection),
+    );
 
     await expect(failingService.autoClear()).rejects.toThrow();
 

@@ -85,6 +85,7 @@ import {
   MEMBER_MERGE_LATE_SWEEP_SETTLE_MS,
   runMemberMergeLateSweep,
 } from './member-merge-late-sweep';
+import { MongoNotificationMemberReadAdapter } from 'src/notification/notification-member-read.mongo.adapter';
 
 const mongoTestUri = process.env.MONGO_TEST_URI;
 const describeWithMongo = mongoTestUri ? describe : describe.skip;
@@ -940,7 +941,7 @@ describeWithMongo(
       // The next forwarded sign-in registers the device again, for the kept
       // account; the closed account itself is refused (review L-D1).
       const devicesService = new PushDeviceService(
-        models.users as never,
+        new MongoNotificationMemberReadAdapter(models.users as never),
         new MongoPushDeviceAdapter(models.pushDevices as never),
       );
       await expect(
