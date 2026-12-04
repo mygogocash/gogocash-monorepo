@@ -1,0 +1,134 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/release-quarantined-conversion",
+    "body": {
+      "conversion_id": "7201",
+      "note": "  Matched the export  "
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "68",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"44-FbCCephw9AbAbISKImqlCyEdb6g\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "released": true,
+      "conversion_id": "7201",
+      "restored_status": "pending"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "conversion_id": 7201
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T16:40:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "conversion.quarantine_release",
+          "entity_type": "conversion",
+          "entity_id": "7201",
+          "summary": "Released unmatched_attribution quarantine on conversion 7201",
+          "metadata": {
+            "conversion_id": "7201",
+            "flag_reason": "unmatched_attribution",
+            "note": "Matched the export"
+          },
+          "__v": 0
+        },
+        "session": "starts a transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ],
+    "rows": {
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af9e0600604000503000001"
+            },
+            "action": "conversion.quarantine_release",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "actor_type": "admin",
+            "entity_id": "7201",
+            "entity_type": "conversion",
+            "metadata": {
+              "conversion_id": "7201",
+              "flag_reason": "unmatched_attribution",
+              "note": "Matched the export"
+            },
+            "occurred_at": {
+              "$date": "2026-11-15T16:40:00.000Z"
+            },
+            "summary": "Released unmatched_attribution quarantine on conversion 7201"
+          }
+        }
+      ]
+    },
+    "calls": [
+      [
+        "ConversionIngestService.releaseQuarantinedAttribution",
+        {
+          "conversionId": "7201",
+          "reviewedBy": "recorder@example.invalid",
+          "note": "Matched the export",
+          "afterApplyInTransaction": "function",
+          "clickProofReadable": "function"
+        }
+      ],
+      [
+        "ConversionIngestService.issuedMintIds",
+        "640531b00300000000000002",
+        7001,
+        "involve",
+        8001
+      ],
+      [
+        "ConversionIngestService.earliestIssuedMintAt",
+        "640531b00300000000000002",
+        7001,
+        "involve",
+        8001
+      ]
+    ],
+    "logs": [],
+    "failures": []
+  }
+}

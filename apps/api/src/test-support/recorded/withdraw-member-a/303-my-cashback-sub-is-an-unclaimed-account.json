@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/check-my-cashback"
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "206",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ce-tftFZdQ6r62XdDQnKTHdm91te5M\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "totalMyCashbackTHB": 0,
+      "totalMyCashbackUSD": 0,
+      "availableUSD": 0,
+      "availableTHB": 0,
+      "withdrawnTHB": 0,
+      "withdrawnUSD": 0,
+      "pendingTHB": 0,
+      "pendingUSD": 0,
+      "conversionIdMyCashback": [],
+      "myCashbackAccountUnlinked": true
+    }
+  },
+  "effects": {
+    "commands": [
+      "find usermycashbacks {\"find\":\"usermycashbacks\",\"filter\":{\"_id\":{\"$oid\":\"640527000000000000000003\"}},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640527000000000000000003\"}},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"mycashback_linked_ids\":{\"$oid\":\"640527000000000000000003\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "fx": [],
+    "outside": []
+  }
+}

@@ -14,11 +14,13 @@ import {
   summarizeMongoCommand,
 } from 'src/test-support/recorded-service-call';
 
+import { MongoEmailOtpAdapter } from './email-otp.mongo.adapter';
 import {
   MongoRateLimitHitStore,
   RATE_LIMIT_HITS_COLLECTION,
 } from './mongo-rate-limit.store';
 import { OtpService } from './otp.service';
+import { MongoReauthProofAdapter } from './reauth-proof.mongo.adapter';
 import {
   hashReauthProof,
   hashReauthSubject,
@@ -68,7 +70,14 @@ type HitBucket = { _id: string; hits: number[]; expiresAt: Date };
 // The service's wildcard import retains the function captured at load time.
 jest.mock('bcrypt', () => {
   const bcrypt = jest.requireActual<typeof import('bcrypt')>('bcrypt');
-  return { ...bcrypt, hash: jest.fn(bcrypt.hash) };
+  // A typed arrow picks the promise overload of hash. jest.fn(bcrypt.hash)
+  // infers the last overload, the callback form that returns void.
+  return {
+    ...bcrypt,
+    hash: jest.fn((value: string, rounds: number) =>
+      bcrypt.hash(value, rounds),
+    ),
+  };
 });
 
 const bcrypt = require('bcrypt') as Pick<
@@ -203,22 +212,27 @@ describeLocalMongo('#6399 Part 5 auth store recordings', () => {
     ]) {
       await connection.db!.createCollection(view, { viewOn, pipeline: [] });
     }
+    // #6399 Part 5 PR B: the services reach the models through their adapters.
     readonlyOtp = new OtpService(
-      connection.model<EmailOtpVerificationDocument>(
-        'RecordedReadonlyOtp',
-        EmailOtpVerificationSchema,
-        OTP_VIEW,
+      new MongoEmailOtpAdapter(
+        connection.model<EmailOtpVerificationDocument>(
+          'RecordedReadonlyOtp',
+          EmailOtpVerificationSchema,
+          OTP_VIEW,
+        ),
       ),
     );
     readonlyProofs = new ReauthProofService(
-      connection.model<ReauthProofDocument>(
-        'RecordedReadonlyProofs',
-        ReauthProofSchema,
-        PROOF_VIEW,
+      new MongoReauthProofAdapter(
+        connection.model<ReauthProofDocument>(
+          'RecordedReadonlyProofs',
+          ReauthProofSchema,
+          PROOF_VIEW,
+        ),
       ),
     );
-    otp = new OtpService(otpModel);
-    proofs = new ReauthProofService(proofModel);
+    otp = new OtpService(new MongoEmailOtpAdapter(otpModel));
+    proofs = new ReauthProofService(new MongoReauthProofAdapter(proofModel));
     rates = new MongoRateLimitHitStore(connection);
     // Bcrypt's real compare still runs against the fixed synthetic seed.
     codeHash = bcrypt.hashSync(CODE, '$2b$04$' + '.'.repeat(22));

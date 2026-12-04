@@ -18,6 +18,11 @@ import { ProgrammeRulesService } from 'src/programme-rules/programme-rules.servi
 import { BrandTermsVersion } from 'src/withdraw/schemas/brand-terms-version.schema';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 
+import {
+  BRAND_CATEGORY_LIST_PORT_PROVIDER,
+  MongoBrandCategoryListAdapter,
+} from './brand-category-list.mongo.adapter';
+import { BrandCategoryListPort } from './brand-category-list.port';
 import { BrandCategoryResolver } from './brand-category-resolver';
 import {
   BRAND_COUNTRIES_PORT_PROVIDER,
@@ -49,6 +54,7 @@ describe('Brand create gaps wiring (#4365)', () => {
     expect(providers).toEqual(
       expect.arrayContaining([
         BrandCategoryResolver,
+        BRAND_CATEGORY_LIST_PORT_PROVIDER,
         BrandCountriesService,
         BRAND_COUNTRIES_PORT_PROVIDER,
       ]),
@@ -90,6 +96,7 @@ describe('Brand create gaps wiring (#4365)', () => {
       providers: [
         BrandService,
         BrandCategoryResolver,
+        BRAND_CATEGORY_LIST_PORT_PROVIDER,
         BrandCountriesService,
         BRAND_COUNTRIES_PORT_PROVIDER,
         ...models,
@@ -109,6 +116,16 @@ describe('Brand create gaps wiring (#4365)', () => {
       'Shopping',
     ]);
     expect(categoryModel.find).toHaveBeenCalledTimes(1);
+    // #6464 Part 2: the resolver reads the list through the port, whose
+    // adapter holds the category model.
+    const categoryList = moduleRef.get(BrandCategoryListPort);
+    expect(categoryList).toBeInstanceOf(MongoBrandCategoryListAdapter);
+    expect(
+      (resolver as unknown as { categoryList: unknown }).categoryList,
+    ).toBe(categoryList);
+    expect(
+      (categoryList as unknown as { categoryModel: unknown }).categoryModel,
+    ).toBe(categoryModel);
 
     const brandCountries = moduleRef.get(BrandCountriesService);
     expect(

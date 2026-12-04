@@ -214,15 +214,6 @@ test('admin-reads is CI-only: the files admin tests read outside apps/admin ligh
     'apps/app/src/messages/mobile-overlay.en.json',
     'apps/app/src/api/upsizeEndDate.ts',
     'apps/app/src/theme/colorPalettes.ts',
-    // noHardcodedFirebaseSecrets walks apps/*/src; gitleaks covers that walk on every
-    // PR except the app files .gitleaks.toml allowlists, so those are listed.
-    'apps/app/src/auth/pendingReferral.ts',
-    'apps/app/src/pdpa/cookieConsentStorage.ts',
-    // .gitleaks.toml also skips every __tests__ directory, where the secrets test still
-    // reads files not named *.test.* / *.spec.* (#7346 review).
-    'apps/app/src/components/__tests__/fixtures.ts',
-    'apps/api/lib/__tests__/keys.ts',
-    'apps/app/lib/__tests__/keys.ts',
     'docs/design/admin-redesign/guide/tokens.json',
     // iconSweep.guard reads the icon list.
     'docs/design/icon-names.md',
@@ -248,9 +239,18 @@ test('admin-reads is CI-only: the files admin tests read outside apps/admin ligh
   );
   for (const file of [
     'apps/api/test/app.e2e-spec.ts',
-    // The secrets walk alone is left to gitleaks, so other app source does not run the admin suite.
+    // No admin test walks app source: the Google API key walk is a repo-wide check (#7359),
+    // so app source, the app files .gitleaks.toml skips and __tests__ directories do not
+    // run the admin suite (#7360).
     'apps/app/src/theme/appFonts.ts',
     'apps/app/lib/keys.ts',
+    'apps/app/src/api/backendIntegrationScope.ts',
+    'apps/app/src/auth/pendingReferral.ts',
+    'apps/app/src/design/webDesignParity.ts',
+    'apps/app/src/pdpa/cookieConsentStorage.ts',
+    'apps/app/src/components/__tests__/fixtures.ts',
+    'apps/api/lib/__tests__/keys.ts',
+    'apps/app/lib/__tests__/keys.ts',
     'apps/app/app.config.js',
     'docs/migration/money-rule.md',
     'e2e/cross-system/e2e-01-brands.spec.ts',
@@ -303,7 +303,7 @@ const SELECTION_TABLE = [
   {
     row: 'an app change',
     files: ['apps/app/src/x.tsx'],
-    steps: ['app  · typecheck', 'app  · tests'],
+    steps: ['app  · typecheck', 'app  · lint', 'app  · tests'],
   },
   {
     row: 'an admin change',
@@ -317,6 +317,7 @@ const SELECTION_TABLE = [
       'api  · typecheck',
       'api  · lint',
       'app  · typecheck',
+      'app  · lint',
       'admin · typecheck',
       'admin · lint',
       'know · tests',
@@ -331,6 +332,7 @@ const SELECTION_TABLE = [
       'api  · typecheck',
       'api  · lint',
       'app  · typecheck',
+      'app  · lint',
       'admin · typecheck',
       'admin · lint',
       'know · tests',
@@ -354,6 +356,7 @@ const SELECTION_TABLE = [
       'api  · typecheck',
       'api  · lint',
       'app  · typecheck',
+      'app  · lint',
       'app  · tests',
       'admin · typecheck',
       'admin · lint',
@@ -362,6 +365,28 @@ const SELECTION_TABLE = [
       'pkg  · analytics-schema tests',
       'pkg  · brand-shell typecheck',
       'pkg  · brand-shell tests',
+      'pkg  · lint',
+    ],
+  },
+  {
+    row: 'a Postgres migration change',
+    files: ['apps/api/src/data-access/postgres/migrations/0043_x.sql'],
+    steps: ['api  · typecheck', 'api  · lint', 'mig  · Squawk', 'mig  · linter tests'],
+  },
+  {
+    row: 'a Squawk tool folder change',
+    files: ['tools/squawk/squawk.toml'],
+    steps: ['mig  · Squawk', 'mig  · linter tests'],
+  },
+  {
+    row: 'a migration lint script change',
+    files: ['scripts/lint-postgres-migrations.mjs'],
+    steps: [
+      'mig  · Squawk',
+      'mig  · linter tests',
+      'repo · delivery guards',
+      'repo · api test shards',
+      'repo · hidden-code tests',
     ],
   },
   {
@@ -371,6 +396,7 @@ const SELECTION_TABLE = [
       'api  · typecheck',
       'api  · lint',
       'app  · typecheck',
+      'app  · lint',
       'app  · tests',
       'admin · typecheck',
       'admin · lint',
@@ -387,6 +413,7 @@ const SELECTION_TABLE = [
       'api  · typecheck',
       'api  · lint',
       'app  · typecheck',
+      'app  · lint',
       'app  · tests',
       'admin · typecheck',
       'admin · lint',
@@ -421,6 +448,22 @@ test('shell flags: a direct change, or PRE_PUSH_FULL=1, keeps the tests', () => 
   assert.equal(shellFor(['turbo.json'], { full: true }).ADMIN_TESTS, '1');
   // An area that is not gated at all reports no tests either.
   assert.equal(shellFor(['docs/x.md']).APP_TESTS, '0');
+});
+
+test('shell flags: MIGRATIONS lights for the migrations, the Squawk folder, and the lint script with its fixtures (#7420 Part 3)', () => {
+  for (const file of [
+    'apps/api/src/data-access/postgres/migrations/0043_x.sql',
+    'tools/squawk/baseline.json',
+    'scripts/lint-postgres-migrations.mjs',
+    'scripts/lint-postgres-migrations.test.mjs',
+    'scripts/fixtures/postgres-migrations/safe.sql',
+  ]) {
+    assert.equal(shellFor([file]).MIGRATIONS, '1', file);
+  }
+  // Other api source, root config and docs leave it off.
+  for (const file of ['apps/api/src/app.module.ts', 'apps/api/src/data-access/postgres/pool.ts', 'turbo.json', 'docs/x.md']) {
+    assert.equal(shellFor([file]).MIGRATIONS, '0', file);
+  }
 });
 
 test('the shell output is KEY=0/1 lines only, safe for eval', () => {

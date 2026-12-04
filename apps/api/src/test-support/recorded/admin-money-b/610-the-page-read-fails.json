@@ -1,0 +1,96 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/created-conversions"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "127",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7f-L/D0t9OJYA+hHnKq1ojQJMxwPuo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T15:10:00.000Z",
+      "path": "/admin/created-conversions"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "conversions",
+        "pipeline": [
+          {
+            "$match": {
+              "$or": [
+                {
+                  "raw.source": "admin_manual"
+                },
+                {
+                  "offer_name": "reward_conversion_quest"
+                }
+              ]
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "calls": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/created-conversions -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "failures": [
+      {
+        "model": "Conversion",
+        "method": "find",
+        "nth": 1,
+        "call": [
+          {
+            "$or": [
+              {
+                "raw.source": "admin_manual"
+              },
+              {
+                "offer_name": "reward_conversion_quest"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

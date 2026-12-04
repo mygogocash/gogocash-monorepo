@@ -1,0 +1,52 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/wallets/640511000000000000000008"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "347",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"15b-widI+MYYvSroDyXU3VsVhKVLmwk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "wallet": {
+        "userId": "640511000000000000000008",
+        "userName": "",
+        "email": "",
+        "ggcBalance": 0,
+        "cashbackBalance": 0,
+        "pointsBalance": 0,
+        "status": "active",
+        "lastActivity": "2026-11-01T19:48:00.000Z"
+      },
+      "recentTransactions": [],
+      "user": {
+        "_id": "640511000000000000000008",
+        "wallet_frozen": false,
+        "createdAt": "2026-11-01T03:08:00.000Z"
+      },
+      "conversions": [],
+      "withdrawals": []
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "balance_reads": [
+      [
+        "checkWithdraw",
+        "640511000000000000000008"
+      ]
+    ],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"user_id\":{\"$oid\":\"640511000000000000000008\"}},\"sort\":{\"datetime_conversion\":-1},\"limit\":20}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640511000000000000000008\"}},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"640511000000000000000008\"}},\"sort\":{\"createdAt\":-1},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":20}"
+    ],
+    "payout_records": [],
+    "rows": {},
+    "logs": []
+  }
+}

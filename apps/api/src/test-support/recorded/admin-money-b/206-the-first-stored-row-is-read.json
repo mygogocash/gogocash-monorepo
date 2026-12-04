@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/referral-bonus-percent"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "31",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1f-wBrFp4KHre191G36F7H/Sdu9E7E\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "referral_bonus_percent": 22.5
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "feerates",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "referral_bonus_percent": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "calls": [],
+    "logs": [],
+    "failures": []
+  }
+}

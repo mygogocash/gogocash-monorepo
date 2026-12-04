@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/point/admin-create-point",
+    "body": {
+      "point_name": "Welcome bonus",
+      "point_amount": 2.5,
+      "user": "64030b000000000000000001"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "143",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8f-j4wCVlVGtU33MT9PhAQ0Fe5O8eU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "point_amount must be an integer number",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/point/admin-create-point"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "points": [],
+    "users": [],
+    "admin_activity_events": [],
+    "AnalyticsService.capture": [],
+    "QuestProvisionalScoreService.refreshPointDerivedProjection": [],
+    "errors": [
+      "POST /point/admin-create-point -> 400: Bad Request Exception"
+    ]
+  }
+}

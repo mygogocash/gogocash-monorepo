@@ -1,0 +1,148 @@
+{
+  "call": {
+    "method": "drainOne",
+    "outbox": {
+      "_id": "64b205000000000000000001",
+      "campaign_id": "64b203000000000000000001",
+      "send_token": "recorded-send-1",
+      "batch_number": 1,
+      "idempotency_key": "64b203000000000000000001:recorded-send-1:start",
+      "status": "retryable",
+      "attempts": 0,
+      "available_at": "2026-11-15T04:00:00.000Z",
+      "createdAt": "2026-11-15T04:00:00.000Z",
+      "updatedAt": "2026-11-15T04:00:00.000Z"
+    }
+  },
+  "output": true,
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "market": "MY",
+          "disabled": {
+            "$ne": true
+          },
+          "anonymized_at": null,
+          "country": {
+            "$in": [
+              "MY"
+            ]
+          },
+          "membership_tier": {
+            "$in": [
+              "gogopass"
+            ]
+          }
+        },
+        "limit": 200,
+        "sort": {},
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "64b202000000000000000001"
+              },
+              {
+                "$oid": "64b202000000000000000002"
+              },
+              {
+                "$oid": "64b202000000000000000003"
+              },
+              {
+                "$oid": "64b202000000000000000004"
+              },
+              {
+                "$oid": "64b202000000000000000005"
+              },
+              {
+                "$oid": "64b202000000000000000006"
+              },
+              {
+                "$oid": "64b202000000000000000012"
+              }
+            ]
+          },
+          "email": {
+            "$type": "string",
+            "$nin": [
+              ""
+            ]
+          },
+          "email_verified": true
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "email": 1,
+          "locale": 1
+        }
+      }
+    ],
+    "exact": [
+      "{\"find\":\"users\",\"filter\":{\"market\":\"MY\",\"disabled\":{\"$ne\":true},\"anonymized_at\":null,\"country\":{\"$in\":[\"MY\"]},\"membership_tier\":{\"$in\":[\"gogopass\"]}},\"sort\":{\"_id\":1},\"projection\":{\"_id\":1},\"limit\":200}",
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"64b202000000000000000001\"},{\"$oid\":\"64b202000000000000000002\"},{\"$oid\":\"64b202000000000000000003\"},{\"$oid\":\"64b202000000000000000004\"},{\"$oid\":\"64b202000000000000000005\"},{\"$oid\":\"64b202000000000000000006\"},{\"$oid\":\"64b202000000000000000012\"}]},\"email\":{\"$type\":\"string\",\"$nin\":[\"\"]},\"email_verified\":true},\"projection\":{\"email\":1,\"locale\":1}}"
+    ],
+    "emails": [
+      [
+        {
+          "to": "consumer-1@example.com",
+          "subject": "Recorded TH title",
+          "tags": {
+            "event": "campaign",
+            "category": "campaign"
+          }
+        }
+      ],
+      [
+        {
+          "to": "consumer-2@example.com",
+          "subject": "Recorded VI title",
+          "tags": {
+            "event": "campaign",
+            "category": "campaign"
+          }
+        }
+      ],
+      [
+        {
+          "to": "consumer-3@example.com",
+          "subject": "Recorded EN title",
+          "tags": {
+            "event": "campaign",
+            "category": "campaign"
+          }
+        }
+      ],
+      [
+        {
+          "to": "consumer-4@example.com",
+          "subject": "Recorded EN title",
+          "tags": {
+            "event": "campaign",
+            "category": "campaign"
+          }
+        }
+      ],
+      [
+        {
+          "to": "consumer-12@example.com",
+          "subject": "Recorded VI title",
+          "tags": {
+            "event": "campaign",
+            "category": "campaign"
+          }
+        }
+      ]
+    ]
+  }
+}

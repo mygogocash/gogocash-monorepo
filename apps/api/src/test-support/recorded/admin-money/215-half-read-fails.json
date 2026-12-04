@@ -1,0 +1,65 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/withdraw-summary"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "124",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7c-pYdrMSygzowqnSDD1BDBfrifCGI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T08:35:00.000Z",
+      "path": "/admin/withdraw-summary"
+    }
+  },
+  "effects": {
+    "wire": [
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"parent_withdraw_id\":null,\"status\":{\"$in\":[\"pending\",\"approved\",\"paid\",\"completed\"]}},\"projection\":{\"_id\":1,\"status\":1,\"method\":1,\"amount_total\":1,\"percent_fee\":1,\"withdraw_fee_final\":1,\"currency\":1,\"bank_name\":1,\"createdAt\":1}}"
+    ],
+    "ordered": "not kept: a read route starts its reads together",
+    "rows": {},
+    "activity": [],
+    "media": [],
+    "outside": [],
+    "fx": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/withdraw-summary -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "failures": [
+      {
+        "model": "Withdraw",
+        "method": "find",
+        "nth": 2,
+        "call": [
+          {
+            "parent_withdraw_id": {
+              "$in": [
+                "6405031a0200000000000006",
+                "6405031a0200000000000004",
+                "6405031a020000000000000a",
+                "6405031a0200000000000009",
+                "6405031a0200000000000010",
+                "6405031a020000000000000f",
+                "6405031a020000000000000d",
+                "6405031a0200000000000001"
+              ]
+            },
+            "mycashback_voided_at": null
+          }
+        ]
+      }
+    ]
+  }
+}

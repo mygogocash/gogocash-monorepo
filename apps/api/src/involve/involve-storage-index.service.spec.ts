@@ -10,6 +10,7 @@ import { MongoInvolveClickWriteAdapter } from './involve-click-write.mongo.adapt
 import { MongoInvolveReadAdapter } from './involve-read.mongo.adapter';
 import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
 import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
+import { MongoInvolveMintReservationAdapter } from './involve-mint-reservation.mongo.adapter';
 
 /**
  * #6465 Part 3: what `InvolveService` does with the answers of
@@ -67,6 +68,7 @@ function build(port: Stub): InvolveService {
     new MongoUserReadAdapter({} as never),
     new MongoInvolveClickWriteAdapter({} as never, {} as never, {} as never),
     new MongoAffiliateCatalogueAdapter({} as never, {} as never),
+    new MongoInvolveMintReservationAdapter({} as never),
   );
 }
 
