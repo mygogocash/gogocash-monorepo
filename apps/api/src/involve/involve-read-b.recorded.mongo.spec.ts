@@ -30,6 +30,7 @@ import { MongoInvolveStorageIndexAdapter } from './involve-storage-index.mongo.a
 import { InvolveService } from './involve.service';
 import { Deeplink, DeeplinkSchema } from './schemas/deeplink.schema';
 import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
+import { MongoInvolveMintReservationAdapter } from './involve-mint-reservation.mongo.adapter';
 
 /**
  * #6465 Part 5b. The two observe-only reads of a member's cached tracking
@@ -343,6 +344,7 @@ describeLocalMongo(
           {} as never,
         ),
         new MongoAffiliateCatalogueAdapter(offerModel as never, {} as never),
+        new MongoInvolveMintReservationAdapter(deeplinkModel),
       );
     }
 

@@ -1,0 +1,57 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/getConversionInWithdraw",
+    "body": {
+      "data": [
+        9001
+      ]
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "535",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"217-ZzPXH2t83NvnJ8Bib2P/XJ5lYd0\"",
+      "x-powered-by": "Express"
+    },
+    "body": [
+      {
+        "_id": "6405031a0300000000000001",
+        "conversion_id": 9001,
+        "offer_id": 501,
+        "offer_name": "Synthetic Offer 1",
+        "merchant_id": 77,
+        "conversion_status": "pending",
+        "aff_sub1": "6405031a0100000000000001",
+        "adv_sub1": "synthetic-adv1-1",
+        "adv_sub2": "synthetic-adv2-1",
+        "adv_sub3": "synthetic-adv3-1",
+        "adv_sub4": "synthetic-adv4-1",
+        "sale_amount": 1000,
+        "payout": 500,
+        "base_payout": 500,
+        "bonus_payout": 0,
+        "currency": "THB",
+        "market": "TH",
+        "datetime_conversion": "2026-11-01T06:00:00.000Z",
+        "createdAt": "2026-11-01T06:00:00.000Z",
+        "updatedAt": "2026-11-01T06:00:00.000Z"
+      }
+    ]
+  },
+  "effects": {
+    "wire": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"conversion_id\":{\"$in\":[9001]}},\"sort\":{\"datetime_conversion\":-1}}"
+    ],
+    "ordered": "not kept: a read route starts its reads together",
+    "rows": {},
+    "activity": [],
+    "media": [],
+    "outside": [],
+    "fx": [],
+    "logs": [],
+    "failures": []
+  }
+}

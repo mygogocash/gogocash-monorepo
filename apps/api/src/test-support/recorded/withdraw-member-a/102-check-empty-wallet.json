@@ -1,0 +1,71 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/check"
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "877",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"36d-K2WhdCnMK/JxIiyokVF2MdXf6/U\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "MCBCashback": {
+        "totalMyCashbackTHB": 0,
+        "totalMyCashbackUSD": 0,
+        "availableUSD": 0,
+        "availableTHB": 0,
+        "withdrawnTHB": 0,
+        "withdrawnUSD": 0,
+        "pendingTHB": 0,
+        "pendingUSD": 0,
+        "conversionIdMyCashback": [],
+        "myCashbackUserUnlinked": true
+      },
+      "availableWithdrawMCBTHB": 0,
+      "availableWithdrawMCBUSD": 0,
+      "totalPayoutTHB": 0,
+      "totalPayoutUSD": 0,
+      "walletAdjustmentTHB": 0,
+      "walletAdjustmentUSD": 0,
+      "netAmountTHB": 0,
+      "netAmount": 0,
+      "feeAmountTHB": 15,
+      "feeAmount": 0.5,
+      "feePercentage": 10,
+      "data": [],
+      "fee": {
+        "global_max_cap_mode": "percent",
+        "global_max_cap_percent": 0,
+        "global_max_cap_amount": 0,
+        "global_max_cap_currency": "THB",
+        "withdraw_processing_days_min": 3,
+        "withdraw_processing_days_max": 5,
+        "referral_bonus_percent": 10,
+        "_id": "640529000000000000000001",
+        "system": 10,
+        "max_cap": 60,
+        "fee_withdraw_thb": 15,
+        "fee_withdraw_usd": 0.5,
+        "createdAt": "2026-01-05T03:00:00.000Z",
+        "updatedAt": "2026-01-05T03:00:00.000Z",
+        "withdraw_regions": []
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"$or\":[{\"user_id\":{\"$oid\":\"640522000000000000000002\"},\"conversion_status\":{\"$in\":[{\"$regex\":\"^\\\\s*approved\\\\s*$\",\"$options\":\"i\"},{\"$regex\":\"^\\\\s*paid\\\\s*$\",\"$options\":\"i\"}]}},{\"aff_sub1\":\"user_id:640522000000000000000002\",\"conversion_status\":{\"$in\":[\"approved\",\"paid\"]}}]}},{\"$lookup\":{\"from\":\"offers\",\"let\":{\"oid\":{\"$ifNull\":[\"$catalog_offer_id\",\"$offer_id\"]},\"src\":{\"$ifNull\":[\"$catalog_offer_source\",{\"$ifNull\":[\"$source\",\"involve\"]}]}},\"pipeline\":[{\"$match\":{\"$expr\":{\"$and\":[{\"$eq\":[{\"$ifNull\":[\"$source\",\"involve\"]},\"$$src\"]},{\"$eq\":[\"$offer_id\",\"$$oid\"]}]}}},{\"$limit\":1}],\"as\":\"offer\"}},{\"$unwind\":{\"path\":\"$offer\",\"preserveNullAndEmptyArrays\":true}},{\"$addFields\":{\"max_cap\":{\"$cond\":[{\"$or\":[{\"$eq\":[\"$catalog_offer_source\",\"manual\"]},{\"$eq\":[\"$attribution_source\",\"shop_detail_manual\"]}]},{\"$cond\":[{\"$isNumber\":\"$catalog_max_cap\"},{\"$cond\":[{\"$gt\":[\"$catalog_max_cap\",0]},\"$catalog_max_cap\",60]},null]},{\"$cond\":[{\"$isNumber\":\"$offer.max_cap\"},{\"$cond\":[{\"$gt\":[\"$offer.max_cap\",0]},\"$offer.max_cap\",60]},60]}]},\"catalog_policy_resolved\":{\"$cond\":[{\"$or\":[{\"$eq\":[\"$catalog_offer_source\",\"manual\"]},{\"$eq\":[\"$attribution_source\",\"shop_detail_manual\"]}]},{\"$and\":[{\"$isNumber\":\"$catalog_max_cap\"},{\"$gte\":[\"$catalog_max_cap\",0]},{\"$gt\":[\"$catalog_policy_version\",0]},{\"$eq\":[\"$catalog_currency\",{\"$toUpper\":{\"$ifNull\":[\"$original_currency\",{\"$ifNull\":[\"$currency\",\"THB\"]}]}}]}]},true]}}}],\"cursor\":{}}",
+      "find feerates {\"find\":\"feerates\",\"filter\":{},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640522000000000000000002\"}},\"limit\":1,\"singleBatch\":true}",
+      "find walletadjustments {\"find\":\"walletadjustments\",\"filter\":{\"user_id\":{\"$oid\":\"640522000000000000000002\"}}}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"640522000000000000000002\"},\"mycashback_id\":[],\"status\":{\"$in\":[\"pending\",\"awaiting_payout_details\",\"approved\",\"paid\",\"completed\"]}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0}}"
+    ],
+    "rows": {},
+    "logs": [],
+    "fx": [],
+    "outside": []
+  }
+}

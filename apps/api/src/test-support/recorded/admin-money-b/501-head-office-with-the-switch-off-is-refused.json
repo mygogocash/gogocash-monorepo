@@ -1,0 +1,51 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-conversion/5101"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "202",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ca-DmuaZFQ6ASzjbwvP2PlQu/5XhDY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "Involve reconciliation is switched off on this server (INVOLVE_RECONCILIATION_ENABLED=false).",
+      "timestamp": "2026-11-15T13:21:00.000Z",
+      "path": "/admin/update-conversion/5101"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "calls": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/update-conversion/5101 -> 403: Involve reconciliation is switched off on this server (INVOLVE_RECONCILIATION_ENABLED=false).",
+          "ForbiddenException: Involve reconciliation is switched off on this server (INVOLVE_RECONCILIATION_ENABLED=false)."
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

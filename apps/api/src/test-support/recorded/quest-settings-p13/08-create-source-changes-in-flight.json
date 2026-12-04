@@ -1,0 +1,122 @@
+{
+  "call": {
+    "service": "revision",
+    "method": "createRevision",
+    "sourceId": "6403a1300000000000000001",
+    "actor": "6403a1300000000000000003",
+    "input": {
+      "request_key": "recorded-revision",
+      "expected_campaign_revision": 2,
+      "expected_config_revision": 3,
+      "start_date": "2026-12-10T00:00:00.000Z",
+      "end_date": "2026-12-20T00:00:00.000Z",
+      "reason": "Prepare a synthetic campaign"
+    }
+  },
+  "output": {
+    "rejected": {
+      "name": "ConflictException",
+      "status": 409,
+      "response": {
+        "code": "QUEST_CONFIG_REVISION_CONFLICT",
+        "message": "Source quest changed while the revision was being prepared."
+      }
+    }
+  },
+  "effects": {
+    "wire": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"<new revision>\"}},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403a1300000000000000001\"}},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"quest_type\":{\"$in\":[\"ggq\",null]},\"_id\":{\"$ne\":{\"$oid\":\"<new revision>\"}},\"publication_status\":{\"$ne\":\"draft\"},\"start_date\":{\"$lte\":{\"$date\":\"2026-12-20T00:00:00.000Z\"}},\"end_date\":{\"$gte\":{\"$date\":\"2026-12-10T00:00:00.000Z\"}}},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "transaction": "none",
+        "command": "{\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"6403a1300000000000000101\"}]},\"disabled\":{\"$ne\":true},\"status\":{\"$nin\":[\"pending_review\",\"rejected\"]}},\"projection\":{\"_id\":1,\"offer_id\":1,\"merchant_id\":1}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"$and\":[{\"campaign_revision\":2},{\"config_revision\":3}],\"_id\":{\"$oid\":\"6403a1300000000000000001\"},\"publication_status\":{\"$ne\":\"draft\"}},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}"
+      }
+    ],
+    "failedStoreWire": [],
+    "preflightReadRound": [],
+    "quests": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "6403a1300000000000000001"
+          },
+          "name": "Recorded source",
+          "quest_type": "ggq",
+          "status": "open",
+          "publication_status": "published",
+          "reward_model": "task_v2",
+          "campaign_revision": 2,
+          "config_revision": 4,
+          "reward_caps": {
+            "max_awards_per_user": 5,
+            "max_referrals_per_user": 2
+          },
+          "reward_distribution_mode": "campaign_end",
+          "reward_distribution_delay_days": 9,
+          "rewards": [
+            {
+              "rank": 1,
+              "reward": 1200,
+              "currency": "THB"
+            }
+          ],
+          "tasks": [
+            {
+              "task_key": "task_recorded_brand_1",
+              "task_type": "brand_purchase",
+              "points": 61,
+              "enabled": true,
+              "wording_en": "Shop 1",
+              "offer": {
+                "$oid": "6403a1300000000000000101"
+              },
+              "offer_id": 101,
+              "merchant_id": 201,
+              "sort_order": 1
+            }
+          ],
+          "start_date": {
+            "$date": "2026-11-01T00:00:00.000Z"
+          },
+          "end_date": {
+            "$date": "2026-12-01T00:00:00.000Z"
+          },
+          "banner_en": "https://quest.example/banner-en.png",
+          "banner_th": "https://quest.example/banner-th.png",
+          "sub_banner_en": "https://quest.example/sub-en.png",
+          "sub_banner_th": "https://quest.example/sub-th.png"
+        }
+      }
+    ],
+    "activity": [],
+    "partnerRegistry": [],
+    "closeQuest": [],
+    "duplicates": [],
+    "logs": []
+  }
+}

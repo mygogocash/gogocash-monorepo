@@ -15,11 +15,16 @@ import type { ClientSession, Types } from 'mongoose';
  */
 
 /**
- * brand-grouping injects `Model<Offer>`. brand.service injects
- * `Model<OfferDocument>`. Mongoose 9.11's projection generics made those
- * two model types invariant, so a union of them is not callable. This is
- * only the chain these helpers use: find, select, session, lean, exec,
- * and an updatedAt touch.
+ * Who sends the reads and writes (#6402 Part 39): the admin brand grouping
+ * sends them from its adapter (`MongoBrandGroupingAdapter`), with the filter
+ * and the decisions below. `rowsSplitFromDuplicate` and
+ * `holdInvolveDuplicates` still take an offer model only because
+ * `brand.service.ts` (Attach, founder-locked, #6464) calls them with its own;
+ * they go when that call moves behind the brand module's port.
+ *
+ * brand.service injects `Model<OfferDocument>`. Mongoose 9.11's projection
+ * generics made model types invariant, so this is only the chain these
+ * helpers use: find, select, session, lean, exec, and an updatedAt touch.
  */
 type InvolveOfferQuery = {
   select(fields: string): InvolveOfferQuery;
@@ -94,7 +99,21 @@ export async function rowsSplitFromDuplicate(
     .find(filter)
     .select('offer_id brand_id')
     .lean()
-    .exec()) as unknown as Array<{ offer_id?: unknown; brand_id?: unknown }>;
+    .exec()) as unknown as InvolveDuplicateRead[];
+  return rowsSplitFromDuplicateOf(rows, duplicates, brandId);
+}
+
+/**
+ * #6402 Part 39: the decision of `rowsSplitFromDuplicate`. The ids of
+ * `rows` whose duplicate is in a brand other than `brandId` (any brand when
+ * `brandId` is null). `duplicates` are the rows `involveDuplicateFilter(rows)`
+ * found, read as `offer_id brand_id`; the read itself is the caller's.
+ */
+export function rowsSplitFromDuplicateOf(
+  rows: readonly InvolveRow[],
+  duplicates: readonly InvolveDuplicateRead[],
+  brandId: Types.ObjectId | string | null,
+): Set<string> {
   const held = new Set(
     duplicates
       .filter(
@@ -151,7 +170,10 @@ export async function holdInvolveDuplicates(
   return true;
 }
 
-/** A duplicate row as `duplicateHeldElsewhereOf` reads it (`offer_id brand_id`). */
+/**
+ * A duplicate row as `rowsSplitFromDuplicateOf` and `duplicateHeldElsewhereOf`
+ * read it (`offer_id brand_id`).
+ */
 export type InvolveDuplicateRead = {
   _id?: unknown;
   offer_id?: unknown;

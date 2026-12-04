@@ -149,7 +149,6 @@ function aroundCarry(
 
 /** The decimal digits JavaScript prints for a positive amount, as an exact scaled integer. */
 const DIGITS_KEPT = 30;
-const SCALE_FACTOR = 10n ** BigInt(DIGITS_KEPT);
 
 function exactScaled(printed: string): bigint {
   const parsed = /^(\d+)(?:\.(\d+))?(?:e([+-]\d+))?$/.exec(printed);

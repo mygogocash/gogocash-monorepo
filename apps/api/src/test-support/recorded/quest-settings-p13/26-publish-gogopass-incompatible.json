@@ -1,0 +1,58 @@
+{
+  "call": {
+    "service": "revision",
+    "method": "publishRevision",
+    "id": "6403a1300000000000000002",
+    "actor": "6403a1300000000000000003",
+    "input": {
+      "request_key": "recorded-publication",
+      "expected_campaign_revision": 0,
+      "expected_config_revision": 0
+    },
+    "switches": {
+      "REVENUECAT_ENTITLEMENTS_ENABLED": "true"
+    }
+  },
+  "output": {
+    "rejected": {
+      "name": "BadRequestException",
+      "status": 400,
+      "response": {
+        "code": "GOGOPASS_QUEST_INCOMPATIBLE",
+        "message": "GoGoPass is incompatible with enabled positive-point brand_purchase Quest tasks.",
+        "reason": "brand_purchase"
+      }
+    }
+  },
+  "effects": {
+    "wire": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403a1300000000000000002\"}},\"limit\":1,\"singleBatch\":true}"
+      }
+    ],
+    "failedStoreWire": [],
+    "preflightReadRound": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "6403a1300000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "quests": [],
+    "activity": [],
+    "partnerRegistry": [],
+    "closeQuest": [],
+    "duplicates": [],
+    "logs": []
+  }
+}

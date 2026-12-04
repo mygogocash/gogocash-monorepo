@@ -1,0 +1,123 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/wallets/cashback-request/64051216",
+    "body": {
+      "action": "approve"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "196",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c4-xgVh9EwDa/TkcKp2zjaHLch0Yus\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "conversion_id": 64051216,
+      "conversion_status": "approved",
+      "offer_name": "Extra cashback",
+      "payout": 12.5,
+      "currency": "THB",
+      "user_id": "640511000000000000000009",
+      "resolved_at": "2099-11-15T09:01:00.000Z"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2099-11-15T09:01:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "wallet.cashback_request_approved",
+        "entity_type": "conversion",
+        "entity_id": "640512000000000000000074",
+        "summary": "Approved a THB 12.5 cashback request and credited the wallet",
+        "metadata": {
+          "conversion_id": 64051216,
+          "conversion_status": "approved",
+          "payout": 12.5,
+          "currency": "THB",
+          "user_id": "640511000000000000000009",
+          "reason": ""
+        }
+      }
+    ],
+    "balance_reads": [],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"conversion_id\":64051216,\"offer_name\":\"Extra cashback\",\"conversion_status\":\"pending\"},\"limit\":1,\"singleBatch\":true,\"autocommit\":false,\"startTransaction\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640511000000000000000009\"}},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"conversion_id\":64051216,\"offer_name\":\"Extra cashback\",\"conversion_status\":\"pending\"}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{},\"autocommit\":false}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"conversion_id\":64051216,\"offer_name\":\"Extra cashback\",\"conversion_status\":\"pending\",\"_id\":{\"$oid\":\"640512000000000000000074\"}},\"projection\":{\"user_id\":1,\"aff_sub1\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "findAndModify users {\"findAndModify\":\"users\",\"query\":{\"_id\":{\"$oid\":\"640511000000000000000009\"},\"merged_into_user_id\":null},\"remove\":false,\"new\":true,\"upsert\":false,\"fields\":{\"_id\":1,\"wallet_frozen\":1,\"anonymized_at\":1,\"deletion_scheduled_for\":1,\"disabled\":1,\"email\":1},\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T09:01:00.000Z\"}},\"$inc\":{\"withdraw_lock_seq\":1}},\"autocommit\":false}",
+      "findAndModify conversions {\"findAndModify\":\"conversions\",\"query\":{\"conversion_id\":64051216,\"offer_name\":\"Extra cashback\",\"conversion_status\":\"pending\",\"_id\":{\"$oid\":\"640512000000000000000074\"}},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"conversion_status\":\"approved\",\"raw.cashback_request_decision\":{\"action\":\"approve\",\"reason\":\"\",\"admin_actor_id\":\"recorder-admin\",\"admin_actor_label\":\"recorder@example.invalid\",\"resolved_at\":{\"$date\":\"2099-11-15T09:01:00.000Z\"}},\"updatedAt\":{\"$date\":\"2099-11-15T09:01:00.000Z\"}}},\"autocommit\":false}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T09:01:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"wallet.cashback_request_approved\",\"entity_type\":\"conversion\",\"entity_id\":\"640512000000000000000074\",\"summary\":\"Approved a THB 12.5 cashback request and credited the wallet\",\"metadata\":{\"conversion_id\":64051216,\"conversion_status\":\"approved\",\"payout\":12.5,\"currency\":\"THB\",\"user_id\":\"640511000000000000000009\",\"reason\":\"\"},\"_id\":{\"$oid\":\"f448df4c0305060402000001\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}",
+      "commitTransaction"
+    ],
+    "payout_records": [],
+    "rows": {
+      "users": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640511000000000000000009"
+            },
+            "country": "VN",
+            "createdAt": {
+              "$date": "2026-11-01T03:09:00.000Z"
+            },
+            "email": "member.nine@example.invalid",
+            "id_firebase": "recorded-firebase-9",
+            "market": "VN",
+            "updatedAt": {
+              "$date": "2099-11-15T09:01:00.000Z"
+            },
+            "username": "Synthetic Nine (vn)",
+            "withdraw_lock_seq": 1
+          }
+        }
+      ],
+      "conversions": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640512000000000000000074"
+            },
+            "conversion_id": 64051216,
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-11-01T04:56:00.000Z"
+            },
+            "market": "VN",
+            "offer_name": "Extra cashback",
+            "payout": 12.5,
+            "raw": {
+              "cashback_request_decision": {
+                "action": "approve",
+                "admin_actor_id": "recorder-admin",
+                "admin_actor_label": "recorder@example.invalid",
+                "reason": "",
+                "resolved_at": {
+                  "$date": "2099-11-15T09:01:00.000Z"
+                }
+              }
+            },
+            "source": "manual",
+            "updatedAt": {
+              "$date": "2099-11-15T09:01:00.000Z"
+            },
+            "user_id": {
+              "$oid": "640511000000000000000009"
+            }
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

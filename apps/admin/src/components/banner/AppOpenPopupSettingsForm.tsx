@@ -384,6 +384,7 @@ export default function AppOpenPopupSettingsForm({
     [items, initialSnapshot],
   );
 
+  // eslint-disable-next-line react-hooks/purity -- each draft's status is judged at the current time
   const now = new Date();
 
   if (loadError) {

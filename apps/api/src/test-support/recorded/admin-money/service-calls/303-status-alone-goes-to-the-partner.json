@@ -1,0 +1,36 @@
+{
+  "call": {
+    "method": "getConversionInvolveAll",
+    "args": [
+      1,
+      10,
+      null,
+      "pending"
+    ]
+  },
+  "output": {
+    "answer": {
+      "status": 200,
+      "data": {
+        "data": [],
+        "count": 0
+      }
+    }
+  },
+  "effects": {
+    "wire": [],
+    "involve": [
+      [
+        "getConversionAll",
+        {
+          "page": 1,
+          "limit": 10
+        },
+        {
+          "conversion_status": "pending"
+        }
+      ]
+    ],
+    "logs": []
+  }
+}

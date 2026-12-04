@@ -7,6 +7,7 @@ import { ADMIN_V2_UNKNOWN_CATEGORY_MESSAGE } from '@gogocash/contracts';
 
 import { BrandService } from './brand.service';
 import { BrandCategoryResolver } from './brand-category-resolver';
+import { MongoBrandCategoryListAdapter } from './brand-category-list.mongo.adapter';
 import { MongoBrandReadAdapter } from './brand-read.mongo.adapter';
 import { openTransactionSession } from './testing/open-transaction-session';
 
@@ -119,7 +120,9 @@ function harness(
     // No provider: the service's own resolver has no category model.
     options.categories === null
       ? undefined
-      : new BrandCategoryResolver(categoryModel as never),
+      : new BrandCategoryResolver(
+          new MongoBrandCategoryListAdapter(categoryModel as never),
+        ),
     // #6464 Part 4: the guards read through the port, over the same models.
     new MongoBrandReadAdapter(
       brandModel as never,

@@ -1,0 +1,54 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-fee-rate/not-an-id",
+    "body": {
+      "store": 71
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "145",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"91-hCsG5DDjY3dW7wjnxOSPuAXkfPo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The id you provided is not valid.",
+      "timestamp": "2026-11-15T10:04:00.000Z",
+      "path": "/admin/update-fee-rate/not-an-id"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "calls": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/update-fee-rate/not-an-id -> 400: The id you provided is not valid.",
+          "BadRequestException: The id you provided is not valid."
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

@@ -6,6 +6,7 @@ import { Types } from 'mongoose';
 import { RegisterPushDeviceDto } from './dto/register-push-device.dto';
 import { MongoPushDeviceAdapter } from './push-device.mongo.adapter';
 import { PushDeviceService } from './push-device.service';
+import { MongoNotificationMemberReadAdapter } from './notification-member-read.mongo.adapter';
 
 const MEMBER_A = '64b7f0c2a1b2c3d4e5f60718';
 const MEMBER_B = '64b7f0c2a1b2c3d4e5f60719';
@@ -83,7 +84,7 @@ function build(locale?: string) {
   const deviceModel = createDeviceModel();
   const userModel = createUserModel(locale);
   const service = new PushDeviceService(
-    userModel as never,
+    new MongoNotificationMemberReadAdapter(userModel as never),
     new MongoPushDeviceAdapter(deviceModel as never),
   );
   return { service, deviceModel, userModel };

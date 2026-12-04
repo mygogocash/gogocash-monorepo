@@ -21,6 +21,7 @@ import { MongoBrandGroupingAdapter } from './brand-grouping.mongo.adapter';
 import {
   describeBrandGroupingPortContract,
   type GroupingStore,
+  withRejectedUpdates,
 } from './brand-grouping.port.contract';
 import { BrandGrouping, BrandGroupingSchema } from './brand-grouping.schema';
 
@@ -149,6 +150,8 @@ describeLocalMongo(
       stored: async (kind) =>
         (await collectionOf(kind).find({}).toArray()).map(textRow),
       brokenPort: () => adapterOn(brokenModels),
+      portRefusingOfferWrites: () =>
+        adapterOn({ ...models, offers: withRejectedUpdates(models.offers) }),
     }));
 
     it('reads and writes the four collections the grouping tool always used, with its two unique indexes', async () => {
