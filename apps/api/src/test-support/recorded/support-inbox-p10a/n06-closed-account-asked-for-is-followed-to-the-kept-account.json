@@ -1,0 +1,77 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/customer-inbox/members/64e000000000000000000005/notes"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "419",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1a3-b2/gwLzKYHNgNLtiTV2XH6B022w\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "items": [
+        {
+          "id": "64e300000000000000000006",
+          "userId": "64e000000000000000000006",
+          "text": "made up note 6",
+          "createdAt": "2026-11-15T04:20:00.000Z",
+          "authorId": "made-up-earlier-admin",
+          "authorLabel": "earlier@gogocash.co"
+        },
+        {
+          "id": "64e300000000000000000005",
+          "userId": "64e000000000000000000005",
+          "text": "made up note 5",
+          "createdAt": "2026-11-15T04:10:00.000Z",
+          "authorId": "made-up-earlier-admin",
+          "authorLabel": "earlier@gogocash.co"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "logs": [],
+    "activity": [
+      {
+        "op": "inserted",
+        "row": {
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "support_inbox.member_notes_viewed",
+          "entity_type": "user",
+          "entity_id": "64e000000000000000000005",
+          "summary": "Viewed a member's notes for admins in the customer inbox",
+          "metadata": {
+            "result_count": 2,
+            "subject_ids": [
+              "64e000000000000000000005",
+              "64e000000000000000000006"
+            ]
+          },
+          "access_kind": "read",
+          "expire_at": {
+            "$date": "2027-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "threads": [],
+    "messages": [],
+    "provider": [],
+    "commands": [
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64e000000000000000000005\"}},\"projection\":{\"_id\":1,\"merged_into_user_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64e000000000000000000006\"}},\"projection\":{\"_id\":1,\"merged_into_user_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64e000000000000000000006\"},\"anonymized_at\":null,\"market\":{\"$in\":[\"TH\",null]}},\"projection\":{\"_id\":1,\"merged_account_ids\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"64e000000000000000000005\"},{\"$oid\":\"64e000000000000000000015\"},{\"$oid\":\"64e000000000000000000016\"}]}},\"projection\":{\"_id\":1,\"merged_into_user_id\":1,\"merged_account_ids\":1,\"deletion_requested_at\":1,\"anonymized_at\":1}}",
+      "{\"find\":\"support_member_notes\",\"filter\":{\"user_id\":{\"$in\":[{\"$oid\":\"64e000000000000000000006\"},{\"$oid\":\"64e000000000000000000005\"}]}},\"sort\":{\"createdAt\":-1,\"_id\":-1},\"limit\":200,\"maxTimeMS\":5000}",
+      "{\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@gogocash.co\",\"action\":\"support_inbox.member_notes_viewed\",\"entity_type\":\"user\",\"entity_id\":\"64e000000000000000000005\",\"summary\":\"Viewed a member's notes for admins in the customer inbox\",\"metadata\":{\"result_count\":2,\"subject_ids\":[\"64e000000000000000000005\",\"64e000000000000000000006\"]},\"access_kind\":\"read\",\"expire_at\":{\"$date\":\"2027-11-15T05:00:00.000Z\"},\"_id\":{\"$oid\":\"6af93c500102030405000001\"},\"__v\":0}],\"ordered\":true}"
+    ]
+  }
+}

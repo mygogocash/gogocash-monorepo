@@ -1,0 +1,51 @@
+{
+  "call": {
+    "service": "EvmChainReceiptVerifier",
+    "method": "verify",
+    "input": {
+      "partner_key": "minipay",
+      "event_id": "evt-9b",
+      "action_key": "transfer",
+      "chain_id": 42220,
+      "tx_hash": "0xabc0000000000000000000000000000000000000000000000000000000009b01",
+      "log_index": 0,
+      "claimed_recipient": "0xfeed000000000000000000000000000000000042",
+      "chain_config": {
+        "chain_id": 42220,
+        "confirmations": 3,
+        "token_allowlist": [
+          "0xfeed000000000000000000000000000000000001"
+        ]
+      }
+    },
+    "chain": {
+      "logs": [
+        {
+          "index": 0,
+          "event": "Transfer",
+          "token": "0xfeed000000000000000000000000000000000002",
+          "from": "0xfeed000000000000000000000000000000000099",
+          "to": "0xfeed000000000000000000000000000000000042",
+          "value": "1000000"
+        }
+      ],
+      "status": 1,
+      "blockNumber": 100,
+      "head": 110,
+      "missing": false,
+      "down": null
+    },
+    "seed": [],
+    "refuse": null
+  },
+  "output": {
+    "ok": false,
+    "reason": "TOKEN_NOT_ALLOWLISTED",
+    "detail": "token=0xfeed000000000000000000000000000000000002 not in allowlist"
+  },
+  "effects": {
+    "logs": [],
+    "commands": [],
+    "claims": []
+  }
+}
