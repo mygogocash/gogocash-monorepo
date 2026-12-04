@@ -1,0 +1,42 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/conversion-all/summary"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "119",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"77-bsjARpbq/O610k1dVgiqF2rFGAk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "summary": {
+        "counts": {
+          "pending": 3,
+          "approved": 6,
+          "rejected": 1
+        },
+        "totals": {},
+        "items": {},
+        "asOf": "2026-11-15T13:31:00.000Z"
+      }
+    }
+  },
+  "effects": {
+    "wire": [
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"conversion_status\":{\"$in\":[{\"$regex\":\"^\\\\s*approved\\\\s*$\",\"$options\":\"i\"},{\"$regex\":\"^\\\\s*paid\\\\s*$\",\"$options\":\"i\"}]}}},{\"$count\":\"total\"}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"conversion_status\":{\"$in\":[{\"$regex\":\"^\\\\s*pending\\\\s*$\",\"$options\":\"i\"}]}}},{\"$count\":\"total\"}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"conversion_status\":{\"$in\":[{\"$regex\":\"^\\\\s*rejected\\\\s*$\",\"$options\":\"i\"}]}}},{\"$count\":\"total\"}],\"cursor\":{},\"maxTimeMS\":5000}"
+    ],
+    "ordered": "not kept: a read route starts its reads together",
+    "rows": {},
+    "activity": [],
+    "media": [],
+    "outside": [],
+    "fx": [],
+    "logs": [],
+    "failures": []
+  }
+}
