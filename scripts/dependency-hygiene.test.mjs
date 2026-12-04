@@ -767,6 +767,65 @@ test("lockfile > minimatch > no copy in the vulnerable >= 7.0.0 < 11.0.1 range (
   );
 });
 
+// Trivy filesystem scan, 2 Dec 2026: CVE-2026-140008 (quadratic compile time
+// for long wildcard patterns) is fixed in 11.0.7. Main's root copy was 11.0.3,
+// so "DevSecOps / Release readiness" was red on main and on every PR. Two
+// MEDIUM advisories from the same day cover every version up to 11.0.7 and are
+// fixed in 11.0.8: CVE-2026-140006 (escape() output that matches more or less
+// than its input) and CVE-2026-140007 (a global pattern cache that keeps large
+// expansions). So the floor is 11.0.8, and the override pins 11.0.9, the
+// version eslint already resolves in this tree.
+//
+// Not covered by this test: glob 14.0.3 inlines its own minimatch in
+// dist/*/index.min.js with the merge key from before the 11.0.7 fix, so
+// CVE-2026-140008 stays open inside glob. glob 14.0.7 and 15.0.0 carry the same
+// code (checked 3 Dec 2026). Trivy and Dependabot read only the lockfile entry,
+// so neither reports it. No app source imports glob or minimatch; their
+// patterns come from tools and config. Move the glob@>=10 <14 override once a
+// glob release ships the fix.
+test("lockfile > minimatch > no 11.x copy below 11.0.8 (CVE-2026-140006 to CVE-2026-140008)", () => {
+  const vulnerable = lockEntriesFor("minimatch").filter(
+    ({ version }) =>
+      compareVersions(version, "11.0.0") >= 0 &&
+      compareVersions(version, "11.0.8") < 0,
+  );
+  assert.deepEqual(
+    vulnerable,
+    [],
+    "minimatch 11.0.0 to 11.0.6 compiles a long wildcard pattern in quadratic time (CVE-2026-140008), and 11.0.7 and earlier still carry CVE-2026-140006 and CVE-2026-140007 (MEDIUM). Keep the minimatch@>=7 <11.0.1 override on 11.0.8 or later and the root lock entry with it",
+  );
+});
+
+// Trivy's DB of 2 Dec 2026 added five websocket-driver advisories (one
+// CRITICAL) and one ws advisory, which failed DevSecOps trivy-fs on main. Its
+// DB of 3 Dec added CVE-2026-140000, which 0.8.2 fixes.
+// websocket-driver reaches the tree through @firebase/database >
+// faye-websocket 0.11.4; ws through Metro, React Native, react-devtools-core,
+// ethers (exact 8.21.0) and the Expo CLI.
+test("lockfile > websocket-driver > no copy below 0.8.2 (CVE-2026-140000 to CVE-2026-140005)", () => {
+  const vulnerable = lockEntriesFor("websocket-driver").filter(
+    ({ version }) => compareVersions(version, "0.8.2") < 0,
+  );
+  assert.deepEqual(
+    vulnerable,
+    [],
+    "websocket-driver before 0.8.0 corrupts messages on a crafted client frame (CVE-2026-140004, CRITICAL) and can be stalled by a malformed Sec-WebSocket-Key1 header or a single pong frame (CVE-2026-140003, CVE-2026-140005); 0.8.0 still buffers zero-length fragments and data received after close without a bound (CVE-2026-140001, CVE-2026-140002); 0.8.1 still lets small fragment frames hold references to whole TCP reads, so a peer can exhaust memory (CVE-2026-140000). Keep the websocket-driver override on 0.8.2 or later",
+  );
+});
+
+test("lockfile > ws > no 7.x copy below 7.5.14 and no 8.x copy below 8.23.0 (CVE-2026-140009)", () => {
+  const vulnerable = lockEntriesFor("ws").filter(
+    ({ version }) =>
+      (compareVersions(version, "7.0.0") >= 0 && compareVersions(version, "7.5.14") < 0) ||
+      (compareVersions(version, "8.0.0") >= 0 && compareVersions(version, "8.23.0") < 0),
+  );
+  assert.deepEqual(
+    vulnerable,
+    [],
+    "ws 7.x before 7.5.14 and 8.x before 8.23.0 answer every ping without a bound, so a peer can exhaust memory (CVE-2026-140009). Keep the ws@>=7 <7.5.14 and ws@>=8 <8.23.0 overrides and every lock copy with them",
+  );
+});
+
 // The lockfile cannot see inside a bundle, so the glob version is the proxy.
 test("lockfile > glob > no copy in >= 10.0.0 < 14.0.3, which runs an unpatched minimatch (Dependabot #196)", () => {
   const vulnerable = lockEntriesFor("glob").filter(
@@ -1263,6 +1322,13 @@ const OVERRIDE_EXPLAINED = [
     reason:
       "@prisma/config 7.10.1 (from the prisma CLI, an apps/api devDependency) pins effect to exactly 3.20.0, below the 3.22.1 fix for CVE-2026-121707. The effect@<3.22.1 override moves it to 3.22.4, same major. `prisma generate` loads it (apps/api/Dockerfile runs prisma:compile), and on 2026-11-20 the client it generated with 3.22.4 was byte-identical to the one generated with 3.20.0. Deleting the override lets the exact pin pull 3.20.0 back, and the image gate fails closed again.",
   },
+  {
+    requiredBy: "node_modules/ethers",
+    dependency: "ws",
+    wants: "8.21.0",
+    reason:
+      "ethers 6.17.0 (apps/api, the MiniPay sign-in and the withdrawal chain calls) pins ws to exactly 8.21.0, below the 8.23.0 fix for CVE-2026-140009 (unbounded automatic pong replies). The ws@>=8 <8.23.0 override moves it to the hoisted 8.23.0, same major. The API reaches chains over HTTP JSON-RPC and opens no WebSocketProvider, so ws loads but never connects. Deleting the override lets the exact pin pull 8.21.0 back and trivy-fs fails again.",
+  },
 ];
 
 test("lockfile > exact dependency pins agree with the tree, or are explained (#1568)", () => {
@@ -1649,6 +1715,16 @@ function apiDockerfile() {
   return readFileSync(resolve(repoRoot, "apps/api/Dockerfile"), "utf8");
 }
 
+// Where the api build runs: the line that starts with the build's RUN, so a
+// comment or another line that only mentions the command does not count. search
+// gives -1 for a line that is gone, and every prune index is greater than -1, so
+// an "after the build" check would pass with no build to come after (#7420).
+function apiBuildLineIndex(dockerfile) {
+  const build = dockerfile.search(/^RUN npm run build -w gogocash-api(?=\s|$)/m);
+  assert.ok(build >= 0, "apps/api/Dockerfile has no RUN npm run build -w gogocash-api line");
+  return build;
+}
+
 // The folders the Dockerfile's Stryker prune deletes.
 function strykerPruneInDockerfile() {
   const run = apiDockerfile()
@@ -1675,7 +1751,38 @@ test("Dockerfile > api > the Stryker prune runs in the build stage, after the bu
   // stage is pruned before `COPY --from=build /app/node_modules`.
   const dockerfile = apiDockerfile();
   const prune = dockerfile.indexOf("/app/node_modules/@stryker-mutator");
-  assert.ok(prune > dockerfile.indexOf("RUN npm run build -w gogocash-api"), "after the build");
+  assert.ok(prune > apiBuildLineIndex(dockerfile), "after the build");
+  assert.ok(prune < dockerfile.indexOf("# ── Stage 2"), "in the build stage");
+});
+
+// oxlint-tsgolint (#7420) runs the type-aware rules of the api's lint:ci. Its
+// platform packages are Go binaries, which Trivy scans in the api image, so the
+// build stage deletes them after the build. Every copy in this lockfile must sit
+// in a folder that the prune deletes (a copy npm nests anywhere else would ship),
+// and must stay dev-only: a copy that a package the api runs comes to need would
+// be deleted, and gogocash-api would die on boot with MODULE_NOT_FOUND.
+test("Dockerfile > api > the build stage deletes every oxlint-tsgolint copy, after the build (#7420)", () => {
+  const copies = Object.keys(lock.packages ?? {}).filter((key) =>
+    /(?:^|\/)node_modules\/(?:oxlint-tsgolint|@oxlint-tsgolint\/[^/]+)$/.test(key),
+  );
+  assert.ok(copies.includes("node_modules/oxlint-tsgolint"), "the lockfile must hold oxlint-tsgolint");
+  assert.ok(copies.includes("node_modules/@oxlint-tsgolint/linux-x64"), "and the platform package the image installs");
+  const dockerfile = apiDockerfile();
+  const run = dockerfile
+    .replace(/\\\n/g, " ")
+    .split("\n")
+    .find((line) => /^RUN rm -rf /.test(line) && line.includes("/app/node_modules/oxlint-tsgolint"));
+  assert.ok(run, "apps/api/Dockerfile has no RUN rm -rf line for oxlint-tsgolint");
+  const folders = [...run.matchAll(/\/app\/(\S+)/g)].map((match) => match[1]);
+  for (const key of copies) {
+    assert.ok(
+      folders.some((folder) => key === folder || key.startsWith(`${folder}/`)),
+      `${key} sits in no folder the prune deletes, so the api image would ship it`,
+    );
+    assert.equal(lock.packages[key].dev, true, `${key} is no longer dev-only, so the prune would delete a package the api needs`);
+  }
+  const prune = dockerfile.search(/^RUN rm -rf \/app\/node_modules\/oxlint-tsgolint /m);
+  assert.ok(prune > apiBuildLineIndex(dockerfile), "after the build");
   assert.ok(prune < dockerfile.indexOf("# ── Stage 2"), "in the build stage");
 });
 

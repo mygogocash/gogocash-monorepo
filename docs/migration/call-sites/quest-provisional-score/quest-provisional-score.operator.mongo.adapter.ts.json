@@ -1,11 +1,21 @@
 {
   "file": "quest-provisional-score/quest-provisional-score.operator.mongo.adapter.ts",
   "module": "quest-provisional-score",
-  "calls": 1,
-  "inTransaction": 1,
+  "calls": 3,
+  "inTransaction": 3,
   "moved": true,
   "locked": false,
   "models": [
+    {
+      "model": "Conversion",
+      "calls": 1,
+      "passingSession": 1
+    },
+    {
+      "model": "Quest",
+      "calls": 1,
+      "passingSession": 1
+    },
     {
       "model": "QuestUserScoreProjection",
       "calls": 1,
