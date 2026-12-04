@@ -1,0 +1,5 @@
+# A service that gains a port needs that port in every hand-built spec module, real-MongoDB specs included
+
+- Lesson: When a service starts injecting a port, search every spec that builds its own Nest module and lists the service by hand (`grep -rl "<Service>" apps/api/src --include='*.spec.ts'`), and add the port's provider next to the service in each one, the real-MongoDB specs (`*.mongo.spec.ts`) too. CI does not run the real-MongoDB specs, so a missing provider there stays red on `main` unseen until someone runs `npm run test:mongo -w gogocash-api`. Run that sweep, or at least the specs that list the service, before the PR that adds the port merges.
+- Why: #7389 made `AdminActivityService` depend on `AdminActivityPort`, provided in production by `ADMIN_ACTIVITY_PORT_PROVIDER`. Four recorded real-MongoDB specs (wallets, point service, support inbox p10a, withdraw member A) list the service by hand and failed at boot with "Nest can't resolve dependencies of the AdminActivityService": 377 tests, none of which reached an assertion. The unit and CI suites were green, so nothing flagged it.
+- Source: #7389 (#6402 Part 3, PR B).
