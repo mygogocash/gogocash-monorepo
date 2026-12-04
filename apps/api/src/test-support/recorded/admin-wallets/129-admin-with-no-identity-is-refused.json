@@ -1,0 +1,46 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/wallets/640511000000000000000001/adjust",
+    "headers": {
+      "idempotency-key": "step-key-0001"
+    },
+    "body": {
+      "type": "credit",
+      "amount": 1,
+      "currency": "THB",
+      "reason": "Synthetic reason the admin typed"
+    }
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "190",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"be-Kz/DurIORVbAW5j7TYm/o+lLJOk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "Your admin session is missing an identity. Please sign in again.",
+      "timestamp": "2099-11-15T07:09:00.000Z",
+      "path": "/admin/wallets/640511000000000000000001/adjust"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "balance_reads": [],
+    "commands": [],
+    "payout_records": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/wallets/640511000000000000000001/adjust -> 401: Your admin session is missing an identity. Please sign in again.",
+          "UnauthorizedException: Your admin session is missing an identity. Please sign in again."
+        ]
+      }
+    ]
+  }
+}

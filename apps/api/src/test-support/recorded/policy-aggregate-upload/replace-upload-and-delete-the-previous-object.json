@@ -1,0 +1,1536 @@
+{
+  "call": {
+    "dto": {
+      "request_key": "recorded-category-replacement",
+      "category_id": "6af93c50060406020d000001",
+      "category_name": "Recorded Travel",
+      "icon_key": "travel",
+      "policy": "{\"category_id\":\"6af93c50060406020d000001\",\"terms\":{\"primary_locale\":\"en\",\"translations\":{\"en\":\"Recorded terms\"}},\"banner\":{\"primary_locale\":\"en\",\"translations\":{\"en\":\"Recorded banner\"}}}"
+    },
+    "banner": "replacement.png"
+  },
+  "output": {
+    "request_key": "recorded-category-replacement",
+    "category": {
+      "_id": "6af93c50060406020d000001",
+      "name": "Recorded Travel",
+      "name_normalized": "recorded travel",
+      "icon_key": "travel",
+      "lifecycle_status": "active",
+      "revision": 2,
+      "banner": "https://media.example/categories/recorded-category-replacement/00000000-0000-4000-8000-000000000002/replacement.png",
+      "banner_asset": {
+        "provider": "r2",
+        "ownership": "command-owned",
+        "owner_key": "recorded-category-replacement",
+        "owner_attempt_token": "00000000-0000-4000-8000-000000000002",
+        "url": "https://media.example/categories/recorded-category-replacement/00000000-0000-4000-8000-000000000002/replacement.png",
+        "bucket": "recorded-media",
+        "object_key": "categories/recorded-category-replacement/00000000-0000-4000-8000-000000000002/replacement.png",
+        "sha256": "9e386a2d7b5562cebc160f82dc64426a175f4a82b397ce87a2d51328194e267c",
+        "original_name": "replacement.png",
+        "content_type": "image/png",
+        "uploaded_at": "2026-11-15T05:00:00.000Z"
+      },
+      "createdAt": "2026-11-15T05:00:00.000Z",
+      "updatedAt": "2026-11-15T05:00:00.000Z",
+      "__v": 0
+    },
+    "policy": {
+      "_id": "6716a7a0d7bfbd18e6b31732",
+      "category_id": "6af93c50060406020d000001",
+      "__v": 0,
+      "banner": {
+        "primary_locale": "en",
+        "translations": {
+          "en": "Recorded banner"
+        }
+      },
+      "createdAt": "2026-11-15T05:00:00.000Z",
+      "terms": {
+        "primary_locale": "en",
+        "translations": {
+          "en": "Recorded terms"
+        }
+      },
+      "updatedAt": "2026-11-15T05:00:00.000Z"
+    }
+  },
+  "effects": {
+    "categories": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "6af93c50060406020d000001"
+          },
+          "name": "Recorded Travel",
+          "name_normalized": "recorded travel",
+          "icon_key": "travel",
+          "lifecycle_status": "active",
+          "revision": 2,
+          "banner": "https://media.example/categories/recorded-category-replacement/00000000-0000-4000-8000-000000000002/replacement.png",
+          "banner_asset": {
+            "provider": "r2",
+            "ownership": "command-owned",
+            "owner_key": "recorded-category-replacement",
+            "owner_attempt_token": "00000000-0000-4000-8000-000000000002",
+            "url": "https://media.example/categories/recorded-category-replacement/00000000-0000-4000-8000-000000000002/replacement.png",
+            "bucket": "recorded-media",
+            "object_key": "categories/recorded-category-replacement/00000000-0000-4000-8000-000000000002/replacement.png",
+            "sha256": "9e386a2d7b5562cebc160f82dc64426a175f4a82b397ce87a2d51328194e267c",
+            "original_name": "replacement.png",
+            "content_type": "image/png",
+            "uploaded_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "policies": [],
+    "policy_category_sources": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "063ba52513dfd0f2569cd8d4"
+          },
+          "source_key": "recorded travel",
+          "category_id": {
+            "$oid": "6af93c50060406020d000001"
+          },
+          "source": "policy-admin",
+          "active": true,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "request_key": "recorded-category-replacement",
+          "revision": 1,
+          "tombstoned": false,
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "policy_lifecycle_commands": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c50060406020d000004"
+          },
+          "request_key": "recorded-category-replacement",
+          "payload_hash": "13962b8a68e6d4c4fa4ccaf8eae766f4e74b5ec8e33a4ebaa9a08e3e9309081a",
+          "category_id": {
+            "$oid": "6af93c50060406020d000001"
+          },
+          "operation": "aggregate-save",
+          "status": "committed",
+          "attempt_token": "00000000-0000-4000-8000-000000000002",
+          "attempts": 1,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "planned_asset": {
+            "provider": "r2",
+            "ownership": "command-owned",
+            "owner_key": "recorded-category-replacement",
+            "owner_attempt_token": "00000000-0000-4000-8000-000000000002",
+            "url": "https://media.example/categories/recorded-category-replacement/00000000-0000-4000-8000-000000000002/replacement.png",
+            "bucket": "recorded-media",
+            "object_key": "categories/recorded-category-replacement/00000000-0000-4000-8000-000000000002/replacement.png",
+            "sha256": "9e386a2d7b5562cebc160f82dc64426a175f4a82b397ce87a2d51328194e267c",
+            "original_name": "replacement.png",
+            "content_type": "image/png",
+            "uploaded_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "upload_state": "confirmed",
+          "response": {
+            "request_key": "recorded-category-replacement",
+            "category": {
+              "_id": "6af93c50060406020d000001",
+              "name": "Recorded Travel",
+              "name_normalized": "recorded travel",
+              "icon_key": "travel",
+              "lifecycle_status": "active",
+              "revision": 2,
+              "banner": "https://media.example/categories/recorded-category-replacement/00000000-0000-4000-8000-000000000002/replacement.png",
+              "banner_asset": {
+                "provider": "r2",
+                "ownership": "command-owned",
+                "owner_key": "recorded-category-replacement",
+                "owner_attempt_token": "00000000-0000-4000-8000-000000000002",
+                "url": "https://media.example/categories/recorded-category-replacement/00000000-0000-4000-8000-000000000002/replacement.png",
+                "bucket": "recorded-media",
+                "object_key": "categories/recorded-category-replacement/00000000-0000-4000-8000-000000000002/replacement.png",
+                "sha256": "9e386a2d7b5562cebc160f82dc64426a175f4a82b397ce87a2d51328194e267c",
+                "original_name": "replacement.png",
+                "content_type": "image/png",
+                "uploaded_at": {
+                  "$date": "2026-11-15T05:00:00.000Z"
+                }
+              },
+              "createdAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              },
+              "updatedAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              }
+            },
+            "policy": {
+              "_id": "6716a7a0d7bfbd18e6b31732",
+              "category_id": "6af93c50060406020d000001",
+              "banner": {
+                "primary_locale": "en",
+                "translations": {
+                  "en": "Recorded banner"
+                }
+              },
+              "createdAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              },
+              "terms": {
+                "primary_locale": "en",
+                "translations": {
+                  "en": "Recorded terms"
+                }
+              },
+              "updatedAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              }
+            }
+          }
+        }
+      }
+    ],
+    "policy_integrity_states": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646213000000000000000001"
+          },
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2,
+          "write_epoch": 10,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "policy_media_asset_registry": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "aa165a39f04a5d0de055795f"
+          },
+          "object_key": "categories/recorded-category-replacement/00000000-0000-4000-8000-000000000002/replacement.png",
+          "content_type": "image/png",
+          "bucket": "recorded-media",
+          "owner_key": "recorded-category-replacement",
+          "state": "active",
+          "owner_attempt_token": "00000000-0000-4000-8000-000000000002",
+          "url_hash": "4b4d8d3f64a6fb235c1a9d1e9a265d925743aee66c4be6eaa11f2ce637d67414",
+          "url": "https://media.example/categories/recorded-category-replacement/00000000-0000-4000-8000-000000000002/replacement.png",
+          "ownership": "command-owned",
+          "content_sha256": "9e386a2d7b5562cebc160f82dc64426a175f4a82b397ce87a2d51328194e267c",
+          "original_name": "replacement.png",
+          "provider": "r2",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "revision": 2,
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "898c1255be7b9889be4e1b00"
+          },
+          "url_hash": "c28c16705e006044e7032cadf5fd505e7bc44b870669bf34b33851e7b4398a13",
+          "content_sha256": "905686670a4100ffa20ea620bc39d698a9335c2eaf91768497b517e0b024cf7c",
+          "ownership": "command-owned",
+          "original_name": "default.png",
+          "provider": "r2",
+          "object_key": "categories/recorded-category-upload/00000000-0000-4000-8000-000000000001/default.png",
+          "owner_key": "recorded-category-upload",
+          "bucket": "recorded-media",
+          "content_type": "image/png",
+          "state": "deleted",
+          "owner_attempt_token": "00000000-0000-4000-8000-000000000001",
+          "url": "https://media.example/categories/recorded-category-upload/00000000-0000-4000-8000-000000000001/default.png",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "revision": 4,
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "deleting_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "deleted_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "policy_media_cleanup": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "62c75ba0881d59cfcffc04c4"
+          },
+          "attempt_token": "00000000-0000-4000-8000-000000000002",
+          "asset": {
+            "provider": "r2",
+            "ownership": "command-owned",
+            "owner_key": "recorded-category-upload",
+            "owner_attempt_token": "00000000-0000-4000-8000-000000000001",
+            "url": "https://media.example/categories/recorded-category-upload/00000000-0000-4000-8000-000000000001/default.png",
+            "bucket": "recorded-media",
+            "object_key": "categories/recorded-category-upload/00000000-0000-4000-8000-000000000001/default.png",
+            "sha256": "905686670a4100ffa20ea620bc39d698a9335c2eaf91768497b517e0b024cf7c",
+            "original_name": "default.png",
+            "content_type": "image/png"
+          },
+          "payload_hash": "13962b8a68e6d4c4fa4ccaf8eae766f4e74b5ec8e33a4ebaa9a08e3e9309081a",
+          "request_key": "recorded-category-replacement",
+          "reason": "replaced-after-commit",
+          "attempts": 1,
+          "category_id": {
+            "$oid": "6af93c50060406020d000001"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "owner_id": {
+            "$oid": "6af93c50060406020d000001"
+          },
+          "owner_type": "category",
+          "reconciliation_required": false,
+          "status": "deleted",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "deleted_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "timeline": [
+      {
+        "op": "find",
+        "collection": "policy_lifecycle_commands",
+        "filter": {
+          "request_key": {
+            "$eq": "recorded-category-replacement"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "transaction": "outside"
+      },
+      {
+        "op": "find",
+        "collection": "policy_category_sources",
+        "filter": {
+          "source_key": "recorded travel",
+          "tombstoned": true
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "transaction": "outside"
+      },
+      {
+        "op": "find",
+        "collection": "policy_category_sources",
+        "filter": {
+          "source_key": "recorded travel",
+          "active": true,
+          "category_id": {
+            "$ne": {
+              "$oid": "6af93c50060406020d000001"
+            }
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "transaction": "outside"
+      },
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "$or": [
+            {
+              "lifecycle_status": "active"
+            },
+            {
+              "lifecycle_status": {
+                "$exists": false
+              }
+            }
+          ],
+          "name_normalized": "recorded travel",
+          "_id": {
+            "$ne": {
+              "$oid": "6af93c50060406020d000001"
+            }
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "transaction": "outside"
+      },
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "$or": [
+            {
+              "lifecycle_status": "active"
+            },
+            {
+              "lifecycle_status": {
+                "$exists": false
+              }
+            }
+          ],
+          "_id": {
+            "$oid": "6af93c50060406020d000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "transaction": "outside"
+      },
+      {
+        "op": "find",
+        "collection": "policies",
+        "filter": {
+          "category_id": {
+            "$oid": "6af93c50060406020d000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "transaction": "outside"
+      },
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "$or": [
+            {
+              "lifecycle_status": "active"
+            },
+            {
+              "lifecycle_status": {
+                "$exists": false
+              }
+            }
+          ],
+          "name_normalized": {
+            "$exists": false
+          },
+          "_id": {
+            "$ne": {
+              "$oid": "6af93c50060406020d000001"
+            }
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "name": 1
+        },
+        "transaction": "outside"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "transaction": "start"
+      },
+      {
+        "op": "find",
+        "collection": "policy_lifecycle_commands",
+        "filter": {
+          "request_key": {
+            "$eq": "recorded-category-replacement"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "transaction": "inside"
+      },
+      {
+        "op": "insert",
+        "collection": "policy_lifecycle_commands",
+        "document": {
+          "request_key": "recorded-category-replacement",
+          "payload_hash": "13962b8a68e6d4c4fa4ccaf8eae766f4e74b5ec8e33a4ebaa9a08e3e9309081a",
+          "category_id": {
+            "$oid": "6af93c50060406020d000001"
+          },
+          "operation": "aggregate-save",
+          "status": "processing",
+          "attempt_token": "00000000-0000-4000-8000-000000000002",
+          "lease_expires_at": {
+            "$date": "2026-11-15T05:02:00.000Z"
+          },
+          "attempts": 1,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "__v": 0
+        },
+        "transaction": "inside"
+      },
+      {
+        "op": "commitTransaction"
+      },
+      {
+        "op": "prepare",
+        "openTransactions": 0,
+        "folder": "categories",
+        "ownerKey": "recorded-category-replacement",
+        "attempt": "00000000-0000-4000-8000-000000000002",
+        "name": "replacement.png"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "transaction": "start"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_lifecycle_commands",
+        "filter": {
+          "request_key": "recorded-category-replacement",
+          "payload_hash": "13962b8a68e6d4c4fa4ccaf8eae766f4e74b5ec8e33a4ebaa9a08e3e9309081a",
+          "attempt_token": "00000000-0000-4000-8000-000000000002",
+          "status": "processing",
+          "planned_asset.object_key": {
+            "$exists": false
+          },
+          "upload_state": {
+            "$exists": false
+          }
+        },
+        "update": {
+          "$set": {
+            "planned_asset": {
+              "provider": "r2",
+              "ownership": "command-owned",
+              "owner_key": "recorded-category-replacement",
+              "owner_attempt_token": "00000000-0000-4000-8000-000000000002",
+              "url": "https://media.example/categories/recorded-category-replacement/00000000-0000-4000-8000-000000000002/replacement.png",
+              "bucket": "recorded-media",
+              "object_key": "categories/recorded-category-replacement/00000000-0000-4000-8000-000000000002/replacement.png",
+              "sha256": "9e386a2d7b5562cebc160f82dc64426a175f4a82b397ce87a2d51328194e267c",
+              "original_name": "replacement.png",
+              "content_type": "image/png",
+              "uploaded_at": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              }
+            },
+            "upload_state": "planned",
+            "lease_expires_at": {
+              "$date": "2026-11-15T05:02:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "transaction": "inside"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_media_asset_registry",
+        "filter": {
+          "url_hash": "4b4d8d3f64a6fb235c1a9d1e9a265d925743aee66c4be6eaa11f2ce637d67414",
+          "url": "https://media.example/categories/recorded-category-replacement/00000000-0000-4000-8000-000000000002/replacement.png",
+          "provider": "r2",
+          "ownership": "command-owned",
+          "owner_key": "recorded-category-replacement",
+          "owner_attempt_token": "00000000-0000-4000-8000-000000000002",
+          "bucket": "recorded-media",
+          "object_key": "categories/recorded-category-replacement/00000000-0000-4000-8000-000000000002/replacement.png",
+          "content_sha256": "9e386a2d7b5562cebc160f82dc64426a175f4a82b397ce87a2d51328194e267c",
+          "original_name": "replacement.png",
+          "content_type": "image/png",
+          "state": "active"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "revision": 1
+          },
+          "$setOnInsert": {
+            "_id": {
+              "$oid": "aa165a39f04a5d0de055795f"
+            },
+            "url_hash": "4b4d8d3f64a6fb235c1a9d1e9a265d925743aee66c4be6eaa11f2ce637d67414",
+            "url": "https://media.example/categories/recorded-category-replacement/00000000-0000-4000-8000-000000000002/replacement.png",
+            "provider": "r2",
+            "ownership": "command-owned",
+            "owner_key": "recorded-category-replacement",
+            "owner_attempt_token": "00000000-0000-4000-8000-000000000002",
+            "bucket": "recorded-media",
+            "object_key": "categories/recorded-category-replacement/00000000-0000-4000-8000-000000000002/replacement.png",
+            "content_sha256": "9e386a2d7b5562cebc160f82dc64426a175f4a82b397ce87a2d51328194e267c",
+            "original_name": "replacement.png",
+            "content_type": "image/png",
+            "state": "active",
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          }
+        },
+        "upsert": true,
+        "new": true,
+        "transaction": "inside"
+      },
+      {
+        "op": "commitTransaction"
+      },
+      {
+        "op": "put",
+        "openTransactions": 0,
+        "objectKey": "categories/recorded-category-replacement/00000000-0000-4000-8000-000000000002/replacement.png",
+        "timeout": 30000
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "transaction": "start"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_lifecycle_commands",
+        "filter": {
+          "request_key": "recorded-category-replacement",
+          "payload_hash": "13962b8a68e6d4c4fa4ccaf8eae766f4e74b5ec8e33a4ebaa9a08e3e9309081a",
+          "attempt_token": "00000000-0000-4000-8000-000000000002",
+          "status": "processing",
+          "upload_state": "planned",
+          "planned_asset.object_key": "categories/recorded-category-replacement/00000000-0000-4000-8000-000000000002/replacement.png"
+        },
+        "update": {
+          "$set": {
+            "upload_state": "confirmed",
+            "lease_expires_at": {
+              "$date": "2026-11-15T05:02:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "transaction": "inside"
+      },
+      {
+        "op": "commitTransaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "transaction": "start"
+      },
+      {
+        "op": "find",
+        "collection": "policy_lifecycle_commands",
+        "filter": {
+          "request_key": "recorded-category-replacement",
+          "payload_hash": "13962b8a68e6d4c4fa4ccaf8eae766f4e74b5ec8e33a4ebaa9a08e3e9309081a",
+          "attempt_token": "00000000-0000-4000-8000-000000000002",
+          "status": "processing",
+          "upload_state": "confirmed",
+          "planned_asset.object_key": "categories/recorded-category-replacement/00000000-0000-4000-8000-000000000002/replacement.png"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "transaction": "inside"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_media_asset_registry",
+        "filter": {
+          "url_hash": "4b4d8d3f64a6fb235c1a9d1e9a265d925743aee66c4be6eaa11f2ce637d67414",
+          "url": "https://media.example/categories/recorded-category-replacement/00000000-0000-4000-8000-000000000002/replacement.png",
+          "state": "active"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "revision": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "transaction": "inside"
+      },
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "$or": [
+            {
+              "lifecycle_status": "active"
+            },
+            {
+              "lifecycle_status": {
+                "$exists": false
+              }
+            }
+          ],
+          "_id": {
+            "$oid": "6af93c50060406020d000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "transaction": "inside"
+      },
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "$or": [
+            {
+              "lifecycle_status": "active"
+            },
+            {
+              "lifecycle_status": {
+                "$exists": false
+              }
+            }
+          ],
+          "name_normalized": "recorded travel",
+          "_id": {
+            "$ne": {
+              "$oid": "6af93c50060406020d000001"
+            }
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "transaction": "inside"
+      },
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "$or": [
+            {
+              "lifecycle_status": "active"
+            },
+            {
+              "lifecycle_status": {
+                "$exists": false
+              }
+            }
+          ],
+          "name_normalized": {
+            "$exists": false
+          },
+          "_id": {
+            "$ne": {
+              "$oid": "6af93c50060406020d000001"
+            }
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "name": 1
+        },
+        "transaction": "inside"
+      },
+      {
+        "op": "find",
+        "collection": "policy_category_sources",
+        "filter": {
+          "source_key": "recorded travel",
+          "tombstoned": true
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "transaction": "inside"
+      },
+      {
+        "op": "find",
+        "collection": "policy_category_sources",
+        "filter": {
+          "source_key": "recorded travel",
+          "active": true,
+          "category_id": {
+            "$ne": {
+              "$oid": "6af93c50060406020d000001"
+            }
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "transaction": "inside"
+      },
+      {
+        "op": "find",
+        "collection": "policies",
+        "filter": {
+          "category_id": {
+            "$oid": "6af93c50060406020d000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "transaction": "inside"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "categories",
+        "filter": {
+          "$or": [
+            {
+              "lifecycle_status": "active"
+            },
+            {
+              "lifecycle_status": {
+                "$exists": false
+              }
+            }
+          ],
+          "_id": {
+            "$oid": "6af93c50060406020d000001"
+          }
+        },
+        "update": {
+          "$inc": {
+            "revision": 1
+          },
+          "$set": {
+            "name": "Recorded Travel",
+            "name_normalized": "recorded travel",
+            "icon_key": "travel",
+            "lifecycle_status": "active",
+            "banner": "https://media.example/categories/recorded-category-replacement/00000000-0000-4000-8000-000000000002/replacement.png",
+            "banner_asset": {
+              "provider": "r2",
+              "ownership": "command-owned",
+              "owner_key": "recorded-category-replacement",
+              "owner_attempt_token": "00000000-0000-4000-8000-000000000002",
+              "url": "https://media.example/categories/recorded-category-replacement/00000000-0000-4000-8000-000000000002/replacement.png",
+              "bucket": "recorded-media",
+              "object_key": "categories/recorded-category-replacement/00000000-0000-4000-8000-000000000002/replacement.png",
+              "sha256": "9e386a2d7b5562cebc160f82dc64426a175f4a82b397ce87a2d51328194e267c",
+              "original_name": "replacement.png",
+              "content_type": "image/png",
+              "uploaded_at": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              }
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "transaction": "inside"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policies",
+        "filter": {
+          "category_id": {
+            "$oid": "6af93c50060406020d000001"
+          }
+        },
+        "update": {
+          "$setOnInsert": {
+            "_id": {
+              "$oid": "6716a7a0d7bfbd18e6b31732"
+            },
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          },
+          "$set": {
+            "banner": {
+              "primary_locale": "en",
+              "translations": {
+                "en": "Recorded banner"
+              }
+            },
+            "terms": {
+              "primary_locale": "en",
+              "translations": {
+                "en": "Recorded terms"
+              }
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "new": true,
+        "transaction": "inside"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_category_sources",
+        "filter": {
+          "category_id": {
+            "$oid": "6af93c50060406020d000001"
+          },
+          "source": "policy-admin",
+          "source_key": "recorded travel"
+        },
+        "update": {
+          "$setOnInsert": {
+            "_id": {
+              "$oid": "063ba52513dfd0f2569cd8d4"
+            },
+            "category_id": {
+              "$oid": "6af93c50060406020d000001"
+            },
+            "source": "policy-admin",
+            "source_key": "recorded travel",
+            "tombstoned": false,
+            "revision": 1,
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          },
+          "$set": {
+            "request_key": "recorded-category-replacement",
+            "active": true,
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "new": true,
+        "transaction": "inside"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_media_cleanup",
+        "filter": {
+          "request_key": {
+            "$eq": "recorded-category-replacement"
+          },
+          "payload_hash": {
+            "$eq": "13962b8a68e6d4c4fa4ccaf8eae766f4e74b5ec8e33a4ebaa9a08e3e9309081a"
+          },
+          "attempt_token": {
+            "$eq": "00000000-0000-4000-8000-000000000002"
+          },
+          "reason": {
+            "$eq": "replaced-after-commit"
+          },
+          "asset.object_key": {
+            "$eq": "categories/recorded-category-upload/00000000-0000-4000-8000-000000000001/default.png"
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "_id": {
+              "$oid": "62c75ba0881d59cfcffc04c4"
+            },
+            "owner_type": "category",
+            "owner_id": {
+              "$oid": "6af93c50060406020d000001"
+            },
+            "category_id": {
+              "$oid": "6af93c50060406020d000001"
+            },
+            "request_key": "recorded-category-replacement",
+            "payload_hash": "13962b8a68e6d4c4fa4ccaf8eae766f4e74b5ec8e33a4ebaa9a08e3e9309081a",
+            "attempt_token": "00000000-0000-4000-8000-000000000002",
+            "reason": "replaced-after-commit",
+            "asset": {
+              "provider": "r2",
+              "ownership": "command-owned",
+              "owner_key": "recorded-category-upload",
+              "owner_attempt_token": "00000000-0000-4000-8000-000000000001",
+              "url": "https://media.example/categories/recorded-category-upload/00000000-0000-4000-8000-000000000001/default.png",
+              "bucket": "recorded-media",
+              "object_key": "categories/recorded-category-upload/00000000-0000-4000-8000-000000000001/default.png",
+              "sha256": "905686670a4100ffa20ea620bc39d698a9335c2eaf91768497b517e0b024cf7c",
+              "original_name": "default.png",
+              "content_type": "image/png"
+            },
+            "status": "pending",
+            "attempts": 0,
+            "reconciliation_required": false,
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          }
+        },
+        "upsert": true,
+        "new": true,
+        "transaction": "inside"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_lifecycle_commands",
+        "filter": {
+          "request_key": "recorded-category-replacement",
+          "payload_hash": "13962b8a68e6d4c4fa4ccaf8eae766f4e74b5ec8e33a4ebaa9a08e3e9309081a",
+          "attempt_token": "00000000-0000-4000-8000-000000000002",
+          "status": "processing",
+          "upload_state": "confirmed",
+          "planned_asset.object_key": "categories/recorded-category-replacement/00000000-0000-4000-8000-000000000002/replacement.png"
+        },
+        "update": {
+          "$unset": {
+            "lease_expires_at": 1,
+            "compensation_token": 1,
+            "compensation_claimed_at": 1,
+            "last_error": 1
+          },
+          "$set": {
+            "status": "committed",
+            "response": {
+              "request_key": "recorded-category-replacement",
+              "category": {
+                "_id": "6af93c50060406020d000001",
+                "name": "Recorded Travel",
+                "name_normalized": "recorded travel",
+                "icon_key": "travel",
+                "lifecycle_status": "active",
+                "revision": 2,
+                "banner": "https://media.example/categories/recorded-category-replacement/00000000-0000-4000-8000-000000000002/replacement.png",
+                "banner_asset": {
+                  "provider": "r2",
+                  "ownership": "command-owned",
+                  "owner_key": "recorded-category-replacement",
+                  "owner_attempt_token": "00000000-0000-4000-8000-000000000002",
+                  "url": "https://media.example/categories/recorded-category-replacement/00000000-0000-4000-8000-000000000002/replacement.png",
+                  "bucket": "recorded-media",
+                  "object_key": "categories/recorded-category-replacement/00000000-0000-4000-8000-000000000002/replacement.png",
+                  "sha256": "9e386a2d7b5562cebc160f82dc64426a175f4a82b397ce87a2d51328194e267c",
+                  "original_name": "replacement.png",
+                  "content_type": "image/png",
+                  "uploaded_at": {
+                    "$date": "2026-11-15T05:00:00.000Z"
+                  }
+                },
+                "createdAt": {
+                  "$date": "2026-11-15T05:00:00.000Z"
+                },
+                "updatedAt": {
+                  "$date": "2026-11-15T05:00:00.000Z"
+                },
+                "__v": 0
+              },
+              "policy": {
+                "_id": "6716a7a0d7bfbd18e6b31732",
+                "category_id": "6af93c50060406020d000001",
+                "__v": 0,
+                "banner": {
+                  "primary_locale": "en",
+                  "translations": {
+                    "en": "Recorded banner"
+                  }
+                },
+                "createdAt": {
+                  "$date": "2026-11-15T05:00:00.000Z"
+                },
+                "terms": {
+                  "primary_locale": "en",
+                  "translations": {
+                    "en": "Recorded terms"
+                  }
+                },
+                "updatedAt": {
+                  "$date": "2026-11-15T05:00:00.000Z"
+                }
+              }
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "transaction": "inside"
+      },
+      {
+        "op": "commitTransaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_media_cleanup",
+        "filter": {
+          "request_key": {
+            "$eq": "recorded-category-replacement"
+          },
+          "status": "pending",
+          "reconciliation_required": {
+            "$ne": true
+          },
+          "reason": {
+            "$in": [
+              "precommit-failure",
+              "replaced-after-commit",
+              "retired-purge",
+              "content-delete",
+              "category-purge",
+              "legacy-category-replaced",
+              "offer-replaced"
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "transaction": "outside"
+      },
+      {
+        "op": "find",
+        "collection": "policy_lifecycle_commands",
+        "filter": {
+          "request_key": "recorded-category-upload",
+          "attempt_token": "00000000-0000-4000-8000-000000000001",
+          "status": "committed",
+          "planned_asset.owner_key": "recorded-category-upload",
+          "planned_asset.owner_attempt_token": "00000000-0000-4000-8000-000000000001",
+          "planned_asset.object_key": "categories/recorded-category-upload/00000000-0000-4000-8000-000000000001/default.png",
+          "planned_asset.url": "https://media.example/categories/recorded-category-upload/00000000-0000-4000-8000-000000000001/default.png",
+          "planned_asset.sha256": "905686670a4100ffa20ea620bc39d698a9335c2eaf91768497b517e0b024cf7c"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "transaction": "outside"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "transaction": "start"
+      },
+      {
+        "op": "find",
+        "collection": "policy_media_cleanup",
+        "filter": {
+          "_id": {
+            "$oid": "62c75ba0881d59cfcffc04c4"
+          },
+          "request_key": "recorded-category-replacement",
+          "payload_hash": "13962b8a68e6d4c4fa4ccaf8eae766f4e74b5ec8e33a4ebaa9a08e3e9309081a",
+          "attempt_token": "00000000-0000-4000-8000-000000000002",
+          "reason": "replaced-after-commit",
+          "status": "pending",
+          "asset.object_key": "categories/recorded-category-upload/00000000-0000-4000-8000-000000000001/default.png",
+          "asset.url": "https://media.example/categories/recorded-category-upload/00000000-0000-4000-8000-000000000001/default.png",
+          "asset.sha256": "905686670a4100ffa20ea620bc39d698a9335c2eaf91768497b517e0b024cf7c"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "transaction": "inside"
+      },
+      {
+        "op": "find",
+        "collection": "policy_media_asset_registry",
+        "filter": {
+          "url_hash": "c28c16705e006044e7032cadf5fd505e7bc44b870669bf34b33851e7b4398a13"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "transaction": "inside"
+      },
+      {
+        "op": "aggregate",
+        "collection": "categories",
+        "pipeline": [
+          {
+            "$match": {
+              "$or": [
+                {
+                  "image": "https://media.example/categories/recorded-category-upload/00000000-0000-4000-8000-000000000001/default.png"
+                },
+                {
+                  "banner": "https://media.example/categories/recorded-category-upload/00000000-0000-4000-8000-000000000001/default.png"
+                },
+                {
+                  "image_asset.url": "https://media.example/categories/recorded-category-upload/00000000-0000-4000-8000-000000000001/default.png"
+                },
+                {
+                  "banner_asset.url": "https://media.example/categories/recorded-category-upload/00000000-0000-4000-8000-000000000001/default.png"
+                }
+              ]
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "transaction": "inside"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_media_asset_registry",
+        "filter": {
+          "$or": [
+            {
+              "state": "active"
+            },
+            {
+              "state": "deleting",
+              "$or": [
+                {
+                  "delete_token": {
+                    "$exists": false
+                  }
+                },
+                {
+                  "delete_lease_expires_at": {
+                    "$exists": false
+                  }
+                },
+                {
+                  "delete_lease_expires_at": {
+                    "$lte": {
+                      "$date": "2026-11-15T05:00:00.000Z"
+                    }
+                  }
+                }
+              ]
+            }
+          ],
+          "_id": {
+            "$oid": "898c1255be7b9889be4e1b00"
+          },
+          "url_hash": "c28c16705e006044e7032cadf5fd505e7bc44b870669bf34b33851e7b4398a13",
+          "url": "https://media.example/categories/recorded-category-upload/00000000-0000-4000-8000-000000000001/default.png",
+          "revision": 2
+        },
+        "update": {
+          "$inc": {
+            "revision": 1
+          },
+          "$unset": {
+            "deleted_at": 1,
+            "last_error": 1,
+            "last_failure_at": 1
+          },
+          "$set": {
+            "state": "deleting",
+            "delete_token": "00000000-0000-4000-8000-000000000003",
+            "delete_lease_expires_at": {
+              "$date": "2026-11-15T05:01:00.000Z"
+            },
+            "deleting_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "transaction": "inside"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_media_cleanup",
+        "filter": {
+          "_id": {
+            "$oid": "62c75ba0881d59cfcffc04c4"
+          },
+          "request_key": "recorded-category-replacement",
+          "payload_hash": "13962b8a68e6d4c4fa4ccaf8eae766f4e74b5ec8e33a4ebaa9a08e3e9309081a",
+          "attempt_token": "00000000-0000-4000-8000-000000000002",
+          "reason": "replaced-after-commit",
+          "status": "pending",
+          "asset.object_key": "categories/recorded-category-upload/00000000-0000-4000-8000-000000000001/default.png",
+          "asset.url": "https://media.example/categories/recorded-category-upload/00000000-0000-4000-8000-000000000001/default.png",
+          "asset.sha256": "905686670a4100ffa20ea620bc39d698a9335c2eaf91768497b517e0b024cf7c"
+        },
+        "update": {
+          "$inc": {
+            "attempts": 1
+          },
+          "$set": {
+            "worker_token": "00000000-0000-4000-8000-000000000003",
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "transaction": "inside"
+      },
+      {
+        "op": "commitTransaction"
+      },
+      {
+        "op": "delete-media",
+        "openTransactions": 0,
+        "objectKey": "categories/recorded-category-upload/00000000-0000-4000-8000-000000000001/default.png"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "transaction": "start"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_media_asset_registry",
+        "filter": {
+          "url_hash": "c28c16705e006044e7032cadf5fd505e7bc44b870669bf34b33851e7b4398a13",
+          "url": "https://media.example/categories/recorded-category-upload/00000000-0000-4000-8000-000000000001/default.png",
+          "state": "deleting",
+          "delete_token": "00000000-0000-4000-8000-000000000003"
+        },
+        "update": {
+          "$inc": {
+            "revision": 1
+          },
+          "$unset": {
+            "delete_token": 1,
+            "delete_lease_expires_at": 1,
+            "last_error": 1,
+            "last_failure_at": 1
+          },
+          "$set": {
+            "state": "deleted",
+            "deleted_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "transaction": "inside"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_media_cleanup",
+        "filter": {
+          "_id": {
+            "$oid": "62c75ba0881d59cfcffc04c4"
+          },
+          "request_key": "recorded-category-replacement",
+          "payload_hash": "13962b8a68e6d4c4fa4ccaf8eae766f4e74b5ec8e33a4ebaa9a08e3e9309081a",
+          "attempt_token": "00000000-0000-4000-8000-000000000002",
+          "reason": "replaced-after-commit",
+          "status": "pending",
+          "asset.object_key": "categories/recorded-category-upload/00000000-0000-4000-8000-000000000001/default.png",
+          "asset.url": "https://media.example/categories/recorded-category-upload/00000000-0000-4000-8000-000000000001/default.png",
+          "asset.sha256": "905686670a4100ffa20ea620bc39d698a9335c2eaf91768497b517e0b024cf7c",
+          "worker_token": "00000000-0000-4000-8000-000000000003"
+        },
+        "update": {
+          "$unset": {
+            "worker_token": 1,
+            "lease_expires_at": 1,
+            "last_error": 1
+          },
+          "$set": {
+            "status": "deleted",
+            "deleted_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "reconciliation_required": false,
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "transaction": "inside"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ]
+  }
+}

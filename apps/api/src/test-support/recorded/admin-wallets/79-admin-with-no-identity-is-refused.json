@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/wallets/640511000000000000000001/freeze",
+    "body": {
+      "reason": "Synthetic chargeback"
+    }
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "190",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"be-/SdRNy5IhdcGmPXdMhPrt8iSZCs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "Your admin session is missing an identity. Please sign in again.",
+      "timestamp": "2099-11-15T06:19:00.000Z",
+      "path": "/admin/wallets/640511000000000000000001/freeze"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "balance_reads": [],
+    "commands": [],
+    "payout_records": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/wallets/640511000000000000000001/freeze -> 401: Your admin session is missing an identity. Please sign in again.",
+          "UnauthorizedException: Your admin session is missing an identity. Please sign in again."
+        ]
+      }
+    ]
+  }
+}

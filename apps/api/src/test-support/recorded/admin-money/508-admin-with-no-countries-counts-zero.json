@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/conversion-all/summary"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "119",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"77-xsQuWk2BJ/CvA3RxfDJCfuDzHkk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "summary": {
+        "counts": {
+          "pending": 0,
+          "approved": 0,
+          "rejected": 0
+        },
+        "totals": {},
+        "items": {},
+        "asOf": "2026-11-15T13:28:00.000Z"
+      }
+    }
+  },
+  "effects": {
+    "wire": [],
+    "ordered": "not kept: a read route starts its reads together",
+    "rows": {},
+    "activity": [],
+    "media": [],
+    "outside": [],
+    "fx": [],
+    "logs": [],
+    "failures": []
+  }
+}

@@ -1,0 +1,89 @@
+{
+  "call": {
+    "service": "EvmChainReceiptVerifier",
+    "method": "verify",
+    "input": {
+      "partner_key": "minipay",
+      "event_id": "evt-second",
+      "action_key": "transfer",
+      "chain_id": 42220,
+      "tx_hash": "0xABC0000000000000000000000000000000000000000000000000000000009B01",
+      "log_index": 0,
+      "claimed_recipient": "0xfeed000000000000000000000000000000000042",
+      "chain_config": {
+        "chain_id": 42220,
+        "confirmations": 3,
+        "token_allowlist": [
+          "0xfeed000000000000000000000000000000000001"
+        ]
+      }
+    },
+    "chain": {
+      "logs": [
+        {
+          "index": 0,
+          "event": "Transfer",
+          "token": "0xfeed000000000000000000000000000000000001",
+          "from": "0xfeed000000000000000000000000000000000099",
+          "to": "0xfeed000000000000000000000000000000000042",
+          "value": "1000000"
+        }
+      ],
+      "status": 1,
+      "blockNumber": 100,
+      "head": 110,
+      "missing": false,
+      "down": null
+    },
+    "seed": [
+      {
+        "partner_key": "otherpartner",
+        "chain_id": 42220,
+        "tx_hash": "0xabc0000000000000000000000000000000000000000000000000000000009b01",
+        "log_index": 0,
+        "event_id": "evt-earlier",
+        "token_address": "0xfeed000000000000000000000000000000000001",
+        "recipient": "0xfeed000000000000000000000000000000000042",
+        "amount_minor": "1000000",
+        "confirmations": 11,
+        "createdAt": "2026-12-01T05:00:00.000Z",
+        "updatedAt": "2026-12-01T05:00:00.000Z",
+        "__v": 0
+      }
+    ],
+    "refuse": null
+  },
+  "output": {
+    "ok": false,
+    "reason": "WASH_TRANSFER",
+    "detail": "Chain log already claimed by an earlier partner receipt (duplicate claim)."
+  },
+  "effects": {
+    "logs": [],
+    "commands": [
+      {
+        "op": "insert",
+        "collection": "partner_chain_claims",
+        "document": {
+          "partner_key": "minipay",
+          "chain_id": 42220,
+          "tx_hash": "0xabc0000000000000000000000000000000000000000000000000000000009b01",
+          "log_index": 0,
+          "event_id": "evt-second",
+          "token_address": "0xfeed000000000000000000000000000000000001",
+          "recipient": "0xfeed000000000000000000000000000000000042",
+          "amount_minor": "1000000",
+          "confirmations": 11,
+          "createdAt": {
+            "$date": "2026-12-02T05:05:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-12-02T05:05:00.000Z"
+          },
+          "__v": 0
+        }
+      }
+    ],
+    "claims": []
+  }
+}

@@ -30,6 +30,7 @@ import { InvolveModule } from './involve.module';
 import { InvolveService } from './involve.service';
 import { Deeplink } from './schemas/deeplink.schema';
 import { AFFILIATE_CATALOGUE_PORT_PROVIDER } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
+import { INVOLVE_MINT_RESERVATION_PORT_PROVIDER } from './involve-mint-reservation.mongo.adapter';
 import { PartnerFeedBaseline } from 'src/affiliate/schemas/partner-feed-baseline.schema';
 
 /**
@@ -131,6 +132,8 @@ describe('InvolveReadPort and UserReadPort wiring (#6465 Parts 4, 5a and 5b)', (
           InvolveService,
           // #6398 Part 7a: InvolveService takes the catalogue port.
           AFFILIATE_CATALOGUE_PORT_PROVIDER,
+          // #6465 Part 8: InvolveService takes the mint reservation port.
+          INVOLVE_MINT_RESERVATION_PORT_PROVIDER,
           INVOLVE_STORAGE_INDEX_PORT_PROVIDER,
           INVOLVE_READ_PORT_PROVIDER,
           INVOLVE_CLICK_WRITE_PORT_PROVIDER,

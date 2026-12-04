@@ -1,0 +1,196 @@
+{
+  "call": {
+    "method": "AdminService.addManualConversion",
+    "input": {
+      "offer_id": 7002,
+      "user": "640531b00300000000000002",
+      "sale_amount": 1000,
+      "payout": 40,
+      "order_id": "SYN-ORDER-1",
+      "remark": "  Matched the partner export  ",
+      "currency": "usd"
+    },
+    "actor": {
+      "id": "recorder-admin",
+      "label": "recorder@example.invalid"
+    },
+    "access": {
+      "scope": {
+        "kind": "hq"
+      },
+      "countrySet": "all"
+    }
+  },
+  "output": {
+    "answered": {
+      "provider_conversion_id": "admin-order:153c8c9a79fa330c4caaee9ed844bc39c1c9d221180fc25f62de51766dfca974",
+      "conversion_id": -373596818481059,
+      "conversion_status": "pending",
+      "offer_name": "Synthetic Legacy 7002"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "640531b00300000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": "involve",
+          "offer_id": 7002
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "offer_name": 1,
+          "merchant_id": 1,
+          "currency": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": {
+            "$exists": false
+          },
+          "offer_id": 7002
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "offer_name": 1,
+          "merchant_id": 1,
+          "currency": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "merchant_id": 8002,
+          "adv_sub2": "SYN-ORDER-1"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "conversion_id": 1,
+          "conversion_status": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T20:06:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "conversion.create",
+          "entity_type": "conversion",
+          "entity_id": "admin-order:153c8c9a79fa330c4caaee9ed844bc39c1c9d221180fc25f62de51766dfca974",
+          "summary": "Recorded a manual USD 40 conversion for order SYN-ORDER-1",
+          "metadata": {
+            "offer_id": 7002,
+            "offer_name": "Synthetic Legacy 7002",
+            "user_id": "640531b00300000000000002",
+            "sale_amount": 1000,
+            "payout": 40,
+            "order_id": "SYN-ORDER-1"
+          },
+          "__v": 0
+        },
+        "session": "starts a transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ],
+    "rows": {
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6afa10a80604000503000001"
+            },
+            "action": "conversion.create",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "actor_type": "admin",
+            "entity_id": "admin-order:153c8c9a79fa330c4caaee9ed844bc39c1c9d221180fc25f62de51766dfca974",
+            "entity_type": "conversion",
+            "metadata": {
+              "offer_id": 7002,
+              "offer_name": "Synthetic Legacy 7002",
+              "order_id": "SYN-ORDER-1",
+              "payout": 40,
+              "sale_amount": 1000,
+              "user_id": "640531b00300000000000002"
+            },
+            "occurred_at": {
+              "$date": "2026-11-15T20:06:00.000Z"
+            },
+            "summary": "Recorded a manual USD 40 conversion for order SYN-ORDER-1"
+          }
+        }
+      ]
+    },
+    "calls": [
+      [
+        "ConversionIngestService.upsertConversion",
+        {
+          "conversion_id": -373596818481059,
+          "provider_conversion_id": "admin-order:153c8c9a79fa330c4caaee9ed844bc39c1c9d221180fc25f62de51766dfca974",
+          "provider_account": "default",
+          "source": "involve",
+          "offer_id": 7002,
+          "offer_name": "Synthetic Legacy 7002",
+          "merchant_id": 8002,
+          "aff_sub1": "user_id:640531b00300000000000002",
+          "adv_sub2": "SYN-ORDER-1",
+          "sale_amount": 1000,
+          "payout": 40,
+          "base_payout": 40,
+          "bonus_payout": 0,
+          "currency": "USD",
+          "conversion_status": "pending",
+          "datetime_conversion": "2026-11-15T20:06:00.000Z",
+          "affiliate_remarks": "Matched the partner export",
+          "raw": {
+            "source": "admin_manual",
+            "admin_actor_id": "recorder-admin",
+            "admin_actor_label": "recorder@example.invalid",
+            "remark": "Matched the partner export"
+          },
+          "admin_manual_effect_hash": "86ad66166609b3ae86da53facf91d9ff6a85deaf7def867c6cf7cbdd9b7b5022"
+        },
+        {
+          "adapter": "admin",
+          "authoritative": true,
+          "afterApplyInTransaction": "function"
+        }
+      ]
+    ],
+    "logs": [],
+    "failures": []
+  }
+}

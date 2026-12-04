@@ -1,0 +1,44 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-request-withdraw",
+    "body": {
+      "id": "6405031a0200000000000015",
+      "status": "Approved"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "222",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"de-pKeKmpFHsYOo4Nyo4afgt+GH1QY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "status must be one of the following values: pending, awaiting_payout_details, approved, paid, rejected, returned",
+      "timestamp": "2026-11-15T20:03:00.000Z",
+      "path": "/admin/update-request-withdraw"
+    }
+  },
+  "effects": {
+    "wire": [],
+    "ordered": [],
+    "rows": {},
+    "activity": [],
+    "media": [],
+    "outside": [],
+    "fx": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/update-request-withdraw -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

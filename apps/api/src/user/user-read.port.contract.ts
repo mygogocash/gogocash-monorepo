@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 
 import { expectPlainRow } from 'src/test-support/mongo-port-contract';
 
+import { describeUserReadIngestCases } from './user-read-ingest.contract-cases';
 import { describeUserReadListCases } from './user-read-0c.contract-cases';
 
 import type {
@@ -542,5 +543,6 @@ export function describeUserReadPortContract(
     });
 
     describeUserReadListCases(() => h);
+    describeUserReadIngestCases(() => h);
   });
 }

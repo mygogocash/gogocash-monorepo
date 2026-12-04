@@ -1,0 +1,76 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/wallets/640511000000000000000002/unfreeze",
+    "body": {
+      "reason": "Synthetic cleared"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "264",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"108-r3RJGo/am1bO5xLRVSwfYbbLG1E\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This account was merged into another account, so nothing was changed. Use the account it was merged into.",
+      "code": "MEMBER_ACCOUNT_MERGED",
+      "timestamp": "2099-11-15T06:23:00.000Z",
+      "path": "/admin/wallets/640511000000000000000002/unfreeze"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "balance_reads": [],
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640511000000000000000002\"}},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify users {\"findAndModify\":\"users\",\"query\":{\"_id\":{\"$oid\":\"640511000000000000000002\"},\"wallet_frozen\":true,\"merged_into_user_id\":null},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"wallet_frozen\":false,\"updatedAt\":{\"$date\":\"2099-11-15T06:23:00.000Z\"}}},\"autocommit\":false,\"startTransaction\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640511000000000000000002\"}},\"projection\":{\"_id\":1,\"merged_into_user_id\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "abortTransaction"
+    ],
+    "payout_records": [],
+    "rows": {
+      "users": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640511000000000000000002"
+            },
+            "country": "VN",
+            "createdAt": {
+              "$date": "2026-11-01T03:02:00.000Z"
+            },
+            "email": "member.two@example.invalid",
+            "id_firebase": "recorded-firebase-2",
+            "market": "VN",
+            "merged_into_user_id": {
+              "$oid": "640511000000000000000009"
+            },
+            "updatedAt": {
+              "$date": "2026-11-01T19:42:00.000Z"
+            },
+            "username": "Synthetic Two",
+            "wallet_frozen": true,
+            "wallet_frozen_at": {
+              "$date": "2026-11-01T11:20:00.000Z"
+            },
+            "wallet_frozen_by": "admin-who-froze"
+          }
+        }
+      ]
+    },
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/wallets/640511000000000000000002/unfreeze -> 409: This account was merged into another account, so nothing was changed. Use the account it was merged into.",
+          "ConflictException: This account was merged into another account, so nothing was changed. Use the account it was merged into."
+        ]
+      }
+    ]
+  }
+}

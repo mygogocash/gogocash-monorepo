@@ -1,0 +1,42 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/wallets/64051100000000000000beef/freeze",
+    "body": {
+      "reason": "Synthetic chargeback"
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "165",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a5-neZsZsx9EBpHmapYR1yuzo9HuIk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "User 64051100000000000000beef not found",
+      "timestamp": "2099-11-15T06:16:00.000Z",
+      "path": "/admin/wallets/64051100000000000000beef/freeze"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "balance_reads": [],
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64051100000000000000beef\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "payout_records": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/wallets/64051100000000000000beef/freeze -> 404: User 64051100000000000000beef not found",
+          "NotFoundException: User 64051100000000000000beef not found"
+        ]
+      }
+    ]
+  }
+}

@@ -16,6 +16,7 @@ import { QuestConversionLifecycleService } from 'src/quest-task-engine/conversio
 import { ConversionIngestService } from './conversion-ingest.service';
 import { CONVERSION_INGEST_PORT_PROVIDER } from './conversion-ingest.mongo.adapter';
 import { Deeplink } from './schemas/deeplink.schema';
+import { USER_READ_PORT_PROVIDER } from 'src/user/user-read.mongo.adapter';
 
 /*
  * #3114: a partner row for an order the member was compensated for is held as
@@ -108,6 +109,7 @@ describe('ConversionIngestService holds a compensated order (#3114)', () => {
     };
     const providers: unknown[] = [
       ConversionIngestService,
+      USER_READ_PORT_PROVIDER,
       CONVERSION_INGEST_PORT_PROVIDER,
       // #6466 Part 7: the adapter also takes the activation model. The
       // service is given none here, as before, so the token resolves to

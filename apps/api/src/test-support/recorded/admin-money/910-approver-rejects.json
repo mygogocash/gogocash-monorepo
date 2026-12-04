@@ -1,0 +1,525 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-request-withdraw",
+    "body": {
+      "id": "6405031a0200000000000015",
+      "status": "rejected",
+      "rejection_reason": "Synthetic reason the admin typed"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "792",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"318-xZOllkjJF7iGF/X5cirR0OuTw3g\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "conversion_id": [],
+      "mycashback_id": [],
+      "mycashback_voided_at": null,
+      "mycashback_void_reason": null,
+      "chain_record_attempts": 0,
+      "flagged": false,
+      "payout_correction_fields": [],
+      "withdraw_mode": "auto",
+      "_id": "6405031a0200000000000015",
+      "user_id": "6405031a0100000000000001",
+      "method": "bank_transfer",
+      "status": "rejected",
+      "amount_total": 100,
+      "amount_net": 99,
+      "percent_fee": 1,
+      "withdraw_fee_final": 1,
+      "currency": "THB",
+      "bank_name": "Kasikornbank",
+      "account_number": "000-0-000021",
+      "account_name": "Synthetic Account 21",
+      "market": "TH",
+      "createdAt": "2026-11-02T02:00:00.000Z",
+      "updatedAt": "2026-11-15T20:10:00.000Z",
+      "slip_file": "withdraw-slips/synthetic-existing-21.png",
+      "coupon_id": "6405031a0600000000000001",
+      "coupon_code": "SYNTH10",
+      "mycashback_companion_amount": 20,
+      "rejection_reason": "Synthetic reason the admin typed"
+    }
+  },
+  "effects": {
+    "wire": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"6405031a0100000000000001\"}},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$oid\":\"6405031a0200000000000015\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true,\"autocommit\":false,\"startTransaction\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"parent_withdraw_id\":{\"$oid\":\"6405031a0200000000000015\"},\"mycashback_voided_at\":null},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"autocommit\":false}",
+      "findAndModify gogopass_benefit_redemptions {\"findAndModify\":\"gogopass_benefit_redemptions\",\"query\":{\"withdraw_id\":{\"$oid\":\"6405031a0200000000000015\"}},\"remove\":true,\"new\":false,\"upsert\":false,\"autocommit\":false}",
+      "findAndModify withdraw_fee_coupon_redemptions {\"findAndModify\":\"withdraw_fee_coupon_redemptions\",\"query\":{\"withdraw_id\":{\"$oid\":\"6405031a0200000000000015\"}},\"remove\":true,\"new\":false,\"upsert\":false,\"autocommit\":false}",
+      "findAndModify withdraws {\"findAndModify\":\"withdraws\",\"query\":{\"_id\":{\"$oid\":\"6405031a0200000000000015\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"fields\":{\"return_reason\":0,\"return_evidence_file\":0},\"update\":{\"$set\":{\"status\":\"rejected\",\"rejection_reason\":\"Synthetic reason the admin typed\",\"updatedAt\":{\"$date\":\"2026-11-15T20:10:00.000Z\"}}},\"autocommit\":false}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2026-11-15T20:10:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"withdraw.fee_coupon.restored\",\"entity_type\":\"withdraw\",\"entity_id\":\"6405031a0200000000000015\",\"summary\":\"Restored fee coupon SYNTH10 after withdraw reject\",\"metadata\":{\"coupon_id\":\"6405031a0600000000000001\",\"code\":\"SYNTH10\",\"previous_status\":\"pending\",\"next_status\":\"rejected\"},\"_id\":{\"$oid\":\"6afa11980305060402000002\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2026-11-15T20:10:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"withdraw.gogopass_benefit.released\",\"entity_type\":\"withdraw\",\"entity_id\":\"6405031a0200000000000015\",\"summary\":\"Released GoGoPass benefit slot 1 after withdraw reject\",\"metadata\":{\"redemption_id\":\"6405031a0800000000000015\",\"membership_id\":\"6405031a0a00000000000001\",\"benefit_key\":\"withdraw_fee_waiver\",\"period_start\":{\"$date\":\"2026-11-01T05:00:00.000Z\"},\"period_end\":{\"$date\":\"2026-12-01T05:00:00.000Z\"},\"slot\":1,\"discount_amount\":10,\"previous_status\":\"pending\",\"next_status\":\"rejected\"},\"_id\":{\"$oid\":\"6afa11980305060402000001\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2026-11-15T20:10:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"withdraw.status_changed\",\"entity_type\":\"withdraw\",\"entity_id\":\"6405031a0200000000000015\",\"summary\":\"Withdraw status pending <U+2192> rejected\",\"metadata\":{\"from\":\"pending\",\"to\":\"rejected\",\"coupon_code\":\"SYNTH10\",\"amount_net\":99,\"companion_status_changes\":1},\"_id\":{\"$oid\":\"6afa11980305060402000003\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}",
+      "update withdraw_fee_coupons {\"update\":\"withdraw_fee_coupons\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"6405031a0600000000000001\"},\"quantity_used\":{\"$gt\":0}},\"u\":{\"$set\":{\"updatedAt\":{\"$date\":\"2026-11-15T20:10:00.000Z\"}},\"$inc\":{\"quantity_used\":-1}}}],\"ordered\":true,\"autocommit\":false}",
+      "update withdraws {\"update\":\"withdraws\",\"updates\":[{\"q\":{\"parent_withdraw_id\":{\"$oid\":\"6405031a0200000000000015\"},\"mycashback_voided_at\":null,\"status\":\"pending\"},\"u\":{\"$set\":{\"status\":\"rejected\",\"updatedAt\":{\"$date\":\"2026-11-15T20:10:00.000Z\"}}},\"multi\":true}],\"ordered\":true,\"autocommit\":false}"
+    ],
+    "ordered": [
+      {
+        "op": "find",
+        "collection": "withdraws",
+        "filter": {
+          "_id": {
+            "$oid": "6405031a0200000000000015"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "return_reason": 0,
+          "return_evidence_file": 0
+        },
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "6405031a0100000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "withdraws",
+        "filter": {
+          "parent_withdraw_id": {
+            "$oid": "6405031a0200000000000015"
+          },
+          "mycashback_voided_at": null
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "return_reason": 0,
+          "return_evidence_file": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "withdraws",
+        "filter": {
+          "_id": {
+            "$oid": "6405031a0200000000000015"
+          },
+          "status": "pending"
+        },
+        "update": {
+          "$set": {
+            "status": "rejected",
+            "rejection_reason": "Synthetic reason the admin typed",
+            "updatedAt": {
+              "$date": "2026-11-15T20:10:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "update",
+        "collection": "withdraws",
+        "filter": {
+          "parent_withdraw_id": {
+            "$oid": "6405031a0200000000000015"
+          },
+          "mycashback_voided_at": null,
+          "status": "pending"
+        },
+        "update": {
+          "$set": {
+            "status": "rejected",
+            "updatedAt": {
+              "$date": "2026-11-15T20:10:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "gogopass_benefit_redemptions",
+        "filter": {
+          "withdraw_id": {
+            "$oid": "6405031a0200000000000015"
+          }
+        },
+        "upsert": false,
+        "new": false,
+        "session": "in the transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T20:10:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "withdraw.gogopass_benefit.released",
+          "entity_type": "withdraw",
+          "entity_id": "6405031a0200000000000015",
+          "summary": "Released GoGoPass benefit slot 1 after withdraw reject",
+          "metadata": {
+            "redemption_id": "6405031a0800000000000015",
+            "membership_id": "6405031a0a00000000000001",
+            "benefit_key": "withdraw_fee_waiver",
+            "period_start": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "period_end": {
+              "$date": "2026-12-01T05:00:00.000Z"
+            },
+            "slot": 1,
+            "discount_amount": 10,
+            "previous_status": "pending",
+            "next_status": "rejected"
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "withdraw_fee_coupon_redemptions",
+        "filter": {
+          "withdraw_id": {
+            "$oid": "6405031a0200000000000015"
+          }
+        },
+        "upsert": false,
+        "new": false,
+        "session": "in the transaction"
+      },
+      {
+        "op": "update",
+        "collection": "withdraw_fee_coupons",
+        "filter": {
+          "_id": {
+            "$oid": "6405031a0600000000000001"
+          },
+          "quantity_used": {
+            "$gt": 0
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T20:10:00.000Z"
+            }
+          },
+          "$inc": {
+            "quantity_used": -1
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "in the transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T20:10:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "withdraw.fee_coupon.restored",
+          "entity_type": "withdraw",
+          "entity_id": "6405031a0200000000000015",
+          "summary": "Restored fee coupon SYNTH10 after withdraw reject",
+          "metadata": {
+            "coupon_id": "6405031a0600000000000001",
+            "code": "SYNTH10",
+            "previous_status": "pending",
+            "next_status": "rejected"
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T20:10:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "withdraw.status_changed",
+          "entity_type": "withdraw",
+          "entity_id": "6405031a0200000000000015",
+          "summary": "Withdraw status pending <U+2192> rejected",
+          "metadata": {
+            "from": "pending",
+            "to": "rejected",
+            "coupon_code": "SYNTH10",
+            "amount_net": 99,
+            "companion_status_changes": 1
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ],
+    "rows": {
+      "withdraws": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6405031a0200000000000015"
+            },
+            "account_name": "Synthetic Account 21",
+            "account_number": "000-0-000021",
+            "amount_net": 99,
+            "amount_total": 100,
+            "bank_name": "Kasikornbank",
+            "coupon_code": "SYNTH10",
+            "coupon_id": {
+              "$oid": "6405031a0600000000000001"
+            },
+            "createdAt": {
+              "$date": "2026-11-02T02:00:00.000Z"
+            },
+            "currency": "THB",
+            "market": "TH",
+            "method": "bank_transfer",
+            "mycashback_companion_amount": 20,
+            "percent_fee": 1,
+            "rejection_reason": "Synthetic reason the admin typed",
+            "slip_file": "withdraw-slips/synthetic-existing-21.png",
+            "status": "rejected",
+            "updatedAt": {
+              "$date": "2026-11-15T20:10:00.000Z"
+            },
+            "user_id": {
+              "$oid": "6405031a0100000000000001"
+            },
+            "withdraw_fee_final": 1
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6405031a0200000000000016"
+            },
+            "amount_net": 20,
+            "amount_total": 20,
+            "createdAt": {
+              "$date": "2026-11-02T03:00:00.000Z"
+            },
+            "currency": "THB",
+            "market": "TH",
+            "method": "mycashback",
+            "parent_withdraw_id": {
+              "$oid": "6405031a0200000000000015"
+            },
+            "percent_fee": 0,
+            "status": "rejected",
+            "updatedAt": {
+              "$date": "2026-11-15T20:10:00.000Z"
+            },
+            "user_id": {
+              "$oid": "6405031a0100000000000001"
+            },
+            "withdraw_fee_final": 0
+          }
+        }
+      ],
+      "withdraw_fee_coupons": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6405031a0600000000000001"
+            },
+            "code": "SYNTH10",
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "quantity": 10,
+            "quantity_used": 2,
+            "updatedAt": {
+              "$date": "2026-11-15T20:10:00.000Z"
+            }
+          }
+        }
+      ],
+      "withdraw_fee_coupon_redemptions": [
+        {
+          "op": "deleted",
+          "row": {
+            "_id": {
+              "$oid": "6405031a0700000000000015"
+            },
+            "code_snapshot": "SYNTH10",
+            "coupon_id": {
+              "$oid": "6405031a0600000000000001"
+            },
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "user_id": {
+              "$oid": "6405031a0100000000000001"
+            },
+            "withdraw_id": {
+              "$oid": "6405031a0200000000000015"
+            }
+          }
+        }
+      ],
+      "gogopass_benefit_redemptions": [
+        {
+          "op": "deleted",
+          "row": {
+            "_id": {
+              "$oid": "6405031a0800000000000015"
+            },
+            "benefit_key": "withdraw_fee_waiver",
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "discount_amount": 10,
+            "membership_id": {
+              "$oid": "6405031a0a00000000000001"
+            },
+            "period_end": {
+              "$date": "2026-12-01T05:00:00.000Z"
+            },
+            "period_start": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "slot": 1,
+            "updatedAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "user_id": {
+              "$oid": "6405031a0100000000000001"
+            },
+            "withdraw_id": {
+              "$oid": "6405031a0200000000000015"
+            }
+          }
+        }
+      ]
+    },
+    "activity": [
+      {
+        "occurred_at": "2026-11-15T20:10:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "withdraw.gogopass_benefit.released",
+        "entity_type": "withdraw",
+        "entity_id": "6405031a0200000000000015",
+        "summary": "Released GoGoPass benefit slot 1 after withdraw reject",
+        "metadata": {
+          "redemption_id": "6405031a0800000000000015",
+          "membership_id": "6405031a0a00000000000001",
+          "benefit_key": "withdraw_fee_waiver",
+          "period_start": "2026-11-01T05:00:00.000Z",
+          "period_end": "2026-12-01T05:00:00.000Z",
+          "slot": 1,
+          "discount_amount": 10,
+          "previous_status": "pending",
+          "next_status": "rejected"
+        }
+      },
+      {
+        "occurred_at": "2026-11-15T20:10:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "withdraw.fee_coupon.restored",
+        "entity_type": "withdraw",
+        "entity_id": "6405031a0200000000000015",
+        "summary": "Restored fee coupon SYNTH10 after withdraw reject",
+        "metadata": {
+          "coupon_id": "6405031a0600000000000001",
+          "code": "SYNTH10",
+          "previous_status": "pending",
+          "next_status": "rejected"
+        }
+      },
+      {
+        "occurred_at": "2026-11-15T20:10:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "withdraw.status_changed",
+        "entity_type": "withdraw",
+        "entity_id": "6405031a0200000000000015",
+        "summary": "Withdraw status pending → rejected",
+        "metadata": {
+          "from": "pending",
+          "to": "rejected",
+          "coupon_code": "SYNTH10",
+          "amount_net": 99,
+          "companion_status_changes": 1
+        }
+      }
+    ],
+    "media": [],
+    "outside": [
+      [
+        "analytics.capture",
+        "withdraw_failed",
+        {
+          "userId": "6405031a0100000000000001",
+          "platform": "api"
+        },
+        {
+          "failure_reason": "admin_rejected",
+          "amount_band": "0-100"
+        }
+      ],
+      [
+        "notifications.dispatch",
+        {
+          "userId": "6405031a0100000000000001",
+          "event": "withdrawal.rejected",
+          "occurrenceId": "6405031a0200000000000015",
+          "vars": {
+            "amount": "119.00",
+            "currency": "THB",
+            "method": "bank_transfer",
+            "reference": "6405031a0200000000000015"
+          }
+        }
+      ]
+    ],
+    "fx": [],
+    "logs": [],
+    "failures": []
+  }
+}

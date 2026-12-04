@@ -8,6 +8,7 @@ import {
   optionalLocalMongoUri,
 } from 'src/test-support/local-mongo-uri';
 
+import { MongoDailyCheckinMemberAdapter } from './daily-checkin-member.mongo.adapter';
 import { MongoDailyCheckinAdapter } from './daily-checkin.mongo.adapter';
 import { DailyCheckinService } from './daily-checkin.service';
 import {
@@ -123,7 +124,7 @@ suite('Daily Rewards claim rollback through the transaction port', () => {
         h.checkinModel as never,
         h.fenceModel as never,
       ),
-      h.userModel as never,
+      new MongoDailyCheckinMemberAdapter(h.userModel as never),
       new MongoPointAdapter(h.pointModel as never),
       failingAtTheEnd,
       { capture: h.capture } as never,

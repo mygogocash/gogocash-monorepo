@@ -1,0 +1,111 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-request-withdraw",
+    "headers": {
+      "content-type": "multipart/form-data; boundary=SyntheticBoundary31a"
+    },
+    "body": "--SyntheticBoundary31a\r\nContent-Disposition: form-data; name=\"id\"\r\n\r\n6405031a0200000000000015\r\n--SyntheticBoundary31a\r\nContent-Disposition: form-data; name=\"status\"\r\n\r\nreturned\r\n--SyntheticBoundary31a\r\nContent-Disposition: form-data; name=\"return_reason\"\r\n\r\nSynthetic bank return\r\n--SyntheticBoundary31a\r\nContent-Disposition: form-data; name=\"file\"; filename=\"evidence-21.png\"\r\nContent-Type: image/png\r\n\r\nsynthetic image bytes of evidence-21.png\r\n--SyntheticBoundary31a--\r\n"
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "167",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a7-O2pzPLiZJG1a9f3rJ719X+e0kQ0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "Withdrawal status cannot change from pending to returned.",
+      "timestamp": "2026-11-15T19:24:00.000Z",
+      "path": "/admin/update-request-withdraw"
+    }
+  },
+  "effects": {
+    "wire": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"6405031a0100000000000001\"}},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$oid\":\"6405031a0200000000000015\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true,\"autocommit\":false,\"startTransaction\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$oid\":\"6405031a0200000000000015\"}},\"projection\":{\"return_reason\":0},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "ordered": [
+      {
+        "op": "find",
+        "collection": "withdraws",
+        "filter": {
+          "_id": {
+            "$oid": "6405031a0200000000000015"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "return_reason": 0,
+          "return_evidence_file": 0
+        },
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "6405031a0100000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "abortTransaction"
+      },
+      {
+        "op": "find",
+        "collection": "withdraws",
+        "filter": {
+          "_id": {
+            "$oid": "6405031a0200000000000015"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "return_reason": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "activity": [],
+    "media": [
+      [
+        "upload",
+        {
+          "originalname": "evidence-21.png",
+          "mimetype": "image/png",
+          "size": 40,
+          "bytes": "synthetic image bytes of evidence-21.png",
+          "folder": "withdraw-slips"
+        }
+      ],
+      [
+        "deleteStored",
+        "withdraw-slips/synthetic-uploaded-evidence-21.png"
+      ]
+    ],
+    "outside": [],
+    "fx": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/update-request-withdraw -> 409: Withdrawal status cannot change from pending to returned.",
+          "ConflictException: Withdrawal status cannot change from pending to returned."
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

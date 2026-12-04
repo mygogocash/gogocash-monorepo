@@ -1,0 +1,5 @@
+# zizmor collects nothing from the `.depot/workflows` directory
+
+- Lesson: Give zizmor each workflow file by name, never the `.depot/workflows` directory. Given a directory, zizmor 1.33.1 audits only the files under `.github/workflows` inside it, so `zizmor .depot/workflows` audits no file and exits 3 with "no inputs collected". The devsecops step lists `.depot/workflows` and `.github/workflows` (`*.yml` and `*.yaml`, with `nullglob`) and fails when the list is empty, and a test stubs `zizmor` on `PATH` to check that it receives every active workflow file. Before wiring any scanner into CI, run its exact command on the real tree once and read how many files it audited.
+- Why: The plan posted on #7439 ran `zizmor --offline .depot/workflows`. With the pinned 1.33.1 that command audits nothing, so the step would have failed on every run, and the quick fix of accepting exit 3 would have left a gate that scans no file. The same file copied under a `.github/workflows` folder is audited.
+- Source: #7439 Part A (the zizmor step in `.depot/workflows/devsecops.yml`)

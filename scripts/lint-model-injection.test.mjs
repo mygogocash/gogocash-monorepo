@@ -373,6 +373,14 @@ test('the brand countries files are behind the layer and hold no named exception
   );
 });
 
+test('the brand category resolver is behind the layer and holds no named exception (#6464 Part 2)', () => {
+  assert.ok(MODULES_BEHIND_THE_LAYER.includes('brand/brand-category-resolver.ts'));
+  assert.deepEqual(
+    EXCEPTIONS.filter((e) => e.file === 'brand/brand-category-resolver.ts'),
+    [],
+  );
+});
+
 test('legal-documents keeps only the audit-session exceptions once its models move (#6396 Part 8)', () => {
   const legal = EXCEPTIONS.filter((e) => e.file.startsWith('legal-documents/'));
   assert.equal(legal.length, 6);

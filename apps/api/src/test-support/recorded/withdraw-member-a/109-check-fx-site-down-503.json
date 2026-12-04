@@ -1,0 +1,112 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/check"
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "content-length": "144",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"90-miXUroqepv2dzVRB/o7Ap++j9d8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 503,
+      "message": "Currency conversion temporarily unavailable (THB)",
+      "timestamp": "2099-11-15T06:49:00.000Z",
+      "path": "/withdraw/check"
+    }
+  },
+  "effects": {
+    "commands": [
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"$or\":[{\"user_id\":{\"$oid\":\"640522000000000000000001\"},\"conversion_status\":{\"$in\":[{\"$regex\":\"^\\\\s*approved\\\\s*$\",\"$options\":\"i\"},{\"$regex\":\"^\\\\s*paid\\\\s*$\",\"$options\":\"i\"}]}},{\"aff_sub1\":\"user_id:640522000000000000000001\",\"conversion_status\":{\"$in\":[\"approved\",\"paid\"]}}]}},{\"$lookup\":{\"from\":\"offers\",\"let\":{\"oid\":{\"$ifNull\":[\"$catalog_offer_id\",\"$offer_id\"]},\"src\":{\"$ifNull\":[\"$catalog_offer_source\",{\"$ifNull\":[\"$source\",\"involve\"]}]}},\"pipeline\":[{\"$match\":{\"$expr\":{\"$and\":[{\"$eq\":[{\"$ifNull\":[\"$source\",\"involve\"]},\"$$src\"]},{\"$eq\":[\"$offer_id\",\"$$oid\"]}]}}},{\"$limit\":1}],\"as\":\"offer\"}},{\"$unwind\":{\"path\":\"$offer\",\"preserveNullAndEmptyArrays\":true}},{\"$addFields\":{\"max_cap\":{\"$cond\":[{\"$or\":[{\"$eq\":[\"$catalog_offer_source\",\"manual\"]},{\"$eq\":[\"$attribution_source\",\"shop_detail_manual\"]}]},{\"$cond\":[{\"$isNumber\":\"$catalog_max_cap\"},{\"$cond\":[{\"$gt\":[\"$catalog_max_cap\",0]},\"$catalog_max_cap\",60]},null]},{\"$cond\":[{\"$isNumber\":\"$offer.max_cap\"},{\"$cond\":[{\"$gt\":[\"$offer.max_cap\",0]},\"$offer.max_cap\",60]},60]}]},\"catalog_policy_resolved\":{\"$cond\":[{\"$or\":[{\"$eq\":[\"$catalog_offer_source\",\"manual\"]},{\"$eq\":[\"$attribution_source\",\"shop_detail_manual\"]}]},{\"$and\":[{\"$isNumber\":\"$catalog_max_cap\"},{\"$gte\":[\"$catalog_max_cap\",0]},{\"$gt\":[\"$catalog_policy_version\",0]},{\"$eq\":[\"$catalog_currency\",{\"$toUpper\":{\"$ifNull\":[\"$original_currency\",{\"$ifNull\":[\"$currency\",\"THB\"]}]}}]}]},true]}}}],\"cursor\":{}}",
+      "find feerates {\"find\":\"feerates\",\"filter\":{},\"limit\":1,\"singleBatch\":true}",
+      "find usermycashbacks {\"find\":\"usermycashbacks\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"640527000000000000000001\"},{\"$oid\":\"640527000000000000000002\"}]}}}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640522000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "find walletadjustments {\"find\":\"walletadjustments\",\"filter\":{\"user_id\":{\"$oid\":\"640522000000000000000001\"}}}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"640522000000000000000001\"},\"mycashback_id\":[],\"status\":{\"$in\":[\"pending\",\"awaiting_payout_details\",\"approved\",\"paid\",\"completed\"]}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0}}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "console.warn",
+        "args": [
+          "FX rates for THB: the exchange-rate site failed (FX site unreachable); serving the last good table while it is under 24 h old and asking again every 60 s"
+        ]
+      },
+      {
+        "via": "console.warn",
+        "args": [
+          "FX rates for USD: the exchange-rate site failed (FX site unreachable); serving the last good table while it is under 24 h old and asking again every 60 s"
+        ]
+      },
+      {
+        "via": "console.warn",
+        "args": [
+          "FX rates for VND: the exchange-rate site failed (FX site unreachable); serving the last good table while it is under 24 h old and asking again every 60 s"
+        ]
+      },
+      {
+        "via": "console.warn",
+        "args": [
+          "FX rates for EUR: the exchange-rate site failed (FX site unreachable); serving the last good table while it is under 24 h old and asking again every 60 s"
+        ]
+      },
+      {
+        "via": "console.error",
+        "args": [
+          "Error fetching exchange rates for THB:",
+          {
+            "error": "Error",
+            "message": "FX site unreachable"
+          }
+        ]
+      },
+      {
+        "via": "console.error",
+        "args": [
+          "Error fetching exchange rates for USD:",
+          {
+            "error": "Error",
+            "message": "FX site unreachable"
+          }
+        ]
+      },
+      {
+        "via": "console.error",
+        "args": [
+          "Error fetching exchange rates for VND:",
+          {
+            "error": "Error",
+            "message": "FX site unreachable"
+          }
+        ]
+      },
+      {
+        "via": "console.error",
+        "args": [
+          "Error fetching exchange rates for EUR:",
+          {
+            "error": "Error",
+            "message": "FX site unreachable"
+          }
+        ]
+      },
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/check -> 503: Currency conversion temporarily unavailable (THB)",
+          "HttpException: Currency conversion temporarily unavailable (THB)"
+        ]
+      }
+    ],
+    "fx": [
+      "https://api.exchangerate-api.com/v4/latest/EUR",
+      "https://api.exchangerate-api.com/v4/latest/THB",
+      "https://api.exchangerate-api.com/v4/latest/USD",
+      "https://api.exchangerate-api.com/v4/latest/VND"
+    ],
+    "outside": []
+  }
+}

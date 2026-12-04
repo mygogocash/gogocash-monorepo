@@ -1,0 +1,145 @@
+{
+  "call": {
+    "method": "AdminService.addManualConversion",
+    "input": {
+      "offer_id": 7001,
+      "user": "640531b00300000000000002",
+      "sale_amount": 1000,
+      "payout": 40,
+      "order_id": "SYN-ORDER-1",
+      "remark": "  Matched the partner export  "
+    },
+    "actor": {
+      "id": "recorder-admin",
+      "label": "recorder@example.invalid"
+    },
+    "access": {
+      "scope": {
+        "kind": "hq"
+      },
+      "countrySet": "all"
+    }
+  },
+  "output": {
+    "threw": "MongoServerError",
+    "status": null,
+    "response": "Document failed validation"
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "640531b00300000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": "involve",
+          "offer_id": 7001
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "offer_name": 1,
+          "merchant_id": 1,
+          "currency": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "merchant_id": 8001,
+          "adv_sub2": "SYN-ORDER-1"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "conversion_id": 1,
+          "conversion_status": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T20:16:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "conversion.create",
+          "entity_type": "conversion",
+          "entity_id": "admin-order:3cc271d36d61b8e9cdca3bdd3aa2d578440018784679a819ff640d2ba8718d13",
+          "summary": "Recorded a manual THB 40 conversion for order SYN-ORDER-1",
+          "metadata": {
+            "offer_id": 7001,
+            "offer_name": "Synthetic Involve 7001",
+            "user_id": "640531b00300000000000002",
+            "sale_amount": 1000,
+            "payout": 40,
+            "order_id": "SYN-ORDER-1"
+          },
+          "__v": 0
+        },
+        "session": "starts a transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "rows": {},
+    "calls": [
+      [
+        "ConversionIngestService.upsertConversion",
+        {
+          "conversion_id": -1068893296055835,
+          "provider_conversion_id": "admin-order:3cc271d36d61b8e9cdca3bdd3aa2d578440018784679a819ff640d2ba8718d13",
+          "provider_account": "default",
+          "source": "involve",
+          "offer_id": 7001,
+          "offer_name": "Synthetic Involve 7001",
+          "merchant_id": 8001,
+          "aff_sub1": "user_id:640531b00300000000000002",
+          "adv_sub2": "SYN-ORDER-1",
+          "sale_amount": 1000,
+          "payout": 40,
+          "base_payout": 40,
+          "bonus_payout": 0,
+          "currency": "THB",
+          "conversion_status": "pending",
+          "datetime_conversion": "2026-11-15T20:16:00.000Z",
+          "affiliate_remarks": "Matched the partner export",
+          "raw": {
+            "source": "admin_manual",
+            "admin_actor_id": "recorder-admin",
+            "admin_actor_label": "recorder@example.invalid",
+            "remark": "Matched the partner export"
+          },
+          "admin_manual_effect_hash": "3344b7664f724d3e3bac0ee9465a0d5db69ddf6aafd411572f1cfbac810244b1"
+        },
+        {
+          "adapter": "admin",
+          "authoritative": true,
+          "afterApplyInTransaction": "function"
+        }
+      ]
+    ],
+    "logs": [],
+    "failures": []
+  }
+}
