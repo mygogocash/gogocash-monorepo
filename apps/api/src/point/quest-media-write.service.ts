@@ -25,6 +25,10 @@ import {
 } from 'src/media/stored-media.util';
 
 import { QuestMediaCleanupService } from './quest-media-cleanup.service';
+import {
+  QuestMediaWritePort,
+  type QuestMediaWriteCommandRow as CommandRow,
+} from './quest-media-write.port';
 import { QuestBannerKey } from './quest-media.validation';
 import type { QuestEconomicCommitFence } from './quest-task.contract';
 import { Quest } from './schemas/quest.schema';
@@ -75,30 +79,6 @@ export type QuestMediaWriteInput = {
 type PlannedUpload = {
   role: QuestBannerKey;
   prepared: PreparedCommandOwnedUpload;
-};
-
-type CommandRow = {
-  request_key: string;
-  payload_hash: string;
-  quest_id: Types.ObjectId;
-  expected_revision: number;
-  expected_config_revision?: number;
-  economic_change?: boolean;
-  task_v2_economic_change?: boolean;
-  status: 'uploading' | 'committing' | 'compensating' | 'committed' | 'failed';
-  attempt_token: string;
-  attempts: number;
-  planned_assets: Array<{
-    role: QuestBannerKey;
-    folder: 'quests';
-    asset: CommandOwnedStoredMediaAsset;
-    upload_state: 'planned' | 'confirmed';
-  }>;
-  superseded_assets?: CommandOwnedStoredMediaAsset[];
-  committed_revision?: number;
-  replacement_cleanup_completed_at?: Date;
-  qa_marker?: string;
-  qa_cleanup_nonce_hash?: string;
 };
 
 function plain(value: unknown): Record<string, unknown> {
@@ -257,6 +237,7 @@ export class QuestMediaWriteService implements OnModuleInit {
     private readonly questModel: Model<Quest>,
     private readonly media: StoredMediaService,
     private readonly cleanup: QuestMediaCleanupService,
+    private readonly journalPort: QuestMediaWritePort,
   ) {}
 
   onModuleInit(): void {
@@ -270,7 +251,7 @@ export class QuestMediaWriteService implements OnModuleInit {
   private startIndexSetup(): void {
     if (this.indexSetup) return;
     this.indexSetupError = undefined;
-    this.indexSetup = this.commandModel.createIndexes().then(
+    this.indexSetup = this.journalPort.ensureIndexes().then(
       () => undefined,
       (error: unknown) => {
         this.indexSetupError = error;
@@ -296,10 +277,7 @@ export class QuestMediaWriteService implements OnModuleInit {
   async execute(input: QuestMediaWriteInput): Promise<Quest> {
     validateInput(input);
     await this.ensureIndexReady();
-    const replay = (await this.commandModel
-      .findOne({ request_key: input.requestKey })
-      .read('primary')
-      .lean()) as CommandRow | null;
+    const replay = await this.journalPort.commandByRequestKey(input.requestKey);
     if (replay) {
       if (replay.payload_hash !== input.payloadHash) {
         throw requestKeyReused();
@@ -336,67 +314,40 @@ export class QuestMediaWriteService implements OnModuleInit {
     const supersededAssets = this.supersededAssets(currentQuest, input.uploads);
     const attemptToken = randomUUID();
     const planned = await this.prepare(input, attemptToken);
-    let command: CommandRow;
-    try {
-      command = await this.journal(
-        input,
-        attemptToken,
-        planned,
-        supersededAssets,
-        replay,
-      );
-    } catch (error) {
-      if (!replay && isDuplicateKeyError(error)) {
-        return this.awaitConcurrentReplay(input);
-      }
-      throw error;
-    }
+    const command = await this.journal(
+      input,
+      attemptToken,
+      planned,
+      supersededAssets,
+      replay,
+    );
+    if (!command) return this.awaitConcurrentReplay(input);
 
+    const attempt = {
+      requestKey: input.requestKey,
+      payloadHash: input.payloadHash,
+      attemptToken,
+    };
     try {
       for (const item of planned) {
         await this.media.putCommandOwned(item.prepared, UPLOAD_TIMEOUT_MS);
-        const confirmed = await this.commandModel.findOneAndUpdate(
-          {
-            request_key: input.requestKey,
-            payload_hash: input.payloadHash,
-            attempt_token: attemptToken,
-            status: 'uploading',
-            planned_assets: {
-              $elemMatch: {
-                role: item.role,
-                upload_state: 'planned',
-                'asset.object_key': item.prepared.asset.object_key,
-              },
-            },
-          },
-          {
-            $set: {
-              'planned_assets.$.upload_state': 'confirmed',
-              lease_expires_at: new Date(Date.now() + WRITE_LEASE_MS),
-            },
-          },
-          { returnDocument: 'after' },
+        const confirmed = await this.journalPort.confirmUpload(
+          attempt,
+          item.role,
+          item.prepared.asset.object_key,
+          new Date(Date.now() + WRITE_LEASE_MS),
         );
-        if (!confirmed) throw new Error('Quest media command fence was lost');
+        if (confirmed === 'lost') {
+          throw new Error('Quest media command fence was lost');
+        }
       }
 
-      const committing = await this.commandModel.findOneAndUpdate(
-        {
-          request_key: input.requestKey,
-          payload_hash: input.payloadHash,
-          attempt_token: attemptToken,
-          status: 'uploading',
-          'planned_assets.upload_state': { $not: { $eq: 'planned' } },
-        },
-        {
-          $set: {
-            status: 'committing',
-            lease_expires_at: new Date(Date.now() + WRITE_LEASE_MS),
-          },
-        },
-        { returnDocument: 'after' },
+      const committing = await this.journalPort.beginCommit(
+        attempt,
+        new Date(Date.now() + WRITE_LEASE_MS),
       );
-      if (!committing) throw new Error('Quest media commit fence was lost');
+      if (committing === 'lost')
+        throw new Error('Quest media commit fence was lost');
 
       let saved: Quest | null;
       if (input.commitFence) {
@@ -471,7 +422,7 @@ export class QuestMediaWriteService implements OnModuleInit {
     planned: PlannedUpload[],
     supersededAssets: CommandOwnedStoredMediaAsset[],
     replay: CommandRow | null,
-  ): Promise<CommandRow> {
+  ): Promise<CommandRow | null> {
     const row: CommandRow = {
       request_key: input.requestKey,
       payload_hash: input.payloadHash,
@@ -500,20 +451,18 @@ export class QuestMediaWriteService implements OnModuleInit {
       lease_expires_at: new Date(Date.now() + WRITE_LEASE_MS),
     };
     if (!replay) {
-      await this.commandModel.create(persisted);
-      return row;
+      const inserted = await this.journalPort.insertCommand(persisted);
+      return inserted === 'inserted' ? row : null;
     }
-    const replaced = await this.commandModel.findOneAndUpdate(
+    const replaced = await this.journalPort.retryFailedCommand(
       {
-        request_key: replay.request_key,
-        payload_hash: replay.payload_hash,
-        attempt_token: replay.attempt_token,
-        status: 'failed',
+        requestKey: replay.request_key,
+        payloadHash: replay.payload_hash,
+        attemptToken: replay.attempt_token,
       },
-      { $set: persisted },
-      { returnDocument: 'after' },
+      persisted,
     );
-    if (!replaced)
+    if (replaced === 'lost')
       throw new ConflictException('Quest media retry fence was lost');
     return row;
   }
@@ -618,10 +567,9 @@ export class QuestMediaWriteService implements OnModuleInit {
   ): Promise<Quest> {
     const deadline = Date.now() + CONCURRENT_REPLAY_WAIT_MS;
     while (true) {
-      const command = (await this.commandModel
-        .findOne({ request_key: input.requestKey })
-        .read('primary')
-        .lean()) as CommandRow | null;
+      const command = await this.journalPort.commandByRequestKey(
+        input.requestKey,
+      );
       if (command) {
         if (command.payload_hash !== input.payloadHash) {
           throw requestKeyReused();
@@ -706,21 +654,15 @@ export class QuestMediaWriteService implements OnModuleInit {
   }
 
   private async compensate(command: CommandRow, error: unknown): Promise<void> {
-    await this.commandModel.findOneAndUpdate(
-      {
-        request_key: command.request_key,
-        payload_hash: command.payload_hash,
-        attempt_token: command.attempt_token,
-        status: { $in: ['uploading', 'committing', 'compensating'] },
-      },
-      {
-        $set: {
-          status: 'compensating',
-          lease_expires_at: new Date(Date.now() + WRITE_LEASE_MS),
-          last_error: errorMessage(error),
-        },
-      },
-      { returnDocument: 'after' },
+    const attempt = {
+      requestKey: command.request_key,
+      payloadHash: command.payload_hash,
+      attemptToken: command.attempt_token,
+    };
+    await this.journalPort.beginCompensation(
+      attempt,
+      new Date(Date.now() + WRITE_LEASE_MS),
+      errorMessage(error),
     );
     const assets = command.planned_assets.map((item) => item.asset);
     await this.cleanup.journal({
@@ -730,19 +672,7 @@ export class QuestMediaWriteService implements OnModuleInit {
       reason: 'precommit-failure',
       assets,
     });
-    await this.commandModel.findOneAndUpdate(
-      {
-        request_key: command.request_key,
-        payload_hash: command.payload_hash,
-        attempt_token: command.attempt_token,
-        status: 'compensating',
-      },
-      {
-        $set: { status: 'failed', last_error: errorMessage(error) },
-        $unset: { lease_expires_at: 1 },
-      },
-      { returnDocument: 'after' },
-    );
+    await this.journalPort.markFailed(attempt, errorMessage(error));
     try {
       await this.cleanup.runForKey(command.request_key);
     } catch (cleanupError) {

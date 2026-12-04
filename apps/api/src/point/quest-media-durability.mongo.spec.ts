@@ -26,6 +26,7 @@ import {
 import { MongoQuestMediaCleanupAdapter } from './quest-media-cleanup.mongo.adapter';
 import { QuestMediaCleanupService } from './quest-media-cleanup.service';
 import { QuestMediaQaService } from './quest-media-qa.service';
+import { MongoQuestMediaWriteAdapter } from './quest-media-write.mongo.adapter';
 import {
   questMediaPayloadHash,
   QuestMediaWriteInput,
@@ -198,6 +199,9 @@ describeLocalMongo(
         questModel,
         media as never,
         cleanup,
+        new MongoQuestMediaWriteAdapter(
+          commandModel as unknown as Model<QuestMediaWriteCommandDocument>,
+        ),
       );
     });
 
