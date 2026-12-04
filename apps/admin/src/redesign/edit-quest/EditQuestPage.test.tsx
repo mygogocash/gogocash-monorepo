@@ -544,6 +544,10 @@ describe("EditQuestPage: Save", () => {
     // by button and by Enter, until the draft changes (#7489 review).
     expect(saveButton().disabled).toBe(true);
     fireEvent.submit(form);
+    // Let a save the submit might have started reach the API before counting.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
     expect(api.save).toHaveBeenCalledTimes(1);
     expect(field("Name").value).toMatch(/!$/);
     await user.type(field("Name"), "?");
