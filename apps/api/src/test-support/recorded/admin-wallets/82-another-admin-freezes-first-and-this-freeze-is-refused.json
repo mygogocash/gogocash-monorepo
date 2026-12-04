@@ -1,0 +1,68 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/wallets/640511000000000000000001/freeze",
+    "body": {
+      "reason": "Synthetic chargeback"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "177",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b1-0wmRKJrIPSf6TKiYn2YZjLPXZTY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This wallet is already frozen. Nothing was changed.",
+      "timestamp": "2099-11-15T06:22:00.000Z",
+      "path": "/admin/wallets/640511000000000000000001/freeze"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "balance_reads": [],
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640511000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify users {\"findAndModify\":\"users\",\"query\":{\"_id\":{\"$oid\":\"640511000000000000000001\"},\"wallet_frozen\":{\"$ne\":true},\"merged_into_user_id\":null},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"wallet_frozen\":true,\"wallet_frozen_at\":{\"$date\":\"2099-11-15T06:22:00.000Z\"},\"wallet_frozen_by\":\"recorder-admin\",\"updatedAt\":{\"$date\":\"2099-11-15T06:22:00.000Z\"}}},\"autocommit\":false,\"startTransaction\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640511000000000000000001\"}},\"projection\":{\"_id\":1,\"merged_into_user_id\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "abortTransaction"
+    ],
+    "payout_records": [],
+    "rows": {
+      "users": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640511000000000000000001"
+            },
+            "country": "TH",
+            "createdAt": {
+              "$date": "2026-11-01T03:01:00.000Z"
+            },
+            "email": "member.one@example.invalid",
+            "id_firebase": "recorded-firebase-1",
+            "market": "TH",
+            "updatedAt": {
+              "$date": "2026-11-01T19:41:00.000Z"
+            },
+            "username": "Synthetic One",
+            "wallet_frozen": true
+          }
+        }
+      ]
+    },
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/wallets/640511000000000000000001/freeze -> 409: This wallet is already frozen. Nothing was changed.",
+          "ConflictException: This wallet is already frozen. Nothing was changed."
+        ]
+      }
+    ]
+  }
+}

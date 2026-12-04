@@ -32,6 +32,7 @@ import { recordedServiceCalls } from 'src/test-support/recorded-service-call';
 import { PointService } from './point.service';
 import { sanitizeAdminQuestRecord } from './quest-admin-record';
 import { questConfigWarnings } from './quest-config-warnings';
+import { MongoQuestMediaCleanupAdapter } from './quest-media-cleanup.mongo.adapter';
 import { QuestMediaCleanupService } from './quest-media-cleanup.service';
 import { QuestMediaQaService } from './quest-media-qa.service';
 import {
@@ -540,9 +541,7 @@ describeLocalMongo(
         cleanupModel as unknown as Model<QuestMediaCleanupDocument>;
 
       cleanup = new QuestMediaCleanupService(
-        cleanups,
-        commands,
-        questModel,
+        new MongoQuestMediaCleanupAdapter(cleanups, commands, questModel),
         storedMedia,
       );
       writer = new QuestMediaWriteService(

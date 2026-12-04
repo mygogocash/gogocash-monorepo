@@ -1,0 +1,46 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/wallets/640511000000000000000006/unfreeze",
+    "body": {
+      "reason": "Synthetic cleared"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "264",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"108-oWC/Pt6Gxc4gKeNdsxvd5Fs8Frg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This account was merged into another account, so nothing was changed. Use the account it was merged into.",
+      "code": "MEMBER_ACCOUNT_MERGED",
+      "timestamp": "2099-11-15T06:14:00.000Z",
+      "path": "/admin/wallets/640511000000000000000006/unfreeze"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "balance_reads": [],
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640511000000000000000006\"}},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify users {\"findAndModify\":\"users\",\"query\":{\"_id\":{\"$oid\":\"640511000000000000000006\"},\"wallet_frozen\":true,\"merged_into_user_id\":null},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"wallet_frozen\":false,\"updatedAt\":{\"$date\":\"2099-11-15T06:14:00.000Z\"}}},\"autocommit\":false,\"startTransaction\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640511000000000000000006\"}},\"projection\":{\"_id\":1,\"merged_into_user_id\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "abortTransaction"
+    ],
+    "payout_records": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/wallets/640511000000000000000006/unfreeze -> 409: This account was merged into another account, so nothing was changed. Use the account it was merged into.",
+          "ConflictException: This account was merged into another account, so nothing was changed. Use the account it was merged into."
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/wallets/640511000000000000000001/adjust",
+    "headers": {
+      "idempotency-key": "step-key-0001"
+    },
+    "body": {
+      "type": "refund",
+      "amount": 1,
+      "currency": "THB",
+      "reason": "Synthetic reason the admin typed"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "181",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b5-QGN+ZzPJwIp7YMBjpCcCNR9PR2s\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "type must be one of the following values: credit, debit",
+      "timestamp": "2099-11-15T06:45:00.000Z",
+      "path": "/admin/wallets/640511000000000000000001/adjust"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "balance_reads": [],
+    "commands": [],
+    "payout_records": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/wallets/640511000000000000000001/adjust -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}

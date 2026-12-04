@@ -1,0 +1,25 @@
+{
+  "file": "point/quest-media-cleanup.mongo.adapter.ts",
+  "module": "point",
+  "calls": 10,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": true,
+  "models": [
+    {
+      "model": "QuestMediaCleanup",
+      "calls": 8,
+      "passingSession": 0
+    },
+    {
+      "model": "Quest",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "QuestMediaWriteCommand",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

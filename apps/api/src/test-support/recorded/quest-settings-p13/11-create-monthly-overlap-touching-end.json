@@ -1,0 +1,57 @@
+{
+  "call": {
+    "service": "revision",
+    "method": "createRevision",
+    "sourceId": "6403a1300000000000000001",
+    "actor": "6403a1300000000000000003",
+    "input": {
+      "request_key": "recorded-revision",
+      "expected_campaign_revision": 2,
+      "expected_config_revision": 3,
+      "start_date": "2026-12-10T00:00:00.000Z",
+      "end_date": "2026-12-20T00:00:00.000Z",
+      "reason": "Prepare a synthetic campaign"
+    }
+  },
+  "output": {
+    "rejected": {
+      "name": "ConflictException",
+      "status": 409,
+      "response": {
+        "message": "Quest revision window overlaps another published quest.",
+        "error": "Conflict",
+        "statusCode": 409
+      }
+    }
+  },
+  "effects": {
+    "wire": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"<new revision>\"}},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403a1300000000000000001\"}},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"quest_type\":{\"$in\":[\"ggq\",null]},\"_id\":{\"$ne\":{\"$oid\":\"<new revision>\"}},\"publication_status\":{\"$ne\":\"draft\"},\"start_date\":{\"$lte\":{\"$date\":\"2026-12-20T00:00:00.000Z\"}},\"end_date\":{\"$gte\":{\"$date\":\"2026-12-10T00:00:00.000Z\"}}},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}"
+      }
+    ],
+    "failedStoreWire": [],
+    "preflightReadRound": [],
+    "quests": [],
+    "activity": [],
+    "partnerRegistry": [],
+    "closeQuest": [],
+    "duplicates": [],
+    "logs": []
+  }
+}

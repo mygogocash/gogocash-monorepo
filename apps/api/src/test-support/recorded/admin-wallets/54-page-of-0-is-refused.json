@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/wallets/640511000000000000000002/freeze-log?page=0"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "190",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"be-/BCsXmp8pE6jVvqzlcAnBIguqmE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "page must be an integer between 1 and 100000",
+      "timestamp": "2099-11-15T05:54:00.000Z",
+      "path": "/admin/wallets/640511000000000000000002/freeze-log?page=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "balance_reads": [],
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640511000000000000000002\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "payout_records": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/wallets/640511000000000000000002/freeze-log?page=[redacted] -> 400: page must be an integer between 1 and 100000",
+          "BadRequestException: page must be an integer between 1 and 100000"
+        ]
+      }
+    ]
+  }
+}

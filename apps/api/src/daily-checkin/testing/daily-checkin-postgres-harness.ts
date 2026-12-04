@@ -22,6 +22,7 @@ import {
   type TestPostgres,
 } from 'src/test-support/local-postgres';
 
+import { MongoDailyCheckinMemberAdapter } from '../daily-checkin-member.mongo.adapter';
 import type { DailyCheckinPort } from '../daily-checkin.port';
 import { DailyCheckinPostgresAdapter } from '../daily-checkin.postgres.adapter';
 import { DailyCheckinService } from '../daily-checkin.service';
@@ -362,7 +363,7 @@ export async function buildClaimSide(
   const capture = jest.fn(async (..._args: unknown[]) => undefined);
   const service = new DailyCheckinService(
     options.wrapCheckins ? options.wrapCheckins(checkins) : checkins,
-    userModel as never,
+    new MongoDailyCheckinMemberAdapter(userModel as never),
     points,
     transactions,
     { capture } as never,

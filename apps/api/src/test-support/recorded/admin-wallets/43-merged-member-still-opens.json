@@ -1,0 +1,68 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/wallets/640511000000000000000006"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "738",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"2e2-0VsBrQzkKgAm5EWbyOmyZSkQjWs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "wallet": {
+        "userId": "640511000000000000000006",
+        "userName": "Synthetic Six",
+        "email": "member.six@example.invalid",
+        "ggcBalance": 0,
+        "cashbackBalance": 350.25,
+        "pointsBalance": 0,
+        "status": "active",
+        "lastActivity": "2026-11-01T19:46:00.000Z"
+      },
+      "recentTransactions": [],
+      "user": {
+        "_id": "640511000000000000000006",
+        "email": "member.six@example.invalid",
+        "username": "Synthetic Six",
+        "country": "TH",
+        "wallet_frozen": false,
+        "createdAt": "2026-11-01T03:06:00.000Z"
+      },
+      "conversions": [
+        {
+          "_id": "64051200000000000000006e",
+          "conversion_id": 64051210,
+          "offer_name": "Extra cashback",
+          "source": "manual",
+          "conversion_status": "pending",
+          "payout": 12.5,
+          "currency": "THB",
+          "datetime_conversion": "2026-11-01T04:50:00.000Z",
+          "market": "TH",
+          "user_id": "640511000000000000000006"
+        }
+      ],
+      "withdrawals": []
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "balance_reads": [
+      [
+        "checkWithdraw",
+        "640511000000000000000006"
+      ]
+    ],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"user_id\":{\"$oid\":\"640511000000000000000006\"}},\"sort\":{\"datetime_conversion\":-1},\"limit\":20}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640511000000000000000006\"}},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"640511000000000000000006\"}},\"sort\":{\"createdAt\":-1},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":20}"
+    ],
+    "payout_records": [],
+    "rows": {},
+    "logs": []
+  }
+}

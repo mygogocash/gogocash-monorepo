@@ -1,0 +1,15 @@
+{
+  "file": "auth/reauth-proof.mongo.adapter.ts",
+  "module": "auth",
+  "calls": 2,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "ReauthProof",
+      "calls": 2,
+      "passingSession": 0
+    }
+  ]
+}
