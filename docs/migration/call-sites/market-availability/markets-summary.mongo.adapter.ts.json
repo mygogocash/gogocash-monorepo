@@ -1,18 +1,18 @@
 {
-  "file": "market-availability/market-availability.service.ts",
+  "file": "market-availability/markets-summary.mongo.adapter.ts",
   "module": "market-availability",
-  "calls": 2,
+  "calls": 3,
   "inTransaction": 0,
-  "moved": false,
+  "moved": true,
   "locked": false,
   "models": [
     {
-      "model": "FeeRate",
-      "calls": 1,
+      "model": "User",
+      "calls": 2,
       "passingSession": 0
     },
     {
-      "model": "LegalDocument",
+      "model": "Withdraw",
       "calls": 1,
       "passingSession": 0
     }

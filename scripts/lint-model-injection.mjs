@@ -160,7 +160,10 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'support-inbox',
   // #6399 Part 1
   'member-sign-in',
-  // #6396 Part 3
+  // #6396 Part 3. #6396 Part 9: FeeRate, LegalDocument, User and Withdraw,
+  // owned by other modules, are injected only inside the two adapters
+  // (MarketAvailabilityPort, MarketsSummaryPort; #6402 question 2, option
+  // A). No named exception.
   'market-availability',
   // #6396 Part 6
   'flash-sale',
@@ -584,18 +587,6 @@ export const EXCEPTIONS = Object.freeze([
     why: 'The same store reads a concurrent manifest insert back as already written, then compares the stored manifest with its own. It moves with the kept scripts in #6423.',
   },
   {
-    file: 'market-availability/market-availability.service.ts',
-    call: '@InjectModel(FeeRate.name)',
-    ticket: '#6405',
-    why: 'Readiness loads the FeeRate document to resolve a market withdraw fee rule, and the withdraw module moves behind the layer in #6405.',
-  },
-  {
-    file: 'market-availability/market-availability.service.ts',
-    call: '@InjectModel(LegalDocument.name)',
-    ticket: '#6396',
-    why: 'Readiness loads legal documents that name a market, and those documents move in later parts of #6396.',
-  },
-  {
     file: 'legal-documents/legal-document.service.ts',
     call: 'mongoSessionOf(tx)',
     ticket: '#6402',
@@ -630,18 +621,6 @@ export const EXCEPTIONS = Object.freeze([
     call: 'mongoSessionOf(tx)',
     ticket: '#6402',
     why: 'The draft and publish writes append their audit row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the same transaction. The admin activity module moves behind the layer in #6402.',
-  },
-  {
-    file: 'market-availability/markets-summary.service.ts',
-    call: '@InjectModel(User.name)',
-    ticket: '#6399',
-    why: 'The markets summary counts members and recent signups on User, and the user module moves behind the layer in #6399.',
-  },
-  {
-    file: 'market-availability/markets-summary.service.ts',
-    call: '@InjectModel(Withdraw.name)',
-    ticket: '#6405',
-    why: 'The markets summary counts pending withdrawals on Withdraw, and the withdraw module moves behind the layer in #6405.',
   },
   {
     file: 'product-access/product-access.service.ts',
@@ -672,7 +651,7 @@ export const EXCEPTIONS = Object.freeze([
     file: 'involve/conversion-ingest.service.ts',
     call: '@InjectModel(User.name)',
     ticket: '#6466',
-    why: 'The member reads move in Part 8, onto UserReadPort (#6399). The service also hands the model to applyPartnerReversal in its session form, which moves in Part 11; the form without a session is behind ConversionIngestPort (Part 9).',
+    why: 'The member reads are behind UserReadPort (#6399, Part 8). The service still hands the model to applyPartnerReversal in its session form, which moves in Part 11 (the form without a session is behind ConversionIngestPort, Part 9), and builds the Mongo UserReadPort adapter over it when a construction by position passes no port.',
   },
   {
     file: 'involve/conversion-ingest.service.ts',
