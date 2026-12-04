@@ -19,6 +19,10 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeQueryClient } from "@/lib/query/queryClient";
+import {
+  questEffectiveTasksQueryKey,
+  questListQueryKey,
+} from "@/lib/query/questQueries";
 import type {
   QuestEffectiveTasksResponse,
   QuestMutationCapabilities,
@@ -40,7 +44,10 @@ const perms = vi.hoisted(() => ({
 vi.mock("@/lib/query/questQueries", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/query/questQueries")>()),
   fetchAdminQuests: api.list,
-  fetchQuestEffectiveTasks: api.effective,
+  // Each read answers with the revision of that moment, as the real route
+  // does: a later list never changes an answer already given (#7485 review).
+  fetchQuestEffectiveTasks: (questId: string) =>
+    Promise.resolve(api.effective(questId)).then(answerNow),
   saveQuestCampaign: api.save,
 }));
 
@@ -91,10 +98,59 @@ function quest(over: Partial<ResponseQuestDate> = {}): ResponseQuestDate {
   };
 }
 
+/**
+ * The quest's config revision on the fake server: the one in the list's
+ * latest answer, as the real effective-tasks route reads the same quest.
+ */
+function serverRevision(): number {
+  const settled = [...api.list.mock.settledResults].reverse();
+  for (const result of settled) {
+    if (result.type !== "fulfilled" || !Array.isArray(result.value)) continue;
+    const row = (result.value as ResponseQuestDate[]).find(
+      (item) => item._id === "q1",
+    );
+    if (row) return row.config_revision ?? 0;
+  }
+  return 7;
+}
+
+/** Answers whose revision is the fake server's when the read answers. */
+const followsServer = new WeakSet<QuestEffectiveTasksResponse>();
+
+/** The answer a read gets: a copy, with the revision fixed at that moment. */
+function answerNow(
+  answer: QuestEffectiveTasksResponse,
+): QuestEffectiveTasksResponse {
+  // A deliberately incomplete answer (no capabilities) passes as it is.
+  if (!followsServer.has(answer)) return answer;
+  return { ...answer, config_revision: serverRevision() };
+}
+
+/**
+ * A capabilities answer in the API's shape. Its `config_revision` is the
+ * fake server's when each read answers, unless a test names one.
+ */
 function caps(
   over: Partial<QuestMutationCapabilities> = {},
+  configRevision?: number,
 ): QuestEffectiveTasksResponse {
-  return {
+  const answer: QuestEffectiveTasksResponse = {
+    contract_version: 1,
+    quest_id: "q1",
+    config_revision: configRevision ?? 0,
+    catalog_source: "canonical",
+    stored_task_count: 0,
+    // The customer-facing list is not drawn here: none is sent.
+    effective_task_count: 0,
+    revision_workflow: {
+      workflow_enabled: false,
+      task_v2_enabled: false,
+      publish_ready: false,
+      can_create_revision: false,
+      can_publish: false,
+      blockers: [],
+    },
+    tasks: [],
     capabilities: {
       can_edit_campaign_economics: true,
       can_edit_task_economics: true,
@@ -104,13 +160,19 @@ function caps(
       freeze_reason: null,
       ...over,
     },
-  } as unknown as QuestEffectiveTasksResponse;
+  };
+  if (configRevision === undefined) followsServer.add(answer);
+  return answer;
 }
 
-function httpError(status: number, message: string) {
+function httpError(status: number, message: string, code?: string) {
   return Object.assign(new Error(message), {
     isAxiosError: true,
-    response: { status, data: { message }, headers: {} },
+    response: {
+      status,
+      data: code === undefined ? { message } : { message, code },
+      headers: {},
+    },
   });
 }
 
@@ -420,7 +482,11 @@ describe("EditQuestPage: Save", () => {
   it("given a conflict > Reload, then the latest is shown and nothing older is sent", async () => {
     const user = userEvent.setup();
     api.save.mockRejectedValue(
-      httpError(409, "The quest changed since you opened it."),
+      httpError(
+        409,
+        "The quest changed since you opened it.",
+        "QUEST_CONFIG_REVISION_CONFLICT",
+      ),
     );
     renderPage();
     await waitFor(() => expect(field("Name").disabled).toBe(false));
@@ -446,6 +512,64 @@ describe("EditQuestPage: Save", () => {
     await user.click(saveButton());
     await waitFor(() => expect(api.save).toHaveBeenCalledTimes(2));
     expect(sent(1).campaign_revision).toBe("4");
+  });
+
+  it("given a conflict and Reload reads the same copy > the conflict stays, nothing is sent", async () => {
+    const user = userEvent.setup();
+    api.save.mockRejectedValue(
+      httpError(
+        409,
+        "The quest changed since you opened it.",
+        "QUEST_CONFIG_REVISION_CONFLICT",
+      ),
+    );
+    renderPage();
+    await waitFor(() => expect(field("Name").disabled).toBe(false));
+    await user.type(field("Name"), "!");
+    await user.click(saveButton());
+    const reload = await screen.findByRole("button", { name: /reload/i });
+    const reads = api.list.mock.calls.length;
+    await user.click(reload);
+    await waitFor(() =>
+      expect(api.list.mock.calls.length).toBeGreaterThan(reads),
+    );
+    const still = await screen.findByText(
+      /still the copy the save was refused on/,
+    );
+    expect(document.activeElement).not.toBe(document.body);
+    expect(still).toBeTruthy();
+    expect(screen.getByRole("button", { name: /reload/i })).toBeTruthy();
+    expect(field("Name").value).toContain("!");
+    // Save from the same copy would be refused the same way: it stays off,
+    // even after another change (#7489 review).
+    await user.type(field("Name"), "?");
+    expect(saveButton().disabled).toBe(true);
+    await user.click(saveButton());
+    expect(api.save).toHaveBeenCalledTimes(1);
+  });
+
+  it("given someone else's new picture while editing the name > says so instead of carrying on", async () => {
+    const user = userEvent.setup();
+    const client = appClient();
+    renderPage(client);
+    await waitFor(() => expect(field("Name").disabled).toBe(false));
+    await user.type(field("Name"), "!");
+    // Only a stored picture moved: the words and dates are as they were.
+    api.list.mockResolvedValue([
+      quest({
+        banner_en: "https://media.example/someone-else.png",
+        campaign_revision: 4,
+      }),
+    ]);
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+    expect(
+      await screen.findByText(
+        /Someone else saved this quest while you were editing/,
+      ),
+    ).toBeTruthy();
+    expect(saveButton().disabled).toBe(true);
   });
 
   it("given someone else's save while nothing is typed > the fields follow it", async () => {
@@ -591,10 +715,15 @@ describe("EditQuestPage: Save", () => {
       await screen.findByText(/The quest could not be read again/);
       expect(field("Name").disabled).toBe(true);
       expect(saveButton().disabled).toBe(true);
+      // The list holds the save by the time the connection is back.
+      api.list.mockResolvedValue([
+        quest({ name: "GGQ January 2027!", campaign_revision: 4 }),
+      ]);
     } finally {
       onlineManager.setOnline(true);
     }
-    // Back online, the held read goes out; once it is back, writes open.
+    // Back online, the held read goes out; once it is back with the save,
+    // writes open. A read without the save keeps them off (#7485 review).
     await waitFor(() => expect(field("Name").disabled).toBe(false));
   });
 
@@ -738,6 +867,61 @@ describe("EditQuestPage: a save with no clear answer", () => {
     expect(saveButton().disabled).toBe(true);
   });
 
+  it("Check, and the read is refused > the server's words, no Check again, still held", async () => {
+    const { user, view, client } = await saveWithNoAnswer();
+    view.unmount();
+    renderPage(client);
+    const check = await screen.findByRole("button", {
+      name: "Check if it was saved",
+    });
+    api.list.mockRejectedValue(httpError(403, "Super Admin only."));
+    await user.click(check);
+    const refusal = await screen.findByText(/Super Admin only\./, {
+      selector: "[role='alert']",
+    });
+    // Said once, by the page's own list line (#7485 review).
+    expect(
+      screen.queryAllByText(/Super Admin only\./, {
+        selector: "[role='alert']",
+      }),
+    ).toHaveLength(1);
+    // Checking again cannot change a refusal (#7489 review).
+    expect(
+      screen.queryByRole("button", { name: "Check if it was saved" }),
+    ).toBeNull();
+    expect(document.activeElement).toBe(refusal);
+    expect(screen.getByText(/no clear answer/)).toBeTruthy();
+    expect(field("Name").disabled).toBe(true);
+  });
+
+  it("Check refused, then a list read lands > Check is back, the save still held (#7485 review)", async () => {
+    const { user, view, client } = await saveWithNoAnswer();
+    view.unmount();
+    renderPage(client);
+    const check = await screen.findByRole("button", {
+      name: "Check if it was saved",
+    });
+    api.list.mockRejectedValue(httpError(403, "Super Admin only."));
+    await user.click(check);
+    await screen.findByText(/Super Admin only\./, {
+      selector: "[role='alert']",
+    });
+    expect(
+      screen.queryByRole("button", { name: "Check if it was saved" }),
+    ).toBeNull();
+    // Access is back and the list reads again.
+    api.list.mockResolvedValue([quest()]);
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: questListQueryKey });
+    });
+    expect(
+      await screen.findByRole("button", { name: "Check if it was saved" }),
+    ).toBeTruthy();
+    expect(screen.getByText(/no clear answer/)).toBeTruthy();
+    expect(field("Name").disabled).toBe(true);
+    expect(api.save).toHaveBeenCalledTimes(1);
+  });
+
   it("Check, and the read fails > still held, and it says so", async () => {
     const { user, view, client } = await saveWithNoAnswer();
     view.unmount();
@@ -784,8 +968,29 @@ describe("EditQuestPage: a save with no clear answer", () => {
     });
     api.list.mockResolvedValue([quest({ _id: "other" })]);
     await user.click(check);
-    await screen.findByText("This quest is not in the list");
-    // The read settled nothing: once the quest is back, so is the hold.
+    // Never the empty state, which reads as a removed quest: the held save
+    // stays said, with a read (#7489 review).
+    await screen.findByText(
+      /Your last General save got no clear answer.*The quest is not in the list just read/,
+    );
+    expect(screen.queryByText("This quest is not in the list")).toBeNull();
+    await user.click(
+      screen.getByRole("button", { name: "Read the quest again" }),
+    );
+    await screen.findByText(/The quest was still not in the list just read/);
+    expect(document.activeElement?.textContent).toMatch(
+      /still not in the list/,
+    );
+    api.list.mockResolvedValue([quest()]);
+    await user.click(
+      screen.getByRole("button", { name: "Read the quest again" }),
+    );
+    // The quest is back with its held save: focus is on its Check.
+    await waitFor(() =>
+      expect(document.activeElement?.textContent).toBe("Check if it was saved"),
+    );
+    expect(screen.getByText(/no clear answer/)).toBeTruthy();
+    // The read settled nothing: after leaving and coming back, the hold stays.
     cleanup();
     api.list.mockResolvedValue([quest()]);
     renderPage(client);
@@ -793,10 +998,40 @@ describe("EditQuestPage: a save with no clear answer", () => {
     expect(field("Name").value).toBe("GGQ January 2027!");
   });
 
-  it("given a refused resend > the first save's Check stays", async () => {
+  it("the list lacks the quest, and Read again is refused > the server's words, no Read again, the hold stays said", async () => {
     const { user, view, client } = await saveWithNoAnswer();
     view.unmount();
     renderPage(client);
+    const check = await screen.findByRole("button", {
+      name: "Check if it was saved",
+    });
+    api.list.mockResolvedValue([quest({ _id: "other" })]);
+    await user.click(check);
+    await screen.findByText(/The quest is not in the list just read/);
+    api.list.mockRejectedValue(httpError(403, "Super Admin only."));
+    await user.click(
+      screen.getByRole("button", { name: "Read the quest again" }),
+    );
+    const refusal = await screen.findByRole("alert");
+    expect(refusal.textContent).toMatch(/Super Admin only\./);
+    // Trying again cannot change a refusal (#7489 review).
+    expect(
+      screen.queryByRole("button", { name: "Read the quest again" }),
+    ).toBeNull();
+    expect(screen.queryByRole("button", { name: /try again/i })).toBeNull();
+    expect(
+      screen.getByText(/Your last General save got no clear answer/),
+    ).toBeTruthy();
+    expect(document.activeElement).toBe(refusal);
+    expect(
+      screen.getByRole("link", { name: "Back to the quest list" }),
+    ).toBeTruthy();
+  });
+
+  it("given a refused resend > the first save's Check stays", async () => {
+    const { user, view, client } = await saveWithNoAnswer();
+    view.unmount();
+    const again = renderPage(client);
     api.save.mockRejectedValueOnce(httpError(403, "Super Admin only."));
     await user.click(
       await screen.findByRole("button", { name: "Send it again" }),
@@ -806,6 +1041,21 @@ describe("EditQuestPage: a save with no clear answer", () => {
     expect(
       screen.getByRole("button", { name: "Check if it was saved" }),
     ).toBeTruthy();
+    // Sending a refused save again cannot change the answer (#7489 review).
+    expect(screen.queryByRole("button", { name: "Send it again" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /try again/i })).toBeNull();
+    // Nor after leaving and coming back (#7485 review).
+    again.unmount();
+    const reads = api.effective.mock.calls.length;
+    renderPage(client);
+    await screen.findByRole("button", { name: "Check if it was saved" });
+    // Wait for this visit's reads, which are what open the page's writes.
+    await waitFor(() =>
+      expect(api.effective.mock.calls.length).toBeGreaterThan(reads),
+    );
+    await act(async () => {});
+    expect(screen.queryByRole("button", { name: "Send it again" })).toBeNull();
+    expect(api.save).toHaveBeenCalledTimes(2);
   });
 
   it("Check finds a new picture it cannot attribute > the doubt and the picked file survive a revisit, until Start again", async () => {
@@ -841,7 +1091,8 @@ describe("EditQuestPage: a save with no clear answer", () => {
       await screen.findByText(/cannot tell whether it is yours/),
     ).toBeTruthy();
     expect(screen.getByText("hero.png")).toBeTruthy();
-    await waitFor(() => expect(api.effective).toHaveBeenCalledTimes(3));
+    // Every read is back and the fields are open: only the doubt keeps Save off.
+    await waitFor(() => expect(field("Name").disabled).toBe(false));
     expect(saveButton().disabled).toBe(true);
     await user.click(
       screen.getByRole("button", { name: "Start again from the latest" }),
@@ -896,5 +1147,192 @@ describe("EditQuestPage: a save with no clear answer", () => {
     await user.click(saveButton());
     await screen.findAllByText(/Super Admin only\./);
     expect(field("Name").disabled).toBe(false);
+  });
+});
+
+describe("EditQuestPage: General, review round 7", () => {
+  it("given a held save that changed a date, then the quest started > Check stays, no Send it again (#7485 review)", async () => {
+    const user = userEvent.setup();
+    const client = appClient();
+    const view = renderPage(client);
+    await waitFor(() => expect(field("Name").disabled).toBe(false));
+    fireEvent.change(field("Starts"), {
+      target: { value: "2027-01-02T00:00" },
+    });
+    api.save.mockRejectedValueOnce(new Error("timeout of 30000ms exceeded"));
+    await user.click(saveButton());
+    await screen.findByRole("button", { name: "Check if it was saved" });
+    view.unmount();
+    api.effective.mockResolvedValue(
+      caps({ can_edit_campaign_economics: false }),
+    );
+    renderPage(client);
+    expect(
+      await screen.findByText(/this save cannot be sent again/),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Check if it was saved" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Send it again" })).toBeNull();
+    expect(api.save).toHaveBeenCalledTimes(1);
+  });
+
+  it("given a rate limit on a date change, then the quest started > the wait ends without sending, and Undo is offered", async () => {
+    const user = userEvent.setup();
+    const client = appClient();
+    renderPage(client);
+    await waitFor(() => expect(field("Name").disabled).toBe(false));
+    fireEvent.change(field("Starts"), {
+      target: { value: "2027-01-02T00:00" },
+    });
+    await user.type(field("Name"), "!");
+    api.save.mockRejectedValueOnce(
+      Object.assign(new Error("Too many requests"), {
+        isAxiosError: true,
+        response: {
+          status: 429,
+          data: { message: "Too many requests" },
+          headers: { "retry-after": "1" },
+        },
+      }),
+    );
+    await user.click(saveButton());
+    await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
+    api.effective.mockResolvedValue(
+      caps({ can_edit_campaign_economics: false }),
+    );
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+    expect(
+      await screen.findByRole(
+        "button",
+        { name: "Undo the date and link changes" },
+        { timeout: 3000 },
+      ),
+    ).toBeTruthy();
+    // The wait ends (the fields open again) without a second send.
+    await waitFor(() => expect(field("Name").disabled).toBe(false), {
+      timeout: 3000,
+    });
+    expect(api.save).toHaveBeenCalledTimes(1);
+    expect(field("Name").value).toBe("GGQ January 2027!");
+  });
+
+  it("given a date changed, then the quest started > Save waits until the date change is undone, the name kept", async () => {
+    const user = userEvent.setup();
+    api.save.mockResolvedValue(
+      quest({ name: "GGQ January 2027!", campaign_revision: 4 }),
+    );
+    const client = appClient();
+    renderPage(client);
+    await waitFor(() => expect(field("Name").disabled).toBe(false));
+    fireEvent.change(field("Starts"), {
+      target: { value: "2027-01-02T00:00" },
+    });
+    await user.type(field("Name"), "!");
+    api.effective.mockResolvedValue(
+      caps({ can_edit_campaign_economics: false }),
+    );
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+    const words = await screen.findByText(
+      /your changes to them cannot be saved/,
+    );
+    expect(saveButton().disabled).toBe(true);
+    fireEvent.submit(screen.getByRole("form", { name: "General" }));
+    expect(api.save).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(words);
+    await user.click(
+      screen.getByRole("button", { name: "Undo the date and link changes" }),
+    );
+    expect(field("Starts").value).toBe("2027-01-01T00:00");
+    expect(field("Name").value).toBe("GGQ January 2027!");
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("heading", { name: "General" }),
+      ),
+    );
+    await user.click(saveButton());
+    await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
+    expect(sent().name).toBe("GGQ January 2027!");
+  });
+
+  it("given the read after a save returns an older copy > says so, and every write waits for a read that has the save", async () => {
+    const user = userEvent.setup();
+    api.save.mockResolvedValue(
+      quest({ name: "GGQ January 2027!", campaign_revision: 4 }),
+    );
+    renderPage();
+    await waitFor(() => expect(field("Name").disabled).toBe(false));
+    await user.type(field("Name"), "!");
+    // The list still answers with revision 3.
+    await user.click(saveButton());
+    expect(
+      await screen.findByText(
+        /The quest just read does not show this save yet/,
+      ),
+    ).toBeTruthy();
+    expect(field("Name").disabled).toBe(true);
+  });
+});
+
+describe("EditQuestPage: General, review round 23", () => {
+  it("given a held date change and the quest starts while the page is open > no Try again, Check stays (#7485 review)", async () => {
+    const user = userEvent.setup();
+    const client = appClient();
+    renderPage(client);
+    await waitFor(() => expect(field("Name").disabled).toBe(false));
+    fireEvent.change(field("Starts"), {
+      target: { value: "2027-01-02T00:00" },
+    });
+    api.save.mockRejectedValueOnce(new Error("timeout of 30000ms exceeded"));
+    await user.click(saveButton());
+    await screen.findByRole("button", { name: /try again/i });
+    // The quest starts: the next capabilities read locks the dates.
+    api.effective.mockResolvedValue(
+      caps({ can_edit_campaign_economics: false }),
+    );
+    await act(async () => {
+      await client.invalidateQueries({
+        queryKey: questEffectiveTasksQueryKey("q1"),
+      });
+    });
+    await waitFor(() => expect(api.effective).toHaveBeenCalledTimes(2));
+    // Try again would resend a date that is locked now: it goes, and Check
+    // stays on the same line.
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: /try again/i })).toBeNull(),
+    );
+    expect(
+      screen.getByRole("button", { name: "Check if it was saved" }),
+    ).toBeTruthy();
+    expect(field("Starts").disabled).toBe(true);
+    expect(api.save).toHaveBeenCalledTimes(1);
+  });
+
+  it("given capabilities that answer for an older revision than the list > every write off until they catch up (#7485 review)", async () => {
+    api.list.mockResolvedValue([quest({ config_revision: 8 })]);
+    // The first read answers for revision 7. The read it asks for is held
+    // open, so the checks below run while the older answer is the only one.
+    let answerSecond: (answer: QuestEffectiveTasksResponse) => void = () => {};
+    api.effective.mockResolvedValueOnce(caps({}, 7)).mockReturnValueOnce(
+      new Promise<QuestEffectiveTasksResponse>((resolve) => {
+        answerSecond = resolve;
+      }),
+    );
+    renderPage();
+    await screen.findByRole("form", { name: "General" });
+    await waitFor(() => expect(api.effective).toHaveBeenCalledTimes(2));
+    expect(field("Name").disabled).toBe(true);
+    expect(saveButton().disabled).toBe(true);
+    // A read that answers for the list's revision opens the step.
+    await act(async () => {
+      answerSecond(caps({}, 8));
+    });
+    await waitFor(() => expect(field("Name").disabled).toBe(false));
+    expect(field("Starts").disabled).toBe(false);
+    expect(api.effective).toHaveBeenCalledTimes(2);
   });
 });

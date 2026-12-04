@@ -9,6 +9,7 @@ import {
   generalLocks,
   generalOutcome,
   generalProblems,
+  generalScheduleChanged,
   questMoved,
 } from "./editQuestModel";
 
@@ -26,6 +27,19 @@ const QUEST = {
 } as unknown as ResponseQuestDate;
 
 describe("editQuestModel", () => {
+  it("given null or undefined typed in an empty share link > no date or link change, as the save sends it (#7485 review)", () => {
+    const draft = generalFromQuest(QUEST);
+    expect(
+      generalScheduleChanged({ ...draft, facebookPost: "null" }, QUEST),
+    ).toBe(false);
+    expect(
+      generalScheduleChanged({ ...draft, line: " undefined " }, QUEST),
+    ).toBe(false);
+    expect(
+      generalScheduleChanged({ ...draft, line: "https://line.me/x" }, QUEST),
+    ).toBe(true);
+  });
+
   it("reads Bangkok dates and drops the old null sentinels", () => {
     const draft = generalFromQuest(QUEST);
     expect(draft.startDate).toBe("2027-01-01T00:00");
@@ -101,6 +115,10 @@ describe("editQuestModel", () => {
     expect(
       generalOutcome(sent, { ...QUEST, name: "Other", campaign_revision: 4 }),
     ).toBe("other");
+    // Only another step's save moved the quest: this one did not land.
+    expect(generalOutcome(sent, { ...QUEST, config_revision: 8 })).toBe(
+      "notSaved",
+    );
   });
 
   it("given a picture-only save > never counts it saved: a new picture may be someone else's", () => {

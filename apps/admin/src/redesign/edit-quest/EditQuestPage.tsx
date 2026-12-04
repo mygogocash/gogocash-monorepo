@@ -2,6 +2,7 @@
 
 import { QUEST_MEDIA_MAX_UPLOAD_BYTES } from "@gogocash/contracts";
 import {
+  type QueryClient,
   useIsMutating,
   useMutation,
   useQuery,
@@ -29,7 +30,10 @@ import {
   saveQuestCampaign,
 } from "@/lib/query/questQueries";
 import { isSuperadminApiRole } from "@/lib/rbac/roles";
-import type { ResponseQuestDate } from "@/types/quest";
+import type {
+  QuestEffectiveTasksResponse,
+  ResponseQuestDate,
+} from "@/types/quest";
 
 import PageHeader from "../PageHeader";
 import BilingualFields from "../ui/BilingualFields";
@@ -43,18 +47,27 @@ import RefusalLine from "../ui/RefusalLine";
 import StateBlock from "../ui/StateBlock";
 import { describeError } from "../ui/errorCases";
 import { isRefusal } from "../ui/refusal";
+import { nextStageChangeAt } from "../rank-prizes/rankPrizesModel";
 import EditQuestReadAgain from "./EditQuestReadAgain";
+import EditQuestTasksStep, { EDIT_QUEST_WRITES } from "./EditQuestTasks";
 import {
+  unreadWords,
   clearUnsure,
   heldNoticeShown,
+  isRevisionConflict,
   noteUnread,
   noteUnsure,
   noteWriteFailure,
+  resendRefused,
+  readQuests,
   readQuestsAgain,
+  questListReads,
+  useQuestListReads,
   releaseWrite,
   settleWrites,
   useHeldWrite,
   useNeedsRead,
+  useUnreadSaved,
   useUnsureWrite,
   type HeldWrite,
 } from "./editQuestHeld";
@@ -63,6 +76,8 @@ import {
   QUEST_NAME_MAX,
   generalCampaignInput,
   generalChanged,
+  generalScheduleChanged,
+  generalFieldsMoved,
   generalFromQuest,
   generalLocks,
   generalOutcome,
@@ -70,19 +85,23 @@ import {
   kindWords,
   questMoved,
   savedWords,
+  withStoredSchedule,
   type EditQuestGeneral,
   type GeneralField,
   type GeneralLocks,
 } from "./editQuestModel";
+import { tasksLocks } from "./editQuestTasksModel";
 
 const TITLE = "Edit quest";
+/** The longest wait `setTimeout` takes (about 24.8 days). */
+const MAX_TIMER_MS = 2_147_483_647;
 const IMAGE_TYPES: readonly ImageType[] = [
   "image/png",
   "image/jpeg",
   "image/webp",
 ];
 const SURFACES = ["hero", "howToEarn", "promo", "card"] as const;
-const WRITE_KEY = ["quest", "edit", "general", "write"] as const;
+const WRITE_KEY = [...EDIT_QUEST_WRITES, "general", "write"] as const;
 const SUPER_ADMIN_ONLY =
   "Only a Super Admin with head-office scope can change a quest. You can read it here.";
 const CAPS_MISSING =
@@ -96,10 +115,75 @@ const CAPS_MISSING =
 const campaignRequests = new Map<string, QuestCampaignRequest>();
 
 /**
- * Edit quest, General step (leftover-pages canvas, board 4, approved 3 Dec
- * 2026). Behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=edit-quest on
- * `/quest/<id>/edit`. Tasks and Rewards follow in their own PRs; the piece
- * stays off until all three land.
+ * What each capabilities read answered for, per query client: the list's
+ * revisions when the read began, and the config revision in the answer.
+ */
+type CapsNote = {
+  campaign: number | undefined;
+  config: number | undefined;
+  answered: number | undefined;
+  /** Which read this was, counted when it was sent (see capsAsked). */
+  asked: number;
+};
+const capsNotes = new WeakMap<QueryClient, Map<string, CapsNote>>();
+/**
+ * How many capabilities reads have been sent, per query client and quest. A
+ * start or end that passes records the count then: only a read sent after
+ * it can open the steps, however late an earlier one answers (#7489
+ * review). A count, not a clock, so two in the same millisecond still
+ * differ (#7485 review).
+ */
+const capsAsks = new WeakMap<QueryClient, Map<string, number>>();
+
+function capsAsked(queryClient: QueryClient, questId: string): number {
+  return capsAsks.get(queryClient)?.get(questId) ?? 0;
+}
+
+/**
+ * Reads the capabilities. The note is made when the answer comes back, so a
+ * read still out leaves the older note, and the steps stay closed until it
+ * lands.
+ */
+async function readCaps(
+  queryClient: QueryClient,
+  questId: string,
+): Promise<QuestEffectiveTasksResponse> {
+  const rows = queryClient.getQueryData<ResponseQuestDate[]>(questListQueryKey);
+  const row = rows?.find((item) => item._id === questId);
+  const asks = capsAsks.get(queryClient) ?? new Map<string, number>();
+  capsAsks.set(queryClient, asks);
+  const asked = (asks.get(questId) ?? 0) + 1;
+  asks.set(questId, asked);
+  const answer = await fetchQuestEffectiveTasks(questId);
+  // A read sent after this one owns the note: an older answer landing last
+  // must not replace it (#7489 review).
+  if (asks.get(questId) !== asked) return answer;
+  const notes = capsNotes.get(queryClient) ?? new Map<string, CapsNote>();
+  capsNotes.set(queryClient, notes);
+  notes.set(questId, {
+    campaign: row?.campaign_revision,
+    config: row?.config_revision,
+    answered:
+      typeof answer.config_revision === "number"
+        ? answer.config_revision
+        : undefined,
+    asked,
+  });
+  return answer;
+}
+
+function capsNote(
+  queryClient: QueryClient,
+  questId: string,
+): CapsNote | undefined {
+  return capsNotes.get(queryClient)?.get(questId);
+}
+
+/**
+ * Edit quest, General and Tasks steps (leftover-pages canvas, board 4,
+ * approved 3 Dec 2026). Behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=edit-quest on
+ * `/quest/<id>/edit`. Rewards follows in its own PR; the piece stays off
+ * until all three land. Each step saves on its own, one write at a time.
  *
  * Saves `PATCH /point/admin-quest/:id/campaign` (`@Roles('superadmin')`): the
  * name, card lines, dates, share links and pictures, the same multipart body
@@ -107,6 +191,13 @@ const campaignRequests = new Map<string, QuestCampaignRequest>();
  * share links once it has started, and the pictures when presentation is
  * frozen.
  */
+/** How the held-save line names the step that sent it. */
+const HELD_STEP_WORDS: Record<HeldWrite["step"], string> = {
+  general: "General",
+  tasks: "task",
+  rewards: "rewards",
+};
+
 export default function EditQuestPage({ questId }: { questId: string }) {
   const { apiRole, can, canChangeGlobalSetting } = usePermissions();
   // A quest runs in every market: a head-office setting (#5326). A region
@@ -124,15 +215,160 @@ export default function EditQuestPage({ questId }: { questId: string }) {
     refetchOnMount: "always",
     staleTime: 0,
   });
-  const quest = listQ.data?.find((row) => row._id === questId) ?? null;
+  // A save whose read left the quest out keeps its confirmed copy drawn,
+  // with Read again and every write off, until a read lists it (#7485
+  // review). A quest missing with no such save is the empty state.
+  const unreadSaved = useUnreadSaved(questId);
+  const quest =
+    listQ.data?.find((row) => row._id === questId) ?? unreadSaved ?? null;
+  // A save with no clear answer stays held while the list leaves its quest
+  // out: the page says so and reads again, rather than the empty state that
+  // reads as a removed quest (#7489 review).
+  const heldForQuest = useHeldWrite(questId);
+  const [heldRead, setHeldRead] = useState<
+    "reading" | "missing" | "failed" | null
+  >(null);
+  const heldLineRef = useRef<HTMLParagraphElement>(null);
+  // A read the server refuses (403) cannot list the quest by trying again:
+  // the page shows its words with no Read again (#7489 review).
+  const [heldRefusal, setHeldRefusal] = useState<{ error: unknown } | null>(
+    null,
+  );
+  const heldRefusalRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (heldRefusal) heldRefusalRef.current?.focus();
+  }, [heldRefusal]);
+  const focusHeldCheck = useRef(false);
+  useEffect(() => {
+    if (!focusHeldCheck.current || quest === null) return;
+    // The step's own held notice is up now: its Check takes focus.
+    focusHeldCheck.current = false;
+    document.querySelector<HTMLElement>("[data-held-check]")?.focus();
+  });
 
+  const queryClient = useQueryClient();
   const capsQ = useQuery({
     queryKey: questEffectiveTasksQueryKey(questId),
-    queryFn: () => fetchQuestEffectiveTasks(questId),
+    queryFn: () => readCaps(queryClient, questId),
     enabled: mayWrite && quest !== null,
     refetchOnMount: "always",
     staleTime: 0,
   });
+  // The capabilities and the list must answer for the same quest. A read of
+  // the list alone (a Check, Read again) can bring a newer revision than the
+  // capabilities were read on; someone's save between the two reads can
+  // make the capabilities the newer. Either way nothing is written until the
+  // older of the two is read again (#7485 review).
+  const note = capsQ.isSuccess ? capsNote(queryClient, questId) : undefined;
+  // The reads sent by the time the last start or end passed: until a read
+  // sent after it answers, every write waits, so a slow read cannot leave a
+  // change the quest just locked open to Save (#7485, #7489 review).
+  const [capsDueAfter, setCapsDueAfter] = useState<number | null>(null);
+  const capsBeforeStage =
+    capsDueAfter !== null && (note?.asked ?? 0) <= capsDueAfter;
+  const capsBehind =
+    capsQ.isSuccess &&
+    (note === undefined ||
+      note.campaign !== quest?.campaign_revision ||
+      note.config !== quest?.config_revision);
+  // A row with no settings revision is at revision 0, as every save reads
+  // it: an answer for revision 1 is then ahead of it (#7489 review).
+  const listRevision = quest ? (quest.config_revision ?? 0) : undefined;
+  const listBehind =
+    note?.answered !== undefined &&
+    listRevision !== undefined &&
+    note.answered > listRevision;
+  // An answer for an older revision than the list holds: its locks may be
+  // out of date, so the steps stay closed and the capabilities are read
+  // again (#7485 review).
+  const answerBehind =
+    note?.answered !== undefined &&
+    listRevision !== undefined &&
+    note.answered < listRevision;
+  const refetchCaps = capsQ.refetch;
+  const refetchList = listQ.refetch;
+  // While the list leaves the quest out (the saved copy is drawn), its
+  // revisions never match a capabilities note: wait for a list read that
+  // has the quest rather than reading the capabilities in a loop (#7485
+  // review).
+  const listed = listQ.data?.some((row) => row._id === questId) ?? false;
+  // The list is read again once for each answer that is ahead of it.
+  const listAskedFor = useRef(0);
+  const capsAskedFor = useRef({ at: 0, times: 0 });
+  const stageAskedFor = useRef(0);
+  useEffect(() => {
+    if (listQ.isFetching || capsQ.isFetching) return;
+    if (listBehind) {
+      if (listAskedFor.current === capsQ.dataUpdatedAt) return;
+      listAskedFor.current = capsQ.dataUpdatedAt;
+      void refetchList();
+      return;
+    }
+    if (capsBehind) {
+      if (listed) void refetchCaps();
+      return;
+    }
+    // A read sent before the start or end passed answered after it (the
+    // query had no answer yet, so the stage timer could not restart it):
+    // read once more, so the answer is for the quest as it is now.
+    if (capsBeforeStage) {
+      if (stageAskedFor.current === capsQ.dataUpdatedAt) return;
+      stageAskedFor.current = capsQ.dataUpdatedAt;
+      void refetchCaps();
+      return;
+    }
+    // Read again a few times for each run of older answers, then wait for
+    // Reload or the next read rather than polling for ever.
+    if (answerBehind) {
+      if (capsAskedFor.current.at === capsQ.dataUpdatedAt) return;
+      if (capsAskedFor.current.times >= 3) return;
+      capsAskedFor.current = {
+        at: capsQ.dataUpdatedAt,
+        times: capsAskedFor.current.times + 1,
+      };
+      void refetchCaps();
+    } else if (capsQ.isSuccess) {
+      capsAskedFor.current = { at: 0, times: 0 };
+    }
+  }, [
+    answerBehind,
+    capsBehind,
+    capsBeforeStage,
+    capsQ.isSuccess,
+    listBehind,
+    capsQ.isFetching,
+    capsQ.dataUpdatedAt,
+    listQ.isFetching,
+    listed,
+    refetchCaps,
+    refetchList,
+  ]);
+
+  // The quest's start and end move what it lets you change: read the
+  // capabilities again as each passes, while the page stays open (#7485
+  // review).
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  // After "Read the quest and its settings again", its words stay and take
+  // focus while the button goes, so focus never drops to the page (#7485
+  // review).
+  const [syncAsked, setSyncAsked] = useState(false);
+  const syncRef = useRef<HTMLParagraphElement>(null);
+  const nextChange = quest ? nextStageChangeAt(quest, nowMs) : null;
+  useEffect(() => {
+    if (nextChange === null) return;
+    const wait = Math.min(Math.max(nextChange - Date.now(), 0), MAX_TIMER_MS);
+    const timer = setTimeout(() => {
+      const now = Date.now();
+      setNowMs(now);
+      if (now >= nextChange) {
+        setCapsDueAfter(capsAsked(queryClient, questId));
+        void queryClient.invalidateQueries({
+          queryKey: questEffectiveTasksQueryKey(questId),
+        });
+      }
+    }, wait);
+    return () => clearTimeout(timer);
+  }, [nextChange, nowMs, queryClient, questId]);
 
   const header = (
     <PageHeader
@@ -140,7 +376,7 @@ export default function EditQuestPage({ questId }: { questId: string }) {
       record={quest?.name?.trim() || null}
       icon="grid"
       tile="gold"
-      subtitle="The quest's name, card lines, dates, share links and pictures."
+      subtitle="The quest's name, card lines, dates, pictures and tasks."
     />
   );
 
@@ -161,6 +397,62 @@ export default function EditQuestPage({ questId }: { questId: string }) {
         onRetry={() => void listQ.refetch()}
       />
     );
+  } else if (!quest && heldForQuest) {
+    const read = async () => {
+      setHeldRead("reading");
+      heldLineRef.current?.focus();
+      const { rows, error } = await readQuests(queryClient);
+      if (!rows && isRefusal(error)) {
+        setHeldRead(null);
+        setHeldRefusal({ error });
+      } else if (!rows) setHeldRead("failed");
+      else if (!rows.some((row) => row._id === questId)) setHeldRead("missing");
+      else {
+        focusHeldCheck.current = true;
+        setHeldRead(null);
+      }
+    };
+    const what = HELD_STEP_WORDS[heldForQuest.step];
+    body = (
+      <div className="flex flex-col items-start gap-2">
+        <p
+          ref={heldLineRef}
+          tabIndex={-1}
+          role="status"
+          className="text-ggc-body text-ggc-ink m-0"
+        >
+          {heldRefusal
+            ? `Your last ${what} save got no clear answer, so it may have gone through. It cannot be checked until a read lists the quest.`
+            : heldRead === "reading"
+              ? "Reading the quest again…"
+              : heldRead === "failed"
+                ? `The quest could not be read. Your last ${what} save got no clear answer, so it may have gone through. Read again in a moment.`
+                : `Your last ${what} save got no clear answer, so it may have gone through. The quest ${heldRead === "missing" ? "was still not" : "is not"} in the list just read, so the save cannot be checked yet, and nothing can be saved until a read lists the quest.`}
+        </p>
+        {heldRefusal ? (
+          <RefusalLine
+            ref={heldRefusalRef}
+            error={heldRefusal.error}
+            about="Could not read the quest."
+          />
+        ) : null}
+        <div className="flex flex-wrap gap-2">
+          {heldRefusal ? null : (
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={heldRead === "reading"}
+              onClick={() => void read()}
+            >
+              Read the quest again
+            </Button>
+          )}
+          <ButtonLink href="/quest" variant="secondary">
+            Back to the quest list
+          </ButtonLink>
+        </div>
+      </div>
+    );
   } else if (!quest) {
     body = (
       <StateBlock
@@ -179,14 +471,65 @@ export default function EditQuestPage({ questId }: { questId: string }) {
     // it until this visit's own reads of the quest and its capabilities
     // have come back (#7489 review).
     const listFresh = listQ.isFetchedAfterMount && listQ.isSuccess;
+    const capsPending =
+      mayWrite &&
+      !capsQ.isError &&
+      (!(capsQ.isFetchedAfterMount && capsQ.isSuccess) ||
+        capsBehind ||
+        listBehind ||
+        answerBehind ||
+        capsBeforeStage);
+    const capsError = capsQ.isError ? capsQ.error : null;
+    const capsMissing = capsQ.isSuccess && !capsQ.data?.capabilities;
+    // The list and the capabilities still answer for different revisions
+    // once the automatic reads have stopped: say so, and let the operator
+    // read both again without leaving the page or the draft (#7489 review).
+    const outOfStep =
+      mayWrite &&
+      (listBehind || answerBehind) &&
+      !listQ.isFetching &&
+      !capsQ.isFetching;
     body = (
       <>
+        {outOfStep || syncAsked ? (
+          <div className="flex flex-col items-start gap-2">
+            <p
+              ref={syncRef}
+              tabIndex={-1}
+              role="status"
+              className="text-ggc-body text-ggc-ink m-0"
+            >
+              {outOfStep
+                ? "The quest and what it allows were read at different moments, so nothing can be saved yet. Read the quest again."
+                : listQ.isFetching || capsQ.isFetching
+                  ? "Reading the quest and its settings again…"
+                  : "The quest and its settings were read again."}
+            </p>
+            {outOfStep ? (
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => {
+                  capsAskedFor.current = { at: 0, times: 0 };
+                  setSyncAsked(true);
+                  syncRef.current?.focus();
+                  void listQ.refetch();
+                  void capsQ.refetch();
+                }}
+              >
+                Read the quest and its settings again
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
         {listQ.isError ? (
           isRefusal(listQ.error) ? (
-            <RefusalLine
-              error={listQ.error}
-              about="Could not read the quest again."
-            />
+            <div data-list-refusal>
+              <RefusalLine
+                error={listQ.error}
+                about="Could not read the quest again."
+              />
+            </div>
           ) : (
             <StateBlock
               variant="read"
@@ -205,15 +548,23 @@ export default function EditQuestPage({ questId }: { questId: string }) {
           quest={quest}
           mayWrite={mayWrite}
           listFresh={listFresh}
-          capsPending={
-            mayWrite &&
-            !capsQ.isError &&
-            !(capsQ.isFetchedAfterMount && capsQ.isSuccess)
-          }
-          capsError={capsQ.isError ? capsQ.error : null}
-          capsMissing={capsQ.isSuccess && !capsQ.data?.capabilities}
+          capsPending={capsPending}
+          capsError={capsError}
+          capsMissing={capsMissing}
           onCapsRetry={() => void capsQ.refetch()}
           locks={generalLocks(capsQ.data?.capabilities)}
+        />
+        <EditQuestTasksStep
+          key={`tasks-${quest._id}`}
+          quest={quest}
+          editable={
+            mayWrite &&
+            listFresh &&
+            !capsPending &&
+            capsError === null &&
+            !capsMissing
+          }
+          locks={tasksLocks(capsQ.data?.capabilities)}
         />
       </>
     );
@@ -284,7 +635,13 @@ function GeneralEditor({
     }
   }
   const [attempted, setAttempted] = useState(false);
-  const [done, setDone] = useState<{ key: number; text: string } | null>(null);
+  // `unread` says to read the quest again; it shows only while that is still
+  // so, and goes once a read holds the save (#7485 review).
+  const [done, setDone] = useState<{
+    key: number;
+    text: string;
+    unread?: string;
+  } | null>(null);
   // The save went through but the list could not be read after it: every
   // write on the quest stays off until a read comes back, and the page
   // offers its own read, which never sends the save again.
@@ -295,8 +652,28 @@ function GeneralEditor({
   const [checking, setChecking] = useState(false);
   const [checked, setChecked] = useState<string | null>(null);
   const [focusOn, setFocusOn] = useState<
-    "done" | "checked" | "stale" | "heading" | null
+    "done" | "checked" | "stale" | "heading" | "refused" | null
   >(null);
+  // A Check or Reload read the server refused (403): trying it again cannot
+  // change the answer, so there is no Check or Reload, and the save stays
+  // held (#7489 review).
+  const [refusedAt, setRefusedAt] = useState<{
+    error: unknown;
+    reads: number;
+  } | null>(null);
+  // A list read that lands after the refusal shows access is back: Check
+  // and Reload return, and the save stays held (#7485 review).
+  const listReads = useQuestListReads();
+  const readRefused = refusedAt !== null && listReads <= refusedAt.reads;
+  // The page already draws the list read's refusal: focus goes to it, so the
+  // words are said once (#7485 review).
+  const refusedRef = {
+    get current() {
+      return document.querySelector<HTMLElement>(
+        "[data-list-refusal] [role='alert']",
+      );
+    },
+  };
   const doneRef = useRef<HTMLDivElement>(null);
   const checkedRef = useRef<HTMLDivElement>(null);
   const staleRef = useRef<HTMLParagraphElement>(null);
@@ -308,6 +685,7 @@ function GeneralEditor({
       checked: checkedRef,
       stale: staleRef,
       heading: headingRef,
+      refused: refusedRef,
     }[focusOn].current;
     // The target can arrive a render later (the stale line waits for the
     // list read to reach the page): keep asking until it is there.
@@ -318,11 +696,15 @@ function GeneralEditor({
 
   const changed = generalChanged(draft, base);
   const moved = questMoved(base, quest);
-  if (moved && !changed && held === null) {
+  // A save that left this step's fields as they were (the Tasks step's own,
+  // say) moves only the revisions: the edit carries on from the latest. A
+  // held save keeps what it sent until it is settled.
+  const ownFieldsMoved = generalFieldsMoved(base, quest);
+  if (moved && (!changed || !ownFieldsMoved) && held === null) {
     setBase(quest);
-    setDraft(generalFromQuest(quest));
+    if (!changed) setDraft(generalFromQuest(quest));
   }
-  const stale = (moved && changed && held === null) || unsure;
+  const staleCopy = moved && changed && ownFieldsMoved && held === null;
 
   const save = useMutation({
     mutationKey: WRITE_KEY,
@@ -344,14 +726,14 @@ function GeneralEditor({
       // Read the quest and its capabilities again before saying it worked:
       // a schedule change rotates task identities on the server. The answer
       // to the save stands on its own: a failed read must not undo it.
-      const [rows] = await Promise.all([
-        readQuestsAgain(queryClient),
-        queryClient
-          .invalidateQueries({
-            queryKey: questEffectiveTasksQueryKey(sent.base._id),
-          })
-          .catch(() => undefined),
-      ]);
+      // The capabilities are read after the list, so they answer for the
+      // revision the list now shows.
+      const rows = await readQuestsAgain(queryClient);
+      await queryClient
+        .invalidateQueries({
+          queryKey: questEffectiveTasksQueryKey(sent.base._id),
+        })
+        .catch(() => undefined);
       return { saved, rows };
     },
     onMutate: () => {
@@ -366,18 +748,34 @@ function GeneralEditor({
       setBase(latest);
       setDraft(generalFromQuest(latest));
       setAttempted(false);
-      if (!rows) noteUnread(queryClient, latest._id);
+      // A read without the quest, or with an older copy of it, has not seen
+      // this save: every write waits for a read that has (#7485 review).
+      const readSaw = row !== null && !questMoved(row, saved);
+      if (!readSaw) noteUnread(queryClient, latest._id, saved);
       setDone({
         key: Date.now(),
-        text: rows
-          ? savedWords(latest)
-          : `${savedWords(latest)} The quest could not be read again, so the page shows what the save answered. Read it again before the next change.`,
+        text: savedWords(latest),
+        ...(readSaw ? {} : { unread: unreadWords(rows !== null) }),
       });
       setFocusOn("done");
     },
   });
 
-  const writing = useIsMutating({ mutationKey: WRITE_KEY }) > 0;
+  // While this page's own save is still finishing, its follow-up read can
+  // show the new copy before the step takes it as its base: that is not
+  // someone else's save, so the warning waits until the write settles
+  // (#7489 review).
+  const stale = (staleCopy && !save.isPending) || unsure;
+
+  // A save refused for an older copy (409) would be refused again from the
+  // same copy: Save stays off until a read moves the quest past it, then
+  // Reload or Start again from the latest goes on (#7489 review).
+  const onRefusedCopy =
+    save.variables !== undefined &&
+    isRevisionConflict(save.error) &&
+    !questMoved(save.variables.base, quest);
+
+  const writing = useIsMutating({ mutationKey: EDIT_QUEST_WRITES }) > 0;
   // A rate limit or going offline resends on its own: keep the fields as
   // they were sent until it does.
   const waitingRetry =
@@ -390,6 +788,10 @@ function GeneralEditor({
   const locked =
     writing || held !== null || needsRead || checking || waitingRetry;
   const scheduleOff = !editable || locks.schedule || locked;
+  // A date or share link changed, and they locked since (the quest started
+  // under the edit): the server would refuse the whole save. The name and
+  // card lines can still go once those changes are undone (#7485 review).
+  const scheduleStuck = locks.schedule && generalScheduleChanged(draft, base);
   const picturesOff = !editable || locks.pictures || locked;
   const textOff = !editable || locked;
 
@@ -406,6 +808,13 @@ function GeneralEditor({
     setChecked(null);
   }
 
+  function undoSchedule() {
+    patch(withStoredSchedule(draft, base));
+    setAttempted(false);
+    // The notice and its button go: the step's heading takes focus.
+    setFocusOn("heading");
+  }
+
   // The server refused this draft (403): sending it again cannot change
   // that. Save stays off until the draft changes (#7489 review).
   const refusedDraft =
@@ -414,8 +823,20 @@ function GeneralEditor({
     save.variables.draft === draft;
 
   function submit() {
-    if (!editable || locked || stale || refusedDraft || !changed) return;
+    if (
+      !editable ||
+      locked ||
+      stale ||
+      onRefusedCopy ||
+      refusedDraft ||
+      !changed
+    )
+      return;
     setAttempted(true);
+    if (scheduleStuck) {
+      document.getElementById(`${idBase}-schedule`)?.focus();
+      return;
+    }
     const first = problems[0];
     if (first) {
       document.getElementById(fieldId(first.field))?.focus();
@@ -429,9 +850,50 @@ function GeneralEditor({
    * Only with today's permission, and never over a newer copy someone else
    * saved or one the page has not read.
    */
+  // Sending again is a write on today's locks: a held save that changed a
+  // date or share link that has locked since would be refused whole, so
+  // only Check is offered for it (#7485 review).
+  const heldScheduleStuck =
+    heldHere !== null &&
+    locks.schedule &&
+    generalScheduleChanged(heldHere.draft, heldHere.base);
+  const maySendAgain =
+    editable &&
+    !heldScheduleStuck &&
+    // A resend the server refused (403) cannot go through by sending it
+    // again: Check stays, Send again goes (#7489 review).
+    !isRefusal(save.error) &&
+    !resendRefused(heldHere);
+
   function sendAgain() {
-    if (!editable || checking || writing || needsRead) return;
-    if (!heldHere && stale) return;
+    // A rate limit or offline wait calls this when it ends. With another
+    // write out or held (the Tasks step's, say), it ends without sending
+    // and the fields open again, rather than staying locked (#7485 review).
+    const blocked =
+      !maySendAgain ||
+      checking ||
+      writing ||
+      needsRead ||
+      (held !== null && held !== heldHere) ||
+      (!heldHere && stale) ||
+      // A refused save (a rate limit) went on revisions read since moved on
+      // by another step's save: resending it would be refused as out of
+      // date. The wait ends and the rebased draft waits for Save (#7485
+      // review). A held save keeps its own body.
+      (!heldHere &&
+        save.variables !== undefined &&
+        questMoved(save.variables.base, quest)) ||
+      // Dates or share links that locked during the wait (the quest
+      // started): the server would refuse the whole save. The wait ends so
+      // Undo can put them back (#7485 review).
+      (!heldHere &&
+        save.variables !== undefined &&
+        locks.schedule &&
+        generalScheduleChanged(save.variables.draft, save.variables.base));
+    if (blocked) {
+      if (!heldHere && save.isError) save.reset();
+      return;
+    }
     const again = heldHere ?? save.variables;
     if (again) save.mutate(again);
   }
@@ -444,8 +906,14 @@ function GeneralEditor({
     const write = heldHere;
     if (!write || checking || writing) return;
     setChecking(true);
-    const rows = await readQuestsAgain(queryClient);
+    const { rows, error } = await readQuests(queryClient);
     setChecking(false);
+    if (!rows && isRefusal(error)) {
+      setChecked(null);
+      setRefusedAt({ error, reads: questListReads(queryClient) });
+      setFocusOn("refused");
+      return;
+    }
     if (!rows) {
       setChecked(
         "The quest could not be read, so it is still not known whether the save went through. Check again in a moment.",
@@ -491,7 +959,36 @@ function GeneralEditor({
   }
 
   async function reload() {
-    await readQuestsAgain(queryClient);
+    const { rows, error } = await readQuests(queryClient);
+    if (!rows && isRefusal(error)) {
+      setChecked(null);
+      setRefusedAt({ error, reads: questListReads(queryClient) });
+      setFocusOn("refused");
+      return;
+    }
+    if (!rows) {
+      setChecked(
+        "The quest could not be read, so the fields still show the older copy. Reload again in a moment.",
+      );
+      setFocusOn("checked");
+      return;
+    }
+    // The list must have moved past the copy the save was refused on, or a
+    // Save would be refused the same way: the conflict stays (#7485 review).
+    const row = rows.find((item) => item._id === quest._id);
+    const refusedOn = save.variables?.base;
+    if (
+      refusedOn &&
+      isRevisionConflict(save.error) &&
+      (!row || !questMoved(refusedOn, row))
+    ) {
+      setChecked(
+        "The quest just read is still the copy the save was refused on, so the change is not saved yet. Reload again in a moment.",
+      );
+      setFocusOn("checked");
+      return;
+    }
+    setChecked(null);
     save.reset();
   }
 
@@ -519,6 +1016,7 @@ function GeneralEditor({
       {done ? (
         <Notice key={done.key} ref={doneRef} tabIndex={-1} tone="confirmation">
           {done.text}
+          {needsRead && done.unread ? ` ${done.unread}` : null}
         </Notice>
       ) : null}
 
@@ -560,11 +1058,33 @@ function GeneralEditor({
         <p className="text-ggc-body text-ggc-ink-muted m-0">
           {`Kind: ${kindWords(quest)}. The kind is set when a quest is made and cannot change.`}
         </p>
-        {editable && locks.schedule ? (
+        {editable && locks.schedule && !scheduleStuck ? (
           <Notice tone="rule">
             The quest has started, so its dates and share links are locked. The
             name and card lines can still change.
           </Notice>
+        ) : null}
+        {editable && scheduleStuck && held === null ? (
+          <div className="flex flex-col items-start gap-2">
+            <p
+              id={`${idBase}-schedule`}
+              tabIndex={-1}
+              role="alert"
+              className="text-ggc-body text-ggc-ink m-0"
+            >
+              The quest has started, so its dates and share links are locked,
+              and your changes to them cannot be saved. Undo them to save the
+              name and card lines.
+            </p>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={locked}
+              onClick={undoSchedule}
+            >
+              Undo the date and link changes
+            </Button>
+          </div>
         ) : null}
         {editable && locks.pictures ? (
           <Notice tone="rule">The pictures are locked for this quest.</Notice>
@@ -698,15 +1218,18 @@ function GeneralEditor({
             fields show what was sent. Check before changing anything else.
           </p>
           <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={checking || writing}
-              onClick={() => void checkHeld()}
-            >
-              {checking ? "Checking…" : "Check if it was saved"}
-            </Button>
-            {editable ? (
+            {readRefused ? null : (
+              <Button
+                data-held-check
+                type="button"
+                variant="secondary"
+                disabled={checking || writing}
+                onClick={() => void checkHeld()}
+              >
+                {checking ? "Checking…" : "Check if it was saved"}
+              </Button>
+            )}
+            {maySendAgain ? (
               <Button
                 type="button"
                 variant="secondary"
@@ -717,6 +1240,13 @@ function GeneralEditor({
               </Button>
             ) : null}
           </div>
+          {editable && heldScheduleStuck ? (
+            <p className="text-ggc-body text-ggc-ink m-0">
+              The quest has started since, so its dates and share links are
+              locked and this save cannot be sent again. Check first; if it did
+              not go through, undo the date and link changes and save.
+            </p>
+          ) : null}
         </div>
       ) : null}
 
@@ -742,9 +1272,18 @@ function GeneralEditor({
         error={save.error}
         op="write"
         about="Could not save the quest."
-        onRetry={editable && !stale ? sendAgain : undefined}
-        onCheck={() => void checkHeld()}
-        onReload={() => void reload()}
+        // Try again is a resend: none for a held date change that has
+        // locked since, where only Check can help (#7485 review). A rate
+        // limit or offline wait still ends below.
+        onRetry={
+          maySendAgain && !stale
+            ? sendAgain
+            : waitingRetry
+              ? () => save.reset()
+              : undefined
+        }
+        onCheck={readRefused ? undefined : () => void checkHeld()}
+        onReload={readRefused ? undefined : () => void reload()}
       />
 
       {mayWrite ? (
@@ -755,7 +1294,15 @@ function GeneralEditor({
           <Button
             type="submit"
             variant="primary"
-            disabled={!editable || locked || stale || refusedDraft || !changed}
+            disabled={
+              !editable ||
+              locked ||
+              stale ||
+              onRefusedCopy ||
+              refusedDraft ||
+              !changed ||
+              scheduleStuck
+            }
           >
             {save.isPending ? "Saving…" : "Save"}
           </Button>

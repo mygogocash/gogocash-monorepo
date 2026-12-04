@@ -71,6 +71,40 @@ function generalTextChanged(
   return TEXT_KEYS.some((key) => draft[key] !== base[key]);
 }
 
+const SCHEDULE_FIELDS = [
+  "startDate",
+  "endDate",
+  "facebookPage",
+  "facebookPost",
+  "line",
+] as const;
+
+/** True when the draft changes a date or a share link (locked once it starts). */
+export function generalScheduleChanged(
+  draft: EditQuestGeneral,
+  quest: ResponseQuestDate,
+): boolean {
+  const stored = generalFromQuest(quest);
+  // As the save sends it: "null" or "undefined" typed in a link goes as an
+  // empty link, so it is no change to a stored empty one (#7485 review).
+  return SCHEDULE_FIELDS.some(
+    (field) =>
+      sanitizeQuestCampaignText(draft[field]) !==
+      sanitizeQuestCampaignText(stored[field]),
+  );
+}
+
+/** The draft with the dates and share links put back as stored. */
+export function withStoredSchedule(
+  draft: EditQuestGeneral,
+  quest: ResponseQuestDate,
+): EditQuestGeneral {
+  const stored = generalFromQuest(quest);
+  const next = { ...draft };
+  for (const field of SCHEDULE_FIELDS) next[field] = stored[field];
+  return next;
+}
+
 /** True when the draft differs from the quest it was opened from. */
 export function generalChanged(
   draft: EditQuestGeneral,
@@ -96,6 +130,18 @@ export function questMoved(
   );
 }
 
+/**
+ * True when the quest's settings revision moved past the base. A Tasks or
+ * Rewards save checks only this revision, so a General save that moved the
+ * campaign revision alone leaves it refused the same way (#7485 review).
+ */
+export function configMoved(
+  base: ResponseQuestDate,
+  latest: ResponseQuestDate,
+): boolean {
+  return (latest.config_revision ?? 0) > (base.config_revision ?? 0);
+}
+
 /** True when any stored picture differs between the two copies. */
 function picturesMoved(
   base: ResponseQuestDate,
@@ -103,6 +149,20 @@ function picturesMoved(
 ): boolean {
   return QUEST_BANNER_FIELDS.some(
     (field) => (base[field.slotKey] ?? "") !== (latest[field.slotKey] ?? ""),
+  );
+}
+
+/**
+ * True when this step's own fields (words, dates or stored pictures) differ
+ * between the two copies. Another step's save moves only the revisions.
+ */
+export function generalFieldsMoved(
+  base: ResponseQuestDate,
+  latest: ResponseQuestDate,
+): boolean {
+  return (
+    generalTextChanged(generalFromQuest(base), latest) ||
+    picturesMoved(base, latest)
   );
 }
 
@@ -119,10 +179,12 @@ export function generalOutcome(
   sent: { base: ResponseQuestDate; draft: EditQuestGeneral },
   latest: ResponseQuestDate,
 ): "notSaved" | "saved" | "unsure" | "other" {
-  const ownMoved =
-    generalTextChanged(generalFromQuest(sent.base), latest) ||
-    picturesMoved(sent.base, latest);
-  if (!questMoved(sent.base, latest) || !ownMoved) return "notSaved";
+  if (
+    !questMoved(sent.base, latest) ||
+    !generalFieldsMoved(sent.base, latest)
+  ) {
+    return "notSaved";
+  }
   if (generalTextChanged(sent.draft, latest)) return "other";
   // A picture is stored under a new address, so a picked file that left its
   // slot as it was did not go through, whatever else moved.
