@@ -338,6 +338,12 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
     save.variables !== undefined &&
     isRevisionConflict(save.error) &&
     !configMoved(save.variables.base, quest);
+  // The server refused this draft (403): sending it again cannot change
+  // that. Save stays off until the draft changes (#7489 review).
+  const refusedDraft =
+    save.variables !== undefined &&
+    isRefusal(save.error) &&
+    save.variables.draft === draft;
 
   const writing = useIsMutating({ mutationKey: EDIT_QUEST_WRITES }) > 0;
   // A rate limit or going offline resends on its own: keep the fields as
@@ -401,6 +407,7 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
       locked ||
       stale ||
       onRefusedCopy ||
+      refusedDraft ||
       !changed
     )
       return;
@@ -946,6 +953,7 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
               locked ||
               stale ||
               onRefusedCopy ||
+              refusedDraft ||
               !changed ||
               eligibilityStuck
             }

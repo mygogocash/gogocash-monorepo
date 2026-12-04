@@ -1022,6 +1022,16 @@ describe("EditQuestPage: Tasks, Save", () => {
       ).value,
     ).toBe("3");
     expect(document.activeElement).not.toBe(document.body);
+    // Sending the same draft again cannot change a refusal: Save stays off,
+    // by button and by Enter, until the draft changes (#7489 review).
+    expect(saveTasks(form).disabled).toBe(true);
+    fireEvent.submit(form);
+    expect(api.saveTasks).toHaveBeenCalledTimes(1);
+    await userEvent.type(
+      within(form).getByLabelText(/^Max awards per member/),
+      "4",
+    );
+    expect(saveTasks(form).disabled).toBe(false);
   });
 });
 
