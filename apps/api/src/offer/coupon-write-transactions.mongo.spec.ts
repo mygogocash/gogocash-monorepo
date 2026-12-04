@@ -153,11 +153,9 @@ suite('Coupon write transactions on a real replica set (#6463 Part 15)', () => {
     jest.restoreAllMocks();
   });
 
-  /** OfferService built positionally: offers first, coupons sixth. */
+  /** OfferService built positionally, with no model (#6463 Part 18). */
   function makeService(activity: unknown): OfferService {
-    const positional = Array.from({ length: 23 }, () => ({}) as never);
-    positional[0] = offerModel as never;
-    positional[5] = couponModel as never;
+    const positional = Array.from({ length: 6 }, () => ({}) as never);
     const service = new (
       OfferService as unknown as new (...args: never[]) => OfferService
     )(...positional);

@@ -1,4 +1,5 @@
 import { BadRequestException, Logger } from '@nestjs/common';
+import { MongoBrandReadAdapter } from 'src/brand/brand-read.mongo.adapter';
 import {
   ENGAGEMENT_FORBIDDEN_ITEM_FIELDS,
   HOME_FEED_INTERLEAVE_PATTERN,
@@ -285,7 +286,7 @@ function setup(
   const service = new HomeFeedService(
     new MongoHomeFeedAdapter(
       offers as never,
-      brands as never,
+      MongoBrandReadAdapter.forPublicReads(brands as never),
       coupons as never,
       deals as never,
     ),

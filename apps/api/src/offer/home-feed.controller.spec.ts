@@ -19,7 +19,8 @@ import { RolesGuard } from 'src/admin/roles.guard';
 import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { RATE_LIMIT_KEY, RateLimitGuard } from 'src/auth/rate-limit.guard';
-import { Brand } from 'src/brand/schemas/brand.schema';
+import { MongoBrandReadAdapter } from 'src/brand/brand-read.mongo.adapter';
+import { BrandReadPort } from 'src/brand/brand-read.port';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
 import { InvolveCampaign } from 'src/involve-xtra/schemas/involve-campaign.schema';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
@@ -101,11 +102,12 @@ describe('OfferModule registration', () => {
         []) as { param: unknown }[]
     ).map((dep) => dep.param);
     expect(injected).toEqual(
-      expect.arrayContaining(
-        [Offer.name, Brand.name, Coupon.name, InvolveCampaign.name].map(
-          (name) => getModelToken(name),
-        ),
-      ),
+      expect.arrayContaining([
+        getModelToken(Offer.name),
+        BrandReadPort,
+        getModelToken(Coupon.name),
+        getModelToken(InvolveCampaign.name),
+      ]),
     );
     const imports = (Reflect.getMetadata(
       MODULE_METADATA.IMPORTS,
@@ -116,7 +118,9 @@ describe('OfferModule registration', () => {
         (entry?.providers ?? []).map((provider) => provider?.provide),
       ),
     );
-    for (const token of injected) expect(provided).toContain(token);
+    for (const token of injected) {
+      if (token !== BrandReadPort) expect(provided).toContain(token);
+    }
   });
 });
 
@@ -167,7 +171,12 @@ describe('GET /offer/home-feed (HTTP, real OfferModule route order)', () => {
             },
           ]),
         },
-        { provide: getModelToken(Brand.name), useValue: chainModel([]) },
+        {
+          provide: BrandReadPort,
+          useValue: MongoBrandReadAdapter.forPublicReads(
+            chainModel([]) as never,
+          ),
+        },
         { provide: getModelToken(Coupon.name), useValue: chainModel([]) },
         {
           provide: getModelToken(InvolveCampaign.name),

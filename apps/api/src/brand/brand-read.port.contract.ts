@@ -61,6 +61,81 @@ export function describeBrandReadPortContract(
       await h.reset();
     });
 
+    describe('Offer public Brand reads', () => {
+      const presentation = {
+        brand_name: 'Enabled',
+        logo: 'logo',
+        logo_asset: 'logo-asset',
+        logo_circle: 'circle',
+        logo_circle_asset: 'circle-asset',
+        banner: 'banner',
+        banner_asset: 'banner-asset',
+      };
+      const marketDedupe = {
+        brand_name: 'Enabled',
+        main_links: [{ country: 'TH' }],
+        program_orders: [{ country: 'TH' }],
+      };
+      const cases = [
+        {
+          method: 'findEnabledBrandNames',
+          expected: { id: String(id(1)), brand_name: 'Enabled' },
+          legacy: { id: String(id(2)), brand_name: 'Legacy' },
+        },
+        {
+          method: 'findMarketDedupeBrands',
+          expected: { _id: String(id(1)), ...marketDedupe },
+          legacy: { _id: String(id(2)), brand_name: 'Legacy' },
+        },
+        {
+          method: 'findHomeFeedBrands',
+          expected: { _id: String(id(1)), ...presentation },
+          legacy: { _id: String(id(2)), brand_name: 'Legacy' },
+        },
+        {
+          method: 'findCardBrands',
+          expected: { _id: String(id(1)), ...presentation },
+          legacy: { _id: String(id(2)), brand_name: 'Legacy' },
+        },
+      ] as const;
+
+      describe.each(cases)('$method', ({ method, expected, legacy }) => {
+        it('keeps the exact projection and selects enabled requested ids, including legacy rows', async () => {
+          await h.storeBrands(
+            { _id: id(4), brand_name: 'Unrequested', disabled: false },
+            { _id: id(3), brand_name: 'Disabled', disabled: true },
+            { _id: id(2), brand_name: 'Legacy', description: 'exclude' },
+            {
+              _id: id(1),
+              ...presentation,
+              ...marketDedupe,
+              disabled: false,
+              description: 'exclude',
+            },
+          );
+          const ids = [id(1), id(2), id(3), id(5), id(1)].map(String);
+          const rows = await port()[method](ids);
+          expect(rows).toHaveLength(2);
+          expect(rows).toEqual(expect.arrayContaining([expected, legacy]));
+          for (const row of rows) expectPlainRow(row);
+          await expect(port()[method]([])).resolves.toEqual([]);
+        });
+
+        it('propagates a Brand store read failure', async () => {
+          await h.storeBrands({ _id: id(1), brand_name: 'Enabled' });
+          const ids = [String(id(1))];
+          await expect(port()[method](ids)).resolves.toHaveLength(1);
+          await expect(h.brokenPort()[method](ids)).rejects.toThrow();
+        });
+      });
+
+      it('findHomeFeedBrands skips the Brand store for an empty list', async () => {
+        await expect(h.brokenPort().findHomeFeedBrands([])).resolves.toEqual(
+          [],
+        );
+      });
+    });
+
     describe('findFeeStructureSystem', () => {
       it('answers null when no Fee Structure row is stored', async () => {
         await expect(port().findFeeStructureSystem()).resolves.toBeNull();
