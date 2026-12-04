@@ -1026,6 +1026,10 @@ describe("EditQuestPage: Tasks, Save", () => {
     // by button and by Enter, until the draft changes (#7489 review).
     expect(saveTasks(form).disabled).toBe(true);
     fireEvent.submit(form);
+    // Let a save the submit might have started reach the API before counting.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
     expect(api.saveTasks).toHaveBeenCalledTimes(1);
     await userEvent.type(
       within(form).getByLabelText(/^Max awards per member/),
