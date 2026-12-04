@@ -12,6 +12,7 @@ import request from 'supertest';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { SanitisedExceptionFilter } from 'src/common/sanitised-exception.filter';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 
 import { AdminActivityService } from './activity/admin-activity.service';
 import { AdminController } from './admin.controller';
@@ -22,6 +23,7 @@ import { AuthAdminGuard } from './jwt-auth-admin.guard';
 import { AdminMyCashbackClaimService } from './mycashback-claim/admin-mycashback-claim.service';
 import { RolesGuard } from './roles.guard';
 import { AdminRoleService } from './roles/admin-role.service';
+import { MongoAdminRolesAdapter } from './roles/admin-roles.mongo.adapter';
 import { HQ_ACCESS, type AdminGeoAccess } from './scope/admin-geo-scope';
 import { AdminScopeService } from './scope/admin-scope.service';
 import { AdminSessionService } from './session/admin-session.service';
@@ -188,9 +190,8 @@ describe('POST, PUT and DELETE /admin/roles are head office only, and each chang
   // No admin holds a custom role, so delete is not refused as in use.
   const userAdminModel = { aggregate: jest.fn(async () => []) };
   const roles = new AdminRoleService(
-    roleModel as never,
-    userAdminModel as never,
-    { startSession } as never,
+    new MongoAdminRolesAdapter(roleModel as never, userAdminModel as never),
+    new MongoTransactionAdapter({ startSession } as never),
   );
   const appendRequired = jest.fn(
     async (_entry: { action: string }, _session?: unknown) => undefined,

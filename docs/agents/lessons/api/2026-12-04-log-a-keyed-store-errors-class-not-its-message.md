@@ -1,0 +1,5 @@
+# Log a keyed store error's class, not its message
+
+- Lesson: When a cache or store call whose key carries a member identifier fails, log only the error's class, not `error.message` and not the error object. Code that throws can set `error.name` to any text, so a fixed list of known class names is stricter than `error.name`. Test it with an error whose message repeats the key, and check every logged argument as text (`String(arg)` or `util.inspect(arg)`): `JSON.stringify` writes an Error as `{}`, so a check built on it misses an Error whose message holds the key.
+- Why: A store error can repeat the key in its message, so the log line would carry the identifier. In #7487 round 1 the Telegram login session warnings copied `error.message`, and the session key carries the member's Telegram user ID; the Codex first pass rated it Medium (M-02). The round 2 specs throw such an error and check every warning. Round 2's reviews raised the last two points (L-03, N1), which are follow-ups for that service and its spec.
+- Source: #7487
