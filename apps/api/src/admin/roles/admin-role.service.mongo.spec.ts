@@ -5,11 +5,13 @@ import mongoose, {
   type Model,
 } from 'mongoose';
 
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 import {
   localMongoDatabaseUri,
   optionalLocalMongoUri,
 } from 'src/test-support/local-mongo-uri';
 
+import { MongoAdminActivityAdapter } from '../activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -25,6 +27,7 @@ import {
   type AdminRoleChange,
   type AdminRoleChangeRecorder,
 } from './admin-role.service';
+import { MongoAdminRolesAdapter } from './admin-roles.mongo.adapter';
 
 /**
  * #5862 R-M2 on a REAL MongoDB replica set: a custom role change and its
@@ -107,11 +110,12 @@ describeLocalMongo(
       await roleModel.createCollection();
       await activityModel.createCollection();
       await userAdminModel.createCollection();
-      activity = new AdminActivityService(activityModel as never);
+      activity = new AdminActivityService(
+        new MongoAdminActivityAdapter(activityModel as never),
+      );
       service = new AdminRoleService(
-        roleModel as never,
-        userAdminModel as never,
-        connection,
+        new MongoAdminRolesAdapter(roleModel as never, userAdminModel as never),
+        new MongoTransactionAdapter(connection),
       );
     });
 

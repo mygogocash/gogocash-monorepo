@@ -1,0 +1,32 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/getConversionInWithdraw",
+    "body": {
+      "data": [
+        9001
+      ]
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "2",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"2-l9Fw4VUO7kr8CvBlt4zaMCqXZ0w\"",
+      "x-powered-by": "Express"
+    },
+    "body": []
+  },
+  "effects": {
+    "wire": [],
+    "ordered": "not kept: a read route starts its reads together",
+    "rows": {},
+    "activity": [],
+    "media": [],
+    "outside": [],
+    "fx": [],
+    "logs": [],
+    "failures": []
+  }
+}

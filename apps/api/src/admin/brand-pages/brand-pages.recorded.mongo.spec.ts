@@ -6,6 +6,7 @@ import {
   AdminActivityEvent,
   AdminActivityEventSchema,
 } from 'src/admin/activity/schemas/admin-activity-event.schema';
+import { ADMIN_ACTIVITY_PORT_PROVIDER } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import { AdminService } from 'src/admin/admin.service';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
@@ -161,6 +162,7 @@ const adminServiceStandIn = {
     // #6402 Part 40a: the service reads and writes through its port.
     BRAND_PAGES_PORT_PROVIDER,
     AdminActivityService,
+    ADMIN_ACTIVITY_PORT_PROVIDER,
     RolesGuard,
     { provide: AdminService, useValue: adminServiceStandIn },
   ],

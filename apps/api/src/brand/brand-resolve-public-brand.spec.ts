@@ -5,6 +5,7 @@ import {
   adminOnlyBrandFieldsIn,
   storedBrand,
 } from 'src/test-support/stored-brand';
+import { MongoBrandReadAdapter } from './brand-read.mongo.adapter';
 
 /*
  * GET /brand/resolve/:slug needs no login. Its `brand` half returned the
@@ -43,6 +44,10 @@ function serviceWith(brand: unknown, offers: unknown[], routes: unknown[]) {
     unused,
     unused,
     unused, // ProgrammeRulesService (#3130 slice D)
+    undefined, // BrandTermsVersion
+    undefined, // BrandCategoryResolver
+    // #6464 Part 4: the guards read through the port, over the same models.
+    new MongoBrandReadAdapter(brandModel as never, offerModel as never, unused),
   );
 }
 

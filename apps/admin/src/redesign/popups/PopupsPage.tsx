@@ -112,6 +112,7 @@ export default function PopupsPage() {
   const baseline = savedSnapshot ?? popupSnapshot(serverDrafts);
   const changes = countPopupChanges(drafts, baseline);
   const rows = useMemo(
+    // eslint-disable-next-line react-hooks/purity -- row status is judged at the current time
     () => popupRows(drafts, new Date(), timezone),
     [drafts, timezone],
   );

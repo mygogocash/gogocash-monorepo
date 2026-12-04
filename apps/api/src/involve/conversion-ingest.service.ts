@@ -13,6 +13,8 @@ import {
 } from 'src/withdraw/schemas/conversion.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { User } from 'src/user/schemas/user.schema';
+import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
+import { UserReadPort } from 'src/user/user-read.port';
 import { conversionRowMarket } from './conversion-row-market';
 import { cutMoney2 } from 'src/withdraw/cut-money';
 import { PURCHASE_TERMS_SNAPSHOT_FIELDS } from 'src/withdraw/purchase-terms-snapshot';
@@ -58,7 +60,6 @@ import {
   MergedAccountUnresolvedError,
   resolveMergedUserId,
   storedObjectId,
-  type MergeLinkRow,
 } from 'src/user/merged-account';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { amountBand } from '@gogocash/analytics-schema';
@@ -163,7 +164,6 @@ import {
   isLiveMember,
   isNoClickReceipt,
   mayAcceptNoClickOrder,
-  NO_CLICK_MEMBER_PROJECTION,
   NO_CLICK_RECEIPT_SOURCE,
   noClickAcceptanceEnabled,
   noClickReceipt,
@@ -1254,10 +1254,13 @@ export class ConversionIngestService {
     // member's tracking links) go through the port. Required, in the place
     // the Deeplink model held, so a construction by position keeps its order.
     private readonly store: ConversionIngestPort,
-    // #1890 — read-only, and only ever `{ market: 1 }` by `_id`. REQUIRED, not
-    // @Optional(): an optional model that is not wired resolves to `undefined`
-    // and the market stamp silently stops, which is the exact failure mode
-    // (an empty non-TH ledger that reads as "no earnings yet") this closes.
+    // #1890 — REQUIRED, not @Optional(): an optional model that is not wired
+    // resolves to `undefined` and the market stamp silently stops, which is
+    // the exact failure mode (an empty non-TH ledger that reads as "no
+    // earnings yet") this closes. #6466 Part 8: the member reads go through
+    // UserReadPort (`users`, below); this model is handed to the session form
+    // of applyPartnerReversal (Part 11) and backs the port when a
+    // construction by position passes none.
     @InjectModel(User.name)
     private readonly userModel: Model<User>,
     @Optional()
@@ -1321,7 +1324,21 @@ export class ConversionIngestService {
     // involve.module.spec asserts it is registered.
     @Optional()
     private readonly flaggedProgrammes?: FlaggedProgrammeHoldService,
-  ) {}
+    // #6466 Part 8: the member reads (the no-click liveness read, the two
+    // merge-link reads, the market stamp and the claim-attach member) go
+    // through UserReadPort. Not @Optional(): InvolveModule imports
+    // UserDataModule, and a module without the port fails at boot. The `?`
+    // only lets a construction by position (the specs and the recorded kits)
+    // stop before it; the service then reads through the Mongo adapter over
+    // the User model it is already given (required above), so those reads
+    // send what they sent before. Last, so no construction by position shifts.
+    users?: UserReadPort,
+  ) {
+    this.users = users ?? new MongoUserReadAdapter(userModel as never);
+  }
+
+  /** The member reads (#6466 Part 8). Never undefined: see the constructor. */
+  private readonly users: UserReadPort;
 
   /**
    * #1874 used to dispatch an ops alert from HERE, the moment an attributed
@@ -1734,10 +1751,7 @@ export class ConversionIngestService {
     }
     const memberId = storedObjectId(input.claimedUserId);
     if (!memberId) return false;
-    const member = await this.userModel
-      .findById(memberId, NO_CLICK_MEMBER_PROJECTION)
-      .lean()
-      .exec();
+    const member = await this.users.findLivenessById(memberId);
     return isLiveMember(member);
   }
 
@@ -3981,13 +3995,8 @@ export class ConversionIngestService {
     // Not an id: nothing to follow, and the writers' own rules apply.
     const from = storedObjectId(conversion.user_id);
     if (!from) return conversion;
-    const kept = await resolveMergedUserId(
-      from,
-      async (id) =>
-        (await this.userModel
-          .findById(id, { _id: 1, merged_into_user_id: 1 })
-          .lean()
-          .exec()) as MergeLinkRow | null,
+    const kept = await resolveMergedUserId(from, async (id) =>
+      this.users.findMergeLinkById(id),
     );
     if (kept.equals(from)) return conversion;
     this.logger.warn(
@@ -4042,11 +4051,7 @@ export class ConversionIngestService {
     const a = storedObjectId(claimed.trim());
     const b = storedObjectId(stored.trim());
     if (!a || !b) return false;
-    const load = async (id: Types.ObjectId) =>
-      (await this.userModel
-        .findById(id, { _id: 1, merged_into_user_id: 1 })
-        .lean()
-        .exec()) as MergeLinkRow | null;
+    const load = async (id: Types.ObjectId) => this.users.findMergeLinkById(id);
     try {
       const [keptA, keptB] = await Promise.all([
         resolveMergedUserId(a, load),
@@ -4093,15 +4098,10 @@ export class ConversionIngestService {
     if (!userId) return conversion;
     // Indexed read by `_id`, projected to the one field — cheap enough to do
     // per conversion, unlike a join on the admin read path.
-    const owner = await this.userModel
-      .findById(userId, { market: 1 })
-      .lean()
-      .exec();
+    const owner = await this.users.findConversionOwnerMarketById(userId);
     // Same decision function the backfill uses, so a row filed today and the
     // same account's history filed by the script cannot disagree.
-    const market = conversionRowMarket(
-      (owner as { market?: unknown } | null)?.market,
-    );
+    const market = conversionRowMarket(owner?.market);
     return market ? { ...conversion, market } : conversion;
   }
 
@@ -5303,10 +5303,7 @@ export class ConversionIngestService {
   private async loadClaimAttachMember(
     userId: string,
   ): Promise<ClaimAttachMember | null> {
-    return (await this.userModel
-      .findById(userId, { market: 1, disabled: 1, deletion_requested_at: 1 })
-      .lean()
-      .exec()) as ClaimAttachMember | null;
+    return this.users.findClaimAttachMemberById(userId);
   }
 
   private evaluateClaimAttach(

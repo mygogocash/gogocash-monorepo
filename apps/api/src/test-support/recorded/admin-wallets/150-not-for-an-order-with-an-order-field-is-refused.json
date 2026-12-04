@@ -1,0 +1,52 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/wallets/640511000000000000000001/adjust",
+    "headers": {
+      "idempotency-key": "step-key-0001"
+    },
+    "body": {
+      "type": "credit",
+      "amount": 20,
+      "currency": "THB",
+      "reason": "Synthetic reason the admin typed",
+      "reward_kind": "compensation",
+      "order_partner": "involve",
+      "order_shop_offer_id": 7001,
+      "order_number": "ORD-5005",
+      "not_for_order": true,
+      "reference": "TICKET-4179"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "274",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"112-vfDtwMobdHlthGSG5XiJdGr7mzw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "A compensation marked not for an order names no order: remove the partner, shop offer ID and order number, or remove the mark. Nothing was credited.",
+      "timestamp": "2099-11-15T07:30:00.000Z",
+      "path": "/admin/wallets/640511000000000000000001/adjust"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "balance_reads": [],
+    "commands": [],
+    "payout_records": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/wallets/640511000000000000000001/adjust -> 400: A compensation marked not for an order names no order: remove the partner, shop offer ID and order number, or remove the mark. Nothing was credited.",
+          "BadRequestException: A compensation marked not for an order names no order: remove the partner, shop offer ID and order number, or remove the mark. Nothing was credited."
+        ]
+      }
+    ]
+  }
+}

@@ -8,6 +8,7 @@ import { MongoNotificationDeliveryAdapter } from './notification-delivery.mongo.
 import { NotificationDeliveryPort } from './notification-delivery.port';
 import { NOTIFICATION_EVENT_CATALOG } from './notification-event.catalog';
 import { NotificationDeliverySchema } from './schemas/notification-delivery.schema';
+import { NOTIFICATION_MEMBER_READ_PORT_PROVIDER } from './notification-member-read.mongo.adapter';
 
 const USER_ID = new Types.ObjectId().toHexString();
 const ROW_ID = new Types.ObjectId();
@@ -83,6 +84,8 @@ async function buildService(
   const moduleRef: TestingModule = await Test.createTestingModule({
     providers: [
       NotificationActivityService,
+      // #6400 Part 24a: the member reads, over the same User stand-in.
+      NOTIFICATION_MEMBER_READ_PORT_PROVIDER,
       { provide: getModelToken(User.name), useValue: harness.userModel },
       {
         // The real adapter over the stub model: the queries asserted below are

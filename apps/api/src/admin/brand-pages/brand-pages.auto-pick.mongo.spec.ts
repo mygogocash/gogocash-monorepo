@@ -1,5 +1,6 @@
 import mongoose, { Types } from 'mongoose';
 
+import { MongoAdminActivityAdapter } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -122,7 +123,9 @@ suite('Main-link auto-pick on a real Mongo (#3883)', () => {
           return {};
         },
       } as never,
-      new AdminActivityService(activityModel as never),
+      new AdminActivityService(
+        new MongoAdminActivityAdapter(activityModel as never),
+      ),
       {} as never,
     );
   });

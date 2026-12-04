@@ -1,0 +1,54 @@
+{
+  "call": {
+    "method": "summary",
+    "access": "region:TH,KH"
+  },
+  "output": {
+    "threw": "ForbiddenException",
+    "message": "This record is outside your assigned markets.",
+    "status": 403,
+    "response": {
+      "message": "This record is outside your assigned markets.",
+      "error": "Forbidden",
+      "statusCode": 403
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "grants": [],
+    "users": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "market_app_chrome",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "maxTimeMS": null
+      },
+      {
+        "op": "find",
+        "collection": "product_access_grants",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null,
+        "maxTimeMS": null
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null,
+        "maxTimeMS": null
+      }
+    ]
+  }
+}

@@ -1,0 +1,342 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/emails/ops-routing"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "3352",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d18-3lsJRLgp50cWf45SPL3bBMG0QSI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "shared_mailbox_configured": true,
+      "events": [
+        {
+          "key": "ops.withdrawal.requested",
+          "roles": [
+            "superadmin",
+            "approver",
+            "accountant"
+          ]
+        },
+        {
+          "key": "ops.withdrawal.paid",
+          "roles": [
+            "superadmin",
+            "approver",
+            "accountant"
+          ]
+        },
+        {
+          "key": "ops.withdrawal.sla_due",
+          "roles": [
+            "superadmin",
+            "approver",
+            "accountant"
+          ]
+        },
+        {
+          "key": "ops.withdrawal.sla_overdue",
+          "roles": [
+            "superadmin",
+            "accountant"
+          ]
+        },
+        {
+          "key": "ops.withdrawal.payout_details_expired",
+          "roles": [
+            "superadmin",
+            "approver",
+            "accountant"
+          ]
+        },
+        {
+          "key": "ops.withdrawal.payout_details_expiry_blocked",
+          "roles": [
+            "superadmin",
+            "approver",
+            "accountant"
+          ]
+        },
+        {
+          "key": "ops.withdrawal.payout_details_notice_undelivered",
+          "roles": [
+            "superadmin",
+            "approver",
+            "accountant"
+          ]
+        },
+        {
+          "key": "ops.offers.pending_review_batch",
+          "roles": [
+            "superadmin",
+            "approver"
+          ]
+        },
+        {
+          "key": "ops.affiliate.stuck_mint_reservations",
+          "roles": [
+            "superadmin",
+            "approver"
+          ]
+        },
+        {
+          "key": "ops.conversion.attributed_quarantine",
+          "roles": [
+            "superadmin",
+            "approver"
+          ]
+        },
+        {
+          "key": "ops.referral.bonus_pending_overdue",
+          "roles": [
+            "superadmin",
+            "approver"
+          ]
+        },
+        {
+          "key": "ops.conversion.merchant_order_identity_conflict",
+          "roles": [
+            "superadmin",
+            "approver"
+          ]
+        },
+        {
+          "key": "ops.conversion.floor_skipped_member_tag",
+          "roles": [
+            "superadmin",
+            "approver"
+          ]
+        },
+        {
+          "key": "ops.fx.rate_fetch_failed",
+          "roles": [
+            "superadmin",
+            "approver"
+          ]
+        },
+        {
+          "key": "ops.fx.bot_rate_unavailable",
+          "roles": [
+            "superadmin",
+            "approver"
+          ]
+        },
+        {
+          "key": "ops.fx.fallback_rate_refused",
+          "roles": [
+            "superadmin",
+            "approver"
+          ]
+        },
+        {
+          "key": "ops.conversion.involve_notice_silence",
+          "roles": [
+            "superadmin",
+            "approver"
+          ]
+        },
+        {
+          "key": "ops.conversion.save_failed",
+          "roles": [
+            "superadmin",
+            "approver"
+          ]
+        },
+        {
+          "key": "ops.conversion.overdue_confirmation",
+          "roles": [
+            "superadmin",
+            "approver"
+          ]
+        },
+        {
+          "key": "ops.conversion.payment_overdue",
+          "roles": [
+            "superadmin",
+            "approver"
+          ]
+        },
+        {
+          "key": "ops.conversion.partner_reread_unhealthy",
+          "roles": [
+            "superadmin",
+            "approver"
+          ]
+        },
+        {
+          "key": "ops.conversion.untagged_orders",
+          "roles": [
+            "superadmin",
+            "approver"
+          ]
+        },
+        {
+          "key": "ops.tracking.taps_vs_conversions",
+          "roles": [
+            "superadmin",
+            "approver"
+          ]
+        },
+        {
+          "key": "ops.tracking.shop_orders_drop",
+          "roles": [
+            "superadmin",
+            "approver"
+          ]
+        },
+        {
+          "key": "ops.scheduler.heartbeat_stale",
+          "roles": [
+            "superadmin"
+          ]
+        },
+        {
+          "key": "ops.scheduler.heartbeat_conflict",
+          "roles": [
+            "superadmin"
+          ]
+        },
+        {
+          "key": "ops.affiliate.tracking_hop_hidden_batch",
+          "roles": [
+            "superadmin",
+            "approver"
+          ]
+        },
+        {
+          "key": "ops.affiliate.involve_mint_quota_warn",
+          "roles": [
+            "superadmin",
+            "approver"
+          ]
+        },
+        {
+          "key": "ops.scheduler.heartbeat_healthy",
+          "roles": [
+            "superadmin",
+            "approver"
+          ]
+        },
+        {
+          "key": "ops.account.erasure_incomplete",
+          "roles": [
+            "superadmin"
+          ]
+        },
+        {
+          "key": "ops.daily.report",
+          "roles": [
+            "superadmin",
+            "approver"
+          ]
+        },
+        {
+          "key": "ops.affiliate.programme_rules_changed",
+          "roles": [
+            "superadmin",
+            "approver"
+          ]
+        },
+        {
+          "key": "ops.affiliate.catalogue_short_list",
+          "roles": [
+            "superadmin",
+            "approver"
+          ]
+        },
+        {
+          "key": "ops.affiliate.catalogue_brands_hidden",
+          "roles": [
+            "superadmin",
+            "approver"
+          ]
+        },
+        {
+          "key": "ops.affiliate.catalogue_brands_returned",
+          "roles": [
+            "superadmin",
+            "approver"
+          ]
+        },
+        {
+          "key": "ops.affiliate.partner_currency_held",
+          "roles": [
+            "superadmin",
+            "approver"
+          ]
+        },
+        {
+          "key": "ops.archive.partner_orders_failed",
+          "roles": [
+            "superadmin"
+          ]
+        },
+        {
+          "key": "ops.member_merge.late_sweep_failed",
+          "roles": [
+            "superadmin"
+          ]
+        }
+      ],
+      "admin_emails": [
+        {
+          "email": "super-one@example.com",
+          "role": "superadmin"
+        },
+        {
+          "email": "super-two@example.com",
+          "role": "super_admin"
+        },
+        {
+          "email": "approver@example.com",
+          "role": "approver"
+        },
+        {
+          "email": "admin@example.com",
+          "role": "admin"
+        },
+        {
+          "email": "accountant@example.com",
+          "role": "accountant"
+        },
+        {
+          "email": "padded@example.com",
+          "role": "accountant"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "role": {
+            "$in": [
+              "superadmin",
+              "super_admin",
+              "approver",
+              "admin",
+              "accountant"
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 0,
+          "email": 1,
+          "role": 1
+        }
+      }
+    ],
+    "exact": [
+      "{\"find\":\"useradmins\",\"filter\":{\"role\":{\"$in\":[\"superadmin\",\"super_admin\",\"approver\",\"admin\",\"accountant\"]}},\"projection\":{\"_id\":0,\"email\":1,\"role\":1}}"
+    ]
+  }
+}

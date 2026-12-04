@@ -1,5 +1,6 @@
 import mongoose, { type Connection, type Model, Types } from 'mongoose';
 
+import { MongoAdminActivityAdapter } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -105,7 +106,9 @@ describeLocalMongo(
         withdrawModel: withdrawModel as never,
         userModel: userModel as never,
         connection,
-        adminActivity: new AdminActivityService(activityModel as never),
+        adminActivity: new AdminActivityService(
+          new MongoAdminActivityAdapter(activityModel as never),
+        ),
         goGoPassBenefitRedemptionModel: gogopass as never,
         withdrawFeeCouponRedemptionModel: couponRedemptions as never,
         withdrawFeeCouponModel: coupons as never,

@@ -1,0 +1,117 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/release-quarantined-conversion",
+    "body": {
+      "conversion_id": "7202"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "69",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"45-pce65busliKPzFvZZGrNd2Q4WqU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "released": true,
+      "conversion_id": "7202",
+      "restored_status": "approved"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "conversion_id": 7202
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T16:41:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "conversion.quarantine_release",
+          "entity_type": "conversion",
+          "entity_id": "7202",
+          "summary": "Released unknown quarantine on conversion 7202",
+          "metadata": {
+            "conversion_id": "7202",
+            "flag_reason": "unknown"
+          },
+          "__v": 0
+        },
+        "session": "starts a transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ],
+    "rows": {
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af9e09c0604000503000001"
+            },
+            "action": "conversion.quarantine_release",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "actor_type": "admin",
+            "entity_id": "7202",
+            "entity_type": "conversion",
+            "metadata": {
+              "conversion_id": "7202",
+              "flag_reason": "unknown"
+            },
+            "occurred_at": {
+              "$date": "2026-11-15T16:41:00.000Z"
+            },
+            "summary": "Released unknown quarantine on conversion 7202"
+          }
+        }
+      ]
+    },
+    "calls": [
+      [
+        "ConversionIngestService.releaseQuarantinedAttribution",
+        {
+          "conversionId": "7202",
+          "reviewedBy": "recorder@example.invalid",
+          "note": null,
+          "afterApplyInTransaction": "function",
+          "clickProofReadable": "function"
+        }
+      ]
+    ],
+    "logs": [],
+    "failures": []
+  }
+}

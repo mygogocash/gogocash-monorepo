@@ -1,0 +1,5 @@
+# A fix to a moved command must keep the stream its recordings pin
+
+- Lesson: In a move PR, the recorded specs pin the exact commands a call site sends, including the ones that match no row. A fix that changes a filter, or sends a second command after a miss, fails those recordings, and they must not be rewritten. Before designing a fix at a moved call site, run the recordings that reach it (`RECORD_RESPONSES=0 npm run test:mongo -- <the recorded specs>`) to see which paths a cache hit or a miss records, and raise a conflict with the review's fix before building on it.
+- Why: In #6465 Part 8 (#7383, first pass CR1), making `reconcileProviderSucceededFromCache` find a member id stored as text needed either an `$in` filter or a second update after a miss. Both changed the recorded command stream: 7 and then 6 of the 687 replay tests failed (involve-mint 013, 014, 067, 106 and click-write 07, 28, all cache hits that match no reservation). The patch is kept in `state/results/cr1-text-id-fallback-7383.patch`.
+- Source: #6465 Part 8, #7383 fix round 1

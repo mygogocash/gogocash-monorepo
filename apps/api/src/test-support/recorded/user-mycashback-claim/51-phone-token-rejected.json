@@ -1,0 +1,53 @@
+{
+  "call": {
+    "service": "MyCashbackClaimService",
+    "method": "claimByPhoneToken",
+    "gate": "lifted"
+  },
+  "output": {
+    "error": {
+      "name": "BadRequestException",
+      "message": "Your phone verification expired. Request a new code and try again.",
+      "status": 400,
+      "response": {
+        "message": "Your phone verification expired. Request a new code and try again.",
+        "error": "Bad Request",
+        "statusCode": 400
+      }
+    }
+  },
+  "effects": {
+    "codeRows": [],
+    "memberRows": [],
+    "accountRows": [],
+    "emails": [],
+    "codeHashes": [],
+    "phoneTokens": [
+      [
+        "synthetic-firebase-token-fixture"
+      ]
+    ],
+    "warnings": [
+      [
+        "MyCashback phone claim token rejected: synthetic token expired"
+      ]
+    ],
+    "errors": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "6650000000000000000a0001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      }
+    ]
+  }
+}
