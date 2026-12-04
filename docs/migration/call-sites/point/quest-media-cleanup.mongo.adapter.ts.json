@@ -1,9 +1,9 @@
 {
-  "file": "point/quest-media-cleanup.service.ts",
+  "file": "point/quest-media-cleanup.mongo.adapter.ts",
   "module": "point",
   "calls": 10,
   "inTransaction": 0,
-  "moved": false,
+  "moved": true,
   "locked": true,
   "models": [
     {
