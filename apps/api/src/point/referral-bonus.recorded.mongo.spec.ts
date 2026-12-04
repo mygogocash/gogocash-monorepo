@@ -105,6 +105,8 @@ const FRIEND_BOUGHT = new Date('2026-11-10T05:00:00.000Z');
 const FRIEND_APPROVED = new Date('2026-11-12T05:00:00.000Z');
 const PROGRAMME_VERSION = new Date('2026-11-01T00:00:00.000Z');
 const STALE_VERSION = new Date('2026-10-01T00:00:00.000Z');
+/** The second of two settle runs that start together. */
+const SECOND_RUN_NOW = new Date('2026-11-15T05:30:00.000Z');
 
 /** The ObjectId generator's process bytes while a step runs. */
 const PROCESS_UNIQUE = Uint8Array.of(0x64, 0x10, 0x0a, 0x0b, 0);
@@ -461,6 +463,35 @@ function nestLog(): EffectSource {
   };
 }
 
+/**
+ * The suite's teardown. Every part is attempted even when an earlier one
+ * fails, so a refused `dropDatabase()` or `rival.close()` cannot leave the
+ * primary connection open; the failures are then thrown, so a teardown error
+ * still fails the suite.
+ */
+async function tearDown(parts: {
+  check: () => void;
+  rival?: Pick<Connection, 'close'>;
+  connection?: Pick<Connection, 'dropDatabase' | 'close'>;
+}): Promise<void> {
+  const failures: unknown[] = [];
+  const attempt = async (cleanup: () => unknown) => {
+    try {
+      await cleanup();
+    } catch (error) {
+      failures.push(error);
+    }
+  };
+  await attempt(parts.check);
+  await attempt(() => parts.rival?.close());
+  await attempt(() => parts.connection?.dropDatabase());
+  await attempt(() => parts.connection?.close());
+  if (failures.length === 1) throw failures[0];
+  if (failures.length > 1) {
+    throw new AggregateError(failures, 'The teardown failed in several parts.');
+  }
+}
+
 describeMongo(
   'referral bonus cash writers before the data-access move (#6403 Part 10)',
   () => {
@@ -615,7 +646,11 @@ describeMongo(
       });
     }
 
-    const settle = (mode: ReferralBonusSettleMode, batchSize?: number) =>
+    const settle = (
+      mode: ReferralBonusSettleMode,
+      batchSize?: number,
+      now: Date = NOW,
+    ) =>
       settleReferralBonuses(
         {
           conversionModel,
@@ -629,7 +664,7 @@ describeMongo(
             calls.record('analytics', input);
           },
         },
-        { mode, now: NOW, ...(batchSize ? { batchSize } : {}) },
+        { mode, now, ...(batchSize ? { batchSize } : {}) },
       );
 
     const clawback = (
@@ -656,15 +691,23 @@ describeMongo(
 
     beforeAll(async () => {
       const address = localMongoDatabaseUri(uri!, database);
+      // `ignoreUndefined: false` matches how `wireCommand` serializes a
+      // command, so a loopback URI that says `ignoreUndefined=true` cannot
+      // drop a field the recordings expect as `null`.
       connection = await mongoose
         .createConnection(address, {
           autoIndex: false,
           autoCreate: false,
           monitorCommands: true,
+          ignoreUndefined: false,
         })
         .asPromise();
       rival = await mongoose
-        .createConnection(address, { autoIndex: false, autoCreate: false })
+        .createConnection(address, {
+          autoIndex: false,
+          autoCreate: false,
+          ignoreUndefined: false,
+        })
         .asPromise();
       conversionModel = connection.model(Conversion.name, ConversionSchema);
       referralPayoutModel = connection.model(
@@ -707,21 +750,18 @@ describeMongo(
       );
     });
 
-    afterAll(async () => {
-      try {
-        checkEveryStepReplayed(
-          recorded.unreplayed(),
-          RECORDINGS,
-          jestRunFilter(),
-        );
-      } finally {
-        await rival?.close();
-        if (connection) {
-          await connection.dropDatabase();
-          await connection.close();
-        }
-      }
-    });
+    afterAll(() =>
+      tearDown({
+        check: () =>
+          checkEveryStepReplayed(
+            recorded.unreplayed(),
+            RECORDINGS,
+            jestRunFilter(),
+          ),
+        rival,
+        connection,
+      }),
+    );
 
     beforeEach(async () => {
       jest.useFakeTimers({
@@ -841,6 +881,16 @@ describeMongo(
       },
     );
 
+    /** The fixture of hook-03, and of the BSON type pin that reruns it. */
+    async function hook03Fixture() {
+      jest.setSystemTime(BEFORE_CUT_OVER);
+      process.env[DUAL_WRITE] = '1';
+      await seed({
+        users: [friend(), member(INVITER)],
+        feerates: [FEE_RATE],
+      });
+    }
+
     step(
       'hook-03-before-the-cut-over-it-reads-the-live-percent-and-pays-at-once',
       {
@@ -854,14 +904,7 @@ describeMongo(
         expect(result).toMatchObject({ status: 'paid', fresh: true });
         return result;
       },
-      async () => {
-        jest.setSystemTime(BEFORE_CUT_OVER);
-        process.env[DUAL_WRITE] = '1';
-        await seed({
-          users: [friend(), member(INVITER)],
-          feerates: [FEE_RATE],
-        });
-      },
+      hook03Fixture,
     );
 
     step(
@@ -1809,8 +1852,39 @@ describeMongo(
         ]),
         referralpayouts: [1, 2, 3].map((n) => payoutRow(9020 + n)),
       });
-      const reports = await Promise.all([settle('apply'), settle('apply')]);
+      // Each run's first write waits until the other run has reached its own,
+      // so both have read the same three pending bonuses before either writes.
+      // The runs settle at different times: a write that is not refused by the
+      // pending guard would change the stamp and count as a second promotion.
+      const write = conversionModel.updateOne.bind(conversionModel);
+      let held = 0;
+      let release: () => void = () => {};
+      const bothHaveRead = new Promise<void>((resolve, reject) => {
+        const giveUp = setTimeout(
+          () => reject(new Error('The second run never reached its write.')),
+          10_000,
+        );
+        release = () => {
+          clearTimeout(giveUp);
+          resolve();
+        };
+      });
+      bothHaveRead.catch(() => undefined);
+      jest.spyOn(conversionModel, 'updateOne').mockImplementation(((
+        ...args: Parameters<typeof write>
+      ) => {
+        if (held >= 2) return write(...args);
+        held += 1;
+        if (held === 2) release();
+        return bothHaveRead.then(() => write(...args));
+      }) as never);
+      const reports = await Promise.all([
+        settle('apply'),
+        settle('apply', undefined, SECOND_RUN_NOW),
+      ]);
+      expect(held).toBe(2);
       expect(reports[0].promoted + reports[1].promoted).toBe(3);
+      expect(reports[0].lost + reports[1].lost).toBe(3);
       expect(
         calls.end().filter((call) => (call as unknown[])[0] === 'notify'),
       ).toHaveLength(3);
@@ -1820,6 +1894,17 @@ describeMongo(
           conversion_status: 'approved',
         }),
       ).toBe(3);
+      const stamps = await conversionModel
+        .find({ offer_name: 'referral_bonus_conversion' })
+        .lean();
+      expect(stamps).toHaveLength(3);
+      expect(
+        stamps.every((row) =>
+          [NOW.getTime(), SECOND_RUN_NOW.getTime()].includes(
+            new Date(row.referral_bonus_settled_at as Date).getTime(),
+          ),
+        ),
+      ).toBe(true);
     });
 
     it('two clawback runs at once write one take-back line per bonus', async () => {
@@ -1859,6 +1944,108 @@ describeMongo(
       ) as PromiseRejectedResult | undefined;
       expect(thrown(refusedSave?.reason)).toMatchObject({ status: 409 });
       expect(await activityModel.countDocuments({})).toBe(1);
+    });
+
+    // ---- Teardown and BSON types. ----
+
+    describe('the teardown', () => {
+      const refusal = new Error('refused');
+      const open = () => ({
+        rival: { close: jest.fn(async () => undefined) },
+        connection: {
+          dropDatabase: jest.fn(async () => true),
+          close: jest.fn(async () => undefined),
+        },
+      });
+
+      it('closes the primary connection when dropping the database is refused', async () => {
+        const parts = open();
+        parts.connection.dropDatabase.mockRejectedValue(refusal);
+        await expect(
+          tearDown({ check: () => {}, ...parts } as never),
+        ).rejects.toBe(refusal);
+        expect(parts.rival.close).toHaveBeenCalledTimes(1);
+        expect(parts.connection.close).toHaveBeenCalledTimes(1);
+      });
+
+      it('drops the database and closes the primary when the rival will not close', async () => {
+        const parts = open();
+        parts.rival.close.mockRejectedValue(refusal);
+        await expect(
+          tearDown({ check: () => {}, ...parts } as never),
+        ).rejects.toBe(refusal);
+        expect(parts.connection.dropDatabase).toHaveBeenCalledTimes(1);
+        expect(parts.connection.close).toHaveBeenCalledTimes(1);
+      });
+
+      it('closes both connections when a step was never replayed, and still fails', async () => {
+        const parts = open();
+        const unreplayed = new Error('unreplayed');
+        await expect(
+          tearDown({
+            check: () => {
+              throw unreplayed;
+            },
+            ...parts,
+          } as never),
+        ).rejects.toBe(unreplayed);
+        expect(parts.rival.close).toHaveBeenCalledTimes(1);
+        expect(parts.connection.close).toHaveBeenCalledTimes(1);
+      });
+
+      it('reports every failure when several parts fail', async () => {
+        const parts = open();
+        parts.rival.close.mockRejectedValue(refusal);
+        parts.connection.close.mockRejectedValue(refusal);
+        await expect(
+          tearDown({ check: () => {}, ...parts } as never),
+        ).rejects.toMatchObject({ errors: [refusal, refusal] });
+      });
+    });
+
+    it('hook-03 sends and stores its conversion id as a BSON Double', async () => {
+      // The recordings are relaxed JSON, where a Double, an Int32 and an
+      // Int64 of one value read the same. This case reads the bytes without
+      // promoting them, so a writer that changes the type fails here.
+      const { BSON } = mongoose.mongo;
+      const sent: Array<Record<string, unknown>> = [];
+      const listener = (event: {
+        commandName: string;
+        command: Record<string, unknown>;
+      }) => {
+        if (
+          event.commandName === 'update' &&
+          event.command.update === 'conversions'
+        ) {
+          sent.push(event.command);
+        }
+      };
+      await hook03Fixture();
+      connection.getClient().on('commandStarted', listener);
+      try {
+        await hook({ settings: null })(purchase(9003));
+      } finally {
+        connection.getClient().off('commandStarted', listener);
+      }
+      expect(sent).toHaveLength(1);
+      const wire = BSON.deserialize(
+        BSON.serialize(sent[0], { ignoreUndefined: false }),
+        { promoteValues: false },
+      ) as {
+        updates: Array<{ u: { $setOnInsert: { conversion_id: unknown } } }>;
+      };
+      const typeOf = (value: unknown) =>
+        (value as { _bsontype?: string })._bsontype;
+      expect(typeOf(wire.updates[0].u.$setOnInsert.conversion_id)).toBe(
+        'Double',
+      );
+      const stored = await store()
+        .collection('conversions')
+        .findOne(
+          { referral_bonus_payout_key: bonusKey(9003) },
+          { promoteValues: false },
+        );
+      expect(typeOf(stored?.conversion_id)).toBe('Double');
     });
   },
 );
