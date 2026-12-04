@@ -1,0 +1,38 @@
+{
+  "call": {
+    "service": "revision",
+    "method": "createRevision",
+    "sourceId": "invalid",
+    "actor": "6403a1300000000000000003",
+    "input": {
+      "request_key": "recorded-revision",
+      "expected_campaign_revision": 2,
+      "expected_config_revision": 3,
+      "start_date": "2026-12-10T00:00:00.000Z",
+      "end_date": "2026-12-20T00:00:00.000Z",
+      "reason": "Prepare a synthetic campaign"
+    }
+  },
+  "output": {
+    "rejected": {
+      "name": "BadRequestException",
+      "status": 400,
+      "response": {
+        "message": "Invalid quest id",
+        "error": "Bad Request",
+        "statusCode": 400
+      }
+    }
+  },
+  "effects": {
+    "wire": [],
+    "failedStoreWire": [],
+    "preflightReadRound": [],
+    "quests": [],
+    "activity": [],
+    "partnerRegistry": [],
+    "closeQuest": [],
+    "duplicates": [],
+    "logs": []
+  }
+}
