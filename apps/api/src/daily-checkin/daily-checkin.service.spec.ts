@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import { MongoDailyCheckinMemberAdapter } from './daily-checkin-member.mongo.adapter';
 import { DailyCheckinService } from './daily-checkin.service';
 import {
   FakeCollection,
@@ -99,7 +100,7 @@ function harness(
   const capture = jest.fn(async (..._args: unknown[]) => undefined);
   const service = new DailyCheckinService(
     checkinPort,
-    userModel as never,
+    new MongoDailyCheckinMemberAdapter(userModel as never),
     pointPort,
     transactions,
     { capture } as never,
@@ -917,6 +918,22 @@ describe('DailyCheckinService', () => {
       await expect(h.service.getStatus(MEMBER, day(0))).rejects.toBeInstanceOf(
         UnauthorizedException,
       );
+      expect(h.points.docs).toHaveLength(0);
+      expect(h.checkins.docs).toHaveLength(0);
+    });
+
+    it('lets a member store failure through, never a 401 and never a grant', async () => {
+      const h = harness();
+      const down = new Error('the member store is down');
+      const read = jest
+        .spyOn(MongoDailyCheckinMemberAdapter.prototype, 'memberExists')
+        .mockRejectedValue(down);
+      try {
+        await expect(h.service.claim(MEMBER, day(0))).rejects.toBe(down);
+        await expect(h.service.getStatus(MEMBER, day(0))).rejects.toBe(down);
+      } finally {
+        read.mockRestore();
+      }
       expect(h.points.docs).toHaveLength(0);
       expect(h.checkins.docs).toHaveLength(0);
     });

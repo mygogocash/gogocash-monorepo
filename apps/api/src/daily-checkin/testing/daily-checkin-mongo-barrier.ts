@@ -3,6 +3,7 @@ import type { Types } from 'mongoose';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import { MongoPointAdapter } from 'src/point/point.mongo.adapter';
 
+import { MongoDailyCheckinMemberAdapter } from '../daily-checkin-member.mongo.adapter';
 import { MongoDailyCheckinAdapter } from '../daily-checkin.mongo.adapter';
 import {
   DailyCheckinPort,
@@ -152,7 +153,7 @@ export function makeBarrierService(
   );
   const service = new DailyCheckinService(
     checkins,
-    h.userModel as never,
+    new MongoDailyCheckinMemberAdapter(h.userModel as never),
     new MongoPointAdapter(h.pointModel as never),
     h.transactions,
     { capture: h.capture } as never,

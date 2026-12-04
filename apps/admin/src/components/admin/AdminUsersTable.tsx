@@ -171,7 +171,7 @@ export default function AdminUsersTable() {
     }
   };
 
-  // Initial load — defer fetch so eslint doesn't flag sync setState in the effect.
+  // Initial load: defer the fetch so oxlint's react/set-state-in-effect doesn't flag a sync setState in the effect.
   useEffect(() => {
     queueMicrotask(() => {
       void fetchUsers();

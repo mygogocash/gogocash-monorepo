@@ -1,0 +1,45 @@
+{
+  "call": {
+    "service": "MyCashbackClaimService",
+    "method": "claimByPhoneToken",
+    "gate": "lifted"
+  },
+  "output": {
+    "error": {
+      "name": "BadRequestException",
+      "message": "Phone verification token is required",
+      "status": 400,
+      "response": {
+        "message": "Phone verification token is required",
+        "error": "Bad Request",
+        "statusCode": 400
+      }
+    }
+  },
+  "effects": {
+    "codeRows": [],
+    "memberRows": [],
+    "accountRows": [],
+    "emails": [],
+    "codeHashes": [],
+    "phoneTokens": [],
+    "warnings": [],
+    "errors": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "6650000000000000000a0001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      }
+    ]
+  }
+}

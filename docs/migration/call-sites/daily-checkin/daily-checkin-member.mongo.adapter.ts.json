@@ -1,0 +1,15 @@
+{
+  "file": "daily-checkin/daily-checkin-member.mongo.adapter.ts",
+  "module": "daily-checkin",
+  "calls": 1,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "User",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}
