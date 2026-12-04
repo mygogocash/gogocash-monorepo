@@ -17,20 +17,30 @@ function copy(row: Row): Row {
   return mongo.BSON.deserialize(mongo.BSON.serialize(row));
 }
 
+/**
+ * MongoDB's sort order across the BSON types this fake models: a missing field
+ * sorts as null, then numbers, strings, ObjectIds and Dates. An ObjectId and
+ * its hex string are two types, never equal (#7608 review, CR1).
+ */
+const SORT_RANK = { null: 1, number: 2, string: 3, objectId: 4, date: 5 };
+
+function sortType(value: unknown): keyof typeof SORT_RANK {
+  if (value == null) return 'null';
+  if (value instanceof Types.ObjectId) return 'objectId';
+  if (value instanceof Date) return 'date';
+  if (typeof value === 'number') return 'number';
+  if (typeof value === 'string') return 'string';
+  throw new Error('Unsupported stand-in sort values');
+}
+
 function compare(left: unknown, right: unknown): number {
-  if (isDeepStrictEqual(left, right)) return 0;
-  if (left == null) return -1;
-  if (right == null) return 1;
+  const leftType = sortType(left);
+  const rightType = sortType(right);
+  if (leftType !== rightType) return SORT_RANK[leftType] - SORT_RANK[rightType];
+  if (leftType === 'null' || isDeepStrictEqual(left, right)) return 0;
   const a = left instanceof Types.ObjectId ? left.toHexString() : left;
   const b = right instanceof Types.ObjectId ? right.toHexString() : right;
-  if (
-    (typeof a === 'string' && typeof b === 'string') ||
-    (typeof a === 'number' && typeof b === 'number') ||
-    (a instanceof Date && b instanceof Date)
-  ) {
-    return a < b ? -1 : 1;
-  }
-  throw new Error('Unsupported stand-in sort values');
+  return (a as string) < (b as string) ? -1 : 1;
 }
 
 function standIn(collection: Collection, broken: boolean) {
