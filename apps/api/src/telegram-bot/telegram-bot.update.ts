@@ -17,7 +17,7 @@ export class TelegramBotUpdate {
       `👋 Hello ${userName}! Welcome to GogoCash Bot!\n\n` +
         'Use /openapp to open the GogoCash web application',
     );
-    this.onOpenApp(ctx);
+    await this.onOpenApp(ctx);
   }
 
   @Help()
@@ -103,7 +103,7 @@ export class TelegramBotUpdate {
       await ctx.reply('❌ Unable to identify user. Please try again.');
       return;
     }
-    this.telegramBotService.openWebApp(
+    await this.telegramBotService.openWebApp(
       ctx.chat.id,
       // 'https://f86c21bc4bdf.ngrok-free.app/login',
       process.env.WEB_APP_URL || 'https://app.gogocash.co',

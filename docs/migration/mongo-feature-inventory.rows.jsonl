@@ -116,7 +116,7 @@
 
 {"file":"apps/api/src/admin/rewards/scheduled-reward-payout.service.ts","countedUses":[{"kind":"find-and-update","enclosing":"ScheduledRewardPayoutService.claim","count":1},{"kind":"find-and-update","enclosing":"ScheduledRewardPayoutService.closeOut","count":1},{"kind":"find-and-update","enclosing":"ScheduledRewardPayoutService.markPaid","count":1},{"kind":"increment","enclosing":"ScheduledRewardPayoutService.claim","count":1}]}
 
-{"file":"apps/api/src/admin/roles/admin-role.service.ts","aggregations":[{"enclosing":"AdminRoleService.holderCountsByUiRole","ordinal":1,"stages":["$group"],"nestedStages":[],"pipeline":"in call"}],"countedUses":[{"kind":"find-and-update","enclosing":"AdminRoleService.update","count":1},{"kind":"upsert","enclosing":"AdminRoleService.onModuleInit","count":1}]}
+{"file":"apps/api/src/admin/roles/admin-roles.mongo.adapter.ts","aggregations":[{"enclosing":"MongoAdminRolesAdapter.countHoldersByRole","ordinal":1,"stages":["$group"],"nestedStages":[],"pipeline":"in call"}],"countedUses":[{"kind":"find-and-update","enclosing":"MongoAdminRolesAdapter.updateCustomRole","count":1},{"kind":"upsert","enclosing":"MongoAdminRolesAdapter.upsertBuiltInRole","count":1}]}
 
 {"file":"apps/api/src/admin/schemas/admin-token.schema.ts","expiryIndexes":[{"enclosing":"(module)","ordinal":1,"on":"AdminTokenSchema","fields":["expiresAt"],"time":"0","resolvedTime":"0","partialFilter":""}],"countedUses":[{"kind":"free-form-field","enclosing":"AdminToken","count":1}]}
 
@@ -289,6 +289,10 @@
 {"file":"apps/api/src/involve/deeplink-identity-index.migration.ts","rawDriverCalls":[{"enclosing":"migrateDeeplinkOwnerOfferMerchantIndex","ordinal":1,"via":"collection()","target":"DEEPLINK_OWNER_OFFER_MERCHANT_INDEX.collection"}]}
 
 {"file":"apps/api/src/involve/hold-release-receipt-backfill.ts","rawDriverCalls":[{"enclosing":"mongoHoldReleaseBackfillStore","ordinal":1,"via":"collection()","target":"'conversions'"},{"enclosing":"mongoHoldReleaseBackfillStore","ordinal":2,"via":"collection()","target":"'admin_activity_events'"},{"enclosing":"mongoHoldReleaseBackfillStore","ordinal":3,"via":"collection()","target":"'users'"}]}
+
+{"file":"apps/api/src/involve/involve-catalogue-sync.mongo.adapter.ts","countedUses":[{"kind":"upsert","enclosing":"MongoInvolveCatalogueSyncAdapter.insertImportedOffer","count":2},{"kind":"upsert","enclosing":"MongoInvolveCatalogueSyncAdapter.refreshProgramme","count":1}]}
+
+{"file":"apps/api/src/involve/involve-catalogue-sync.port.contract.ts","countedUses":[{"kind":"upsert","enclosing":"describeInvolveCatalogueSyncPortContract","count":1}]}
 
 {"file":"apps/api/src/involve/involve-click-write.mongo.adapter.ts","rawDriverCalls":[{"enclosing":"MongoInvolveClickWriteAdapter.insertManualActivationReceipt","ordinal":1,"via":"collection()","target":"GOTOTRACK_ACTIVATION_EVENT_COLLECTION"}],"countedUses":[{"kind":"find-and-update","enclosing":"MongoInvolveClickWriteAdapter.countBrandMintFailure","count":1},{"kind":"find-and-update","enclosing":"MongoInvolveClickWriteAdapter.touchExactDestination","count":1},{"kind":"increment","enclosing":"MongoInvolveClickWriteAdapter.countBrandMintFailure","count":1},{"kind":"upsert","enclosing":"MongoInvolveClickWriteAdapter.recordXtraClick","count":2}]}
 
