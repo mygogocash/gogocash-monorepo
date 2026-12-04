@@ -1,0 +1,32 @@
+{
+  "call": {
+    "service": "insights",
+    "method": "recordEvents",
+    "input": {
+      "questId": "6403a1300000000000000001",
+      "events": [
+        {
+          "eventType": "click",
+          "taskKey": "task_recorded_spend_target",
+          "taskType": "spend_target"
+        }
+      ]
+    },
+    "actor": null
+  },
+  "output": {
+    "recorded": 0,
+    "skipped": 1
+  },
+  "effects": {
+    "wire": [],
+    "failedStoreWire": [],
+    "preflightReadRound": [],
+    "quests": [],
+    "activity": [],
+    "partnerRegistry": [],
+    "closeQuest": [],
+    "duplicates": [],
+    "logs": []
+  }
+}

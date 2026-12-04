@@ -515,7 +515,8 @@ test("lockfile > hono > every copy is the overridden version (#7340)", () => {
 // could clear without a forced major, held by root overrides.
 for (const [name, floor, why] of [
   ["ip-address", "10.7.4", "express-rate-limit's IPv6 key helpers (SSRF-class classifier bugs; 10.7.4 fixes the Address6 zone scan, Dependabot #177)"],
-  ["dompurify", "3.4.16", "posthog-js's sanitiser"],
+  ["dompurify", "3.5.0", "posthog-js's sanitiser; CVE-2026-144292 SAFE_FOR_TEMPLATES bypass fixed in 3.5.0"],
+  ["mongoose", "9.12.2", "CVE-2026-142596 sanitizeProjection bypass"],
   ["@grpc/grpc-js", "1.13.6", "Firebase's unused Firestore copy, mapped onto the 1.14 line"],
 ]) {
   test(`lockfile > ${name} > no copy below ${floor}`, () => {
@@ -1715,6 +1716,16 @@ function apiDockerfile() {
   return readFileSync(resolve(repoRoot, "apps/api/Dockerfile"), "utf8");
 }
 
+// Where the api build runs: the line that starts with the build's RUN, so a
+// comment or another line that only mentions the command does not count. search
+// gives -1 for a line that is gone, and every prune index is greater than -1, so
+// an "after the build" check would pass with no build to come after (#7420).
+function apiBuildLineIndex(dockerfile) {
+  const build = dockerfile.search(/^RUN npm run build -w gogocash-api(?=\s|$)/m);
+  assert.ok(build >= 0, "apps/api/Dockerfile has no RUN npm run build -w gogocash-api line");
+  return build;
+}
+
 // The folders the Dockerfile's Stryker prune deletes.
 function strykerPruneInDockerfile() {
   const run = apiDockerfile()
@@ -1741,7 +1752,38 @@ test("Dockerfile > api > the Stryker prune runs in the build stage, after the bu
   // stage is pruned before `COPY --from=build /app/node_modules`.
   const dockerfile = apiDockerfile();
   const prune = dockerfile.indexOf("/app/node_modules/@stryker-mutator");
-  assert.ok(prune > dockerfile.indexOf("RUN npm run build -w gogocash-api"), "after the build");
+  assert.ok(prune > apiBuildLineIndex(dockerfile), "after the build");
+  assert.ok(prune < dockerfile.indexOf("# ── Stage 2"), "in the build stage");
+});
+
+// oxlint-tsgolint (#7420) runs the type-aware rules of the api's lint:ci. Its
+// platform packages are Go binaries, which Trivy scans in the api image, so the
+// build stage deletes them after the build. Every copy in this lockfile must sit
+// in a folder that the prune deletes (a copy npm nests anywhere else would ship),
+// and must stay dev-only: a copy that a package the api runs comes to need would
+// be deleted, and gogocash-api would die on boot with MODULE_NOT_FOUND.
+test("Dockerfile > api > the build stage deletes every oxlint-tsgolint copy, after the build (#7420)", () => {
+  const copies = Object.keys(lock.packages ?? {}).filter((key) =>
+    /(?:^|\/)node_modules\/(?:oxlint-tsgolint|@oxlint-tsgolint\/[^/]+)$/.test(key),
+  );
+  assert.ok(copies.includes("node_modules/oxlint-tsgolint"), "the lockfile must hold oxlint-tsgolint");
+  assert.ok(copies.includes("node_modules/@oxlint-tsgolint/linux-x64"), "and the platform package the image installs");
+  const dockerfile = apiDockerfile();
+  const run = dockerfile
+    .replace(/\\\n/g, " ")
+    .split("\n")
+    .find((line) => /^RUN rm -rf /.test(line) && line.includes("/app/node_modules/oxlint-tsgolint"));
+  assert.ok(run, "apps/api/Dockerfile has no RUN rm -rf line for oxlint-tsgolint");
+  const folders = [...run.matchAll(/\/app\/(\S+)/g)].map((match) => match[1]);
+  for (const key of copies) {
+    assert.ok(
+      folders.some((folder) => key === folder || key.startsWith(`${folder}/`)),
+      `${key} sits in no folder the prune deletes, so the api image would ship it`,
+    );
+    assert.equal(lock.packages[key].dev, true, `${key} is no longer dev-only, so the prune would delete a package the api needs`);
+  }
+  const prune = dockerfile.search(/^RUN rm -rf \/app\/node_modules\/oxlint-tsgolint /m);
+  assert.ok(prune > apiBuildLineIndex(dockerfile), "after the build");
   assert.ok(prune < dockerfile.indexOf("# ── Stage 2"), "in the build stage");
 });
 

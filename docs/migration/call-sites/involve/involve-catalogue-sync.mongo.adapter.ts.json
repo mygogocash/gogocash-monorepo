@@ -1,0 +1,15 @@
+{
+  "file": "involve/involve-catalogue-sync.mongo.adapter.ts",
+  "module": "involve",
+  "calls": 9,
+  "inTransaction": 6,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "Offer",
+      "calls": 9,
+      "passingSession": 6
+    }
+  ]
+}

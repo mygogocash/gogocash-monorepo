@@ -1,0 +1,54 @@
+{
+  "call": {
+    "service": "revision",
+    "method": "publishRevision",
+    "id": "6403a1300000000000000002",
+    "actor": "6403a1300000000000000003",
+    "input": {
+      "request_key": "recorded-publication",
+      "expected_campaign_revision": 0,
+      "expected_config_revision": 0
+    }
+  },
+  "output": {
+    "rejected": {
+      "name": "BadRequestException",
+      "status": 400,
+      "response": {
+        "code": "QUEST_REFERRAL_CAP_REQUIRED",
+        "message": "A friend referral task needs a limit on how many friends each member can score. Set max_referrals_per_user to 1 or more, or switch the referral task off."
+      }
+    }
+  },
+  "effects": {
+    "wire": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403a1300000000000000002\"}},\"limit\":1,\"singleBatch\":true}"
+      }
+    ],
+    "failedStoreWire": [],
+    "preflightReadRound": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "6403a1300000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "quests": [],
+    "activity": [],
+    "partnerRegistry": [],
+    "closeQuest": [],
+    "duplicates": [],
+    "logs": []
+  }
+}

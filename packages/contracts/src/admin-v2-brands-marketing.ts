@@ -1978,6 +1978,7 @@ function isRefusedHoldReasonCodePoint(code: number): boolean {
  * space, the variation selectors, U+034F, the Hangul fillers and U+2800.
  */
 const INVISIBLE_ONLY =
+  // eslint-disable-next-line no-misleading-character-class -- the class lists invisible and combining marks on purpose
   /^[\p{Cf}\p{White_Space}\u034F\u115F\u1160\u2800\u3164\uFE00-\uFE0F\uFFA0\u{E0100}-\u{E01EF}]*$/u;
 
 /**
