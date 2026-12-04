@@ -1,0 +1,646 @@
+{
+  "call": {
+    "service": "revision",
+    "method": "createRevision",
+    "sourceId": "6403a1300000000000000001",
+    "actor": "6403a1300000000000000003",
+    "input": {
+      "request_key": "recorded-revision",
+      "expected_campaign_revision": 2,
+      "expected_config_revision": 3,
+      "start_date": "2026-12-10T00:00:00.000Z",
+      "end_date": "2026-12-20T00:00:00.000Z",
+      "reason": "Prepare a synthetic campaign"
+    },
+    "rival": "five-lineages"
+  },
+  "output": {
+    "rejected": {
+      "name": "ConflictException",
+      "status": 409,
+      "response": {
+        "code": "QUEST_CONFIG_REVISION_CONFLICT",
+        "message": "Another quest revision was created concurrently. Reload and try again."
+      }
+    }
+  },
+  "effects": {
+    "wire": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"<new revision>\"}},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403a1300000000000000001\"}},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"quest_type\":{\"$in\":[\"ggq\",null]},\"_id\":{\"$ne\":{\"$oid\":\"<new revision>\"}},\"publication_status\":{\"$ne\":\"draft\"},\"start_date\":{\"$lte\":{\"$date\":\"2026-12-20T00:00:00.000Z\"}},\"end_date\":{\"$gte\":{\"$date\":\"2026-12-10T00:00:00.000Z\"}}},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "transaction": "none",
+        "command": "{\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"6403a1300000000000000101\"}]},\"disabled\":{\"$ne\":true},\"status\":{\"$nin\":[\"pending_review\",\"rejected\"]}},\"projection\":{\"_id\":1,\"offer_id\":1,\"merchant_id\":1}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"$and\":[{\"campaign_revision\":2},{\"config_revision\":3}],\"_id\":{\"$oid\":\"6403a1300000000000000001\"},\"publication_status\":{\"$ne\":\"draft\"}},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"revision_of\":{\"$oid\":\"6403a1300000000000000001\"}},\"sort\":{\"revision_number\":-1,\"_id\":-1},\"projection\":{\"revision_number\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quests\",\"query\":{\"_id\":{\"$oid\":\"<new revision>\"},\"revision_request_key\":\"recorded-revision\"},\"remove\":false,\"new\":true,\"upsert\":true,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2026-11-30T05:19:00.000Z\"}},\"$setOnInsert\":{\"_id\":{\"$oid\":\"<new revision>\"},\"revision_of\":{\"$oid\":\"6403a1300000000000000001\"},\"revision_source_campaign_revision\":2,\"revision_source_config_revision\":3,\"revision_reason\":\"Prepare a synthetic campaign\",\"revision_created_by\":\"6403a1300000000000000003\",\"revision_request_key\":\"recorded-revision\",\"revision_payload_hash\":\"d6999dfda10a5cc048c8a35eab96dfcabb5300a006874d8516210a3d85e0ff83\",\"publication_status\":\"draft\",\"blocked_decisions\":[],\"campaign_revision\":0,\"config_revision\":0,\"reward_model\":\"task_v2\",\"timezone\":\"Asia/Bangkok\",\"audience\":{\"kind\":\"all\",\"tier_ids\":[]},\"reward_caps\":{\"max_awards_per_user\":5,\"max_referrals_per_user\":2},\"start_date\":{\"$date\":\"2026-12-10T00:00:00.000Z\"},\"end_date\":{\"$date\":\"2026-12-20T00:00:00.000Z\"},\"status\":\"scheduled\",\"reward_status\":false,\"reward_distribution_mode\":\"campaign_end\",\"reward_distribution_delay_days\":9,\"reward_distribution_scheduled_at\":{\"$date\":\"2026-12-29T00:00:00.000Z\"},\"name\":\"Recorded source\",\"facebook_post\":\"\",\"facebook_page\":\"\",\"line\":\"\",\"banner_en\":\"https://quest.example/banner-en.png\",\"banner_th\":\"https://quest.example/banner-th.png\",\"sub_banner_en\":\"https://quest.example/sub-en.png\",\"sub_banner_th\":\"https://quest.example/sub-th.png\",\"banner_assets\":{},\"rewards\":[{\"rank\":1,\"reward\":1200,\"currency\":\"THB\"}],\"tasks\":[{\"task_key\":\"<new task 1>\",\"task_type\":\"brand_purchase\",\"offer\":{\"$oid\":\"6403a1300000000000000101\"},\"offer_id\":101,\"merchant_id\":201,\"source_offer_remediation_required\":false,\"extra_point\":61,\"points\":61,\"sort_order\":1,\"enabled\":true,\"wording\":\"\",\"wording_en\":\"Shop 1\",\"wording_th\":\"\",\"notes\":\"\"}],\"revision_number\":1,\"createdAt\":{\"$date\":\"2026-11-30T05:19:00.000Z\"},\"__v\":0}}}"
+      },
+      {
+        "concurrent": [
+          {
+            "op": "find",
+            "collection": "quests",
+            "transaction": "none",
+            "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"<new revision>\"}},\"limit\":1,\"singleBatch\":true}"
+          },
+          {
+            "op": "find",
+            "collection": "quests",
+            "transaction": "none",
+            "command": "{\"find\":\"quests\",\"filter\":{\"revision_request_key\":\"recorded-revision\"},\"limit\":1,\"singleBatch\":true}"
+          }
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"revision_of\":{\"$oid\":\"6403a1300000000000000001\"}},\"sort\":{\"revision_number\":-1,\"_id\":-1},\"projection\":{\"revision_number\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quests\",\"query\":{\"_id\":{\"$oid\":\"<new revision>\"},\"revision_request_key\":\"recorded-revision\"},\"remove\":false,\"new\":true,\"upsert\":true,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2026-11-30T05:19:00.000Z\"}},\"$setOnInsert\":{\"_id\":{\"$oid\":\"<new revision>\"},\"revision_of\":{\"$oid\":\"6403a1300000000000000001\"},\"revision_source_campaign_revision\":2,\"revision_source_config_revision\":3,\"revision_reason\":\"Prepare a synthetic campaign\",\"revision_created_by\":\"6403a1300000000000000003\",\"revision_request_key\":\"recorded-revision\",\"revision_payload_hash\":\"d6999dfda10a5cc048c8a35eab96dfcabb5300a006874d8516210a3d85e0ff83\",\"publication_status\":\"draft\",\"blocked_decisions\":[],\"campaign_revision\":0,\"config_revision\":0,\"reward_model\":\"task_v2\",\"timezone\":\"Asia/Bangkok\",\"audience\":{\"kind\":\"all\",\"tier_ids\":[]},\"reward_caps\":{\"max_awards_per_user\":5,\"max_referrals_per_user\":2},\"start_date\":{\"$date\":\"2026-12-10T00:00:00.000Z\"},\"end_date\":{\"$date\":\"2026-12-20T00:00:00.000Z\"},\"status\":\"scheduled\",\"reward_status\":false,\"reward_distribution_mode\":\"campaign_end\",\"reward_distribution_delay_days\":9,\"reward_distribution_scheduled_at\":{\"$date\":\"2026-12-29T00:00:00.000Z\"},\"name\":\"Recorded source\",\"facebook_post\":\"\",\"facebook_page\":\"\",\"line\":\"\",\"banner_en\":\"https://quest.example/banner-en.png\",\"banner_th\":\"https://quest.example/banner-th.png\",\"sub_banner_en\":\"https://quest.example/sub-en.png\",\"sub_banner_th\":\"https://quest.example/sub-th.png\",\"banner_assets\":{},\"rewards\":[{\"rank\":1,\"reward\":1200,\"currency\":\"THB\"}],\"tasks\":[{\"task_key\":\"<new task 1>\",\"task_type\":\"brand_purchase\",\"offer\":{\"$oid\":\"6403a1300000000000000101\"},\"offer_id\":101,\"merchant_id\":201,\"source_offer_remediation_required\":false,\"extra_point\":61,\"points\":61,\"sort_order\":1,\"enabled\":true,\"wording\":\"\",\"wording_en\":\"Shop 1\",\"wording_th\":\"\",\"notes\":\"\"}],\"revision_number\":2,\"createdAt\":{\"$date\":\"2026-11-30T05:19:00.000Z\"},\"__v\":0}}}"
+      },
+      {
+        "concurrent": [
+          {
+            "op": "find",
+            "collection": "quests",
+            "transaction": "none",
+            "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"<new revision>\"}},\"limit\":1,\"singleBatch\":true}"
+          },
+          {
+            "op": "find",
+            "collection": "quests",
+            "transaction": "none",
+            "command": "{\"find\":\"quests\",\"filter\":{\"revision_request_key\":\"recorded-revision\"},\"limit\":1,\"singleBatch\":true}"
+          }
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"revision_of\":{\"$oid\":\"6403a1300000000000000001\"}},\"sort\":{\"revision_number\":-1,\"_id\":-1},\"projection\":{\"revision_number\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quests\",\"query\":{\"_id\":{\"$oid\":\"<new revision>\"},\"revision_request_key\":\"recorded-revision\"},\"remove\":false,\"new\":true,\"upsert\":true,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2026-11-30T05:19:00.000Z\"}},\"$setOnInsert\":{\"_id\":{\"$oid\":\"<new revision>\"},\"revision_of\":{\"$oid\":\"6403a1300000000000000001\"},\"revision_source_campaign_revision\":2,\"revision_source_config_revision\":3,\"revision_reason\":\"Prepare a synthetic campaign\",\"revision_created_by\":\"6403a1300000000000000003\",\"revision_request_key\":\"recorded-revision\",\"revision_payload_hash\":\"d6999dfda10a5cc048c8a35eab96dfcabb5300a006874d8516210a3d85e0ff83\",\"publication_status\":\"draft\",\"blocked_decisions\":[],\"campaign_revision\":0,\"config_revision\":0,\"reward_model\":\"task_v2\",\"timezone\":\"Asia/Bangkok\",\"audience\":{\"kind\":\"all\",\"tier_ids\":[]},\"reward_caps\":{\"max_awards_per_user\":5,\"max_referrals_per_user\":2},\"start_date\":{\"$date\":\"2026-12-10T00:00:00.000Z\"},\"end_date\":{\"$date\":\"2026-12-20T00:00:00.000Z\"},\"status\":\"scheduled\",\"reward_status\":false,\"reward_distribution_mode\":\"campaign_end\",\"reward_distribution_delay_days\":9,\"reward_distribution_scheduled_at\":{\"$date\":\"2026-12-29T00:00:00.000Z\"},\"name\":\"Recorded source\",\"facebook_post\":\"\",\"facebook_page\":\"\",\"line\":\"\",\"banner_en\":\"https://quest.example/banner-en.png\",\"banner_th\":\"https://quest.example/banner-th.png\",\"sub_banner_en\":\"https://quest.example/sub-en.png\",\"sub_banner_th\":\"https://quest.example/sub-th.png\",\"banner_assets\":{},\"rewards\":[{\"rank\":1,\"reward\":1200,\"currency\":\"THB\"}],\"tasks\":[{\"task_key\":\"<new task 1>\",\"task_type\":\"brand_purchase\",\"offer\":{\"$oid\":\"6403a1300000000000000101\"},\"offer_id\":101,\"merchant_id\":201,\"source_offer_remediation_required\":false,\"extra_point\":61,\"points\":61,\"sort_order\":1,\"enabled\":true,\"wording\":\"\",\"wording_en\":\"Shop 1\",\"wording_th\":\"\",\"notes\":\"\"}],\"revision_number\":3,\"createdAt\":{\"$date\":\"2026-11-30T05:19:00.000Z\"},\"__v\":0}}}"
+      },
+      {
+        "concurrent": [
+          {
+            "op": "find",
+            "collection": "quests",
+            "transaction": "none",
+            "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"<new revision>\"}},\"limit\":1,\"singleBatch\":true}"
+          },
+          {
+            "op": "find",
+            "collection": "quests",
+            "transaction": "none",
+            "command": "{\"find\":\"quests\",\"filter\":{\"revision_request_key\":\"recorded-revision\"},\"limit\":1,\"singleBatch\":true}"
+          }
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"revision_of\":{\"$oid\":\"6403a1300000000000000001\"}},\"sort\":{\"revision_number\":-1,\"_id\":-1},\"projection\":{\"revision_number\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quests\",\"query\":{\"_id\":{\"$oid\":\"<new revision>\"},\"revision_request_key\":\"recorded-revision\"},\"remove\":false,\"new\":true,\"upsert\":true,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2026-11-30T05:19:00.000Z\"}},\"$setOnInsert\":{\"_id\":{\"$oid\":\"<new revision>\"},\"revision_of\":{\"$oid\":\"6403a1300000000000000001\"},\"revision_source_campaign_revision\":2,\"revision_source_config_revision\":3,\"revision_reason\":\"Prepare a synthetic campaign\",\"revision_created_by\":\"6403a1300000000000000003\",\"revision_request_key\":\"recorded-revision\",\"revision_payload_hash\":\"d6999dfda10a5cc048c8a35eab96dfcabb5300a006874d8516210a3d85e0ff83\",\"publication_status\":\"draft\",\"blocked_decisions\":[],\"campaign_revision\":0,\"config_revision\":0,\"reward_model\":\"task_v2\",\"timezone\":\"Asia/Bangkok\",\"audience\":{\"kind\":\"all\",\"tier_ids\":[]},\"reward_caps\":{\"max_awards_per_user\":5,\"max_referrals_per_user\":2},\"start_date\":{\"$date\":\"2026-12-10T00:00:00.000Z\"},\"end_date\":{\"$date\":\"2026-12-20T00:00:00.000Z\"},\"status\":\"scheduled\",\"reward_status\":false,\"reward_distribution_mode\":\"campaign_end\",\"reward_distribution_delay_days\":9,\"reward_distribution_scheduled_at\":{\"$date\":\"2026-12-29T00:00:00.000Z\"},\"name\":\"Recorded source\",\"facebook_post\":\"\",\"facebook_page\":\"\",\"line\":\"\",\"banner_en\":\"https://quest.example/banner-en.png\",\"banner_th\":\"https://quest.example/banner-th.png\",\"sub_banner_en\":\"https://quest.example/sub-en.png\",\"sub_banner_th\":\"https://quest.example/sub-th.png\",\"banner_assets\":{},\"rewards\":[{\"rank\":1,\"reward\":1200,\"currency\":\"THB\"}],\"tasks\":[{\"task_key\":\"<new task 1>\",\"task_type\":\"brand_purchase\",\"offer\":{\"$oid\":\"6403a1300000000000000101\"},\"offer_id\":101,\"merchant_id\":201,\"source_offer_remediation_required\":false,\"extra_point\":61,\"points\":61,\"sort_order\":1,\"enabled\":true,\"wording\":\"\",\"wording_en\":\"Shop 1\",\"wording_th\":\"\",\"notes\":\"\"}],\"revision_number\":4,\"createdAt\":{\"$date\":\"2026-11-30T05:19:00.000Z\"},\"__v\":0}}}"
+      },
+      {
+        "concurrent": [
+          {
+            "op": "find",
+            "collection": "quests",
+            "transaction": "none",
+            "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"<new revision>\"}},\"limit\":1,\"singleBatch\":true}"
+          },
+          {
+            "op": "find",
+            "collection": "quests",
+            "transaction": "none",
+            "command": "{\"find\":\"quests\",\"filter\":{\"revision_request_key\":\"recorded-revision\"},\"limit\":1,\"singleBatch\":true}"
+          }
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"revision_of\":{\"$oid\":\"6403a1300000000000000001\"}},\"sort\":{\"revision_number\":-1,\"_id\":-1},\"projection\":{\"revision_number\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quests\",\"query\":{\"_id\":{\"$oid\":\"<new revision>\"},\"revision_request_key\":\"recorded-revision\"},\"remove\":false,\"new\":true,\"upsert\":true,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2026-11-30T05:19:00.000Z\"}},\"$setOnInsert\":{\"_id\":{\"$oid\":\"<new revision>\"},\"revision_of\":{\"$oid\":\"6403a1300000000000000001\"},\"revision_source_campaign_revision\":2,\"revision_source_config_revision\":3,\"revision_reason\":\"Prepare a synthetic campaign\",\"revision_created_by\":\"6403a1300000000000000003\",\"revision_request_key\":\"recorded-revision\",\"revision_payload_hash\":\"d6999dfda10a5cc048c8a35eab96dfcabb5300a006874d8516210a3d85e0ff83\",\"publication_status\":\"draft\",\"blocked_decisions\":[],\"campaign_revision\":0,\"config_revision\":0,\"reward_model\":\"task_v2\",\"timezone\":\"Asia/Bangkok\",\"audience\":{\"kind\":\"all\",\"tier_ids\":[]},\"reward_caps\":{\"max_awards_per_user\":5,\"max_referrals_per_user\":2},\"start_date\":{\"$date\":\"2026-12-10T00:00:00.000Z\"},\"end_date\":{\"$date\":\"2026-12-20T00:00:00.000Z\"},\"status\":\"scheduled\",\"reward_status\":false,\"reward_distribution_mode\":\"campaign_end\",\"reward_distribution_delay_days\":9,\"reward_distribution_scheduled_at\":{\"$date\":\"2026-12-29T00:00:00.000Z\"},\"name\":\"Recorded source\",\"facebook_post\":\"\",\"facebook_page\":\"\",\"line\":\"\",\"banner_en\":\"https://quest.example/banner-en.png\",\"banner_th\":\"https://quest.example/banner-th.png\",\"sub_banner_en\":\"https://quest.example/sub-en.png\",\"sub_banner_th\":\"https://quest.example/sub-th.png\",\"banner_assets\":{},\"rewards\":[{\"rank\":1,\"reward\":1200,\"currency\":\"THB\"}],\"tasks\":[{\"task_key\":\"<new task 1>\",\"task_type\":\"brand_purchase\",\"offer\":{\"$oid\":\"6403a1300000000000000101\"},\"offer_id\":101,\"merchant_id\":201,\"source_offer_remediation_required\":false,\"extra_point\":61,\"points\":61,\"sort_order\":1,\"enabled\":true,\"wording\":\"\",\"wording_en\":\"Shop 1\",\"wording_th\":\"\",\"notes\":\"\"}],\"revision_number\":5,\"createdAt\":{\"$date\":\"2026-11-30T05:19:00.000Z\"},\"__v\":0}}}"
+      },
+      {
+        "concurrent": [
+          {
+            "op": "find",
+            "collection": "quests",
+            "transaction": "none",
+            "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"<new revision>\"}},\"limit\":1,\"singleBatch\":true}"
+          },
+          {
+            "op": "find",
+            "collection": "quests",
+            "transaction": "none",
+            "command": "{\"find\":\"quests\",\"filter\":{\"revision_request_key\":\"recorded-revision\"},\"limit\":1,\"singleBatch\":true}"
+          }
+        ]
+      }
+    ],
+    "failedStoreWire": [],
+    "preflightReadRound": [],
+    "quests": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6403a1300000000000000031"
+          },
+          "revision_of": {
+            "$oid": "6403a1300000000000000001"
+          },
+          "revision_source_campaign_revision": 2,
+          "revision_source_config_revision": 3,
+          "revision_reason": "Prepare a synthetic campaign",
+          "revision_created_by": "6403a1300000000000000003",
+          "revision_request_key": "rival-revision-1",
+          "revision_payload_hash": "d6999dfda10a5cc048c8a35eab96dfcabb5300a006874d8516210a3d85e0ff83",
+          "publication_status": "draft",
+          "blocked_decisions": [],
+          "campaign_revision": 0,
+          "config_revision": 0,
+          "reward_model": "task_v2",
+          "timezone": "Asia/Bangkok",
+          "audience": {
+            "kind": "all"
+          },
+          "reward_caps": {
+            "max_awards_per_user": 5,
+            "max_referrals_per_user": 2
+          },
+          "start_date": {
+            "$date": "2026-12-10T00:00:00.000Z"
+          },
+          "end_date": {
+            "$date": "2026-12-20T00:00:00.000Z"
+          },
+          "status": "scheduled",
+          "reward_status": false,
+          "reward_distribution_mode": "campaign_end",
+          "reward_distribution_delay_days": 9,
+          "reward_distribution_scheduled_at": {
+            "$date": "2026-12-29T00:00:00.000Z"
+          },
+          "name": "Recorded source",
+          "facebook_post": "",
+          "facebook_page": "",
+          "line": "",
+          "banner_en": "https://quest.example/banner-en.png",
+          "banner_th": "https://quest.example/banner-th.png",
+          "sub_banner_en": "https://quest.example/sub-en.png",
+          "sub_banner_th": "https://quest.example/sub-th.png",
+          "card_banner_en": null,
+          "card_banner_th": null,
+          "sub_banner_right_en": null,
+          "sub_banner_right_th": null,
+          "banner_assets": {},
+          "rewards": [
+            {
+              "rank": 1,
+              "reward": 1200,
+              "currency": "THB"
+            }
+          ],
+          "tasks": [
+            {
+              "task_key": "<new task 1>",
+              "task_type": "brand_purchase",
+              "points": 61,
+              "enabled": true,
+              "wording_en": "Shop 1",
+              "offer": {
+                "$oid": "6403a1300000000000000101"
+              },
+              "offer_id": 101,
+              "merchant_id": 201,
+              "sort_order": 1,
+              "extra_point": 61
+            }
+          ],
+          "revision_number": 1
+        }
+      },
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6403a1300000000000000032"
+          },
+          "revision_of": {
+            "$oid": "6403a1300000000000000001"
+          },
+          "revision_source_campaign_revision": 2,
+          "revision_source_config_revision": 3,
+          "revision_reason": "Prepare a synthetic campaign",
+          "revision_created_by": "6403a1300000000000000003",
+          "revision_request_key": "rival-revision-2",
+          "revision_payload_hash": "d6999dfda10a5cc048c8a35eab96dfcabb5300a006874d8516210a3d85e0ff83",
+          "publication_status": "draft",
+          "blocked_decisions": [],
+          "campaign_revision": 0,
+          "config_revision": 0,
+          "reward_model": "task_v2",
+          "timezone": "Asia/Bangkok",
+          "audience": {
+            "kind": "all"
+          },
+          "reward_caps": {
+            "max_awards_per_user": 5,
+            "max_referrals_per_user": 2
+          },
+          "start_date": {
+            "$date": "2026-12-10T00:00:00.000Z"
+          },
+          "end_date": {
+            "$date": "2026-12-20T00:00:00.000Z"
+          },
+          "status": "scheduled",
+          "reward_status": false,
+          "reward_distribution_mode": "campaign_end",
+          "reward_distribution_delay_days": 9,
+          "reward_distribution_scheduled_at": {
+            "$date": "2026-12-29T00:00:00.000Z"
+          },
+          "name": "Recorded source",
+          "facebook_post": "",
+          "facebook_page": "",
+          "line": "",
+          "banner_en": "https://quest.example/banner-en.png",
+          "banner_th": "https://quest.example/banner-th.png",
+          "sub_banner_en": "https://quest.example/sub-en.png",
+          "sub_banner_th": "https://quest.example/sub-th.png",
+          "card_banner_en": null,
+          "card_banner_th": null,
+          "sub_banner_right_en": null,
+          "sub_banner_right_th": null,
+          "banner_assets": {},
+          "rewards": [
+            {
+              "rank": 1,
+              "reward": 1200,
+              "currency": "THB"
+            }
+          ],
+          "tasks": [
+            {
+              "task_key": "<new task 1>",
+              "task_type": "brand_purchase",
+              "points": 61,
+              "enabled": true,
+              "wording_en": "Shop 1",
+              "offer": {
+                "$oid": "6403a1300000000000000101"
+              },
+              "offer_id": 101,
+              "merchant_id": 201,
+              "sort_order": 1,
+              "extra_point": 61
+            }
+          ],
+          "revision_number": 2
+        }
+      },
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6403a1300000000000000033"
+          },
+          "revision_of": {
+            "$oid": "6403a1300000000000000001"
+          },
+          "revision_source_campaign_revision": 2,
+          "revision_source_config_revision": 3,
+          "revision_reason": "Prepare a synthetic campaign",
+          "revision_created_by": "6403a1300000000000000003",
+          "revision_request_key": "rival-revision-3",
+          "revision_payload_hash": "d6999dfda10a5cc048c8a35eab96dfcabb5300a006874d8516210a3d85e0ff83",
+          "publication_status": "draft",
+          "blocked_decisions": [],
+          "campaign_revision": 0,
+          "config_revision": 0,
+          "reward_model": "task_v2",
+          "timezone": "Asia/Bangkok",
+          "audience": {
+            "kind": "all"
+          },
+          "reward_caps": {
+            "max_awards_per_user": 5,
+            "max_referrals_per_user": 2
+          },
+          "start_date": {
+            "$date": "2026-12-10T00:00:00.000Z"
+          },
+          "end_date": {
+            "$date": "2026-12-20T00:00:00.000Z"
+          },
+          "status": "scheduled",
+          "reward_status": false,
+          "reward_distribution_mode": "campaign_end",
+          "reward_distribution_delay_days": 9,
+          "reward_distribution_scheduled_at": {
+            "$date": "2026-12-29T00:00:00.000Z"
+          },
+          "name": "Recorded source",
+          "facebook_post": "",
+          "facebook_page": "",
+          "line": "",
+          "banner_en": "https://quest.example/banner-en.png",
+          "banner_th": "https://quest.example/banner-th.png",
+          "sub_banner_en": "https://quest.example/sub-en.png",
+          "sub_banner_th": "https://quest.example/sub-th.png",
+          "card_banner_en": null,
+          "card_banner_th": null,
+          "sub_banner_right_en": null,
+          "sub_banner_right_th": null,
+          "banner_assets": {},
+          "rewards": [
+            {
+              "rank": 1,
+              "reward": 1200,
+              "currency": "THB"
+            }
+          ],
+          "tasks": [
+            {
+              "task_key": "<new task 1>",
+              "task_type": "brand_purchase",
+              "points": 61,
+              "enabled": true,
+              "wording_en": "Shop 1",
+              "offer": {
+                "$oid": "6403a1300000000000000101"
+              },
+              "offer_id": 101,
+              "merchant_id": 201,
+              "sort_order": 1,
+              "extra_point": 61
+            }
+          ],
+          "revision_number": 3
+        }
+      },
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6403a1300000000000000034"
+          },
+          "revision_of": {
+            "$oid": "6403a1300000000000000001"
+          },
+          "revision_source_campaign_revision": 2,
+          "revision_source_config_revision": 3,
+          "revision_reason": "Prepare a synthetic campaign",
+          "revision_created_by": "6403a1300000000000000003",
+          "revision_request_key": "rival-revision-4",
+          "revision_payload_hash": "d6999dfda10a5cc048c8a35eab96dfcabb5300a006874d8516210a3d85e0ff83",
+          "publication_status": "draft",
+          "blocked_decisions": [],
+          "campaign_revision": 0,
+          "config_revision": 0,
+          "reward_model": "task_v2",
+          "timezone": "Asia/Bangkok",
+          "audience": {
+            "kind": "all"
+          },
+          "reward_caps": {
+            "max_awards_per_user": 5,
+            "max_referrals_per_user": 2
+          },
+          "start_date": {
+            "$date": "2026-12-10T00:00:00.000Z"
+          },
+          "end_date": {
+            "$date": "2026-12-20T00:00:00.000Z"
+          },
+          "status": "scheduled",
+          "reward_status": false,
+          "reward_distribution_mode": "campaign_end",
+          "reward_distribution_delay_days": 9,
+          "reward_distribution_scheduled_at": {
+            "$date": "2026-12-29T00:00:00.000Z"
+          },
+          "name": "Recorded source",
+          "facebook_post": "",
+          "facebook_page": "",
+          "line": "",
+          "banner_en": "https://quest.example/banner-en.png",
+          "banner_th": "https://quest.example/banner-th.png",
+          "sub_banner_en": "https://quest.example/sub-en.png",
+          "sub_banner_th": "https://quest.example/sub-th.png",
+          "card_banner_en": null,
+          "card_banner_th": null,
+          "sub_banner_right_en": null,
+          "sub_banner_right_th": null,
+          "banner_assets": {},
+          "rewards": [
+            {
+              "rank": 1,
+              "reward": 1200,
+              "currency": "THB"
+            }
+          ],
+          "tasks": [
+            {
+              "task_key": "<new task 1>",
+              "task_type": "brand_purchase",
+              "points": 61,
+              "enabled": true,
+              "wording_en": "Shop 1",
+              "offer": {
+                "$oid": "6403a1300000000000000101"
+              },
+              "offer_id": 101,
+              "merchant_id": 201,
+              "sort_order": 1,
+              "extra_point": 61
+            }
+          ],
+          "revision_number": 4
+        }
+      },
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6403a1300000000000000035"
+          },
+          "revision_of": {
+            "$oid": "6403a1300000000000000001"
+          },
+          "revision_source_campaign_revision": 2,
+          "revision_source_config_revision": 3,
+          "revision_reason": "Prepare a synthetic campaign",
+          "revision_created_by": "6403a1300000000000000003",
+          "revision_request_key": "rival-revision-5",
+          "revision_payload_hash": "d6999dfda10a5cc048c8a35eab96dfcabb5300a006874d8516210a3d85e0ff83",
+          "publication_status": "draft",
+          "blocked_decisions": [],
+          "campaign_revision": 0,
+          "config_revision": 0,
+          "reward_model": "task_v2",
+          "timezone": "Asia/Bangkok",
+          "audience": {
+            "kind": "all"
+          },
+          "reward_caps": {
+            "max_awards_per_user": 5,
+            "max_referrals_per_user": 2
+          },
+          "start_date": {
+            "$date": "2026-12-10T00:00:00.000Z"
+          },
+          "end_date": {
+            "$date": "2026-12-20T00:00:00.000Z"
+          },
+          "status": "scheduled",
+          "reward_status": false,
+          "reward_distribution_mode": "campaign_end",
+          "reward_distribution_delay_days": 9,
+          "reward_distribution_scheduled_at": {
+            "$date": "2026-12-29T00:00:00.000Z"
+          },
+          "name": "Recorded source",
+          "facebook_post": "",
+          "facebook_page": "",
+          "line": "",
+          "banner_en": "https://quest.example/banner-en.png",
+          "banner_th": "https://quest.example/banner-th.png",
+          "sub_banner_en": "https://quest.example/sub-en.png",
+          "sub_banner_th": "https://quest.example/sub-th.png",
+          "card_banner_en": null,
+          "card_banner_th": null,
+          "sub_banner_right_en": null,
+          "sub_banner_right_th": null,
+          "banner_assets": {},
+          "rewards": [
+            {
+              "rank": 1,
+              "reward": 1200,
+              "currency": "THB"
+            }
+          ],
+          "tasks": [
+            {
+              "task_key": "<new task 1>",
+              "task_type": "brand_purchase",
+              "points": 61,
+              "enabled": true,
+              "wording_en": "Shop 1",
+              "offer": {
+                "$oid": "6403a1300000000000000101"
+              },
+              "offer_id": 101,
+              "merchant_id": 201,
+              "sort_order": 1,
+              "extra_point": 61
+            }
+          ],
+          "revision_number": 5
+        }
+      }
+    ],
+    "activity": [],
+    "partnerRegistry": [],
+    "closeQuest": [],
+    "duplicates": [
+      {
+        "code": 11000,
+        "keyPattern": {
+          "revision_of": 1,
+          "revision_number": 1
+        }
+      },
+      {
+        "code": 11000,
+        "keyPattern": {
+          "revision_of": 1,
+          "revision_number": 1
+        }
+      },
+      {
+        "code": 11000,
+        "keyPattern": {
+          "revision_of": 1,
+          "revision_number": 1
+        }
+      },
+      {
+        "code": 11000,
+        "keyPattern": {
+          "revision_of": 1,
+          "revision_number": 1
+        }
+      },
+      {
+        "code": 11000,
+        "keyPattern": {
+          "revision_of": 1,
+          "revision_number": 1
+        }
+      }
+    ],
+    "logs": []
+  }
+}

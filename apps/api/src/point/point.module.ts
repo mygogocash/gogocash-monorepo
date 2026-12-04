@@ -52,6 +52,7 @@ import {
 } from './schemas/quest-media-cleanup.schema';
 import { QuestMediaWriteService } from './quest-media-write.service';
 import { QuestMediaCleanupService } from './quest-media-cleanup.service';
+import { QUEST_MEDIA_CLEANUP_PORT_PROVIDER } from './quest-media-cleanup.mongo.adapter';
 import { QuestMediaQaService } from './quest-media-qa.service';
 import { QuestTaskEngineModule } from 'src/quest-task-engine/quest-task-engine.module';
 import {
@@ -159,6 +160,9 @@ import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
     JwtService,
     QuestMediaWriteService,
     QuestMediaCleanupService,
+    // #6403 Part 12a: the media clean-up journal reads and writes only
+    // through this port. The service requires it; the wiring spec pins it.
+    QUEST_MEDIA_CLEANUP_PORT_PROVIDER,
     QuestMediaQaService,
     QuestTaskCatalogService,
     QuestEconomicMutationPolicy,

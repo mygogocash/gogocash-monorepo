@@ -10,6 +10,7 @@ import { User } from 'src/user/schemas/user.schema';
 import { ConversionIngestService } from './conversion-ingest.service';
 import { CONVERSION_INGEST_PORT_PROVIDER } from './conversion-ingest.mongo.adapter';
 import { Deeplink } from './schemas/deeplink.schema';
+import { USER_READ_PORT_PROVIDER } from 'src/user/user-read.mongo.adapter';
 
 /*
  * #3106: the ingest that FIRST stores a purchase saves the brand terms in
@@ -42,6 +43,7 @@ describe('ConversionIngestService purchase-time terms (#3106)', () => {
     const moduleRef = await Test.createTestingModule({
       providers: [
         ConversionIngestService,
+        USER_READ_PORT_PROVIDER,
         CONVERSION_INGEST_PORT_PROVIDER,
         // #6466 Part 7: the adapter also takes the activation and
         // wallet-adjustment models. The service is given neither here, as

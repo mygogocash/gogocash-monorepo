@@ -1,0 +1,5 @@
+# A fake model fills defaults only where the insert is silent and refuses what it cannot do
+
+- Lesson: In a fake model's upsert, start the row from the schema defaults only for the fields neither the filter, `$setOnInsert`, `$set` nor `$inc` names, as Mongoose's `setDefaultsOnInsert` does, so an explicit insert value is never overwritten by a default. Make the fake throw on an update operator or option it does not handle (and refuse a path named twice in one update, code 40) instead of dropping it, the way `mongoFilterMatches` throws on a filter operator. Then prove each rule with the adapter mutant that needs it: an insert with a wrong `failedTotal`, an added `$unset`, an added `upsert`.
+- Why: In #7385 the OTP fake applied its defaults after `$setOnInsert`, so a `replaceCode` that inserted `failedTotal: 99` passed 46 of 46 fake cases and failed only the real MongoDB leg. The proof fake applied `$set` and silently ignored every other operator, so a spend that also sent `$unset: { subject_hash: 1 }` passed all 21 fake cases.
+- Source: #7385 (#6399 Part 5, PR B, fix round 2)

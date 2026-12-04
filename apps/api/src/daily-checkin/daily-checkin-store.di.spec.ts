@@ -22,15 +22,19 @@ import { MongoPointAdapter } from 'src/point/point.mongo.adapter';
 import { PointPort } from 'src/point/point.port';
 import { PointPostgresAdapter } from 'src/point/point.postgres.adapter';
 import { Point } from 'src/point/schemas/point.schema';
+import { User } from 'src/user/schemas/user.schema';
 
 import {
   DAILY_CHECKIN_STORE_PORT_PROVIDER,
   POINT_STORE_PORT_PROVIDER,
 } from './daily-checkin-store.providers';
+import { MongoDailyCheckinMemberAdapter } from './daily-checkin-member.mongo.adapter';
+import { DailyCheckinMemberPort } from './daily-checkin-member.port';
 import { DailyCheckinModule } from './daily-checkin.module';
 import { MongoDailyCheckinAdapter } from './daily-checkin.mongo.adapter';
 import { DailyCheckinPort } from './daily-checkin.port';
 import { DailyCheckinPostgresAdapter } from './daily-checkin.postgres.adapter';
+import { DailyCheckinService } from './daily-checkin.service';
 import { DailyCheckinFence } from './schemas/daily-checkin-fence.schema';
 import { DailyCheckin } from './schemas/daily-checkin.schema';
 
@@ -184,6 +188,29 @@ function expectSame(name: string, actual: unknown, expected: unknown): void {
   expect({ [name]: actual === expected }).toEqual({ [name]: true });
 }
 
+/**
+ * The member port resolved through the module: the MongoDB adapter on the
+ * `User` model (never another registered model), and the very instance the
+ * service reads its member gate through (#6403 Part 8r). The port stays on
+ * MongoDB whatever `DATA_STORE` says.
+ */
+function expectMemberPortWiredToUsers(mod: {
+  get: (token: never) => unknown;
+}): void {
+  const members = mod.get(DailyCheckinMemberPort as never);
+  expect(members).toBeInstanceOf(MongoDailyCheckinMemberAdapter);
+  expectSame(
+    'userModel',
+    field(members, 'userModel'),
+    mod.get(getModelToken(User.name) as never),
+  );
+  expectSame(
+    "the service's member port",
+    field(mod.get(DailyCheckinService as never), 'members'),
+    members,
+  );
+}
+
 /** The boot's error, printed in full, or a line saying the boot succeeded. */
 async function bootFailure(
   boot: () => Promise<{ close(): Promise<void> }>,
@@ -266,6 +293,7 @@ describe('the claim module row ports with DATA_STORE unset or mongo', () => {
           field(points, 'pointModel'),
           mod.get(getModelToken(Point.name)),
         );
+        expectMemberPortWiredToUsers(mod);
         expect(mod.get(TransactionPort)).toBeInstanceOf(
           MongoTransactionAdapter,
         );
@@ -303,6 +331,7 @@ describe('the claim module row ports with DATA_STORE=postgres', () => {
       expectSame('the check-in rows client', field(checkins, 'prisma'), client);
       expectSame('the Point client', field(points, 'prisma'), client);
       expectSame('the transaction pool', field(transactions, 'pool'), pool);
+      expectMemberPortWiredToUsers(mod);
       expect(opened.length).toBeGreaterThan(0);
       expectSame(
         'every client opened on that pool',

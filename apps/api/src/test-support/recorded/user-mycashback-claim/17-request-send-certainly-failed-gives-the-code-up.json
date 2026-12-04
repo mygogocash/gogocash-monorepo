@@ -1,0 +1,120 @@
+{
+  "call": {
+    "service": "MyCashbackClaimService",
+    "method": "requestEmailClaim",
+    "gate": "lifted"
+  },
+  "output": {
+    "error": {
+      "name": "EmailDeliveryError",
+      "message": "Email delivery is temporarily unavailable. Please try again, or contact an administrator if it continues.",
+      "status": 503,
+      "response": {
+        "message": "Email delivery is temporarily unavailable. Please try again, or contact an administrator if it continues.",
+        "error": "Service Unavailable",
+        "statusCode": 503
+      }
+    }
+  },
+  "effects": {
+    "codeRows": [],
+    "memberRows": [],
+    "accountRows": [],
+    "emails": [
+      [
+        "claim-owner@example.test",
+        "123456",
+        10
+      ]
+    ],
+    "codeHashes": [
+      [
+        "123456",
+        10
+      ]
+    ],
+    "phoneTokens": [],
+    "warnings": [],
+    "errors": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "6650000000000000000a0001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "usermycashbacks",
+        "filter": {
+          "email": {
+            "$in": [
+              "claim-owner@example.test"
+            ]
+          }
+        },
+        "limit": 21,
+        "sort": null,
+        "projection": {
+          "email": 1
+        }
+      },
+      {
+        "op": "findAndModify",
+        "collection": "mycashbackclaimotps",
+        "filter": {
+          "userId": {
+            "$oid": "6650000000000000000a0001"
+          },
+          "channel": "email",
+          "target": "claim-owner@example.test"
+        },
+        "update": {
+          "$setOnInsert": {
+            "createdAt": {
+              "$date": "2099-01-01T00:00:00.000Z"
+            },
+            "__v": 0,
+            "linkedMyCashbackIds": [],
+            "conflictedMyCashbackIds": [],
+            "verifiedAt": null
+          },
+          "$set": {
+            "otpHash": "$2b$04$......................NfWCpnLfkR7phxTC16jgAy3lmqZhyIi",
+            "expiresAt": {
+              "$date": "2099-01-01T00:10:00.000Z"
+            },
+            "attempts": 0,
+            "verified": false,
+            "updatedAt": {
+              "$date": "2099-01-01T00:00:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "new": true
+      },
+      {
+        "op": "delete",
+        "collection": "mycashbackclaimotps",
+        "filter": {
+          "userId": {
+            "$oid": "6650000000000000000a0001"
+          },
+          "channel": "email",
+          "target": "claim-owner@example.test",
+          "otpHash": "$2b$04$......................NfWCpnLfkR7phxTC16jgAy3lmqZhyIi"
+        },
+        "limit": 1
+      }
+    ]
+  }
+}

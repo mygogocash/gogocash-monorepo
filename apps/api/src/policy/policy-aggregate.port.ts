@@ -20,6 +20,10 @@ import type { PolicyTransactionCapability } from './policy-transaction-capabilit
  * the category, its policy, writes the category, the policy and the source
  * identity, and marks the command committed, all in that one transaction.
  *
+ * The save's upload (Part 12C) plans the banner on the attempt's command
+ * before the media is put, and confirms it after, each in a transaction of
+ * its own: the media put itself runs between them, outside any.
+ *
  * A command's fenced writes match the attempt they act for (`request_key`,
  * `payload_hash` and `attempt_token`, all three) and the state the service
  * read; a write that matched nothing answers `null`, never an error. A lease
@@ -118,6 +122,15 @@ export type PolicyAggregateStoredRow = {
  * uploaded banner.
  */
 export type PolicyAggregateCommandUpload = { object_key: string };
+
+/**
+ * What a planned upload stores on the command: the media asset the save will
+ * put (stored as given), and the attempt's new lease.
+ */
+export type PolicyAggregateUploadPlan = {
+  asset: unknown;
+  lease_expires_at: Date;
+};
 
 /** A banner a save stores on its category: the url, and the asset behind it. */
 export type PolicyAggregateBanner = { url: string; asset: unknown };
@@ -387,6 +400,31 @@ export abstract class PolicyAggregatePort {
     fence: PolicyAggregateAttemptFence,
     upload: PolicyAggregateCommandUpload | null,
     response: Record<string, unknown>,
+    tx: TransactionToken,
+  ): Promise<PolicyAggregateCommandRow | null>;
+
+  /**
+   * The attempt's `processing` command (whatever its lease), carrying no
+   * media, gets the plan's asset as its `planned_asset`, `upload_state:
+   * 'planned'` and the plan's lease. Answers the command after the write, or
+   * `null` when the attempt no longer owns a command without media.
+   */
+  abstract planUpload(
+    fence: PolicyAggregateAttemptFence,
+    plan: PolicyAggregateUploadPlan,
+    tx: TransactionToken,
+  ): Promise<PolicyAggregateCommandRow | null>;
+
+  /**
+   * The attempt's `processing` command (whatever its lease) whose
+   * `upload_state` is `planned` and whose planned object key is the upload's
+   * gets `upload_state: 'confirmed'` and the new lease. Answers the command
+   * after the write, or `null`.
+   */
+  abstract confirmUpload(
+    fence: PolicyAggregateAttemptFence,
+    upload: PolicyAggregateCommandUpload,
+    leaseExpiresAt: Date,
     tx: TransactionToken,
   ): Promise<PolicyAggregateCommandRow | null>;
 }
