@@ -51,6 +51,7 @@ import {
   WithdrawMethod,
   WithdrawMethodSchema,
 } from 'src/withdraw/schemas/withdrawMethod.schema';
+import { MongoAdminActivityAdapter } from '../activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -84,6 +85,7 @@ import {
   MEMBER_MERGE_LATE_SWEEP_SETTLE_MS,
   runMemberMergeLateSweep,
 } from './member-merge-late-sweep';
+import { MongoNotificationMemberReadAdapter } from 'src/notification/notification-member-read.mongo.adapter';
 
 const mongoTestUri = process.env.MONGO_TEST_URI;
 const describeWithMongo = mongoTestUri ? describe : describe.skip;
@@ -177,7 +179,9 @@ describeWithMongo(
         memberMergeModel: models.merges,
         withdrawModel: models.withdraws,
         membershipModel: models.memberships,
-        adminActivity: new AdminActivityService(models.activity),
+        adminActivity: new AdminActivityService(
+          new MongoAdminActivityAdapter(models.activity),
+        ),
         movers: [...movers, cStandIn],
         moverModels,
       };
@@ -937,7 +941,7 @@ describeWithMongo(
       // The next forwarded sign-in registers the device again, for the kept
       // account; the closed account itself is refused (review L-D1).
       const devicesService = new PushDeviceService(
-        models.users as never,
+        new MongoNotificationMemberReadAdapter(models.users as never),
         new MongoPushDeviceAdapter(models.pushDevices as never),
       );
       await expect(
@@ -1275,7 +1279,9 @@ describeWithMongo(
             conversions: models.conversions,
             walletAdjustments: models.walletAdjustments,
           },
-          adminActivity: new AdminActivityService(models.activity),
+          adminActivity: new AdminActivityService(
+            new MongoAdminActivityAdapter(models.activity),
+          ),
         },
         new Date(NOW.getTime() + MEMBER_MERGE_LATE_SWEEP_SETTLE_MS + 60_000),
       );
@@ -1321,7 +1327,9 @@ describeWithMongo(
             conversions: models.conversions,
             walletAdjustments: models.walletAdjustments,
           },
-          adminActivity: new AdminActivityService(models.activity),
+          adminActivity: new AdminActivityService(
+            new MongoAdminActivityAdapter(models.activity),
+          ),
         },
         new Date(NOW.getTime() + MEMBER_MERGE_LATE_SWEEP_SETTLE_MS + 60_000),
       );
@@ -1453,7 +1461,9 @@ describeWithMongo(
               conversions: overrides.conversions ?? models.conversions,
               walletAdjustments: models.walletAdjustments,
             },
-            adminActivity: new AdminActivityService(models.activity),
+            adminActivity: new AdminActivityService(
+              new MongoAdminActivityAdapter(models.activity),
+            ),
             batchSize: overrides.batchSize,
           },
           now,

@@ -12,6 +12,7 @@ import {
   ConversionSchema,
 } from 'src/withdraw/schemas/conversion.schema';
 import { WithdrawService } from 'src/withdraw/withdraw.service';
+import { MongoAdminActivityAdapter } from '../activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -159,7 +160,9 @@ describeLocalMongo(
           },
         },
       );
-      const activity = new AdminActivityService(activityModel as never);
+      const activity = new AdminActivityService(
+        new MongoAdminActivityAdapter(activityModel as never),
+      );
       const unused = {};
       grants = new WithdrawService(
         userModel as never,

@@ -1,0 +1,83 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/get-fee-rate"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1020",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"3fc-ODpJ40t9MV4wfl4rW5xTpJsmkLg\"",
+      "x-powered-by": "Express"
+    },
+    "body": [
+      {
+        "_id": "640531b00100000000000002",
+        "system": 30,
+        "store": 70,
+        "minimum_withdraw": 100,
+        "minimum_withdraw_thb": 300,
+        "minimum_withdraw_usd": 10,
+        "fee_withdraw_thb": 20,
+        "fee_withdraw_usd": 1,
+        "max_cap": 500,
+        "withdraw_regions": [
+          {
+            "id": "th-thb",
+            "countryCode": "TH",
+            "currency": "THB",
+            "feeWithdraw": 20,
+            "minimumWithdraw": 300,
+            "max_cap_mode": "percent",
+            "max_cap_percent": 12,
+            "max_cap_amount": 0,
+            "max_cap_currency": "THB"
+          },
+          {
+            "id": "vn-vnd",
+            "countryCode": "VN",
+            "currency": "VND",
+            "feeWithdraw": 15000,
+            "minimumWithdraw": 200000,
+            "max_cap_mode": "fixed",
+            "max_cap_percent": 0,
+            "max_cap_amount": 900000,
+            "max_cap_currency": "VND"
+          }
+        ],
+        "global_max_cap_mode": "fixed",
+        "global_max_cap_percent": 0,
+        "global_max_cap_amount": 1000,
+        "global_max_cap_currency": "USD",
+        "global_withdraw_fee": 2,
+        "global_minimum_withdraw": 20,
+        "global_withdraw_currency": "USD",
+        "withdraw_processing_days_min": 2,
+        "withdraw_processing_days_max": 7,
+        "referral_bonus_percent": 15,
+        "legacy_note": "a field the fee schema does not name",
+        "createdAt": "2026-10-01T03:00:00.000Z",
+        "updatedAt": "2026-10-02T03:00:00.000Z",
+        "__v": 0
+      }
+    ]
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "feerates",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "calls": [],
+    "logs": [],
+    "failures": []
+  }
+}

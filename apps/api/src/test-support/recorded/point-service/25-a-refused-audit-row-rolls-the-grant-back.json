@@ -1,0 +1,143 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/point/admin-create-point",
+    "body": {
+      "point_name": "Welcome bonus",
+      "point_amount": 100,
+      "user": "64030b000000000000000001"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "126",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7e-xeWvAYb4383TS8mIA3HT26jELmo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/point/admin-create-point"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "64030b000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "idempotency_key": "<ledger key: effect of 100 to MEMBER as admin_grant:Welcome bonus>"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "findAndModify",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "64030b000000000000000001"
+          },
+          "merged_into_user_id": null
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "withdraw_lock_seq": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "fields": {
+          "_id": 1,
+          "wallet_frozen": 1,
+          "anonymized_at": 1,
+          "deletion_scheduled_for": 1,
+          "disabled": 1,
+          "email": 1
+        },
+        "sort": null,
+        "inTransaction": true
+      },
+      {
+        "op": "insert",
+        "collection": "points",
+        "document": {
+          "user_id": {
+            "$oid": "64030b000000000000000001"
+          },
+          "conversion_id": 0,
+          "point": 100,
+          "type": "add",
+          "action": "admin_grant:Welcome bonus",
+          "idempotency_key": "<ledger key: effect of 100 to MEMBER as admin_grant:Welcome bonus>",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "__v": 0
+        },
+        "inTransaction": true
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "point.admin_granted",
+          "entity_type": "point",
+          "entity_id": "6af93c50060400030b000001",
+          "summary": "Granted 100 points (Welcome bonus)",
+          "metadata": {
+            "user_id": "64030b000000000000000001",
+            "points": 100,
+            "point_name": "Welcome bonus",
+            "ledger_action": "admin_grant:Welcome bonus",
+            "idempotency_mode": "effect"
+          },
+          "__v": 0
+        },
+        "inTransaction": true
+      }
+    ],
+    "points": [],
+    "users": [],
+    "admin_activity_events": [],
+    "AnalyticsService.capture": [],
+    "QuestProvisionalScoreService.refreshPointDerivedProjection": [],
+    "errors": [
+      "POST /point/admin-create-point -> 500: Document failed validation"
+    ]
+  }
+}

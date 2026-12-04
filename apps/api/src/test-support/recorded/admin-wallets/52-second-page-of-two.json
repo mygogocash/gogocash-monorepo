@@ -1,0 +1,51 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/wallets/640511000000000000000002/freeze-log?page=2&limit=2"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "403",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"193-rnVtLeT1CS5qUvR/1zRZyEbePTw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "occurred_at": "2026-11-01T06:22:00.000Z",
+          "action": "wallet.unfrozen",
+          "reason": "Synthetic chargeback cleared",
+          "actor_label": "admin.2@example.invalid",
+          "actor_role": "superadmin"
+        },
+        {
+          "occurred_at": "2026-11-01T06:21:00.000Z",
+          "action": "wallet.frozen",
+          "reason": "Synthetic chargeback",
+          "actor_label": "admin.1@example.invalid",
+          "actor_role": "approver"
+        }
+      ],
+      "meta": {
+        "total": 4,
+        "page": 2,
+        "limit": 2,
+        "totalPages": 2
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "balance_reads": [],
+    "commands": [
+      "aggregate admin_activity_events {\"aggregate\":\"admin_activity_events\",\"pipeline\":[{\"$match\":{\"entity_type\":\"user\",\"entity_id\":\"640511000000000000000002\",\"action\":{\"$in\":[\"wallet.frozen\",\"wallet.unfrozen\"]},\"access_kind\":{\"$ne\":\"read\"}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find admin_activity_events {\"find\":\"admin_activity_events\",\"filter\":{\"entity_type\":\"user\",\"entity_id\":\"640511000000000000000002\",\"action\":{\"$in\":[\"wallet.frozen\",\"wallet.unfrozen\"]},\"access_kind\":{\"$ne\":\"read\"}},\"sort\":{\"occurred_at\":-1},\"skip\":2,\"limit\":2}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640511000000000000000002\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "payout_records": [],
+    "rows": {},
+    "logs": []
+  }
+}

@@ -10,6 +10,7 @@ import { User } from 'src/user/schemas/user.schema';
 import { ConversionIngestService } from './conversion-ingest.service';
 import { CONVERSION_INGEST_PORT_PROVIDER } from './conversion-ingest.mongo.adapter';
 import { Deeplink } from './schemas/deeplink.schema';
+import { USER_READ_PORT_PROVIDER } from 'src/user/user-read.mongo.adapter';
 
 /*
  * #2845: every conversion write goes through `upsertConversion`, which saves
@@ -75,6 +76,7 @@ describe('ConversionIngestService upsize snapshot (#2845)', () => {
     const moduleRef = await Test.createTestingModule({
       providers: [
         ConversionIngestService,
+        USER_READ_PORT_PROVIDER,
         CONVERSION_INGEST_PORT_PROVIDER,
         // #6466 Part 7: the adapter also takes the activation and
         // wallet-adjustment models. The service is given neither here, as

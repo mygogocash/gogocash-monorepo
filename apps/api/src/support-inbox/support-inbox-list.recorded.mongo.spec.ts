@@ -2,6 +2,7 @@ import { Logger, Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { Types, type Connection } from 'mongoose';
 
+import { ADMIN_ACTIVITY_PORT_PROVIDER } from '../admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from '../admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -119,6 +120,7 @@ import { SUPPORT_LINE_AUTO_ACK_PORT_PROVIDER } from './support-line-auto-ack.mon
     SupportInboxNotesService,
     SupportInboxService,
     AdminActivityService,
+    ADMIN_ACTIVITY_PORT_PROVIDER,
   ],
 })
 class SupportInboxListRecordedModule {}

@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/wallets/640511000000000000000001/adjustments"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "152",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"98-nUzuN8Z28DWuUl8lqrjkJgr3wbM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-11-15T05:50:00.000Z",
+      "path": "/admin/wallets/640511000000000000000001/adjustments"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "balance_reads": [],
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640511000000000000000001\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "payout_records": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/wallets/640511000000000000000001/adjustments -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

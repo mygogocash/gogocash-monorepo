@@ -23,6 +23,7 @@ import {
   type ConversionLifecycleOptions,
   QuestConversionLifecycleService,
 } from 'src/quest-task-engine/conversion-lifecycle.service';
+import { MongoConversionLifecycleAdapter } from 'src/quest-task-engine/conversion-lifecycle.mongo.adapter';
 import {
   QuestConversionQuarantine,
   QuestConversionQuarantineSchema,
@@ -292,6 +293,7 @@ describeLocalMongo(
       const lifecycle = new QuestConversionLifecycleService(
         connection,
         conversions as never,
+        new MongoConversionLifecycleAdapter(conversions as never),
         connection.model(
           QuestConversionTransition.name,
           QuestConversionTransitionSchema,

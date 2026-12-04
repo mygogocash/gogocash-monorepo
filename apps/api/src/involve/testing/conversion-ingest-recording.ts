@@ -11,6 +11,7 @@ import {
 } from 'src/gototrack/schemas/gototrack-activation-event.schema';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { QuestConversionLifecycleService } from 'src/quest-task-engine/conversion-lifecycle.service';
+import { MongoConversionLifecycleAdapter } from 'src/quest-task-engine/conversion-lifecycle.mongo.adapter';
 import {
   QuestConversionQuarantine,
   QuestConversionQuarantineSchema,
@@ -967,6 +968,7 @@ export function useIngestRig(options: IngestRigOptions) {
       new QuestConversionLifecycleService(
         connection,
         models.conversions as never,
+        new MongoConversionLifecycleAdapter(models.conversions as never),
         models.transitions as never,
         models.quarantines as never,
         models.outbox as never,

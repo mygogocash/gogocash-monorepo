@@ -1,0 +1,46 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/wallets/bad-id/adjust",
+    "headers": {
+      "idempotency-key": "step-key-0001"
+    },
+    "body": {
+      "type": "credit",
+      "amount": 1,
+      "currency": "THB",
+      "reason": "Synthetic reason the admin typed"
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "129",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"81-yhx98YvG/I7kRZ0SRAS/dRipLMo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "User bad-id not found",
+      "timestamp": "2099-11-15T07:02:00.000Z",
+      "path": "/admin/wallets/bad-id/adjust"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "balance_reads": [],
+    "commands": [],
+    "payout_records": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/wallets/bad-id/adjust -> 404: User bad-id not found",
+          "NotFoundException: User bad-id not found"
+        ]
+      }
+    ]
+  }
+}

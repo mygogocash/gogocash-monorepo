@@ -1,6 +1,5 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
 import { EmailService } from 'src/email/email.service';
 import { emailFailureKind } from 'src/email/email-delivery-error';
@@ -11,7 +10,6 @@ import {
 } from 'src/email/email-undeliverable';
 import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
 import { memberLogRef } from 'src/common/member-log-ref';
-import { User } from 'src/user/schemas/user.schema';
 import {
   NOTIFICATION_ACTIVITY_CHANNEL,
   isNotificationActivityEventKey,
@@ -33,6 +31,10 @@ import { NotificationSkipCounterService } from './notification-skip-counter.serv
 import { PushDispatcherService } from './push-dispatcher.service';
 import { isPushEnabled, isPushRolloutAllowed } from './push-enabled';
 import { NotificationDeliveryPort } from './notification-delivery.port';
+import {
+  NotificationMemberReadPort,
+  type NotificationDispatchMemberRow,
+} from './notification-member-read.port';
 import { NotificationPreferencePort } from './notification-preference.port';
 
 export type NotificationDispatchStatus =
@@ -67,27 +69,12 @@ export interface NotificationDispatchInput {
 const EXACT_OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
 
 /**
- * #5862 review round 1, follow-up A: the member fields every channel reads,
- * read once per dispatch by `_id`. `anonymized_at` stops every channel for an
- * erased account; the rest are the email channel's address, verification,
- * language and undeliverable mark, push's rollout market and LINE's id. A
- * field a channel starts to read must be added here: `DispatchMember` is
- * built from these keys, so reading any other field does not compile.
+ * The member fields every channel reads, read once per dispatch by `_id`
+ * (#5862 review round 1, follow-up A). The fields are
+ * `DISPATCH_MEMBER_FIELDS` in `notification-member-read.port.ts` (#6400
+ * Part 24a): a field a channel starts to read must be added there.
  */
-const DISPATCH_MEMBER_FIELDS = {
-  anonymized_at: 1,
-  email: 1,
-  email_verified: 1,
-  locale: 1,
-  email_undeliverable_at: 1,
-  email_undeliverable_reason: 1,
-  email_undeliverable_fingerprint: 1,
-  market: 1,
-  id_line: 1,
-} as const;
-
-/** The member as the projection returns it: only those fields, each optional. */
-type DispatchMember = Partial<Pick<User, keyof typeof DISPATCH_MEMBER_FIELDS>>;
+type DispatchMember = NotificationDispatchMemberRow;
 
 /**
  * The member as dispatch read it: `read: false` when it did not (no read was
@@ -135,7 +122,8 @@ export class NotificationService {
   private readonly logger = new Logger(NotificationService.name);
 
   constructor(
-    @InjectModel(User.name) private readonly userModel: Model<User>,
+    // #6400 Part 24a: the member read goes through the module's own port.
+    private readonly members: NotificationMemberReadPort,
     private readonly preferences: NotificationPreferencePort,
     private readonly deliveries: NotificationDeliveryPort,
     private readonly emailService: EmailService,
@@ -277,10 +265,7 @@ export class NotificationService {
   private async findDispatchMember(
     userObjectId: Types.ObjectId,
   ): Promise<DispatchMember | null> {
-    return (await this.userModel
-      .findById(userObjectId)
-      .select(DISPATCH_MEMBER_FIELDS)
-      .lean()) as DispatchMember | null;
+    return this.members.findDispatchMember(userObjectId);
   }
 
   /**

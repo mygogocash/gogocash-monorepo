@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/withdraw?search=kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "161",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a1-mrRERGnhNMY4r4S+nZigthL3aFs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "search must be shorter than or equal to 100 characters",
+      "timestamp": "2099-11-15T11:48:00.000Z",
+      "path": "/withdraw?search=[redacted]"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /withdraw?search=[redacted] -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "fx": [],
+    "outside": []
+  }
+}

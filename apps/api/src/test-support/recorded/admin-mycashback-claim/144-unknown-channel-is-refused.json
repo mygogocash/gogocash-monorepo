@@ -1,0 +1,43 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/mycashback-claim/request",
+    "body": {
+      "userId": "640501000000000000000001",
+      "channel": "sms",
+      "target": "claim-one@example.invalid"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "168",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a8-you7N6t/VdmbJAoE7vO0bKirS/U\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "channel must be one of the following values: email, phone",
+      "timestamp": "2026-11-15T07:24:00.000Z",
+      "path": "/admin/mycashback-claim/request"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "activity": [],
+    "emails": [],
+    "codeHashes": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/mycashback-claim/request -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

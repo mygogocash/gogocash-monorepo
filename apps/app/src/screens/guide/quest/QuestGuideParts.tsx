@@ -8,7 +8,7 @@ import { GuideGradientFill } from "@mobile/design/guide/GuideGradient";
 import { guideGradientTopEdge } from "@mobile/design/guide/guideGradientEdge";
 import { GuideSheet } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
-import { GUIDE_BAND_STOPS, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
+import { GUIDE_BAND_STOPS, GUIDE_ROUND, type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { useCopy } from "@mobile/i18n/useCopy";
 import type { QuestPrize } from "@mobile/quest/questRankMapper";
 import { Medal } from "@mobile/theme/icons";
@@ -19,9 +19,11 @@ import { groupNumber, questAvatarLetter, questPrizeForRank, type QuestRankDispla
 /** The round's own name; the quest payload carries no title yet. */
 export const QUEST_GUIDE_TITLE = "Shop & Get Bonus";
 
-/** Medal colours by place: gold, silver, bronze, then Green. */
-export function questMedalColor(rank: number): string {
-  const g = useGuide();
+/**
+ * Medal colours by place: gold, silver, bronze, then Green. The caller passes
+ * its own palette, so this stays a plain function, not a hook.
+ */
+export function questMedalColor(g: GuidePalette, rank: number): string {
   if (rank === 1) return g.gold;
   if (rank === 2) return g.silver;
   if (rank === 3) return g.bronze;
@@ -127,7 +129,7 @@ export function QuestRankRow({
     <View style={{ alignItems: "center", flexDirection: "row", gap: 12, padding: 12 }}>
       <View style={{ alignItems: "center", width: 22 }}>
         {medals && rank <= 3 ? (
-          <Medal color={questMedalColor(rank)} size={24} weight="fill" />
+          <Medal color={questMedalColor(g, rank)} size={24} weight="fill" />
         ) : (
           <GText bold color={g.ink2} size={14} style={{ textAlign: "center", width: 22 }}>
             {rank}
@@ -228,7 +230,7 @@ export function QuestPrizeMedal({ label, prize, rank }: { label: string; prize: 
   return (
     <View style={{ alignItems: "center", flexShrink: 0, gap: 8, width: QUEST_PRIZE_MEDAL_WIDTH }}>
       <View style={{ alignItems: "center", backgroundColor: g.surface, borderRadius: GUIDE_ROUND, height: 64, justifyContent: "center", width: 64 }}>
-        <Medal color={questMedalColor(rank)} size={32} weight="fill" />
+        <Medal color={questMedalColor(g, rank)} size={32} weight="fill" />
       </View>
       {/* Both labels span the medal's width: shrink-wrapped, Android measured "700 baht" one line
           wide and drew it wider in bold, so "baht" wrapped out of view (device review, 2026-10-23). */}

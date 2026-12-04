@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 
+import { MongoAdminActivityAdapter } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -61,7 +62,9 @@ suite('Brand coupon save races (#3960)', () => {
     // the coupon write port over the coupon model (no offer is read here), and
     // the transaction port on its connection (#6463 Part 15).
     Object.assign(offers, {
-      adminActivity: new AdminActivityService(act),
+      adminActivity: new AdminActivityService(
+        new MongoAdminActivityAdapter(act),
+      ),
       couponWrites: new MongoOfferCouponWriteAdapter(coupon, {} as never),
       transactions: new MongoTransactionAdapter(c),
     });

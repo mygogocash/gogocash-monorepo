@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/withdraw/detail/640524000000000000000003"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "142",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8e-cK7X8TPcJfIBM3gYLRVkgGGYQUA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-11-15T13:28:00.000Z",
+      "path": "/withdraw/detail/640524000000000000000003"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /withdraw/detail/640524000000000000000003 -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "fx": [],
+    "outside": []
+  }
+}

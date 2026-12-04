@@ -1,6 +1,7 @@
 import { ConflictException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import { MongoAdminActivityAdapter } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import { BrandService } from 'src/brand/brand.service';
 
@@ -679,7 +680,9 @@ describe('person_decided on the audit rows a person writes (#3884 slice 2, revie
 
   it('keeps a row a person took down through the real integration PATCH, read through the real audit trail', async () => {
     const activity = activityCollection();
-    const adminActivity = new AdminActivityService(activity as never);
+    const adminActivity = new AdminActivityService(
+      new MongoAdminActivityAdapter(activity as never),
+    );
     const id = new Types.ObjectId();
     const live = {
       _id: id,

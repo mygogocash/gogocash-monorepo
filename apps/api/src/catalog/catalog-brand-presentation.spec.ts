@@ -1,3 +1,4 @@
+import { MongoCatalogBannersAdapter } from './catalog-banners.mongo.adapter';
 import { CatalogService } from './catalog.service';
 import {
   internalMediaFieldsIn,
@@ -75,7 +76,7 @@ describe('CatalogService Brand presentation', () => {
       };
       const emptyModel = { find: jest.fn(() => brandListQuery([])) };
       return new CatalogService(
-        emptyModel as never,
+        new MongoCatalogBannersAdapter(emptyModel as never),
         emptyModel as never,
         brandModel as never,
       );

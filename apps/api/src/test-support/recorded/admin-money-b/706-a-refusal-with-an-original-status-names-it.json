@@ -1,0 +1,67 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/release-quarantined-conversion",
+    "body": {
+      "conversion_id": "7201"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "89",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"59-evYTII1RxKO85bG7F5Xgf5+xbMA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "released": false,
+      "reason": "original_status_not_releasable",
+      "original_status": "rejected"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "conversion_id": 7201
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "calls": [
+      [
+        "ConversionIngestService.releaseQuarantinedAttribution",
+        {
+          "conversionId": "7201",
+          "reviewedBy": "recorder@example.invalid",
+          "note": null,
+          "afterApplyInTransaction": "function",
+          "clickProofReadable": "function"
+        }
+      ]
+    ],
+    "logs": [],
+    "failures": []
+  }
+}

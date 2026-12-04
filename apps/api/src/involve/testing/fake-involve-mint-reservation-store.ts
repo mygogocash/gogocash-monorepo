@@ -11,6 +11,7 @@ import {
   type MintReservationRow,
 } from '../involve-mint-reservation.port';
 import { AFFILIATE_MINT_RESERVATION_RETENTION_MS } from '../schemas/affiliate-mint-reservation.schema';
+import { isTextMemberId } from './mint-reservation-rows';
 
 /**
  * `InvolveMintReservationPort` in memory (#6465 Part 7a): the store CI runs
@@ -32,6 +33,9 @@ import { AFFILIATE_MINT_RESERVATION_RETENTION_MS } from '../schemas/affiliate-mi
  *   what the other left: one of two first takes is told `'duplicate'`, and
  *   one of two reclaimers wins.
  * - Every answer is a copy, so a caller can never change a stored row.
+ * - A seed row may hold a member's id as text (`textMemberId`), as a row
+ *   written by hand does. The port answers that id as `null`, never as the
+ *   text, so a caller cannot take it for the member it names.
  * - `brokenPort()` answers every call with a store failure.
  */
 
@@ -57,6 +61,17 @@ function memberId(text: string): string {
     throw new Error(`not a member id: ${JSON.stringify(text)}`);
   }
   return text.toLowerCase();
+}
+
+/**
+ * A stored row as the port answers it: a member's id kept as text is
+ * answered as null, as the MongoDB adapter answers an id that is not an
+ * ObjectId.
+ */
+function answered(row: Doc): MintReservationRow {
+  const answer = copy(row);
+  if (isTextMemberId(answer.user_id)) answer.user_id = null;
+  return answer as MintReservationRow;
 }
 
 const shifted = (now: Date, ms: number): Date => new Date(now.getTime() + ms);
@@ -137,7 +152,7 @@ class FakeInvolveMintReservationPort extends InvolveMintReservationPort {
       if (!found) return null;
       const after = copy(change(found));
       this.rows.set(String(found._id), after);
-      return copy(after) as MintReservationRow;
+      return answered(after);
     });
   }
 
@@ -175,14 +190,14 @@ class FakeInvolveMintReservationPort extends InvolveMintReservationPort {
     return this.command((): MintReservationAcquired => {
       if (this.rows.has(id)) return { outcome: 'duplicate' };
       this.rows.set(id, copy(row));
-      return { outcome: 'inserted', row: copy(row) as MintReservationRow };
+      return { outcome: 'inserted', row: answered(row) };
     });
   }
 
   async findById(id: string): Promise<MintReservationRow | null> {
     return this.command(() => {
       const found = this.find(id, () => true);
-      return found ? (copy(found) as MintReservationRow) : null;
+      return found ? answered(found) : null;
     });
   }
 
@@ -369,7 +384,7 @@ class FakeInvolveMintReservationPort extends InvolveMintReservationPort {
           row.tracked_deeplink === trackedDeeplink &&
           (fence === null || heldBy(row, fence)),
       );
-      return found ? (copy(found) as MintReservationRow) : null;
+      return found ? answered(found) : null;
     });
   }
 
@@ -433,10 +448,18 @@ export class FakeInvolveMintReservationStore {
     }
   }
 
-  /** Every stored row, copied, in the order of `_id`. */
+  /**
+   * Every stored row, copied, in the order of `_id`; a member's id kept as
+   * text reads as that text.
+   */
   stored(): Doc[] {
     return [...this.rows.values()]
-      .map((stored) => copy(stored))
+      .map((stored) => {
+        const read = copy(stored);
+        if (isTextMemberId(read.user_id))
+          read.user_id = read.user_id.storedAsText;
+        return read;
+      })
       .sort((a, b) => (String(a._id) < String(b._id) ? -1 : 1));
   }
 

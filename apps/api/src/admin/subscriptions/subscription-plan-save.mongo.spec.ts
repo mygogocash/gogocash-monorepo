@@ -8,6 +8,7 @@ import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
 import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 
+import { MongoAdminActivityAdapter } from '../activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -88,7 +89,7 @@ suite('Plan saves on a real replica set (#3960)', () => {
       new MongoSubscriptionsAdapter(
         connection.model<Subscription>(Subscription.name, SubscriptionSchema),
       ),
-      new AdminActivityService(activityModel),
+      new AdminActivityService(new MongoAdminActivityAdapter(activityModel)),
       new MongoTransactionAdapter(connection),
     );
   });

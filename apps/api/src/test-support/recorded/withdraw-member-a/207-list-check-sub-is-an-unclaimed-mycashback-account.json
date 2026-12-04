@@ -1,0 +1,91 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/list-check"
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "1064",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"428-ca33kfhQU4M23HcNBU26h7uu92Y\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "totalsByStatusAndCurrency": [],
+      "data": {},
+      "fee": {
+        "global_max_cap_mode": "percent",
+        "global_max_cap_percent": 0,
+        "global_max_cap_amount": 0,
+        "global_max_cap_currency": "THB",
+        "withdraw_processing_days_min": 3,
+        "withdraw_processing_days_max": 5,
+        "referral_bonus_percent": 10,
+        "_id": "640529000000000000000001",
+        "system": 10,
+        "max_cap": 60,
+        "fee_withdraw_thb": 15,
+        "fee_withdraw_usd": 0.5,
+        "createdAt": "2026-01-05T03:00:00.000Z",
+        "updatedAt": "2026-01-05T03:00:00.000Z",
+        "withdraw_regions": []
+      },
+      "withdrawList": [],
+      "withdrawMethods": [],
+      "withdrawSumByCurrency": {
+        "pending": {},
+        "approved": {}
+      },
+      "allConversions": [],
+      "user": {
+        "_id": "640527000000000000000003",
+        "email": "",
+        "mobile": "0800000003",
+        "firstName": "",
+        "lastName": ""
+      },
+      "withdrawSumThbApproved": {
+        "netAmount": 0,
+        "count": 0
+      },
+      "withdrawSumUsdApproved": {
+        "netAmount": 0,
+        "count": 0
+      },
+      "withdrawSumThbPending": {
+        "netAmount": 0,
+        "count": 0
+      },
+      "withdrawSumUsdPending": {
+        "netAmount": 0,
+        "count": 0
+      },
+      "withdrawFeeSumThbApproved": {
+        "feeAmount": 0,
+        "count": 0
+      },
+      "withdrawSumThbInProgress": {
+        "grossAmount": 0,
+        "count": 0
+      },
+      "walletAdjustmentSumThb": {
+        "netAmount": 0,
+        "count": 0
+      },
+      "myCashbackOnly": true
+    }
+  },
+  "effects": {
+    "commands": [
+      "find feerates {\"find\":\"feerates\",\"filter\":{},\"limit\":1,\"singleBatch\":true}",
+      "find usermycashbacks {\"find\":\"usermycashbacks\",\"filter\":{\"_id\":{\"$oid\":\"640527000000000000000003\"}},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640527000000000000000003\"}},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"mycashback_linked_ids\":{\"$oid\":\"640527000000000000000003\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "fx": [],
+    "outside": []
+  }
+}

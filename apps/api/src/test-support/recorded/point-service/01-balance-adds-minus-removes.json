@@ -1,0 +1,87 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/point"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "16",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"10-wAtEUtrVVOryYxKRKpmlbFYRH6s\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "point": 110.25
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "64030b000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": false
+      },
+      {
+        "op": "aggregate",
+        "collection": "points",
+        "pipeline": [
+          {
+            "$match": {
+              "user_id": {
+                "$oid": "64030b000000000000000001"
+              },
+              "type": "add"
+            }
+          },
+          {
+            "$group": {
+              "_id": null,
+              "totalPoints": {
+                "$sum": "$point"
+              }
+            }
+          }
+        ],
+        "inTransaction": false
+      },
+      {
+        "op": "aggregate",
+        "collection": "points",
+        "pipeline": [
+          {
+            "$match": {
+              "user_id": {
+                "$oid": "64030b000000000000000001"
+              },
+              "type": "remove"
+            }
+          },
+          {
+            "$group": {
+              "_id": null,
+              "totalPoints": {
+                "$sum": "$point"
+              }
+            }
+          }
+        ],
+        "inTransaction": false
+      }
+    ],
+    "points": [],
+    "users": [],
+    "admin_activity_events": [],
+    "AnalyticsService.capture": [],
+    "QuestProvisionalScoreService.refreshPointDerivedProjection": [],
+    "errors": []
+  }
+}

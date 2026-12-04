@@ -1,0 +1,45 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-request-withdraw",
+    "body": {
+      "id": "6405031a0200000000000015",
+      "status": "awaiting_payout_details",
+      "payout_correction_fields": []
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "203",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"cb-z9OQzb+sKJNpzEPYolFDEHC7+5Q\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Name at least one field the member must correct (account number, account name, or bank name).",
+      "timestamp": "2026-11-15T19:42:00.000Z",
+      "path": "/admin/update-request-withdraw"
+    }
+  },
+  "effects": {
+    "wire": [],
+    "ordered": [],
+    "rows": {},
+    "activity": [],
+    "media": [],
+    "outside": [],
+    "fx": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/update-request-withdraw -> 400: Name at least one field the member must correct (account number, account name, or bank name).",
+          "BadRequestException: Name at least one field the member must correct (account number, account name, or bank name)."
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

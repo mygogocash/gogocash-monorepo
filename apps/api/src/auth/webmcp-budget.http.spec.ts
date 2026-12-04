@@ -9,6 +9,7 @@ import request from 'supertest';
 
 import { ADMIN_AGENT_HEADER } from '@gogocash/contracts';
 
+import { ADMIN_ACTIVITY_PORT_PROVIDER } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import { AdminActivityEvent } from 'src/admin/activity/schemas/admin-activity-event.schema';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
@@ -79,6 +80,7 @@ async function makeApp() {
       RolesGuard,
       RateLimitGuard,
       AdminActivityService,
+      ADMIN_ACTIVITY_PORT_PROVIDER,
       { provide: MissingOrdersService, useValue: claims },
       {
         provide: getModelToken(AdminActivityEvent.name),

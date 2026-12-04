@@ -8,6 +8,7 @@ import { MongoConversionIngestAdapter } from 'src/involve/conversion-ingest.mong
 import { Deeplink, DeeplinkSchema } from 'src/involve/schemas/deeplink.schema';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { QuestConversionLifecycleService } from 'src/quest-task-engine/conversion-lifecycle.service';
+import { MongoConversionLifecycleAdapter } from 'src/quest-task-engine/conversion-lifecycle.mongo.adapter';
 import {
   QuestConversionQuarantine,
   QuestConversionQuarantineSchema,
@@ -30,6 +31,7 @@ import {
   ConversionSchema,
 } from 'src/withdraw/schemas/conversion.schema';
 
+import { MongoAdminActivityAdapter } from './activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from './activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -131,6 +133,7 @@ describeLocalMongo(
       const lifecycle = new QuestConversionLifecycleService(
         connection,
         conversionModel as never,
+        new MongoConversionLifecycleAdapter(conversionModel as never),
         connection.model(
           QuestConversionTransition.name,
           QuestConversionTransitionSchema,
@@ -169,7 +172,9 @@ describeLocalMongo(
       Object.assign(service as unknown as Record<string, unknown>, {
         conversionModel,
         conversionIngest: ingest,
-        adminActivity: new AdminActivityService(activityModel as never),
+        adminActivity: new AdminActivityService(
+          new MongoAdminActivityAdapter(activityModel as never),
+        ),
         logger: { warn: jest.fn(), log: jest.fn(), error: jest.fn() },
       });
       return service;
@@ -399,7 +404,9 @@ describeLocalMongo(
         adminService,
         ingest,
         unused as never,
-        new AdminActivityService(activityModel as never),
+        new AdminActivityService(
+          new MongoAdminActivityAdapter(activityModel as never),
+        ),
         unused as never,
       );
       const realIngest = lifecycle.ingest.bind(lifecycle);

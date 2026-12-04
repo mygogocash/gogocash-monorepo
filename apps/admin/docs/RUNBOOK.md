@@ -18,7 +18,7 @@ Copy from `.env.example` and adjust for each environment.
 - `npm run setup:local` — create `.env.local` from `.env.example` with a generated `NEXTAUTH_SECRET` (no-op if `.env.local` exists).
 - `npm run dev` — local dev server.
 - `npm run build` / `npm start` — production build and serve.
-- `npm run lint` — ESLint (currently clean in-repo; re-run after large changes).
+- `npm run lint`: admin's guard scripts, then oxlint with `.oxlintrc.json`. CI runs `npm run lint:ci`, which also checks formatting and fails on warnings.
 - `npm run analyze` — production build with `@next/bundle-analyzer` (opens browser report).
 
 ## Performance work completed (summary)

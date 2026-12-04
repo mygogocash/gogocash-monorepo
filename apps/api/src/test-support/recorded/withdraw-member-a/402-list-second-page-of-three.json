@@ -1,0 +1,88 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/withdraw?page=2&limit=3"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1184",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"4a0-O9vp/gJZblG8iBCaWhRSw8GbVF0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "640524000000000000000009",
+          "status": "Pending",
+          "method": "bank",
+          "currency": "THB",
+          "amount_net": 3,
+          "amount_total": 3,
+          "bank_name": "Krung Example Bank",
+          "account_number": "0000000001",
+          "account_name": "Member One",
+          "createdAt": "2026-10-09T06:00:00.000Z",
+          "updatedAt": "2026-10-09T07:00:00.000Z"
+        },
+        {
+          "_id": "640524000000000000000008",
+          "status": " Paid ",
+          "method": "bank",
+          "currency": "THB",
+          "amount_net": 6.5,
+          "amount_total": 7,
+          "bank_name": "Krung Example Bank",
+          "account_number": "0000000001",
+          "account_name": "Member One",
+          "createdAt": "2026-10-08T06:00:00.000Z",
+          "updatedAt": "2026-10-08T07:00:00.000Z"
+        },
+        {
+          "_id": "640524000000000000000007",
+          "status": "returned",
+          "method": "bank",
+          "currency": "THB",
+          "amount_net": 285,
+          "amount_total": 300,
+          "bank_name": "Siam Example Bank",
+          "account_number": "0000000002",
+          "account_name": "Member One",
+          "payout_correction_fields": [
+            "account_number"
+          ],
+          "payout_correction_note": "The account number did not match",
+          "return_fixed_at": null,
+          "payout_correction_expires_at": "2026-11-30T00:00:00.000Z",
+          "createdAt": "2026-10-07T06:00:00.000Z",
+          "updatedAt": "2026-10-07T07:00:00.000Z"
+        }
+      ],
+      "pagination": {
+        "total": 12,
+        "page": 2,
+        "limit": 3,
+        "totalPages": 4
+      },
+      "totalAmount": 294.5,
+      "pending": 3,
+      "approved": 4,
+      "rejected": 2
+    }
+  },
+  "effects": {
+    "commands": [
+      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{\"user_id\":{\"$oid\":\"640522000000000000000001\"},\"status\":\"pending\"}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{\"user_id\":{\"$oid\":\"640522000000000000000001\"},\"status\":{\"$in\":[\"approved\",\"paid\",\"completed\"]}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{\"user_id\":{\"$oid\":\"640522000000000000000001\"},\"status\":{\"$in\":[\"rejected\",\"returned\"]}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{\"user_id\":{\"$oid\":\"640522000000000000000001\"}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640522000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"640522000000000000000001\"}},\"sort\":{\"createdAt\":-1},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"skip\":3,\"limit\":3}"
+    ],
+    "rows": {},
+    "logs": [],
+    "fx": [],
+    "outside": []
+  }
+}

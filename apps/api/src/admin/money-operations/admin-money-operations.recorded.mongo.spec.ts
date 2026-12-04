@@ -6,6 +6,7 @@ import request from 'supertest';
 
 import { ADMIN_V2_STRANDED_SEARCH_MAX_LENGTH } from '@gogocash/contracts';
 
+import { ADMIN_ACTIVITY_PORT_PROVIDER } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -173,6 +174,7 @@ const app = {
   providers: [
     AdminMoneyOperationsService,
     AdminActivityService,
+    ADMIN_ACTIVITY_PORT_PROVIDER,
     RolesGuard,
     { provide: AdminService, useValue: outside.adminService },
     { provide: ConversionIngestService, useValue: outside.ingest },

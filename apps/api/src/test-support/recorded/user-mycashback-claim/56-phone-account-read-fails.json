@@ -1,0 +1,61 @@
+{
+  "call": {
+    "service": "MyCashbackClaimService",
+    "method": "claimByPhoneToken",
+    "gate": "lifted"
+  },
+  "output": {
+    "error": {
+      "name": "MongoServerError",
+      "message": "Failed to optimize pipeline :: caused by :: can't $divide by zero",
+      "code": 2
+    }
+  },
+  "effects": {
+    "codeRows": [],
+    "memberRows": [],
+    "accountRows": [],
+    "emails": [],
+    "codeHashes": [],
+    "phoneTokens": [
+      [
+        "synthetic-firebase-token-fixture"
+      ]
+    ],
+    "warnings": [],
+    "errors": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "6650000000000000000a0001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "p12_failing_usermycashbacks",
+        "filter": {
+          "phoneNumber": {
+            "$in": [
+              "+66800000001",
+              "0800000001"
+            ]
+          }
+        },
+        "limit": 21,
+        "sort": null,
+        "projection": {
+          "phoneNumber": 1
+        }
+      }
+    ]
+  }
+}

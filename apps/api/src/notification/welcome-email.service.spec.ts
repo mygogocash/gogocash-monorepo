@@ -19,6 +19,7 @@ import {
   WELCOME_FRESH_ACCOUNT_WINDOW_MS,
   WelcomeEmailService,
 } from './welcome-email.service';
+import { NOTIFICATION_MEMBER_READ_PORT_PROVIDER } from './notification-member-read.mongo.adapter';
 
 /**
  * #5726 slice 5.6: one welcome email per account, after the email is verified.
@@ -415,6 +416,8 @@ async function buildReal(
   const moduleRef = await Test.createTestingModule({
     providers: [
       NotificationService,
+      // #6400 Part 24a: the member reads, over the same User stand-in.
+      NOTIFICATION_MEMBER_READ_PORT_PROVIDER,
       WelcomeEmailService,
       {
         provide: UserReadPort,
