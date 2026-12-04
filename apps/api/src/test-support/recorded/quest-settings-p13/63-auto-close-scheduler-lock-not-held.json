@@ -1,0 +1,21 @@
+{
+  "call": {
+    "service": "autoClose",
+    "method": "run",
+    "switches": {
+      "SCHEDULER_LOCK_ENABLED": "1"
+    }
+  },
+  "output": {},
+  "effects": {
+    "wire": [],
+    "failedStoreWire": [],
+    "preflightReadRound": [],
+    "quests": [],
+    "activity": [],
+    "partnerRegistry": [],
+    "closeQuest": [],
+    "duplicates": [],
+    "logs": []
+  }
+}

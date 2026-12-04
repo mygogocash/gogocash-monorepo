@@ -351,21 +351,21 @@ describe('AdminController', () => {
   });
 
   describe('acceptInvite', () => {
-    it('acceptInvite > given an accept-invite body > then it passes the whole body through', () => {
+    it('acceptInvite > given an accept-invite body > then it passes the whole body through', async () => {
       const body = {
         token: 't',
         email: 'a@gogocash.co',
         password: 'longenough',
       };
-      controller.acceptInvite(body as never);
+      await controller.acceptInvite(body as never);
 
       expect(adminInviteService.acceptInvite).toHaveBeenCalledWith(body);
     });
   });
 
   describe('forgotPassword', () => {
-    it('forgotPassword > given an email > then it forwards only the email', () => {
-      controller.forgotPassword({ email: 'a@gogocash.co' } as never);
+    it('forgotPassword > given an email > then it forwards only the email', async () => {
+      await controller.forgotPassword({ email: 'a@gogocash.co' } as never);
 
       expect(adminInviteService.forgotPassword).toHaveBeenCalledWith(
         'a@gogocash.co',
@@ -374,13 +374,13 @@ describe('AdminController', () => {
   });
 
   describe('resetPassword', () => {
-    it('resetPassword > given a reset body > then it passes the whole body through', () => {
+    it('resetPassword > given a reset body > then it passes the whole body through', async () => {
       const body = {
         token: 't',
         email: 'a@gogocash.co',
         password: 'longenough',
       };
-      controller.resetPassword(body as never);
+      await controller.resetPassword(body as never);
 
       expect(adminInviteService.resetPassword).toHaveBeenCalledWith(body);
     });
@@ -1951,8 +1951,8 @@ describe('AdminController', () => {
       );
     });
 
-    it('getSpecificPageBanner > given market VN > then forwards the query', () => {
-      controller.getSpecificPageBanner('all-shops', 'VN');
+    it('getSpecificPageBanner > given market VN > then forwards the query', async () => {
+      await controller.getSpecificPageBanner('all-shops', 'VN');
       expect(adminService.getSpecificPageBanner).toHaveBeenCalledWith(
         'all-shops',
         'VN',
