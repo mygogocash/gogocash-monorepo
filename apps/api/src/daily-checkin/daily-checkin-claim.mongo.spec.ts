@@ -140,11 +140,14 @@ suite('Daily Rewards claim — real Mongo stress', () => {
         Array.from({ length: 40 }, () => h.member()),
       );
       const now = bangkokNoon(BASE_DAY);
-      const calls = members.flatMap((userHex) =>
-        Array.from({ length: 5 }, () => h.service.claim(userHex, now)),
+      const starts = members.flatMap((userHex) =>
+        Array.from({ length: 5 }, () => () => h.service.claim(userHex, now)),
       );
-      // Shuffle so duplicates for one member interleave with other members.
-      calls.sort(() => Math.random() - 0.5);
+      // Shuffle before any claim starts, so duplicates for one member
+      // interleave with other members. A claim starts when it is called, so
+      // shuffling the started promises would not change the order.
+      starts.sort(() => Math.random() - 0.5);
+      const calls = starts.map((start) => start());
 
       const { fulfilled, rejected } = await settleAll(calls);
 

@@ -226,6 +226,7 @@ export function isCampaignCtaPathAllowed(path: unknown): path is string {
   if (typeof path !== "string") return false;
   if (path.length === 0 || path.length > 512) return false;
   if (!path.startsWith("/") || path.startsWith("//")) return false;
+  // eslint-disable-next-line no-control-regex -- refusing a path with a control character is the point
   if (/[\s\\]/.test(path) || /[\u0000-\u001f\u007f]/.test(path)) return false;
   const pathname = path.split(/[?#]/, 1)[0] ?? "";
   // `%2e` is a dot to a WHATWG URL parser, so `/shop/%2e%2e/x` is `/x`.
