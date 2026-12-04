@@ -119,10 +119,12 @@ const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 const describeLocalMongo = baseMongoUri ? describe : describe.skip;
 
 // The service imports bcrypt through a wildcard, which keeps the functions it
-// had at load time, so `hash` is wrapped before anything imports it.
+// had at load time, so `hash` is replaced before anything imports it. It is a
+// bare mock: `run` sets its answer (`mockResolvedValue(CODE_HASH)`) before every
+// step, so it never calls the real `hash`.
 jest.mock('bcrypt', () => {
   const real = jest.requireActual<typeof import('bcrypt')>('bcrypt');
-  return { ...real, hash: jest.fn(real.hash) };
+  return { ...real, hash: jest.fn() };
 });
 const bcrypt = require('bcrypt') as typeof import('bcrypt') & {
   hash: jest.Mock;
