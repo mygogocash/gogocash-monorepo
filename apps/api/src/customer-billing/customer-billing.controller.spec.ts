@@ -61,15 +61,15 @@ describe('CustomerBillingController', () => {
     controller = module.get(CustomerBillingController);
   });
 
-  it('getSubscriptionStatus > given authenticated caller > forwards caller sub to service', () => {
-    controller.getSubscriptionStatus(reqWithUser('member-1'));
+  it('getSubscriptionStatus > given authenticated caller > forwards caller sub to service', async () => {
+    await controller.getSubscriptionStatus(reqWithUser('member-1'));
 
     expect(service.getSubscriptionStatus).toHaveBeenCalledWith('member-1');
     expect(entitlements.getSubscriptionStatus).not.toHaveBeenCalled();
   });
 
-  it('getGoGoPassStatus > preserves a dedicated provider-entitlement contract', () => {
-    controller.getGoGoPassStatus(reqWithUser('member-1'));
+  it('getGoGoPassStatus > preserves a dedicated provider-entitlement contract', async () => {
+    await controller.getGoGoPassStatus(reqWithUser('member-1'));
 
     expect(entitlements.getSubscriptionStatus).toHaveBeenCalledWith('member-1');
   });
@@ -88,8 +88,8 @@ describe('CustomerBillingController', () => {
     });
   });
 
-  it('syncSubscription > given authenticated caller > forwards caller sub to entitlement sync', () => {
-    controller.syncGoGoPass(reqWithUser('member-1'));
+  it('syncSubscription > given authenticated caller > forwards caller sub to entitlement sync', async () => {
+    await controller.syncGoGoPass(reqWithUser('member-1'));
 
     expect(entitlements.sync).toHaveBeenCalledWith('member-1');
   });
@@ -108,8 +108,11 @@ describe('CustomerBillingController', () => {
     });
   });
 
-  it('reserveGoGoPassEnrollment > reserves against the authenticated account', () => {
-    controller.reserveGoGoPassEnrollment(reqWithUser('member-1'), attempt);
+  it('reserveGoGoPassEnrollment > reserves against the authenticated account', async () => {
+    await controller.reserveGoGoPassEnrollment(
+      reqWithUser('member-1'),
+      attempt,
+    );
 
     expect(entitlements.reserveEnrollment).toHaveBeenCalledWith(
       'member-1',
@@ -117,8 +120,11 @@ describe('CustomerBillingController', () => {
     );
   });
 
-  it('releaseGoGoPassEnrollment > releases only the authenticated account reservation', () => {
-    controller.releaseGoGoPassEnrollment(reqWithUser('member-1'), attempt);
+  it('releaseGoGoPassEnrollment > releases only the authenticated account reservation', async () => {
+    await controller.releaseGoGoPassEnrollment(
+      reqWithUser('member-1'),
+      attempt,
+    );
 
     expect(entitlements.releaseEnrollment).toHaveBeenCalledWith(
       'member-1',
@@ -126,8 +132,8 @@ describe('CustomerBillingController', () => {
     );
   });
 
-  it('startGoGoPassEnrollmentPurchase > fences the authenticated attempt before store purchase', () => {
-    controller.startGoGoPassEnrollmentPurchase(
+  it('startGoGoPassEnrollmentPurchase > fences the authenticated attempt before store purchase', async () => {
+    await controller.startGoGoPassEnrollmentPurchase(
       reqWithUser('member-1'),
       attempt,
     );

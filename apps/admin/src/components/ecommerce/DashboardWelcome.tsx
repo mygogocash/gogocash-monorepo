@@ -44,6 +44,7 @@ export function DashboardWelcome() {
   }
 
   const name = displayName(session);
+  // eslint-disable-next-line react-hooks/purity -- the greeting shows today's date
   const todayLabel = new Date().toLocaleDateString(undefined, {
     weekday: "long",
     year: "numeric",

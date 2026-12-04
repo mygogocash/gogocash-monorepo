@@ -681,7 +681,7 @@ describeLocalMongo(
           ['sign-ins', 'member.sign_ins_viewed', signIns],
           ['messages', 'member.messages_viewed', messages],
         ] as Array<[string, string, RouteOf]>
-      ).flatMap(([name, action, route], index) => [
+      ).flatMap(([name, action, route], index): Step[] => [
         {
           n: 15 + index * 2,
           slug: `${name}-of-an-admin-with-no-identity-is-read-and-then-refused-by-the-access-log`,

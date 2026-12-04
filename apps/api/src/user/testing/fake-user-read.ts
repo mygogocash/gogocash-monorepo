@@ -103,7 +103,8 @@ function listQuery(matched: FakeUserRow[]) {
     ) => Promise.resolve(resolve()).then(onFulfilled, onRejected),
   };
   const query: Record<string, unknown> = {
-    ...finished,
+    exec: finished.exec,
+    then: finished.then,
     select: (next: Record<string, number> | string) => {
       fields = asProjection(next);
       return query;
@@ -146,7 +147,8 @@ function queryFor(
     ) => Promise.resolve(resolve()).then(onFulfilled, onRejected),
   };
   const query: Record<string, unknown> = {
-    ...finished,
+    exec: finished.exec,
+    then: finished.then,
     select: (next: Record<string, number> | string) => {
       fields = asProjection(next);
       return query;

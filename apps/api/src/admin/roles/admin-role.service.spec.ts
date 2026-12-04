@@ -8,7 +8,10 @@ import {
   ADMIN_V2_ROLE_PERMISSIONS_MESSAGE,
 } from '@gogocash/contracts';
 
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+
 import { AdminRoleService } from './admin-role.service';
+import { MongoAdminRolesAdapter } from './admin-roles.mongo.adapter';
 import { permissionsForAdminRole } from './built-in-admin-roles';
 
 describe('AdminRoleService', () => {
@@ -46,9 +49,8 @@ describe('AdminRoleService', () => {
   const record = jest.fn(async (_role: unknown, _session: unknown) => {});
 
   const service = new AdminRoleService(
-    roleModel as never,
-    userAdminModel as never,
-    connection as never,
+    new MongoAdminRolesAdapter(roleModel as never, userAdminModel as never),
+    new MongoTransactionAdapter(connection as never),
   );
 
   beforeEach(() => {
@@ -249,8 +251,7 @@ describe('AdminRoleService', () => {
 
   it('create, update and remove > given no Mongo connection > then each refuses before it writes (#5862 R-M2)', async () => {
     const unwired = new AdminRoleService(
-      roleModel as never,
-      userAdminModel as never,
+      new MongoAdminRolesAdapter(roleModel as never, userAdminModel as never),
     );
     find.mockReturnValue({
       select: () => ({

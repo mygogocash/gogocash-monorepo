@@ -15,12 +15,13 @@ export const OPERATOR_EVIDENCE_COLLECTIONS = {
   usermycashbacks: 'usermycashbacks',
   offers: 'offers',
   projections: 'quest_user_score_projections',
+  quests: 'quests',
 } as const;
 
 export type EvidenceCollection = keyof typeof OPERATOR_EVIDENCE_COLLECTIONS;
 type MoneyEvidenceCollection = Exclude<
   EvidenceCollection,
-  'offers' | 'projections'
+  'offers' | 'projections' | 'quests'
 >;
 type Row = Record<string, unknown>;
 type Fixtures = Partial<Record<EvidenceCollection, Row[]>>;
@@ -101,6 +102,35 @@ const withdrawal = {
 };
 const cashback = { _id: cash, balance: '20.50', binded: true, updatedAt: at };
 const fallbackOffer = { _id: id(10), merchant_id: '142', extra_point: 2 };
+const questRow = {
+  _id: quest,
+  status: 'active',
+  start_date: at,
+  end_date: new Date('2026-08-01T00:00:00Z'),
+  reward_model: 'rank',
+  rewards: [{ rank: 1, point: '100' }],
+  tasks: [{ key: 'fixture-task', target: 2 }],
+  task_v2_state_frozen_at: null,
+  legacy_payout_config_checksum: 'fixture-checksum',
+  provisional_scoring: {
+    window_start_at: '2026-07-01T00:00:00.000Z',
+    window_end_exclusive_at: '2026-08-01T00:00:00.000Z',
+  },
+  unlisted_field: 7,
+};
+const windowStart = new Date('2026-07-01T00:00:00Z');
+const windowEnd = new Date('2026-08-01T00:00:00Z');
+const conversionWindow = { start: windowStart, endExclusive: windowEnd };
+
+function windowConversion(value: number, conversionAt: unknown, extra = {}) {
+  return {
+    _id: id(value),
+    conversion_id: value,
+    conversion_status: 'pending',
+    datetime_conversion: conversionAt,
+    ...extra,
+  };
+}
 
 function rankedRow(member: Types.ObjectId, score: number) {
   return {
@@ -342,6 +372,148 @@ export function describeOperatorEvidenceContract(
       expect(snapshot.cashbacks).toStrictEqual([cashback, otherCashback]);
     });
 
+    it('reads one quest as stored, by its ObjectId or the text of it', async () => {
+      const decoy = { _id: id(60), status: 'ended', rewards: [] };
+      const later = { _id: id(62), status: 'draft' };
+      await store.seed({ quests: [decoy, questRow, later] });
+
+      const port = store.port();
+      const byId = await port.readQuest(quest);
+      expectPlainRow(byId);
+      expect(byId).toStrictEqual(questRow);
+      expect(await port.readQuest(quest.toHexString())).toStrictEqual(questRow);
+      expect(await port.readQuest(id(61))).toBeNull();
+      await expect(port.readQuest('not-an-object-id')).rejects.toThrow();
+    });
+
+    it('reads window conversions by stored date with the scored fields, by time then id', async () => {
+      const sameInstant = new Date('2026-07-10T00:00:00Z');
+      const scoredFields = {
+        provider_conversion_id: 'fixture-provider-73',
+        provider_account: 'fixture-account',
+        source: 'involve',
+        network_account: 'fixture-network',
+        user_id: user,
+        currency: 'THB',
+        sale_amount: '100.50',
+        payout: 2.5,
+        merchant_id: 142,
+        flagged: false,
+        flag_reason: null,
+        quest_synthetic_reward: false,
+        lifecycle_transition_version: 3,
+        updatedAt: at,
+      };
+      const full = windowConversion(73, sameInstant, scoredFields);
+      const tied = windowConversion(72, sameInstant);
+      const atStart = windowConversion(74, windowStart);
+      const later = windowConversion(69, new Date('2026-07-20T00:00:00Z'));
+      await store.seed({
+        conversions: [
+          windowConversion(70, windowEnd),
+          { ...full, add_point: true, legacy_point_amount: 3 },
+          later,
+          windowConversion(71, new Date('2026-06-30T23:59:59.999Z')),
+          tied,
+          windowConversion(75, '2026-07-15T00:00:00.000Z'),
+          atStart,
+          { _id: id(76), conversion_id: 76 },
+        ],
+      });
+
+      const rows = await store.port().readWindowConversions(conversionWindow);
+      expectPlainRow(rows);
+      expect(rows).toStrictEqual([atStart, tied, full, later]);
+    });
+
+    it('returns a stored date array that holds an in-window date as the raw array, for the runtime to quarantine', async () => {
+      const inside = new Date('2026-07-10T00:00:00Z');
+      const legacy = windowConversion(78, [inside]);
+      await store.seed({
+        conversions: [
+          windowConversion(79, [
+            new Date('2026-06-01T00:00:00Z'),
+            new Date('2026-06-30T00:00:00Z'),
+          ]),
+          windowConversion(81, [windowEnd, new Date('2026-08-05T00:00:00Z')]),
+          legacy,
+          windowConversion(80, new Date('2026-06-01T00:00:00Z')),
+        ],
+      });
+
+      const rows = await store.port().readWindowConversions(conversionWindow);
+      expectPlainRow(rows);
+      expect(rows).toStrictEqual([legacy]);
+    });
+
+    it('returns a stored date array whose elements meet the start and the end separately', async () => {
+      const straddle = windowConversion(82, [
+        new Date('2026-06-15T00:00:00Z'),
+        new Date('2026-08-15T00:00:00Z'),
+      ]);
+      await store.seed({
+        conversions: [
+          straddle,
+          windowConversion(83, new Date('2026-06-01T00:00:00Z')),
+        ],
+      });
+
+      const rows = await store.port().readWindowConversions(conversionWindow);
+      expectPlainRow(rows);
+      expect(rows).toStrictEqual([straddle]);
+    });
+
+    it('sorts a returned date array by its least element, then by id, among dates and other arrays', async () => {
+      const dateAt = (day: string) => new Date(`2026-07-${day}T00:00:00Z`);
+      const straddle = windowConversion(87, [
+        new Date('2026-08-15T00:00:00Z'),
+        new Date('2026-06-15T00:00:00Z'),
+      ]);
+      const sameLeast = windowConversion(88, [dateAt('05'), dateAt('28')]);
+      const sameLeastShorter = windowConversion(89, [dateAt('05')]);
+      const lateArray = windowConversion(85, [dateAt('20')]);
+      const scalarTied = windowConversion(84, dateAt('05'));
+      const lastScalar = windowConversion(86, dateAt('25'));
+      await store.seed({
+        conversions: [
+          lastScalar,
+          sameLeastShorter,
+          lateArray,
+          straddle,
+          scalarTied,
+          sameLeast,
+        ],
+      });
+
+      const rows = await store.port().readWindowConversions(conversionWindow);
+      expectPlainRow(rows);
+      expect(rows).toStrictEqual([
+        straddle,
+        scalarTied,
+        sameLeast,
+        sameLeastShorter,
+        lateArray,
+        lastScalar,
+      ]);
+    });
+
+    it('reads an uncommitted quest and window conversion in the caller transaction and leaves the abort to the caller', async () => {
+      const port = store.port();
+      const inWindow = windowConversion(77, new Date('2026-07-05T00:00:00Z'));
+      await store.withAbortedSeed(
+        { quests: [questRow], conversions: [inWindow] },
+        async (tx) => {
+          expect(await port.readQuest(quest, tx)).toStrictEqual(questRow);
+          expect(
+            await port.readWindowConversions(conversionWindow, tx),
+          ).toStrictEqual([inWindow]);
+        },
+      );
+
+      expect(await port.readQuest(quest)).toBeNull();
+      expect(await port.readWindowConversions(conversionWindow)).toEqual([]);
+    });
+
     const moneyCollections: MoneyEvidenceCollection[] = [
       'users',
       'conversions',
@@ -376,6 +548,9 @@ export function describeOperatorEvidenceContract(
         port.readFallbackOffers(),
       board: (port: QuestProvisionalScoreOperatorPort) =>
         port.readRankedProjections(quest, version),
+      quest: (port: QuestProvisionalScoreOperatorPort) => port.readQuest(quest),
+      conversions: (port: QuestProvisionalScoreOperatorPort) =>
+        port.readWindowConversions(conversionWindow),
     };
 
     it.each(Object.entries(failingReads))(

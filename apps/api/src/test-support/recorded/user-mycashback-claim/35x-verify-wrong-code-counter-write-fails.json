@@ -1,0 +1,73 @@
+{
+  "call": {
+    "service": "MyCashbackClaimService",
+    "method": "verifyEmailClaim",
+    "gate": "lifted"
+  },
+  "output": {
+    "error": {
+      "name": "MongoServerError",
+      "message": "Plan executor error during update :: caused by :: Document failed validation",
+      "code": 121
+    }
+  },
+  "effects": {
+    "codeRows": [],
+    "memberRows": [],
+    "accountRows": [],
+    "emails": [],
+    "codeHashes": [],
+    "phoneTokens": [],
+    "warnings": [],
+    "errors": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "6650000000000000000a0001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "mycashbackclaimotps",
+        "filter": {
+          "userId": {
+            "$oid": "6650000000000000000a0001"
+          },
+          "channel": "email",
+          "target": "claim-owner@example.test"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "update",
+        "collection": "mycashbackclaimotps",
+        "filter": {
+          "_id": {
+            "$oid": "6650000000000000000c0001"
+          }
+        },
+        "update": {
+          "$set": {
+            "attempts": 3,
+            "updatedAt": {
+              "$date": "2099-01-01T00:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      }
+    ]
+  }
+}
