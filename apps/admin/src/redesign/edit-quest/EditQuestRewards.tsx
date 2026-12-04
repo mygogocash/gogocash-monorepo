@@ -219,6 +219,10 @@ export default function EditQuestRewardsStep({
     }
     if (!readingHadFocus.current) return;
     readingHadFocus.current = false;
+    // Only when the line's going dropped focus: an operator who moved on
+    // keeps their place (#7489 review).
+    if (document.activeElement && document.activeElement !== document.body)
+      return;
     // Save only when it is on: a disabled button cannot hold focus. A read
     // that brings a frozen or ended quest lands on its notice (#7489 review).
     const button = saveButtonRef.current;

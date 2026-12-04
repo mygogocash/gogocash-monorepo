@@ -1055,7 +1055,7 @@ describe("EditQuestPage: Rewards, a save with no clear answer", () => {
   });
 
   it("Check from the error line, in place, and the read is refused > the server's words, no Check again, still held", async () => {
-    await saveWithNoAnswer();
+    const { view, client } = await saveWithNoAnswer();
     const form = await rewardsForm();
     const check = within(form).getByRole("button", {
       name: "Check if it was saved",
@@ -1077,6 +1077,13 @@ describe("EditQuestPage: Rewards, a save with no clear answer", () => {
     expect(amountBox(form, 1).value).toBe("5500");
     expect(saveOff(form)).toBe(true);
     expect(api.saveRewards).toHaveBeenCalledTimes(1);
+    // The write is still held, not just the draft: back with a list that
+    // reads, the held notice and the rewards as sent return.
+    api.list.mockResolvedValue([quest()]);
+    view.unmount();
+    const again = await remount(client);
+    expect(await within(again).findByText(/no clear answer/)).toBeTruthy();
+    expect(amountBox(again, 1).value).toBe("5500");
   });
 
   it("Check, and the read fails > still held", async () => {
@@ -1292,6 +1299,29 @@ describe("EditQuestPage: Rewards, review round 5", () => {
     later.resolve(caps(RUNNING_CAPS));
     await waitFor(() => expect(saveOff(form)).toBe(false));
     expect(api.saveRewards).not.toHaveBeenCalled();
+  });
+
+  it("given the operator moves on while the read after the start is out > focus stays where they put it", async () => {
+    api.list.mockResolvedValue([quest(SOON)]);
+    renderPage();
+    const form = await openForm();
+    await userEvent.click(
+      within(form).getByRole("button", { name: "Add a rank" }),
+    );
+    await typeAmount(form, 4, "500");
+    const own = deferred<QuestEffectiveTasksResponse>();
+    api.effective.mockReturnValueOnce(own.promise);
+    vi.setSystemTime(AFTER_START);
+    await userEvent.click(saveRewards(form));
+    const reading = await within(form).findByText(/is being read again/);
+    await waitFor(() => expect(document.activeElement).toBe(reading));
+    // A link stays on while the step waits.
+    const elsewhere = screen.getAllByRole("link")[0];
+    act(() => elsewhere.focus());
+    expect(document.activeElement).toBe(elsewhere);
+    own.resolve(caps(RUNNING_CAPS));
+    await waitFor(() => expect(saveOff(form)).toBe(false));
+    expect(document.activeElement).toBe(elsewhere);
   });
 
   it("given the read after the start says nothing can change > focus lands on the notice, not the disabled Save", async () => {
