@@ -20,7 +20,10 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeQueryClient } from "@/lib/query/queryClient";
-import { questEffectiveTasksQueryKey } from "@/lib/query/questQueries";
+import {
+  questEffectiveTasksQueryKey,
+  questListQueryKey,
+} from "@/lib/query/questQueries";
 import type {
   QuestEffectiveTasksResponse,
   QuestMutationCapabilities,
@@ -1052,6 +1055,38 @@ describe("EditQuestPage: Rewards, a save with no clear answer", () => {
     expect(document.activeElement).toBe(refusal);
     expect(within(form).getByText(/no clear answer/)).toBeTruthy();
     expect(saveOff(form)).toBe(true);
+  });
+
+  it("Check refused, then a list read lands > Check is back, the save still held, no resend (#7485 review)", async () => {
+    const { view, client } = await saveWithNoAnswer();
+    view.unmount();
+    const form = await remount(client);
+    const check = await within(form).findByRole("button", {
+      name: "Check if the rewards were saved",
+    });
+    api.list.mockRejectedValue(httpError(403, "Super Admin only."));
+    await userEvent.click(check);
+    await screen.findByText(/Super Admin only\./, {
+      selector: "[role='alert']",
+    });
+    expect(
+      within(form).queryByRole("button", {
+        name: "Check if the rewards were saved",
+      }),
+    ).toBeNull();
+    // Access is back and the list reads again.
+    api.list.mockResolvedValue([quest()]);
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: questListQueryKey });
+    });
+    expect(
+      await within(form).findByRole("button", {
+        name: "Check if the rewards were saved",
+      }),
+    ).toBeTruthy();
+    expect(within(form).getByText(/no clear answer/)).toBeTruthy();
+    expect(saveOff(form)).toBe(true);
+    expect(api.saveRewards).toHaveBeenCalledTimes(1);
   });
 
   it("Check from the error line, in place, and the read is refused > the server's words, no Check again, still held", async () => {
