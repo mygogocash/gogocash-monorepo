@@ -7,6 +7,7 @@ import {
   hashReauthProof,
   hashReauthSubject,
 } from './reauth-proof.service';
+import { MongoReauthProofAdapter } from './reauth-proof.mongo.adapter';
 import {
   REAUTH_PROOF_TTL_MS,
   ReauthProofSchema,
@@ -75,7 +76,9 @@ function makeModel() {
 
 function makeService() {
   const model = makeModel();
-  const service = new ReauthProofService(model as never);
+  const service = new ReauthProofService(
+    new MongoReauthProofAdapter(model as never),
+  );
   return { service, model };
 }
 

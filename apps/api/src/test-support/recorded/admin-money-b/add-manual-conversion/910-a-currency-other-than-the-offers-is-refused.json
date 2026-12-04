@@ -1,0 +1,70 @@
+{
+  "call": {
+    "method": "AdminService.addManualConversion",
+    "input": {
+      "offer_id": 7001,
+      "user": "640531b00300000000000002",
+      "sale_amount": 1000,
+      "payout": 40,
+      "order_id": "SYN-ORDER-1",
+      "remark": "  Matched the partner export  ",
+      "currency": "USD"
+    },
+    "actor": {
+      "id": "recorder-admin",
+      "label": "recorder@example.invalid"
+    },
+    "access": {
+      "scope": {
+        "kind": "hq"
+      },
+      "countrySet": "all"
+    }
+  },
+  "output": {
+    "threw": "BadRequestException",
+    "status": 400,
+    "response": {
+      "message": "Currency must match the offer catalogue (THB).",
+      "error": "Bad Request",
+      "statusCode": 400
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "640531b00300000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": "involve",
+          "offer_id": 7001
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "offer_name": 1,
+          "merchant_id": 1,
+          "currency": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "calls": [],
+    "logs": [],
+    "failures": []
+  }
+}

@@ -1,0 +1,306 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-fee-rate/640531b00100000000000002",
+    "body": {
+      "withdraw_regions": [
+        {
+          "id": " th-thb ",
+          "countryCode": "th",
+          "currency": "thb",
+          "feeWithdraw": 25,
+          "minimumWithdraw": 350,
+          "max_cap_mode": "fixed",
+          "max_cap_amount": 80
+        },
+        {
+          "id": "us-usd",
+          "countryCode": "US",
+          "currency": "usd",
+          "feeWithdraw": 1.5,
+          "minimumWithdraw": 12
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "785",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"311-Ksj7G/Lw6lqOyDBYMYG4aQKJFhc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "global_max_cap_mode": "percent",
+      "global_max_cap_percent": 0,
+      "global_max_cap_amount": 0,
+      "global_max_cap_currency": "THB",
+      "withdraw_processing_days_min": 3,
+      "withdraw_processing_days_max": 5,
+      "referral_bonus_percent": 10,
+      "_id": "640531b00100000000000002",
+      "system": 25,
+      "store": 75,
+      "fee_withdraw_thb": 25,
+      "fee_withdraw_usd": 1.5,
+      "minimum_withdraw_thb": 350,
+      "minimum_withdraw_usd": 12,
+      "updatedAt": "2026-11-15T10:16:00.000Z",
+      "withdraw_regions": [
+        {
+          "id": "th-thb",
+          "countryCode": "TH",
+          "currency": "THB",
+          "feeWithdraw": 25,
+          "minimumWithdraw": 350,
+          "max_cap_mode": "fixed",
+          "max_cap_percent": 0,
+          "max_cap_amount": 80,
+          "max_cap_currency": "THB"
+        },
+        {
+          "id": "us-usd",
+          "countryCode": "US",
+          "currency": "USD",
+          "feeWithdraw": 1.5,
+          "minimumWithdraw": 12,
+          "max_cap_mode": "percent",
+          "max_cap_percent": 0,
+          "max_cap_amount": 0,
+          "max_cap_currency": "USD"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "feerates",
+        "filter": {
+          "_id": {
+            "$oid": "640531b00100000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "feerates",
+        "filter": {
+          "_id": {
+            "$oid": "640531b00100000000000002"
+          }
+        },
+        "update": {
+          "$setOnInsert": {
+            "createdAt": {
+              "$date": "2026-11-15T10:16:00.000Z"
+            },
+            "__v": 0,
+            "global_max_cap_mode": "percent",
+            "global_max_cap_percent": 0,
+            "global_max_cap_amount": 0,
+            "global_max_cap_currency": "THB",
+            "withdraw_processing_days_min": 3,
+            "withdraw_processing_days_max": 5,
+            "referral_bonus_percent": 10
+          },
+          "$set": {
+            "withdraw_regions": [
+              {
+                "id": "th-thb",
+                "countryCode": "TH",
+                "currency": "THB",
+                "feeWithdraw": 25,
+                "minimumWithdraw": 350,
+                "max_cap_mode": "fixed",
+                "max_cap_percent": 0,
+                "max_cap_amount": 80,
+                "max_cap_currency": "THB"
+              },
+              {
+                "id": "us-usd",
+                "countryCode": "US",
+                "currency": "USD",
+                "feeWithdraw": 1.5,
+                "minimumWithdraw": 12,
+                "max_cap_mode": "percent",
+                "max_cap_percent": 0,
+                "max_cap_amount": 0,
+                "max_cap_currency": "USD"
+              }
+            ],
+            "fee_withdraw_thb": 25,
+            "minimum_withdraw_thb": 350,
+            "fee_withdraw_usd": 1.5,
+            "minimum_withdraw_usd": 12,
+            "updatedAt": {
+              "$date": "2026-11-15T10:16:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T10:16:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "fee_rate.updated",
+          "entity_type": "fee_rate",
+          "entity_id": "640531b00100000000000002",
+          "summary": "Fee structure: Added TH (25 THB fee, 350 THB minimum); Added US (1.5 USD fee, 12 USD minimum)",
+          "metadata": {
+            "actor_role": "superadmin",
+            "changes": [
+              {
+                "field": "withdraw_regions",
+                "country": "TH",
+                "from": null,
+                "to": {
+                  "currency": "THB",
+                  "feeWithdraw": 25,
+                  "minimumWithdraw": 350
+                }
+              },
+              {
+                "field": "withdraw_regions",
+                "country": "US",
+                "from": null,
+                "to": {
+                  "currency": "USD",
+                  "feeWithdraw": 1.5,
+                  "minimumWithdraw": 12
+                }
+              }
+            ]
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ],
+    "rows": {
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af986600604000503000001"
+            },
+            "action": "fee_rate.updated",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "actor_type": "admin",
+            "entity_id": "640531b00100000000000002",
+            "entity_type": "fee_rate",
+            "metadata": {
+              "actor_role": "superadmin",
+              "changes": [
+                {
+                  "country": "TH",
+                  "field": "withdraw_regions",
+                  "from": null,
+                  "to": {
+                    "currency": "THB",
+                    "feeWithdraw": 25,
+                    "minimumWithdraw": 350
+                  }
+                },
+                {
+                  "country": "US",
+                  "field": "withdraw_regions",
+                  "from": null,
+                  "to": {
+                    "currency": "USD",
+                    "feeWithdraw": 1.5,
+                    "minimumWithdraw": 12
+                  }
+                }
+              ]
+            },
+            "occurred_at": {
+              "$date": "2026-11-15T10:16:00.000Z"
+            },
+            "summary": "Fee structure: Added TH (25 THB fee, 350 THB minimum); Added US (1.5 USD fee, 12 USD minimum)"
+          }
+        }
+      ],
+      "feerates": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640531b00100000000000002"
+            },
+            "fee_withdraw_thb": 25,
+            "fee_withdraw_usd": 1.5,
+            "minimum_withdraw_thb": 350,
+            "minimum_withdraw_usd": 12,
+            "store": 75,
+            "system": 25,
+            "updatedAt": {
+              "$date": "2026-11-15T10:16:00.000Z"
+            },
+            "withdraw_regions": [
+              {
+                "countryCode": "TH",
+                "currency": "THB",
+                "feeWithdraw": 25,
+                "id": "th-thb",
+                "max_cap_amount": 80,
+                "max_cap_currency": "THB",
+                "max_cap_mode": "fixed",
+                "max_cap_percent": 0,
+                "minimumWithdraw": 350
+              },
+              {
+                "countryCode": "US",
+                "currency": "USD",
+                "feeWithdraw": 1.5,
+                "id": "us-usd",
+                "max_cap_amount": 0,
+                "max_cap_currency": "USD",
+                "max_cap_mode": "percent",
+                "max_cap_percent": 0,
+                "minimumWithdraw": 12
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "calls": [],
+    "logs": [],
+    "failures": []
+  }
+}

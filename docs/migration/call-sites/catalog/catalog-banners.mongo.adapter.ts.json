@@ -1,0 +1,15 @@
+{
+  "file": "catalog/catalog-banners.mongo.adapter.ts",
+  "module": "catalog",
+  "calls": 4,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": true,
+  "models": [
+    {
+      "model": "CatalogBanner",
+      "calls": 4,
+      "passingSession": 0
+    }
+  ]
+}

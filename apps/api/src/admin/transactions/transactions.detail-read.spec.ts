@@ -14,6 +14,7 @@ import { RolesGuard } from 'src/admin/roles.guard';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
 
 import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
+import { MongoAdminActivityAdapter } from '../activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import { AdminScopeService } from '../scope/admin-scope.service';
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
@@ -298,7 +299,9 @@ function harness(moreWithdrawals: readonly Doc[] = []) {
       return doc;
     }),
   };
-  const adminActivity = new AdminActivityService(activityModel as never);
+  const adminActivity = new AdminActivityService(
+    new MongoAdminActivityAdapter(activityModel as never),
+  );
   const service = new TransactionsService(
     new MongoTransactionsAdapter(
       conversions as never,

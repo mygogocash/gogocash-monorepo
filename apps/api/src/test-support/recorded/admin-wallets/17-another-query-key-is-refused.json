@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/wallets?market=TH"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "144",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"90-yxqzyAfjR5s5A4X9m3z6zb4idLM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "property market should not exist",
+      "timestamp": "2099-11-15T05:17:00.000Z",
+      "path": "/admin/wallets?market=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "balance_reads": [],
+    "commands": [],
+    "payout_records": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/wallets?market=[redacted] -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}

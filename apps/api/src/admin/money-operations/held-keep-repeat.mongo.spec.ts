@@ -5,6 +5,7 @@ import mongoose, { type Connection, type Model, Types } from 'mongoose';
 import { ConversionIngestService } from 'src/involve/conversion-ingest.service';
 import { MongoConversionIngestAdapter } from 'src/involve/conversion-ingest.mongo.adapter';
 import { QuestConversionLifecycleService } from 'src/quest-task-engine/conversion-lifecycle.service';
+import { MongoConversionLifecycleAdapter } from 'src/quest-task-engine/conversion-lifecycle.mongo.adapter';
 import {
   QuestConversionQuarantine,
   QuestConversionQuarantineSchema,
@@ -29,6 +30,7 @@ import {
   ConversionSchema,
 } from 'src/withdraw/schemas/conversion.schema';
 
+import { MongoAdminActivityAdapter } from '../activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -234,6 +236,7 @@ describeLocalMongo('held conversion Keep, repeated (real Mongo, #5218)', () => {
     lifecycle = new QuestConversionLifecycleService(
       connection,
       conversionModel as never,
+      new MongoConversionLifecycleAdapter(conversionModel as never),
       connection.model(
         QuestConversionTransition.name,
         QuestConversionTransitionSchema,
@@ -285,7 +288,9 @@ describeLocalMongo('held conversion Keep, repeated (real Mongo, #5218)', () => {
       } as never,
       ingest,
       unused as never,
-      new AdminActivityService(activityModel as never),
+      new AdminActivityService(
+        new MongoAdminActivityAdapter(activityModel as never),
+      ),
       unused as never,
     );
   });

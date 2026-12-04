@@ -1,0 +1,81 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-request-withdraw",
+    "body": {
+      "id": "6405031a0200000000000019",
+      "status": "rejected",
+      "rejection_reason": "Synthetic reason the admin typed"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "168",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a8-bX2YuQbWUHCXH6GSGOhQsnrIILc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "Withdrawal status cannot change from approved to rejected.",
+      "timestamp": "2026-11-15T18:28:00.000Z",
+      "path": "/admin/update-request-withdraw"
+    }
+  },
+  "effects": {
+    "wire": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"6405031a0100000000000001\"}},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$oid\":\"6405031a0200000000000019\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true,\"autocommit\":false,\"startTransaction\":true}"
+    ],
+    "ordered": [
+      {
+        "op": "find",
+        "collection": "withdraws",
+        "filter": {
+          "_id": {
+            "$oid": "6405031a0200000000000019"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "return_reason": 0,
+          "return_evidence_file": 0
+        },
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "6405031a0100000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "rows": {},
+    "activity": [],
+    "media": [],
+    "outside": [],
+    "fx": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/update-request-withdraw -> 409: Withdrawal status cannot change from approved to rejected.",
+          "ConflictException: Withdrawal status cannot change from approved to rejected."
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

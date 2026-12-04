@@ -1,5 +1,4 @@
 import { ConflictException, ForbiddenException } from '@nestjs/common';
-import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 
 import { MARKET_FEE_RULE_REQUIRED_TO_UNPAUSE_MESSAGE } from '@gogocash/contracts';
@@ -11,8 +10,6 @@ import {
   type AdminGeoAccess,
 } from '../admin/scope/admin-geo-scope';
 import { CountriesService } from '../countries/countries.service';
-import { LegalDocument } from '../legal-documents/schemas/legal-document.schema';
-import { FeeRate } from '../withdraw/schemas/feeRate.schema';
 import { MongoMarketAvailabilityAdapter } from './market-availability.mongo.adapter';
 import { MarketAvailabilityPort } from './market-availability.port';
 import { MarketAvailabilityService } from './market-availability.service';
@@ -48,18 +45,12 @@ describe('MarketAvailabilityService.applyPatch', () => {
         MarketAvailabilityService,
         {
           provide: MarketAvailabilityPort,
-          useValue: new MongoMarketAvailabilityAdapter({
-            find,
-            updateOne,
-          } as never),
-        },
-        {
-          provide: getModelToken(FeeRate.name),
-          useValue: { findOne: feeFindOne },
-        },
-        {
-          provide: getModelToken(LegalDocument.name),
-          useValue: { find: legalFind },
+          // #6396 Part 9: the fee and legal reads are the adapter's too.
+          useValue: new MongoMarketAvailabilityAdapter(
+            { find, updateOne } as never,
+            { findOne: feeFindOne } as never,
+            { find: legalFind } as never,
+          ),
         },
         { provide: AdminActivityService, useValue: { append } },
         {
@@ -111,18 +102,14 @@ describe('MarketAvailabilityService.applyPatch', () => {
         MarketAvailabilityService,
         {
           provide: MarketAvailabilityPort,
-          useValue: new MongoMarketAvailabilityAdapter({
-            find: jest.fn().mockReturnValue(leanExec([])),
-            updateOne,
-          } as never),
-        },
-        {
-          provide: getModelToken(FeeRate.name),
-          useValue: { findOne: feeFindOne },
-        },
-        {
-          provide: getModelToken(LegalDocument.name),
-          useValue: { find: jest.fn().mockReturnValue(leanExec([])) },
+          useValue: new MongoMarketAvailabilityAdapter(
+            {
+              find: jest.fn().mockReturnValue(leanExec([])),
+              updateOne,
+            } as never,
+            { findOne: feeFindOne } as never,
+            { find: jest.fn().mockReturnValue(leanExec([])) } as never,
+          ),
         },
         {
           provide: AdminActivityService,
@@ -387,9 +374,11 @@ describe('MarketAvailabilityService.applyPatch country scope (#4922)', () => {
       assertRegistered: jest.fn(async (iso2: string) => iso2),
     };
     const service = new MarketAvailabilityService(
-      new MongoMarketAvailabilityAdapter(entries as never),
-      feeRates as never,
-      legal as never,
+      new MongoMarketAvailabilityAdapter(
+        entries as never,
+        feeRates as never,
+        legal as never,
+      ),
       { append } as never,
       countries as never,
     );

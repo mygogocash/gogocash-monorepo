@@ -18,6 +18,9 @@ import { Quest } from 'src/point/schemas/quest.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 
+import { MongoConversionLifecycleAdapter } from './conversion-lifecycle.mongo.adapter';
+import { ConversionLifecyclePort } from './conversion-lifecycle.port';
+import { QuestConversionLifecycleService } from './conversion-lifecycle.service';
 import { MongoQuestConfigFenceAdapter } from './quest-config-fence.mongo.adapter';
 import {
   QUEST_CONFIG_TRANSACTION_PORT,
@@ -152,5 +155,40 @@ describe('QuestTaskEngineModule config fence wiring', () => {
         Reflect.getMetadata(OPTIONAL_DEPS_METADATA, service) ?? [],
       ).toEqual([]);
     }
+  });
+});
+
+describe('QuestTaskEngineModule conversion lifecycle wiring (#6403 Part 9b, PR B)', () => {
+  it('provides the Mongo lifecycle adapter over the Conversion model', () => {
+    const providers: unknown[] = Reflect.getMetadata(
+      MODULE_METADATA.PROVIDERS,
+      QuestTaskEngineModule,
+    );
+    expect(providers).toContainEqual({
+      provide: ConversionLifecyclePort,
+      useClass: MongoConversionLifecycleAdapter,
+    });
+    expect(declaredDependencies(MongoConversionLifecycleAdapter)).toEqual([
+      { index: 0, param: getModelToken(Conversion.name) },
+    ]);
+  });
+
+  it('requires the lifecycle port in the service, right after the Conversion model', () => {
+    const paramtypes: unknown[] = Reflect.getMetadata(
+      'design:paramtypes',
+      QuestConversionLifecycleService,
+    );
+    expect(paramtypes[2]).toBe(ConversionLifecyclePort);
+    expect(
+      declaredDependencies(QuestConversionLifecycleService).map(
+        ({ index }) => index,
+      ),
+    ).not.toContain(2);
+    expect(
+      Reflect.getMetadata(
+        OPTIONAL_DEPS_METADATA,
+        QuestConversionLifecycleService,
+      ) ?? [],
+    ).not.toContain(2);
   });
 });

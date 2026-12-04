@@ -1,0 +1,190 @@
+{
+  "call": "dailyCheckinBoost:claimed",
+  "output": {
+    "ok": true,
+    "value": {
+      "available": false,
+      "points": 15,
+      "claimed": false
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "command": "find",
+        "body": {
+          "find": "points",
+          "filter": {
+            "idempotency_key": {
+              "$eq": "ad_double:v1:daily_checkin:6500000000000000000000a1:2026-12-02",
+              "$type": "string"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true
+        }
+      },
+      {
+        "command": "find",
+        "body": {
+          "find": "rewarded_ad_permits",
+          "filter": {
+            "grant_key": "daily_checkin:6500000000000000000000a1:2026-12-02",
+            "status": "consumed"
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true
+        }
+      },
+      {
+        "command": "aggregate",
+        "body": {
+          "aggregate": "rewarded_ad_permits",
+          "pipeline": [
+            {
+              "$match": {
+                "user_id": {
+                  "$oid": "6500000000000000000000a1"
+                },
+                "status": "consumed",
+                "day_key": "2026-12-02"
+              }
+            },
+            {
+              "$group": {
+                "_id": {
+                  "$numberInt": "1"
+                },
+                "n": {
+                  "$sum": {
+                    "$numberInt": "1"
+                  }
+                }
+              }
+            }
+          ],
+          "cursor": {}
+        }
+      }
+    ],
+    "rows": {
+      "points": [
+        {
+          "_id": {
+            "$oid": "670000000000000000000001"
+          },
+          "action": "daily_checkin",
+          "conversion_id": {
+            "$numberInt": "0"
+          },
+          "createdAt": {
+            "$date": {
+              "$numberLong": "1796178600000"
+            }
+          },
+          "idempotency_key": "daily_checkin:6500000000000000000000a1:2026-12-02",
+          "point": {
+            "$numberInt": "35"
+          },
+          "type": "add",
+          "updatedAt": {
+            "$date": {
+              "$numberLong": "1796178600000"
+            }
+          },
+          "user_id": {
+            "$oid": "6500000000000000000000a1"
+          }
+        }
+      ],
+      "rewarded_ad_permits": [
+        {
+          "_id": {
+            "$oid": "670000000000000000000201"
+          },
+          "createdAt": {
+            "$date": {
+              "$numberLong": "1796180400000"
+            }
+          },
+          "day_key": "2026-12-02",
+          "expires_at": {
+            "$date": {
+              "$numberLong": "1796181300000"
+            }
+          },
+          "permit_id": "00000000-0000-4000-8000-000000000001",
+          "placement_id": "daily_bonus",
+          "status": "consumed",
+          "updatedAt": {
+            "$date": {
+              "$numberLong": "1796180400000"
+            }
+          },
+          "user_id": {
+            "$oid": "6500000000000000000000a1"
+          }
+        },
+        {
+          "_id": {
+            "$oid": "670000000000000000000202"
+          },
+          "createdAt": {
+            "$date": {
+              "$numberLong": "1796180400000"
+            }
+          },
+          "day_key": "2026-12-02",
+          "expires_at": {
+            "$date": {
+              "$numberLong": "1796181300000"
+            }
+          },
+          "permit_id": "00000000-0000-4000-8000-000000000002",
+          "placement_id": "daily_bonus",
+          "status": "consumed",
+          "updatedAt": {
+            "$date": {
+              "$numberLong": "1796180400000"
+            }
+          },
+          "user_id": {
+            "$oid": "6500000000000000000000a1"
+          }
+        },
+        {
+          "_id": {
+            "$oid": "670000000000000000000203"
+          },
+          "createdAt": {
+            "$date": {
+              "$numberLong": "1796180400000"
+            }
+          },
+          "day_key": "2026-12-02",
+          "expires_at": {
+            "$date": {
+              "$numberLong": "1796181300000"
+            }
+          },
+          "permit_id": "00000000-0000-4000-8000-000000000003",
+          "placement_id": "daily_bonus",
+          "status": "consumed",
+          "updatedAt": {
+            "$date": {
+              "$numberLong": "1796180400000"
+            }
+          },
+          "user_id": {
+            "$oid": "6500000000000000000000a1"
+          }
+        }
+      ]
+    },
+    "warnings": []
+  }
+}

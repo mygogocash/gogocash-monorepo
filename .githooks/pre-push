@@ -74,7 +74,8 @@ if [ -z "$BASE" ]; then
   say "no ${BASE_NAME:-$REMOTE/main} to compare against — running the full gate set"
   # One pseudo-path per line so the shared matcher lights every local gate.
   # package.json trips root (fans out to api/app/admin/knowledge) plus delivery
-  # and workflows; .gitleaks.toml trips security; packages/ trips MCP + packages.
+  # and workflows; .gitleaks.toml trips security; packages/ trips MCP + packages;
+  # tools/squawk/ trips migrations.
   CHANGED="$(printf '%s\n' \
     apps/api/src/x.ts \
     apps/app/src/x.ts \
@@ -83,6 +84,7 @@ if [ -z "$BASE" ]; then
     packages/admin-mcp/src/x.ts \
     packages/contracts/src/x.ts \
     knowledge/index.md \
+    tools/squawk/x \
     .gitleaks.toml \
     package.json)"
 else
@@ -103,6 +105,7 @@ eval "$AREA_FLAGS"
 # Defaults if the manifest ever drops a shellKey — keep the gate blocks safe.
 : "${ROOT:=0}" "${API:=0}" "${APP:=0}" "${ADMIN:=0}" "${MCP:=0}" "${PACKAGES:=0}"
 : "${DELIVERY_SCRIPTS:=0}" "${KNOWLEDGE:=0}" "${SECURITY:=0}" "${CI_WORKFLOWS:=0}"
+: "${MIGRATIONS:=0}"
 # A missing *_TESTS key means "run the tests": the safe side.
 : "${APP_TESTS:=1}" "${ADMIN_TESTS:=1}"
 
@@ -151,6 +154,7 @@ fi
 
 if [ "$APP" = 1 ]; then
   run 'app  · typecheck'  npm run typecheck -w @gogocash/mobile
+  run 'app  · lint'       npm run lint:ci -w @gogocash/mobile
   # Covers the unit AND render projects, which the plain `test` script does not.
   # Left to CI's app job when only a root file reached the app (#6456).
   if [ "$APP_TESTS" = 1 ]; then
@@ -185,6 +189,8 @@ if [ "$PACKAGES" = 1 ]; then
   # not run it yet: that is a change under .depot/, which the founder merges.
   run 'pkg  · customer-web-worker typecheck' npm run typecheck -w @gogocash/customer-web-worker
   run 'pkg  · customer-web-worker tests'     npm run test -w @gogocash/customer-web-worker
+  # oxlint for every package with a lint:ci script, as CI's packages job runs it.
+  run 'pkg  · lint' npm run lint:ci -w @gogocash/admin-mcp -w @gogocash/analytics-schema -w @gogocash/brand-shell -w @gogocash/contracts -w @gogocash/customer-web-worker -w @gogocash/gototrack-mcp
 fi
 
 if [ "$DELIVERY_SCRIPTS" = 1 ]; then
@@ -201,6 +207,13 @@ if [ "$KNOWLEDGE" = 1 ]; then
   run 'know · tests'     npm run test:knowledge
   run 'know · validate'  npm run knowledge:validate
   run 'know · drift'     npm run knowledge:check
+fi
+
+if [ "$MIGRATIONS" = 1 ]; then
+  # Squawk on the Postgres migrations, as CI's migration-lint job runs it. The
+  # first run installs tools/squawk from its own lockfile (tools/squawk/README.md).
+  run 'mig  · Squawk'        npm run lint:postgres-migrations
+  run 'mig  · linter tests'  npm run test:postgres-migration-lint
 fi
 
 if [ "$CI_WORKFLOWS" = 1 ]; then

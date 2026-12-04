@@ -1,3 +1,4 @@
+import { MongoCatalogBannersAdapter } from './catalog-banners.mongo.adapter';
 import { CatalogService } from './catalog.service';
 import {
   STORED_CATALOG_CREATOR,
@@ -48,7 +49,7 @@ function serviceWith({
   };
   const brandModel = { find: jest.fn().mockReturnValue(listQuery([])) };
   return new CatalogService(
-    bannerModel as never,
+    new MongoCatalogBannersAdapter(bannerModel as never),
     productModel as never,
     brandModel as never,
   );

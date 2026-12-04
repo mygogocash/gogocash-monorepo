@@ -1,0 +1,76 @@
+{
+  "call": {
+    "input": {
+      "refereeUserId": "000000000000000000000102",
+      "sourceRawPayout": 100,
+      "sourceCurrency": "THB",
+      "sourceConversionId": 9006,
+      "sourcePayoutKey": "fixture:purchase:9006",
+      "sourceApprovedAt": "2026-11-12T05:00:00.000Z",
+      "sourceDatetimeConversion": "2026-11-10T05:00:00.000Z"
+    },
+    "settings": {
+      "inviter_reward_percent": 20,
+      "inviter_max_cap": 0,
+      "inviter_max_conversions": 3,
+      "friend_purchase_window_days": 90,
+      "referral_bonus_enabled": true,
+      "referral_bonus_paused": true,
+      "inviter_bonus_started_at": "2026-10-01T00:00:00.000Z",
+      "bonus_period_starts_at": null,
+      "bonus_period_ends_at": null,
+      "bonus_period_max_conversions": null,
+      "bonus_period_max_cap": null
+    }
+  },
+  "output": {
+    "status": "disabled"
+  },
+  "effects": {
+    "commands": [],
+    "rows": {
+      "conversions": [],
+      "referralpayouts": [],
+      "walletadjustments": [],
+      "users": [
+        {
+          "_id": {
+            "$oid": "000000000000000000000101"
+          },
+          "createdAt": {
+            "$date": "2026-09-01T00:00:00Z"
+          }
+        },
+        {
+          "_id": {
+            "$oid": "000000000000000000000102"
+          },
+          "createdAt": {
+            "$date": "2026-09-01T00:00:00Z"
+          },
+          "referred_by": "000000000000000000000101",
+          "referral_bonus_eligible": true
+        }
+      ],
+      "feerates": [
+        {
+          "_id": {
+            "$oid": "000000000000000000000601"
+          },
+          "system": 20,
+          "max_cap": 500,
+          "referral_bonus_percent": 12
+        }
+      ],
+      "referralprogrammes": [],
+      "admin_activity_events": [],
+      "payout_records": []
+    },
+    "calls": [
+      [
+        "rewardSettings"
+      ]
+    ],
+    "logs": []
+  }
+}

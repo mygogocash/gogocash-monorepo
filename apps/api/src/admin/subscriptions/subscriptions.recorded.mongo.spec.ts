@@ -3,6 +3,7 @@ import { APP_INTERCEPTOR } from '@nestjs/core';
 import { MongooseModule } from '@nestjs/mongoose';
 import mongoose, { type Connection } from 'mongoose';
 
+import { ADMIN_ACTIVITY_PORT_PROVIDER } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -106,6 +107,7 @@ const describeLocalMongo = baseMongoUri ? describe : describe.skip;
     SUBSCRIPTIONS_PORT_PROVIDER,
     TRANSACTION_PORT_PROVIDER,
     AdminActivityService,
+    ADMIN_ACTIVITY_PORT_PROVIDER,
     RolesGuard,
     { provide: APP_INTERCEPTOR, useClass: RecordedAnswerInterceptor },
   ],

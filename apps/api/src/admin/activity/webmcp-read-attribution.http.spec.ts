@@ -18,6 +18,7 @@ import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { MissingOrdersController } from '../missing-orders/missing-orders.controller';
 import { MissingOrdersService } from '../missing-orders/missing-orders.service';
 import { RolesGuard } from '../roles.guard';
+import { ADMIN_ACTIVITY_PORT_PROVIDER } from './admin-activity.mongo.adapter';
 import { AdminActivityService } from './admin-activity.service';
 import { AdminActivityEvent } from './schemas/admin-activity-event.schema';
 
@@ -74,6 +75,7 @@ async function makeApp() {
       RolesGuard,
       RateLimitGuard,
       AdminActivityService,
+      ADMIN_ACTIVITY_PORT_PROVIDER,
       { provide: MissingOrdersService, useValue: claims },
       {
         provide: getModelToken(AdminActivityEvent.name),

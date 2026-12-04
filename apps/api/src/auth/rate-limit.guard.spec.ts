@@ -18,6 +18,7 @@ import {
   type RateLimitHitStore,
   setSharedRateLimitStore,
 } from './rate-limit.store';
+import { thrownBy } from 'src/test-support/thrown-by';
 
 /**
  * The guard's bucket key is `${routeKey}::${clientKey}` — two independent
@@ -373,9 +374,7 @@ describe('RateLimitGuard authenticated-principal bucketing', () => {
 
     expect(guard.canActivate(makeContext())).toBe(true);
     try {
-      guard.canActivate(makeContext());
-      throw new Error('expected limiter to reject');
-    } catch (error) {
+      const error = thrownBy(() => guard.canActivate(makeContext()));
       expect(error).toBeInstanceOf(HttpException);
       expect((error as HttpException).getResponse()).toMatchObject({
         code: 'RATE_LIMITED',
@@ -421,15 +420,11 @@ describe('RateLimitGuard authenticated-principal bucketing', () => {
     } as unknown as Reflector);
 
     expect(guard.canActivate(ctx('member-a'))).toBe(true);
-    try {
-      guard.canActivate(ctx('member-a'));
-      throw new Error('expected limiter to reject');
-    } catch (error) {
-      expect((error as HttpException).getResponse()).toMatchObject({
-        code: 'RATE_LIMITED',
-        bucket: 'principal',
-      });
-    }
+    const error = thrownBy(() => guard.canActivate(ctx('member-a')));
+    expect((error as HttpException).getResponse()).toMatchObject({
+      code: 'RATE_LIMITED',
+      bucket: 'principal',
+    });
     expect(spy).toHaveBeenCalledWith('Retry-After', expect.any(Number));
   });
 
@@ -466,15 +461,11 @@ describe('RateLimitGuard authenticated-principal bucketing', () => {
     // No `user.sub` and CF_EDGE_SECRET set without a valid edge header: the
     // shared-budget failure mode. The name must call it out.
     expect(guard.canActivate(ctx())).toBe(true);
-    try {
-      guard.canActivate(ctx());
-      throw new Error('expected limiter to reject');
-    } catch (error) {
-      expect((error as HttpException).getResponse()).toMatchObject({
-        code: 'RATE_LIMITED',
-        bucket: 'client-fallback:edge-unverified',
-      });
-    }
+    const error = thrownBy(() => guard.canActivate(ctx()));
+    expect((error as HttpException).getResponse()).toMatchObject({
+      code: 'RATE_LIMITED',
+      bucket: 'client-fallback:edge-unverified',
+    });
   });
 });
 
@@ -711,8 +702,8 @@ describe('RateLimitGuard trusted admin forwarder', () => {
       const guard = guardWith(LOGIN);
       const body = { email: 'owner@gogocash.co' };
 
-      guard.canActivate(forwarded('6.6.6.6', body));
-      guard.canActivate(forwarded('6.6.6.6', body));
+      expect(guard.canActivate(forwarded('6.6.6.6', body))).toBe(true);
+      expect(guard.canActivate(forwarded('6.6.6.6', body))).toBe(true);
       expect(() => guard.canActivate(forwarded('6.6.6.6', body))).toThrow(
         HttpException,
       );

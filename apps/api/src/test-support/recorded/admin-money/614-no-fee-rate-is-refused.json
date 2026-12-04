@@ -1,0 +1,43 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/conversion-all/export"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "126",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7e-fmHrw8qz72yn4tOYLRzu+9u8sgE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Fee rate not found",
+      "timestamp": "2026-11-15T15:14:00.000Z",
+      "path": "/admin/conversion-all/export"
+    }
+  },
+  "effects": {
+    "wire": [
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{}},{\"$count\":\"total\"}],\"cursor\":{}}",
+      "find feerates {\"find\":\"feerates\",\"filter\":{},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "ordered": "not kept: a read route starts its reads together",
+    "rows": {},
+    "activity": [],
+    "media": [],
+    "outside": [],
+    "fx": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/conversion-all/export -> 400: Fee rate not found",
+          "HttpException: Fee rate not found"
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

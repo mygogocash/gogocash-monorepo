@@ -7,7 +7,6 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
 import {
   DAILY_CHECKIN_CYCLE_LENGTH,
   DAILY_CHECKIN_DAILY_POINT_CAP,
@@ -27,7 +26,7 @@ import {
   type DailyCheckinScheduleResponse,
   type DailyCheckinStatusResponse,
 } from '@gogocash/contracts';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
 import { RewardedAdsDoubleService } from 'src/ads/rewarded-ads-double.service';
 import type { AnalyticsContext } from 'src/analytics/analytics-context';
@@ -39,7 +38,6 @@ import {
 } from 'src/data-access/transaction.port';
 import { assertSamePointLedgerEffect } from 'src/point/point-ledger-idempotency';
 import { PointPort } from 'src/point/point.port';
-import { User } from 'src/user/schemas/user.schema';
 import { bangkokDayKey, nextBangkokDayStart } from 'src/utils/bangkok-day';
 
 import {
@@ -47,6 +45,7 @@ import {
   resolveDailyCheckinConfig,
   type DailyCheckinConfig,
 } from './daily-checkin-enabled';
+import { DailyCheckinMemberPort } from './daily-checkin-member.port';
 import {
   DailyCheckinPort,
   type StoredDailyCheckin,
@@ -89,9 +88,9 @@ import {
  * The Point row is written through `PointPort` in the claim's transaction,
  * not through `addPointsToUser`: that writer is not session-aware, so the
  * credit could not be atomic with the check-in. The check-in rows are written
- * through `DailyCheckinPort` with the same token (#6602). The one model this
- * service still injects is `User`, which another module owns: it is read once
- * to refuse a deleted member.
+ * through `DailyCheckinPort` with the same token (#6602). The member, whose
+ * rows another module owns, is read through `DailyCheckinMemberPort` once, to
+ * refuse a deleted member (#6403 Part 8r).
  *
  * ## Prize rank (D5)
  *
@@ -163,14 +162,6 @@ class SupersededClaimError extends Error {
   }
 }
 
-/**
- * `TransactionPort.run` turns every duplicate key that ends a transaction into
- * a `DuplicateKeyError`: the check-in's own unique index, and the Point key.
- */
-function isDuplicateKeyError(error: unknown): boolean {
-  return error instanceof DuplicateKeyError;
-}
-
 function isIntegerIn(value: unknown, min: number, max: number): boolean {
   return (
     typeof value === 'number' &&
@@ -223,8 +214,7 @@ export class DailyCheckinService implements OnModuleInit {
 
   constructor(
     private readonly checkins: DailyCheckinPort,
-    @InjectModel(User.name)
-    private readonly userModel: Model<User>,
+    private readonly members: DailyCheckinMemberPort,
     private readonly pointPort: PointPort,
     private readonly transactions: TransactionPort,
     private readonly analytics: AnalyticsService,
@@ -303,7 +293,10 @@ export class DailyCheckinService implements OnModuleInit {
     } catch (error) {
       // A concurrent claim for the same day committed first and won the
       // unique index. Its grant is the answer; read it back below.
-      if (!isDuplicateKeyError(error)) {
+      // `TransactionPort.run` turns every duplicate key that ends a
+      // transaction into a `DuplicateKeyError`: the check-in's own unique
+      // index, and the Point key.
+      if (!(error instanceof DuplicateKeyError)) {
         throw this.translate(error);
       }
     }
@@ -518,11 +511,7 @@ export class DailyCheckinService implements OnModuleInit {
    * longer exists gets 401, never a status or a grant.
    */
   private async requireExistingMember(userOid: Types.ObjectId): Promise<void> {
-    const user = await this.userModel
-      .findById(userOid, { _id: 1 })
-      .lean()
-      .exec();
-    if (!user) {
+    if (!(await this.members.memberExists(userOid))) {
       throw new UnauthorizedException(
         'Your session has expired. Please sign in again.',
       );

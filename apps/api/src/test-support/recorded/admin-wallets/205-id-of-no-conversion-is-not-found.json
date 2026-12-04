@@ -1,0 +1,48 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/wallets/cashback-request/64059999",
+    "body": {
+      "action": "approve"
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "155",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9b-MfwiANHOXYu4Lpkewegb8bQoG28\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Cashback request 64059999 not found",
+      "timestamp": "2099-11-15T08:25:00.000Z",
+      "path": "/admin/wallets/cashback-request/64059999"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "balance_reads": [],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"conversion_id\":64059999,\"offer_name\":\"Extra cashback\",\"conversion_status\":\"pending\"},\"limit\":1,\"singleBatch\":true,\"autocommit\":false,\"startTransaction\":true}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"conversion_id\":64059999,\"offer_name\":\"Extra cashback\"},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"conversion_id\":64059999,\"offer_name\":\"Extra cashback\",\"conversion_status\":\"pending\"}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{},\"autocommit\":false}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"conversion_id\":64059999,\"offer_name\":\"Extra cashback\",\"conversion_status\":\"pending\"},\"projection\":{\"user_id\":1,\"aff_sub1\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "findAndModify conversions {\"findAndModify\":\"conversions\",\"query\":{\"conversion_id\":64059999,\"offer_name\":\"Extra cashback\",\"conversion_status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"conversion_status\":\"approved\",\"raw.cashback_request_decision\":{\"action\":\"approve\",\"reason\":\"\",\"admin_actor_id\":\"recorder-admin\",\"admin_actor_label\":\"recorder@example.invalid\",\"resolved_at\":{\"$date\":\"2099-11-15T08:25:00.000Z\"}},\"updatedAt\":{\"$date\":\"2099-11-15T08:25:00.000Z\"}}},\"autocommit\":false}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"conversion_id\":64059999},\"projection\":{\"_id\":1,\"conversion_id\":1,\"conversion_status\":1,\"offer_name\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "abortTransaction"
+    ],
+    "payout_records": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/wallets/cashback-request/64059999 -> 404: Cashback request 64059999 not found",
+          "NotFoundException: Cashback request 64059999 not found"
+        ]
+      }
+    ]
+  }
+}

@@ -23,6 +23,7 @@ import {
   NotificationDeliverySchema,
   NotificationDeliveryVarsSchema,
 } from './schemas/notification-delivery.schema';
+import { NOTIFICATION_MEMBER_READ_PORT_PROVIDER } from './notification-member-read.mongo.adapter';
 
 const USER_ID = new Types.ObjectId().toHexString();
 
@@ -107,6 +108,8 @@ async function buildHarness(overrides?: {
   const moduleRef: TestingModule = await Test.createTestingModule({
     providers: [
       NotificationService,
+      // #6400 Part 24a: the member reads, over the same User stand-in.
+      NOTIFICATION_MEMBER_READ_PORT_PROVIDER,
       { provide: getModelToken(User.name), useValue: userModel },
       { provide: NotificationPreferencePort, useValue: preferences },
       { provide: NotificationDeliveryPort, useValue: deliveries },

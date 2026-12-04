@@ -22,6 +22,7 @@ import {
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { Withdraw, WithdrawSchema } from 'src/withdraw/schemas/withdraw.schema';
 import { WithdrawService } from 'src/withdraw/withdraw.service';
+import { MongoAdminActivityAdapter } from '../activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import { AdminService } from '../admin.service';
 import {
@@ -101,7 +102,9 @@ describeWithMongo(
         memberMergeModel: models.merges,
         withdrawModel: models.withdraws,
         membershipModel: models.memberships,
-        adminActivity: new AdminActivityService(models.activity),
+        adminActivity: new AdminActivityService(
+          new MongoAdminActivityAdapter(models.activity),
+        ),
         movers,
       };
     }
@@ -503,7 +506,9 @@ describeWithMongo(
               { provide: getConnectionToken(), useValue: connection },
               {
                 provide: AdminActivityService,
-                useValue: new AdminActivityService(models.activity),
+                useValue: new AdminActivityService(
+                  new MongoAdminActivityAdapter(models.activity),
+                ),
               },
             ],
           })
@@ -612,7 +617,9 @@ describeWithMongo(
             userModel: models.users,
             walletAdjustmentModel: models.adjustments,
             connection,
-            adminActivity: new AdminActivityService(models.activity),
+            adminActivity: new AdminActivityService(
+              new MongoAdminActivityAdapter(models.activity),
+            ),
           },
           {
             userId: BEN.toHexString(),
