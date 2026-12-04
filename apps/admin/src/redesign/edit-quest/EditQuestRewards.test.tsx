@@ -10,6 +10,7 @@ import { QueryClientProvider, onlineManager } from "@tanstack/react-query";
 import {
   act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -305,6 +306,11 @@ afterEach(() => {
 
 describe("EditQuestPage: Rewards, the stored prizes", () => {
   it("reads the ranks, the payout on the Bangkok clock and the prize pool", async () => {
+    // A stored moment unlike the end date plus 7 days (07/03/2030 23:59), so
+    // the shown payout can only come from the server (#7489 review).
+    api.list.mockResolvedValue([
+      quest({ reward_distribution_scheduled_at: "2030-03-09T05:30:00.000Z" }),
+    ]);
     renderPage();
     const form = await openForm();
     expect(amountBox(form, 1).value).toBe("5000");
@@ -322,8 +328,8 @@ describe("EditQuestPage: Rewards, the stored prizes", () => {
       ).value,
     ).toBe("7");
     // The server's stored payout moment, read on the Bangkok clock.
-    expect(within(form).getByText("07/03/2030")).toBeTruthy();
-    expect(within(form).getByText("23:59")).toBeTruthy();
+    expect(within(form).getByText("09/03/2030")).toBeTruthy();
+    expect(within(form).getByText("12:30")).toBeTruthy();
     expect(within(form).getByText("Scheduled")).toBeTruthy();
     expect(within(form).getByText("9,500.00 THB")).toBeTruthy();
     expect(saveRewards(form).disabled).toBe(true);
@@ -769,6 +775,10 @@ describe("EditQuestPage: Rewards, Save", () => {
     ).toHaveLength(1);
     // Reloading again cannot change a refusal (#7489 review).
     expect(within(form).queryByRole("button", { name: "Reload" })).toBeNull();
+    // The conflict itself stays: a refused read settles nothing (#7489 review).
+    expect(
+      within(form).getByText(/Quest reward configuration changed\./),
+    ).toBeTruthy();
     expect(document.activeElement).toBe(refusal);
     expect(api.saveRewards).toHaveBeenCalledTimes(1);
   });
@@ -1135,8 +1145,9 @@ describe("EditQuestPage: Rewards, review round 5", () => {
     expect(api.saveRewards).toHaveBeenCalledTimes(1);
   });
 
-  it("given the quest started while the page was open > Save asks first, on the clock of the click", async () => {
+  it("given the quest started while the page was open > Save waits for a read sent after the start, then asks first", async () => {
     api.list.mockResolvedValue([quest(SOON)]);
+    api.saveRewards.mockReturnValue(new Promise(() => {}));
     renderPage();
     const form = await openForm();
     await userEvent.click(
@@ -1144,18 +1155,70 @@ describe("EditQuestPage: Rewards, review round 5", () => {
     );
     await typeAmount(form, 4, "500");
     const reads = api.effective.mock.calls.length;
+    // The read the start brings is held open (#7489 review).
+    const afterStart = deferred<QuestEffectiveTasksResponse>();
+    api.effective.mockReturnValueOnce(afterStart.promise);
     vi.setSystemTime(AFTER_START);
     await userEvent.click(saveRewards(form));
-    expect(await screen.findByRole("dialog")).toBeTruthy();
-    expect(api.saveRewards).not.toHaveBeenCalled();
     // The click moved the step on, so it reads the capabilities the start
     // timer would have read (#7489 review).
     await waitFor(() =>
       expect(api.effective.mock.calls.length).toBeGreaterThan(reads),
     );
+    const reading = await within(form).findByText(
+      /start or end has just passed, so what it allows is being read again/,
+    );
+    await waitFor(() => expect(document.activeElement).toBe(reading));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(saveOff(form)).toBe(true);
+    // Pressing Save again, by keyboard, cannot send while the read is out.
+    fireEvent.submit(form);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.saveRewards).not.toHaveBeenCalled();
+
+    afterStart.resolve(caps(RUNNING_CAPS));
+    await waitFor(() => expect(saveOff(form)).toBe(false));
+    expect(within(form).queryByText(/is being read again/)).toBeNull();
+    expect(document.activeElement).toBe(saveRewards(form));
+    await userEvent.click(saveRewards(form));
+    const ask = await screen.findByRole("dialog");
+    expect(api.saveRewards).not.toHaveBeenCalled();
+    await userEvent.click(
+      within(ask).getByRole("button", { name: "Save rewards" }),
+    );
+    await waitFor(() => expect(api.saveRewards).toHaveBeenCalledTimes(1));
   });
 
-  it("given the quest ended while the page was open > Save sends nothing", async () => {
+  it("given a save with no clear answer and the quest starts > Try again waits for a read sent after the start", async () => {
+    api.list.mockResolvedValue([quest(SOON)]);
+    api.saveRewards
+      .mockRejectedValueOnce(new Error("timeout of 30000ms exceeded"))
+      .mockReturnValue(new Promise(() => {}));
+    renderPage();
+    const form = await openForm();
+    await userEvent.click(
+      within(form).getByRole("button", { name: "Add a rank" }),
+    );
+    await typeAmount(form, 4, "500");
+    await userEvent.click(saveRewards(form));
+    const again = await within(form).findByRole("button", {
+      name: /try again/i,
+    });
+    expect(api.saveRewards).toHaveBeenCalledTimes(1);
+    const afterStart = deferred<QuestEffectiveTasksResponse>();
+    api.effective.mockReturnValueOnce(afterStart.promise);
+    vi.setSystemTime(AFTER_START);
+    await userEvent.click(again);
+    await within(form).findByText(/is being read again/);
+    expect(api.saveRewards).toHaveBeenCalledTimes(1);
+    afterStart.resolve(caps(RUNNING_CAPS));
+    await waitFor(() =>
+      expect(within(form).queryByText(/is being read again/)).toBeNull(),
+    );
+    expect(api.saveRewards).toHaveBeenCalledTimes(1);
+  });
+
+  it("given the quest ended while the page was open > Save sends nothing, and the ended notice takes focus", async () => {
     api.list.mockResolvedValue([
       quest({ ...SOON, start_date: "2026-12-01T00:00:00.000Z" }),
     ]);
@@ -1170,6 +1233,31 @@ describe("EditQuestPage: Rewards, review round 5", () => {
     await userEvent.click(saveRewards(form));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(api.saveRewards).not.toHaveBeenCalled();
+    const ended = await within(form).findByText(/This quest has ended/);
+    await waitFor(() => expect(document.activeElement).toBe(ended));
+  });
+
+  it("given the ask is open and the quest ends under it > its Save sends nothing, and the ended notice takes focus", async () => {
+    api.list.mockResolvedValue([
+      quest({ ...SOON, start_date: "2026-12-01T00:00:00.000Z" }),
+    ]);
+    api.effective.mockResolvedValue(caps(RUNNING_CAPS));
+    renderPage();
+    const form = await openForm();
+    await userEvent.click(
+      within(form).getByRole("button", { name: "Add a rank" }),
+    );
+    await typeAmount(form, 4, "500");
+    await userEvent.click(saveRewards(form));
+    const ask = await screen.findByRole("dialog");
+    vi.setSystemTime(AFTER_END);
+    await userEvent.click(
+      within(ask).getByRole("button", { name: "Save rewards" }),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.saveRewards).not.toHaveBeenCalled();
+    const ended = await within(form).findByText(/This quest has ended/);
+    await waitFor(() => expect(document.activeElement).toBe(ended));
   });
 
   it("given a country Super Admin > reads the rewards, never saves them", async () => {

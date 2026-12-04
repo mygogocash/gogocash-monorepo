@@ -138,7 +138,7 @@ export default function EditQuestRewardsStep({
   // that read once, for every step).
   const needsRead = useNeedsRead(quest._id);
   const [focusOn, setFocusOn] = useState<
-    "done" | "checked" | "stale" | "refused" | null
+    "done" | "checked" | "stale" | "refused" | "stage" | "reading" | null
   >(null);
   // A Check or Reload read the server refused (403): trying it again cannot
   // change the answer, so there is no Check or Reload, and the save stays
@@ -158,6 +158,12 @@ export default function EditQuestRewardsStep({
   const doneRef = useRef<HTMLDivElement>(null);
   const checkedRef = useRef<HTMLDivElement>(null);
   const staleRef = useRef<HTMLParagraphElement>(null);
+  // The ended or frozen notice: a Save pressed as the quest ends lands here
+  // (#7489 review).
+  const stageRef = useRef<HTMLDivElement>(null);
+  // The line that says the quest is read again after its start or end.
+  const readingRef = useRef<HTMLParagraphElement>(null);
+  const saveButtonRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (focusOn === null) return;
     const target = {
@@ -165,6 +171,8 @@ export default function EditQuestRewardsStep({
       checked: checkedRef,
       stale: staleRef,
       refused: refusedRef,
+      stage: stageRef,
+      reading: readingRef,
     }[focusOn].current;
     // The stale line can arrive a render later, with the list read.
     if (!target) return;
@@ -175,6 +183,30 @@ export default function EditQuestRewardsStep({
   // The step moves on at the quest's start and end on its own: the saved
   // ranks lock at the start, and what the quest allows is read again then.
   const [nowMs, setNowMs] = useState(() => Date.now());
+  // When the step last saw the quest start or end. Writes wait until a
+  // capabilities read sent after it has answered: the ones held now were
+  // read before it (#7489 review). Marking it re-reads the capabilities,
+  // which cancels a read still out from before, so the first answer to land
+  // after it comes from a read sent after it. A read that fails keeps the
+  // writes shut, and the page then shows the error.
+  const [crossedAt, setCrossedAt] = useState<number | null>(null);
+  const capsKey = questEffectiveTasksQueryKey(quest._id);
+  const capsReadAt = queryClient.getQueryState(capsKey)?.dataUpdatedAt ?? 0;
+  const stageReadPending = crossedAt !== null && capsReadAt < crossedAt;
+  // The reading line goes when the answer lands: focus it held moves on to
+  // Save, never to the page body.
+  const readingHadFocus = useRef(false);
+  useEffect(() => {
+    if (stageReadPending) {
+      readingHadFocus.current =
+        readingRef.current !== null &&
+        document.activeElement === readingRef.current;
+      return;
+    }
+    if (!readingHadFocus.current) return;
+    readingHadFocus.current = false;
+    (saveButtonRef.current ?? stageRef.current)?.focus();
+  });
   const nextChange = nextStageChangeAt(quest, nowMs);
   useEffect(() => {
     if (nextChange === null) return;
@@ -183,6 +215,7 @@ export default function EditQuestRewardsStep({
       const now = Date.now();
       setNowMs(now);
       if (now >= nextChange) {
+        setCrossedAt(now);
         void queryClient.invalidateQueries({
           queryKey: questEffectiveTasksQueryKey(quest._id),
         });
@@ -322,7 +355,12 @@ export default function EditQuestRewardsStep({
       describeError(save.error, { op: "write" }).kind,
     );
   const locked =
-    writing || held !== null || needsRead || checking || waitingRetry;
+    writing ||
+    held !== null ||
+    needsRead ||
+    checking ||
+    waitingRetry ||
+    stageReadPending;
   const off = !editable || locks.all || locked;
 
   /**
@@ -335,6 +373,7 @@ export default function EditQuestRewardsStep({
     const current = withServerStage(rewardsLocks(quest, capabilities, now));
     if (current.stage !== locks.stage) {
       setNowMs(now);
+      setCrossedAt(now);
       // Moving nowMs re-aims the timer, which drops the read the start or
       // end would have made: make it here instead (#7489 review).
       void queryClient.invalidateQueries({
@@ -389,7 +428,18 @@ export default function EditQuestRewardsStep({
     if (!editable || locks.all || locked || stale || onRefusedCopy || !changed)
       return;
     const current = locksNow();
-    if (current.all) return;
+    // The quest ended or froze at the click: nothing is sent, and the
+    // notice that says why takes focus (#7489 review).
+    if (current.all) {
+      setFocusOn("stage");
+      return;
+    }
+    // It started at the click: what it allows now is read first, and Save
+    // waits for that answer (#7489 review).
+    if (current.stage !== locks.stage) {
+      setFocusOn("reading");
+      return;
+    }
     setAttempted(true);
     const rankProblem = lockedRankProblem(draft, base, current.ranks);
     const first = rankProblem ?? problems[0];
@@ -445,6 +495,10 @@ export default function EditQuestRewardsStep({
         save.variables !== undefined &&
         questMoved(save.variables.base, quest)) ||
       !again ||
+      // A start or end passed: nothing goes until a read sent after it has
+      // answered (#7489 review).
+      stageReadPending ||
+      current.stage !== locks.stage ||
       current.all ||
       lockedRankProblem(again.draft, again.base, current.ranks) !== null;
     if (blocked) {
@@ -462,13 +516,24 @@ export default function EditQuestRewardsStep({
   function confirmLive() {
     if (!editable || locked || stale || !changed) {
       setAsking(false);
+      if (stageReadPending) setFocusOn("reading");
       return;
     }
     const current = locksNow();
-    const rankProblem = current.all
-      ? null
-      : lockedRankProblem(draft, base, current.ranks);
-    if (current.all || rankProblem) {
+    if (current.all) {
+      setAsking(false);
+      setFocusOn("stage");
+      return;
+    }
+    // A start or end passed while the ask was open: the save waits for a
+    // read of what the quest allows now (#7489 review).
+    if (current.stage !== locks.stage) {
+      setAsking(false);
+      setFocusOn("reading");
+      return;
+    }
+    const rankProblem = lockedRankProblem(draft, base, current.ranks);
+    if (rankProblem) {
       setAsking(false);
       setAttempted(true);
       document.getElementById(`${idBase}-list`)?.focus();
@@ -637,14 +702,25 @@ export default function EditQuestRewardsStep({
               </Notice>
             ) : null}
           </div>
+          {editable && stageReadPending && !locks.all ? (
+            <p
+              ref={readingRef}
+              tabIndex={-1}
+              role="status"
+              className="text-ggc-body text-ggc-ink m-0"
+            >
+              The quest's start or end has just passed, so what it allows is
+              being read again. Save opens when the answer comes back.
+            </p>
+          ) : null}
           {editable && locks.stage === "ended" ? (
-            <Notice tone="rule">
+            <Notice ref={stageRef} tabIndex={-1} tone="rule">
               This quest has ended, so its rewards are paid from the final
               standings and can no longer change.
             </Notice>
           ) : null}
           {editable && locks.stage === "frozen" ? (
-            <Notice tone="rule">
+            <Notice ref={stageRef} tabIndex={-1} tone="rule">
               {frozenWords(capabilities?.freeze_reason, revisionsEnabled, true)}
             </Notice>
           ) : null}
@@ -892,6 +968,7 @@ export default function EditQuestRewardsStep({
         {editable ? (
           <div className="border-ggc-line flex flex-wrap items-center justify-end gap-2 border-t pt-4">
             <Button
+              ref={saveButtonRef}
               type="submit"
               variant="primary"
               disabled={
