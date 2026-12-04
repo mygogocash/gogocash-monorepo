@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/check"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "116",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"74-mX4eJMoFhanjnOWeLbLY/Oo4Vq0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-11-15T06:54:00.000Z",
+      "path": "/withdraw/check"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find feerates {\"find\":\"feerates\",\"filter\":{},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640522000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "find walletadjustments {\"find\":\"walletadjustments\",\"filter\":{\"user_id\":{\"$oid\":\"640522000000000000000001\"}}}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"640522000000000000000001\"},\"mycashback_id\":[],\"status\":{\"$in\":[\"pending\",\"awaiting_payout_details\",\"approved\",\"paid\",\"completed\"]}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0}}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/check -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "fx": [],
+    "outside": []
+  }
+}

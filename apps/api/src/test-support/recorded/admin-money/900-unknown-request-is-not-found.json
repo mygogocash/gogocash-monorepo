@@ -1,0 +1,67 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-request-withdraw",
+    "body": {
+      "id": "6405031a0200000000000063",
+      "status": "rejected",
+      "rejection_reason": "x"
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "139",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8b-HEy+b0GAvAxhn0feO2aVifsDmv8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Withdrawal request not found.",
+      "timestamp": "2026-11-15T20:00:00.000Z",
+      "path": "/admin/update-request-withdraw"
+    }
+  },
+  "effects": {
+    "wire": [
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$oid\":\"6405031a0200000000000063\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true,\"autocommit\":false,\"startTransaction\":true}"
+    ],
+    "ordered": [
+      {
+        "op": "find",
+        "collection": "withdraws",
+        "filter": {
+          "_id": {
+            "$oid": "6405031a0200000000000063"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "return_reason": 0,
+          "return_evidence_file": 0
+        },
+        "session": "starts a transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "rows": {},
+    "activity": [],
+    "media": [],
+    "outside": [],
+    "fx": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/update-request-withdraw -> 404: Withdrawal request not found.",
+          "NotFoundException: Withdrawal request not found."
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

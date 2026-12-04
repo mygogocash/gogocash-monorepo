@@ -1204,4 +1204,127 @@ describe('MongoPolicyAggregateAdapter: the calls it sends (#6462 Part 12)', () =
       expect(mongoSessionOf(tx)).toBe(session);
     });
   });
+
+  describe('the save upload (#6462 Part 12C)', () => {
+    const ASSET = {
+      provider: 'r2',
+      ownership: 'command-owned',
+      owner_key: FENCE.request_key,
+      owner_attempt_token: FENCE.attempt_token,
+      url: 'https://media.example/b.png',
+      bucket: 'media',
+      object_key: 'k/b.png',
+      sha256: 'b'.repeat(64),
+      original_name: 'b.png',
+    };
+
+    it('planUpload sends the fenced processing filter with no media, $set the asset as given, planned and the lease, after, in the session', async () => {
+      const { adapter, calls } = harness({
+        'PolicyLifecycleCommand.findOneAndUpdate': { _id: ROW_ID },
+      });
+
+      expect(
+        await adapter.planUpload(
+          FENCE,
+          { asset: ASSET, lease_expires_at: LEASE },
+          tx,
+        ),
+      ).toEqual({ _id: ROW_ID.toHexString() });
+
+      expect(wire(calls)).toBe(
+        wire([
+          update(
+            {
+              ...FENCE,
+              status: 'processing',
+              'planned_asset.object_key': { $exists: false },
+              upload_state: { $exists: false },
+            },
+            {
+              $set: {
+                planned_asset: ASSET,
+                upload_state: 'planned',
+                lease_expires_at: LEASE,
+              },
+            },
+            { returnDocument: 'after', session },
+          ),
+        ]),
+      );
+      expect(
+        (calls[0].args[1] as { $set: Record<string, unknown> }).$set,
+      ).toEqual({
+        planned_asset: ASSET,
+        upload_state: 'planned',
+        lease_expires_at: LEASE,
+      });
+      expect((calls[0].args[2] as { session: unknown }).session).toBe(session);
+    });
+
+    it('confirmUpload sends the fenced processing filter with the planned object key, $set confirmed and the lease, after, in the session', async () => {
+      const { adapter, calls } = harness({
+        'PolicyLifecycleCommand.findOneAndUpdate': { _id: ROW_ID },
+      });
+
+      expect(
+        await adapter.confirmUpload(
+          FENCE,
+          { object_key: 'k/b.png' },
+          LEASE,
+          tx,
+        ),
+      ).toEqual({ _id: ROW_ID.toHexString() });
+
+      expect(wire(calls)).toBe(
+        wire([
+          update(
+            {
+              ...FENCE,
+              status: 'processing',
+              upload_state: 'planned',
+              'planned_asset.object_key': 'k/b.png',
+            },
+            { $set: { upload_state: 'confirmed', lease_expires_at: LEASE } },
+            { returnDocument: 'after', session },
+          ),
+        ]),
+      );
+      expect((calls[0].args[2] as { session: unknown }).session).toBe(session);
+    });
+
+    it('both answer null when no command matched, and leave a store failure, a duplicate included, as the store threw it with the token alive', async () => {
+      const none = harness().adapter;
+      expect(
+        await none.planUpload(
+          FENCE,
+          { asset: ASSET, lease_expires_at: LEASE },
+          tx,
+        ),
+      ).toBeNull();
+      expect(
+        await none.confirmUpload(FENCE, { object_key: 'k/b.png' }, LEASE, tx),
+      ).toBeNull();
+
+      const down = Object.assign(new Error('store down'), { code: 6 });
+      const duplicate = Object.assign(new Error('E11000 duplicate key'), {
+        code: 11000,
+      });
+      for (const failure of [down, duplicate]) {
+        const { adapter } = harness({
+          'PolicyLifecycleCommand.findOneAndUpdate': failure,
+        });
+        await expect(
+          adapter.planUpload(
+            FENCE,
+            { asset: ASSET, lease_expires_at: LEASE },
+            tx,
+          ),
+        ).rejects.toBe(failure);
+        await expect(
+          adapter.confirmUpload(FENCE, { object_key: 'k/b.png' }, LEASE, tx),
+        ).rejects.toBe(failure);
+      }
+      expect(mongoSessionOf(tx)).toBe(session);
+    });
+  });
 });

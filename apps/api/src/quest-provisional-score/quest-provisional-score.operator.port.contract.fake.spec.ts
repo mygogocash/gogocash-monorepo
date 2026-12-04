@@ -1,3 +1,4 @@
+import { Types } from 'mongoose';
 import { mongoTokenFor } from 'src/data-access/transaction.mongo.adapter';
 
 import { MongoQuestProvisionalScoreOperatorAdapter } from './quest-provisional-score.operator.mongo.adapter';
@@ -12,6 +13,41 @@ import {
 
 type Row = Record<string, unknown>;
 const store = new FakeQuestScoreStore();
+
+/** A Mongoose query chain over one stand-in collection, as the adapter builds it. */
+function chain(
+  source: FakeQuestScoreStore,
+  name: 'quests' | 'conversions',
+  filter: Row,
+  single: boolean,
+) {
+  let fields: string | undefined;
+  let order: unknown;
+  let session: unknown;
+  const query = {
+    select(value: string) {
+      fields = value;
+      return query;
+    },
+    sort(value: unknown) {
+      order = value;
+      return query;
+    },
+    session(value: unknown) {
+      session = value;
+      return query;
+    },
+    lean() {
+      const model = source.model(name);
+      const read = single
+        ? model.findOne(filter, fields, { session })
+        : model.find(filter, fields, { session });
+      if (order !== undefined) read.sort(order);
+      return read.lean();
+    },
+  };
+  return query;
+}
 
 function adapter(source: FakeQuestScoreStore) {
   const connection = {
@@ -55,9 +91,27 @@ function adapter(source: FakeQuestScoreStore) {
       };
     },
   };
+  const quests = {
+    findById(value: unknown) {
+      // Mongoose casts the text of an ObjectId and refuses any other text.
+      const cast =
+        typeof value === 'string' ? new Types.ObjectId(value) : value;
+      return chain(source, 'quests', { _id: cast }, true);
+    },
+    findOne(filter: Row) {
+      return chain(source, 'quests', filter, true);
+    },
+  };
+  const conversions = {
+    find(filter: Row) {
+      return chain(source, 'conversions', filter, false);
+    },
+  };
   return new MongoQuestProvisionalScoreOperatorAdapter(
     connection as never,
     projections as never,
+    quests as never,
+    conversions as never,
   );
 }
 
@@ -89,6 +143,8 @@ describeOperatorEvidenceContract('stand-in', () => ({
     offline.fail('users');
     offline.fail('offers');
     offline.fail('projections');
+    offline.fail('quests');
+    offline.fail('conversions');
     return adapter(offline);
   },
   isStoreFailure: (error) =>

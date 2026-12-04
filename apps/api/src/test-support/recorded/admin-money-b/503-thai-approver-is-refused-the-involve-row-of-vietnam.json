@@ -1,0 +1,71 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-conversion/5102"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "154",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9a-SiRzpedmj6s0plBFrnZosnRqbA4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This record is outside your assigned markets.",
+      "timestamp": "2026-11-15T13:23:00.000Z",
+      "path": "/admin/update-conversion/5102"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "conversion_id": 5102,
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "market": 1,
+          "_id": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "calls": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/update-conversion/5102 -> 403: This record is outside your assigned markets.",
+          "ForbiddenException: This record is outside your assigned markets."
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

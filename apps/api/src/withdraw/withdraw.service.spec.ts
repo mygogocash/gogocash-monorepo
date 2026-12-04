@@ -69,6 +69,7 @@ import { GoGoPassIndexReadinessService } from 'src/customer-billing/gogopass-ind
 import { resolveMarketAvailability } from '@gogocash/contracts';
 import { MarketAvailabilityService } from 'src/market-availability/market-availability.service';
 import { ReauthProofService } from 'src/auth/reauth-proof.service';
+import { MongoReauthProofAdapter } from 'src/auth/reauth-proof.mongo.adapter';
 import { QuestPrizeConfirmationService } from 'src/quest-provisional-score/quest-prize-confirmation.service';
 import {
   RewardKeyRefusal,
@@ -343,7 +344,9 @@ async function buildService(): Promise<Mocks> {
   // route's proof checks run as they do in production.
   const rewardKeys = fakeRewardKeyStore();
   const reauthProofModel = makeReauthProofModel();
-  const reauthProofs = new ReauthProofService(reauthProofModel as never);
+  const reauthProofs = new ReauthProofService(
+    new MongoReauthProofAdapter(reauthProofModel as never),
+  );
   const prizeConfirmation = {
     check: jest.fn().mockResolvedValue({ confirmed: true }),
   };

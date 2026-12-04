@@ -3,6 +3,7 @@ import { Types } from 'mongoose';
 import { hashAnalyticsId } from 'src/analytics/actor-key';
 
 import { QuestConversionLifecycleService } from './conversion-lifecycle.service';
+import { MongoConversionLifecycleAdapter } from './conversion-lifecycle.mongo.adapter';
 import { merchantOrderClaim } from './merchant-order-claim';
 
 describe('QuestConversionLifecycleService', () => {
@@ -98,6 +99,7 @@ describe('QuestConversionLifecycleService', () => {
     const service = new QuestConversionLifecycleService(
       connection as never,
       conversionModel as never,
+      new MongoConversionLifecycleAdapter(conversionModel as never),
       transitionModel as never,
       quarantineModel as never,
       outboxModel as never,

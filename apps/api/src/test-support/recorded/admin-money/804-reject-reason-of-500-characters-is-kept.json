@@ -1,0 +1,271 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-request-withdraw",
+    "body": {
+      "id": "6405031a0200000000000018",
+      "status": "rejected",
+      "rejection_reason": " rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr "
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1109",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"455-JwLRF7K08SdDcWQB+pDOAJrpucI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "conversion_id": [],
+      "mycashback_id": [],
+      "mycashback_voided_at": null,
+      "mycashback_void_reason": null,
+      "chain_record_attempts": 0,
+      "flagged": false,
+      "payout_correction_fields": [],
+      "withdraw_mode": "auto",
+      "_id": "6405031a0200000000000018",
+      "user_id": "6405031a0100000000000001",
+      "method": "bank_transfer",
+      "status": "rejected",
+      "amount_total": 100,
+      "amount_net": 99,
+      "percent_fee": 1,
+      "withdraw_fee_final": 1,
+      "currency": "THB",
+      "bank_name": "Kasikornbank",
+      "account_number": "000-0-000024",
+      "account_name": "Synthetic Account 24",
+      "market": "TH",
+      "createdAt": "2026-11-02T05:00:00.000Z",
+      "updatedAt": "2026-11-15T18:24:00.000Z",
+      "rejection_reason": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr"
+    }
+  },
+  "effects": {
+    "wire": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"6405031a0100000000000001\"}},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$oid\":\"6405031a0200000000000018\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true,\"autocommit\":false,\"startTransaction\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"parent_withdraw_id\":{\"$oid\":\"6405031a0200000000000018\"},\"mycashback_voided_at\":null},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"autocommit\":false}",
+      "findAndModify gogopass_benefit_redemptions {\"findAndModify\":\"gogopass_benefit_redemptions\",\"query\":{\"withdraw_id\":{\"$oid\":\"6405031a0200000000000018\"}},\"remove\":true,\"new\":false,\"upsert\":false,\"autocommit\":false}",
+      "findAndModify withdraws {\"findAndModify\":\"withdraws\",\"query\":{\"_id\":{\"$oid\":\"6405031a0200000000000018\"},\"status\":\"pending\"},\"remove\":false,\"new\":true,\"upsert\":false,\"fields\":{\"return_reason\":0,\"return_evidence_file\":0},\"update\":{\"$set\":{\"status\":\"rejected\",\"rejection_reason\":\"rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\",\"updatedAt\":{\"$date\":\"2026-11-15T18:24:00.000Z\"}}},\"autocommit\":false}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2026-11-15T18:24:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"withdraw.status_changed\",\"entity_type\":\"withdraw\",\"entity_id\":\"6405031a0200000000000018\",\"summary\":\"Withdraw status pending <U+2192> rejected\",\"metadata\":{\"from\":\"pending\",\"to\":\"rejected\",\"amount_net\":99,\"companion_status_changes\":0},\"_id\":{\"$oid\":\"6af9f8c00305060402000001\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}",
+      "update withdraws {\"update\":\"withdraws\",\"updates\":[{\"q\":{\"parent_withdraw_id\":{\"$oid\":\"6405031a0200000000000018\"},\"mycashback_voided_at\":null,\"status\":\"pending\"},\"u\":{\"$set\":{\"status\":\"rejected\",\"updatedAt\":{\"$date\":\"2026-11-15T18:24:00.000Z\"}}},\"multi\":true}],\"ordered\":true,\"autocommit\":false}"
+    ],
+    "ordered": [
+      {
+        "op": "find",
+        "collection": "withdraws",
+        "filter": {
+          "_id": {
+            "$oid": "6405031a0200000000000018"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "return_reason": 0,
+          "return_evidence_file": 0
+        },
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "6405031a0100000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "withdraws",
+        "filter": {
+          "parent_withdraw_id": {
+            "$oid": "6405031a0200000000000018"
+          },
+          "mycashback_voided_at": null
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "return_reason": 0,
+          "return_evidence_file": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "withdraws",
+        "filter": {
+          "_id": {
+            "$oid": "6405031a0200000000000018"
+          },
+          "status": "pending"
+        },
+        "update": {
+          "$set": {
+            "status": "rejected",
+            "rejection_reason": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+            "updatedAt": {
+              "$date": "2026-11-15T18:24:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "update",
+        "collection": "withdraws",
+        "filter": {
+          "parent_withdraw_id": {
+            "$oid": "6405031a0200000000000018"
+          },
+          "mycashback_voided_at": null,
+          "status": "pending"
+        },
+        "update": {
+          "$set": {
+            "status": "rejected",
+            "updatedAt": {
+              "$date": "2026-11-15T18:24:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "gogopass_benefit_redemptions",
+        "filter": {
+          "withdraw_id": {
+            "$oid": "6405031a0200000000000018"
+          }
+        },
+        "upsert": false,
+        "new": false,
+        "session": "in the transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T18:24:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "withdraw.status_changed",
+          "entity_type": "withdraw",
+          "entity_id": "6405031a0200000000000018",
+          "summary": "Withdraw status pending <U+2192> rejected",
+          "metadata": {
+            "from": "pending",
+            "to": "rejected",
+            "amount_net": 99,
+            "companion_status_changes": 0
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ],
+    "rows": {
+      "withdraws": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6405031a0200000000000018"
+            },
+            "account_name": "Synthetic Account 24",
+            "account_number": "000-0-000024",
+            "amount_net": 99,
+            "amount_total": 100,
+            "bank_name": "Kasikornbank",
+            "createdAt": {
+              "$date": "2026-11-02T05:00:00.000Z"
+            },
+            "currency": "THB",
+            "market": "TH",
+            "method": "bank_transfer",
+            "percent_fee": 1,
+            "rejection_reason": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+            "status": "rejected",
+            "updatedAt": {
+              "$date": "2026-11-15T18:24:00.000Z"
+            },
+            "user_id": {
+              "$oid": "6405031a0100000000000001"
+            },
+            "withdraw_fee_final": 1
+          }
+        }
+      ]
+    },
+    "activity": [
+      {
+        "occurred_at": "2026-11-15T18:24:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "withdraw.status_changed",
+        "entity_type": "withdraw",
+        "entity_id": "6405031a0200000000000018",
+        "summary": "Withdraw status pending → rejected",
+        "metadata": {
+          "from": "pending",
+          "to": "rejected",
+          "amount_net": 99,
+          "companion_status_changes": 0
+        }
+      }
+    ],
+    "media": [],
+    "outside": [
+      [
+        "analytics.capture",
+        "withdraw_failed",
+        {
+          "userId": "6405031a0100000000000001",
+          "platform": "api"
+        },
+        {
+          "failure_reason": "admin_rejected",
+          "amount_band": "0-100"
+        }
+      ],
+      [
+        "notifications.dispatch",
+        {
+          "userId": "6405031a0100000000000001",
+          "event": "withdrawal.rejected",
+          "occurrenceId": "6405031a0200000000000018",
+          "vars": {
+            "amount": "99.00",
+            "currency": "THB",
+            "method": "bank_transfer",
+            "reference": "6405031a0200000000000018"
+          }
+        }
+      ]
+    ],
+    "fx": [],
+    "logs": [],
+    "failures": []
+  }
+}

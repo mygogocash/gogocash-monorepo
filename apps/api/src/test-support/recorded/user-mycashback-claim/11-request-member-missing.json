@@ -1,0 +1,45 @@
+{
+  "call": {
+    "service": "MyCashbackClaimService",
+    "method": "requestEmailClaim",
+    "gate": "lifted"
+  },
+  "output": {
+    "error": {
+      "name": "NotFoundException",
+      "message": "User not found",
+      "status": 404,
+      "response": {
+        "message": "User not found",
+        "error": "Not Found",
+        "statusCode": 404
+      }
+    }
+  },
+  "effects": {
+    "codeRows": [],
+    "memberRows": [],
+    "accountRows": [],
+    "emails": [],
+    "codeHashes": [],
+    "phoneTokens": [],
+    "warnings": [],
+    "errors": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "6650000000000000000a0009"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      }
+    ]
+  }
+}

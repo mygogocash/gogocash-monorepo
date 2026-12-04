@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 
+import { MongoAdminActivityAdapter } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -84,7 +85,7 @@ suite('The payouts hold and its reason on a real replica set (#3960)', () => {
     service = new ReferralProgrammeService(
       feeRateModel,
       programmeModel,
-      new AdminActivityService(activityModel),
+      new AdminActivityService(new MongoAdminActivityAdapter(activityModel)),
     );
   });
 

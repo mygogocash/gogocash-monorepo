@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/conversion-all/export?page=2"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "154",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9a-nWFJXAyWzvNm/AB/IQfrrFlmoB8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "property page should not exist",
+      "timestamp": "2026-11-15T15:09:00.000Z",
+      "path": "/admin/conversion-all/export?page=[redacted]"
+    }
+  },
+  "effects": {
+    "wire": [],
+    "ordered": "not kept: a read route starts its reads together",
+    "rows": {},
+    "activity": [],
+    "media": [],
+    "outside": [],
+    "fx": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/conversion-all/export?page=[redacted] -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

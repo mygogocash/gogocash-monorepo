@@ -44,6 +44,7 @@ import { AnalyticsService } from 'src/analytics/analytics.service';
 import { buildReferralSignupAttachedHook } from 'src/analytics/referral-analytics.hooks';
 import { NotificationService } from 'src/notification/notification.service';
 import { buildReferralFriendJoinedNotifyHook } from 'src/notification/reward-notify.hooks';
+import { CONVERSION_LIFECYCLE_PORT_PROVIDER } from './conversion-lifecycle.mongo.adapter';
 import { QuestConversionLifecycleService } from './conversion-lifecycle.service';
 import {
   DefaultQuestFxRateProvider,
@@ -187,6 +188,7 @@ import { QuestOutboxDataModule } from './quest-outbox-data.module';
     QuestRevisionFenceService,
     ACCOUNT_REGISTRATION_PORT_PROVIDER,
     AccountRegistrationService,
+    CONVERSION_LIFECYCLE_PORT_PROVIDER,
     QuestConversionLifecycleService,
     QuestEngineFailureInjectionHook,
     DefaultQuestFxRateProvider,

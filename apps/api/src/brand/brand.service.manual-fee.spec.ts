@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 
 import { BrandService } from './brand.service';
+import { MongoBrandReadAdapter } from './brand-read.mongo.adapter';
 
 /**
  * #4969 (BE-26 fee) on the brand writes that bring a partner's rate. Founder
@@ -93,6 +94,13 @@ function setup() {
     { find: jest.fn().mockReturnValue(makeLeanQuery([])) } as never,
     { assertGoLiveAllowed: jest.fn().mockResolvedValue(undefined) } as never,
     brandTermsVersionModel as never,
+    undefined, // BrandCategoryResolver
+    // #6464 Part 4: the guards read through the port, over the same models.
+    new MongoBrandReadAdapter(
+      brandModel as never,
+      offerModel as never,
+      feeRateModel as never,
+    ),
   );
   return {
     service,

@@ -28,6 +28,7 @@ import type {
 } from 'src/test-support/recorded-response';
 import { UserService } from 'src/user/user.service';
 import { JobService } from 'src/withdraw/cronjob/job.service';
+import { ADMIN_ACTIVITY_PORT_PROVIDER } from '../activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -53,6 +54,7 @@ import {
   AdminRoleRecordSchema,
 } from '../roles/admin-role.schema';
 import { AdminRoleService } from '../roles/admin-role.service';
+import { ADMIN_ROLES_PORT_PROVIDER } from '../roles/admin-roles.mongo.adapter';
 import {
   AdminInviteState,
   AdminInviteStateSchema,
@@ -287,6 +289,7 @@ const unusedDependencies = [
     AdminService,
     UserAdminService,
     AdminActivityService,
+    ADMIN_ACTIVITY_PORT_PROVIDER,
     AdminInviteService,
     AdminLoginLockout,
     AdminRoleService,
@@ -300,6 +303,8 @@ const unusedDependencies = [
     ADMIN_INVITE_PORT_PROVIDER,
     ADMIN_LOGIN_LOCKOUT_PORT_PROVIDER,
     ADMIN_SESSION_PORT_PROVIDER,
+    // #6402 Part 18: the role catalog behind its port.
+    ADMIN_ROLES_PORT_PROVIDER,
     TRANSACTION_PORT_PROVIDER,
     {
       provide: ConfigService,

@@ -31,6 +31,7 @@ import {
   requireTrimmedString,
 } from 'src/common/mongo-query';
 import { CatalogBanner } from './schemas/catalog-banner.schema';
+import { CatalogBannersPort } from './catalog-banners.port';
 import type { CatalogBannerPlacement } from './schemas/catalog-banner.schema';
 import { CatalogProduct } from './schemas/catalog-product.schema';
 import { catalogProductChanged } from './catalog-product-conflict';
@@ -63,8 +64,7 @@ type Actor = { userId?: string; email?: string };
 @Injectable()
 export class CatalogService {
   constructor(
-    @InjectModel(CatalogBanner.name)
-    private readonly bannerModel: Model<CatalogBanner>,
+    private readonly banners: CatalogBannersPort,
     @InjectModel(CatalogProduct.name)
     private readonly productModel: Model<CatalogProduct>,
     @InjectModel(Brand.name) private readonly brandModel: Model<Brand>,
@@ -88,35 +88,19 @@ export class CatalogService {
 
   async listPublishedBanners(query: ListCatalogDto = {}) {
     const now = new Date();
-    const filter: QueryFilter<CatalogBanner> = {
-      status: 'published',
-      $and: [
-        {
-          $or: [
-            { starts_at: { $exists: false } },
-            { starts_at: { $lte: now } },
-          ],
-        },
-        { $or: [{ ends_at: { $exists: false } }, { ends_at: { $gte: now } }] },
-      ],
-    };
-    if (query.placement)
-      filter.placement = this.toBannerPlacement(query.placement);
-    if (query.locale) {
-      const locale = requireOneOf(
-        query.locale,
-        ['en', 'th', 'all'] as const,
-        'locale',
-      );
-      filter.locale = { $in: ['all', locale] };
-    }
+    const placement = query.placement
+      ? this.toBannerPlacement(query.placement)
+      : undefined;
+    const locale = query.locale
+      ? requireOneOf(query.locale, ['en', 'th', 'all'] as const, 'locale')
+      : undefined;
 
-    const banners = await this.bannerModel
-      .find(mongoFilter(filter))
-      .sort({ priority: -1, createdAt: -1 })
-      .limit(Math.min(query.limit || 10, 50))
-      .lean()
-      .exec();
+    const banners = await this.banners.listPublished({
+      now,
+      placement,
+      locale,
+      limit: Math.min(query.limit || 10, 50),
+    });
     // Public, no-login route: the stored banner carries `created_by` and
     // `updated_by` (admin email) and scheduling fields, so only the
     // allowlist leaves.
@@ -184,15 +168,13 @@ export class CatalogService {
   }
 
   listAdminBanners(query: ListCatalogDto = {}) {
-    const filter: QueryFilter<CatalogBanner> = {};
-    if (query.placement)
-      filter.placement = this.toBannerPlacement(query.placement);
-    return this.bannerModel
-      .find(mongoFilter(filter))
-      .sort({ updatedAt: -1 })
-      .limit(Math.min(query.limit || 50, 100))
-      .lean()
-      .exec();
+    const placement = query.placement
+      ? this.toBannerPlacement(query.placement)
+      : undefined;
+    return this.banners.listForAdmin({
+      placement,
+      limit: Math.min(query.limit || 50, 100),
+    });
   }
 
   async createBanner(
@@ -202,7 +184,7 @@ export class CatalogService {
   ) {
     assertCanMutateGlobal(access);
     this.assertValidSchedule(dto.starts_at, dto.ends_at);
-    return this.bannerModel.create({
+    return this.banners.create({
       ...dto,
       created_by: actor?.email || actor?.userId,
       updated_by: actor?.email || actor?.userId,
@@ -220,14 +202,10 @@ export class CatalogService {
     assertCanMutateGlobal(access);
     this.assertObjectId(id);
     this.assertValidSchedule(dto.starts_at, dto.ends_at);
-    const updated = await this.bannerModel
-      .findByIdAndUpdate(
-        requireObjectId(id),
-        mongoSetUpdate(this.buildBannerSetFields(dto, actor)),
-        { returnDocument: 'after' },
-      )
-      .lean()
-      .exec();
+    const updated = await this.banners.update(
+      requireObjectId(id),
+      this.buildBannerSetFields(dto, actor),
+    );
     if (!updated) throw new NotFoundException('Banner not found');
     return updated;
   }

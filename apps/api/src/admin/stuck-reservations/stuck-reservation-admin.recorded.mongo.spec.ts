@@ -4,6 +4,7 @@ import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import mongoose, { Types, type Connection } from 'mongoose';
 
+import { ADMIN_ACTIVITY_PORT_PROVIDER } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -12,6 +13,7 @@ import {
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
+import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 import { AFFILIATE_MINT_RESERVATION_COLLECTION } from 'src/involve/schemas/affiliate-mint-reservation.schema';
 import { Deeplink, DeeplinkSchema } from 'src/involve/schemas/deeplink.schema';
 import { STUCK_RESERVATION_GRACE_MS } from 'src/ops-alert/stuck-mint-reservation-alert.service';
@@ -30,6 +32,7 @@ import { summarizeMongoCommand } from 'src/test-support/recorded-service-call';
 
 import { StuckReservationAdminController } from './stuck-reservation-admin.controller';
 import { StuckReservationAdminService } from './stuck-reservation-admin.service';
+import { STUCK_RESERVATIONS_PORT_PROVIDER } from './stuck-reservations.mongo.adapter';
 
 /**
  * #6402 Part 29: what the two stuck-reservation routes answer, which rows the
@@ -59,7 +62,14 @@ import { StuckReservationAdminService } from './stuck-reservation-admin.service'
     AdminScopeModule,
   ],
   controllers: [StuckReservationAdminController],
-  providers: [StuckReservationAdminService, AdminActivityService, RolesGuard],
+  providers: [
+    StuckReservationAdminService,
+    STUCK_RESERVATIONS_PORT_PROVIDER,
+    TRANSACTION_PORT_PROVIDER,
+    AdminActivityService,
+    ADMIN_ACTIVITY_PORT_PROVIDER,
+    RolesGuard,
+  ],
 })
 class StuckReservationRecordedModule {}
 

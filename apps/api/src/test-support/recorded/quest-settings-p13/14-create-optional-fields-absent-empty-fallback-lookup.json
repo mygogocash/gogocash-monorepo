@@ -1,0 +1,217 @@
+{
+  "call": {
+    "service": "revision",
+    "method": "createRevision",
+    "sourceId": "6403a1300000000000000001",
+    "actor": "6403a1300000000000000003",
+    "input": {
+      "request_key": "recorded-revision",
+      "expected_campaign_revision": 0,
+      "expected_config_revision": 0,
+      "start_date": "2026-12-10T00:00:00.000Z",
+      "end_date": "2026-12-20T00:00:00.000Z",
+      "reason": "Prepare a synthetic campaign"
+    }
+  },
+  "output": {
+    "resolved": {
+      "quest": {
+        "_id": {
+          "$oid": "<new revision>"
+        },
+        "__v": 0,
+        "audience": {
+          "kind": "all",
+          "tier_ids": []
+        },
+        "blocked_decisions": [
+          "legacy_points_threshold_semantics"
+        ],
+        "campaign_revision": 0,
+        "config_revision": 0,
+        "createdAt": "2026-11-30T05:14:00.000Z",
+        "end_date": "2026-12-20T00:00:00.000Z",
+        "facebook_page": "",
+        "facebook_post": "",
+        "line": "",
+        "publication_status": "draft",
+        "revision_number": 1,
+        "revision_of": "6403a1300000000000000001",
+        "revision_reason": "Prepare a synthetic campaign",
+        "revision_source_campaign_revision": 0,
+        "revision_source_config_revision": 0,
+        "reward_caps": {
+          "max_awards_per_user": null,
+          "max_referrals_per_user": null
+        },
+        "reward_distribution_delay_days": 0,
+        "reward_distribution_mode": "campaign_end",
+        "reward_distribution_scheduled_at": "2026-12-20T00:00:00.000Z",
+        "reward_model": "task_v2",
+        "reward_status": false,
+        "rewards": [],
+        "start_date": "2026-12-10T00:00:00.000Z",
+        "status": "scheduled",
+        "tasks": [],
+        "timezone": "Asia/Bangkok",
+        "updatedAt": "2026-11-30T05:14:00.000Z",
+        "banner_asset_provenance": {}
+      },
+      "revision_workflow": {
+        "workflow_enabled": true,
+        "task_v2_enabled": true,
+        "publish_ready": true,
+        "can_create_revision": false,
+        "can_publish": false,
+        "blockers": [
+          "QUEST_REVISION_PREFLIGHT_REQUIRED",
+          "QUEST_REVISION_TASKS_REQUIRED",
+          "QUEST_REVISION_REWARDS_REQUIRED",
+          "QUEST_REVISION_MEDIA_REQUIRED",
+          "QUEST_REVISION_DECISION_REQUIRED"
+        ]
+      },
+      "warnings": [
+        {
+          "code": "LEGACY_POINTS_THRESHOLD_NOT_MATERIALIZED",
+          "message": "The legacy 300-point bonus was not copied because its future business semantics are unconfirmed."
+        }
+      ],
+      "blocked_decisions": [
+        "legacy_points_threshold_semantics"
+      ]
+    }
+  },
+  "effects": {
+    "wire": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"<new revision>\"}},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403a1300000000000000001\"}},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"quest_type\":{\"$in\":[\"ggq\",null]},\"_id\":{\"$ne\":{\"$oid\":\"<new revision>\"}},\"publication_status\":{\"$ne\":\"draft\"},\"start_date\":{\"$lte\":{\"$date\":\"2026-12-20T00:00:00.000Z\"}},\"end_date\":{\"$gte\":{\"$date\":\"2026-12-10T00:00:00.000Z\"}}},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403a1300000000000000001\"}},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "transaction": "none",
+        "command": "{\"find\":\"offers\",\"filter\":{\"extra_point\":{\"$gt\":1},\"disabled\":{\"$ne\":true},\"status\":{\"$nin\":[\"pending_review\",\"rejected\"]},\"cashback_allowed\":{\"$ne\":false}},\"sort\":{\"extra_point\":-1,\"offer_name\":1,\"_id\":1},\"projection\":{\"_id\":1,\"offer_name\":1,\"offer_name_display\":1,\"logo\":1,\"logo_circle\":1,\"logo_mobile\":1,\"logo_desktop\":1,\"banner\":1,\"banner_mobile\":1,\"disabled\":1,\"status\":1,\"extra_point\":1,\"merchant_id\":1,\"brand_id\":1},\"limit\":100}"
+      },
+      {
+        "op": "aggregate",
+        "collection": "conversions",
+        "transaction": "none",
+        "command": "{\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"conversion_status\":{\"$in\":[\"approved\",\"paid\"]},\"merchant_id\":{\"$ne\":null}}},{\"$group\":{\"_id\":\"$merchant_id\",\"conversions\":{\"$sum\":1}}},{\"$sort\":{\"conversions\":-1,\"_id\":1}},{\"$limit\":25}],\"cursor\":{}}"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "transaction": "none",
+        "command": "{\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[]},\"disabled\":{\"$ne\":true},\"status\":{\"$nin\":[\"pending_review\",\"rejected\"]}},\"projection\":{\"_id\":1,\"offer_id\":1,\"merchant_id\":1}}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"$and\":[{\"$or\":[{\"campaign_revision\":0},{\"campaign_revision\":{\"$exists\":false}}]},{\"$or\":[{\"config_revision\":0},{\"config_revision\":{\"$exists\":false}}]}],\"_id\":{\"$oid\":\"6403a1300000000000000001\"},\"publication_status\":{\"$ne\":\"draft\"}},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"revision_of\":{\"$oid\":\"6403a1300000000000000001\"}},\"sort\":{\"revision_number\":-1,\"_id\":-1},\"projection\":{\"revision_number\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"quests\",\"query\":{\"_id\":{\"$oid\":\"<new revision>\"},\"revision_request_key\":\"recorded-revision\"},\"remove\":false,\"new\":true,\"upsert\":true,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2026-11-30T05:14:00.000Z\"}},\"$setOnInsert\":{\"_id\":{\"$oid\":\"<new revision>\"},\"revision_of\":{\"$oid\":\"6403a1300000000000000001\"},\"revision_source_campaign_revision\":0,\"revision_source_config_revision\":0,\"revision_reason\":\"Prepare a synthetic campaign\",\"revision_created_by\":\"6403a1300000000000000003\",\"revision_request_key\":\"recorded-revision\",\"revision_payload_hash\":\"0f4f9c89d9656b348ca508bd181ebf8b4a7d072acaf4991bc5bafd36d9efb1d6\",\"publication_status\":\"draft\",\"blocked_decisions\":[\"legacy_points_threshold_semantics\"],\"campaign_revision\":0,\"config_revision\":0,\"reward_model\":\"task_v2\",\"timezone\":\"Asia/Bangkok\",\"audience\":{\"kind\":\"all\",\"tier_ids\":[]},\"reward_caps\":{\"max_awards_per_user\":null,\"max_referrals_per_user\":null},\"start_date\":{\"$date\":\"2026-12-10T00:00:00.000Z\"},\"end_date\":{\"$date\":\"2026-12-20T00:00:00.000Z\"},\"status\":\"scheduled\",\"reward_status\":false,\"reward_distribution_mode\":\"campaign_end\",\"reward_distribution_delay_days\":0,\"reward_distribution_scheduled_at\":{\"$date\":\"2026-12-20T00:00:00.000Z\"},\"facebook_post\":\"\",\"facebook_page\":\"\",\"line\":\"\",\"banner_assets\":{},\"rewards\":[],\"tasks\":[],\"revision_number\":1,\"createdAt\":{\"$date\":\"2026-11-30T05:14:00.000Z\"},\"__v\":0}}}"
+      }
+    ],
+    "failedStoreWire": [],
+    "preflightReadRound": [],
+    "quests": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "<new revision>"
+          },
+          "revision_request_key": "recorded-revision",
+          "audience": {
+            "kind": "all",
+            "tier_ids": []
+          },
+          "banner_assets": {},
+          "blocked_decisions": [
+            "legacy_points_threshold_semantics"
+          ],
+          "campaign_revision": 0,
+          "config_revision": 0,
+          "createdAt": {
+            "$date": "2026-11-30T05:14:00.000Z"
+          },
+          "end_date": {
+            "$date": "2026-12-20T00:00:00.000Z"
+          },
+          "facebook_page": "",
+          "facebook_post": "",
+          "line": "",
+          "publication_status": "draft",
+          "revision_created_by": "6403a1300000000000000003",
+          "revision_number": 1,
+          "revision_of": {
+            "$oid": "6403a1300000000000000001"
+          },
+          "revision_payload_hash": "0f4f9c89d9656b348ca508bd181ebf8b4a7d072acaf4991bc5bafd36d9efb1d6",
+          "revision_reason": "Prepare a synthetic campaign",
+          "revision_source_campaign_revision": 0,
+          "revision_source_config_revision": 0,
+          "reward_caps": {
+            "max_awards_per_user": null,
+            "max_referrals_per_user": null
+          },
+          "reward_distribution_delay_days": 0,
+          "reward_distribution_mode": "campaign_end",
+          "reward_distribution_scheduled_at": {
+            "$date": "2026-12-20T00:00:00.000Z"
+          },
+          "reward_model": "task_v2",
+          "reward_status": false,
+          "rewards": [],
+          "start_date": {
+            "$date": "2026-12-10T00:00:00.000Z"
+          },
+          "status": "scheduled",
+          "tasks": [],
+          "timezone": "Asia/Bangkok",
+          "updatedAt": {
+            "$date": "2026-11-30T05:14:00.000Z"
+          }
+        }
+      }
+    ],
+    "activity": [],
+    "partnerRegistry": [],
+    "closeQuest": [],
+    "duplicates": [],
+    "logs": []
+  }
+}

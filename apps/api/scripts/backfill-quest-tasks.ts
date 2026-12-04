@@ -118,11 +118,18 @@ async function main() {
   }
 }
 
-main()
-  .catch((error) => {
+async function run(): Promise<void> {
+  try {
+    await main();
+  } catch (error) {
     console.error(error);
     process.exitCode = 1;
-  })
-  .finally(async () => {
+  } finally {
     await mongoose.disconnect();
-  });
+  }
+}
+
+// A failed disconnect stays fatal, as on main: its rejection is left unhandled,
+// so Node prints it and exits 1 at once, even while the driver holds sockets
+// open.
+void run();

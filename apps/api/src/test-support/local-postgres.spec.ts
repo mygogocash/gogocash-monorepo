@@ -345,7 +345,7 @@ describe('an address the driver cannot use', () => {
         }),
         await failureOf(() => pool.query('SELECT 1')),
         await failureOfCallback((callback) => {
-          pool.query('SELECT 1', callback as never);
+          pool.query('SELECT 1', callback);
         }),
         await failureOf(() => server.createSchema('one')),
         await failureOf(() => server.stop()),

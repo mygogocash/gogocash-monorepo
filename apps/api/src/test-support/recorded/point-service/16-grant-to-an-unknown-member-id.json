@@ -1,0 +1,53 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/point/admin-create-point",
+    "body": {
+      "point_name": "Welcome bonus",
+      "point_amount": 100,
+      "user": "64030b000000000000000099"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "132",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"84-7mIGMTOvRMhJd2tykmM/FkqSoQU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "That member does not exist.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/point/admin-create-point"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "64030b000000000000000099"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        },
+        "inTransaction": false
+      }
+    ],
+    "points": [],
+    "users": [],
+    "admin_activity_events": [],
+    "AnalyticsService.capture": [],
+    "QuestProvisionalScoreService.refreshPointDerivedProjection": [],
+    "errors": [
+      "POST /point/admin-create-point -> 400: That member does not exist."
+    ]
+  }
+}

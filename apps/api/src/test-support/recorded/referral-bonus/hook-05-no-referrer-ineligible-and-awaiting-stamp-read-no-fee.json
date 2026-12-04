@@ -1,0 +1,216 @@
+{
+  "call": {
+    "inputs": [
+      {
+        "refereeUserId": "000000000000000000000104",
+        "sourceRawPayout": 100,
+        "sourceCurrency": "THB",
+        "sourceConversionId": 9005,
+        "sourcePayoutKey": "fixture:purchase:9005",
+        "sourceApprovedAt": "2026-11-12T05:00:00.000Z",
+        "sourceDatetimeConversion": "2026-11-10T05:00:00.000Z"
+      },
+      {
+        "refereeUserId": "000000000000000000000105",
+        "sourceRawPayout": 100,
+        "sourceCurrency": "THB",
+        "sourceConversionId": 9005,
+        "sourcePayoutKey": "fixture:purchase:9005",
+        "sourceApprovedAt": "2026-11-12T05:00:00.000Z",
+        "sourceDatetimeConversion": "2026-11-10T05:00:00.000Z"
+      },
+      {
+        "refereeUserId": "000000000000000000000106",
+        "sourceRawPayout": 100,
+        "sourceCurrency": "THB",
+        "sourceConversionId": 9005,
+        "sourcePayoutKey": "fixture:purchase:9005",
+        "sourceApprovedAt": "2026-11-12T05:00:00.000Z",
+        "sourceDatetimeConversion": "2026-11-10T05:00:00.000Z"
+      }
+    ],
+    "settings": {
+      "inviter_reward_percent": 20,
+      "inviter_max_cap": 0,
+      "inviter_max_conversions": 3,
+      "friend_purchase_window_days": 90,
+      "referral_bonus_enabled": true,
+      "referral_bonus_paused": false,
+      "inviter_bonus_started_at": "2026-10-01T00:00:00.000Z",
+      "bonus_period_starts_at": null,
+      "bonus_period_ends_at": null,
+      "bonus_period_max_conversions": null,
+      "bonus_period_max_cap": null
+    }
+  },
+  "output": [
+    {
+      "status": "no_referrer"
+    },
+    {
+      "status": "ineligible"
+    },
+    {
+      "status": "awaiting_stamp"
+    }
+  ],
+  "effects": {
+    "commands": [
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "000000000000000000000104"
+            }
+          },
+          "projection": {
+            "referred_by": 1,
+            "createdAt": 1,
+            "referral_bonus_eligible": 1,
+            "merged_into_user_id": 1
+          },
+          "limit": 1,
+          "singleBatch": true
+        }
+      },
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "000000000000000000000105"
+            }
+          },
+          "projection": {
+            "referred_by": 1,
+            "createdAt": 1,
+            "referral_bonus_eligible": 1,
+            "merged_into_user_id": 1
+          },
+          "limit": 1,
+          "singleBatch": true
+        }
+      },
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "000000000000000000000101"
+            }
+          },
+          "projection": {
+            "_id": 1,
+            "merged_into_user_id": 1
+          },
+          "limit": 1,
+          "singleBatch": true
+        }
+      },
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "000000000000000000000106"
+            }
+          },
+          "projection": {
+            "referred_by": 1,
+            "createdAt": 1,
+            "referral_bonus_eligible": 1,
+            "merged_into_user_id": 1
+          },
+          "limit": 1,
+          "singleBatch": true
+        }
+      },
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "000000000000000000000101"
+            }
+          },
+          "projection": {
+            "_id": 1,
+            "merged_into_user_id": 1
+          },
+          "limit": 1,
+          "singleBatch": true
+        }
+      }
+    ],
+    "rows": {
+      "conversions": [],
+      "referralpayouts": [],
+      "walletadjustments": [],
+      "users": [
+        {
+          "_id": {
+            "$oid": "000000000000000000000104"
+          },
+          "createdAt": {
+            "$date": "2026-09-01T00:00:00Z"
+          }
+        },
+        {
+          "_id": {
+            "$oid": "000000000000000000000105"
+          },
+          "createdAt": {
+            "$date": "2026-09-01T00:00:00Z"
+          },
+          "referred_by": "000000000000000000000101",
+          "referral_bonus_eligible": false
+        },
+        {
+          "_id": {
+            "$oid": "000000000000000000000106"
+          },
+          "createdAt": {
+            "$date": "2026-09-01T00:00:00Z"
+          },
+          "referred_by": "000000000000000000000101"
+        }
+      ],
+      "feerates": [
+        {
+          "_id": {
+            "$oid": "000000000000000000000601"
+          },
+          "system": 20,
+          "max_cap": 500,
+          "referral_bonus_percent": 12
+        }
+      ],
+      "referralprogrammes": [],
+      "admin_activity_events": [],
+      "payout_records": []
+    },
+    "calls": [
+      [
+        "rewardSettings"
+      ],
+      [
+        "rewardSettings"
+      ],
+      [
+        "rewardSettings"
+      ]
+    ],
+    "logs": []
+  }
+}

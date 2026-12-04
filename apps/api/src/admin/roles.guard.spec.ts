@@ -5,6 +5,7 @@ import { ROLES_KEY } from './roles.decorator';
 import { PERMISSIONS_KEY } from './permissions.decorator';
 import type { AdminRoleService } from './roles/admin-role.service';
 import { MONEY_APPROVAL_KEY, assertMoneyApprover } from './money-approval';
+import { thrownBy } from 'src/test-support/thrown-by';
 
 function makeContext(user?: { role?: string; permissions?: string[] }): any {
   const req = { user };
@@ -50,18 +51,16 @@ describe('RolesGuard', () => {
     expect(() => guard.canActivate(makeContext({ role: 'viewer' }))).toThrow(
       ForbiddenException,
     );
-    try {
-      guard.canActivate(makeContext({ role: 'viewer' }));
-      throw new Error('expected ForbiddenException');
-    } catch (e) {
-      const msg = (e as ForbiddenException).message;
-      expect(msg).toBe(
-        "You don't have permission for this action. Ask an administrator if you need access.",
-      );
-      // Internal role names must never reach the client.
-      expect(msg).not.toContain('superadmin');
-      expect(msg).not.toContain('viewer');
-    }
+    const refusal = thrownBy(() =>
+      guard.canActivate(makeContext({ role: 'viewer' })),
+    );
+    const msg = (refusal as ForbiddenException).message;
+    expect(msg).toBe(
+      "You don't have permission for this action. Ask an administrator if you need access.",
+    );
+    // Internal role names must never reach the client.
+    expect(msg).not.toContain('superadmin');
+    expect(msg).not.toContain('viewer');
   });
 
   it('rejects a missing role claim (fails closed to viewer)', () => {

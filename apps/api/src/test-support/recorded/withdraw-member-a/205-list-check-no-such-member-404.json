@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/list-check"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "114",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"72-R3/qS8BfF06ipg9/xOihIGahoiQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "User not found",
+      "timestamp": "2099-11-15T08:25:00.000Z",
+      "path": "/withdraw/list-check"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find usermycashbacks {\"find\":\"usermycashbacks\",\"filter\":{\"_id\":{\"$oid\":\"640522000000000000000007\"}},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640522000000000000000007\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/list-check -> 404: User not found",
+          "NotFoundException: User not found"
+        ]
+      }
+    ],
+    "fx": [],
+    "outside": []
+  }
+}
