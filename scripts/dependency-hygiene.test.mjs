@@ -515,7 +515,8 @@ test("lockfile > hono > every copy is the overridden version (#7340)", () => {
 // could clear without a forced major, held by root overrides.
 for (const [name, floor, why] of [
   ["ip-address", "10.7.4", "express-rate-limit's IPv6 key helpers (SSRF-class classifier bugs; 10.7.4 fixes the Address6 zone scan, Dependabot #177)"],
-  ["dompurify", "3.4.16", "posthog-js's sanitiser"],
+  ["dompurify", "3.5.0", "posthog-js's sanitiser; CVE-2026-144292 SAFE_FOR_TEMPLATES bypass fixed in 3.5.0"],
+  ["mongoose", "9.12.2", "CVE-2026-142596 sanitizeProjection bypass"],
   ["@grpc/grpc-js", "1.13.6", "Firebase's unused Firestore copy, mapped onto the 1.14 line"],
 ]) {
   test(`lockfile > ${name} > no copy below ${floor}`, () => {
