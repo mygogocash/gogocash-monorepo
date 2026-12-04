@@ -308,6 +308,7 @@ function CampaignComposer({
   const writesOff = busy || loading;
   const timeZone =
     Intl.DateTimeFormat().resolvedOptions().timeZone || "local time";
+  // eslint-disable-next-line react-hooks/purity -- the API assumes a save starts sending at the current time
   const issues = draftIssues(draft, new Date());
   const hiddenInAppFields =
     !draft.channels.inbox &&

@@ -20,7 +20,7 @@ import {
   type EventName,
   type EventPayloadMap,
 } from "../index";
-import { EVENT_PAYLOAD_KEYS, projectEventPayload } from "../project";
+import { EVENT_PAYLOAD_KEYS } from "../project";
 
 /**
  * In-app support chat + "GoGoCash updates" analytics contract

@@ -113,8 +113,6 @@ function build(
     options.resend ??
     (new Resend('re_test_local_key') as unknown as ResendLike);
   const service = new ResendWebhookService(
-    notification as never,
-    ops as never,
     new MongoResendWebhookAdapter(
       inbox as never,
       notification as never,

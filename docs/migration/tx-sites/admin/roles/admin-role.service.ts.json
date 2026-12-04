@@ -1,83 +1,52 @@
 {
   "file": "admin/roles/admin-role.service.ts",
-  "wrappers": [
-    {
-      "name": "create",
-      "file": "admin/roles/admin-role.service.ts",
-      "reach": "public"
-    },
-    {
-      "name": "inTransaction",
-      "file": "admin/roles/admin-role.service.ts",
-      "reach": "private"
-    },
-    {
-      "name": "remove",
-      "file": "admin/roles/admin-role.service.ts",
-      "reach": "public"
-    },
-    {
-      "name": "update",
-      "file": "admin/roles/admin-role.service.ts",
-      "reach": "public"
-    }
-  ],
+  "wrappers": [],
   "sites": [
     {
-      "kind": "wrapper",
-      "file": "admin/roles/admin-role.service.ts",
-      "enclosing": "AdminRoleService.inTransaction",
-      "via": "withTransaction",
-      "ordinal": 1,
-      "models": [],
-      "collections": [],
-      "sessionPassedTo": [
-        "work"
-      ],
-      "unresolved": true
-    },
-    {
-      "kind": "wrapper",
+      "kind": "opening",
       "file": "admin/roles/admin-role.service.ts",
       "enclosing": "AdminRoleService.create",
-      "via": "inTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
         "roleModel"
       ],
       "collections": [],
       "sessionPassedTo": [
-        "record"
+        "AdminRolesPort.insertCustomRole",
+        "this.recordIn"
       ],
       "unresolved": false
     },
     {
-      "kind": "wrapper",
+      "kind": "opening",
       "file": "admin/roles/admin-role.service.ts",
       "enclosing": "AdminRoleService.update",
-      "via": "inTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
         "roleModel"
       ],
       "collections": [],
       "sessionPassedTo": [
-        "record"
+        "AdminRolesPort.updateCustomRole",
+        "this.recordIn"
       ],
       "unresolved": false
     },
     {
-      "kind": "wrapper",
+      "kind": "opening",
       "file": "admin/roles/admin-role.service.ts",
       "enclosing": "AdminRoleService.remove",
-      "via": "inTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
         "roleModel"
       ],
       "collections": [],
       "sessionPassedTo": [
-        "record"
+        "AdminRolesPort.deleteCustomRole",
+        "this.recordIn"
       ],
       "unresolved": false
     }

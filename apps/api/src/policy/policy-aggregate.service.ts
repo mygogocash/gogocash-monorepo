@@ -194,14 +194,6 @@ function attemptOf(row: {
   };
 }
 
-function fenceFilter(fence: AttemptFence) {
-  return {
-    request_key: fence.request_key,
-    payload_hash: fence.payload_hash,
-    attempt_token: fence.attempt_token,
-  };
-}
-
 function asCommandRow(value: unknown): CommandRow {
   return value as CommandRow;
 }
@@ -749,24 +741,14 @@ export class PolicyAggregateService {
       await session.withTransaction(async () => {
         planned = undefined;
         await this.categoryIntegrity.fenceReady(session);
-        const updated = await this.commandModel
-          .findOneAndUpdate(
-            {
-              ...fenceFilter(fence),
-              status: 'processing',
-              'planned_asset.object_key': { $exists: false },
-              upload_state: { $exists: false },
-            },
-            {
-              $set: {
-                planned_asset: preparedAsset,
-                upload_state: 'planned',
-                lease_expires_at: new Date(Date.now() + COMMAND_LEASE_MS),
-              },
-            },
-            { returnDocument: 'after', session },
-          )
-          .lean();
+        const updated = await this.store.planUpload(
+          fence,
+          {
+            asset: preparedAsset,
+            lease_expires_at: new Date(Date.now() + COMMAND_LEASE_MS),
+          },
+          this.sessionToken(session),
+        );
         if (!updated) return;
         await this.mediaRegistry.registerCommandOwnedInSession(
           preparedAsset,
@@ -785,25 +767,14 @@ export class PolicyAggregateService {
       { ...prepared, asset: preparedAsset },
       COMMAND_UPLOAD_TIMEOUT_MS,
     );
-    const confirmed = await this.categoryIntegrity.withIntegrityMutation(
-      (session) =>
-        this.commandModel
-          .findOneAndUpdate(
-            {
-              ...fenceFilter(fence),
-              status: 'processing',
-              upload_state: 'planned',
-              'planned_asset.object_key': preparedAsset.object_key,
-            },
-            {
-              $set: {
-                upload_state: 'confirmed',
-                lease_expires_at: new Date(Date.now() + COMMAND_LEASE_MS),
-              },
-            },
-            { returnDocument: 'after', session },
-          )
-          .lean(),
+    const confirmed = await this.categoryIntegrity.withIntegrityMutationWithTx(
+      (tx) =>
+        this.store.confirmUpload(
+          fence,
+          { object_key: preparedAsset.object_key },
+          new Date(Date.now() + COMMAND_LEASE_MS),
+          tx,
+        ),
     );
     if (!confirmed) {
       throw new ConflictException(
@@ -836,7 +807,7 @@ export class PolicyAggregateService {
         postCommitCleanup.length = 0;
         response = undefined;
         await this.categoryIntegrity.fenceReady(session);
-        const tx = this.commitToken(session);
+        const tx = this.sessionToken(session);
         const upload = uploadedAsset
           ? { object_key: uploadedAsset.object_key }
           : null;
@@ -1027,14 +998,14 @@ export class PolicyAggregateService {
   }
 
   /**
-   * The one bridge to the port: `commitAggregate` still opens its own
-   * session, so the port calls inside it (its reads and writes, the
-   * duplicate-name and source-identity checks) get a token for the
-   * transaction attempt it opened. The token dies when that attempt ends.
-   * #6462 Part 13 moves `commitAggregate` onto the transaction port and
-   * deletes this.
+   * The one bridge to the port: `journalAndPut` (its upload plan, #6462
+   * Part 12C) and `commitAggregate` still open their own session, so the
+   * port calls inside them (their reads and writes, the duplicate-name and
+   * source-identity checks) get a token for the transaction attempt they
+   * opened. The token dies when that attempt ends. #6462 Part 13 moves both
+   * onto the transaction port and deletes this.
    */
-  private commitToken(session: ClientSession): TransactionToken {
+  private sessionToken(session: ClientSession): TransactionToken {
     return mongoTokenFor(session);
   }
 

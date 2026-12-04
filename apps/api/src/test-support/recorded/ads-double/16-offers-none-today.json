@@ -1,0 +1,109 @@
+{
+  "call": "listOffers",
+  "output": {
+    "ok": true,
+    "value": []
+  },
+  "effects": {
+    "commands": [
+      {
+        "command": "find",
+        "body": {
+          "find": "points",
+          "filter": {
+            "user_id": {
+              "$oid": "6500000000000000000000a1"
+            },
+            "type": "add",
+            "action": {
+              "$in": [
+                "daily_checkin",
+                "quest_task_v2"
+              ]
+            },
+            "createdAt": {
+              "$gte": {
+                "$date": {
+                  "$numberLong": "1796144400000"
+                }
+              },
+              "$lt": {
+                "$date": {
+                  "$numberLong": "1796230800000"
+                }
+              }
+            }
+          },
+          "sort": {
+            "createdAt": {
+              "$numberInt": "-1"
+            }
+          },
+          "limit": {
+            "$numberInt": "100"
+          }
+        }
+      }
+    ],
+    "rows": {
+      "points": [
+        {
+          "_id": {
+            "$oid": "670000000000000000000001"
+          },
+          "action": "daily_checkin",
+          "conversion_id": {
+            "$numberInt": "0"
+          },
+          "createdAt": {
+            "$date": {
+              "$numberLong": "1796092200000"
+            }
+          },
+          "idempotency_key": "daily_checkin:6500000000000000000000a1:2026-12-01",
+          "point": {
+            "$numberInt": "35"
+          },
+          "type": "add",
+          "updatedAt": {
+            "$date": {
+              "$numberLong": "1796092200000"
+            }
+          },
+          "user_id": {
+            "$oid": "6500000000000000000000a1"
+          }
+        },
+        {
+          "_id": {
+            "$oid": "670000000000000000000002"
+          },
+          "action": "quest_task_v2",
+          "conversion_id": {
+            "$numberInt": "0"
+          },
+          "createdAt": {
+            "$date": {
+              "$numberLong": "1796230800000"
+            }
+          },
+          "idempotency_key": "quest:6600000000000000000000c2:task:task_scan:user:6500000000000000000000a1:epoch:0",
+          "point": {
+            "$numberInt": "20"
+          },
+          "type": "add",
+          "updatedAt": {
+            "$date": {
+              "$numberLong": "1796230800000"
+            }
+          },
+          "user_id": {
+            "$oid": "6500000000000000000000a1"
+          }
+        }
+      ],
+      "rewarded_ad_permits": []
+    },
+    "warnings": []
+  }
+}

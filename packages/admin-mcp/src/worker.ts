@@ -56,6 +56,11 @@ function oauthProvider() {
     // No consent screen sits in front of Access, so only redirects that cannot
     // reach a third-party web origin may register (client-registration.ts).
     clientRegistrationCallback: checkClientRegistration,
+    // Since 1.2.0 the provider refuses private-use redirect schemes unless this
+    // is set. It keeps the native-app schemes checkClientRegistration accepts
+    // (cursor:, vscode:, vscode-insiders:, reverse-DNS) usable; that callback
+    // and the /authorize check in access-oauth.ts stay the allowlist.
+    allowPrivateUseRedirectUris: true,
     accessTokenTTL: 900,
     refreshTokenTTL: 0,
     resourceMetadata: {
