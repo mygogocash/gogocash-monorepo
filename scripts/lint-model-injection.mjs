@@ -411,6 +411,9 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // #6403 Part 3 PR B, slice A: the source fence and config inspection.
   'quest-task-engine/quest-revision-fence.service.ts',
   'quest-task-engine/quest-task-state-inspector.service.ts',
+  // #6403 Part 3c-1, slice C: the outbox drain. The award inside its
+  // transaction still takes the native session (the exception below).
+  'quest-task-engine/quest-outbox-consumer.service.ts',
   // #6403 Part 6: the provisional-score engine. Quest, Conversion, Point and
   // Offer are owned by other modules and injected only inside the engine
   // adapter. The read service, the worker and the prize confirmation stay
@@ -838,6 +841,12 @@ export const EXCEPTIONS = Object.freeze([
     call: 'mongoSessionOf(tx)',
     ticket: '#6403',
     why: 'The revision fence and the PointModule config mutation callback still accept the same native session. The callback must commit or roll back with the inspection, as in the PR A recordings.',
+  },
+  {
+    file: 'quest-task-engine/quest-outbox-consumer.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6403',
+    why: 'QuestTaskProgressService.applyOutboxInSession still writes the award through the native session. The award and the completion must commit or roll back together, as in the quest-outbox-consumer-p3 recordings.',
   },
   // #6403 Part 5
   {
