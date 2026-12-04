@@ -277,16 +277,16 @@ describe('PointController', () => {
       expect(result).toBe(RESULT);
     });
 
-    it('findOne > given a request with no resolved user > then it passes undefined (does not crash)', () => {
-      controller.findOne({} as unknown as Request);
+    it('findOne > given a request with no resolved user > then it passes undefined (does not crash)', async () => {
+      await controller.findOne({} as unknown as Request);
 
       expect(pointService.getPoint).toHaveBeenCalledWith(undefined);
     });
   });
 
   describe('getListReferral', () => {
-    it('getListReferral > given an authenticated request > then it lists referrals for req.user.sub', () => {
-      controller.getListReferral(reqWithUser('ref-owner'));
+    it('getListReferral > given an authenticated request > then it lists referrals for req.user.sub', async () => {
+      await controller.getListReferral(reqWithUser('ref-owner'));
 
       expect(pointService.getListReferral).toHaveBeenCalledWith('ref-owner');
     });
@@ -310,8 +310,8 @@ describe('PointController', () => {
   describe('getMyQuestRank', () => {
     // Per-user quest ranking — the user id must come from the token, and the date
     // window must be passed through in order.
-    it('getMyQuestRank > given an authenticated request and date range > then it queries req.user.sub for that window', () => {
-      controller.getMyQuestRank(
+    it('getMyQuestRank > given an authenticated request and date range > then it queries req.user.sub for that window', async () => {
+      await controller.getMyQuestRank(
         reqWithUser('me-99'),
         '2024-02-01',
         '2024-02-29',
@@ -491,7 +491,7 @@ describe('PointController', () => {
   });
 
   describe('closeQuest', () => {
-    it('closeQuest > given a CloseQuestDto > then it forwards it to PointService.closeQuest', () => {
+    it('closeQuest > given a CloseQuestDto > then it forwards it to PointService.closeQuest', async () => {
       const dto = {
         quest_id: new Types.ObjectId().toHexString(),
         expected_campaign_revision: 2,
@@ -499,7 +499,7 @@ describe('PointController', () => {
       } as never;
 
       const req = {} as Request;
-      controller.closeQuest(dto, req);
+      await controller.closeQuest(dto, req);
 
       expect(pointService.closeQuest).toHaveBeenCalledWith(dto, undefined);
     });
@@ -516,24 +516,24 @@ describe('PointController', () => {
   });
 
   describe('getQuestOpen', () => {
-    it('getQuestOpen > when called > then it delegates to PointService.getQuestOpen', () => {
-      controller.getQuestOpen();
+    it('getQuestOpen > when called > then it delegates to PointService.getQuestOpen', async () => {
+      await controller.getQuestOpen();
 
       expect(pointService.getQuestOpen).toHaveBeenCalledTimes(1);
     });
   });
 
   describe('getQuestSocial', () => {
-    it('getQuestSocial > given an authenticated request > then it reads social quests for req.user.sub', () => {
-      controller.getQuestSocial(reqWithUser('social-user'));
+    it('getQuestSocial > given an authenticated request > then it reads social quests for req.user.sub', async () => {
+      await controller.getQuestSocial(reqWithUser('social-user'));
 
       expect(pointService.getQuestSocial).toHaveBeenCalledWith('social-user');
     });
   });
 
   describe('getQuestAll', () => {
-    it('getQuestAll > when called > then it delegates to PointService.getQuestAll', () => {
-      controller.getQuestAll();
+    it('getQuestAll > when called > then it delegates to PointService.getQuestAll', async () => {
+      await controller.getQuestAll();
 
       expect(pointService.getQuestAll).toHaveBeenCalledTimes(1);
     });
@@ -556,8 +556,12 @@ describe('PointController', () => {
   describe('questSocial', () => {
     // Mutating a social-quest action: id from token, plus the type/action route
     // params, all in order.
-    it('questSocial > given type and action params > then it calls PointService.questSocial with req.user.sub, type, action', () => {
-      controller.questSocial(reqWithUser('qs-user'), 'facebook', 'follow');
+    it('questSocial > given type and action params > then it calls PointService.questSocial with req.user.sub, type, action', async () => {
+      await controller.questSocial(
+        reqWithUser('qs-user'),
+        'facebook',
+        'follow',
+      );
 
       expect(pointService.questSocial).toHaveBeenCalledWith(
         'qs-user',
@@ -584,8 +588,8 @@ describe('PointController', () => {
   describe('updateQuestSocial', () => {
     // The route :id is the quest id; the actor must still be the token user, not
     // the path id. Assert both reach the service in the right slots.
-    it('updateQuestSocial > given a quest id param > then it passes (req.user.sub, id) to PointService.updateQuestSocial', () => {
-      controller.updateQuestSocial(reqWithUser('actor-1'), 'quest-42');
+    it('updateQuestSocial > given a quest id param > then it passes (req.user.sub, id) to PointService.updateQuestSocial', async () => {
+      await controller.updateQuestSocial(reqWithUser('actor-1'), 'quest-42');
 
       expect(pointService.updateQuestSocial).toHaveBeenCalledWith(
         'actor-1',
@@ -609,8 +613,8 @@ describe('PointController', () => {
   });
 
   describe('getMyPointSumAllMonth', () => {
-    it('getMyPointSumAllMonth > given an authenticated request > then it sums months for req.user.sub', () => {
-      controller.getMyPointSumAllMonth(reqWithUser('sum-user'));
+    it('getMyPointSumAllMonth > given an authenticated request > then it sums months for req.user.sub', async () => {
+      await controller.getMyPointSumAllMonth(reqWithUser('sum-user'));
 
       expect(pointService.getMyPointSumEveryMonth).toHaveBeenCalledWith(
         'sum-user',

@@ -75,6 +75,7 @@ jobs:
       gototrack: ${{ steps.filter.outputs.gototrack }}
       mutation: ${{ steps.filter.outputs.mutation }}
       knowledge: ${{ steps.filter.outputs.knowledge }}
+      migrations: ${{ steps.filter.outputs.migrations }}
       delivery: ${{ steps.filter.outputs.delivery }}
       workflows: ${{ steps.filter.outputs.workflows }}
       root: ${{ steps.filter.outputs.root }}
@@ -188,6 +189,14 @@ jobs:
               - 'scripts/knowledge/**'
               - 'AGENTS.md'
               - 'CLAUDE.md'
+            # The Postgres migrations and their Squawk lint (#7420 Part 3): the
+            # SQL files, the tool folder with its pin and baseline, and the
+            # lint script with its tests and fixtures.
+            migrations:
+              - 'apps/api/src/data-access/postgres/migrations/**'
+              - 'tools/squawk/**'
+              - 'scripts/lint-postgres-migrations*'
+              - 'scripts/fixtures/postgres-migrations/**'
             delivery:
               # Every script that `npm run test:delivery-scripts` covers must
               # trigger this job. It was an enumerated list, and 17 of the 27
@@ -472,6 +481,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.depot/actions/setup-node-monorepo
       - run: npm run typecheck -w @gogocash/mobile
+      # oxlint (#7420 Part 3). lint:ci caps the warnings; the plain lint
+      # script is for local use.
+      - run: npm run lint:ci -w @gogocash/mobile
       - name: Run app test shards
         env:
           VITEST_COVERAGE_SHARD: "1"
@@ -583,6 +595,9 @@ jobs:
       - run: npm run test -w @gogocash/analytics-schema
       - run: npm run typecheck -w @gogocash/brand-shell
       - run: npm run test -w @gogocash/brand-shell
+      # oxlint for every package that has a lint:ci script (#7420 Part 3), in
+      # one npm call: it exits non-zero when any one of them fails.
+      - run: npm run lint:ci -w @gogocash/admin-mcp -w @gogocash/analytics-schema -w @gogocash/brand-shell -w @gogocash/contracts -w @gogocash/customer-web-worker -w @gogocash/gototrack-mcp
 
   # #953 Phase 6 — explicit GoGoTrack receipt. Full api/app coverage already
   # exercises most of these files, but the named scripts are what preflight
@@ -623,6 +638,35 @@ jobs:
       - run: node --test scripts/knowledge/*.test.mjs
       - run: node scripts/knowledge/validate.mjs
       - run: node scripts/knowledge/generate.mjs --check
+
+  # Squawk, the Postgres migration linter (#6408 Part 4), ran in no CI job and
+  # no hook, so a migration could reach main unchecked (#7420 Part 3). It runs
+  # when a migration or the lint itself changes. The script installs only
+  # tools/squawk, from that folder's own lockfile with the repository's npm
+  # version (npx), so this job needs no monorepo install and rides 2 vCPU like
+  # knowledge. A failed install exits 2 and fails the job. It has no root
+  # trigger: a root npm bump must move tools/squawk/package.json with it
+  # (scripts/dependency-hygiene.test.mjs), and that change runs this job.
+  migration-lint:
+    name: migrations · Squawk
+    needs: changes
+    if: needs.changes.outputs.reuse != 'true' && needs.changes.outputs.migrations == 'true'
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+          package-manager-cache: false
+      # These are the lint:postgres-migrations and test:postgres-migration-lint
+      # scripts, run with plain node: ci.yml may run no npm lint script but
+      # lint:ci (scripts/ci-workflows.test.mjs pins that), and the script needs
+      # only node and npx. Never the squawk binary directly: the script refuses an
+      # empty folder, passes its own config and checks the report against the exit
+      # code (docs/agents/lessons/CI/2026-11-20-run-squawk-through-the-lint-script-never-the-binary.md).
+      - run: node scripts/lint-postgres-migrations.mjs
+      - run: node --test scripts/lint-postgres-migrations.test.mjs
 
   delivery:
     name: delivery scripts · guards
@@ -919,6 +963,7 @@ jobs:
         packages,
         gototrack,
         knowledge,
+        migration-lint,
         delivery,
         delivery-api-shards,
         workflows,
@@ -946,6 +991,7 @@ jobs:
             "${{ needs.packages.result }}"
             "${{ needs.gototrack.result }}"
             "${{ needs.knowledge.result }}"
+            "${{ needs.migration-lint.result }}"
             "${{ needs.delivery.result }}"
             "${{ needs.delivery-api-shards.result }}"
             "${{ needs.workflows.result }}"

@@ -481,9 +481,9 @@ describeBoth(
       );
     }, RECORDED_BOOT_HOOK_TIMEOUT_MS);
 
-    afterAll(
-      () =>
-        tearDownRecordedApp({
+    afterAll(async () => {
+      try {
+        await tearDownRecordedApp({
           booting,
           handles,
           booted: started !== undefined,
@@ -497,12 +497,12 @@ describeBoth(
               .filter((file) => file.endsWith('.json') && !replayed.has(file))
               .sort(),
           dir: RECORDING_DIR,
-        }).finally(async () => {
-          await prisma?.$disconnect().catch(() => undefined);
-          await server?.stop();
-        }),
-      RECORDED_TEARDOWN_HOOK_TIMEOUT_MS,
-    );
+        });
+      } finally {
+        await prisma?.$disconnect().catch(() => undefined);
+        await server?.stop();
+      }
+    }, RECORDED_TEARDOWN_HOOK_TIMEOUT_MS);
 
     const replay = async (
       name: string,

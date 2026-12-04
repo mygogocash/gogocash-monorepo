@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import {
   extractReduceCalls,
@@ -78,4 +80,24 @@ test("flags currency-map amount rewrite reduces", () => {
   `;
   const findings = findingsInSource(src, "map.ts");
   assert.equal(findings.length, 1);
+});
+
+// Admin's fixture moved here from its ESLint selector (#7420): with no
+// baseline, the CLI must fail on the raw reduce it holds.
+test("the CLI fails on admin's raw-reduce fixture when no baseline applies", () => {
+  const result = spawnSync(
+    process.execPath,
+    [
+      fileURLToPath(new URL("./lint-money-arithmetic.mjs", import.meta.url)),
+      "--no-baseline",
+      "apps/admin/lint-fixtures/money-arithmetic/raw-reduce.tsx",
+    ],
+    { cwd: fileURLToPath(new URL("..", import.meta.url)), encoding: "utf8" },
+  );
+  assert.equal(result.status, 1);
+  assert.match(
+    result.stderr,
+    /raw-reduce\.tsx:\d+\s+no-raw-money-reduce/,
+  );
+  assert.match(result.stderr, /1 new finding\(s\)/);
 });
