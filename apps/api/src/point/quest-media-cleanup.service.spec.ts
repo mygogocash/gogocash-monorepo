@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 
 import type { CommandOwnedStoredMediaAsset } from 'src/media/stored-media.service';
 
+import { MongoQuestMediaCleanupAdapter } from './quest-media-cleanup.mongo.adapter';
 import { QuestMediaCleanupService } from './quest-media-cleanup.service';
 
 function query<T>(value: T) {
@@ -47,9 +48,11 @@ describe('QuestMediaCleanupService', () => {
       updateOne: jest.fn().mockResolvedValue({ modifiedCount: 1 }),
     };
     const service = new QuestMediaCleanupService(
-      cleanupModel as never,
-      {} as never,
-      {} as never,
+      new MongoQuestMediaCleanupAdapter(
+        cleanupModel as never,
+        {} as never,
+        {} as never,
+      ),
       {} as never,
     );
     const journal = {
@@ -102,9 +105,11 @@ describe('QuestMediaCleanupService', () => {
       verifyCommandOwnedAbsentStrict: jest.fn().mockResolvedValue(undefined),
     };
     const service = new QuestMediaCleanupService(
-      cleanupModel as never,
-      commandModel as never,
-      questModel as never,
+      new MongoQuestMediaCleanupAdapter(
+        cleanupModel as never,
+        commandModel as never,
+        questModel as never,
+      ),
       media as never,
     );
 
@@ -172,9 +177,11 @@ describe('QuestMediaCleanupService', () => {
     };
     const media = { deleteCommandOwnedStrict: jest.fn() };
     const service = new QuestMediaCleanupService(
-      cleanupModel as never,
-      commandModel as never,
-      questModel as never,
+      new MongoQuestMediaCleanupAdapter(
+        cleanupModel as never,
+        commandModel as never,
+        questModel as never,
+      ),
       media as never,
     );
 
@@ -226,9 +233,11 @@ describe('QuestMediaCleanupService', () => {
     };
     const media = { deleteCommandOwnedStrict: jest.fn() };
     const service = new QuestMediaCleanupService(
-      cleanupModel as never,
-      commandModel as never,
-      questModel as never,
+      new MongoQuestMediaCleanupAdapter(
+        cleanupModel as never,
+        commandModel as never,
+        questModel as never,
+      ),
       media as never,
     );
 
@@ -274,9 +283,11 @@ describe('QuestMediaCleanupService', () => {
     const questModel = { findOne: jest.fn().mockReturnValue(failedRead) };
     const media = { deleteCommandOwnedStrict: jest.fn() };
     const service = new QuestMediaCleanupService(
-      cleanupModel as never,
-      commandModel as never,
-      questModel as never,
+      new MongoQuestMediaCleanupAdapter(
+        cleanupModel as never,
+        commandModel as never,
+        questModel as never,
+      ),
       media as never,
     );
 
@@ -295,9 +306,11 @@ describe('QuestMediaCleanupService', () => {
         find: jest.fn().mockReturnValue(query([])),
       };
       const service = new QuestMediaCleanupService(
-        cleanupModel as never,
-        {} as never,
-        {} as never,
+        new MongoQuestMediaCleanupAdapter(
+          cleanupModel as never,
+          {} as never,
+          {} as never,
+        ),
         {} as never,
       );
 
@@ -348,9 +361,11 @@ describe('QuestMediaCleanupService', () => {
         verifyCommandOwnedAbsentStrict: jest.fn().mockResolvedValue(undefined),
       };
       const service = new QuestMediaCleanupService(
-        cleanupModel as never,
-        commandModel as never,
-        questModel as never,
+        new MongoQuestMediaCleanupAdapter(
+          cleanupModel as never,
+          commandModel as never,
+          questModel as never,
+        ),
         media as never,
       );
 

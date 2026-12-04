@@ -1,0 +1,106 @@
+{
+  "call": "resolve:daily_checkin",
+  "output": {
+    "ok": true,
+    "value": {
+      "ok": false,
+      "reason": "already_doubled"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "command": "find",
+        "body": {
+          "find": "points",
+          "filter": {
+            "idempotency_key": {
+              "$eq": "daily_checkin:6500000000000000000000a1:2026-12-02",
+              "$type": "string"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true
+        }
+      },
+      {
+        "command": "find",
+        "body": {
+          "find": "points",
+          "filter": {
+            "idempotency_key": {
+              "$eq": "ad_double:v1:daily_checkin:6500000000000000000000a1:2026-12-02",
+              "$type": "string"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true
+        }
+      }
+    ],
+    "rows": {
+      "points": [
+        {
+          "_id": {
+            "$oid": "670000000000000000000001"
+          },
+          "action": "daily_checkin",
+          "conversion_id": {
+            "$numberInt": "0"
+          },
+          "createdAt": {
+            "$date": {
+              "$numberLong": "1796178600000"
+            }
+          },
+          "idempotency_key": "daily_checkin:6500000000000000000000a1:2026-12-02",
+          "point": {
+            "$numberInt": "35"
+          },
+          "type": "add",
+          "updatedAt": {
+            "$date": {
+              "$numberLong": "1796178600000"
+            }
+          },
+          "user_id": {
+            "$oid": "6500000000000000000000a1"
+          }
+        },
+        {
+          "_id": {
+            "$oid": "670000000000000000000002"
+          },
+          "action": "daily_checkin_boost",
+          "conversion_id": {
+            "$numberInt": "0"
+          },
+          "createdAt": {
+            "$date": {
+              "$numberLong": "1796184000000"
+            }
+          },
+          "idempotency_key": "ad_double:v1:daily_checkin:6500000000000000000000a1:2026-12-02",
+          "point": {
+            "$numberInt": "15"
+          },
+          "type": "add",
+          "updatedAt": {
+            "$date": {
+              "$numberLong": "1796184000000"
+            }
+          },
+          "user_id": {
+            "$oid": "6500000000000000000000a1"
+          }
+        }
+      ],
+      "rewarded_ad_permits": []
+    },
+    "warnings": []
+  }
+}
