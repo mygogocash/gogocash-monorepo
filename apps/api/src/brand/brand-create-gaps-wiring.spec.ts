@@ -30,6 +30,7 @@ import {
 } from './brand-countries.mongo.adapter';
 import { BrandCountriesPort } from './brand-countries.port';
 import { BrandCountriesService } from './brand-countries.service';
+import { BRAND_READ_PORT_PROVIDER } from './brand-read.mongo.adapter';
 import { BrandModule } from './brand.module';
 import { BrandService } from './brand.service';
 import { AffiliateProductImport } from './schemas/affiliate-product-import.schema';
@@ -99,6 +100,8 @@ describe('Brand create gaps wiring (#4365)', () => {
         BRAND_CATEGORY_LIST_PORT_PROVIDER,
         BrandCountriesService,
         BRAND_COUNTRIES_PORT_PROVIDER,
+        // #6464 Part 4: BrandService's read port.
+        BRAND_READ_PORT_PROVIDER,
         ...models,
         ...services,
         { provide: getModelToken(Category.name), useValue: categoryModel },

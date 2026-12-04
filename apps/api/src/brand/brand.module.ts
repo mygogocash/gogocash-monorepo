@@ -36,6 +36,7 @@ import { Category, CategorySchema } from '../offer/schemas/category.schema';
 import { CountriesModule } from '../countries/countries.module';
 import { BrandCountriesService } from './brand-countries.service';
 import { BRAND_COUNTRIES_PORT_PROVIDER } from './brand-countries.mongo.adapter';
+import { BRAND_READ_PORT_PROVIDER } from './brand-read.mongo.adapter';
 import { BrandCategoryResolver } from './brand-category-resolver';
 import { BRAND_CATEGORY_LIST_PORT_PROVIDER } from './brand-category-list.mongo.adapter';
 
@@ -84,6 +85,8 @@ import { BRAND_CATEGORY_LIST_PORT_PROVIDER } from './brand-category-list.mongo.a
     BrandCountriesService,
     // #6464 Part 3: the brand countries port, on MongoDB.
     BRAND_COUNTRIES_PORT_PROVIDER,
+    // #6464 Part 4: the brand service's read port, on MongoDB.
+    BRAND_READ_PORT_PROVIDER,
     BrandCategoryResolver,
     // #6464 Part 2: the category list the resolver checks, on MongoDB.
     BRAND_CATEGORY_LIST_PORT_PROVIDER,

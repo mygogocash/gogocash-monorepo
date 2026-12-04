@@ -18,6 +18,7 @@ import { ClientSession, Connection, Model, Types } from 'mongoose';
 import { AnalyticsService } from '../src/analytics/analytics.service';
 import { ACCOUNT_REGISTRATION_PORT_PROVIDER } from '../src/quest-task-engine/account-registration.mongo.adapter';
 import { AccountRegistrationService } from '../src/quest-task-engine/account-registration.service';
+import { CONVERSION_LIFECYCLE_PORT_PROVIDER } from '../src/quest-task-engine/conversion-lifecycle.mongo.adapter';
 import { QuestConversionLifecycleService } from '../src/quest-task-engine/conversion-lifecycle.service';
 import {
   QuestEngineFailureInjectionHook,
@@ -642,6 +643,7 @@ suite('Quest task-v2 — real MongoDB 8 rs0', () => {
         QuestRevisionFenceService,
         ACCOUNT_REGISTRATION_PORT_PROVIDER,
         AccountRegistrationService,
+        CONVERSION_LIFECYCLE_PORT_PROVIDER,
         QuestConversionLifecycleService,
         QuestOutboxConsumerService,
         QuestTaskProgressService,
