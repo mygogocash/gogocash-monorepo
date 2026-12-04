@@ -91,7 +91,9 @@ import { TasksService } from './tasksService';
  * which the secret scanner takes for a credential. Every such key is replaced
  * by a label only after it equals the key recomputed from the step's own
  * inputs (`adminPointLedgerKey`); a key that matches none stays in the output
- * as it is, and the replay fails.
+ * as it is, and the replay fails. The keys the steps seed are written out in
+ * `PINNED_LEDGER_KEYS`, not recomputed, and a test checks the function still
+ * derives them.
  */
 
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
@@ -122,6 +124,7 @@ const FRIEND_B_ID = oid('12');
 const FRIEND_C_ID = oid('13');
 const FRIEND_D_ID = oid('15');
 const STRANGER_ID = oid('14');
+const LONER_ID = oid('16');
 const FROZEN_ID = oid('21');
 const CLOSED_ID = oid('22');
 const DISABLED_ID = oid('23');
@@ -222,14 +225,28 @@ for (const requestKey of REQUEST_KEYS) {
   );
 }
 
-const effectKey = (id: Types.ObjectId, name: string, amount: number) =>
-  adminPointLedgerKey({
-    userId: id.toHexString(),
-    action: `admin_grant:${name}`,
-    points: amount,
-  });
-const requestLedgerKey = (requestKey: string) =>
-  adminPointLedgerKey({ userId: '', action: '', points: 0, requestKey });
+/**
+ * The ledger keys of grants an earlier build already wrote, written out as
+ * MongoDB holds them. Each digest is the SHA-256 of the exact JSON text
+ * `adminPointLedgerKey` hashes today, worked out outside that function, so a
+ * change to the hash input cannot move the seeds and the labels with it. Rows
+ * seeded below carry these values; a retry against such a row finds it only
+ * while the function still produces the same key.
+ */
+const PINNED_LEDGER_KEYS = {
+  /** `{"version":1,"request_key":"grant-req-0001"}` */
+  request0001:
+    'admin-point:key:v1:92526b52f66e97ae8c4bd0c8a158bd53988c71116236e71142f4f96e546643db',
+  /** `{"version":1,"request_key":"grant-req-0002"}` */
+  request0002:
+    'admin-point:key:v1:7822fbf55b8fc85be81fa80fad1c0f245f428b7b379086a19b8c936ae9fe46af',
+  /** member 1, `admin_grant:Welcome bonus`, 100 points, no request key */
+  effectWelcome100:
+    'admin-point:effect:v1:3c84d81ce9a3f846671e54c95b0d467c607dde986b7e4ca645614910dd881ef8',
+  /** member 1, `admin_grant:Mobile bonus`, 25 points, no request key */
+  effectMobile25:
+    'admin-point:effect:v1:1a649523976a6c0107cc30552bb30321f566041e2ac611d73d98756349a3cae7',
+} as const;
 
 const LEDGER_KEY = /^admin-point:(?:key|effect):v1:[0-9a-f]{64}$/;
 
@@ -402,6 +419,8 @@ const analyticsCalls = callLog();
 const projectionCalls = callLog();
 /** Set by a step that makes the analytics capture fail after the commit. */
 let analyticsFails = false;
+/** Where the analytics stub notes a capture, for the grant timeline tests. */
+let timelineSink: string[] | undefined;
 /** Set by a step that makes the quest projection refresh fail. */
 let projectionFails = false;
 
@@ -431,6 +450,7 @@ let projectionFails = false;
       provide: AnalyticsService,
       useValue: {
         capture: async (...args: unknown[]) => {
+          timelineSink?.push('analytics capture started');
           analyticsCalls.record(...args);
           if (analyticsFails) throw new Error('analytics down');
         },
@@ -848,6 +868,17 @@ const ROUTE_STEPS: RouteStep[] = [
     request: get('/point/referral-list'),
   },
   {
+    // Step 06's member has referral rows of its own (a legacy credit and a
+    // stranger it invited); this one has neither relation.
+    name: '06a-friends-of-a-member-with-no-referral-rows',
+    fixture: {
+      ...FRIENDS_FIXTURE,
+      users: [...FRIENDS_FIXTURE.users!, member(LONER_ID, 'loner')],
+    },
+    caller: memberCaller(LONER_ID),
+    request: get('/point/referral-list'),
+  },
+  {
     name: '07-friends-of-an-unknown-member',
     fixture: FRIENDS_FIXTURE,
     caller: memberCaller(MISSING_ID),
@@ -913,7 +944,7 @@ const ROUTE_STEPS: RouteStep[] = [
           MEMBER_ID,
           'Welcome bonus',
           100,
-          effectKey(MEMBER_ID, 'Welcome bonus', 100),
+          PINNED_LEDGER_KEYS.effectWelcome100,
         ),
       ],
     },
@@ -934,7 +965,7 @@ const ROUTE_STEPS: RouteStep[] = [
           MEMBER_ID,
           'Welcome bonus',
           100,
-          requestLedgerKey('grant-req-0001'),
+          PINNED_LEDGER_KEYS.request0001,
         ),
       ],
     },
@@ -958,7 +989,7 @@ const ROUTE_STEPS: RouteStep[] = [
           MEMBER_ID,
           'Welcome bonus',
           100,
-          requestLedgerKey('grant-req-0001'),
+          PINNED_LEDGER_KEYS.request0001,
         ),
       ],
     },
@@ -1100,6 +1131,81 @@ const ROUTE_STEPS: RouteStep[] = [
         user: MEMBER_ID.toHexString(),
       },
       'not a key!',
+    ),
+  },
+  // A spent request key still replays its grant when the recipient has been
+  // frozen, closed or merged since: the key is looked up before any recipient
+  // check. The same grant id comes back as a duplicate and nothing is written.
+  {
+    name: '28-same-request-key-replays-for-a-frozen-recipient',
+    fixture: {
+      users: GRANT_USERS,
+      points: [
+        grantRow(
+          '44',
+          FROZEN_ID,
+          'Welcome bonus',
+          100,
+          PINNED_LEDGER_KEYS.request0001,
+        ),
+      ],
+    },
+    caller: ADMIN_CALLER,
+    request: grant(
+      {
+        point_name: 'Welcome bonus',
+        point_amount: 100,
+        user: FROZEN_ID.toHexString(),
+      },
+      'grant-req-0001',
+    ),
+  },
+  {
+    name: '29-same-request-key-replays-for-a-closed-recipient',
+    fixture: {
+      users: GRANT_USERS,
+      points: [
+        grantRow(
+          '45',
+          CLOSED_ID,
+          'Welcome bonus',
+          100,
+          PINNED_LEDGER_KEYS.request0001,
+        ),
+      ],
+    },
+    caller: ADMIN_CALLER,
+    request: grant(
+      {
+        point_name: 'Welcome bonus',
+        point_amount: 100,
+        user: CLOSED_ID.toHexString(),
+      },
+      'grant-req-0001',
+    ),
+  },
+  {
+    name: '30-same-request-key-replays-for-a-merged-recipient',
+    fixture: {
+      users: GRANT_USERS,
+      points: [
+        grantRow(
+          '46',
+          MERGED_ID,
+          'Welcome bonus',
+          100,
+          PINNED_LEDGER_KEYS.request0001,
+        ),
+      ],
+    },
+    caller: ADMIN_CALLER,
+    request: grant(
+      {
+        point_name: 'Welcome bonus',
+        point_amount: 100,
+        user: MERGED_ID.toHexString(),
+      },
+      'grant-req-0001',
     ),
   },
 ];
@@ -1481,6 +1587,157 @@ describeLocalMongo(
     });
 
     /**
+     * Not a recording: the stored keys. Rows an earlier build wrote hold these
+     * exact values, so a retry finds them only while the function derives the
+     * same key. The seeds and the expected key of the steps above come from
+     * the pinned values, so a changed hash input, even under the same `v1`
+     * prefix, fails here and in every step that seeds or replays a key.
+     */
+    it('derives the ledger keys that earlier builds stored', () => {
+      expect(
+        adminPointLedgerKey({
+          userId: '',
+          action: '',
+          points: 0,
+          requestKey: 'grant-req-0001',
+        }),
+      ).toBe(PINNED_LEDGER_KEYS.request0001);
+      expect(
+        adminPointLedgerKey({
+          userId: '',
+          action: '',
+          points: 0,
+          requestKey: 'grant-req-0002',
+        }),
+      ).toBe(PINNED_LEDGER_KEYS.request0002);
+      expect(
+        adminPointLedgerKey({
+          userId: MEMBER_ID.toHexString(),
+          action: 'admin_grant:Welcome bonus',
+          points: 100,
+        }),
+      ).toBe(PINNED_LEDGER_KEYS.effectWelcome100);
+      expect(
+        adminPointLedgerKey({
+          userId: MEMBER_ID.toHexString(),
+          action: 'admin_grant:Mobile bonus',
+          points: 25,
+        }),
+      ).toBe(PINNED_LEDGER_KEYS.effectMobile25);
+    });
+
+    /**
+     * Not a recording: the sort of each find. The driver hands a sort over as
+     * a `Map`, which the shared command summary reads as `{}`, so the
+     * recordings cannot tell one sort from another. This reads the field and
+     * direction as ordered pairs. The latest referral bonus decides the
+     * currency of the whole friends list, so its sort is part of the answer.
+     */
+    it('reads the latest referral bonus newest first', async () => {
+      await resetTo(FRIENDS_FIXTURE);
+      for (const key of Object.keys(caller)) delete caller[key];
+      Object.assign(caller, memberCaller(INVITER_ID));
+      const client = connection().getClient();
+      const sorts: { collection: unknown; sort: [string, unknown][] }[] = [];
+      const listener = (event: {
+        commandName: string;
+        command: Record<string, unknown>;
+      }) => {
+        const { sort } = event.command;
+        if (event.commandName !== 'find' || !sort) return;
+        sorts.push({
+          collection: event.command.find,
+          sort:
+            sort instanceof Map
+              ? [...sort.entries()]
+              : Object.entries(sort as Record<string, unknown>),
+        });
+      };
+      client.on('commandStarted', listener);
+      try {
+        const answer = await request(server()).get('/point/referral-list');
+        expect(answer.status).toBe(200);
+      } finally {
+        client.off('commandStarted', listener);
+      }
+      expect(sorts).toEqual([
+        { collection: 'conversions', sort: [['datetime_conversion', -1]] },
+      ]);
+    });
+
+    /**
+     * Not a recording: the order of a grant's own events. The commit
+     * acknowledgment and the analytics capture are put on one timeline, so a
+     * capture that moves into the transaction fails here. An event for a grant
+     * that later aborts must not be reported as committed: with the audit row
+     * refused, the transaction aborts and no capture is made.
+     */
+    describe('analytics runs only after MongoDB acknowledges the commit', () => {
+      async function grantTimeline(
+        fault?: (connection: Connection) => Promise<() => Promise<void>>,
+      ) {
+        await resetTo({ users: GRANT_USERS });
+        for (const key of Object.keys(caller)) delete caller[key];
+        Object.assign(caller, ADMIN_CALLER);
+        const events: string[] = [];
+        const client = connection().getClient();
+        const started = (event: {
+          commandName: string;
+          command: Record<string, unknown>;
+        }) => {
+          if (
+            event.commandName === 'insert' &&
+            event.command.insert === 'admin_activity_events'
+          ) {
+            events.push('audit insert sent');
+          }
+        };
+        const succeeded = (event: { commandName: string }) => {
+          if (event.commandName === 'commitTransaction') {
+            events.push('commit acknowledged');
+          }
+        };
+        client.on('commandStarted', started);
+        client.on('commandSucceeded', succeeded);
+        timelineSink = events;
+        const undo = await fault?.(quietRef());
+        try {
+          const answer = await request(server())
+            .post('/point/admin-create-point')
+            .send({
+              point_name: 'Welcome bonus',
+              point_amount: 100,
+              user: MEMBER_ID.toHexString(),
+            });
+          return { events, status: answer.status };
+        } finally {
+          await undo?.();
+          timelineSink = undefined;
+          client.off('commandStarted', started);
+          client.off('commandSucceeded', succeeded);
+        }
+      }
+
+      it('captures after the commit is acknowledged', async () => {
+        const { events, status } = await grantTimeline();
+        expect(status).toBe(201);
+        expect(events).toEqual([
+          'audit insert sent',
+          'commit acknowledged',
+          'analytics capture started',
+        ]);
+      });
+
+      it('never captures a grant whose transaction aborted', async () => {
+        const { events, status } = await grantTimeline(refuseAuditRows);
+        expect(status).toBe(500);
+        expect(events).toContain('audit insert sent');
+        expect(events).not.toContain('commit acknowledged');
+        expect(events).not.toContain('analytics capture started');
+      });
+    });
+
+    /**
      * Not a recording: two identical grants with one request key at once. The
      * member row lock and the ledger key's unique index serialize them, so one
      * credits and the other answers as its replay. One ledger row, one audit
@@ -1510,7 +1767,7 @@ describeLocalMongo(
         .find({ user_id: MEMBER_ID })
         .toArray();
       expect(rows).toHaveLength(1);
-      expect(rows[0].idempotency_key).toBe(requestLedgerKey('grant-req-0002'));
+      expect(rows[0].idempotency_key).toBe(PINNED_LEDGER_KEYS.request0002);
       expect(rows[0].point).toBe(100);
       expect(
         await quietRef().collection('admin_activity_events').countDocuments(),
