@@ -686,10 +686,14 @@ suite('Daily Rewards claim on PostgreSQL (#6602 Part 5)', () => {
         Array.from({ length: 40 }, () => h.member()),
       );
       const now = bangkokNoon(BASE_DAY);
-      const calls = members.flatMap((userHex) =>
-        Array.from({ length: 5 }, () => claim(userHex, now)),
+      const starts = members.flatMap((userHex) =>
+        Array.from({ length: 5 }, () => () => claim(userHex, now)),
       );
-      calls.sort(() => Math.random() - 0.5);
+      // Shuffle before any claim starts, so duplicates for one member
+      // interleave with other members. A claim starts when it is called, so
+      // shuffling the started promises would not change the order.
+      starts.sort(() => Math.random() - 0.5);
+      const calls = starts.map((start) => start());
 
       const { fulfilled, rejected } = await settleAll(calls);
 
