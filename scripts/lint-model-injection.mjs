@@ -245,6 +245,9 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // #6403 Part 13a-1
   'point/quest-task-catalog.service.ts',
   'point/quest-task-insights.service.ts',
+  // #6403 Part 13a-2: the auto-close cron reads its candidates only through
+  // QuestAutoClosePort.
+  'point/quest-auto-close.cron.ts',
   // #6403 Part 9a: one file. Quest-task awards read and write only through
   // QuestTaskAwardsPort. The rest of quest-task-engine/ has not moved, and
   // quest-referral-earnings.service.ts stays founder-locked.

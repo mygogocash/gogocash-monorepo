@@ -1,9 +1,9 @@
 {
-  "file": "point/quest-auto-close.cron.ts",
+  "file": "point/quest-auto-close.mongo.adapter.ts",
   "module": "point",
   "calls": 1,
   "inTransaction": 0,
-  "moved": false,
+  "moved": true,
   "locked": true,
   "models": [
     {
