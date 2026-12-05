@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/withdraw-fee-coupons"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "190",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"be-YQMy68fCzaBYta/nFz0Q6igcsek\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "You don't have permission for this action. Ask an administrator if you need access.",
+      "timestamp": "2099-11-15T07:10:00.000Z",
+      "path": "/admin/withdraw-fee-coupons"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/withdraw-fee-coupons -> 403: You don't have permission for this action. Ask an administrator if you need access.",
+          "ForbiddenException: You don't have permission for this action. Ask an administrator if you need access."
+        ]
+      }
+    ],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": []
+  }
+}

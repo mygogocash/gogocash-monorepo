@@ -1,0 +1,43 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/rewards/key-release",
+    "headers": {
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "key": "refused-key-1",
+      "reason": "Member asked us to drop it",
+      "user": "640514000000000000000001"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "136",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"88-5/9bTHLVmNklTVn+yhLpqdwN/2M\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "property user should not exist",
+      "timestamp": "2099-11-15T13:39:00.000Z",
+      "path": "/admin/rewards/key-release"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/rewards/key-release -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/rewards/give",
+    "headers": {
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "rows": {
+        "key": "give-key-1",
+        "user": "640514000000000000000001",
+        "reward_kind": "giveaway",
+        "reason": "Synthetic reward",
+        "amount": "10.00",
+        "currency": "THB"
+      }
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "149",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"95-XrGQKXO59nWFPg1owJX6fbD+cQU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "rows must hold 1 to 50 rewards. Nothing was given.",
+      "timestamp": "2099-11-15T08:58:00.000Z",
+      "path": "/admin/rewards/give"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/rewards/give -> 400: rows must hold 1 to 50 rewards. Nothing was given.",
+          "BadRequestException: rows must hold 1 to 50 rewards. Nothing was given."
+        ]
+      }
+    ]
+  }
+}

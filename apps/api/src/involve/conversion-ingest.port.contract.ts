@@ -4213,6 +4213,21 @@ export function describeConversionIngestPortContract(
           await expectStored([{ ...wanted, ...SHOP_FIELDS }]);
         });
 
+        it('a replay of the same payload answers already_set and leaves the row exactly as the first stamp left it (#6398 Part 10a)', async () => {
+          const wanted = conv(1);
+          await h.storeConversions([wanted]);
+          await expect(h.port().stampProviderShop(shopNotice())).resolves.toBe(
+            'stamped',
+          );
+          const first = await storedRow(idOf(wanted));
+
+          await expect(h.port().stampProviderShop(shopNotice())).resolves.toBe(
+            'already_set',
+          );
+
+          await expectStored([first]);
+        });
+
         it.each<[string, Row]>([
           [
             'a payload of another programme',

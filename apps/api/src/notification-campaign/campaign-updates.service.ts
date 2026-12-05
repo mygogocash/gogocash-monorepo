@@ -15,12 +15,10 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
-
-import { User } from 'src/user/schemas/user.schema';
+import { Types } from 'mongoose';
 
 import { CampaignInboxCursorPort } from './campaign-inbox-cursor.port';
+import { CampaignMemberReadPort } from './campaign-member-read.port';
 import { CampaignInboxItemPort } from './campaign-inbox-item.port';
 import {
   decodeUpdatesCursor,
@@ -81,9 +79,11 @@ export class CampaignUpdatesService {
     private readonly campaigns: NotificationCampaignPort,
     private readonly items: CampaignInboxItemPort,
     private readonly cursors: CampaignInboxCursorPort,
-    // The one read left on a model: UserReadPort has no read of `locale` yet.
-    @InjectModel(User.name)
-    private readonly userModel: Model<User>,
+    /**
+     * The member's stored language (#6400 Part 24b), read from `users` in
+     * the campaign module's own adapter.
+     */
+    private readonly members: CampaignMemberReadPort,
   ) {}
 
   /**
@@ -374,10 +374,7 @@ export class CampaignUpdatesService {
     requested: string | undefined,
   ): Promise<UserLocale> {
     if (isUserLocale(requested)) return requested;
-    const user = (await this.userModel
-      .findById(userId)
-      .select({ locale: 1 })
-      .lean()) as unknown as { locale?: string } | null;
+    const user = await this.members.findLocale(userId);
     return normalizeUserLocale(user?.locale);
   }
 

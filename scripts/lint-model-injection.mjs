@@ -242,6 +242,9 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // writes only through QuestMediaCleanupPort; QuestMediaWriteCommand and
   // Quest are read inside the adapter (#6402 question 2, option A).
   'point/quest-media-cleanup.service.ts',
+  // #6403 Part 13a-1
+  'point/quest-task-catalog.service.ts',
+  'point/quest-task-insights.service.ts',
   // #6403 Part 9a: one file. Quest-task awards read and write only through
   // QuestTaskAwardsPort. The rest of quest-task-engine/ has not moved, and
   // quest-referral-earnings.service.ts stays founder-locked.
@@ -434,9 +437,10 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'quest-provisional-score/quest-provisional-score.coordinator.ts',
   'quest-provisional-score/quest-provisional-score.worker.ts',
   // #6403 Part 7: the operator evidence reads. Part 7b-1 moved the quest
-  // reads and the window conversion scan onto the same port. The journal,
-  // cursor, canary write and remaining reconciliation slices still use the
-  // named exceptions below.
+  // reads and the window conversion scan onto the same port, and Part 7b-2
+  // the score state reads and the legacy canary event and state seed. The
+  // journal, cursor and remaining reconciliation slices still use the named
+  // exceptions below.
   'quest-provisional-score/quest-provisional-score.operator-runtime.ts',
   // #6402 Part 17: one file and one folder. The admin invite and password
   // reset service reads and writes the admin accounts, the invite and reset
@@ -506,6 +510,16 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // to 14. Models are injected only in the three adapters. No named
   // exception.
   'analytics',
+  // #6400 Part 24b: three files. The outbox consumer's audience page and
+  // email rows, the member feed's locale read and the admin email member
+  // list read User through CampaignMemberReadPort, and the ops routing
+  // roster reads UserAdmin through AdminEmailRosterPort, both in the
+  // module's own adapters (#6402 question 2, option A). The folder waits for
+  // Part 24c (notification-campaign.service.ts) and the audience audit. No
+  // named exception.
+  'notification-campaign/campaign-outbox-consumer.service.ts',
+  'notification-campaign/campaign-updates.service.ts',
+  'notification-campaign/admin-emails.service.ts',
 ]);
 
 /**
@@ -652,18 +666,6 @@ export const EXCEPTIONS = Object.freeze([
     ticket: '#6402',
     why: 'The draft and publish writes append their audit row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the same transaction. The admin activity module moves behind the layer in #6402.',
   },
-  {
-    file: 'product-access/product-access.service.ts',
-    call: '@InjectModel(User.name)',
-    ticket: '#6399',
-    why: 'find (the grants list and the country member filter), countDocuments (how many listed members are in the admin countries) and exists (the member must be in those countries) stay on User until the user module moves (#6399).',
-  },
-  {
-    file: 'product-access/product-access-summary.service.ts',
-    call: '@InjectModel(User.name)',
-    ticket: '#6399',
-    why: 'The reach summary aggregates User by market until the user module moves (#6399).',
-  },
   // #6466 Part 4. The Parts named are those of the #6466 Plan (comment 6936836884).
   {
     file: 'involve/conversion-ingest.service.ts',
@@ -797,20 +799,6 @@ export const EXCEPTIONS = Object.freeze([
     ticket: '#6402',
     why: "Creating, editing or deleting a custom role writes its activity event through the controller's recorder, AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the transaction of the catalog change (recordIn). The admin activity module moves behind the layer in #6402 Part 3.",
   },
-  // #6398 Part 7 PR B: chain claims stay on PartnerChainClaim until a follow-on
-  // part extends PartnerPort (Plan: four registry/ingest models only).
-  {
-    file: 'partner/chain/evm-chain-receipt-verifier.ts',
-    call: '@InjectModel(PartnerChainClaim.name)',
-    ticket: '#6398',
-    why: 'EVM chain receipt verification still reads and writes PartnerChainClaim outside the four models moved behind PartnerPort in Part 7 PR B.',
-  },
-  {
-    file: 'partner/chain/evm-chain-receipt-verifier.ts',
-    call: '11000',
-    ticket: '#6398',
-    why: 'The chain verifier reads a duplicate PartnerChainClaim insert as already claimed until chain claims move behind the layer.',
-  },
   {
     file: 'quest-task-engine/account-registration.service.ts',
     call: '@InjectConnection()',
@@ -868,18 +856,6 @@ export const EXCEPTIONS = Object.freeze([
     call: 'getConnectionToken()',
     ticket: '#6403',
     why: 'The operator CLI still opens and ends its own MongoDB sessions through the exported context.',
-  },
-  {
-    file: 'quest-provisional-score/quest-provisional-score.operator-runtime.ts',
-    call: '@InjectModel(QuestConversionScoreEvent.name)',
-    ticket: '#6403',
-    why: 'The legacy canary event seed stays with the operator writes until their own slice.',
-  },
-  {
-    file: 'quest-provisional-score/quest-provisional-score.operator-runtime.ts',
-    call: '@InjectModel(QuestConversionScoreState.name)',
-    ticket: '#6403',
-    why: 'Candidate state queries and the legacy canary state seed stay with the candidate and write slices.',
   },
   {
     file: 'email/resend-webhook/resend-webhook.service.ts',

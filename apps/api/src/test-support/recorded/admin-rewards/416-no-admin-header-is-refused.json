@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/rewards/scheduled/640517000000000000000001/cancel",
+    "headers": {},
+    "body": {
+      "reason": "Synthetic reason the admin typed"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "271",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"10f-Bx67ndd9iuD3JAIBzI/wP/Ytqkg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "The signed-in admin changed after this reward was reviewed. Review it again before submitting.",
+      "code": "ADMIN_ACTOR_PRECONDITION_FAILED",
+      "timestamp": "2099-11-15T11:56:00.000Z",
+      "path": "/admin/rewards/scheduled/640517000000000000000001/cancel"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/rewards/scheduled/640517000000000000000001/cancel -> 409: The signed-in admin changed after this reward was reviewed. Review it again before submitting.",
+          "ConflictException: The signed-in admin changed after this reward was reviewed. Review it again before submitting."
+        ]
+      }
+    ]
+  }
+}

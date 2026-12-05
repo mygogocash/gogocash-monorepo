@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 
 import { MongoCampaignInboxCursorAdapter } from './campaign-inbox-cursor.mongo.adapter';
 import { MongoCampaignInboxItemAdapter } from './campaign-inbox-item.mongo.adapter';
+import { MongoCampaignMemberReadAdapter } from './campaign-member-read.mongo.adapter';
 import { CampaignUpdatesService } from './campaign-updates.service';
 import { MongoNotificationCampaignAdapter } from './notification-campaign.mongo.adapter';
 
@@ -148,7 +149,7 @@ function harness(
     new MongoNotificationCampaignAdapter(campaignModel as never),
     new MongoCampaignInboxItemAdapter(itemModel as never),
     new MongoCampaignInboxCursorAdapter(cursorModel as never),
-    userModel as never,
+    new MongoCampaignMemberReadAdapter(userModel as never),
   );
 
   return {

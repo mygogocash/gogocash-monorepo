@@ -1,0 +1,51 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/rewards/key-release",
+    "headers": {
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "key": "sched-key-2",
+      "reason": "Member asked us to drop it"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "257",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"101-VNegvB8jCXVMHW6WD6VAyXs93LM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This reward is kept as a later payout under this key, so it cannot be dropped. Cancel the payout instead. Nothing was changed.",
+      "code": "REWARD_KEY_PAID",
+      "timestamp": "2099-11-15T13:34:00.000Z",
+      "path": "/admin/rewards/key-release"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find reward_key_refusals {\"find\":\"reward_key_refusals\",\"filter\":{\"idempotency_key\":\"sched-key-2\"},\"limit\":1,\"singleBatch\":true}",
+      "find reward_key_releases {\"find\":\"reward_key_releases\",\"filter\":{\"idempotency_key\":\"sched-key-2\"},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify users {\"findAndModify\":\"users\",\"query\":{\"_id\":{\"$oid\":\"640514000000000000000006\"}},\"remove\":false,\"new\":false,\"upsert\":false,\"fields\":{\"_id\":1},\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T13:34:00.000Z\"}},\"$inc\":{\"withdraw_lock_seq\":1}},\"autocommit\":false,\"startTransaction\":true}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"reward_idempotency_key\":\"sched-key-2\"},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find walletadjustments {\"find\":\"walletadjustments\",\"filter\":{\"idempotency_key\":\"sched-key-2\"},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find scheduled_rewards {\"find\":\"scheduled_rewards\",\"filter\":{\"idempotency_key\":\"sched-key-2\"},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "abortTransaction"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/rewards/key-release -> 409: This reward is kept as a later payout under this key, so it cannot be dropped. Cancel the payout instead. Nothing was changed.",
+          "ConflictException: This reward is kept as a later payout under this key, so it cannot be dropped. Cancel the payout instead. Nothing was changed."
+        ]
+      }
+    ]
+  }
+}
