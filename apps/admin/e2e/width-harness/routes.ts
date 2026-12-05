@@ -206,6 +206,12 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     panel: { name: /^Review claim for order /, folder: "missing" },
   },
   {
+    route: "/conversion/add",
+    url: "/conversion/add",
+    heading: "Add conversion",
+    pieces: ["add-conversion"],
+  },
+  {
     route: "/conversion/untagged",
     url: "/conversion/untagged",
     heading: "Untagged orders",
