@@ -5,7 +5,7 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { Types, type ClientSession, type Model } from 'mongoose';
+import type { ClientSession, Model, Types } from 'mongoose';
 
 import {
   ADMIN_V2_REWARD_KEY_OTHER_MEMBER_MESSAGE,
@@ -20,11 +20,11 @@ import {
   MEMBER_ACCOUNT_DISABLED,
   MEMBER_WALLET_FROZEN,
 } from '../wallets/frozen-wallet-refusal';
-import {
-  ensureRewardKeyIndexes,
-  type RewardKeyRefusal,
-  type RewardKeyRefusalSource,
-  type RewardKeyRelease,
+import { MongoRewardKeyReleaseAdapter } from './reward-key-release.mongo.adapter';
+import type {
+  RewardKeyRefusal,
+  RewardKeyRefusalSource,
+  RewardKeyRelease,
 } from './schemas/reward-key.schema';
 
 /**
@@ -127,14 +127,6 @@ export function rewardKeyRefusalCode(
   return null;
 }
 
-function isDuplicateKeyError(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    (error as { code?: unknown }).code === 11000
-  );
-}
-
 /**
  * Records a refused reward key after the grant's transaction ended. Writes
  * only for a refusal `rewardKeyRefusalCode` names (or, from a list row, the
@@ -167,26 +159,17 @@ export async function recordRewardKeyRefusal(
     return;
   }
   try {
-    await ensureRewardKeyIndexes(model);
-    await model
-      .updateOne(
-        { idempotency_key: key },
-        {
-          $setOnInsert: {
-            user_id: new Types.ObjectId(user.toLowerCase()),
-            actor_id: input.actor.id,
-            actor_label: input.actor.label,
-            code,
-            source: input.source,
-            createdAt: new Date(),
-          },
-        },
-        { upsert: true },
-      )
-      .exec();
+    // A racing refusal of the same key recorded it first: that one stands,
+    // and the port answers 'kept'.
+    await new MongoRewardKeyReleaseAdapter(undefined, model).recordRefusal({
+      key,
+      userId: user,
+      actorId: input.actor.id,
+      actorLabel: input.actor.label,
+      code,
+      source: input.source,
+    });
   } catch (error) {
-    // A racing refusal of the same key recorded it first: that one stands.
-    if (isDuplicateKeyError(error)) return;
     logger.error(
       `#5484: a ${code} refusal was not recorded: ${
         error instanceof Error ? error.message : String(error)
@@ -210,11 +193,8 @@ export async function assertRewardKeyNotReleased(
       'Reward grants are unavailable: the reward key store is not wired. Nothing was credited.',
     );
   }
-  const released = await model
-    .findOne({ idempotency_key: key }, { _id: 1 }, { session })
-    .lean()
-    .exec();
-  if (released) {
+  const port = new MongoRewardKeyReleaseAdapter(model, undefined);
+  if (await port.isReleased(key, session)) {
     throw new ConflictException({
       code: REWARD_KEY_RELEASED,
       message: ADMIN_V2_REWARD_KEY_RELEASED_MESSAGE,
@@ -257,10 +237,10 @@ export async function assertRewardKeyOpen(
       'Reward grants are unavailable: the reward key store is not wired. Nothing was credited.',
     );
   }
-  const refusal = (await stores.refusals
-    .findOne({ idempotency_key: key }, { user_id: 1 }, { session })
-    .lean()
-    .exec()) as { user_id?: unknown } | null;
+  const refusal = await new MongoRewardKeyReleaseAdapter(
+    undefined,
+    stores.refusals,
+  ).findRefusalHolder(key, session);
   if (
     refusal &&
     String(refusal.user_id).toLowerCase() !== String(memberId).toLowerCase()
