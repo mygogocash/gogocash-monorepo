@@ -15,6 +15,7 @@ import { createConnection, Types } from 'mongoose';
 import {
   mongoSessionOf,
   mongoTokenFor,
+  TRANSACTION_PORT_PROVIDER,
 } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import {
@@ -50,6 +51,7 @@ import {
 import { ADMIN_TOP_BRANDS_PORT_PROVIDER } from './admin-top-brands.mongo.adapter';
 import { ADMIN_OFFER_SAVE_PORT_PROVIDER } from './admin-offer-save.mongo.adapter';
 import { ADMIN_CATEGORY_PORT_PROVIDER } from './admin-category.mongo.adapter';
+import { ADMIN_ACCOUNTS_PORT_PROVIDER } from './user-admin/admin-accounts.mongo.adapter';
 import { AdminService } from './admin.service';
 import { ROLE_GRANT_FORBIDDEN_MESSAGE } from './admin-role-grant';
 import { SELF_APPROVAL_FORBIDDEN_MESSAGE } from './two-person-approval';
@@ -677,6 +679,12 @@ describe('AdminService', () => {
         // UserMyCashback and User model stand-ins below, so the MyCashback
         // user specs keep their stand-ins and expectations.
         ADMIN_MYCASHBACK_USERS_PORT_PROVIDER,
+        // #6402 Part 19: the real accounts adapter over the UserAdmin model
+        // and connection stand-ins below, and the real transaction runner
+        // over the session stand-in, so the roster specs keep their
+        // stand-ins and expectations.
+        ADMIN_ACCOUNTS_PORT_PROVIDER,
+        TRANSACTION_PORT_PROVIDER,
         { provide: AdminScopeService, useValue: adminScope },
         { provide: getModelToken(UserAdmin.name), useValue: userAdminModel },
         { provide: getModelToken(Withdraw.name), useValue: withdrawModel },
@@ -5099,6 +5107,53 @@ describe('AdminService', () => {
       expect(userAdminModel.findOneAndDelete).not.toHaveBeenCalled();
       expect(adminActivity.appendRequired).not.toHaveBeenCalled();
     });
+
+    // #6402 Part 19: each roster change takes the roster lock in its own
+    // transaction before it reads the target. The real-replica-set race spec
+    // (admin.service.roster-lock.concurrency.mongo.spec.ts) shows what the
+    // lock prevents; this pins, in CI, that both changes take it.
+    it.each(['update', 'remove'] as const)(
+      '%s takes the roster lock in its transaction before it reads the target',
+      async (change) => {
+        const targetId = new Types.ObjectId().toString();
+        const actor = {
+          id: new Types.ObjectId().toString(),
+          label: 'Root Admin',
+          role: 'superadmin',
+        };
+        userAdminModel.findById.mockReturnValue(
+          makeQuery({ _id: targetId, role: 'superadmin' }),
+        );
+        userAdminModel.countDocuments.mockReturnValue(makeQuery(2));
+        userAdminModel.findOneAndUpdate.mockReturnValue(
+          makeQuery({ _id: targetId, role: 'support' }),
+        );
+        userAdminModel.findOneAndDelete.mockReturnValue(
+          makeQuery({ _id: targetId, role: 'superadmin' }),
+        );
+
+        if (change === 'update') {
+          await service.update(targetId, { role: 'support' }, actor, HQ_ACCESS);
+        } else {
+          await service.remove(targetId, actor, HQ_ACCESS);
+        }
+
+        expect(connection.collection).toHaveBeenCalledWith(
+          'admin_security_locks',
+        );
+        const lock = connection.collection.mock.results[0].value
+          .findOneAndUpdate as jest.Mock;
+        expect(lock).toHaveBeenCalledTimes(1);
+        expect(lock).toHaveBeenCalledWith(
+          { _id: 'superadmin-roster' },
+          { $inc: { sequence: 1 } },
+          { upsert: true, session },
+        );
+        expect(lock.mock.invocationCallOrder[0]).toBeLessThan(
+          userAdminModel.findById.mock.invocationCallOrder[0],
+        );
+      },
+    );
 
     // #3113 slice C, founder decision Q1 (2026-10-03): self-assigning the
     // Accountant role is the owner's only emergency path to approve money, and

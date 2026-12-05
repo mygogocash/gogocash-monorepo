@@ -1,0 +1,15 @@
+{
+  "file": "point/quest-media-write.mongo.adapter.ts",
+  "module": "point",
+  "calls": 7,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": true,
+  "models": [
+    {
+      "model": "QuestMediaWriteCommand",
+      "calls": 7,
+      "passingSession": 0
+    }
+  ]
+}
