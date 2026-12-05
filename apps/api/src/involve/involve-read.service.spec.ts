@@ -8,6 +8,7 @@ import type { InvolveStorageIndexPort } from './involve-storage-index.port';
 import { MongoInvolveClickWriteAdapter } from './involve-click-write.mongo.adapter';
 import { InvolveService } from './involve.service';
 import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
+import { MongoInvolveCatalogueSyncAdapter } from './involve-catalogue-sync.mongo.adapter';
 import { MongoInvolveMintReservationAdapter } from './involve-mint-reservation.mongo.adapter';
 
 jest.mock('axios', () => {
@@ -116,6 +117,7 @@ function build(
     new MongoInvolveClickWriteAdapter({} as never, {} as never, {} as never),
     new MongoAffiliateCatalogueAdapter({} as never, {} as never),
     new MongoInvolveMintReservationAdapter({} as never),
+    new MongoInvolveCatalogueSyncAdapter({} as never, {} as never),
   );
   return { service, involveRead, userRead, cache, calls, touched };
 }
