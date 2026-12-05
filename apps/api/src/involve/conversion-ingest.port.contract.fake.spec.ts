@@ -63,6 +63,9 @@ import { describeConversionIngestPortContract } from './conversion-ingest.port.c
 
 const STORE_DOWN = 'database unavailable';
 
+/** The one error the broken store raises, so a case can tell it from an error made from it. */
+const STORE_ERROR = new Error(STORE_DOWN);
+
 type Row = Record<string, unknown>;
 
 const OFFER_ID_FIELDS = ['_id'] as const;
@@ -346,20 +349,34 @@ function applyUnset(row: Row, unset: Row): void {
  * write on the session lands at once. `transaction` is the driver's open
  * transaction, replaced on every start, which `mongoTokenFor` and
  * `hasOpenMongoTransaction` read.
+ *
+ * A commit applies only the rows its transaction changed, each in place, so
+ * two transactions that changed different rows both keep their change, as in
+ * MongoDB. A row its transaction changed that another write changed since the
+ * copy was made is a write conflict: the commit rejects, writes nothing and
+ * leaves the stores as the other write left them (MongoDB refuses at the
+ * write and the driver runs the callback again; the fake has no retry).
  */
 class FakeSession {
-  private staged = new Map<Row[], Row[]>();
+  private staged = new Map<
+    Row[],
+    { originals: Row[]; base: Row[]; copy: Row[] }
+  >();
   transaction: { isActive: boolean } | undefined;
 
   /** The rows a write on this session lands on: the transaction's copy, or `rows` when none is open. */
   target(rows: Row[]): Row[] {
     if (this.transaction?.isActive !== true) return rows;
-    let copy = this.staged.get(rows);
-    if (!copy) {
-      copy = rows.map(copyRow);
-      this.staged.set(rows, copy);
+    let entry = this.staged.get(rows);
+    if (!entry) {
+      entry = {
+        originals: [...rows],
+        base: rows.map(copyRow),
+        copy: rows.map(copyRow),
+      };
+      this.staged.set(rows, entry);
     }
-    return copy;
+    return entry.copy;
   }
 
   startTransaction(): void {
@@ -371,8 +388,21 @@ class FakeSession {
   }
 
   async commitTransaction(): Promise<void> {
-    for (const [rows, copy] of this.staged)
-      rows.splice(0, rows.length, ...copy);
+    const changes: Array<{ current: Row; copy: Row }> = [];
+    for (const [rows, { originals, base, copy }] of this.staged) {
+      originals.forEach((original, index) => {
+        if (sameRow(copy[index], base[index])) return;
+        if (!rows.includes(original) || !sameRow(original, base[index])) {
+          this.close();
+          throw new Error('the fake refuses a commit: write conflict');
+        }
+        changes.push({ current: original, copy: copy[index] });
+      });
+    }
+    for (const { current, copy } of changes) {
+      for (const key of Object.keys(current)) delete current[key];
+      Object.assign(current, copy);
+    }
     this.close();
   }
 
@@ -733,7 +763,8 @@ describe('MongoConversionIngestAdapter on the fake store (CI)', () => {
         ...rows.map((row) => stored(row, TERMS_ID_FIELDS)),
       );
     },
-    brokenPort: () => brokenAdapter(new Error(STORE_DOWN)),
+    brokenPort: () => brokenAdapter(STORE_ERROR),
+    expectStoreFailure: (caught) => expect(caught).toBe(STORE_ERROR),
     portWithFailingTermsHistory: () =>
       fakeAdapter(stores, brokenModel(new Error(STORE_DOWN))),
     transactions: () => new MongoTransactionAdapter(fakeConnection as never),
@@ -791,6 +822,73 @@ describe('MongoConversionIngestAdapter on the fake store (CI)', () => {
     expect(updateSessions[2]).toBeUndefined();
     expect(updateSessions[3]).toBeUndefined();
     await session.endSession();
+  });
+
+  it('a commit applies only the rows its transaction changed, and refuses a row another write changed since (#6466 Part 10)', async () => {
+    for (const rows of Object.values(stores)) rows.length = 0;
+    const holdRow = (id: number): Row => ({
+      _id: new Types.ObjectId(`6466a${String(id).padStart(19, '0')}`),
+      conversion_id: 7000 + id,
+      source: 'involve',
+      conversion_status: 'quarantined',
+      flag_reason: 'unmatched_attribution',
+      raw: { partner_field: 'synthetic partner payload' },
+    });
+    const keep = (by: string) => ({
+      keptBy: by,
+      note: 'A note',
+      now: new Date('2026-11-20T05:00:00.000Z'),
+    });
+    const first = await fakeConnection.startSession();
+    const second = await fakeConnection.startSession();
+    stores.conversions.push(holdRow(1), holdRow(3));
+    const port = fakeAdapter(stores);
+    const keptOf = (conversionId: number) =>
+      (
+        stores.conversions.find(
+          (stored) => stored.conversion_id === conversionId,
+        )?.hold_keep as { by?: string } | undefined
+      )?.by;
+
+    // Different rows: both commits keep their Keep, in either order.
+    first.startTransaction();
+    second.startTransaction();
+    await port.recordHoldKeep(
+      7001,
+      keep('First'),
+      mongoTokenFor(first as never),
+    );
+    await port.recordHoldKeep(
+      7003,
+      keep('Second'),
+      mongoTokenFor(second as never),
+    );
+    await first.commitTransaction();
+    await second.commitTransaction();
+    expect(keptOf(7001)).toBe('First');
+    expect(keptOf(7003)).toBe('Second');
+
+    // The same row: the later commit refuses, and the first Keep stays.
+    stores.conversions.length = 0;
+    stores.conversions.push(holdRow(1));
+    first.startTransaction();
+    second.startTransaction();
+    await port.recordHoldKeep(
+      7001,
+      keep('First'),
+      mongoTokenFor(first as never),
+    );
+    await port.recordHoldKeep(
+      7001,
+      keep('Second'),
+      mongoTokenFor(second as never),
+    );
+    await first.commitTransaction();
+    await expect(second.commitTransaction()).rejects.toThrow('write conflict');
+    expect(stores.conversions).toHaveLength(1);
+    expect(keptOf(7001)).toBe('First');
+    await first.endSession();
+    await second.endSession();
   });
 
   describe('a store error', () => {

@@ -152,6 +152,13 @@ export interface ConversionIngestContractHarness {
    * and ends the session after `fn` (#6466 Part 10).
    */
   idleSession(fn: (session: ClientSession) => Promise<void>): Promise<void>;
+  /**
+   * Asserts that `caught` is the store failure `brokenPort()` raised, as the
+   * store raised it and not an error made from it (#6466 Part 10, fix round
+   * 1): on the fake, the very error object it was given; on MongoDB, the
+   * driver's error class with its stable error code.
+   */
+  expectStoreFailure(caught: unknown): void;
 }
 
 /** A 24-digit hex id, the text of a row id or a member id. */
@@ -1243,6 +1250,34 @@ async function rejectionOf(run: () => Promise<unknown>): Promise<unknown> {
     return error;
   }
   throw new Error('expected a rejection');
+}
+
+/**
+ * Runs each write in a run of `transactions` of its own, all at once, and holds
+ * every run open until all have written, so no run commits before the others
+ * have staged their write (#6466 Part 10, fix round 1). Answers what each
+ * write answered, in order.
+ */
+async function writesOpenTogether(
+  transactions: TransactionPort,
+  writes: Array<(tx: TransactionToken) => Promise<boolean>>,
+): Promise<boolean[]> {
+  let written = 0;
+  let release!: () => void;
+  const allWritten = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return Promise.all(
+    writes.map((write) =>
+      transactions.run(async (tx) => {
+        const answered = await write(tx);
+        written += 1;
+        if (written === writes.length) release();
+        await allWritten;
+        return answered;
+      }),
+    ),
+  );
 }
 
 export function describeConversionIngestPortContract(
@@ -5920,7 +5955,9 @@ export function describeConversionIngestPortContract(
 
           const error = await rejectionOf(() =>
             h.transactions().run(async (tx) => {
-              await h.port().recordHoldKeep(7001, KEEP, tx);
+              await expect(
+                h.port().recordHoldKeep(7001, KEEP, tx),
+              ).resolves.toBe(true);
               throw AFTER_THE_WRITE;
             }),
           );
@@ -5971,13 +6008,17 @@ export function describeConversionIngestPortContract(
           const wanted = openHold(1);
           await h.storeConversions([wanted]);
 
-          await expectRejection(() =>
-            h.brokenPort().recordHoldKeep(7001, KEEP, null),
+          h.expectStoreFailure(
+            await rejectionOf(() =>
+              h.brokenPort().recordHoldKeep(7001, KEEP, null),
+            ),
           );
-          await expectRejection(() =>
-            h
-              .transactions()
-              .run((tx) => h.brokenPort().recordHoldKeep(7001, KEEP, tx)),
+          h.expectStoreFailure(
+            await rejectionOf(() =>
+              h
+                .transactions()
+                .run((tx) => h.brokenPort().recordHoldKeep(7001, KEEP, tx)),
+            ),
           );
           await expectStored([wanted]);
         });
@@ -5997,6 +6038,23 @@ export function describeConversionIngestPortContract(
             const winner = answers[0] ? KEEP : OTHER_KEEP;
             await expectStored([keptBy(wanted, winner)], [idOf(wanted)]);
           }
+        });
+
+        it('two runs open at once that Keep different holds both keep theirs, whichever commits first', async () => {
+          const first = openHold(1);
+          const second = openHold(3);
+          await h.storeConversions([first, second]);
+
+          const answers = await writesOpenTogether(h.transactions(), [
+            (tx) => h.port().recordHoldKeep(7001, KEEP, tx),
+            (tx) => h.port().recordHoldKeep(7003, OTHER_KEEP, tx),
+          ]);
+
+          expect(answers).toEqual([true, true]);
+          await expectStored(
+            [keptBy(first), keptBy(second, OTHER_KEEP)],
+            [idOf(first), idOf(second)],
+          );
         });
       });
 
@@ -6210,7 +6268,9 @@ export function describeConversionIngestPortContract(
 
           const error = await rejectionOf(() =>
             h.transactions().run(async (tx) => {
-              await h.port().recordHoldKeepNote(7001, noteWrite(0), tx);
+              await expect(
+                h.port().recordHoldKeepNote(7001, noteWrite(0), tx),
+              ).resolves.toBe(true);
               throw AFTER_THE_WRITE;
             }),
           );
@@ -6236,15 +6296,19 @@ export function describeConversionIngestPortContract(
           const wanted = keptHold(1);
           await h.storeConversions([wanted]);
 
-          await expectRejection(() =>
-            h.brokenPort().recordHoldKeepNote(7001, noteWrite(0), null),
+          h.expectStoreFailure(
+            await rejectionOf(() =>
+              h.brokenPort().recordHoldKeepNote(7001, noteWrite(0), null),
+            ),
           );
-          await expectRejection(() =>
-            h
-              .transactions()
-              .run((tx) =>
-                h.brokenPort().recordHoldKeepNote(7001, noteWrite(0), tx),
-              ),
+          h.expectStoreFailure(
+            await rejectionOf(() =>
+              h
+                .transactions()
+                .run((tx) =>
+                  h.brokenPort().recordHoldKeepNote(7001, noteWrite(0), tx),
+                ),
+            ),
           );
           await expectStored([wanted]);
         });
@@ -6273,6 +6337,33 @@ export function describeConversionIngestPortContract(
               [idOf(wanted)],
             );
           }
+        });
+
+        it('two runs open at once that change the notes of different Keeps both change theirs, whichever commits first', async () => {
+          const first = keptHold(1);
+          const second = keptHold(3);
+          await h.storeConversions([first, second]);
+
+          const answers = await writesOpenTogether(h.transactions(), [
+            (tx) => h.port().recordHoldKeepNote(7001, noteWrite(0), tx),
+            (tx) =>
+              h
+                .port()
+                .recordHoldKeepNote(
+                  7003,
+                  noteWrite(0, null, OTHER_NOTE_CHANGE),
+                  tx,
+                ),
+          ]);
+
+          expect(answers).toEqual([true, true]);
+          await expectStored(
+            [
+              noteChangedOn(first, 0),
+              noteChangedOn(second, 0, OTHER_NOTE_CHANGE),
+            ],
+            [idOf(first), idOf(second)],
+          );
         });
       });
     });
@@ -6360,15 +6451,23 @@ export function describeConversionIngestPortContract(
             ),
         ],
         ['activationEvent', (p) => p.activationEvent(hex(1201))],
+      ])(
+        'rejects from %s and never answers null, false, zero or empty',
+        async (_name, call) => {
+          await expectRejection(() => call(h.brokenPort()));
+        },
+      );
+
+      it.each<[string, (port: ConversionIngestPort) => Promise<unknown>]>([
         ['recordHoldKeep', (p) => p.recordHoldKeep(7001, KEEP, null)],
         [
           'recordHoldKeepNote',
           (p) => p.recordHoldKeepNote(7001, noteWrite(0), null),
         ],
       ])(
-        'rejects from %s and never answers null, false, zero or empty',
+        'rejects from %s with the store failure itself, not an error made from it',
         async (_name, call) => {
-          await expectRejection(() => call(h.brokenPort()));
+          h.expectStoreFailure(await rejectionOf(() => call(h.brokenPort())));
         },
       );
     });

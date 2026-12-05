@@ -3,6 +3,19 @@
   "wrappers": [],
   "sites": [
     {
+      "kind": "opening",
+      "file": "involve/conversion-ingest.port.contract.ts",
+      "enclosing": "writesOpenTogether",
+      "via": "TransactionPort.run",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "write"
+      ],
+      "unresolved": true
+    },
+    {
       "kind": "wrapper-caller",
       "file": "involve/conversion-ingest.port.contract.ts",
       "enclosing": "describeConversionIngestPortContract",

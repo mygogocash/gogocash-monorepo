@@ -12,6 +12,7 @@ import {
 import { RELEASABLE_QUARANTINE_REASONS } from 'src/common/conversion-status';
 import {
   MongoTransactionAdapter,
+  mongoSessionOf,
   mongoTokenFor,
 } from 'src/data-access/transaction.mongo.adapter';
 import {
@@ -445,6 +446,11 @@ describeLocalMongo(
       storeTermsVersions: (rows) =>
         insert(termsVersions, rows, TERMS_ID_FIELDS),
       brokenPort: () => brokenAdapter,
+      expectStoreFailure: (caught) => {
+        // A write on a view: the server refuses it with CommandNotSupportedOnView.
+        expect(caught).toBeInstanceOf(mongo.MongoServerError);
+        expect(caught).toMatchObject({ code: 166 });
+      },
       portWithFailingTermsHistory: () => historyDownAdapter,
       transactions: () => new MongoTransactionAdapter(connection),
       callerTransaction: async (fn) => {
@@ -2201,16 +2207,18 @@ describeLocalMongo(
 
       const conversionModel = () => connection.model(Conversion.name);
 
-      it.each<[string, Row, () => Promise<unknown>, () => Promise<unknown>]>([
+      it.each<
+        [string, () => Row, () => Promise<unknown>, () => Promise<unknown>]
+      >([
         [
           'the Keep',
-          hold(),
+          () => hold(),
           () => adapter.recordHoldKeep('7001', KEEP, null),
           () => recordQuarantineKeepAsOnMain(conversionModel(), '7001', KEEP),
         ],
         [
           'a note change on version 0',
-          kept(),
+          () => kept(),
           () =>
             adapter.recordHoldKeepNote(
               '7001',
@@ -2226,7 +2234,7 @@ describeLocalMongo(
         ],
         [
           'a note change on version 2',
-          kept(2),
+          () => kept(2),
           () =>
             adapter.recordHoldKeepNote(
               '7001',
@@ -2242,7 +2250,7 @@ describeLocalMongo(
         ],
         [
           'a note change from the stamp',
-          legacy(),
+          () => legacy(),
           () =>
             adapter.recordHoldKeepNote(
               '7001',
@@ -2258,21 +2266,27 @@ describeLocalMongo(
         ],
       ])(
         '%s sends the update statement the service sent on main, and stores the same row',
-        async (_name, stored, moved, onMain) => {
-          await conversions().insertOne(structuredClone(stored) as never);
+        async (_name, makeStored, moved, onMain) => {
+          // A fresh fixture for each write: `structuredClone` would turn the
+          // row's ObjectId into a plain object that no id lookup finds.
+          await conversions().insertOne(makeStored() as never);
           const before = await updatesOf(onMain);
           const wroteBefore = await conversions().findOne({ _id: oid(1001) });
           await conversions().deleteMany({});
-          await conversions().insertOne(structuredClone(stored) as never);
+          await conversions().insertOne(makeStored() as never);
           const after = await updatesOf(moved);
           const wroteAfter = await conversions().findOne({ _id: oid(1001) });
 
           expect(before).toHaveLength(1);
           expect(after).toEqual(before);
+          expect(wroteBefore).not.toBeNull();
+          expect(wroteAfter).not.toBeNull();
           expect({ ...wroteAfter, updatedAt: null }).toEqual({
             ...wroteBefore,
             updatedAt: null,
           });
+          expect(wroteBefore?.updatedAt).toBeInstanceOf(Date);
+          expect(wroteAfter?.updatedAt).toBeInstanceOf(Date);
           expect(wroteAfter?.updatedAt).not.toEqual(STORED_AT);
         },
       );
@@ -2340,73 +2354,91 @@ describeLocalMongo(
         }
       });
 
-      it('two Keeps at once, each in its own run: one matches, the other answers false after the write conflict, and the hold holds the one Keep whole', async () => {
+      it('two Keeps of one hold in conflict, each in its own run: the one that wrote first keeps it, the other hits the write conflict, runs again and answers false, and the hold holds the first Keep whole', async () => {
         const transactions = new MongoTransactionAdapter(connection);
-        for (let round = 0; round < 5; round += 1) {
-          await conversions().deleteMany({});
-          await conversions().insertOne(hold() as never);
+        await conversions().insertOne(hold() as never);
+        let attempts = 0;
+        let rivalAnswer: boolean | undefined;
 
-          const answers = await Promise.all([
-            transactions.run((tx) => adapter.recordHoldKeep(7001, KEEP, tx)),
-            transactions.run((tx) =>
-              adapter.recordHoldKeep(7001, OTHER_KEEP, tx),
-            ),
-          ]);
+        const answered = await transactions.run(async (tx) => {
+          attempts += 1;
+          const firstAttempt = attempts === 1;
+          // The loser reads the hold first, so its snapshot is taken.
+          await conversions().findOne(
+            { _id: oid(1001) },
+            { session: mongoSessionOf(tx) },
+          );
+          // The winner commits outside the loser's session, on the first attempt only.
+          if (firstAttempt) {
+            rivalAnswer = await adapter.recordHoldKeep(7001, KEEP, null);
+          }
+          // The loser then writes the same row: a write conflict on the first attempt.
+          return adapter.recordHoldKeep(7001, OTHER_KEEP, tx);
+        });
 
-          expect(answers.filter(Boolean)).toHaveLength(1);
-          const winner = answers[0] ? KEEP : OTHER_KEEP;
-          const stored = (await conversions().findOne({
-            _id: oid(1001),
-          })) as Row;
-          expect(stored.hold_keep).toEqual({
-            at: winner.now,
-            by: winner.keptBy,
-            note: winner.note,
-          });
-          expect(stored.raw).toEqual({
-            partner_field: 'synthetic partner payload',
-            hold_kept_at: winner.now.toISOString(),
-            hold_kept_by: winner.keptBy,
-            hold_kept_note: winner.note,
-          });
-        }
+        expect(rivalAnswer).toBe(true);
+        expect(attempts).toBe(2);
+        expect(answered).toBe(false);
+        const stored = (await conversions().findOne({
+          _id: oid(1001),
+        })) as Row;
+        expect(stored.hold_keep).toEqual({
+          at: KEEP.now,
+          by: KEEP.keptBy,
+          note: KEEP.note,
+        });
+        expect(stored.raw).toEqual({
+          partner_field: 'synthetic partner payload',
+          hold_kept_at: KEEP.now.toISOString(),
+          hold_kept_by: KEEP.keptBy,
+          hold_kept_note: KEEP.note,
+        });
       });
 
-      it('two note changes at once on one version, each in its own run: one matches and the record holds that change whole', async () => {
+      it('two note changes of one Keep on one version in conflict, each in its own run: the one that wrote first changes it, the other hits the write conflict, runs again and answers false, and the record holds the first change whole', async () => {
         const transactions = new MongoTransactionAdapter(connection);
         const OTHER_NOTE = {
           ...NOTE,
           by: 'Other Editor',
           note: 'One more week',
         };
-        for (let round = 0; round < 5; round += 1) {
-          await conversions().deleteMany({});
-          await conversions().insertOne(kept() as never);
+        await conversions().insertOne(kept() as never);
+        let attempts = 0;
+        let rivalAnswer: boolean | undefined;
 
-          const answers = await Promise.all(
-            [NOTE, OTHER_NOTE].map((change) =>
-              transactions.run((tx) =>
-                adapter.recordHoldKeepNote(
-                  7001,
-                  { ...change, version: 0, legacy: null },
-                  tx,
-                ),
-              ),
-            ),
+        const answered = await transactions.run(async (tx) => {
+          attempts += 1;
+          const firstAttempt = attempts === 1;
+          await conversions().findOne(
+            { _id: oid(1001) },
+            { session: mongoSessionOf(tx) },
           );
+          if (firstAttempt) {
+            rivalAnswer = await adapter.recordHoldKeepNote(
+              7001,
+              { ...NOTE, version: 0, legacy: null },
+              null,
+            );
+          }
+          return adapter.recordHoldKeepNote(
+            7001,
+            { ...OTHER_NOTE, version: 0, legacy: null },
+            tx,
+          );
+        });
 
-          expect(answers.filter(Boolean)).toHaveLength(1);
-          const winner = answers[0] ? NOTE : OTHER_NOTE;
-          const stored = (await conversions().findOne({
-            _id: oid(1001),
-          })) as Row;
-          expect((stored.hold_keep as Row).note_change).toEqual({
-            note: winner.note,
-            by: winner.by,
-            at: winner.now,
-          });
-          expect((stored.hold_keep as Row).version).toBe(1);
-        }
+        expect(rivalAnswer).toBe(true);
+        expect(attempts).toBe(2);
+        expect(answered).toBe(false);
+        const stored = (await conversions().findOne({
+          _id: oid(1001),
+        })) as Row;
+        expect((stored.hold_keep as Row).note_change).toEqual({
+          note: NOTE.note,
+          by: NOTE.by,
+          at: NOTE.now,
+        });
+        expect((stored.hold_keep as Row).version).toBe(1);
       });
     });
   },
