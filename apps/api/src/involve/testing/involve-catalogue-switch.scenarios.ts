@@ -516,6 +516,48 @@ export function describeInvolveCatalogueSwitch(
       );
 
       it.each(PATHS)(
+        'on %s does not flag the same Manual member rate when the stored fee is 20, not the 30 a missing fee row falls back to',
+        async (_path, enforced) => {
+          integrity.enforced = enforced;
+          process.env.PROGRAM_MANUAL_FEE_ENABLED = '1';
+          // Fee 20: the 4% partner rate leaves a 3.2% ceiling, over the typed
+          // 3%, so nothing is flagged. A service that ignored the stored fee
+          // and always used 30 would flag it (2.8% ceiling).
+          await store.seedFeeRates([{ id: idOf(0xf1), system: 20 }]);
+          await store.seedOffers([
+            {
+              id: idOf(0xe1),
+              source: 'involve',
+              offer_id: 4969,
+              merchant_id: 4969,
+              offer_name: 'Manual',
+              fee_mode: 'manual',
+              commission_store: 3,
+              commissions: [{ Commission: '5%' }],
+            },
+          ]);
+          feed = [
+            {
+              offer_id: 4969,
+              merchant_id: 4969,
+              offer_name: 'Manual',
+              commissions: [{ Commission: '4%' }],
+            },
+          ];
+          const { service, activity } = build();
+
+          await service.findAll();
+
+          const flags = activity.append.mock.calls
+            .map(([entry]) => entry as Row)
+            .filter(
+              (entry) => entry.action === 'offer.member_rate.above_partner',
+            );
+          expect(flags).toHaveLength(0);
+        },
+      );
+
+      it.each(PATHS)(
         "on %s records the partner's cashback answer for a new programme with the run's own session",
         async (_path, enforced) => {
           integrity.enforced = enforced;
