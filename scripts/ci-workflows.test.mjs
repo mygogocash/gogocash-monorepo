@@ -490,6 +490,67 @@ test('api runtime image ships no happy-dom (a test-only DOM with a HIGH)', () =>
   );
 });
 
+test('api runtime image pins busybox, busybox-binsh and ssl_client floors past CVE-2026-140044', () => {
+  /*
+   * Since main 760cec5cb8 (2026-12-06) the gogocash-api candidate scan failed
+   * closed on HIGH CVE-2026-140044 in busybox, busybox-binsh and ssl_client
+   * 1.37.0-r31, shipped by the node:alpine base (Alpine 3.24.1) itself. All
+   * three build from Alpine's one busybox source package and the fix is
+   * 1.37.0-r32, so floor all three: one left at r31 keeps the scan red. Same
+   * quoted floor as the app-web runtime (#7634); the unquoted check is a
+   * lookbehind, so a bare `busybox>=` that the shell would read as a redirect
+   * fails.
+   */
+  const source = read('apps/api/Dockerfile');
+  const runtimeStart = source.lastIndexOf('\nFROM node:26.5.1-alpine');
+  assert.notEqual(runtimeStart, -1, 'apps/api/Dockerfile must declare a node:alpine runtime stage');
+  const runtime = source.slice(runtimeStart);
+
+  const apkLine = runtime.match(/^RUN apk add --no-cache --upgrade [^\n]*libcrypto3 libssl3[^\n]*$/m);
+  assert.ok(apkLine, 'apps/api/Dockerfile runtime must keep the libcrypto3/libssl3 upgrade on one apk line');
+  for (const pkg of ['busybox', 'busybox-binsh', 'ssl_client']) {
+    const escaped = pkg.replace('-', '\\-');
+    assert.match(
+      apkLine[0],
+      new RegExp(`\\s"${escaped}>=1\\.37\\.0-r32"(\\s|$)`),
+      `apps/api/Dockerfile runtime must upgrade ${pkg} to >=1.37.0-r32, quoted, on the libcrypto3/libssl3 apk line (CVE-2026-140044)`,
+    );
+    assert.doesNotMatch(
+      runtime,
+      new RegExp(`apk add[^\\n]*(?<!")\\b${escaped}>=`),
+      `apps/api/Dockerfile must quote the ${pkg} floor so the shell does not redirect`,
+    );
+  }
+  const userNode = runtime.indexOf('\nUSER node');
+  if (userNode !== -1) {
+    assert.ok(apkLine.index < userNode, 'apps/api/Dockerfile must upgrade busybox before dropping to USER node');
+  }
+});
+
+test('api runtime image ships no node-tar (dev only, 19 HIGH)', () => {
+  /*
+   * Since main 760cec5cb8 (2026-12-06) the gogocash-api candidate scan failed
+   * on 19 HIGH (CVE-2026-140230 to CVE-2026-140252, fixed in 8.0.2) against
+   * tar 7.5.22 in app/node_modules/tar. The root package-lock.json marks tar
+   * dev only; the wholesale node_modules copy carries it in. Nothing under
+   * apps/api/src, apps/api/scripts or packages requires it, so the runtime
+   * deletes it after the copy, the same surgical way it deletes happy-dom.
+   * The `(\s|$)` end keeps the match to tar itself, not tar-fs or tar-stream.
+   */
+  const source = read('apps/api/Dockerfile');
+  const runtime = source.slice(source.lastIndexOf('\nFROM node:26.5.1-alpine'));
+  const copy = runtime.indexOf('\nCOPY --from=build /app/node_modules ./node_modules');
+  assert.notEqual(copy, -1, 'apps/api runtime must still copy the build stage node_modules');
+  const removal = runtime.match(/^RUN rm -rf[^\n]*\.\/node_modules\/tar(\s|$)[^\n]*$/m);
+  assert.ok(removal, 'apps/api runtime must delete node_modules/tar (dev only, 19 HIGH, CVE-2026-140230 to CVE-2026-140252)');
+  assert.ok(removal.index > copy, 'the tar removal must run after the node_modules copy, or the copy brings it back');
+  assert.match(
+    runtime,
+    /rm -rf[^\n]*\.\/apps\/api\/node_modules\/tar(\s|$)/,
+    'the nested apps/api copy must go too, not just the hoisted one',
+  );
+});
+
 test('api image is built without braces (#3872)', () => {
   /*
    * braces 3.0.3 carries CVE-2026-93687 and has no fixed release. It reaches

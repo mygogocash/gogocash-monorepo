@@ -150,6 +150,12 @@ ENV NODE_ENV=production
 # CVE-2026-107891 in musl-utils; the fix is 1.2.6-r3. Both come from one source
 # package, so they are pinned together on this same line.
 #
+# busybox, busybox-binsh, ssl_client: the base image (Alpine 3.24.1) ships
+# 1.37.0-r31, which Trivy flags HIGH as CVE-2026-140044; the fix is 1.37.0-r32.
+# One source package: floor all three, quoted so the shell does not read `>` as
+# a redirect. Same floor as the app-web runtime (#7634). A floor, not an exact
+# pin, so it keeps resolving when Alpine supersedes r32.
+#
 # Every exact `pkg=x.y.z-rN` pin on this line must be bumped as soon as Alpine
 # supersedes that revision. A branch's APKINDEX keeps only the newest revision,
 # so a superseded pin stops resolving and every cold build fails with
@@ -157,7 +163,7 @@ ENV NODE_ENV=production
 # until someone edits this line (zlib 1.3.2-r1, #5783). Before changing a pin,
 # check https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/APKINDEX.tar.gz
 # and do a cold build of this stage (`docker build --no-cache`).
-RUN apk add --no-cache --upgrade libcrypto3 libssl3 libuuid=2.42.3-r1 musl=1.2.6-r3 musl-utils=1.2.6-r3 zlib=1.4-r0
+RUN apk add --no-cache --upgrade libcrypto3 libssl3 libuuid=2.42.3-r1 musl=1.2.6-r3 musl-utils=1.2.6-r3 zlib=1.4-r0 "busybox>=1.37.0-r32" "busybox-binsh>=1.37.0-r32" "ssl_client>=1.37.0-r32"
 
 # Drop npm/npx from the RUNTIME image. Nothing here runs them: the start command
 # is `node -r dist/analytics/tracing.bootstrap.js dist/main` (apps/api/railway.json),
@@ -218,6 +224,15 @@ RUN rm -rf ./node_modules/@typescript ./node_modules/typescript \
 # runtime package depends on it. Same surgical rule as TypeScript: delete the
 # one package that carries the finding, not every devDependency.
 RUN rm -rf ./node_modules/happy-dom ./apps/api/node_modules/happy-dom
+
+# Drop node-tar from the runtime too. The root package-lock.json marks tar dev
+# only (apps/admin's firebase-tools and the root's repomix pull it in), and the
+# wholesale copy above carries it in. Trivy reported 19 HIGH against tar 7.5.22
+# on this image (CVE-2026-140230 to CVE-2026-140252, fixed in 8.0.2), which
+# blocked the preview app repin. Nothing at run time requires it: no import
+# under apps/api/src, apps/api/scripts or packages, and `npm ls tar --omit=dev`
+# is empty. Same surgical rule as TypeScript and happy-dom.
+RUN rm -rf ./node_modules/tar ./apps/api/node_modules/tar
 
 # @react-email/render is hoisted to /app/node_modules and resolves `react` from
 # THERE — not from apps/api/node_modules. npm workspaces often nest react under
