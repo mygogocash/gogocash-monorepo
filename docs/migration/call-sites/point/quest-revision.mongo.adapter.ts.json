@@ -1,9 +1,9 @@
 {
-  "file": "point/quest-revision-preflight.service.ts",
+  "file": "point/quest-revision.mongo.adapter.ts",
   "module": "point",
   "calls": 3,
   "inTransaction": 0,
-  "moved": false,
+  "moved": true,
   "locked": true,
   "models": [
     {
