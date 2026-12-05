@@ -1,19 +1,24 @@
 {
   "file": "brand/brand-read.mongo.adapter.ts",
   "module": "brand",
-  "calls": 15,
+  "calls": 22,
   "inTransaction": 2,
   "moved": true,
   "locked": false,
   "models": [
     {
       "model": "Brand",
-      "calls": 9,
+      "calls": 11,
       "passingSession": 2
     },
     {
       "model": "Offer",
-      "calls": 5,
+      "calls": 8,
+      "passingSession": 0
+    },
+    {
+      "model": "BrandRoute",
+      "calls": 2,
       "passingSession": 0
     },
     {

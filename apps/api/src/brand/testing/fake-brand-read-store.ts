@@ -4,8 +4,8 @@ import { mongoTokenFor } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 
 /**
- * The brands, offers and feerates collections in memory, for the brand read
- * port contract's plain-spec leg (#6464 Parts 4 and 6). The real
+ * The brands, offers, feerates and brand_routes collections in memory, for
+ * the brand read port contract's plain-spec leg (#6464 Parts 4, 6 and 7). The real
  * `MongoBrandReadAdapter` runs over them, so CI checks the adapter's queries
  * as well as the contract.
  *
@@ -162,11 +162,15 @@ function matches(row: Row, filter: Row): boolean {
   });
 }
 
-/** BSON's sort order for the types here: missing and null, numbers, strings. */
+/**
+ * BSON's sort order for the types here: missing and null, numbers, strings,
+ * dates.
+ */
 function sortRank(value: unknown): number {
   if (value === undefined || value === null) return 0;
   if (typeof value === 'number') return 1;
   if (typeof value === 'string') return 2;
+  if (value instanceof Date) return 3;
   throw new Error('fake brand read store: no sort on this type');
 }
 
@@ -178,6 +182,7 @@ function compareForSort(a: unknown, b: unknown): number {
   if (typeof a === 'string') {
     return Buffer.compare(Buffer.from(a), Buffer.from(b as string));
   }
+  if (a instanceof Date) return a.getTime() - (b as Date).getTime();
   return 0;
 }
 
@@ -474,7 +479,7 @@ class FakeCollection {
 
 const slugSetter: QuerySetter = (value) => value.trim().toLowerCase();
 
-/** The three collections and the transactions the contract runs on. */
+/** The four collections and the transactions the contract runs on. */
 export class FakeBrandReadStore {
   // `brand_slug` and `shop_slug` are `trim` and `lowercase` paths and
   // `default_country` is a `trim` path; `former_slugs` has no setter.
@@ -486,14 +491,17 @@ export class FakeBrandReadStore {
   });
   readonly offers = new FakeCollection();
   readonly feeRates = new FakeCollection();
+  readonly routes = new FakeCollection();
   readonly brokenBrands = this.brands.broken();
   readonly brokenOffers = this.offers.broken();
   readonly brokenFeeRates = this.feeRates.broken();
+  readonly brokenRoutes = this.routes.broken();
 
   reset(): void {
     this.brands.reset();
     this.offers.reset();
     this.feeRates.reset();
+    this.routes.reset();
   }
 
   /**
