@@ -10,6 +10,10 @@ import { Model, Types } from 'mongoose';
 import { buildApprovedUserConversionsFilter } from 'src/withdraw/conversion-user-id.util';
 import { ReferralPayout } from './schemas/referral-payout.schema';
 import { PointService } from './point.service';
+import {
+  MongoPointLedgerReadAdapter,
+  POINT_LEDGER_READ_PORT_PROVIDER,
+} from './point-ledger-read.mongo.adapter';
 import { User } from 'src/user/schemas/user.schema';
 import { Point } from './schemas/point.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
@@ -107,7 +111,13 @@ function buildPointService(
     {} as QuestMediaWriteService,
     {} as QuestEconomicMutationPolicy,
     adminActivityStub(),
-    {} as never,
+    new MongoPointLedgerReadAdapter(
+      {} as never,
+      pointModelStub,
+      {} as never,
+      {} as never,
+      {} as never,
+    ),
     undefined,
   );
 }
@@ -232,6 +242,7 @@ describe('PointService', () => {
     const moduleRef: TestingModule = await Test.createTestingModule({
       providers: [
         PointService,
+        POINT_LEDGER_READ_PORT_PROVIDER,
         { provide: getModelToken(User.name), useValue: userModel },
         { provide: getModelToken(Point.name), useValue: pointModel },
         { provide: getModelToken(Conversion.name), useValue: conversionModel },
@@ -659,7 +670,13 @@ describe('PointService', () => {
         {} as QuestMediaWriteService,
         {} as QuestEconomicMutationPolicy,
         adminActivityStub(),
-        {} as never,
+        new MongoPointLedgerReadAdapter(
+          {} as never,
+          {} as never,
+          {} as never,
+          {} as never,
+          {} as never,
+        ),
         undefined,
       );
 
@@ -719,7 +736,13 @@ describe('PointService', () => {
         {} as QuestMediaWriteService,
         {} as QuestEconomicMutationPolicy,
         undefined,
-        {} as never,
+        new MongoPointLedgerReadAdapter(
+          {} as never,
+          {} as never,
+          {} as never,
+          {} as never,
+          {} as never,
+        ),
       );
 
       await expect(
