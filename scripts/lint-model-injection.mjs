@@ -202,10 +202,14 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'impact',
   // #6399 Part 0c: member lookup's only model was User, and that read is on the port.
   'admin/member-lookup',
-  // #6398 Part 3: the three small Involve services inject ports only.
-  'involve/rejection-reason.service.ts',
-  'involve/mint-ledger-retention.service.ts',
-  'involve/involve-mint-quota.service.ts',
+  // #6465 Part 11: the whole involve folder. It replaces six file entries:
+  // the three small services of #6398 Part 3, the tracking-liveness service
+  // and persist helper of #6398 Part 4 PR B, and the conversion ingest of
+  // #6466 Part 4. InvolveService injects ports only. What stays outside the
+  // layer until #6398 and #6466 finish (the ingest's and the flagged-programme
+  // hold's model injections, and the catalogue sync's session bridge) is a
+  // named exception below, each naming the ticket that removes it.
+  'involve',
   // #6398 Part 4
   'accesstrade',
   // #6398 Part 6. Offer is owned by the offer module and injected only inside
@@ -229,14 +233,6 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'tasks',
   // #6767 (stage-1 codemod)
   'admin/tracking-test-orders',
-  // #6466 Part 4: one file. The ingest's catalogue and mint-evidence reads
-  // (Offer and Deeplink) are behind ConversionIngestPort; the injections the
-  // later Parts move are exceptions below.
-  'involve/conversion-ingest.service.ts',
-  // #6398 Part 4 PR B: tracking-liveness admin jobs. Offer is owned by the
-  // offer module and injected only inside the adapter; the run model too.
-  'involve/involve-tracking-liveness.service.ts',
-  'involve/involve-tracking-liveness-persist.ts',
   // #6403 Part 2b-2: one file. The daily points run (TasksService) reads and
   // writes only through DailyPointsPort; the rest of point/ has not moved.
   'point/tasksService.ts',
@@ -737,6 +733,32 @@ export const EXCEPTIONS = Object.freeze([
     call: '@InjectModel(BrandTermsVersion.name)',
     ticket: '#6466',
     why: 'The service no longer reads or hands on the brand-terms history: the purchase-terms stamp reads it behind ConversionIngestPort (Part 9). The parameter keeps its place because two constructions by position pass the next one (flaggedProgrammes) after it: the recorded kit (involve/testing/conversion-ingest-recording.ts) and involve/conversion-ingest.cap-currency-hold.mongo.spec.ts.',
+  },
+  // #6465 Part 11, which lists the whole involve folder. The founder-locked
+  // flagged-programme hold is #6398's; this Part does not edit it.
+  {
+    file: 'involve/flagged-programme-hold.service.ts',
+    call: '@InjectModel(Offer.name)',
+    ticket: '#6398',
+    why: 'The flagged-programme hold reads the programme a conversion names on the Offer model itself (the cap-currency hold reads through AffiliateCataloguePort since #6398 Part 7a). The file is founder-locked and moves behind the layer in #6398.',
+  },
+  {
+    file: 'involve/flagged-programme-hold.service.ts',
+    call: '@InjectModel(BrandTermsVersion.name)',
+    ticket: '#6398',
+    why: 'The hold reads the brand terms history for the purchase-terms stamp, so it compares a purchase with the cap that will pay it. The file is founder-locked and moves behind the layer in #6398.',
+  },
+  {
+    file: 'involve/involve.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6402',
+    why: "The catalogue sync's one session bridge (sessionOf): inside a run, the cap-currency guard (settleCapCurrency) and the hide sweep (hideProgrammesMissingFromFeed), both #6398's, and the cashback answer's activity row (AdminActivityService.appendRequired) still take a MongoDB session, so their writes commit in the run. It goes when #6398 gives the two helpers a token and #6402 moves the admin activity module behind the layer.",
+  },
+  {
+    file: 'involve/testing/involve-catalogue-switch.scenarios.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6402',
+    why: "The catalogue switch scenarios keep each run's session, so they can check that the session bridge of involve.service.ts hands the run's own session to the sweep, the held-currency clear and the activity row. It goes with that bridge (#6398, #6402).",
   },
   // #6396 Part 6. One exception excuses one call, and create, update and
   // delete each pass the session to appendRequired.
