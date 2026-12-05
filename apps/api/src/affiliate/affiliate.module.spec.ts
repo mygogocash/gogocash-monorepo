@@ -15,6 +15,9 @@ import { InvolveAffiliateProvider } from './involve.provider';
 import { MultiLinkRateRefreshCron } from './multi-link-rate-refresh.cron';
 import { MultiLinkRateRefreshService } from './multi-link-rate-refresh.service';
 import { CatalogueAutoReturnService } from './catalogue-auto-return.service';
+import { MongoAffiliateCatalogueAdapter } from './affiliate-catalogue.mongo.adapter';
+import { AffiliateTrackingService } from './affiliate-tracking.service';
+import { PartnerFeedBaseline } from './schemas/partner-feed-baseline.schema';
 import { CatalogueDailyRunCron } from './catalogue-daily-run.cron';
 import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
@@ -263,6 +266,44 @@ describe('AffiliateModule', () => {
     );
     expect(service.adminActivity?.constructor?.name).toBe(
       'AdminActivityService',
+    );
+  });
+
+  /**
+   * #6398 Part 7b: the mint target read and the catalogue auto-return go
+   * through the catalogue port. AffiliateModule provides it, and its adapter
+   * holds this module's Offer and PartnerFeedBaseline registrations.
+   */
+  it('#6398 Part 7b > the tracking service and the auto-return hold the catalogue adapter over the Offer and PartnerFeedBaseline models', async () => {
+    let builder = Test.createTestingModule({
+      imports: [
+        FakeConnectionModule,
+        FakeGlobalServicesModule,
+        AdminGuardAccountsModule,
+        AffiliateModule,
+      ],
+    });
+    const stubs = new Map<string, object>();
+    for (const token of modelTokensOf(AffiliateModule)) {
+      const stub = { token };
+      stubs.set(token, stub);
+      builder = builder.overrideProvider(token).useValue(stub);
+    }
+    const moduleRef = await builder.compile();
+
+    const tracking = moduleRef.get(AffiliateTrackingService) as unknown as {
+      catalogue?: Record<string, unknown>;
+    };
+    const autoReturn = moduleRef.get(CatalogueAutoReturnService) as unknown as {
+      catalogue?: Record<string, unknown>;
+    };
+    expect(tracking.catalogue).toBeInstanceOf(MongoAffiliateCatalogueAdapter);
+    expect(autoReturn.catalogue).toBe(tracking.catalogue);
+    expect(tracking.catalogue?.offerModel).toBe(
+      stubs.get(getModelToken(Offer.name)),
+    );
+    expect(tracking.catalogue?.feedBaselines).toBe(
+      stubs.get(getModelToken(PartnerFeedBaseline.name)),
     );
   });
 });
