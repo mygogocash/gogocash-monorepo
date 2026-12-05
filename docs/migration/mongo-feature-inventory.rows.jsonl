@@ -168,7 +168,7 @@
 
 {"file":"apps/api/src/admin/withdraw-reservation-release.ts","countedUses":[{"kind":"find-and-update","enclosing":"releaseWithdrawReservation","count":2},{"kind":"increment","enclosing":"releaseWithdrawReservation","count":1}]}
 
-{"file":"apps/api/src/ads/ad-double-reversal.ts","countedUses":[{"kind":"upsert","enclosing":"reverseQuestTaskAdDouble","count":2}]}
+{"file":"apps/api/src/ads/ad-double-ledger.mongo.adapter.ts","countedUses":[{"kind":"upsert","enclosing":"MongoAdDoubleLedgerAdapter.insertReversal","count":2}]}
 
 {"file":"apps/api/src/ads/rewarded-ad-permit.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoRewardedAdPermitAdapter.consumeDailyBonus","count":1},{"kind":"find-and-update","enclosing":"MongoRewardedAdPermitAdapter.consumeDouble","count":1}]}
 

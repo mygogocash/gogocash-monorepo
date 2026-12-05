@@ -619,18 +619,6 @@ export const EXCEPTIONS = Object.freeze([
     why: 'The replace writes its audit row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the transaction of the set write. The admin activity module moves behind the layer in #6402.',
   },
   {
-    file: 'ads/rewarded-ads-double.service.ts',
-    call: '@InjectModel(Point.name)',
-    ticket: '#6403',
-    why: 'The rewarded-ad double reads the Point ledger (the grant it doubles, an earlier double, a reversal) and hands the model to ad-double-reversal.ts. The Point ledger and apps/api/src/point/** move behind the layer in #6403 (#6395 decision 1: Part 5 moves only the permit collection).',
-  },
-  {
-    file: 'ads/ad-double-reversal.ts',
-    call: '11000',
-    ticket: '#6403',
-    why: 'The reversal writes the Point ledger itself and, outside a session, reads a concurrent writer’s duplicate key back as the row that won. The Point ledger moves behind the layer in #6403, and this read moves into its adapter.',
-  },
-  {
     file: 'support-inbox/support-inbox.service.ts',
     call: '11000',
     ticket: '#6468',

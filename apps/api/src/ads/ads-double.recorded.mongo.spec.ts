@@ -2,6 +2,7 @@ import { HttpException } from '@nestjs/common';
 import type { CommandStartedEvent } from 'mongodb';
 import mongoose, { Types, type ClientSession, type Connection } from 'mongoose';
 
+import { mongoTokenFor } from 'src/data-access/transaction.mongo.adapter';
 import { Point, PointSchema } from 'src/point/schemas/point.schema';
 import {
   checkEveryStepReplayed,
@@ -18,6 +19,7 @@ import {
   recordedServiceCalls,
 } from 'src/test-support/recorded-service-call';
 
+import { MongoAdDoubleLedgerAdapter } from './ad-double-ledger.mongo.adapter';
 import { reverseQuestTaskAdDouble } from './ad-double-reversal';
 import { MongoRewardedAdPermitAdapter } from './rewarded-ad-permit.mongo.adapter';
 import {
@@ -669,9 +671,14 @@ describeMongo(
         FAILING_VIEW,
       );
       const permits = new MongoRewardedAdPermitAdapter(permitModel as never);
-      service = new RewardedAdsDoubleService(pointModel as never, permits);
+      // The adapter wraps the same model object, so the steps that spy on
+      // pointModel.updateOne (33 and 36) still reach the write.
+      service = new RewardedAdsDoubleService(
+        new MongoAdDoubleLedgerAdapter(pointModel as never),
+        permits,
+      );
       failingService = new RewardedAdsDoubleService(
-        failingPointModel as never,
+        new MongoAdDoubleLedgerAdapter(failingPointModel as never),
         permits,
       );
 
@@ -1306,9 +1313,9 @@ describeMongo(
         () =>
           inTransaction((session) =>
             reverseQuestTaskAdDouble({
-              pointModel,
+              ledger: new MongoAdDoubleLedgerAdapter(pointModel as never),
               awardIdentity: awardIdentity(1, 'task_scan'),
-              session,
+              tx: mongoTokenFor(session),
             }),
           ),
       );
@@ -1322,9 +1329,9 @@ describeMongo(
         () =>
           inTransaction(async (session) => {
             await reverseQuestTaskAdDouble({
-              pointModel,
+              ledger: new MongoAdDoubleLedgerAdapter(pointModel as never),
               awardIdentity: awardIdentity(1, 'task_scan'),
-              session,
+              tx: mongoTokenFor(session),
             });
             throw new Error('the caller failed after the reversal');
           }),
@@ -1343,9 +1350,9 @@ describeMongo(
               Promise.reject(duplicateError)) as never);
           return inTransaction((session) =>
             reverseQuestTaskAdDouble({
-              pointModel,
+              ledger: new MongoAdDoubleLedgerAdapter(pointModel as never),
               awardIdentity: awardIdentity(1, 'task_scan'),
-              session,
+              tx: mongoTokenFor(session),
             }),
           );
         },
