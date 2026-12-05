@@ -1,16 +1,11 @@
 {
-  "file": "notification-campaign/admin-emails.service.ts",
+  "file": "notification-campaign/admin-email-roster.mongo.adapter.ts",
   "module": "notification-campaign",
-  "calls": 2,
+  "calls": 1,
   "inTransaction": 0,
-  "moved": false,
+  "moved": true,
   "locked": false,
   "models": [
-    {
-      "model": "User",
-      "calls": 1,
-      "passingSession": 0
-    },
     {
       "model": "UserAdmin",
       "calls": 1,

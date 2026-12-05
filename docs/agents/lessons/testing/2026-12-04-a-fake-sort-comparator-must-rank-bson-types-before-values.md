@@ -1,0 +1,5 @@
+# A fake's sort comparator must rank BSON types before comparing values
+
+- Lesson: A fake collection's sort comparator decides the BSON type of both operands first and orders different types by MongoDB's type rank (a missing field, numbers, strings, ObjectIds, Dates). Only after the types match does it compare values. Converting an ObjectId to its hex string before the type check makes an ObjectId and its hex string compare as equal and return the same sign in both directions, which is an invalid comparator. Pin it with a store-level spec that seeds mixed types in both input orders and reads them back ascending and descending.
+- Why: `quest-catalog-insights.fake.ts` cast an ObjectId to hex before comparing, the cast that the "Fake stores must not cast" rule in `knowledge/practice/data-access-pattern.md` forbids. CodeRabbit found it on #7608 (CR1). The contract specs sort on one type per key, so none of them could see it. The new `quest-catalog-insights.fake.spec.ts` fails three of its four cases on the old comparator.
+- Source: #7608 (#6403 Part 13a-1), fix round 1, CR1

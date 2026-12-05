@@ -41,7 +41,10 @@ import {
   type MyCashbackUserSort,
 } from './dto/update-admin.dto';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
-import { UserAdmin } from './user-admin/schemas/user-admin.schema';
+import {
+  AdminAccountsPort,
+  type AdminRosterTarget,
+} from './user-admin/admin-accounts.port';
 import {
   ClientSession,
   Connection,
@@ -254,7 +257,6 @@ import {
   ADMIN_GEO_OUT_OF_SCOPE,
   HQ_ACCESS,
   activityGeoMetadata,
-  adminRosterScopeFilter,
   assertActorCanManageAdmin,
   assertCanMutateGlobal,
   assertInScope,
@@ -288,7 +290,10 @@ import {
   mongoSessionOf,
   mongoTokenFor,
 } from 'src/data-access/transaction.mongo.adapter';
-import type { TransactionToken } from 'src/data-access/transaction.port';
+import {
+  TransactionPort,
+  type TransactionToken,
+} from 'src/data-access/transaction.port';
 import { resolveAdminOfferLinkFields } from './admin-offer-link-fields';
 import {
   heldMemberId,
@@ -784,8 +789,12 @@ type AdminCategoryUpdateData = {
 };
 
 const SUPERADMIN_ROLES = ['superadmin', 'super_admin'] as const;
-const ADMIN_SECURITY_LOCK_COLLECTION = 'admin_security_locks';
-const ADMIN_ROSTER_LOCK_ID = 'superadmin-roster';
+/**
+ * #6402 Part 19: a roster change runs under the roster lock in one
+ * transaction, so a service built without a transaction runner refuses it.
+ */
+const NO_ROSTER_TRANSACTIONS_MESSAGE =
+  'A transaction runner is required to change the admin roster';
 
 function isSuperadminRole(role: unknown): boolean {
   return SUPERADMIN_ROLES.includes(
@@ -798,30 +807,26 @@ function storedAdminRole(role: unknown): string | undefined {
 }
 
 /**
- * Optimistic identity for roster CAS. Legacy rows predate `role` (schema
- * default `'viewer'`). A hydrated document would match `{ role: 'viewer' }`
- * against a BSON doc with no role field and 409. Read lean, then match the
- * stored value or its absence.
+ * The account a roster write may change: the id and the role read in the
+ * lock. Legacy rows predate `role` (schema default `'viewer'`); the read is
+ * lean, so such a row reads with no role, and the write matches its absence
+ * (`AdminAccountsPort.updateRosterAccount` and `deleteRosterAccount`).
  */
-function adminRosterIdentityFilter(
+function adminRosterTarget(
   adminId: Types.ObjectId,
-  role: unknown,
-):
-  | { _id: Types.ObjectId; role: string }
-  | {
-      _id: Types.ObjectId;
-      $or: Array<
-        { role: { $exists: false } } | { role: null } | { role: string }
-      >;
-    } {
-  const stored = storedAdminRole(role);
-  if (stored) {
-    return { _id: adminId, role: stored };
+  role: string | undefined,
+): AdminRosterTarget {
+  return { id: adminId.toHexString(), role };
+}
+
+/** The value a roster run committed; a run that answered nothing did not complete. */
+function rosterRunResult<T>(result: T | undefined): T {
+  if (result === undefined) {
+    throw new ServiceUnavailableException(
+      'Admin account mutation did not complete.',
+    );
   }
-  return {
-    _id: adminId,
-    $or: [{ role: { $exists: false } }, { role: null }, { role: '' }],
-  };
+  return result;
 }
 
 function adminGeoScopesEqual(left: unknown, right: AdminGeoScope): boolean {
@@ -908,7 +913,11 @@ export class AdminService {
   /** Analytics emits are fire-and-forget; a rejection must be logged, not thrown. */
   private readonly logger = new Logger(AdminService.name);
   constructor(
-    @InjectModel(UserAdmin.name) private userAdminModel: Model<UserAdmin>,
+    // #6402 Part 19: the admin roster (list, edit, delete and the roster
+    // lock), read and written only through the accounts port. In the
+    // UserAdmin model's place, so no positional argument moves. Required: a
+    // module without ADMIN_ACCOUNTS_PORT_PROVIDER fails to boot.
+    private readonly accounts: AdminAccountsPort,
     @InjectModel(Withdraw.name) private withdrawModel: Model<Withdraw>,
     @InjectModel(WithdrawFeeCoupon.name)
     private withdrawFeeCouponModel: Model<WithdrawFeeCoupon>,
@@ -1015,6 +1024,12 @@ export class AdminService {
     // ADMIN_OFFER_SAVE_PORT_PROVIDER fails to boot; the `?` only lets the
     // older positional constructions that stop before it compile.
     private readonly offerSave?: AdminOfferSavePort,
+    // #6402 Part 19: the roster's edit and delete run in one transaction,
+    // the roster lock first. Last, so no positional argument moves. Not
+    // `@Optional()`: a module without TRANSACTION_PORT_PROVIDER fails to
+    // boot; the `?` only lets the older positional constructions that stop
+    // before it compile, and a roster change refuses without it.
+    private readonly transactions?: TransactionPort,
   ) {}
 
   private async registeredCmsCodes(): Promise<readonly string[]> {
@@ -1065,10 +1080,7 @@ export class AdminService {
     access: AdminGeoAccess,
   ) {
     requireAdminGeoAccess(access);
-    const roster = adminRosterScopeFilter(access.countrySet, [
-      SEA_ADMIN_REGION,
-    ]);
-    if (roster.kind === 'empty') {
+    if (isEmptyCountryAssignment(access.countrySet)) {
       return {
         data: [],
         pagination: {
@@ -1081,31 +1093,11 @@ export class AdminService {
     }
 
     const skip = (page - 1) * limit;
-
-    const searchFilter = search
-      ? {
-          $or: [
-            { username: { $regex: escapeRegexLiteral(search), $options: 'i' } },
-            { email: { $regex: escapeRegexLiteral(search), $options: 'i' } },
-          ],
-        }
-      : null;
-    const query =
-      roster.kind === 'unrestricted'
-        ? (searchFilter ?? {})
-        : searchFilter
-          ? { $and: [searchFilter, roster.filter] }
-          : roster.filter;
+    const query = { countrySet: access.countrySet, search };
 
     const [data, total] = await Promise.all([
-      this.userAdminModel
-        .find(query)
-        .select('-password')
-        .skip(skip)
-        .limit(limit)
-        .lean()
-        .exec(),
-      this.userAdminModel.countDocuments(query).exec(),
+      this.accounts.findRosterPage(query, { skip, limit }),
+      this.accounts.countRoster(query),
     ]);
 
     const totalPages = Math.ceil(total / limit);
@@ -1125,10 +1117,7 @@ export class AdminService {
   }
 
   findOne(id: string) {
-    return this.userAdminModel
-      .findById(requireObjectId(id))
-      .select('-password')
-      .exec();
+    return this.accounts.findAdminById(requireObjectId(id).toHexString());
   }
 
   async update(
@@ -1156,14 +1145,14 @@ export class AdminService {
       updateAdminDto.scope !== undefined
         ? await this.adminScope?.listRegions()
         : undefined;
-    const { updated, changed } = await this.withAdminRosterLock(
-      async (session) => {
-        const previous = await this.userAdminModel
-          .findById(adminId)
-          .select('-password')
-          .session(session)
-          .lean()
-          .exec();
+    if (!this.transactions) throw new Error(NO_ROSTER_TRANSACTIONS_MESSAGE);
+    const { updated, changed } = rosterRunResult(
+      await this.transactions.run(async (tx) => {
+        await this.accounts.takeRosterLock(tx);
+        const previous = await this.accounts.findRosterAccount(
+          adminId.toHexString(),
+          tx,
+        );
         if (!previous) {
           throw new NotFoundException('Admin user not found.');
         }
@@ -1199,27 +1188,24 @@ export class AdminService {
           isSuperadminRole(previousRole) &&
           !isSuperadminRole(role)
         ) {
-          await this.assertAnotherSuperadminExists(session);
+          await this.assertAnotherSuperadminExists(tx);
         }
 
         const patch: { role?: string; scope?: AdminGeoScope } = {};
         if (!roleUnchanged) patch.role = role;
         if (nextScope !== undefined) patch.scope = nextScope;
 
-        const updated = await this.userAdminModel
-          .findOneAndUpdate(
-            adminRosterIdentityFilter(adminId, previousRole),
-            mongoSetUpdate(patch),
-            { returnDocument: 'after', session },
-          )
-          .select('-password')
-          .exec();
+        const updated = await this.accounts.updateRosterAccount(
+          adminRosterTarget(adminId, previousRole),
+          patch,
+          tx,
+        );
         if (!updated) {
           throw new ConflictException(
             'The admin role changed while you were editing. Refresh and try again.',
           );
         }
-        await this.adminActivity.appendRequired(
+        await this.appendActivityInRun(
           {
             actor_type: 'admin',
             actor_id: actorId,
@@ -1239,10 +1225,10 @@ export class AdminService {
               ...(nextScope !== undefined ? { scope: nextScope } : {}),
             },
           },
-          session,
+          tx,
         );
         return { previous, updated, changed: true };
-      },
+      }),
     );
 
     if (!changed) return updated;
@@ -2142,13 +2128,13 @@ export class AdminService {
       320,
       'admin actor label',
     );
-    await this.withAdminRosterLock(async (session) => {
-      const existing = await this.userAdminModel
-        .findById(adminId)
-        .select('-password')
-        .session(session)
-        .lean()
-        .exec();
+    if (!this.transactions) throw new Error(NO_ROSTER_TRANSACTIONS_MESSAGE);
+    const outcome = await this.transactions.run(async (tx) => {
+      await this.accounts.takeRosterLock(tx);
+      const existing = await this.accounts.findRosterAccount(
+        adminId.toHexString(),
+        tx,
+      );
       if (!existing) {
         throw new NotFoundException('Admin user not found.');
       }
@@ -2158,20 +2144,18 @@ export class AdminService {
       });
       const existingRole = storedAdminRole(existing.role);
       if (isSuperadminRole(existingRole)) {
-        await this.assertAnotherSuperadminExists(session);
+        await this.assertAnotherSuperadminExists(tx);
       }
-      const deleted = await this.userAdminModel
-        .findOneAndDelete(adminRosterIdentityFilter(adminId, existingRole), {
-          session,
-        })
-        .select('-password')
-        .exec();
+      const deleted = await this.accounts.deleteRosterAccount(
+        adminRosterTarget(adminId, existingRole),
+        tx,
+      );
       if (!deleted) {
         throw new ConflictException(
           'The admin account changed while you were deleting it. Refresh and try again.',
         );
       }
-      await this.adminActivity.appendRequired(
+      await this.appendActivityInRun(
         {
           actor_type: 'admin',
           actor_id: actorId,
@@ -2185,53 +2169,19 @@ export class AdminService {
             role: deleted.role,
           },
         },
-        session,
+        tx,
       );
       return deleted;
     });
+    rosterRunResult(outcome);
     // Do not return the deleted document: it still contains the password hash.
     return { acknowledged: true, deletedCount: 1 };
   }
 
-  /** Serialize mutations that could otherwise concurrently remove every root. */
-  private async withAdminRosterLock<T>(
-    work: (session: ClientSession) => Promise<T>,
-  ): Promise<T> {
-    const session = await this.connection.startSession();
-    let result: T | undefined;
-    try {
-      await session.withTransaction(async () => {
-        // Reset on driver retries so an aborted attempt cannot leak a result.
-        result = undefined;
-        await this.connection
-          .collection<{ _id: string; sequence: number }>(
-            ADMIN_SECURITY_LOCK_COLLECTION,
-          )
-          .findOneAndUpdate(
-            { _id: ADMIN_ROSTER_LOCK_ID },
-            { $inc: { sequence: 1 } },
-            { upsert: true, session },
-          );
-        result = await work(session);
-      });
-    } finally {
-      await session.endSession();
-    }
-    if (result === undefined) {
-      throw new ServiceUnavailableException(
-        'Admin account mutation did not complete.',
-      );
-    }
-    return result;
-  }
-
   private async assertAnotherSuperadminExists(
-    session: ClientSession,
+    tx: TransactionToken,
   ): Promise<void> {
-    const count = await this.userAdminModel
-      .countDocuments({ role: { $in: SUPERADMIN_ROLES } })
-      .session(session)
-      .exec();
+    const count = await this.accounts.countAdminsWithRole(SUPERADMIN_ROLES, tx);
     if (count <= 1) {
       throw new ConflictException(
         'At least one superadmin account must remain active.',

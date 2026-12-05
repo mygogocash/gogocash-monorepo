@@ -53,7 +53,7 @@ import {
 } from './conversion-ingest.port';
 import { HOLD_KEEP_FIELD } from './hold-keep-record';
 import { HOLD_RELEASE_FIELD } from './hold-release-receipt';
-import { stampProviderShop } from './involve-shopee-shop';
+import { providerShopFieldsOf } from './involve-shopee-shop';
 import {
   CAP_CURRENCY_HOLD_FIELD,
   PROGRAMME_HOLD_FIELD,
@@ -152,9 +152,8 @@ const CLAIM_ATTACH_SELECTION = `attribution_source user_id ${CLAIM_ATTACH_RAW_FI
  * clock where it did. An activation comes back as the read gave it; a
  * compensation comes back as its id's text and its stored creation time.
  *
- * The helper-wrapped writes (Part 9) call the withdraw/ rules and
- * `stampProviderShop` unchanged, with the models the service handed them and
- * in the same shape: the Conversion and Offer models, the Fee Structure, the
+ * The helper-wrapped writes (Part 9) call the withdraw/ rules unchanged, with
+ * the models the service handed them and in the same shape: the Conversion and Offer models, the Fee Structure, the
  * brand-terms history and the line store each `?? null` when this adapter was
  * built without it, the User model always, and never a session (the forms in
  * the write fence's transaction stay in the service until #6466 Part 11). So
@@ -573,10 +572,36 @@ export class MongoConversionIngestAdapter extends ConversionIngestPort {
     );
   }
 
+  /**
+   * The Shopee shop stamp (#2835), sent here since #6398 Part 10a; it was the
+   * one store call of `involve-shopee-shop.ts`, which keeps the parser. The
+   * same `updateOne` as there: the conversion id, an Involve source (`null`
+   * matches a missing one too) and a shop id that is null or missing, so a
+   * re-read, a retry or a racing writer never changes or clears what was
+   * written; a `$set` of the parsed fields; and `timestamps: false`, so
+   * `updatedAt` stays and a stamp on a settled order cannot reopen the #3110
+   * re-read windows. Nothing is read or written for a payload the parser
+   * refuses or one with no conversion id. No session: it never ran in a
+   * transaction. A store failure reaches the caller as it came.
+   */
   async stampProviderShop(
     conversion: StoredConversionRow,
   ): Promise<ProviderShopOutcome> {
-    return stampProviderShop(this.conversionModel as never, conversion);
+    const fields = providerShopFieldsOf(conversion);
+    const conversionId = conversion.conversion_id;
+    if (!fields || conversionId === undefined || conversionId === null) {
+      return 'skipped';
+    }
+    const result = (await this.conversionModel.updateOne(
+      {
+        conversion_id: conversionId,
+        source: { $in: ['involve', null] },
+        provider_shop_id: null,
+      } as never,
+      { $set: fields },
+      { timestamps: false },
+    )) as { modifiedCount?: number } | null;
+    return (result?.modifiedCount ?? 0) > 0 ? 'stamped' : 'already_set';
   }
 
   async lockConfirmedCashback(
