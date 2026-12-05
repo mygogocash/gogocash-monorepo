@@ -275,6 +275,7 @@ import {
   MyCashbackClaimOtpSchema,
 } from 'src/user/schemas/mycashback-claim-otp.schema';
 import { AdminMyCashbackClaimService } from './mycashback-claim/admin-mycashback-claim.service';
+import { ADMIN_MYCASHBACK_CLAIM_PORT_PROVIDER } from './mycashback-claim/admin-mycashback-claim.mongo.adapter';
 import {
   ALL_BRAND_BANNER_COLLECTION,
   ALL_BRAND_BANNER_MODEL,
@@ -719,6 +720,10 @@ import {
     // #6402 Part 16: the sign-in lockout's streaks (its raw collection).
     ADMIN_LOGIN_LOCKOUT_PORT_PROVIDER,
     AdminMyCashbackClaimService,
+    // #6405 Part Q1b, PR B: the MyCashback claim's port (MyCashbackClaimOtp,
+    // User and UserMyCashback models); a verify runs in
+    // TRANSACTION_PORT_PROVIDER, listed below.
+    ADMIN_MYCASHBACK_CLAIM_PORT_PROVIDER,
     AdminSessionService,
     // #6402 Part 16: the session store (UserAdmin and AdminRefreshChain models).
     ADMIN_SESSION_PORT_PROVIDER,

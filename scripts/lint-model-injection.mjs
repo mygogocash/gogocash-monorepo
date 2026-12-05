@@ -403,6 +403,12 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // TransactionPort.run; their activity event is the one named exception
   // below.
   'admin/withdraw-fee-coupons',
+  // #6405 Part Q1b: the admin MyCashback claim. The link codes, the
+  // MyCashback accounts a contact names and the member links are behind
+  // AdminMyCashbackClaimPort; the three models are injected only inside the
+  // adapter. A verify runs on TransactionPort.run; its activity event is the
+  // one named exception below.
+  'admin/mycashback-claim',
   // #6402 Part 16: the admin session service (refresh chains, the account
   // generation). The admin rows and the refresh chains are behind
   // AdminSessionPort; UserAdmin and AdminRefreshChain are injected only
@@ -775,6 +781,13 @@ export const EXCEPTIONS = Object.freeze([
     call: 'mongoSessionOf(tx)',
     ticket: '#6402',
     why: "A coupon create or edit writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the coupon write's transaction (appendActivity). The admin activity module moves behind the layer in #6402 Part 3.",
+  },
+  // #6405 Part Q1b
+  {
+    file: 'admin/mycashback-claim/admin-mycashback-claim.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6402',
+    why: "A verify writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the link's transaction. The admin activity module moves behind the layer in #6402 Part 3.",
   },
   // #6402 Part 39: the admin/brand-grouping folder is listed; each service
   // keeps its one sessionOf for the callers that still take a session.
