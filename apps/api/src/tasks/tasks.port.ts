@@ -33,6 +33,9 @@ import type {
  * (`withdraw/conversion-offer-identity.util.ts`). The adapter hands them its
  * own stores, and the caller hands it everything else they take. They move
  * behind a port with the tickets that own their other callers (#6403, #6405).
+ * The purchase writer has: it wraps the stores it is handed in
+ * `MongoLegacyPurchaseAdapter` and reaches them only through
+ * `LegacyPurchasePort` (#6403 Part 15a).
  *
  * A store failure throws. No read answers an empty list or a missing row for a
  * database that is down, and no write resolves when it failed; the one

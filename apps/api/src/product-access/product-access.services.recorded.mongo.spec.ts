@@ -267,8 +267,8 @@ describeLocalMongo(
         new MongoProductAccessAdapter(
           accessModel as never,
           grantModel as never,
+          userModel as never,
         ),
-        userModel as never,
       );
 
     const service = () => makeService(access, grants, users);
