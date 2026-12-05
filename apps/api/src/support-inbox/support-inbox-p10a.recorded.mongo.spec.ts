@@ -37,6 +37,7 @@ import {
   Conversion,
   ConversionSchema,
 } from '../withdraw/schemas/conversion.schema';
+import { Withdraw, WithdrawSchema } from '../withdraw/schemas/withdraw.schema';
 
 import { AdminSupportInboxNotesController } from './admin-support-inbox-notes.controller';
 import { AdminSupportInboxController } from './admin-support-inbox.controller';
@@ -164,6 +165,7 @@ class WarmSupportIndexes implements OnApplicationBootstrap {
       { name: User.name, schema: UserSchema },
       { name: Conversion.name, schema: ConversionSchema },
       { name: MissionOrder.name, schema: MissionOrderSchema },
+      { name: Withdraw.name, schema: WithdrawSchema },
       { name: AdminActivityEvent.name, schema: AdminActivityEventSchema },
     ]),
     AdminScopeModule,

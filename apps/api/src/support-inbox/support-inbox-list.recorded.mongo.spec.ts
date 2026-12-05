@@ -28,6 +28,7 @@ import {
   Conversion,
   ConversionSchema,
 } from '../withdraw/schemas/conversion.schema';
+import { Withdraw, WithdrawSchema } from '../withdraw/schemas/withdraw.schema';
 
 import { AdminSupportInboxController } from './admin-support-inbox.controller';
 import {
@@ -107,6 +108,7 @@ import { SUPPORT_LINE_AUTO_ACK_PORT_PROVIDER } from './support-line-auto-ack.mon
       { name: User.name, schema: UserSchema },
       { name: Conversion.name, schema: ConversionSchema },
       { name: MissionOrder.name, schema: MissionOrderSchema },
+      { name: Withdraw.name, schema: WithdrawSchema },
       { name: AdminActivityEvent.name, schema: AdminActivityEventSchema },
     ]),
     AdminScopeModule,

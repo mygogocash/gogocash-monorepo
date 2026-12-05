@@ -42,6 +42,7 @@ import {
   Conversion,
   ConversionSchema,
 } from '../withdraw/schemas/conversion.schema';
+import { Withdraw, WithdrawSchema } from '../withdraw/schemas/withdraw.schema';
 
 import {
   SupportMemberNote,
@@ -114,6 +115,7 @@ import { SupportWebhookController } from './support-webhook.controller';
       { name: User.name, schema: UserSchema },
       { name: Conversion.name, schema: ConversionSchema },
       { name: MissionOrder.name, schema: MissionOrderSchema },
+      { name: Withdraw.name, schema: WithdrawSchema },
     ]),
   ],
   controllers: [SupportWebhookController],
