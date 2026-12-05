@@ -3,10 +3,12 @@ import { Suspense } from "react";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import ConversionSubNav from "@/components/conversion/ConversionSubNav";
 import TrackingTestOrdersPanel from "@/components/conversion/TrackingTestOrdersPanel";
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
 import {
   awaitPageDynamicProps,
   type DefaultAppPageProps,
 } from "@/lib/nextAppPageProps";
+import TestOrdersRedesignPage from "@/redesign/test-orders/TestOrdersPage";
 
 export const metadata: Metadata = {
   title: "Test orders | GoGoCash Admin",
@@ -17,6 +19,9 @@ export const metadata: Metadata = {
  */
 export default async function TestOrdersPage(props: DefaultAppPageProps) {
   await awaitPageDynamicProps(props);
+  if (isAdminDesignMixOn("test-orders")) {
+    return <TestOrdersRedesignPage />;
+  }
   return (
     <div className="min-w-0">
       <PageBreadcrumb
