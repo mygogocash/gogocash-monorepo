@@ -11,6 +11,7 @@ import {
   FACEBOOK_MESSAGES_URL,
   LINE_PUSH_URL,
 } from './support-provider-client';
+import { MongoSupportInboxMemberAdapter } from './support-inbox-member.mongo.adapter';
 
 describe('SupportInboxService', () => {
   const lineSecret = 'line-secret';
@@ -371,7 +372,7 @@ function makeService(seed?: {
   };
 
   const service = new SupportInboxService(
-    userModel as never,
+    new MongoSupportInboxMemberAdapter(userModel as never),
     conversionModel as never,
     missingOrderModel as never,
     new MongoSupportLineAutoAckAdapter(

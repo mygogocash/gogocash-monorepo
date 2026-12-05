@@ -1,14 +1,16 @@
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
 import { mongoTokenFor } from 'src/data-access/transaction.mongo.adapter';
 
 import { MongoQuestProvisionalScoreOperatorAdapter } from './quest-provisional-score.operator.mongo.adapter';
 import {
   describeOperatorEvidenceContract,
   type EvidenceCollection,
+  type SeedCollection,
 } from './quest-provisional-score.operator.port.contract';
 import {
   FAKE_STORE_DOWN,
   FakeQuestScoreStore,
+  type FakeCollection,
 } from './testing/fake-quest-score-store';
 
 type Row = Record<string, unknown>;
@@ -17,7 +19,7 @@ const store = new FakeQuestScoreStore();
 /** A Mongoose query chain over one stand-in collection, as the adapter builds it. */
 function chain(
   source: FakeQuestScoreStore,
-  name: 'quests' | 'conversions',
+  name: FakeCollection,
   filter: Row,
   single: boolean,
 ) {
@@ -107,11 +109,40 @@ function adapter(source: FakeQuestScoreStore) {
       return chain(source, 'conversions', filter, false);
     },
   };
+  const events = {
+    create: (rows: Row[], options: { session?: unknown }) =>
+      source.model('events').create(rows, options),
+  };
+  const states = {
+    find(filter: Row) {
+      return chain(source, 'states', filter, false);
+    },
+    create: (rows: Row[], options: { session?: unknown }) =>
+      source.model('states').create(rows, options),
+  };
   return new MongoQuestProvisionalScoreOperatorAdapter(
     connection as never,
     projections as never,
     quests as never,
     conversions as never,
+    events as never,
+    states as never,
+  );
+}
+
+/** The fields of each seed collection's unique index, as a refusal names them. */
+const UNIQUE_KEYS: Record<SeedCollection, string> = {
+  events: 'event_key',
+  states: 'conversion_id,projection_version,quest_id',
+};
+
+function isDuplicateOn(error: unknown, collection: SeedCollection): boolean {
+  const refusal = error as { code?: unknown; keyValue?: object } | undefined;
+  return (
+    refusal?.code === 11000 &&
+    Object.keys(refusal.keyValue ?? {})
+      .sort()
+      .join(',') === UNIQUE_KEYS[collection]
   );
 }
 
@@ -145,8 +176,22 @@ describeOperatorEvidenceContract('stand-in', () => ({
     offline.fail('projections');
     offline.fail('quests');
     offline.fail('conversions');
+    offline.fail('states');
+    offline.fail('events');
     return adapter(offline);
   },
   isStoreFailure: (error) =>
     error instanceof Error && error.message === FAKE_STORE_DOWN,
+  transaction: async (write, end) => {
+    const session = store.startSession();
+    try {
+      await write(mongoTokenFor(session as never));
+      if (end === 'commit') store.commit(session);
+    } finally {
+      session.transaction = undefined;
+    }
+  },
+  stored: async (collection) => store.rows(collection),
+  isDuplicate: isDuplicateOn,
+  isRefusedRow: (error) => error instanceof mongoose.Error.ValidationError,
 }));

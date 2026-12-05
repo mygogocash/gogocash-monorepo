@@ -1,4 +1,5 @@
 import { CatalogService } from './catalog.service';
+import { MongoCatalogProductsAdapter } from './catalog-products.mongo.adapter';
 
 describe('CatalogService search hardening', () => {
   it('uses escaped literal regex for published product search', async () => {
@@ -11,7 +12,12 @@ describe('CatalogService search hardening', () => {
       }),
     };
 
-    const service = new CatalogService({} as never, productModel, {} as never);
+    const service = new CatalogService(
+      {} as never,
+      new MongoCatalogProductsAdapter(productModel as never),
+      productModel,
+      {} as never,
+    );
 
     await service.listPublishedProducts({ search: '(a+)+b' });
 

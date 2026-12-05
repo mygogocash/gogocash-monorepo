@@ -298,8 +298,8 @@ describeLocalMongo(
         new MongoProductAccessAdapter(
           accessModel as never,
           grantModel as never,
+          {} as never,
         ),
-        {} as never,
       );
       const chrome = new AppChromeService(
         new MongoAppChromeAdapter(entryModel as never),

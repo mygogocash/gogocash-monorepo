@@ -28,6 +28,20 @@ export type QuestScoreConversionWindow = {
   endExclusive: Date;
 };
 
+/**
+ * A current score state row as stored, with only the fields a read selects
+ * (and its id). A field the row does not store stays absent.
+ */
+export type QuestScoreStateRow = Record<string, unknown> & {
+  _id: Types.ObjectId;
+};
+
+/** The event and state rows of one legacy canary seed, as the runtime builds them. */
+export type QuestScoreLegacyCanarySeedRows = {
+  event: Record<string, unknown>;
+  state: Record<string, unknown>;
+};
+
 export type QuestScoreMoneyBoundarySnapshot = {
   users: Record<string, unknown>[];
   conversions: Record<string, unknown>[];
@@ -84,6 +98,41 @@ export abstract class QuestProvisionalScoreOperatorPort {
     window: QuestScoreConversionWindow,
     tx?: TransactionToken,
   ): Promise<QuestScoreWindowConversionRow[]>;
+
+  /**
+   * Read the quest's score states at one projection version, each with its
+   * `conversion_id` and `source_payload_hash` as stored, in unspecified order.
+   * The gap scan compares the hashes with the in-window conversions.
+   */
+  abstract readScoreStateSourceHashes(
+    questId: Types.ObjectId,
+    projectionVersion: number,
+    tx?: TransactionToken,
+  ): Promise<QuestScoreStateRow[]>;
+
+  /**
+   * Read the quest's score states at one projection version for the listed
+   * conversions, each with its `conversion_id` and `score_active` as stored,
+   * in unspecified order. An empty list returns no states.
+   */
+  abstract readScoreStateActivity(
+    questId: Types.ObjectId,
+    projectionVersion: number,
+    conversionIds: Types.ObjectId[],
+    tx?: TransactionToken,
+  ): Promise<QuestScoreStateRow[]>;
+
+  /**
+   * Insert a legacy canary seed in the caller's transaction: the event row,
+   * then the state row, each as one new document with the schema's casts,
+   * validation and timestamps. A refused write (a duplicate event key or
+   * state, a row the schema refuses) rejects with the store's own error and
+   * leaves the abort to the caller.
+   */
+  abstract insertLegacyCanarySeed(
+    seed: QuestScoreLegacyCanarySeedRows,
+    tx: TransactionToken,
+  ): Promise<void>;
 
   /** Read positive projections with an existing member, by descending score and ascending member id. */
   abstract readRankedProjections(
