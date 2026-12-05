@@ -60,6 +60,8 @@ describe('QuestConversionLifecycleService', () => {
 
   function makeService(existing: Record<string, unknown> | null = null) {
     const session = {
+      // #6403 Part 9b, remainder: the field `mongoTokenFor` reads.
+      transaction: { isActive: true },
       withTransaction: jest.fn(async (operation: () => Promise<void>) =>
         operation(),
       ),
@@ -98,11 +100,13 @@ describe('QuestConversionLifecycleService', () => {
     };
     const service = new QuestConversionLifecycleService(
       connection as never,
-      conversionModel as never,
-      new MongoConversionLifecycleAdapter(conversionModel as never),
-      transitionModel as never,
-      quarantineModel as never,
-      outboxModel as never,
+      new MongoConversionLifecycleAdapter(
+        conversionModel as never,
+        transitionModel as never,
+        quarantineModel as never,
+        outboxModel as never,
+        connection as never,
+      ),
       transactions as never,
       revisionFence as never,
       analytics as never,

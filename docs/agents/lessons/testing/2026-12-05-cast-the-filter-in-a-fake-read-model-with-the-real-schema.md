@@ -1,0 +1,5 @@
+# Cast the filter in a fake read model with the real schema
+
+- Lesson: When an in-memory fake stands in for a Mongoose model in a port contract, cast each filter with the real schema before matching it. Do this on a Mongoose instance that never connects (`new mongoose.Mongoose().model(name, schema)`, then `find(filter).cast(model)`). A fake that compares the raw filter treats a call with `conversion_id: '7'` as text and never matches the stored number 7. Mongoose casts the text, so real MongoDB finds the row and a value that is not a number fails with a CastError. The two legs then disagree.
+- Why: In #6405 Part 4b, `findConversion` and `findInvolveConversionOrderKeys` take the conversion id as text, as the service always passed it. With the cast, the contract cases "answers the row ..." and "rejects a conversion_id that is not a number" pass on both the fake and real MongoDB, and the fake rejects with Mongoose's own error rather than one written for the fake.
+- Source: #6405 Part 4b (`testing/fake-money-operations-read-models.ts`)

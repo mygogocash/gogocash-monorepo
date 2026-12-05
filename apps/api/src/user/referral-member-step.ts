@@ -1,6 +1,8 @@
 import type { Types } from 'mongoose';
 
 import { bangkokDayKey } from '../ads/rewarded-ads-day';
+import { MongoReferralAdapter } from './referral.mongo.adapter';
+import type { ReferralPort } from './referral.port';
 import { REFERRAL_VISIT_TRAIL_CAP } from './referral-visit';
 
 /**
@@ -52,6 +54,18 @@ export function isReferralMemberStep(
 }
 
 export interface ReferralMemberStepDeps {
+  /**
+   * #6467 Parts 4 and 7: the member's converted rows are read, and their
+   * step and trail written, through this port. Without one, the helper goes
+   * through the MongoDB adapter over `visitModel`, which sends the same
+   * commands.
+   */
+  referrals?: Pick<
+    ReferralPort,
+    | 'findVisitsConvertedBy'
+    | 'addConvertedVisitStep'
+    | 'appendConsentedConvertedTrail'
+  > | null;
   visitModel: {
     find(filter: Record<string, unknown>): {
       lean(): { exec(): Promise<Record<string, unknown>[]> };
@@ -89,11 +103,11 @@ export async function recordReferralMemberStep(
 
   const now = input.now ?? new Date();
 
+  const referrals =
+    deps.referrals ?? new MongoReferralAdapter(deps.visitModel as never);
+
   try {
-    const rows = await deps.visitModel
-      .find({ converted_user_id: input.userId })
-      .lean()
-      .exec();
+    const rows = await referrals.findVisitsConvertedBy(input.userId);
     if (!Array.isArray(rows) || !rows.length) return;
 
     /*
@@ -107,26 +121,17 @@ export async function recordReferralMemberStep(
       return Array.isArray(reached) && reached.includes(input.step);
     });
 
-    await deps.visitModel.updateMany(
-      { converted_user_id: input.userId },
-      { $addToSet: { steps_reached: input.step }, $set: { last_seen_at: now } },
-    );
+    await referrals.addConvertedVisitStep(input.userId, input.step, now);
 
     /*
      * The timed trail is the one field that needs the friend's agreement, and
      * agreement is recorded per row. Pushing it in a second, narrower write is
      * what keeps that true — a single update cannot push conditionally.
      */
-    await deps.visitModel.updateMany(
-      { consent_granted: true, converted_user_id: input.userId },
-      {
-        $push: {
-          trail: {
-            $each: [{ at: now, step: input.step }],
-            $slice: -REFERRAL_VISIT_TRAIL_CAP,
-          },
-        },
-      },
+    await referrals.appendConsentedConvertedTrail(
+      input.userId,
+      { at: now, step: input.step },
+      REFERRAL_VISIT_TRAIL_CAP,
     );
 
     if (alreadyReached) return;

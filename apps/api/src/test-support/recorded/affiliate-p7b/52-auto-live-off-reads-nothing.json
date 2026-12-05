@@ -1,0 +1,78 @@
+{
+  "call": {
+    "fn": "goLiveApprovedInvolve",
+    "mode": "unset",
+    "feed": [
+      {
+        "offer_id": 7401,
+        "application_status": "approved",
+        "offer_status": "active",
+        "description": "Allowed Promotion Methods: Cashback, Social Media"
+      },
+      {
+        "offer_id": 7402,
+        "application_status": "approved",
+        "offer_status": "active",
+        "description": "Allowed Promotion Methods: Cashback, Social Media"
+      },
+      {
+        "offer_id": 7403,
+        "application_status": "approved",
+        "offer_status": "active",
+        "description": "Allowed Promotion Methods: Cashback, Social Media"
+      },
+      {
+        "offer_id": 7404,
+        "application_status": "approved",
+        "offer_status": "active",
+        "description": "Allowed Promotion Methods: Cashback, Social Media"
+      },
+      {
+        "offer_id": 7405,
+        "application_status": "approved",
+        "offer_status": "active",
+        "description": "Allowed Promotion Methods: Cashback, Social Media"
+      },
+      {
+        "offer_id": 7406,
+        "application_status": "approved",
+        "offer_status": "active",
+        "description": "Allowed Promotion Methods: Cashback, Social Media"
+      },
+      {
+        "offer_id": 7407,
+        "application_status": "approved",
+        "offer_status": "active",
+        "description": "Allowed Promotion Methods: Cashback, Social Media"
+      },
+      {
+        "offer_id": 7413,
+        "application_status": "approved",
+        "offer_status": "active",
+        "description": "Allowed Promotion Methods: Cashback, Social Media"
+      }
+    ]
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "mode": "off",
+      "candidates": 0,
+      "wouldGoLive": [],
+      "wentLive": [],
+      "viaPartnerTerms": [],
+      "approvalUnchecked": [],
+      "kept": []
+    }
+  },
+  "effects": {
+    "logs": [],
+    "commands": [],
+    "offerChanges": [],
+    "providerCalls": [],
+    "probeCalls": [],
+    "rulesCalls": [],
+    "activityCalls": [],
+    "alertCalls": []
+  }
+}
