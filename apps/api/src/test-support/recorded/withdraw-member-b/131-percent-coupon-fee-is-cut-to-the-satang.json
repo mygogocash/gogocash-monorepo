@@ -1,0 +1,55 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/preview-fee",
+    "body": {
+      "amount": 500,
+      "currency": "THB",
+      "method": "bank_transfer",
+      "coupon_code": "PERCENT3332"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "273",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"111-WbKItpJxgYI9vTIEZJeGsP6Fkp0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "ok": true,
+      "available_balance": 1000,
+      "min_withdraw": 100,
+      "base_fee": 20,
+      "discount": 6.67,
+      "final_fee": 13.33,
+      "you_will_receive": 486.67,
+      "remaining_cashback": 500,
+      "currency": "THB",
+      "coupon": {
+        "code": "PERCENT3332",
+        "name": "Synthetic coupon PERCENT3332",
+        "id": "64050e000000000000000002"
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      "aggregate withdraw_fee_coupon_redemptions {\"aggregate\":\"withdraw_fee_coupon_redemptions\",\"pipeline\":[{\"$match\":{\"coupon_id\":{\"$oid\":\"64050e000000000000000002\"},\"user_id\":{\"$oid\":\"64052b000000000000000001\"}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find feerates {\"find\":\"feerates\",\"filter\":{},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64052b000000000000000001\"}},\"projection\":{\"market\":1},\"limit\":1,\"singleBatch\":true}",
+      "find withdraw_fee_coupons {\"find\":\"withdraw_fee_coupons\",\"filter\":{\"code\":\"PERCENT3332\"},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "balanceGate": [
+      [
+        "checkWithdraw",
+        "64052b000000000000000001",
+        null,
+        null
+      ]
+    ]
+  }
+}

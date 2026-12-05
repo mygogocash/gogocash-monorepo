@@ -11,7 +11,8 @@ import type { TransactionToken } from 'src/data-access/transaction.port';
  * add the brand service's other reads here.
  *
  * Rows are plain and as stored, unchecked: a field the stored row lacks is
- * absent, and ids stay `ObjectId`. A store failure throws; it is never an
+ * absent. Guard reads keep `ObjectId` ids and the Offer reads return text ids.
+ * A store failure throws; it is never an
  * empty, missing or "free" answer.
  */
 
@@ -39,7 +40,28 @@ export type ProgramCountriesRow = {
   countries?: string | null;
 };
 
+export type EnabledBrandNameRow = { id: string; brand_name: unknown };
+export type PublicBrandRow = Record<string, unknown>;
+
 export abstract class BrandReadPort {
+  /** Enabled linked brands, with string ids and names as stored, in store order. */
+  abstract findEnabledBrandNames(
+    ids: readonly string[],
+  ): Promise<readonly EnabledBrandNameRow[]>;
+
+  /** Enabled linked brands with their names, main links and program orders. */
+  abstract findMarketDedupeBrands(
+    ids: readonly string[],
+  ): Promise<PublicBrandRow[]>;
+
+  /** Enabled linked brands with presentation fields. An empty list reads nothing. */
+  abstract findHomeFeedBrands(
+    ids: readonly string[],
+  ): Promise<PublicBrandRow[]>;
+
+  /** Enabled linked brands with the fields used by public CMS cards. */
+  abstract findCardBrands(ids: readonly string[]): Promise<PublicBrandRow[]>;
+
   /**
    * The Fee Structure row's `system` percent, or null when no row is stored.
    * When more than one row is stored, the first in the store's own order

@@ -7,6 +7,7 @@ import {
 import { MongooseModule } from '@nestjs/mongoose';
 import mongoose, { Types, type Connection } from 'mongoose';
 
+import { ADMIN_ACTIVITY_PORT_PROVIDER } from '../admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from '../admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -178,6 +179,8 @@ class WarmSupportIndexes implements OnApplicationBootstrap {
     SupportInboxService,
     SupportWakePushService,
     AdminActivityService,
+    // #7389: AdminActivityService writes through this port.
+    ADMIN_ACTIVITY_PORT_PROVIDER,
     WarmSupportIndexes,
     { provide: NotificationPreferenceService, useValue: preferenceStub },
     { provide: PushDispatcherService, useValue: dispatcherStub },

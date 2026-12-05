@@ -7,6 +7,7 @@ import {
 } from 'src/withdraw/schemas/conversion.schema';
 import { AnalyticsService } from './analytics.service';
 import { ErasedMemberRegistry } from './erased-member-registry';
+import { PERSON_PROFILE_SYNC_PORT_PROVIDER } from './person-profile-sync.mongo.adapter';
 import { PersonProfileSyncService } from './person-profile-sync.service';
 import { POSTHOG_PERSON_DELETION_PORT_PROVIDER } from './posthog-person-deletion.mongo.adapter';
 import { PosthogPersonDeletionService } from './posthog-person-deletion.service';
@@ -37,6 +38,7 @@ import {
     ErasedMemberRegistry,
     AnalyticsService,
     PersonProfileSyncService,
+    PERSON_PROFILE_SYNC_PORT_PROVIDER,
     PosthogPersonDeletionService,
     POSTHOG_PERSON_DELETION_PORT_PROVIDER,
     AnalyticsOutboxService,

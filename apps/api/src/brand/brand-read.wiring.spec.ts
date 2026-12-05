@@ -10,6 +10,7 @@ import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 
 import { BRAND_READ_PORT_PROVIDER } from './brand-read.mongo.adapter';
+import { BrandReadModule } from './brand-read.module';
 import { BrandReadPort } from './brand-read.port';
 import { BrandModule } from './brand.module';
 import { BrandService } from './brand.service';
@@ -58,12 +59,16 @@ function serviceWith(port: Partial<BrandReadPort>): Guards {
 }
 
 describe('BrandService reads its guards through BrandReadPort (#6464 Part 4)', () => {
-  it('registers the MongoDB adapter in BrandModule', () => {
-    const providers = Reflect.getMetadata(
-      MODULE_METADATA.PROVIDERS,
-      BrandModule,
-    ) as unknown[];
-    expect(providers).toContain(BRAND_READ_PORT_PROVIDER);
+  it('exports the MongoDB read port for BrandModule and its consumers', () => {
+    expect(Reflect.getMetadata(MODULE_METADATA.IMPORTS, BrandModule)).toContain(
+      BrandReadModule,
+    );
+    expect(
+      Reflect.getMetadata(MODULE_METADATA.PROVIDERS, BrandReadModule),
+    ).toContain(BRAND_READ_PORT_PROVIDER);
+    expect(
+      Reflect.getMetadata(MODULE_METADATA.EXPORTS, BrandReadModule),
+    ).toContain(BrandReadPort);
   });
 
   it('takes the port as a required constructor argument', () => {

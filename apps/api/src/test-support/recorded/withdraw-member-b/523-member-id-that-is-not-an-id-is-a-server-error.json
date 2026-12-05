@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/withdraw/methods-list"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "123",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7b-ng/jB6g+Lybt0tH2Ym0SaL/uW/E\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-11-15T13:43:00.000Z",
+      "path": "/withdraw/methods-list"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /withdraw/methods-list -> 500: input must be a 24 character hex string, 12 byte Uint8Array, or an integer",
+          "BSONError: input must be a 24 character hex string, 12 byte Uint8Array, or an integer"
+        ]
+      }
+    ],
+    "balanceGate": []
+  }
+}

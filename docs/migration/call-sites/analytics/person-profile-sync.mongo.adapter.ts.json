@@ -1,9 +1,9 @@
 {
-  "file": "analytics/person-profile-sync.service.ts",
+  "file": "analytics/person-profile-sync.mongo.adapter.ts",
   "module": "analytics",
   "calls": 1,
   "inTransaction": 0,
-  "moved": false,
+  "moved": true,
   "locked": false,
   "models": [
     {
