@@ -15,6 +15,7 @@ import {
   storedMediaAsset,
 } from 'src/test-support/stored-media-asset';
 import { MongoBrandReadAdapter } from './brand-read.mongo.adapter';
+import { MongoBrandWriteAdapter } from './brand-write.mongo.adapter';
 import { openTransactionSession } from './testing/open-transaction-session';
 
 function makeLeanQuery<T>(value: T) {
@@ -187,6 +188,8 @@ describe('BrandService', () => {
         offerModel as never,
         feeRateModel as never,
       ),
+      // #6464 Part 5: the brand create and media writes, over the same model.
+      new MongoBrandWriteAdapter(brandModel as never),
     );
   });
 
@@ -1850,6 +1853,8 @@ describe('BrandService', () => {
           offerModel as never,
           feeRateModel as never,
         ),
+        // #6464 Part 5: the brand create and media writes, over the same model.
+        new MongoBrandWriteAdapter(brandModel as never),
       );
     }
 
@@ -4599,6 +4604,8 @@ describe('BrandService', () => {
           offerModel as never,
           feeRateModel as never,
         ),
+        // #6464 Part 5: the brand create and media writes, over the same model.
+        new MongoBrandWriteAdapter(brandModel as never),
       );
     }
 

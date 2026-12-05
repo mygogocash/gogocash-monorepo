@@ -54,6 +54,7 @@ import {
 } from '../brand-grouping/testing/recording-kit';
 import { rejectAtExec, withEnv } from '../gogopass/testing/recorded-reads';
 import { AdminMoneyOperationsController } from './admin-money-operations.controller';
+import { ADMIN_MONEY_OPERATIONS_PORT_PROVIDER } from './admin-money-operations.mongo.adapter';
 import { AdminMoneyOperationsService } from './admin-money-operations.service';
 import {
   AdminMoneyOperation,
@@ -175,6 +176,7 @@ const app = {
     AdminMoneyOperationsService,
     AdminActivityService,
     ADMIN_ACTIVITY_PORT_PROVIDER,
+    ADMIN_MONEY_OPERATIONS_PORT_PROVIDER,
     RolesGuard,
     { provide: AdminService, useValue: outside.adminService },
     { provide: ConversionIngestService, useValue: outside.ingest },

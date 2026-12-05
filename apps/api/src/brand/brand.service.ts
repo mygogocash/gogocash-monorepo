@@ -155,6 +155,7 @@ import { pickPublicOfferDetail } from 'src/offer/public-offer-fields';
 import { toPublicBrand, type PublicBrand } from './public-brand';
 import { BrandCategoryResolver } from './brand-category-resolver';
 import { BrandReadPort } from './brand-read.port';
+import { BrandWritePort, type StoredBrandRow } from './brand-write.port';
 import { mongoTokenFor } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import {
@@ -526,6 +527,10 @@ export class BrandService {
     // so Nest refuses a module without BRAND_READ_PORT_PROVIDER. The `?`
     // only keeps older hand-built constructions that stop before it typed.
     private readonly brandRead?: BrandReadPort,
+    // #6464 Part 5: the brand create, the media writes' owner commits and
+    // their committed-owner read. Required like the read port; the `?` keeps
+    // older hand-built constructions typed.
+    private readonly brandWrite?: BrandWritePort,
   ) {}
 
   /** Fee Structure `system` % with the same 30% fallback as admin offer forms. */
@@ -695,12 +700,22 @@ export class BrandService {
     return session ? mongoTokenFor(session) : undefined;
   }
 
+  /**
+   * #6464 Part 5: a brand write inside a caller's session-form transaction
+   * (the integrity mutation, the media write's commit) joins it through a
+   * token for that session. The callers keep the session for their other
+   * work, and the store's own error still leaves the write as before.
+   */
+  private brandWriteTx(session: ClientSession): TransactionToken {
+    return mongoTokenFor(session);
+  }
+
   /** Create a new parent brand. Auto-generates `brand_slug` if omitted. */
   async create(
     dto: CreateBrandDto,
     access: AdminGeoAccess = HQ_ACCESS,
     actor?: BrandMutationActor,
-  ): Promise<BrandDocument> {
+  ): Promise<StoredBrandRow> {
     this.assertBrandCreateAccess(dto, access);
     assertNoDirectBrandMedia(dto);
     const slug = (dto.brand_slug || slugifyBrand(dto.brand_name)).trim();
@@ -727,7 +742,7 @@ export class BrandService {
     const created = await this.categoryIntegrity.withNormalWrite({
       legacy: async () => {
         await this.assertSlugAvailability(slug, shopSlug);
-        return this.brandModel.create(createPayload);
+        return this.brandWrite.createBrand(createPayload, null);
       },
       enforced: () =>
         this.categoryIntegrity.withIntegrityMutation(async (session) => {
@@ -740,10 +755,10 @@ export class BrandService {
           )) {
             await this.mediaRegistry.touchAttachInSession(url, session);
           }
-          const created = await this.brandModel.create([createPayload], {
-            session,
-          });
-          return created[0]!;
+          return this.brandWrite.createBrand(
+            createPayload,
+            this.brandWriteTx(session),
+          );
         }),
     });
     await this.recordBrandWriteActivity(
@@ -765,7 +780,7 @@ export class BrandService {
     files: BrandMediaFiles = {},
     access: AdminGeoAccess = HQ_ACCESS,
     actor?: BrandMutationActor,
-  ): Promise<BrandDocument> {
+  ): Promise<StoredBrandRow> {
     this.assertBrandCreateAccess(dto, access);
     assertNoDirectBrandMedia(dto);
     const logoFile = files.logo?.[0];
@@ -835,34 +850,30 @@ export class BrandService {
       uploads,
       commit: async (assets: PolicyMediaWriteAssets, session) => {
         await this.assertSlugAvailability(slug, shopSlug, undefined, session);
-        const created = await this.brandModel.create(
-          [
-            {
-              ...dto,
-              _id: ownerId,
-              brand_slug: slug,
-              ...(shopSlug !== undefined ? { shop_slug: shopSlug } : {}),
-              ...(categories !== undefined ? { categories } : {}),
-              ...(assets.logo
-                ? { logo: assets.logo.url, logo_asset: assets.logo }
-                : {}),
-              ...(assets.logo_circle
-                ? {
-                    logo_circle: assets.logo_circle.url,
-                    logo_circle_asset: assets.logo_circle,
-                  }
-                : {}),
-              ...(assets.banner
-                ? { banner: assets.banner.url, banner_asset: assets.banner }
-                : {}),
-            } as unknown as Brand,
-          ],
-          { session },
+        return this.brandWrite.createBrand(
+          {
+            ...dto,
+            _id: ownerId,
+            brand_slug: slug,
+            ...(shopSlug !== undefined ? { shop_slug: shopSlug } : {}),
+            ...(categories !== undefined ? { categories } : {}),
+            ...(assets.logo
+              ? { logo: assets.logo.url, logo_asset: assets.logo }
+              : {}),
+            ...(assets.logo_circle
+              ? {
+                  logo_circle: assets.logo_circle.url,
+                  logo_circle_asset: assets.logo_circle,
+                }
+              : {}),
+            ...(assets.banner
+              ? { banner: assets.banner.url, banner_asset: assets.banner }
+              : {}),
+          },
+          this.brandWriteTx(session),
         );
-        return created[0]!;
       },
-      readCommittedOwner: () =>
-        this.brandModel.findById(ownerId).read('primary').exec(),
+      readCommittedOwner: () => this.brandWrite.committedBrand(ownerId),
     });
     await this.recordBrandWriteActivity(
       actor,
@@ -936,31 +947,28 @@ export class BrandService {
       operation: 'brand-update',
       uploads,
       commit: async (assets: PolicyMediaWriteAssets, session) => {
-        const updated = await this.brandModel.findByIdAndUpdate(
+        const updated = await this.brandWrite.setBrandMedia(
           brandId,
           {
-            $set: {
-              ...(assets.logo
-                ? { logo: assets.logo.url, logo_asset: assets.logo }
-                : {}),
-              ...(assets.logo_circle
-                ? {
-                    logo_circle: assets.logo_circle.url,
-                    logo_circle_asset: assets.logo_circle,
-                  }
-                : {}),
-              ...(assets.banner
-                ? { banner: assets.banner.url, banner_asset: assets.banner }
-                : {}),
-            },
+            ...(assets.logo
+              ? { logo: assets.logo.url, logo_asset: assets.logo }
+              : {}),
+            ...(assets.logo_circle
+              ? {
+                  logo_circle: assets.logo_circle.url,
+                  logo_circle_asset: assets.logo_circle,
+                }
+              : {}),
+            ...(assets.banner
+              ? { banner: assets.banner.url, banner_asset: assets.banner }
+              : {}),
           },
-          { returnDocument: 'after', runValidators: true, session },
+          this.brandWriteTx(session),
         );
         if (!updated) throw new NotFoundException('Brand not found.');
         return updated;
       },
-      readCommittedOwner: () =>
-        this.brandModel.findById(brandId).read('primary').exec(),
+      readCommittedOwner: () => this.brandWrite.committedBrand(brandId),
     });
     await this.recordBrandWriteActivity(
       actor,

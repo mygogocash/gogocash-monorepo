@@ -1,6 +1,8 @@
 import type { Types } from 'mongoose';
 
 import { bangkokDayKey } from '../ads/rewarded-ads-day';
+import { MongoReferralAdapter } from './referral.mongo.adapter';
+import type { ReferralPort } from './referral.port';
 import { REFERRAL_VISIT_TRAIL_CAP } from './referral-visit';
 
 /**
@@ -52,6 +54,12 @@ export function isReferralMemberStep(
 }
 
 export interface ReferralMemberStepDeps {
+  /**
+   * #6467 Part 4: the member's converted rows are read through this port.
+   * Without one, the helper reads through the MongoDB adapter over
+   * `visitModel`, which sends the same command.
+   */
+  referrals?: Pick<ReferralPort, 'findVisitsConvertedBy'> | null;
   visitModel: {
     find(filter: Record<string, unknown>): {
       lean(): { exec(): Promise<Record<string, unknown>[]> };
@@ -89,11 +97,11 @@ export async function recordReferralMemberStep(
 
   const now = input.now ?? new Date();
 
+  const referrals =
+    deps.referrals ?? new MongoReferralAdapter(deps.visitModel as never);
+
   try {
-    const rows = await deps.visitModel
-      .find({ converted_user_id: input.userId })
-      .lean()
-      .exec();
+    const rows = await referrals.findVisitsConvertedBy(input.userId);
     if (!Array.isArray(rows) || !rows.length) return;
 
     /*

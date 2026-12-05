@@ -175,7 +175,6 @@ function serviceOver(docs: Doc[]) {
     unused,
     unused,
     unused,
-    unused,
     userModel as never,
     myCashbackModel as never,
     unused,
