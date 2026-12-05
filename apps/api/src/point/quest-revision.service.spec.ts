@@ -5,6 +5,7 @@ import { Types } from 'mongoose';
 import { Offer } from 'src/offer/schemas/offer.schema';
 
 import { QuestRevisionPreflightService } from './quest-revision-preflight.service';
+import { QUEST_REVISION_PORT_PROVIDER } from './quest-revision.mongo.adapter';
 import {
   QuestRevisionService,
   SOURCE_OFFER_REMEDIATION_WARNING,
@@ -55,6 +56,7 @@ describe('QuestRevisionService', () => {
     const module = await Test.createTestingModule({
       providers: [
         QuestRevisionService,
+        QUEST_REVISION_PORT_PROVIDER,
         { provide: getModelToken(Quest.name), useValue: questModel },
         { provide: getModelToken(Offer.name), useValue: offerModel },
         { provide: QuestTaskCatalogService, useValue: catalog },
