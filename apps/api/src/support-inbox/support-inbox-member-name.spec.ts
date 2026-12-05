@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 
 import { adminV2MemberName } from '@gogocash/contracts';
 
+import { MongoSupportInboxMemberRecordsAdapter } from './support-inbox-member-records.mongo.adapter';
 import { SupportInboxService } from './support-inbox.service';
 import { MongoSupportInboxListAdapter } from './support-inbox-list.mongo.adapter';
 import { MongoSupportInboxSendAdapter } from './support-inbox-send.mongo.adapter';
@@ -156,8 +157,11 @@ function makeService(seed?: {
 
   const service = new SupportInboxService(
     new MongoSupportInboxMemberAdapter(userModel as never),
-    conversionModel as never,
-    missingOrderModel as never,
+    new MongoSupportInboxMemberRecordsAdapter(
+      missingOrderModel as never,
+      undefined as never,
+      conversionModel as never,
+    ),
     new MongoSupportLineAutoAckAdapter(
       threadModel as never,
       messageModel as never,

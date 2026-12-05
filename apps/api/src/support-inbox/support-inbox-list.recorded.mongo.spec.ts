@@ -28,6 +28,7 @@ import {
   Conversion,
   ConversionSchema,
 } from '../withdraw/schemas/conversion.schema';
+import { Withdraw, WithdrawSchema } from '../withdraw/schemas/withdraw.schema';
 
 import { AdminSupportInboxController } from './admin-support-inbox.controller';
 import {
@@ -47,6 +48,7 @@ import {
   SupportThreadSchema,
 } from './schemas/support-thread.schema';
 import { SUPPORT_INBOX_LIST_PORT_PROVIDER } from './support-inbox-list.mongo.adapter';
+import { SUPPORT_INBOX_MEMBER_RECORDS_PORT_PROVIDER } from './support-inbox-member-records.mongo.adapter';
 import { SUPPORT_INBOX_MEMBER_PORT_PROVIDER } from './support-inbox-member.mongo.adapter';
 import { SUPPORT_INBOX_SEND_PORT_PROVIDER } from './support-inbox-send.mongo.adapter';
 import { SUPPORT_INBOX_STORE_PORT_PROVIDER } from './support-inbox-store.mongo.adapter';
@@ -106,6 +108,7 @@ import { SUPPORT_LINE_AUTO_ACK_PORT_PROVIDER } from './support-line-auto-ack.mon
       { name: User.name, schema: UserSchema },
       { name: Conversion.name, schema: ConversionSchema },
       { name: MissionOrder.name, schema: MissionOrderSchema },
+      { name: Withdraw.name, schema: WithdrawSchema },
       { name: AdminActivityEvent.name, schema: AdminActivityEventSchema },
     ]),
     AdminScopeModule,
@@ -120,6 +123,7 @@ import { SUPPORT_LINE_AUTO_ACK_PORT_PROVIDER } from './support-line-auto-ack.mon
     SUPPORT_INBOX_STORE_PORT_PROVIDER,
     // #6468 Part 10a: the services read members through it.
     SUPPORT_INBOX_MEMBER_PORT_PROVIDER,
+    SUPPORT_INBOX_MEMBER_RECORDS_PORT_PROVIDER,
     SupportInboxNotesService,
     SupportInboxService,
     AdminActivityService,

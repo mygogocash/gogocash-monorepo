@@ -316,6 +316,8 @@ function build(
     new MongoAdminMoneyOperationsAdapter(
       w.operations as never,
       w.previews as never,
+      conversionModel as never,
+      unused,
     ),
     conversionModel as never,
     unused,
@@ -328,7 +330,6 @@ function build(
     unused,
     jobService,
     adminActivity as never,
-    unused,
   );
   return {
     service,

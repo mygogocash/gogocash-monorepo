@@ -39,6 +39,7 @@ import {
   SupportThreadSchema,
 } from './schemas/support-thread.schema';
 import { MongoSupportInboxListAdapter } from './support-inbox-list.mongo.adapter';
+import { MongoSupportInboxMemberRecordsAdapter } from './support-inbox-member-records.mongo.adapter';
 import { MongoSupportInboxNotesAdapter } from './support-inbox-notes.mongo.adapter';
 import { SupportInboxNotesService } from './support-inbox-notes.service';
 import { MongoSupportInboxSendAdapter } from './support-inbox-send.mongo.adapter';
@@ -1905,8 +1906,11 @@ describeLocalMongo(
           );
       return new SupportInboxService(
         new MongoSupportInboxMemberAdapter(users),
-        pick('conversions') as never,
-        pick('missionOrders') as never,
+        new MongoSupportInboxMemberRecordsAdapter(
+          pick('missionOrders') as never,
+          undefined as never,
+          pick('conversions') as never,
+        ),
         new MongoSupportLineAutoAckAdapter(threads, messages, users),
         new MongoSupportInboxListAdapter(threads, users),
         new MongoSupportInboxThreadAdapter(threads, messages, users),
