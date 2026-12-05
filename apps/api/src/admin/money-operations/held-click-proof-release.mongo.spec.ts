@@ -39,6 +39,7 @@ import {
 } from '../activity/schemas/admin-activity-event.schema';
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import { AdminMoneyOperationsService } from './admin-money-operations.service';
+import { MongoAdminMoneyOperationsAdapter } from './admin-money-operations.mongo.adapter';
 import {
   AdminMoneyOperation,
   AdminMoneyOperationPreview,
@@ -241,8 +242,10 @@ describeLocalMongo(
         .insertOne({ offer_id: 10, source: 'involve', merchant_id: 77 });
       const unused = {};
       service = new AdminMoneyOperationsService(
-        operationModel as never,
-        previewModel as never,
+        new MongoAdminMoneyOperationsAdapter(
+          operationModel as never,
+          previewModel as never,
+        ),
         conversionModel as never,
         deeplinkModel as never,
         offerModel as never,

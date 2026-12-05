@@ -39,6 +39,7 @@ import {
 } from './activity/schemas/admin-activity-event.schema';
 import { AdminService } from './admin.service';
 import { AdminMoneyOperationsService } from './money-operations/admin-money-operations.service';
+import { MongoAdminMoneyOperationsAdapter } from './money-operations/admin-money-operations.mongo.adapter';
 import {
   AdminMoneyOperation,
   AdminMoneyOperationPreview,
@@ -393,8 +394,10 @@ describeLocalMongo(
       const adminService = buildAdminService(ingest);
       const unused = {};
       const moneyOperations = new AdminMoneyOperationsService(
-        connection.model(AdminMoneyOperation.name) as never,
-        connection.model(AdminMoneyOperationPreview.name) as never,
+        new MongoAdminMoneyOperationsAdapter(
+          connection.model(AdminMoneyOperation.name) as never,
+          connection.model(AdminMoneyOperationPreview.name) as never,
+        ),
         conversionModel as never,
         deeplinkModel as never,
         offerModel as never,

@@ -14,6 +14,7 @@ import {
 import { BrandService } from './brand.service';
 import { BrandSchema } from './schemas/brand.schema';
 import { MongoBrandReadAdapter } from './brand-read.mongo.adapter';
+import { MongoBrandWriteAdapter } from './brand-write.mongo.adapter';
 
 /*
  * #3981: switch a brand off with a recorded reason, keep its programs, and
@@ -316,6 +317,8 @@ function setup({
       store.offerModel as never,
       unused, // FeeRate
     ),
+    // #6464 Part 5: the brand create and media writes, over the same model.
+    new MongoBrandWriteAdapter(store.brandModel as never),
   );
   return { service, adminActivity, categoryIntegrity, events, ...store };
 }

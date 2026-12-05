@@ -80,6 +80,8 @@ import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
 import { MongoUserAccountAdapter } from './user-account.mongo.adapter';
 import { MongoUserErasureAdapter } from './user-erasure.mongo.adapter';
 import { UserErasurePort } from './user-erasure.port';
+import { MongoReferralAdapter } from './referral.mongo.adapter';
+import { ReferralPort } from './referral.port';
 import {
   UserAccountPort,
   type UserAccountWriteOptions,
@@ -602,6 +604,15 @@ export class UserService {
     @Optional()
     @Inject(UserErasurePort)
     userErasurePort?: UserErasurePort | null,
+    /**
+     * #6467 Part 4: the funnel reads and the programme hold read. UserModule
+     * provides it; a build without it (the many specs that construct this
+     * service by hand) gets the MongoDB adapter over the two models above,
+     * which sends the same commands. The model guards stay in each method.
+     */
+    @Optional()
+    @Inject(ReferralPort)
+    referralPort?: ReferralPort | null,
   ) {
     this.userAccountPort =
       userAccountPort ?? new MongoUserAccountAdapter(userModel);
@@ -616,11 +627,19 @@ export class UserService {
         notificationPreferenceModel,
         pushOutboxModel,
       );
+    this.referralPort =
+      referralPort ??
+      new MongoReferralAdapter(
+        referralVisitModel as Model<ReferralVisit>,
+        referralProgrammeModel,
+      );
   }
 
   /** The member identity paths' store (#6399 Part 7a). */
   private readonly userAccountPort: UserAccountPort;
   private readonly userErasurePort: UserErasurePort;
+  /** The referral funnel's store (#6467 Part 4). */
+  private readonly referralPort: ReferralPort;
 
   /*
    * #6926 fix round 1, L1: the port answers plain rows, never a Mongoose
@@ -901,6 +920,7 @@ export class UserService {
     await recordReferralMemberStep(
       {
         funnelModel: this.referralFunnelDayModel,
+        referrals: this.referralPort,
         visitModel: this.referralVisitModel,
       },
       { step, userId: id },
@@ -1214,11 +1234,7 @@ export class UserService {
           new Types.ObjectId(raw),
           'referral_bonus_eligible',
         ),
-        this.referralProgrammeModel
-          .findOne()
-          .select('referral_bonus_paused')
-          .lean()
-          .exec(),
+        this.referralPort.readProgrammePayoutHold(),
       ]);
       const stamp = (member as { referral_bonus_eligible?: unknown } | null)
         ?.referral_bonus_eligible;
@@ -1425,7 +1441,7 @@ export class UserService {
     if (!this.referralVisitModel) return { deletesOn: null, held: 0 };
 
     return summariseReferralView(
-      { visitModel: this.referralVisitModel },
+      { referrals: this.referralPort, visitModel: this.referralVisitModel },
       { consentId: input.consentId },
     );
   }

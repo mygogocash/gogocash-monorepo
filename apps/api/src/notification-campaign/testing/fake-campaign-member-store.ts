@@ -3,19 +3,21 @@ import { Types } from 'mongoose';
 import { mongoFilterMatches } from 'src/test-support/mongo-filter-match';
 
 /**
- * The `users`, `notificationpreferences` and `useradmins` collections in
- * memory, for the plain-spec leg of the campaign member read and admin email
- * roster contracts (#6400 Part 24b). The real `MongoCampaignMemberReadAdapter`
+ * The `users`, `notificationpreferences`, `pushdevices` and `useradmins`
+ * collections in memory, for the plain-spec leg of the campaign member read
+ * and admin email roster contracts (#6400 Parts 24b and 24c). The real `MongoCampaignMemberReadAdapter`
  * and `MongoAdminEmailRosterAdapter` run over them, so CI checks the
  * adapters' queries as well as the contracts.
  *
  * Filters read as MongoDB reads them (`mongoFilterMatches`, with `_id`
  * compared as ObjectIds, `$gt` included). A projection keeps only the listed
  * fields, `_id` too unless it is `0`; a field the row never had stays absent.
- * A read without `.lean()` answers documents, not plain rows. The one
- * aggregation the adapter sends runs stage by stage: `$match`, `$lookup`
- * (a `let` and a pipeline of `$match` on `$expr` and `$limit`), `$facet`,
- * `$count`, `$sort` on `_id`, `$skip`, `$limit` and `$project`. A stage,
+ * A read without `.lean()` answers documents, not plain rows.
+ * `countDocuments` counts the rows its filter matches. The aggregations the
+ * adapter sends run stage by stage: `$match`, `$lookup` (a `let` and a
+ * pipeline of `$match` on `$expr` and `$limit`, from
+ * `notificationpreferences` or `pushdevices`), `$facet`, `$count`, `$sort`
+ * on `_id`, `$skip`, `$limit` and `$project`. A stage,
  * operator, sort or method the fake does not know throws, so an adapter that
  * changes its query fails here instead of passing by accident.
  */
@@ -213,6 +215,7 @@ function expression(expr: unknown, row: Row, vars: Row): boolean {
 export class FakeCampaignMemberStore {
   private userRows: Row[] = [];
   private preferenceRows: Row[] = [];
+  private pushDeviceRows: Row[] = [];
   private adminRows: Row[] = [];
 
   /** The `users` model the member read adapter takes. */
@@ -227,6 +230,10 @@ export class FakeCampaignMemberStore {
     aggregate: (pipeline: Row[]) =>
       Promise.resolve().then(() =>
         this.run(this.userRows.map(clone), pipeline, {}),
+      ),
+    countDocuments: (filter: Row) =>
+      Promise.resolve().then(
+        () => this.userRows.filter((row) => matches(row, filter)).length,
       ),
   };
 
@@ -243,6 +250,7 @@ export class FakeCampaignMemberStore {
   reset(): void {
     this.userRows = [];
     this.preferenceRows = [];
+    this.pushDeviceRows = [];
     this.adminRows = [];
   }
 
@@ -254,12 +262,17 @@ export class FakeCampaignMemberStore {
     this.preferenceRows.push(...rows.map(clone));
   }
 
+  insertPushDevices(rows: Row[]): void {
+    this.pushDeviceRows.push(...rows.map(clone));
+  }
+
   insertAdmins(rows: Row[]): void {
     this.adminRows.push(...rows.map(clone));
   }
 
   private collection(name: unknown): Row[] {
     if (name === 'notificationpreferences') return this.preferenceRows;
+    if (name === 'pushdevices') return this.pushDeviceRows;
     throw new Error(`fake store: $lookup from ${String(name)}`);
   }
 

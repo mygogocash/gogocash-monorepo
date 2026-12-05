@@ -251,6 +251,9 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // command journal and the quest only through QuestMediaWritePort; the
   // quest commit runs on the caller's transaction token.
   'point/quest-media-write.service.ts',
+  // #6403 Part 13a-2: the auto-close cron reads its candidates only through
+  // QuestAutoClosePort.
+  'point/quest-auto-close.cron.ts',
   // #6403 Part 9a: one file. Quest-task awards read and write only through
   // QuestTaskAwardsPort. The rest of quest-task-engine/ has not moved, and
   // quest-referral-earnings.service.ts stays founder-locked.
@@ -535,12 +538,20 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // email rows, the member feed's locale read and the admin email member
   // list read User through CampaignMemberReadPort, and the ops routing
   // roster reads UserAdmin through AdminEmailRosterPort, both in the
-  // module's own adapters (#6402 question 2, option A). The folder waits for
-  // Part 24c (notification-campaign.service.ts) and the audience audit. No
-  // named exception.
+  // module's own adapters (#6402 question 2, option A). No named exception.
+  // Part 24c moved notification-campaign.service.ts's five User reads (the
+  // three audience counts, the reach counts and the deliverable email page)
+  // to the same adapter, but the service still injects NotificationCampaignDoc
+  // for the audience audit's raw database handle, so neither it nor the
+  // folder can be listed until the audit moves.
   'notification-campaign/campaign-outbox-consumer.service.ts',
   'notification-campaign/campaign-updates.service.ts',
   'notification-campaign/admin-emails.service.ts',
+  // #6467 Part 4: one file. The nightly funnel catch-up reads the converted
+  // friends and their rows only through ReferralPort; ReferralVisit is
+  // injected only inside the adapter. The funnel writes it hands on stay in
+  // referral-member-step.ts until #6467 Parts 6 and 7. No named exception.
+  'user/referral-step-advance.ts',
 ]);
 
 /**

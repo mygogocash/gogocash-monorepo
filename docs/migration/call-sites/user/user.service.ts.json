@@ -1,7 +1,7 @@
 {
   "file": "user/user.service.ts",
   "module": "user",
-  "calls": 10,
+  "calls": 9,
   "inTransaction": 0,
   "moved": false,
   "locked": false,
@@ -18,11 +18,6 @@
     },
     {
       "model": "QuestOutbox",
-      "calls": 1,
-      "passingSession": 0
-    },
-    {
-      "model": "ReferralProgramme",
       "calls": 1,
       "passingSession": 0
     },
