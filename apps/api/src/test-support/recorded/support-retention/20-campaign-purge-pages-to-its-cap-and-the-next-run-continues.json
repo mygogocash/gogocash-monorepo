@@ -1,0 +1,732 @@
+{
+  "call": {
+    "first": {
+      "dryRun": false,
+      "now": "2026-11-15T05:00:00.000Z",
+      "maxCampaignRows": 3,
+      "campaignPageSize": 2
+    },
+    "rest": {
+      "dryRun": false,
+      "now": "2026-11-15T05:00:00.000Z"
+    }
+  },
+  "output": {
+    "first": {
+      "ok": true,
+      "value": {
+        "mode": "apply",
+        "threads_due": 0,
+        "threads_paused_open_dispute": 0,
+        "threads_deleted": 0,
+        "threads_kept_new_activity": 0,
+        "threads_unscheduled": 0,
+        "messages_deleted": 0,
+        "campaign_inbox_items_deleted": 3,
+        "campaign_inbox_cursors_deleted": 3,
+        "truncated": true
+      }
+    },
+    "rest": {
+      "ok": true,
+      "value": {
+        "mode": "apply",
+        "threads_due": 0,
+        "threads_paused_open_dispute": 0,
+        "threads_deleted": 0,
+        "threads_kept_new_activity": 0,
+        "threads_unscheduled": 0,
+        "messages_deleted": 0,
+        "campaign_inbox_items_deleted": 2,
+        "campaign_inbox_cursors_deleted": 1,
+        "truncated": false
+      }
+    }
+  },
+  "effects": {
+    "logged": {
+      "calls": [],
+      "writes": []
+    },
+    "threads": [],
+    "messages": [],
+    "missingOrders": [],
+    "campaignItems": [
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "68a7f9500000000000000001"
+          },
+          "user_id": {
+            "$oid": "64b300000000000000000065"
+          },
+          "campaign_id": {
+            "$oid": "64b600000000000000000015"
+          },
+          "created_at": {
+            "$date": "2025-08-22T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "68b528500000000000000002"
+          },
+          "user_id": {
+            "$oid": "64b300000000000000000066"
+          },
+          "campaign_id": {
+            "$oid": "64b600000000000000000015"
+          },
+          "created_at": {
+            "$date": "2025-09-01T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "68c257500000000000000003"
+          },
+          "user_id": {
+            "$oid": "64b300000000000000000067"
+          },
+          "campaign_id": {
+            "$oid": "64b600000000000000000015"
+          },
+          "created_at": {
+            "$date": "2025-09-11T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "68cf86500000000000000004"
+          },
+          "user_id": {
+            "$oid": "64b300000000000000000068"
+          },
+          "campaign_id": {
+            "$oid": "64b600000000000000000015"
+          },
+          "created_at": {
+            "$date": "2025-09-21T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "68dcb5500000000000000005"
+          },
+          "user_id": {
+            "$oid": "64b300000000000000000069"
+          },
+          "campaign_id": {
+            "$oid": "64b600000000000000000015"
+          },
+          "created_at": {
+            "$date": "2025-10-01T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "campaignCursors": [
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "64b500000000000000000001"
+          },
+          "user_id": {
+            "$oid": "64b3000000000000000000c9"
+          },
+          "createdAt": {
+            "$date": "2025-07-03T05:00:00.000Z"
+          },
+          "read_through_at": {
+            "$date": "2025-10-11T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2025-10-21T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "64b500000000000000000002"
+          },
+          "user_id": {
+            "$oid": "64b3000000000000000000ca"
+          },
+          "createdAt": {
+            "$date": "2025-07-03T05:00:00.000Z"
+          },
+          "read_through_at": {
+            "$date": "2025-10-11T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2025-10-21T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "64b500000000000000000003"
+          },
+          "user_id": {
+            "$oid": "64b3000000000000000000cb"
+          },
+          "createdAt": {
+            "$date": "2025-07-03T05:00:00.000Z"
+          },
+          "read_through_at": {
+            "$date": "2025-10-11T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2025-10-21T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "64b500000000000000000004"
+          },
+          "user_id": {
+            "$oid": "64b3000000000000000000cc"
+          },
+          "createdAt": {
+            "$date": "2025-07-03T05:00:00.000Z"
+          },
+          "read_through_at": {
+            "$date": "2025-10-11T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2025-10-21T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "trace": [
+      {
+        "commandName": "aggregate",
+        "aggregate": "support_threads",
+        "cursor": {},
+        "pipeline": [
+          {
+            "$match": {
+              "retain_until": null
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "commandName": "find",
+        "filter": {
+          "retain_until": {
+            "$lte": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "find": "support_threads",
+        "limit": 200,
+        "projection": {
+          "_id": 1,
+          "gogocash_user_id": 1,
+          "retain_until": 1
+        },
+        "sort": {
+          "$map": [
+            [
+              "retain_until",
+              1
+            ],
+            [
+              "_id",
+              1
+            ]
+          ]
+        }
+      },
+      {
+        "commandName": "find",
+        "filter": {
+          "_id": {
+            "$lt": {
+              "$oid": "691808d00000000000000000"
+            }
+          },
+          "created_at": {
+            "$lt": {
+              "$date": "2025-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "find": "campaign_inbox_items",
+        "limit": 2,
+        "projection": {
+          "_id": 1
+        },
+        "sort": {
+          "$map": [
+            [
+              "_id",
+              1
+            ]
+          ]
+        }
+      },
+      {
+        "commandName": "delete",
+        "delete": "campaign_inbox_items",
+        "deletes": [
+          {
+            "limit": 0,
+            "q": {
+              "_id": {
+                "$in": [
+                  {
+                    "$oid": "68a7f9500000000000000001"
+                  },
+                  {
+                    "$oid": "68b528500000000000000002"
+                  }
+                ]
+              },
+              "created_at": {
+                "$lt": {
+                  "$date": "2025-11-15T05:00:00.000Z"
+                }
+              }
+            }
+          }
+        ],
+        "ordered": true
+      },
+      {
+        "commandName": "find",
+        "filter": {
+          "_id": {
+            "$gt": {
+              "$oid": "68b528500000000000000002"
+            },
+            "$lt": {
+              "$oid": "691808d00000000000000000"
+            }
+          },
+          "created_at": {
+            "$lt": {
+              "$date": "2025-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "find": "campaign_inbox_items",
+        "limit": 1,
+        "projection": {
+          "_id": 1
+        },
+        "sort": {
+          "$map": [
+            [
+              "_id",
+              1
+            ]
+          ]
+        }
+      },
+      {
+        "commandName": "delete",
+        "delete": "campaign_inbox_items",
+        "deletes": [
+          {
+            "limit": 0,
+            "q": {
+              "_id": {
+                "$in": [
+                  {
+                    "$oid": "68c257500000000000000003"
+                  }
+                ]
+              },
+              "created_at": {
+                "$lt": {
+                  "$date": "2025-11-15T05:00:00.000Z"
+                }
+              }
+            }
+          }
+        ],
+        "ordered": true
+      },
+      {
+        "commandName": "find",
+        "filter": {
+          "_id": {
+            "$gt": {
+              "$oid": "68c257500000000000000003"
+            },
+            "$lt": {
+              "$oid": "691808d00000000000000000"
+            }
+          },
+          "created_at": {
+            "$lt": {
+              "$date": "2025-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "find": "campaign_inbox_items",
+        "limit": 1,
+        "projection": {
+          "_id": 1
+        },
+        "sort": {
+          "$map": [
+            [
+              "_id",
+              1
+            ]
+          ]
+        }
+      },
+      {
+        "commandName": "find",
+        "filter": {
+          "read_through_at": {
+            "$lt": {
+              "$date": "2025-11-15T05:00:00.000Z"
+            }
+          },
+          "updatedAt": {
+            "$lt": {
+              "$date": "2025-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "find": "campaign_inbox_cursors",
+        "limit": 2,
+        "projection": {
+          "_id": 1
+        },
+        "sort": {
+          "$map": [
+            [
+              "_id",
+              1
+            ]
+          ]
+        }
+      },
+      {
+        "commandName": "delete",
+        "delete": "campaign_inbox_cursors",
+        "deletes": [
+          {
+            "limit": 0,
+            "q": {
+              "_id": {
+                "$in": [
+                  {
+                    "$oid": "64b500000000000000000001"
+                  },
+                  {
+                    "$oid": "64b500000000000000000002"
+                  }
+                ]
+              },
+              "read_through_at": {
+                "$lt": {
+                  "$date": "2025-11-15T05:00:00.000Z"
+                }
+              },
+              "updatedAt": {
+                "$lt": {
+                  "$date": "2025-11-15T05:00:00.000Z"
+                }
+              }
+            }
+          }
+        ],
+        "ordered": true
+      },
+      {
+        "commandName": "find",
+        "filter": {
+          "_id": {
+            "$gt": {
+              "$oid": "64b500000000000000000002"
+            }
+          },
+          "read_through_at": {
+            "$lt": {
+              "$date": "2025-11-15T05:00:00.000Z"
+            }
+          },
+          "updatedAt": {
+            "$lt": {
+              "$date": "2025-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "find": "campaign_inbox_cursors",
+        "limit": 1,
+        "projection": {
+          "_id": 1
+        },
+        "sort": {
+          "$map": [
+            [
+              "_id",
+              1
+            ]
+          ]
+        }
+      },
+      {
+        "commandName": "delete",
+        "delete": "campaign_inbox_cursors",
+        "deletes": [
+          {
+            "limit": 0,
+            "q": {
+              "_id": {
+                "$in": [
+                  {
+                    "$oid": "64b500000000000000000003"
+                  }
+                ]
+              },
+              "read_through_at": {
+                "$lt": {
+                  "$date": "2025-11-15T05:00:00.000Z"
+                }
+              },
+              "updatedAt": {
+                "$lt": {
+                  "$date": "2025-11-15T05:00:00.000Z"
+                }
+              }
+            }
+          }
+        ],
+        "ordered": true
+      },
+      {
+        "commandName": "find",
+        "filter": {
+          "_id": {
+            "$gt": {
+              "$oid": "64b500000000000000000003"
+            }
+          },
+          "read_through_at": {
+            "$lt": {
+              "$date": "2025-11-15T05:00:00.000Z"
+            }
+          },
+          "updatedAt": {
+            "$lt": {
+              "$date": "2025-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "find": "campaign_inbox_cursors",
+        "limit": 1,
+        "projection": {
+          "_id": 1
+        },
+        "sort": {
+          "$map": [
+            [
+              "_id",
+              1
+            ]
+          ]
+        }
+      },
+      {
+        "commandName": "aggregate",
+        "aggregate": "support_threads",
+        "cursor": {},
+        "pipeline": [
+          {
+            "$match": {
+              "retain_until": null
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "commandName": "find",
+        "filter": {
+          "retain_until": {
+            "$lte": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "find": "support_threads",
+        "limit": 200,
+        "projection": {
+          "_id": 1,
+          "gogocash_user_id": 1,
+          "retain_until": 1
+        },
+        "sort": {
+          "$map": [
+            [
+              "retain_until",
+              1
+            ],
+            [
+              "_id",
+              1
+            ]
+          ]
+        }
+      },
+      {
+        "commandName": "find",
+        "filter": {
+          "_id": {
+            "$lt": {
+              "$oid": "691808d00000000000000000"
+            }
+          },
+          "created_at": {
+            "$lt": {
+              "$date": "2025-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "find": "campaign_inbox_items",
+        "limit": 1000,
+        "projection": {
+          "_id": 1
+        },
+        "sort": {
+          "$map": [
+            [
+              "_id",
+              1
+            ]
+          ]
+        }
+      },
+      {
+        "commandName": "delete",
+        "delete": "campaign_inbox_items",
+        "deletes": [
+          {
+            "limit": 0,
+            "q": {
+              "_id": {
+                "$in": [
+                  {
+                    "$oid": "68cf86500000000000000004"
+                  },
+                  {
+                    "$oid": "68dcb5500000000000000005"
+                  }
+                ]
+              },
+              "created_at": {
+                "$lt": {
+                  "$date": "2025-11-15T05:00:00.000Z"
+                }
+              }
+            }
+          }
+        ],
+        "ordered": true
+      },
+      {
+        "commandName": "find",
+        "filter": {
+          "read_through_at": {
+            "$lt": {
+              "$date": "2025-11-15T05:00:00.000Z"
+            }
+          },
+          "updatedAt": {
+            "$lt": {
+              "$date": "2025-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "find": "campaign_inbox_cursors",
+        "limit": 1000,
+        "projection": {
+          "_id": 1
+        },
+        "sort": {
+          "$map": [
+            [
+              "_id",
+              1
+            ]
+          ]
+        }
+      },
+      {
+        "commandName": "delete",
+        "delete": "campaign_inbox_cursors",
+        "deletes": [
+          {
+            "limit": 0,
+            "q": {
+              "_id": {
+                "$in": [
+                  {
+                    "$oid": "64b500000000000000000004"
+                  }
+                ]
+              },
+              "read_through_at": {
+                "$lt": {
+                  "$date": "2025-11-15T05:00:00.000Z"
+                }
+              },
+              "updatedAt": {
+                "$lt": {
+                  "$date": "2025-11-15T05:00:00.000Z"
+                }
+              }
+            }
+          }
+        ],
+        "ordered": true
+      }
+    ]
+  }
+}

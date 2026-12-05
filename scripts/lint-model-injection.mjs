@@ -153,7 +153,9 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // writes to the two email ledgers and the member ledger read are behind
   // ResendWebhookPort. NotificationDelivery and OpsAlertDelivery are owned by
   // other modules and injected only inside the adapter (#6402 question 2,
-  // option A). The address mark's User model is the one named exception below.
+  // option A). #6400 Part 25b: the address mark's User reads and writes are
+  // behind the same port, User injected only inside the adapter; no named
+  // exception.
   'email/resend-webhook',
   // #6468 Part 1: member notes and saved replies. The other models in this
   // folder stay named exceptions until their own parts.
@@ -245,6 +247,10 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // #6403 Part 13a-1
   'point/quest-task-catalog.service.ts',
   'point/quest-task-insights.service.ts',
+  // #6403 Part 12b-2: one file. The quest media writer reads and writes the
+  // command journal and the quest only through QuestMediaWritePort; the
+  // quest commit runs on the caller's transaction token.
+  'point/quest-media-write.service.ts',
   // #6403 Part 9a: one file. Quest-task awards read and write only through
   // QuestTaskAwardsPort. The rest of quest-task-engine/ has not moved, and
   // quest-referral-earnings.service.ts stays founder-locked.
@@ -423,6 +429,10 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // #6403 Part 3c-1, slice C: the outbox drain. The award inside its
   // transaction still takes the native session (the exception below).
   'quest-task-engine/quest-outbox-consumer.service.ts',
+  // #6403 Part 3c-2, slice B: the reconciliation. Its quarantine, transition
+  // and cursor reads and writes and the #3106 cashback lock go through
+  // QuestReconciliationPort.
+  'quest-task-engine/quest-reconciliation.service.ts',
   // #6403 Part 6: the provisional-score engine. Quest, Conversion, Point and
   // Offer are owned by other modules and injected only inside the engine
   // adapter. The read service, the worker and the prize confirmation stay
@@ -838,12 +848,6 @@ export const EXCEPTIONS = Object.freeze([
     call: 'getConnectionToken()',
     ticket: '#6403',
     why: 'The operator CLI still opens and ends its own MongoDB sessions through the exported context.',
-  },
-  {
-    file: 'email/resend-webhook/resend-webhook.service.ts',
-    call: '@InjectModel(User.name)',
-    ticket: '#6400',
-    why: "A hard bounce or complaint marks the member's address undeliverable through markEmailUndeliverable in email/email-undeliverable.ts, which takes the member model. It moves behind the layer in #6400 Part 25b.",
   },
   // #6463 Part 18
   {

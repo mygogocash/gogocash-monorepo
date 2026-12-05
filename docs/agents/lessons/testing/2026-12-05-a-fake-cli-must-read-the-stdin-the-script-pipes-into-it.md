@@ -1,0 +1,5 @@
+# A fake CLI must read the stdin the script under test pipes into it
+
+- Lesson: When a spec puts a fake command on `PATH` (a fake `curl`, `gh` or `railway`) and the script under test pipes a body into it (`printf '%s' "$body" | curl --data-binary @-`), the fake must read its stdin, as the real command does. A fake that answers and exits without reading leaves the writer to race it: when the fake exits first, the writer dies of SIGPIPE, and under `set -o pipefail` the script exits 141 instead of the code the spec expects. Drain stdin in the fake whenever its arguments name `@-` (or the command's own "read the body from stdin" flag).
+- Why: `policy-category-integrity-qa.spec.ts` failed at random in CI with "Expected: 64, Received: 141" on PRs that changed nothing near it (#7711, 5 Dec 2026, and earlier). Its fake `curl` never read the JSON that `scripts/staging-policy-lifecycle-qa.sh` pipes into the failure-injection request. A writer started after the reader exits reproduces it every time: 141 with the old fake, 0 once the fake drains stdin.
+- Source: #7711 (where CI failed on it; the fix is the PR that adds this lesson)

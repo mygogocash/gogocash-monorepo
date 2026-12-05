@@ -5,7 +5,10 @@ import type { ReferralSweepPlan } from 'src/point/referral-bonus-sweep';
  * reads and writes the purchase row and reads its member only through this
  * port. The writer still decides everything: whether to pay, hold or skip,
  * the amount, the order of its steps and what each answer means. Each method
- * here is one read or one write it sent before the move.
+ * here is one read or one write it sent before the move. #6403 Part 15b: the
+ * reversal (`legacy-purchase-reversal.ts`) claims its row through
+ * `claimReversal` and reads the claim's winner through `purchaseRow`, and it
+ * too keeps every decision.
  *
  * A purchase row is addressed by its `_id`, matched by equality exactly as
  * given (an `ObjectId` matches only an equal `ObjectId`). No method creates a
@@ -65,6 +68,19 @@ export type PurchaseCompletion = PurchaseFence & {
   referralBonus: { pinnedPercent?: number } | null;
 };
 
+export type PurchaseReversalClaim = PurchaseFence & {
+  /**
+   * The network status the reversal checked, exactly as its snapshot holds it
+   * (padding and case kept): the row must still store this very value.
+   */
+  conversionStatus: string;
+  /** The frozen amount the row must still hold. */
+  amount: number;
+  /** The reversal's own key, written on the row it claims. */
+  reversalKey: string;
+  reversedAt: Date;
+};
+
 export abstract class LegacyPurchasePort {
   /**
    * The member with this id (a 24-character hex id), reading only the
@@ -122,4 +138,17 @@ export abstract class LegacyPurchasePort {
     id: unknown,
     plan: ReferralSweepPlan,
   ): Promise<void>;
+
+  /**
+   * Claims the reversal of a purchase that is still `completed`, still
+   * credited (`add_point: true`), still under `conversionStatus`, still frozen
+   * at exactly `amount` and still under this payout key: it becomes
+   * `quarantined` and stores `reversalKey` and `reversedAt`. Answers
+   * `'claimed'` when a row matched, and `'lost'` when none did: a condition no
+   * longer holds, an earlier claim already quarantined it, or the row is
+   * gone. `'lost'` changes nothing, and the caller is not told which.
+   */
+  abstract claimReversal(
+    claim: PurchaseReversalClaim,
+  ): Promise<'claimed' | 'lost'>;
 }
