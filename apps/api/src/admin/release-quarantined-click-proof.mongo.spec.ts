@@ -170,14 +170,16 @@ describeLocalMongo(
       }
       const lifecycle = new QuestConversionLifecycleService(
         connection,
-        conversionModel as never,
-        new MongoConversionLifecycleAdapter(conversionModel as never),
-        transitionModel as never,
-        connection.model(
-          QuestConversionQuarantine.name,
-          QuestConversionQuarantineSchema,
-        ) as never,
-        connection.model(QuestOutbox.name, QuestOutboxSchema) as never,
+        new MongoConversionLifecycleAdapter(
+          conversionModel as never,
+          transitionModel as never,
+          connection.model(
+            QuestConversionQuarantine.name,
+            QuestConversionQuarantineSchema,
+          ) as never,
+          connection.model(QuestOutbox.name, QuestOutboxSchema) as never,
+          connection,
+        ),
         // Production today: no task-v2 fence, so the legacy writer runs.
         { durableJournalRequired: async () => false } as never,
         {} as never,

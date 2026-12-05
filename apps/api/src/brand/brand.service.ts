@@ -18,7 +18,6 @@ import {
 } from 'src/common/mongo-query';
 import {
   countriesToIso2Tokens,
-  countryEligibilityClause,
   countryIsoInTokens,
   splitCountryList,
 } from 'src/utils/country';
@@ -145,7 +144,6 @@ import {
   brandIsReadable,
   brandMediaEditRights,
   clampRequestedCountry,
-  countrySetInClause,
   isHqCountrySet,
   offerIsReadable,
   tokensFromOffer,
@@ -154,7 +152,11 @@ import {
 import { pickPublicOfferDetail } from 'src/offer/public-offer-fields';
 import { toPublicBrand, type PublicBrand } from './public-brand';
 import { BrandCategoryResolver } from './brand-category-resolver';
-import { BrandReadPort } from './brand-read.port';
+import {
+  BrandReadPort,
+  type BrandListPageQuery,
+  type BrandListVariantRow,
+} from './brand-read.port';
 import { BrandWritePort, type StoredBrandRow } from './brand-write.port';
 import { mongoTokenFor } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
@@ -994,12 +996,15 @@ export class BrandService {
   ): Promise<BrandListResponse> {
     const page = dto.page ?? 1;
     const limit = Math.min(dto.limit ?? 20, 200);
-    const filter: QueryFilter<Brand> = { disabled: false };
+    const query: BrandListPageQuery = {
+      skip: (page - 1) * limit,
+      limit,
+    };
     if (dto.search) {
-      filter.brand_name = mongoCaseInsensitiveRegex(dto.search);
+      query.search = dto.search;
     }
-    if (dto.is_global === 'true') filter.is_global = true;
-    if (dto.is_global === 'false') filter.is_global = false;
+    if (dto.is_global === 'true') query.isGlobal = true;
+    if (dto.is_global === 'false') query.isGlobal = false;
 
     const withoutOfferFilter =
       dto.without_offer === 'true'
@@ -1013,15 +1018,13 @@ export class BrandService {
     // ops can attach tracking links without inventing a second catalog.
     let brandIdsWithOffers: Types.ObjectId[] | null = null;
     if (withoutOfferFilter !== null) {
-      brandIdsWithOffers = (await this.offerModel.distinct('brand_id', {
-        brand_id: { $exists: true, $ne: null },
-      })) as Types.ObjectId[];
+      brandIdsWithOffers = await this.brandRead.listBrandIdsWithPrograms();
       if (withoutOfferFilter === true) {
-        filter._id = { $nin: brandIdsWithOffers };
+        query.ids = { except: brandIdsWithOffers };
       } else if (brandIdsWithOffers.length === 0) {
         return { data: [], page, limit, total: 0, totalPages: 1 };
       } else {
-        filter._id = { $in: brandIdsWithOffers };
+        query.ids = { only: brandIdsWithOffers };
       }
     }
 
@@ -1041,21 +1044,20 @@ export class BrandService {
     // International/Global wildcards) replaces the unindexable `countries`
     // regex.
     // Offer-less parents have no variants: country filter uses Brand.default_country.
+    // A country that yields tokens is a country mode; the port builds its
+    // eligibility clause (`countryEligibilityClause`) from the same value.
     const variantCountryTokens = countryIsoInTokens(listCountry);
-    const countryClause = countryEligibilityClause(listCountry);
     if (withoutOfferFilter === true) {
       if (listCountry) {
-        filter.default_country = listCountry;
+        query.defaultCountry = listCountry;
       }
-    } else if (countryClause) {
+    } else if (variantCountryTokens) {
       // Both arms, never `countries_iso` alone. This `distinct` runs against
       // the SAME offers collection, so an un-backfilled catalogue yields an
       // empty id list and the early return below reports `total: 0` for every
       // brand in the market — see `countryEligibilityClause`.
-      const eligibleBrandIds = await this.offerModel.distinct(
-        'brand_id',
-        countryClause,
-      );
+      const eligibleBrandIds =
+        await this.brandRead.listBrandIdsWithProgramsInCountry(listCountry!);
       if (eligibleBrandIds.length === 0) {
         return { data: [], page, limit, total: 0, totalPages: 1 };
       }
@@ -1067,49 +1069,30 @@ export class BrandService {
         if (intersection.length === 0) {
           return { data: [], page, limit, total: 0, totalPages: 1 };
         }
-        filter._id = { $in: intersection };
+        query.ids = { only: intersection };
       } else {
-        filter._id = { $in: eligibleBrandIds };
+        query.ids = { only: eligibleBrandIds };
       }
     } else if (!isHqCountrySet(access.countrySet)) {
-      const scopeClause = countrySetInClause(access.countrySet);
-      const eligibleBrandIds = scopeClause
-        ? await this.offerModel.distinct('brand_id', scopeClause)
-        : [];
-      filter.$or = [
-        { is_global: true },
-        ...(eligibleBrandIds.length > 0
-          ? [{ _id: { $in: eligibleBrandIds } }]
-          : []),
-      ];
+      query.globalOrIds =
+        await this.brandRead.listBrandIdsWithProgramsInCountrySet(
+          access.countrySet,
+        );
     }
 
-    const [brandsRaw, totalAll] = await Promise.all([
-      this.brandModel
-        .find(filter)
-        .sort({ brand_name: 1 })
-        .skip((page - 1) * limit)
-        .limit(limit)
-        .lean(),
-      this.brandModel.countDocuments(filter),
-    ]);
+    const { rows: brandsRaw, total: totalAll } =
+      await this.brandRead.listBrandPage(query);
 
     const ids = brandsRaw.map((b) => b._id);
-    const variantFilter: QueryFilter<Offer> = { brand_id: { $in: ids } };
     // Same OR as the eligibility pass above: filtering variants on
     // `countries_iso` alone would drop every variant of an un-backfilled brand,
     // leaving a brand card with no offers behind it.
-    if (countryClause) {
-      variantFilter.$and = [countryClause];
-    }
-    const variants = await this.offerModel
-      .find(variantFilter)
-      .select(
-        '_id brand_id offer_name offer_name_display countries currency commission_store disabled tracking_link logo logo_circle banner extra_store',
-      )
-      .lean();
+    const variants = await this.brandRead.listBrandListVariants(
+      ids,
+      listCountry,
+    );
 
-    const variantsByBrand = new Map<string, Offer[]>();
+    const variantsByBrand = new Map<string, BrandListVariantRow[]>();
     for (const v of variants) {
       const key = String(v.brand_id);
       if (!variantsByBrand.has(key)) variantsByBrand.set(key, []);

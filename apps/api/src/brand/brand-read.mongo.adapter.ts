@@ -1,7 +1,9 @@
 import { Injectable, type Provider } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import type { Model, Types } from 'mongoose';
+import type { Model, QueryFilter, Types } from 'mongoose';
 
+import { countrySetInClause } from 'src/admin/scope/admin-geo-scope';
+import { mongoCaseInsensitiveRegex } from 'src/common/mongo-query';
 import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 
@@ -10,9 +12,14 @@ import { MARKET_DEDUPE_BRAND_SELECT } from '../offer/offer-market-dedupe';
 import { plainRows } from '../offer/offer-plain-rows';
 import { CARD_BRAND_FIELDS } from '../offer/offer-public-cms-read.port';
 import { Offer, type OfferDocument } from '../offer/schemas/offer.schema';
+import { countryEligibilityClause } from 'src/utils/country';
 import { FeeRate } from '../withdraw/schemas/feeRate.schema';
 import {
   BrandReadPort,
+  type BrandListPage,
+  type BrandListPageQuery,
+  type BrandListRow,
+  type BrandListVariantRow,
   type BrandScopeRow,
   type EnabledBrandNameRow,
   type FeeStructureSystemRow,
@@ -24,9 +31,13 @@ import { Brand } from './schemas/brand.schema';
 
 const CARD_BRAND_SELECT = CARD_BRAND_FIELDS.join(' ');
 
+/** The program fields the admin brand list embeds (#6464 Part 6). */
+const BRAND_LIST_VARIANT_SELECT =
+  '_id brand_id offer_name offer_name_display countries currency commission_store disabled tracking_link logo logo_circle banner extra_store';
+
 /**
- * MongoDB reads for BrandService guards (#6464 Part 4) and public Offer
- * surfaces (#6464 Part 21). Each query keeps its original filter, projection,
+ * MongoDB reads for BrandService guards (#6464 Part 4), the admin brand list
+ * (#6464 Part 6) and public Offer surfaces (#6464 Part 21). Each query keeps its original filter, projection,
  * lean result, and use of a session or explicit execution.
  */
 @Injectable()
@@ -155,6 +166,90 @@ export class MongoBrandReadAdapter extends BrandReadPort {
     if (tx) query = query.session(mongoSessionOf(tx));
     const existing = await query.lean();
     return Boolean(existing);
+  }
+
+  async listBrandIdsWithPrograms(): Promise<Types.ObjectId[]> {
+    return (await this.offerModel.distinct('brand_id', {
+      brand_id: { $exists: true, $ne: null },
+    })) as Types.ObjectId[];
+  }
+
+  async listBrandIdsWithProgramsInCountry(
+    country: string,
+  ): Promise<Types.ObjectId[]> {
+    const countryClause = countryEligibilityClause(country);
+    if (!countryClause) {
+      throw new Error('listBrandIdsWithProgramsInCountry: a blank country');
+    }
+    return (await this.offerModel.distinct(
+      'brand_id',
+      countryClause,
+    )) as Types.ObjectId[];
+  }
+
+  async listBrandIdsWithProgramsInCountrySet(
+    countrySet: readonly string[],
+  ): Promise<Types.ObjectId[]> {
+    const scopeClause = countrySetInClause(countrySet);
+    return scopeClause
+      ? ((await this.offerModel.distinct(
+          'brand_id',
+          scopeClause,
+        )) as Types.ObjectId[])
+      : [];
+  }
+
+  async listBrandPage(query: BrandListPageQuery): Promise<BrandListPage> {
+    const filter: QueryFilter<Brand> = { disabled: false };
+    if (query.search !== undefined) {
+      filter.brand_name = mongoCaseInsensitiveRegex(query.search);
+    }
+    if (query.isGlobal !== undefined) filter.is_global = query.isGlobal;
+    if (query.ids !== undefined) {
+      filter._id =
+        'only' in query.ids
+          ? { $in: [...query.ids.only] }
+          : { $nin: [...query.ids.except] };
+    }
+    if (query.defaultCountry !== undefined) {
+      filter.default_country = query.defaultCountry;
+    }
+    if (query.globalOrIds !== undefined) {
+      filter.$or = [
+        { is_global: true },
+        ...(query.globalOrIds.length > 0
+          ? [{ _id: { $in: [...query.globalOrIds] } }]
+          : []),
+      ];
+    }
+
+    const [rows, total] = await Promise.all([
+      this.brandModel
+        .find(filter)
+        .sort({ brand_name: 1 })
+        .skip(query.skip)
+        .limit(query.limit)
+        .lean(),
+      this.brandModel.countDocuments(filter),
+    ]);
+    return { rows: rows as BrandListRow[], total };
+  }
+
+  async listBrandListVariants(
+    brandIds: readonly Types.ObjectId[],
+    country?: string,
+  ): Promise<BrandListVariantRow[]> {
+    const variantFilter: QueryFilter<Offer> = {
+      brand_id: { $in: [...brandIds] },
+    };
+    const countryClause = countryEligibilityClause(country);
+    if (countryClause) {
+      variantFilter.$and = [countryClause];
+    }
+    return (await this.offerModel
+      .find(variantFilter)
+      .select(BRAND_LIST_VARIANT_SELECT)
+      .lean()) as BrandListVariantRow[];
   }
 }
 

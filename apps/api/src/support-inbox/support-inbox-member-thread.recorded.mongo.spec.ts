@@ -35,6 +35,7 @@ import {
   type SupportThreadDocument,
 } from './schemas/support-thread.schema';
 import { MongoSupportInboxListAdapter } from './support-inbox-list.mongo.adapter';
+import { MongoSupportInboxMemberRecordsAdapter } from './support-inbox-member-records.mongo.adapter';
 import { MongoSupportInboxSendAdapter } from './support-inbox-send.mongo.adapter';
 import { MongoSupportInboxStoreAdapter } from './support-inbox-store.mongo.adapter';
 import { MongoSupportInboxThreadAdapter } from './support-inbox-thread.mongo.adapter';
@@ -450,8 +451,11 @@ describeLocalMongo('support inbox member chat, recorded (#6468 Part 8)', () => {
     );
     service = new SupportInboxService(
       new MongoSupportInboxMemberAdapter(users),
-      conversions as never,
-      missingOrders as never,
+      new MongoSupportInboxMemberRecordsAdapter(
+        missingOrders as never,
+        undefined as never,
+        conversions as never,
+      ),
       new MongoSupportLineAutoAckAdapter(threads, messages, users),
       new MongoSupportInboxListAdapter(threads, users),
       new MongoSupportInboxThreadAdapter(threads, messages, users),
