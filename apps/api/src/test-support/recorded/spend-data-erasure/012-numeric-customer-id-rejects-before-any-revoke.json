@@ -1,0 +1,58 @@
+{
+  "call": {
+    "method": "purgeForUser",
+    "userId": "6404a7000000000000000020"
+  },
+  "output": {
+    "rejected": {
+      "name": "TypeError",
+      "message": "id?.trim is not a function"
+    }
+  },
+  "effects": {
+    "spend_import_jobs": [],
+    "spend_txs": [],
+    "spend_wallets": [],
+    "spend_categories": [],
+    "spend_bank_connections": [],
+    "calls": [
+      {
+        "method": "isConfigured",
+        "commandsStartedBefore": 0
+      }
+    ],
+    "logs": [],
+    "commands": [
+      {
+        "concurrent": [
+          {
+            "op": "find",
+            "collection": "spend_bank_connections",
+            "arguments": [
+              [
+                "filter",
+                [
+                  [
+                    "user_id",
+                    {
+                      "$oid": "6404a7000000000000000020"
+                    }
+                  ]
+                ]
+              ],
+              [
+                "projection",
+                [
+                  [
+                    "saltedge_customer_id",
+                    1
+                  ]
+                ]
+              ]
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
