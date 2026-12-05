@@ -6,13 +6,15 @@
       "kind": "opening",
       "file": "quest-task-engine/quest-outbox-consumer.service.ts",
       "enclosing": "QuestOutboxConsumerService.drainOne",
-      "via": "withTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
-        "outboxModel"
+        "outbox"
       ],
       "collections": [],
       "sessionPassedTo": [
+        "QuestOutboxDrainPort.complete",
+        "QuestOutboxDrainPort.findOwned",
         "this.progress.applyOutboxInSession"
       ],
       "unresolved": false

@@ -1,14 +1,14 @@
 {
   "file": "point/quest-media-write.service.ts",
   "module": "point",
-  "calls": 15,
+  "calls": 7,
   "inTransaction": 1,
   "moved": false,
   "locked": true,
   "models": [
     {
       "model": "QuestMediaWriteCommand",
-      "calls": 12,
+      "calls": 4,
       "passingSession": 0
     },
     {

@@ -1,0 +1,42 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/rewards/key-release",
+    "headers": {
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "key": "refused-key-1",
+      "reason": "Member asked us to drop it"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "128",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"80-WJcIB82lqaD6f2be8ubaBoXX4ho\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "Minting stays HQ-only.",
+      "timestamp": "2099-11-15T13:36:00.000Z",
+      "path": "/admin/rewards/key-release"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/rewards/key-release -> 403: Minting stays HQ-only.",
+          "ForbiddenException: Minting stays HQ-only."
+        ]
+      }
+    ]
+  }
+}

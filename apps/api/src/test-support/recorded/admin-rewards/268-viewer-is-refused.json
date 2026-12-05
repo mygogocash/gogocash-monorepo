@@ -1,0 +1,50 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/rewards/give",
+    "headers": {
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "rows": [
+        {
+          "key": "give-key-1",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "10.00",
+          "currency": "THB"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "182",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b6-YYZd/pelupUwa6e6RGNI6ppPeT8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "You don't have permission for this action. Ask an administrator if you need access.",
+      "timestamp": "2099-11-15T09:28:00.000Z",
+      "path": "/admin/rewards/give"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/rewards/give -> 403: You don't have permission for this action. Ask an administrator if you need access.",
+          "ForbiddenException: You don't have permission for this action. Ask an administrator if you need access."
+        ]
+      }
+    ]
+  }
+}

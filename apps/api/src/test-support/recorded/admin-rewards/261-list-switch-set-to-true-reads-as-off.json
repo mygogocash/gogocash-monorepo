@@ -1,0 +1,51 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/rewards/give",
+    "headers": {
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "rows": [
+        {
+          "key": "give-key-1",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "10.00",
+          "currency": "THB"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "content-length": "190",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"be-4WTWHAgol+1aTZyhTpwWEFXo33w\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 503,
+      "message": "Giving a list of rewards is switched off. Nothing was given.",
+      "code": "REWARD_BATCH_DISABLED",
+      "timestamp": "2099-11-15T09:21:00.000Z",
+      "path": "/admin/rewards/give"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/rewards/give -> 503: Giving a list of rewards is switched off. Nothing was given.",
+          "ServiceUnavailableException: Giving a list of rewards is switched off. Nothing was given."
+        ]
+      }
+    ]
+  }
+}

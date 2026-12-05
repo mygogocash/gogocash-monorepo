@@ -15,6 +15,7 @@ import {
   PartnerChainClaim,
   PartnerChainClaimSchema,
 } from '../schemas/partner-chain-claim.schema';
+import { partnerPortFromModels } from '../testing/partner-port-test-adapter';
 
 /**
  * #6587 against a REAL Mongo and the real PartnerChainClaim schema. The unit
@@ -106,9 +107,12 @@ suite('EvmChainReceiptVerifier claim pin on a real Mongo (#6587)', () => {
     );
     await claimModel.createCollection();
     await claimModel.syncIndexes();
-    verifier = new EvmChainReceiptVerifier(claimModel as never, {
-      create: provider,
-    });
+    verifier = new EvmChainReceiptVerifier(
+      partnerPortFromModels({ chainClaims: claimModel }),
+      {
+        create: provider,
+      },
+    );
   });
 
   afterAll(async () => {

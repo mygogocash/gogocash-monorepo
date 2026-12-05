@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/rewards/scheduled/640517000000000000000001/cancel",
+    "headers": {
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "reason": "Synthetic reason the admin typed"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "158",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9e-J+d2k3w1T61GqXIf0hGaqyqU030\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "Minting stays HQ-only.",
+      "timestamp": "2099-11-15T11:58:00.000Z",
+      "path": "/admin/rewards/scheduled/640517000000000000000001/cancel"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/rewards/scheduled/640517000000000000000001/cancel -> 403: Minting stays HQ-only.",
+          "ForbiddenException: Minting stays HQ-only."
+        ]
+      }
+    ]
+  }
+}

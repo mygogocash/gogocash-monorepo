@@ -10,6 +10,7 @@ import { QUEST_BRAND_POPULARITY_PORT_PROVIDER } from './quest-brand-popularity.m
 import { QuestEconomicMutationPolicy } from './quest-economic-mutation-policy.service';
 import { QuestRevisionPreflightService } from './quest-revision-preflight.service';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
+import { QUEST_TASK_CATALOG_PORT_PROVIDER } from './quest-task-catalog.mongo.adapter';
 import { QuestTaskCatalogService } from './quest-task-catalog.service';
 import { Quest } from './schemas/quest.schema';
 import { matchesMongoFilter } from 'src/test-support/matches-mongo-filter';
@@ -79,6 +80,7 @@ describe('QuestTaskCatalogService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         QuestTaskCatalogService,
+        QUEST_TASK_CATALOG_PORT_PROVIDER,
         QuestEconomicMutationPolicy,
         {
           provide: QuestRevisionPreflightService,
@@ -1577,6 +1579,7 @@ describe('QuestTaskCatalogService brand ordering', () => {
     return Test.createTestingModule({
       providers: [
         QuestTaskCatalogService,
+        QUEST_TASK_CATALOG_PORT_PROVIDER,
         QuestEconomicMutationPolicy,
         { provide: QuestRevisionPreflightService, useValue: revisionPreflight },
         { provide: getModelToken(Quest.name), useValue: questModel },

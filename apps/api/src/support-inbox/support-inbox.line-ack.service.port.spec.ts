@@ -12,6 +12,7 @@ import type {
 } from './support-line-auto-ack.port';
 import { LINE_REPLY_URL } from './support-provider-client';
 import { MongoSupportInboxStoreAdapter } from './support-inbox-store.mongo.adapter';
+import { MongoSupportInboxMemberAdapter } from './support-inbox-member.mongo.adapter';
 
 /**
  * #6468 Part 6: `SupportInboxService`'s LINE auto-ack on a STUB port, so CI
@@ -167,7 +168,7 @@ describe('SupportInboxService LINE auto-ack on a stub port (#6468 Part 6)', () =
       findById: jest.fn(refused('users.findById')),
     };
     const service = new SupportInboxService(
-      userModel as never,
+      new MongoSupportInboxMemberAdapter(userModel as never),
       {} as never,
       {} as never,
       port as never,

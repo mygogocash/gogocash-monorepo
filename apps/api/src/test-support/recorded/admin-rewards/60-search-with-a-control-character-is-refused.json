@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/rewards?q=a%01b"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "144",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"90-cqoe/I/LQOyctJZ4h1upqmW3HKU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "q must not contain control characters",
+      "timestamp": "2099-11-15T06:00:00.000Z",
+      "path": "/admin/rewards?q=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/rewards?q=[redacted] -> 400: q must not contain control characters",
+          "BadRequestException: q must not contain control characters"
+        ]
+      }
+    ]
+  }
+}

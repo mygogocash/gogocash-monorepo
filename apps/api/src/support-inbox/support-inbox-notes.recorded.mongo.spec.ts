@@ -39,6 +39,7 @@ import {
   SupportSavedReply,
   SupportSavedReplySchema,
 } from './schemas/support-saved-reply.schema';
+import { SUPPORT_INBOX_MEMBER_PORT_PROVIDER } from './support-inbox-member.mongo.adapter';
 import { SUPPORT_INBOX_NOTES_PORT_PROVIDER } from './support-inbox-notes.mongo.adapter';
 import { SupportInboxNotesService } from './support-inbox-notes.service';
 
@@ -64,6 +65,8 @@ import { SupportInboxNotesService } from './support-inbox-notes.service';
   controllers: [AdminSupportInboxNotesController],
   providers: [
     SUPPORT_INBOX_NOTES_PORT_PROVIDER,
+    // #6468 Part 10a: the services read members through it.
+    SUPPORT_INBOX_MEMBER_PORT_PROVIDER,
     SupportInboxNotesService,
     AdminActivityService,
     ADMIN_ACTIVITY_PORT_PROVIDER,

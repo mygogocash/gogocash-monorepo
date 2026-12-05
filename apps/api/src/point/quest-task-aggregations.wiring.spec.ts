@@ -18,6 +18,7 @@ import { QuestEconomicMutationPolicy } from './quest-economic-mutation-policy.se
 import { QuestRevisionPreflightService } from './quest-revision-preflight.service';
 import { MongoQuestTaskActivityAdapter } from './quest-task-activity.mongo.adapter';
 import { QuestTaskActivityPort } from './quest-task-activity.port';
+import { QUEST_TASK_CATALOG_PORT_PROVIDER } from './quest-task-catalog.mongo.adapter';
 import { QuestTaskCatalogService } from './quest-task-catalog.service';
 import { QuestTaskInsightsService } from './quest-task-insights.service';
 import { QuestTaskActivity } from './schemas/quest-task-activity.schema';
@@ -129,6 +130,7 @@ describe('quest task aggregation ports wiring (#6403 Part 2a)', () => {
     const module = await Test.createTestingModule({
       providers: [
         QuestTaskCatalogService,
+        QUEST_TASK_CATALOG_PORT_PROVIDER,
         QuestEconomicMutationPolicy,
         { provide: QuestRevisionPreflightService, useValue: {} },
         { provide: getModelToken(Quest.name), useValue: {} },

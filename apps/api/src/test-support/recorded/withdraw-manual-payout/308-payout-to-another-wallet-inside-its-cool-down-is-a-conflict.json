@@ -1,0 +1,49 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/withdraw/64053b000000000000000011/mark-paid",
+    "body": {
+      "tx_hash": "0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1",
+      "acknowledged_chain": "CELO",
+      "acknowledged_currency": "USDT",
+      "acknowledged_amount": 9.5,
+      "acknowledged_recipient": "0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "334",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"14e-S8SV7TibQnbz97MRaezfK6612WY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This payout goes to a wallet that is not the member's sign-in wallet, so it waits out a cool-down. It can be marked paid from 2099-12-01T00:00:00.000Z (UTC). Nothing was changed.",
+      "code": "PAYOUT_WALLET_COOLDOWN",
+      "timestamp": "2099-11-15T10:08:00.000Z",
+      "path": "/withdraw/64053b000000000000000011/mark-paid"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64053a000000000000000075\"}},\"projection\":{\"market\":1,\"email\":1},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$oid\":\"64053b000000000000000011\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /withdraw/64053b000000000000000011/mark-paid -> 409: This payout goes to a wallet that is not the member's sign-in wallet, so it waits out a cool-down. It can be marked paid from 2099-12-01T00:00:00.000Z (UTC). Nothing was changed.",
+          "ConflictException: This payout goes to a wallet that is not the member's sign-in wallet, so it waits out a cool-down. It can be marked paid from 2099-12-01T00:00:00.000Z (UTC). Nothing was changed."
+        ]
+      }
+    ],
+    "balanceGate": [],
+    "receipts": [],
+    "outside": []
+  }
+}

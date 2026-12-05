@@ -1,6 +1,4 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, type PipelineStage } from 'mongoose';
 import type {
   AdminV2ProductAccessSummary,
   AdminV2SummaryResponse,
@@ -11,7 +9,6 @@ import {
   ADMIN_GEO_OUT_OF_SCOPE,
   isEmptyCountryAssignment,
   isHqCountrySet,
-  mergeMarketScope,
   type AdminGeoAccess,
 } from '../admin/scope/admin-geo-scope';
 import {
@@ -20,11 +17,12 @@ import {
   noSummaryPart,
 } from '../admin/summary/admin-v2-summary';
 import { AppChromeService } from '../app-chrome/app-chrome.service';
-import { mongoFilter } from '../common/mongo-query';
-import { User } from '../user/schemas/user.schema';
 import { DEFAULT_MARKET } from '../utils/market';
 
-type MarketCountGroup = { _id?: unknown; count?: unknown };
+import {
+  ProductAccessPort,
+  type MemberMarketCount,
+} from './product-access.port';
 
 /**
  * #4361 slice 7, owner question Q1 (option B, decided on 1 Nov 2026): who
@@ -68,32 +66,15 @@ function countriesWhereOn(
 }
 
 /**
- * The members in the given countries, one count per stored `market`: the
- * accounts that are not switched off (`disabled` not true), so can still
- * sign in. The same member rule as the Markets counts (#4361, page 71); one
- * shared helper is a follow-up once both are merged.
- */
-function memberCountPipeline(countries: readonly string[]): PipelineStage[] {
-  return [
-    {
-      $match: mongoFilter(
-        mergeMarketScope({ disabled: { $ne: true } }, countries),
-      ),
-    },
-    { $group: { _id: '$market', count: { $sum: 1 } } },
-  ];
-}
-
-/**
  * Counts per country code. A member with no market (missing or null, which
  * MongoDB groups together under null) is in the home market, as
  * `marketScopeFilter` reads it. Nothing else is folded, so a lower-case,
  * padded or blank market counts under no country.
  */
-function countsByMarket(groups: MarketCountGroup[]): Map<string, number> {
+function countsByMarket(groups: MemberMarketCount[]): Map<string, number> {
   const counted = new Map<string, number>();
   for (const group of groups) {
-    const market = group._id == null ? DEFAULT_MARKET : group._id;
+    const market = group.market == null ? DEFAULT_MARKET : group.market;
     if (typeof market !== 'string') continue;
     counted.set(
       market,
@@ -107,8 +88,7 @@ function countsByMarket(groups: MarketCountGroup[]): Map<string, number> {
 export class ProductAccessSummaryService {
   constructor(
     private readonly appChrome: AppChromeService,
-    @InjectModel(User.name)
-    private readonly userModel: Model<User>,
+    private readonly members: ProductAccessPort,
   ) {}
 
   /**
@@ -120,7 +100,10 @@ export class ProductAccessSummaryService {
    * they cannot be counted and are not. Owner question Q2 (which accounts
    * are members): option A, decided on 1 Nov 2026. Two reads: the
    * switches, as the admin panel reads them, then at most one member count
-   * bounded at 5 s; a timeout fails the call and never answers zeros.
+   * bounded at 5 s; a timeout fails the call and never answers zeros. The
+   * member count is the accounts that are not switched off (`disabled` not
+   * true), so can still sign in: the same member rule as the Markets counts
+   * (#4361, page 71).
    */
   async summary(
     access: AdminGeoAccess,
@@ -137,11 +120,10 @@ export class ProductAccessSummaryService {
     const groups =
       live.length === 0
         ? []
-        : await this.userModel
-            .aggregate<MarketCountGroup>(memberCountPipeline(live), {
-              maxTimeMS: ADMIN_V2_SUMMARY_MAX_TIME_MS,
-            })
-            .exec();
+        : await this.members.countMembersByMarket(
+            live,
+            ADMIN_V2_SUMMARY_MAX_TIME_MS,
+          );
     const members = countsByMarket(groups);
     const reach = (countries: readonly string[]) =>
       countries.reduce((sum, code) => sum + (members.get(code) ?? 0), 0);

@@ -1,0 +1,112 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/rewards/scheduled/640517000000000000000008/cancel",
+    "headers": {
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "reason": "Synthetic reason the admin typed"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "503",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1f7-vySU7fGfEf/noeQYUZDDgMxl+NI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "given_at": null,
+      "user_id": "64051400000000000000000c",
+      "username": null,
+      "reward_kind": "giveaway",
+      "amount": 15,
+      "currency": "THB",
+      "reason": "Later payout 8",
+      "reference": null,
+      "given_by": "alice@example.invalid",
+      "source": "scheduled_reward",
+      "source_id": "640517000000000000000008",
+      "status": "cancelled",
+      "scheduled_id": "640517000000000000000008",
+      "pay_at": "2099-11-17T03:00:00.000Z",
+      "cancelled_at": "2099-11-15T11:43:00.000Z",
+      "cancelled_by": "recorder@example.invalid",
+      "cancel_reason": "Synthetic reason the admin typed"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2099-11-15T11:43:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "reward.schedule_cancelled",
+        "entity_type": "scheduled_reward",
+        "entity_id": "640517000000000000000008",
+        "summary": "Cancelled 15 THB giveaway scheduled for 2099-11-17T03:00:00.000Z",
+        "metadata": {
+          "scheduled_id": "640517000000000000000008",
+          "user_id": "64051400000000000000000c",
+          "reward_kind": "giveaway",
+          "amount": 15,
+          "currency": "THB",
+          "pay_at": "2099-11-17T03:00:00.000Z",
+          "cancel_reason": "Synthetic reason the admin typed",
+          "given_by_id": "640518000000000000000001",
+          "given_by": "alice@example.invalid"
+        }
+      }
+    ],
+    "commands": [
+      "findAndModify scheduled_rewards {\"findAndModify\":\"scheduled_rewards\",\"query\":{\"_id\":{\"$oid\":\"640517000000000000000008\"},\"status\":\"scheduled\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_token\":1,\"lease_expires_at\":1},\"$set\":{\"status\":\"cancelled\",\"cancelled_at\":{\"$date\":\"2099-11-15T11:43:00.000Z\"},\"cancelled_by\":\"recorder@example.invalid\",\"cancelled_by_id\":\"recorder-admin\",\"cancel_reason\":\"Synthetic reason the admin typed\",\"updatedAt\":{\"$date\":\"2099-11-15T11:43:00.000Z\"}}},\"autocommit\":false,\"startTransaction\":true}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T11:43:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"reward.schedule_cancelled\",\"entity_type\":\"scheduled_reward\",\"entity_id\":\"640517000000000000000008\",\"summary\":\"Cancelled 15 THB giveaway scheduled for 2099-11-17T03:00:00.000Z\",\"metadata\":{\"scheduled_id\":\"640517000000000000000008\",\"user_id\":\"64051400000000000000000c\",\"reward_kind\":\"giveaway\",\"amount\":15,\"currency\":\"THB\",\"pay_at\":\"2099-11-17T03:00:00.000Z\",\"cancel_reason\":\"Synthetic reason the admin typed\",\"given_by_id\":\"640518000000000000000001\",\"given_by\":\"alice@example.invalid\"},\"_id\":{\"$oid\":\"f44905440305060402000001\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64051400000000000000000c\"}},\"projection\":{\"username\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "commitTransaction"
+    ],
+    "rows": {
+      "scheduled_rewards": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640517000000000000000008"
+            },
+            "admin_id": "640518000000000000000001",
+            "admin_name": "alice@example.invalid",
+            "amount_minor": 1500,
+            "attempts": 0,
+            "cancel_reason": "Synthetic reason the admin typed",
+            "cancelled_at": {
+              "$date": "2099-11-15T11:43:00.000Z"
+            },
+            "cancelled_by": "recorder@example.invalid",
+            "cancelled_by_id": "recorder-admin",
+            "createdAt": {
+              "$date": "2099-11-01T00:00:00.000Z"
+            },
+            "currency": "THB",
+            "idempotency_effect_hash": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "idempotency_key": "sched-key-8",
+            "pay_at": {
+              "$date": "2099-11-17T03:00:00.000Z"
+            },
+            "reason": "Later payout 8",
+            "reward_kind": "giveaway",
+            "status": "cancelled",
+            "updatedAt": {
+              "$date": "2099-11-15T11:43:00.000Z"
+            },
+            "user_id": {
+              "$oid": "64051400000000000000000c"
+            }
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}
