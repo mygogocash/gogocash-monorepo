@@ -1,0 +1,46 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/rewards/key-release",
+    "headers": {
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "key": "released-key",
+      "reason": "Member asked us to drop it"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "214",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d6-jS14pILqx4sk/KKWL402Pp9uLfo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This reward was already dropped. It can never pay. Nothing was changed.",
+      "code": "REWARD_KEY_ALREADY_RELEASED",
+      "timestamp": "2099-11-15T13:30:00.000Z",
+      "path": "/admin/rewards/key-release"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find reward_key_refusals {\"find\":\"reward_key_refusals\",\"filter\":{\"idempotency_key\":\"released-key\"},\"limit\":1,\"singleBatch\":true}",
+      "find reward_key_releases {\"find\":\"reward_key_releases\",\"filter\":{\"idempotency_key\":\"released-key\"},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/rewards/key-release -> 409: This reward was already dropped. It can never pay. Nothing was changed.",
+          "ConflictException: This reward was already dropped. It can never pay. Nothing was changed."
+        ]
+      }
+    ]
+  }
+}

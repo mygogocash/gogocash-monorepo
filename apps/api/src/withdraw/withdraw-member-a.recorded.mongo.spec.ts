@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import mongoose, { type Connection } from 'mongoose';
 
+import { ADMIN_ACTIVITY_PORT_PROVIDER } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -183,6 +184,8 @@ import { WithdrawService } from './withdraw.service';
   providers: [
     WithdrawService,
     AdminActivityService,
+    // #7389: AdminActivityService writes through this port.
+    ADMIN_ACTIVITY_PORT_PROVIDER,
     ...outsideServices().providers,
   ],
 })

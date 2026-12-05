@@ -1,0 +1,76 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/rewards/give",
+    "headers": {
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "rows": [
+        {
+          "key": "sched-key-1",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Later payout 1",
+          "reference": "REF-S1",
+          "amount": "15.00",
+          "currency": "THB",
+          "pay_at": "2099-11-20T10:00:00+07:00"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "233",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e9-O4QN8urmBWHX40A72RkepZxb6o0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "results": [
+        {
+          "key": "sched-key-1",
+          "user": "640514000000000000000001",
+          "outcome": "scheduled",
+          "scheduled_id": "640517000000000000000001",
+          "pay_at": "2099-11-20T03:00:00.000Z",
+          "replayed": true
+        }
+      ],
+      "counts": {
+        "paid": 0,
+        "scheduled": 1,
+        "not_given": 0
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2099-11-15T09:09:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "reward.list_given",
+        "entity_type": "reward_list",
+        "summary": "Gave a list of 1 rewards: 0 paid, 1 scheduled, 0 not given",
+        "metadata": {
+          "rows": 1,
+          "paid": 0,
+          "scheduled": 1,
+          "not_given": 0,
+          "replayed": 1
+        }
+      }
+    ],
+    "commands": [
+      "find scheduled_rewards {\"find\":\"scheduled_rewards\",\"filter\":{\"user_id\":{\"$oid\":\"640514000000000000000001\"},\"idempotency_key\":\"sched-key-1\"},\"limit\":1,\"singleBatch\":true}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T09:09:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"reward.list_given\",\"entity_type\":\"reward_list\",\"summary\":\"Gave a list of 1 rewards: 0 paid, 1 scheduled, 0 not given\",\"metadata\":{\"rows\":1,\"paid\":0,\"scheduled\":1,\"not_given\":0,\"replayed\":1},\"_id\":{\"$oid\":\"f448e12c0305060402000001\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false,\"startTransaction\":true}",
+      "commitTransaction"
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

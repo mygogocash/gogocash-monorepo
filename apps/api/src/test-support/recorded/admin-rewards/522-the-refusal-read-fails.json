@@ -1,0 +1,42 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/rewards/key-release",
+    "headers": {
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "key": "refused-key-1",
+      "reason": "Member asked us to drop it"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "127",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7f-HWQr046dz7OYxtwXV8u7tDGoYqc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-11-15T13:42:00.000Z",
+      "path": "/admin/rewards/key-release"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/rewards/key-release -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

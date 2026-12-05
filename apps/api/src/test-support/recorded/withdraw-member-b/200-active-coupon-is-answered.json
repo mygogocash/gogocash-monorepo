@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/coupons/lookup",
+    "body": {
+      "code": "FIXED5"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "218",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"da-DPvS8xjRcdA8W9/6s3h6/Ie1i1k\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "code": "FIXED5",
+      "name": "Synthetic coupon FIXED5",
+      "id": "64050e000000000000000001",
+      "discount_mode": "fixed",
+      "remaining_uses": 1,
+      "usage_per_user": 1,
+      "start_at": "2099-01-01T00:00:00.000Z",
+      "end_at": "2099-12-31T16:59:59.000Z"
+    }
+  },
+  "effects": {
+    "commands": [
+      "aggregate withdraw_fee_coupon_redemptions {\"aggregate\":\"withdraw_fee_coupon_redemptions\",\"pipeline\":[{\"$match\":{\"coupon_id\":{\"$oid\":\"64050e000000000000000001\"},\"user_id\":{\"$oid\":\"64052b000000000000000001\"}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find withdraw_fee_coupons {\"find\":\"withdraw_fee_coupons\",\"filter\":{\"code\":\"FIXED5\"},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "balanceGate": []
+  }
+}

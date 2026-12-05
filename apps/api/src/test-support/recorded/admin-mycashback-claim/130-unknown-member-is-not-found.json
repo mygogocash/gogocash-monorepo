@@ -1,0 +1,56 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/mycashback-claim/request",
+    "body": {
+      "userId": "640501000000000000000007",
+      "channel": "email",
+      "target": "claim-one@example.invalid"
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "125",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7d-zRe9hAEyeBThIDw5IpNqFVdbpfQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "User not found",
+      "timestamp": "2026-11-15T07:10:00.000Z",
+      "path": "/admin/mycashback-claim/request"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "transaction": "none",
+        "command": "{\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "transaction": "none",
+        "command": "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640501000000000000000007\"}},\"projection\":{\"market\":1,\"country\":1,\"disabled\":1,\"anonymized_at\":1,\"deletion_requested_at\":1},\"limit\":1,\"singleBatch\":true}"
+      }
+    ],
+    "rows": {},
+    "activity": [],
+    "emails": [],
+    "codeHashes": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/mycashback-claim/request -> 404: User not found",
+          "NotFoundException: User not found"
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

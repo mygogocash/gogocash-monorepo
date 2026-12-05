@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/rewards/key-release",
+    "headers": {},
+    "body": {
+      "key": "refused-key-1",
+      "reason": "Member asked us to drop it"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "241",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"f1-t/diM5qYWqXJwrL3JTy1r+/7i3Q\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "The signed-in admin changed after this reward was reviewed. Review it again before submitting.",
+      "code": "ADMIN_ACTOR_PRECONDITION_FAILED",
+      "timestamp": "2099-11-15T13:35:00.000Z",
+      "path": "/admin/rewards/key-release"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/rewards/key-release -> 409: The signed-in admin changed after this reward was reviewed. Review it again before submitting.",
+          "ConflictException: The signed-in admin changed after this reward was reviewed. Review it again before submitting."
+        ]
+      }
+    ]
+  }
+}

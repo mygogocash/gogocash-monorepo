@@ -1,4 +1,5 @@
 import mongoose, { type Connection, type Model } from 'mongoose';
+import { MongoBrandReadAdapter } from 'src/brand/brand-read.mongo.adapter';
 
 import { Brand, BrandSchema } from 'src/brand/schemas/brand.schema';
 import {
@@ -55,7 +56,10 @@ describeLocalMongo(
     });
 
     describeBrandNameLookupPortContract('MongoDB', () => ({
-      port: () => new MongoBrandNameLookupAdapter(brands),
+      port: () =>
+        new MongoBrandNameLookupAdapter(
+          MongoBrandReadAdapter.forPublicReads(brands),
+        ),
       reset: async () => {
         await brands.deleteMany({});
       },
@@ -67,7 +71,10 @@ describeLocalMongo(
         await brands.collection.insertOne(stored);
       },
       storedBrands: () => brands.collection.find({}).toArray(),
-      brokenPort: () => new MongoBrandNameLookupAdapter(brokenBrands),
+      brokenPort: () =>
+        new MongoBrandNameLookupAdapter(
+          MongoBrandReadAdapter.forPublicReads(brokenBrands),
+        ),
     }));
 
     it('keeps the brand collection and the slug index Brand already owns', async () => {

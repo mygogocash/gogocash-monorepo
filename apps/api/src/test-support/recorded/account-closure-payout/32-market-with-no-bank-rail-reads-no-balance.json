@@ -1,0 +1,32 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/withdraw/account-closure-payout"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "125",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7d-HkCXw66oMs6NZVEoSZrHLI0MyjU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "amount": 0,
+      "currency": "THB",
+      "min_withdraw": null,
+      "payable": false,
+      "reason": "no_bank_rail",
+      "bank": null,
+      "files_on_delete": false
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64050a000000000000000005\"}},\"projection\":{\"market\":1,\"wallet_frozen\":1,\"anonymized_at\":1,\"deletion_requested_at\":1},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "balanceGate": []
+  }
+}

@@ -1,0 +1,5 @@
+# The identity recording kit keeps a retried transaction's cluster time
+
+- Lesson: `useIdentityApp` (`admin/testing/admin-identity-recording.ts`) writes each command's whole body to its `wire` effect, and it strips `lsid`, `txnNumber`, `$clusterTime` and `$db`, but it keeps `readConcern.afterClusterTime`. When the driver runs a transaction again (a write conflict after a rival write, or a killed session), the retry's first command carries the server's cluster time, which is different on every run. A spec that reuses the kit for such a step passes `transform` with a marker for that value, as `user-admin-service.recorded.mongo.spec.ts` does, before it records.
+- Why: In #6405 Part Q1a, PR A, the first replay of the fee coupon recordings failed the 4 retry steps (342, 443, 444, 445) only on that timestamp. The other 114 steps passed. With `transform: clusterTimeMarked`, the 4 re-recorded steps replay in local time and with `TZ=UTC`.
+- Source: #6405 Part Q1a, PR A (`withdraw-fee-coupons.recorded.mongo.spec.ts`)

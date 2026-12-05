@@ -1,0 +1,69 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/mycashback-claim/verify",
+    "body": {
+      "userId": "640501000000000000000001",
+      "channel": "phone",
+      "target": "+66800000201",
+      "code": "123456"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "144",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"90-gNU/MRI1Iq/f9kgQSpLNE9dYGIY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "No active code. Request a new one.",
+      "timestamp": "2026-11-15T08:24:00.000Z",
+      "path": "/admin/mycashback-claim/verify"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "transaction": "none",
+        "command": "{\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "transaction": "none",
+        "command": "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640501000000000000000001\"}},\"projection\":{\"market\":1,\"country\":1,\"disabled\":1,\"anonymized_at\":1,\"deletion_requested_at\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "find",
+        "collection": "mycashbackclaimotps",
+        "transaction": "none",
+        "command": "{\"find\":\"mycashbackclaimotps\",\"filter\":{\"userId\":{\"$oid\":\"640501000000000000000001\"},\"channel\":\"phone\",\"target\":\"+66800000201\"},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "find",
+        "collection": "usermycashbacks",
+        "transaction": "none",
+        "command": "{\"find\":\"usermycashbacks\",\"filter\":{\"phoneNumber\":{\"$in\":[\"+66800000201\",\"0800000201\"]}},\"projection\":{\"phoneNumber\":1,\"email\":1,\"banned\":1},\"limit\":21}"
+      }
+    ],
+    "rows": {},
+    "activity": [],
+    "emails": [],
+    "codeHashes": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/mycashback-claim/verify -> 400: No active code. Request a new one.",
+          "BadRequestException: No active code. Request a new one."
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

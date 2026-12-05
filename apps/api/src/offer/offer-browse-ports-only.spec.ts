@@ -80,7 +80,11 @@ function serviceOver(
           return { sort: () => ({ lean: async () => rules.featured ?? [] }) };
         },
       } as never,
-      {} as never,
+      {
+        findMarketDedupeBrands: () => {
+          throw new Error('unexpected Brand read');
+        },
+      },
     ),
   });
   return { service, warn, ruleReads };
