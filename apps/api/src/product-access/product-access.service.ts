@@ -5,19 +5,16 @@ import {
   NotFoundException,
   OnApplicationBootstrap,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
 import type { AdminActor } from '../admin/activity/admin-activity.actor';
 import {
   isEmptyCountryAssignment,
   isHqCountrySet,
-  mergeMarketScope,
   type AdminGeoAccess,
 } from '../admin/scope/admin-geo-scope';
 import { ADMIN_V2_SUMMARY_MAX_TIME_MS } from '../admin/summary/admin-v2-summary';
 import { isCompareEnabled } from '../compare/compare-enabled';
-import { User } from '../user/schemas/user.schema';
 
 import {
   canUseProduct,
@@ -42,16 +39,6 @@ const GRANT_LIST_LIMIT = 200;
 const GRANT_READ_MAX_TIME_MS = ADMIN_V2_SUMMARY_MAX_TIME_MS;
 
 /**
- * #5302: a users filter for the listed members (`ids`) whose market is in
- * `countries`, the way the member lists scope members (`mergeMarketScope`:
- * a member with no market is in the home market). A grant whose member
- * record is gone has no market, so only head office sees it.
- */
-function membersIn(ids: readonly unknown[], countries: readonly string[]) {
-  return mergeMarketScope({ _id: { $in: [...ids] } }, countries);
-}
-
-/**
  * #5342 (founder decision, 3 Nov 2026): the answer to a grant add or remove
  * for a member outside the admin's countries, or a member id nobody holds.
  * It is one answer for both, so a country admin cannot tell a member in
@@ -67,11 +54,7 @@ const MEMBER_NOT_FOUND =
 export class ProductAccessService implements OnApplicationBootstrap {
   private readonly logger = new Logger(ProductAccessService.name);
 
-  constructor(
-    private readonly access: ProductAccessPort,
-    @InjectModel(User.name)
-    private readonly userModel: Model<User>,
-  ) {}
+  constructor(private readonly access: ProductAccessPort) {}
 
   onApplicationBootstrap(): void {
     void this.ensureDefaults();
@@ -178,14 +161,11 @@ export class ProductAccessService implements OnApplicationBootstrap {
     const named = this.requireProduct(product);
     const rows = await this.newestGrants(named, access);
     if (rows.length === 0) return { grants: [] };
-    const users = await this.userModel
-      .find({
-        _id: { $in: rows.map((row) => new Types.ObjectId(row.user_id)) },
-      })
-      .select({ email: 1, verified_phone_e164: 1 })
-      .maxTimeMS(GRANT_READ_MAX_TIME_MS)
-      .lean();
-    const byId = new Map(users.map((user) => [String(user._id), user]));
+    const users = await this.access.findGrantContacts(
+      rows.map((row) => row.user_id),
+      GRANT_READ_MAX_TIME_MS,
+    );
+    const byId = new Map(users.map((user) => [user.user_id, user]));
     const needle = query.trim().toLowerCase();
     const grants = rows.map((row) => {
       const user = byId.get(String(row.user_id));
@@ -283,8 +263,10 @@ export class ProductAccessService implements OnApplicationBootstrap {
   /**
    * #5302: the newest grants of `product` the admin may see. Head office:
    * every grant. An admin with countries: only grants to members in those
-   * countries, filtered before the limit. An assignment that resolved to no
-   * country, or a list with nobody on it, reads no member.
+   * countries (`mergeMarketScope`: a member with no market is in the home
+   * market), filtered before the limit. A grant whose member record is gone
+   * has no market, so only head office sees it. An assignment that resolved
+   * to no country, or a list with nobody on it, reads no member.
    */
   private async newestGrants(
     product: ProductAccessProduct,
@@ -304,21 +286,13 @@ export class ProductAccessService implements OnApplicationBootstrap {
       GRANT_READ_MAX_TIME_MS,
     );
     if (listed.length === 0) return [];
-    const members = await this.userModel
-      .find(
-        membersIn(
-          listed.map((id) => new Types.ObjectId(id)),
-          access.countrySet,
-        ),
-      )
-      .select({ _id: 1 })
-      .maxTimeMS(GRANT_READ_MAX_TIME_MS)
-      .lean();
+    const members = await this.access.listMemberIdsInCountries(
+      listed,
+      access.countrySet,
+      GRANT_READ_MAX_TIME_MS,
+    );
     if (members.length === 0) return [];
-    return this.access.findNewestGrants({
-      ...bounded,
-      userIds: members.map((member) => String(member._id)),
-    });
+    return this.access.findNewestGrants({ ...bounded, userIds: members });
   }
 
   /**
@@ -335,12 +309,10 @@ export class ProductAccessService implements OnApplicationBootstrap {
     if (isHqCountrySet(access.countrySet)) return grantIds.size;
     if (isEmptyCountryAssignment(access.countrySet)) return 0;
     if (grantIds.size === 0) return 0;
-    return this.userModel.countDocuments(
-      membersIn(
-        [...grantIds].map((id) => new Types.ObjectId(id)),
-        access.countrySet,
-      ),
-      { maxTimeMS: GRANT_READ_MAX_TIME_MS },
+    return this.access.countMembersInCountries(
+      [...grantIds],
+      access.countrySet,
+      GRANT_READ_MAX_TIME_MS,
     );
   }
 
@@ -356,9 +328,10 @@ export class ProductAccessService implements OnApplicationBootstrap {
     message: string,
   ): Promise<void> {
     const found = isEmptyCountryAssignment(access.countrySet)
-      ? null
-      : await this.userModel.exists(
-          mergeMarketScope({ _id: userOid }, access.countrySet),
+      ? false
+      : await this.access.memberExistsInCountries(
+          String(userOid),
+          access.countrySet,
         );
     if (!found) {
       throw new NotFoundException({ code: USER_NOT_FOUND, message });

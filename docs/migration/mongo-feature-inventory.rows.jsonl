@@ -508,9 +508,7 @@
 
 {"file":"apps/api/src/problem-report/problem-report.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoProblemReportAdapter.setAddress","count":1},{"kind":"upsert","enclosing":"MongoProblemReportAdapter.setAddress","count":2}]}
 
-{"file":"apps/api/src/product-access/product-access-summary.service.ts","aggregations":[{"enclosing":"ProductAccessSummaryService.summary","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"followed"}]}
-
-{"file":"apps/api/src/product-access/product-access.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoProductAccessAdapter.upsertMode","count":1},{"kind":"upsert","enclosing":"MongoProductAccessAdapter.insertGrantIfAbsent","count":2},{"kind":"upsert","enclosing":"MongoProductAccessAdapter.upsertCompareOff","count":2},{"kind":"upsert","enclosing":"MongoProductAccessAdapter.upsertMode","count":2}]}
+{"file":"apps/api/src/product-access/product-access.mongo.adapter.ts","aggregations":[{"enclosing":"MongoProductAccessAdapter.countMembersByMarket","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"followed"}],"countedUses":[{"kind":"find-and-update","enclosing":"MongoProductAccessAdapter.upsertMode","count":1},{"kind":"upsert","enclosing":"MongoProductAccessAdapter.insertGrantIfAbsent","count":2},{"kind":"upsert","enclosing":"MongoProductAccessAdapter.upsertCompareOff","count":2},{"kind":"upsert","enclosing":"MongoProductAccessAdapter.upsertMode","count":2}]}
 
 {"file":"apps/api/src/programme-rules/programme-rules-index.migration.ts","rawDriverCalls":[{"enclosing":"migrateProgrammeRulesIndexes","ordinal":1,"via":"collection()","target":"PROGRAMME_RULES_COLLECTION"}]}
 
