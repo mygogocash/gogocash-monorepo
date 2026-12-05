@@ -1,14 +1,14 @@
 {
   "file": "user/referral-member-step.ts",
   "module": "user",
-  "calls": 4,
+  "calls": 3,
   "inTransaction": 0,
   "moved": false,
   "locked": true,
   "models": [
     {
       "model": "visitModel",
-      "calls": 3,
+      "calls": 2,
       "passingSession": 0
     },
     {

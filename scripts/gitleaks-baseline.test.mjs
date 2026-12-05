@@ -388,6 +388,77 @@ test("regression canary > a JWT inside a URL query is caught (#2819)", () => {
   );
 });
 
+test("regression canary > a JWT before <, ), a comma or a full stop is caught, by one rule", () => {
+  // The upstream `jwt` rule ends a token only at a quote, `|`, whitespace, a
+  // backtick, `;` or end of line, so a token in an XML value, a call argument,
+  // a list or a sentence passed every gate. gogocash-jwt-any-ending reports
+  // those endings and leaves the quoted and URL cases to the rules that
+  // already report them. Built at runtime so this file never holds a token.
+  const segment = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const jwt = [
+    segment({ alg: "HS256", typ: "JWT" }),
+    segment({ userId: "canary-not-a-real-user", exp: 1 }),
+    Buffer.from("canary-signature-not-real-0123456789").toString("base64url"),
+  ].join(".");
+
+  const root = mkdtempSync(join(tmpdir(), "gitleaks-jwt-ending-canary-"));
+  temporaryRoots.push(root);
+  const reportPath = join(root, "report.json");
+  const fixtureConfig = join(root, ".gitleaks.toml");
+  cpSync(configPath, fixtureConfig);
+
+  const cases = {
+    "xml-value.txt": { line: `<token>${jwt}</token>`, rule: "gogocash-jwt-any-ending" },
+    "call-argument.txt": { line: `call(${jwt})`, rule: "gogocash-jwt-any-ending" },
+    "list-item.txt": { line: `list = [${jwt}, x]`, rule: "gogocash-jwt-any-ending" },
+    "sentence.txt": { line: `see ${jwt}.`, rule: "gogocash-jwt-any-ending" },
+    "quoted.txt": { line: `header: "${jwt}"`, rule: "jwt" },
+    "url-query.txt": { line: `https://x.test/cb?token=${jwt}&next=1`, rule: "gogocash-jwt-in-url" },
+  };
+
+  git(root, "init", "-q", "--initial-branch=main");
+  for (const [file, { line }] of Object.entries(cases)) {
+    writeFileSync(join(root, file), `${line}\n`, { mode: 0o600 });
+  }
+  git(root, "add", ...Object.keys(cases));
+  git(root, "commit", "-q", "-m", "canary");
+
+  const result = spawnSync(
+    "gitleaks",
+    [
+      "git",
+      "--no-banner",
+      "--redact=100",
+      "--config",
+      fixtureConfig,
+      "--report-format",
+      "json",
+      "--report-path",
+      reportPath,
+      "--log-opts=HEAD",
+    ],
+    { cwd: root, encoding: "utf8" },
+  );
+
+  assert.equal(
+    result.status,
+    1,
+    `expected leak exit 1, got ${result.status}\n${result.stdout}${result.stderr}`,
+  );
+  const report = JSON.parse(readFileSync(reportPath, "utf8"));
+  for (const [file, { rule }] of Object.entries(cases)) {
+    const rules = report
+      .filter((finding) => finding.File === file)
+      .map((finding) => finding.RuleID)
+      .sort();
+    assert.deepEqual(rules, [rule], `${file} must be reported by ${rule} alone`);
+  }
+  assert.ok(
+    report.every((finding) => finding.Secret === "REDACTED"),
+    "every finding must be redacted",
+  );
+});
+
 test("#6920: a non-publish secret in legal-documents-p7 recordings is still flagged", () => {
   // gitleaks 8.30.1 scopes a top-level allowlist to rules only through
   // targetRules. A `rules` key is ignored, the block becomes global, and
