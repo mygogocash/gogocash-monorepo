@@ -27,6 +27,7 @@ import { AFFILIATE_CATALOGUE_PORT_PROVIDER } from 'src/affiliate/affiliate-catal
 import { INVOLVE_MINT_RESERVATION_PORT_PROVIDER } from './involve-mint-reservation.mongo.adapter';
 import { INVOLVE_CATALOGUE_SYNC_PORT_PROVIDER } from './involve-catalogue-sync.mongo.adapter';
 import { PartnerFeedBaseline } from 'src/affiliate/schemas/partner-feed-baseline.schema';
+import { Brand } from 'src/brand/schemas/brand.schema';
 
 /**
  * #6465 Part 6: InvolveModule provides the click write port, and
@@ -92,6 +93,7 @@ describe('InvolveClickWritePort wiring (#6465 Part 6)', () => {
     USER_READ_PORT_PROVIDER,
     { provide: CACHE_MANAGER, useValue: {} },
     { provide: getModelToken(Offer.name), useValue: model.offers },
+    { provide: getModelToken(Brand.name), useValue: {} },
     { provide: getModelToken(PartnerFeedBaseline.name), useValue: {} },
     { provide: getModelToken(Deeplink.name), useValue: model.deeplinks },
     { provide: getModelToken(User.name), useValue: model.users },

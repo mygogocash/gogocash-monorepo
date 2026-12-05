@@ -63,6 +63,7 @@ import { CategoryIntegrityService } from 'src/policy/category-integrity.service'
 import { buildManagedAffiliateSyncUpdate } from 'src/affiliate/affiliate-commercial-sync';
 import { InvolveShop } from 'src/involve-xtra/schemas/involve-shop.schema';
 import { PartnerFeedBaseline } from 'src/affiliate/schemas/partner-feed-baseline.schema';
+import { Brand } from 'src/brand/schemas/brand.schema';
 import { STUCK_RESERVATION_GRACE_MS } from 'src/ops-alert/stuck-mint-reservation-alert.service';
 
 // axios is the involve.asia HTTP seam — never let a test hit the network.
@@ -357,6 +358,7 @@ describe('InvolveService', () => {
         // #3112 S1: no good run on record yet, so the short-list guard lets
         // the sweep run exactly as before (involve.catalogue-sweep.spec.ts
         // covers the guard itself).
+        { provide: getModelToken(Brand.name), useValue: {} },
         {
           provide: getModelToken(PartnerFeedBaseline.name),
           useValue: {

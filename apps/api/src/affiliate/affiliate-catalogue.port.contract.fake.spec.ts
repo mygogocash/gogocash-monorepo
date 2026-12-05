@@ -1,6 +1,7 @@
 import { Types, type ClientSession } from 'mongoose';
 
 import type { AdminV2MaxCapCurrency } from '@gogocash/contracts';
+import type { BrandMainLink } from 'src/brand/schemas/brand.schema';
 import {
   BRAND_MINT_CIRCUIT_COOLDOWN_MS,
   BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD,
@@ -17,8 +18,11 @@ import { mongoFilterMatches } from 'src/test-support/mongo-filter-match';
 
 import {
   AffiliateCataloguePort,
+  type AutoLiveCandidateRow,
   type AutoReturnCandidateRow,
   type AutoReturnStampRow,
+  type BackupLinkRow,
+  type BrandLogoRow,
   type CapCurrencyProgramRow,
   type CatalogueSweepRow,
   type HeldCurrencyMark,
@@ -101,8 +105,10 @@ function project(doc: Doc, fields: readonly string[]): Doc {
   );
 }
 
+type StoredKind = 'offers' | 'baselines' | 'brands';
+
 /**
- * Two collections in memory, and the transactions open on them. A write
+ * Three collections in memory, and the transactions open on them. A write
  * made with a session lands in that session's copy and is dropped with it
  * on abort; a write made without one lands in the stored rows at once, as a
  * MongoDB write outside the transaction would.
@@ -110,14 +116,16 @@ function project(doc: Doc, fields: readonly string[]): Doc {
 class StandInStore {
   offers: Doc[] = [];
   baselines: Doc[] = [];
+  brands: Doc[] = [];
   private readonly open = new Map<
     unknown,
-    { offers: Doc[]; baselines: Doc[] }
+    { offers: Doc[]; baselines: Doc[]; brands: Doc[] }
   >();
 
   reset(): void {
     this.offers = [];
     this.baselines = [];
+    this.brands = [];
     this.open.clear();
   }
 
@@ -125,6 +133,7 @@ class StandInStore {
     this.open.set(session, {
       offers: this.offers.map((row) => copy(row)),
       baselines: this.baselines.map((row) => copy(row)),
+      brands: this.brands.map((row) => copy(row)),
     });
   }
 
@@ -132,7 +141,7 @@ class StandInStore {
     this.open.delete(session);
   }
 
-  rows(kind: 'offers' | 'baselines', session?: unknown): Doc[] {
+  rows(kind: StoredKind, session?: unknown): Doc[] {
     if (session === undefined) return this[kind];
     const txn = this.open.get(session);
     if (!txn) throw new Error('stand-in: no transaction open on this session');
@@ -230,6 +239,55 @@ const STAMP_FIELDS = [
   'tracking_liveness_applied_at',
 ];
 
+const BACKUP_PRIMARY_FIELDS = [
+  'brand_id',
+  'source',
+  'countries',
+  'countries_iso',
+  'is_global',
+  'tracking_link',
+  'provider_offer_id',
+];
+
+const BACKUP_CANDIDATE_FIELDS = [
+  'source',
+  'offer_id',
+  'merchant_id',
+  'offer_name',
+  'countries',
+  'countries_iso',
+  'is_global',
+];
+
+const WAITING_ROW = {
+  source: 'involve',
+  sync_mode: 'managed',
+  status: 'pending_review',
+  disabled: true,
+  reviewed_at: null,
+};
+
+const AUTO_LIVE_FIELDS = [
+  'source',
+  'offer_id',
+  'brand_id',
+  'cashback_allowed',
+  'partner_availability',
+  'tracking_link',
+  'commission_store',
+  'product_type',
+];
+
+const BRAND_LOGO_FIELDS = [
+  'disabled',
+  'logo',
+  'logo_asset',
+  'logo_circle',
+  'logo_circle_asset',
+  'banner',
+  'banner_asset',
+];
+
 function liveRowFilter(network: AutoReturnNetwork): Doc {
   return {
     source: network === 'involve' ? { $in: ['involve', null] } : 'optimise',
@@ -278,7 +336,7 @@ class StandInAffiliateCataloguePort extends AffiliateCataloguePort {
     super();
   }
 
-  private rows(kind: 'offers' | 'baselines', session?: ClientSession): Doc[] {
+  private rows(kind: StoredKind, session?: ClientSession): Doc[] {
     if (this.failing) throw new Error('stand-in store down');
     return this.store.rows(kind, session);
   }
@@ -588,6 +646,111 @@ class StandInAffiliateCataloguePort extends AffiliateCataloguePort {
     );
     return row ? project(row, STAMP_FIELDS) : null;
   }
+
+  async findBackupPrimary(input: {
+    source: string;
+    offerId: number;
+    merchantId: number;
+    maxTimeMs: number;
+  }): Promise<BackupLinkRow | null> {
+    const sourceFilter: Doc =
+      input.source === 'involve'
+        ? { $or: [{ source: 'involve' }, { source: { $exists: false } }] }
+        : { source: input.source };
+    const row = this.rows('offers').find((each) =>
+      mongoFilterMatches(each, {
+        ...sourceFilter,
+        offer_id: input.offerId,
+        merchant_id: input.merchantId,
+      }),
+    );
+    return row ? (project(row, BACKUP_PRIMARY_FIELDS) as BackupLinkRow) : null;
+  }
+
+  async anyRowRefusesCashback(input: {
+    source: string;
+    programmeIds: readonly number[];
+    maxTimeMs: number;
+  }): Promise<boolean> {
+    return this.rows('offers').some((each) =>
+      mongoFilterMatches(each, {
+        source: {
+          $in: input.source === 'involve' ? ['involve', null] : [input.source],
+        },
+        cashback_allowed: false,
+        $or: input.programmeIds.flatMap((id) => [
+          { offer_id: id },
+          { provider_offer_id: id },
+        ]),
+      }),
+    );
+  }
+
+  async findBackupCandidates(input: {
+    brandId: Types.ObjectId;
+    excludeId: Types.ObjectId;
+    sources: readonly string[];
+    limit: number;
+    maxTimeMs: number;
+  }): Promise<BackupLinkRow[]> {
+    const sources = [...input.sources];
+    const candidateSource: Doc = sources.includes('involve')
+      ? {
+          $or: [{ source: { $in: sources } }, { source: { $exists: false } }],
+        }
+      : { source: { $in: sources } };
+    return this.rows('offers')
+      .filter((each) =>
+        mongoFilterMatches(each, {
+          brand_id: input.brandId,
+          _id: { $ne: input.excludeId },
+          ...candidateSource,
+          ...ACTIVE_OFFER_FILTER,
+        }),
+      )
+      .slice(0, input.limit)
+      .map((each) => project(each, BACKUP_CANDIDATE_FIELDS) as BackupLinkRow);
+  }
+
+  async findBrandMainLinks(
+    brandId: Types.ObjectId,
+    _maxTimeMs: number,
+  ): Promise<{ _id?: unknown; main_links?: BrandMainLink[] } | null> {
+    const row = this.rows('brands').find((each) =>
+      mongoFilterMatches(each, { _id: brandId }),
+    );
+    return row ? project(row, ['main_links']) : null;
+  }
+
+  async findWaitingInvolveProgrammes(
+    offerIds: readonly number[],
+  ): Promise<AutoLiveCandidateRow[]> {
+    return this.rows('offers')
+      .filter((each) =>
+        mongoFilterMatches(each, {
+          ...WAITING_ROW,
+          offer_id: { $in: [...offerIds] },
+        }),
+      )
+      .sort((a, b) => String(a._id).localeCompare(String(b._id)))
+      .map((each) => project(each, AUTO_LIVE_FIELDS) as AutoLiveCandidateRow);
+  }
+
+  async takeWaitingProgrammeLive(id: Types.ObjectId): Promise<boolean> {
+    return updateOne(
+      this.rows('offers'),
+      { _id: id, ...WAITING_ROW },
+      { $set: { status: 'approved', disabled: false } },
+    ).matched;
+  }
+
+  async findBrandLogos(ids: readonly string[]): Promise<BrandLogoRow[]> {
+    // Mongoose casts each string id to an ObjectId before the query.
+    const wanted = ids.map((id) => new Types.ObjectId(id));
+    return this.rows('brands')
+      .filter((each) => mongoFilterMatches(each, { _id: { $in: wanted } }))
+      .map((each) => project(each, BRAND_LOGO_FIELDS) as BrandLogoRow);
+  }
 }
 
 describeAffiliateCataloguePortContract(
@@ -603,6 +766,9 @@ describeAffiliateCataloguePortContract(
       },
       seedBaseline: async (doc) => {
         store.baselines.push(copy(doc));
+      },
+      seedBrand: async (doc) => {
+        store.brands.push(copy(doc));
       },
       patchOffer: async (_id, patch, session) => {
         updateOne(store.rows('offers', session), { _id }, { $set: patch });
