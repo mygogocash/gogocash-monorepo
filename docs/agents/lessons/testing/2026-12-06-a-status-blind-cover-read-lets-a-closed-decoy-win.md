@@ -1,0 +1,5 @@
+# A status-blind cover read lets a closed decoy win
+
+- Lesson: Before you seed a decoy quest for a read that picks one row by sort, read the read's filter. If the filter has no status clause, a closed or ended decoy with the same start and a higher id is the row it returns. That hides every arm that depends on the intended row: here the hidden-offer `$nin` and the task price. Keep such decoys out of the steps that record those arms. Then add one step whose only job is to record that the decoy wins, so a move that adds or drops a status clause fails a named step.
+- Why: `findPublishedQuestCoveringRange` in `point.service.ts` sorts by `start_date: -1, _id: -1` and filters only by type and dates. The first recording of range-rank step 21 picked the CLOSED decoy, not the live legacy GGQ quest. Neither the `$nin` of the hidden shop nor the task's 20-point price override was in that recording. A shared range fixture without CLOSED fixed steps 21 and 29-31, and step 21a now records the closed-quest cover on its own.
+- Source: #6403 Part 11r-2, PR A
