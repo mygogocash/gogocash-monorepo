@@ -25,6 +25,7 @@ import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 
 import type { ConversionLifecycleOutcome } from './conversion-lifecycle.service';
 import { MongoQuestOutboxAdapter } from './quest-outbox.mongo.adapter';
+import { MongoQuestReconciliationAdapter } from './quest-reconciliation.mongo.adapter';
 import { QuestReconciliationService } from './quest-reconciliation.service';
 import {
   QuestAccountTransition,
@@ -576,7 +577,6 @@ describeLocalMongo(
     let conversions: Model<QuestConversionTransition>;
     let quarantine: Model<QuestConversionQuarantine>;
     let outboxModel: Model<QuestOutbox>;
-    let points: Model<Point>;
     let orders: Model<Conversion>;
     let fees: Model<FeeRate>;
     let outbox: MongoQuestOutboxAdapter;
@@ -675,7 +675,8 @@ describeLocalMongo(
         QuestConversionQuarantineSchema,
       );
       outboxModel = connection.model(QuestOutbox.name, QuestOutboxSchema);
-      points = connection.model(Point.name, PointSchema);
+      // Registered as before; the service no longer takes it (#6403 Part 3c-2).
+      connection.model(Point.name, PointSchema);
       orders = connection.model(Conversion.name, ConversionSchema);
       fees = connection.model(FeeRate.name, FeeRateSchema);
       const indexed: Model<never>[] = [
@@ -764,16 +765,17 @@ describeLocalMongo(
       ingestCount = 0;
       outbox = new MongoQuestOutboxAdapter(outboxModel as never);
       service = new QuestReconciliationService(
-        connection,
-        accounts as never,
-        conversions as never,
-        quarantine as never,
+        new MongoQuestReconciliationAdapter(
+          connection,
+          accounts as never,
+          conversions as never,
+          quarantine as never,
+          orders as never,
+          fees as never,
+        ),
         outbox,
-        points as never,
         lifecycle as never,
         transactions as never,
-        orders as never,
-        fees as never,
       );
     }
 

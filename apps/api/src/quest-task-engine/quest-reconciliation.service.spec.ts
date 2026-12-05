@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import { MongoQuestOutboxAdapter } from './quest-outbox.mongo.adapter';
+import { MongoQuestReconciliationAdapter } from './quest-reconciliation.mongo.adapter';
 import { QuestReconciliationService } from './quest-reconciliation.service';
 
 function queryResult<T>(rows: T[]) {
@@ -69,19 +70,20 @@ describe('QuestReconciliationService', () => {
       new Set(existing.map((row) => row.transition_id)),
     );
     const service = new QuestReconciliationService(
-      {} as never,
-      accountTransitionModel as never,
-      conversionTransitionModel as never,
-      {} as never,
+      new MongoQuestReconciliationAdapter(
+        {} as never,
+        accountTransitionModel as never,
+        conversionTransitionModel as never,
+        {} as never,
+        {} as never,
+        {} as never,
+      ),
       new MongoQuestOutboxAdapter(outboxModel as never),
-      { exists: jest.fn() } as never,
       {} as never,
       {
         enabled: true,
         assertReady: jest.fn().mockResolvedValue({ supported: true }),
       } as never,
-      {} as never,
-      {} as never,
     );
 
     await expect(service.reconcileMissingOutbox(100)).resolves.toBe(1);
@@ -122,19 +124,20 @@ describe('QuestReconciliationService', () => {
     const outboxModel = outboxWith(new Set());
     outboxModel.updateOne.mockResolvedValue({ upsertedCount: 0 });
     const service = new QuestReconciliationService(
-      {} as never,
-      accountTransitionModel as never,
-      conversionTransitionModel as never,
-      {} as never,
+      new MongoQuestReconciliationAdapter(
+        {} as never,
+        accountTransitionModel as never,
+        conversionTransitionModel as never,
+        {} as never,
+        {} as never,
+        {} as never,
+      ),
       new MongoQuestOutboxAdapter(outboxModel as never),
-      { exists: jest.fn() } as never,
       {} as never,
       {
         enabled: true,
         assertReady: jest.fn().mockResolvedValue({ supported: true }),
       } as never,
-      {} as never,
-      {} as never,
     );
 
     await expect(service.reconcileMissingOutbox(100)).resolves.toBe(0);
@@ -148,19 +151,20 @@ describe('QuestReconciliationService', () => {
     };
     const lifecycle = { ingest: jest.fn() };
     const service = new QuestReconciliationService(
-      {} as never,
-      {} as never,
-      {} as never,
-      quarantineModel as never,
-      {} as never,
+      new MongoQuestReconciliationAdapter(
+        {} as never,
+        {} as never,
+        {} as never,
+        quarantineModel as never,
+        {} as never,
+        {} as never,
+      ),
       {} as never,
       lifecycle as never,
       {
         enabled: true,
         assertReady: jest.fn().mockResolvedValue({ supported: true }),
       } as never,
-      {} as never,
-      {} as never,
     );
 
     await expect(service.resolveAuthoritativeQuarantine(10)).resolves.toBe(0);
@@ -193,19 +197,20 @@ describe('QuestReconciliationService', () => {
       }),
     };
     const service = new QuestReconciliationService(
-      {} as never,
-      {} as never,
-      {} as never,
-      quarantineModel as never,
-      {} as never,
+      new MongoQuestReconciliationAdapter(
+        {} as never,
+        {} as never,
+        {} as never,
+        quarantineModel as never,
+        {} as never,
+        {} as never,
+      ),
       {} as never,
       lifecycle as never,
       {
         enabled: true,
         assertReady: jest.fn().mockResolvedValue({ supported: true }),
       } as never,
-      {} as never,
-      {} as never,
     );
 
     await expect(service.resolveAuthoritativeQuarantine(10)).resolves.toBe(1);
@@ -242,19 +247,20 @@ describe('QuestReconciliationService', () => {
       }),
     };
     const service = new QuestReconciliationService(
-      {} as never,
-      {} as never,
-      {} as never,
-      quarantineModel as never,
-      {} as never,
+      new MongoQuestReconciliationAdapter(
+        {} as never,
+        {} as never,
+        {} as never,
+        quarantineModel as never,
+        {} as never,
+        {} as never,
+      ),
       {} as never,
       lifecycle as never,
       {
         enabled: true,
         assertReady: jest.fn().mockResolvedValue({ supported: true }),
       } as never,
-      {} as never,
-      {} as never,
     );
 
     // Not counted as resolved, but no longer pending: left pending it would be
@@ -347,16 +353,17 @@ describe('QuestReconciliationService scheduled tick', () => {
       assertReady: jest.fn().mockResolvedValue({ supported: true }),
     };
     const service = new QuestReconciliationService(
-      parts.cursors.connection as never,
-      accounts as never,
-      conversions as never,
-      quarantine as never,
+      new MongoQuestReconciliationAdapter(
+        parts.cursors.connection as never,
+        accounts as never,
+        conversions as never,
+        quarantine as never,
+        {} as never,
+        {} as never,
+      ),
       new MongoQuestOutboxAdapter(outbox as never),
-      {} as never,
       { ingest: jest.fn() } as never,
       transactions as never,
-      {} as never,
-      {} as never,
     );
     return { service, accounts, conversions, outbox, quarantine, transactions };
   }
@@ -850,19 +857,20 @@ describe('QuestReconciliationService locks the cashback after a verified resolut
       updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
     };
     const service = new QuestReconciliationService(
-      {} as never,
-      {} as never,
-      {} as never,
-      quarantineModel as never,
-      {} as never,
+      new MongoQuestReconciliationAdapter(
+        {} as never,
+        {} as never,
+        {} as never,
+        quarantineModel as never,
+        conversionModel as never,
+        feeRateModel as never,
+      ),
       {} as never,
       { ingest: jest.fn().mockResolvedValue(outcome) } as never,
       {
         enabled: true,
         assertReady: jest.fn().mockResolvedValue({ supported: true }),
       } as never,
-      conversionModel as never,
-      feeRateModel as never,
     );
     return { service };
   }

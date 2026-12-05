@@ -1,0 +1,57 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw",
+    "headers": {
+      "idempotency-key": "recorded-key-recorded"
+    },
+    "body": {
+      "conversion_ids": [
+        3001
+      ],
+      "amount_net": 5,
+      "chain": 42220,
+      "currency": "USDT"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "363",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"16b-gQSSUdp4ekqbYM+f/Izuh7GW8Fc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "message": "Withdraw request created",
+      "data": {
+        "_id": "64054b000000000000000096",
+        "status": "pending",
+        "method": "on_chain",
+        "currency": "USDT",
+        "amount_net": 5,
+        "amount_total": 5,
+        "bank_name": "",
+        "account_number": "",
+        "account_name": "",
+        "payout_correction_fields": [],
+        "createdAt": "2099-11-10T05:00:00.000Z",
+        "updatedAt": "2099-11-10T05:00:00.000Z"
+      },
+      "status": "success",
+      "reused": true
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64054a00000000000000000f\"}},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"idempotency_key\":{\"$eq\":\"recorded-key-recorded\",\"$type\":\"string\"},\"user_id\":{\"$oid\":\"64054a00000000000000000f\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [],
+    "balanceGate": [],
+    "chain": [],
+    "outside": []
+  }
+}
