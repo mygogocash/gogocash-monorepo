@@ -11,7 +11,12 @@ import type { TransactionToken } from 'src/data-access/transaction.port';
 import { storedMediaAsset } from 'src/test-support/stored-media-asset';
 
 import { BRAND_WRITE_PORT_PROVIDER } from './brand-write.mongo.adapter';
-import { BrandWritePort } from './brand-write.port';
+import {
+  type BrandMediaFields,
+  type NewBrandFields,
+  type StoredBrandRow,
+  BrandWritePort,
+} from './brand-write.port';
 import { BrandModule } from './brand.module';
 import { BrandService } from './brand.service';
 import { openTransactionSession } from './testing/open-transaction-session';
@@ -38,6 +43,29 @@ function noModel(name: string): unknown {
 }
 
 type Row = Record<string, unknown>;
+
+type CreateBrand = BrandWritePort['createBrand'];
+type SetBrandMedia = BrandWritePort['setBrandMedia'];
+type CommittedBrand = BrandWritePort['committedBrand'];
+
+/** A whole stored brand, as the port answers one. */
+function storedBrandRow(
+  id: Types.ObjectId,
+  brand_name: string,
+  extra: Readonly<Record<string, unknown>> = {},
+): StoredBrandRow {
+  return {
+    _id: id,
+    brand_name,
+    brand_slug: 'klook',
+    is_global: false,
+    description: '',
+    categories: [],
+    disabled: false,
+    route_mode: 'legacy',
+    ...extra,
+  };
+}
 
 const LOGO = storedMediaAsset('https://media.gogocash.co/brands/wire.webp');
 const COVER = storedMediaAsset(
@@ -129,8 +157,11 @@ describe('BrandService writes brands through BrandWritePort (#6464 Part 5)', () 
   });
 
   it('creates a brand on the legacy path through the port, outside any run, and answers the row', async () => {
-    const row = { _id: new Types.ObjectId(), brand_name: 'Klook' };
-    const createBrand = jest.fn(async () => row);
+    const row = storedBrandRow(new Types.ObjectId(), 'Klook');
+    const createBrand = jest.fn<
+      ReturnType<CreateBrand>,
+      Parameters<CreateBrand>
+    >(async () => row);
     const { service, deps } = serviceWith({ createBrand });
     deps.categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
       legacy(),
@@ -149,9 +180,12 @@ describe('BrandService writes brands through BrandWritePort (#6464 Part 5)', () 
   });
 
   it("creates a brand on the fenced path through the port, in the integrity mutation's own transaction", async () => {
-    const row = { _id: new Types.ObjectId(), brand_name: 'Klook' };
+    const row = storedBrandRow(new Types.ObjectId(), 'Klook');
     const seen: Array<TransactionToken | null> = [];
-    const createBrand = jest.fn(async (_fields: Row, tx) => {
+    const createBrand = jest.fn<
+      ReturnType<CreateBrand>,
+      Parameters<CreateBrand>
+    >(async (_fields: NewBrandFields, tx: TransactionToken | null) => {
       seen.push(tx);
       return row;
     });
@@ -171,14 +205,17 @@ describe('BrandService writes brands through BrandWritePort (#6464 Part 5)', () 
 
   it("commits a media create's brand through the port in the media write's transaction, and reads the committed owner by the same id", async () => {
     const tokens: Array<TransactionToken | null> = [];
-    const createBrand = jest.fn(async (fields: Row, tx) => {
+    const createBrand = jest.fn<
+      ReturnType<CreateBrand>,
+      Parameters<CreateBrand>
+    >(async (fields: NewBrandFields, tx: TransactionToken | null) => {
       tokens.push(tx);
-      return { ...fields } as never;
+      return storedBrandRow(fields._id as Types.ObjectId, 'Klook', fields);
     });
-    const committedBrand = jest.fn(async (id: Types.ObjectId) => ({
-      _id: id,
-      brand_name: 'read back',
-    }));
+    const committedBrand = jest.fn<
+      ReturnType<CommittedBrand>,
+      Parameters<CommittedBrand>
+    >(async (id: Types.ObjectId) => storedBrandRow(id, 'read back'));
     const { service, session, committedReads } = serviceWith({
       createBrand,
       committedBrand,
@@ -206,22 +243,29 @@ describe('BrandService writes brands through BrandWritePort (#6464 Part 5)', () 
       Types.ObjectId,
     ];
     expect(String(readId)).toBe(String(fields._id));
-    expect(committedReads).toEqual([{ _id: readId, brand_name: 'read back' }]);
+    expect(committedReads).toEqual([storedBrandRow(readId, 'read back')]);
   });
 
   it("commits a media update through the port in the media write's transaction, and reads the committed owner by the brand's id", async () => {
     const brandId = new Types.ObjectId();
     const tokens: TransactionToken[] = [];
-    const setBrandMedia = jest.fn(
-      async (id: Types.ObjectId, fields: Row, tx) => {
+    const setBrandMedia = jest.fn<
+      ReturnType<SetBrandMedia>,
+      Parameters<SetBrandMedia>
+    >(
+      async (
+        id: Types.ObjectId,
+        fields: BrandMediaFields,
+        tx: TransactionToken,
+      ) => {
         tokens.push(tx);
-        return { _id: id, brand_name: 'Klook', ...fields } as never;
+        return storedBrandRow(id, 'Klook', fields);
       },
     );
-    const committedBrand = jest.fn(async (id: Types.ObjectId) => ({
-      _id: id,
-      brand_name: 'read back',
-    }));
+    const committedBrand = jest.fn<
+      ReturnType<CommittedBrand>,
+      Parameters<CommittedBrand>
+    >(async (id: Types.ObjectId) => storedBrandRow(id, 'read back'));
     const { service, session } = serviceWith({ setBrandMedia, committedBrand });
 
     const answer = await service.updateMedia(String(brandId), {
@@ -250,8 +294,14 @@ describe('BrandService writes brands through BrandWritePort (#6464 Part 5)', () 
   });
 
   it('answers 404 inside the commit when the port finds no brand to update', async () => {
-    const setBrandMedia = jest.fn(async () => null);
-    const committedBrand = jest.fn();
+    const setBrandMedia = jest.fn<
+      ReturnType<SetBrandMedia>,
+      Parameters<SetBrandMedia>
+    >(async () => null);
+    const committedBrand = jest.fn<
+      ReturnType<CommittedBrand>,
+      Parameters<CommittedBrand>
+    >();
     const { service } = serviceWith({ setBrandMedia, committedBrand });
 
     await expect(
