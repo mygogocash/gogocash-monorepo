@@ -4,7 +4,10 @@ import { HQ_ACCESS } from '../../scope/admin-geo-scope';
 import { AdminMoneyOperationsService } from '../admin-money-operations.service';
 import {
   AdminMoneyOperationsPort,
+  type MoneyOperationClaimRow,
+  type MoneyOperationConversionRow,
   type MoneyOperationOutcome,
+  type MoneyOperationPage,
   type MoneyOperationPreviewRow,
   type MoneyOperationRunRow,
   type NewMoneyOperationPreview,
@@ -34,7 +37,9 @@ import {
  * (`findOne`, `create`, `updateOne`, `updateMany`, `createIndexes`) fails
  * here. Every model and service it must not touch for these routes throws
  * the same way. Our stored Involve statuses and the per-ID re-read are
- * stand-ins: the Conversion reads move in a later PR.
+ * stand-ins: since #6405 Part 4b the status read is a port call, which the
+ * stepping port answers from those statuses (the conversion reads have their
+ * own suite, `admin-money-operations-conversion-reads-switch.scenarios.ts`).
  */
 
 type Row = Record<string, unknown>;
@@ -60,6 +65,8 @@ const PORT_METHODS = new Set<string>([
   'finishRun',
   'recordLateOutcome',
   'abandonStaleRun',
+  // #6405 Part 4b: answered by the stepping port from our stored statuses.
+  'findInvolveConversionStatus',
 ]);
 
 /** The port, with every other member refused: a model call is not a port call. */
@@ -98,7 +105,11 @@ class SteppingPort extends AdminMoneyOperationsPort {
   beforeEnsureIndexes: (() => Promise<void>) | null = null;
   beforeStartRun: ((row: NewMoneyOperationRun) => Promise<void>) | null = null;
 
-  constructor(private readonly inner: AdminMoneyOperationsPort) {
+  constructor(
+    private readonly inner: AdminMoneyOperationsPort,
+    /** Our stored Involve status per conversion_id. */
+    private readonly statuses: Map<string, string>,
+  ) {
     super();
   }
 
@@ -143,6 +154,48 @@ class SteppingPort extends AdminMoneyOperationsPort {
   }
   abandonStaleRun(key: string, startedBefore: Date, now: Date): Promise<void> {
     return this.inner.abandonStaleRun(key, startedBefore, now);
+  }
+  async findInvolveConversionStatus(
+    conversionId: number,
+  ): Promise<{ conversion_status?: unknown } | null> {
+    const status = this.statuses.get(String(conversionId));
+    return status === undefined ? null : { conversion_status: status };
+  }
+  findHeldConversions(
+    reasons: readonly string[],
+    limit: number,
+  ): Promise<MoneyOperationConversionRow[]> {
+    return this.inner.findHeldConversions(reasons, limit);
+  }
+  findHeldConversionPage(
+    flagReason: string,
+    page: MoneyOperationPage,
+  ): Promise<{ rows: MoneyOperationConversionRow[]; total: number }> {
+    return this.inner.findHeldConversionPage(flagReason, page);
+  }
+  findOpenClaims(
+    limit: number,
+    maxTimeMs: number,
+  ): Promise<MoneyOperationClaimRow[]> {
+    return this.inner.findOpenClaims(limit, maxTimeMs);
+  }
+  findInvolveConversionOrderKeys(
+    conversionId: string,
+  ): Promise<MoneyOperationConversionRow | null> {
+    return this.inner.findInvolveConversionOrderKeys(conversionId);
+  }
+  countConversionsMadeBetween(filter: {
+    source: string;
+    from: Date;
+    to: Date;
+    offerId?: number;
+  }): Promise<number> {
+    return this.inner.countConversionsMadeBetween(filter);
+  }
+  findConversion(
+    conversionId: string,
+  ): Promise<MoneyOperationConversionRow | null> {
+    return this.inner.findConversion(conversionId);
   }
 }
 
@@ -230,25 +283,13 @@ export function describeAdminMoneyOperationsJournalSwitch(
 
     /** One API process over the store under test. */
     function build() {
-      const port = new SteppingPort(h.port());
       /** Our stored Involve status per conversion_id. */
       const stored = new Map<string, string>();
+      const port = new SteppingPort(h.port(), stored);
       const syncCalls: string[] = [];
       const activity: Row[] = [];
       let onSync: (id: string) => Promise<void> = async () => undefined;
       let activityFails = false;
-      const conversionModel = {
-        findOne: (filter: { conversion_id: number }) => ({
-          lean: () => ({
-            exec: async () => {
-              const status = stored.get(String(filter.conversion_id));
-              return status === undefined
-                ? null
-                : { conversion_status: status };
-            },
-          }),
-        }),
-      };
       const jobService = {
         syncConversionByConversionId: async (id: string) => {
           syncCalls.push(id);
@@ -263,7 +304,7 @@ export function describeAdminMoneyOperationsJournalSwitch(
       };
       const service = new AdminMoneyOperationsService(
         guarded(port) as never,
-        conversionModel as never,
+        unreachable('the Conversion model') as never,
         unreachable('the Deeplink model') as never,
         unreachable('the Offer model') as never,
         unreachable('the User model') as never,
@@ -274,7 +315,6 @@ export function describeAdminMoneyOperationsJournalSwitch(
         unreachable('ConversionIngestService') as never,
         jobService as never,
         adminActivity as never,
-        unreachable('the MissionOrder model') as never,
       );
       return {
         service,

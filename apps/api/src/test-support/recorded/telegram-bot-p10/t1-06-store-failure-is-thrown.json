@@ -1,0 +1,46 @@
+{
+  "call": {
+    "method": "loginUser",
+    "identifier": "tg@example.com",
+    "isEmail": true,
+    "through": "users_broken"
+  },
+  "output": {
+    "error": {
+      "class": "MongoServerError",
+      "message": "Failed to optimize pipeline :: caused by :: can't $divide by zero"
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "find",
+          "body": {
+            "find": "users_broken",
+            "filter": {
+              "email": "tg@example.com"
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        }
+      ],
+      "rows": [],
+      "logs": [
+        {
+          "level": "error",
+          "message": "Error logging in user:",
+          "rest": [
+            {
+              "class": "MongoServerError",
+              "message": "Failed to optimize pipeline :: caused by :: can't $divide by zero"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

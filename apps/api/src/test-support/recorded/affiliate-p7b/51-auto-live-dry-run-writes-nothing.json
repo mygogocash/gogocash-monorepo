@@ -1,0 +1,215 @@
+{
+  "call": {
+    "fn": "goLiveApprovedInvolve",
+    "mode": "dry-run",
+    "feed": [
+      {
+        "offer_id": 7401,
+        "application_status": "approved",
+        "offer_status": "active",
+        "description": "Allowed Promotion Methods: Cashback, Social Media"
+      },
+      {
+        "offer_id": 7402,
+        "application_status": "approved",
+        "offer_status": "active",
+        "description": "Allowed Promotion Methods: Cashback, Social Media"
+      },
+      {
+        "offer_id": 7403,
+        "application_status": "approved",
+        "offer_status": "active",
+        "description": "Allowed Promotion Methods: Cashback, Social Media"
+      },
+      {
+        "offer_id": 7404,
+        "application_status": "approved",
+        "offer_status": "active",
+        "description": "Allowed Promotion Methods: Cashback, Social Media"
+      },
+      {
+        "offer_id": 7405,
+        "application_status": "approved",
+        "offer_status": "active",
+        "description": "Allowed Promotion Methods: Cashback, Social Media"
+      },
+      {
+        "offer_id": 7406,
+        "application_status": "approved",
+        "offer_status": "active",
+        "description": "Allowed Promotion Methods: Cashback, Social Media"
+      },
+      {
+        "offer_id": 7407,
+        "application_status": "approved",
+        "offer_status": "active",
+        "description": "Allowed Promotion Methods: Cashback, Social Media"
+      },
+      {
+        "offer_id": 7413,
+        "application_status": "approved",
+        "offer_status": "active",
+        "description": "Allowed Promotion Methods: Cashback, Social Media"
+      }
+    ]
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "mode": "dry-run",
+      "candidates": 3,
+      "wouldGoLive": [
+        7401,
+        7402,
+        7413
+      ],
+      "wentLive": [],
+      "viaPartnerTerms": [],
+      "approvalUnchecked": [],
+      "kept": []
+    }
+  },
+  "effects": {
+    "logs": [
+      {
+        "level": "log",
+        "message": "Programme auto-live (involve, dry-run): candidates=3 would_go_live=3 via_partner_terms=0 approval_unchecked=0 kept=0"
+      },
+      {
+        "level": "log",
+        "message": "Programme auto-live (involve, dry-run) offer ids: would_go_live=[7401,7402,7413] via_partner_terms=[]"
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": "involve",
+          "sync_mode": "managed",
+          "status": "pending_review",
+          "disabled": true,
+          "reviewed_at": null,
+          "offer_id": {
+            "$in": [
+              7401,
+              7402,
+              7403,
+              7404,
+              7405,
+              7406,
+              7407,
+              7413
+            ]
+          }
+        },
+        "limit": null,
+        "sort": {},
+        "projection": {
+          "_id": 1,
+          "source": 1,
+          "offer_id": 1,
+          "brand_id": 1,
+          "cashback_allowed": 1,
+          "partner_availability": 1,
+          "tracking_link": 1,
+          "commission_store": 1,
+          "product_type": 1
+        },
+        "sortKeys": [
+          [
+            "_id",
+            1
+          ]
+        ],
+        "maxTimeMS": null
+      },
+      {
+        "op": "find",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "65e7000000000000000000b1"
+              },
+              {
+                "$oid": "65e7000000000000000000b2"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "disabled": 1,
+          "logo": 1,
+          "logo_asset": 1,
+          "logo_circle": 1,
+          "logo_circle_asset": 1,
+          "banner": 1,
+          "banner_asset": 1
+        },
+        "sortKeys": null,
+        "maxTimeMS": null
+      }
+    ],
+    "offerChanges": [],
+    "providerCalls": [],
+    "probeCalls": [],
+    "rulesCalls": [
+      {
+        "gate": "auto-live",
+        "offerId": "65e700000000000000000401"
+      },
+      {
+        "gate": "auto-live",
+        "offerId": "65e700000000000000000402"
+      },
+      {
+        "gate": "auto-live",
+        "offerId": "65e70000000000000000040d"
+      }
+    ],
+    "activityCalls": [
+      {
+        "method": "listEntityHistory",
+        "query": {
+          "entity_type": "affiliate_integration",
+          "entity_id": "65e700000000000000000401",
+          "actions": [
+            "brand.integration.attached",
+            "brand.integration.updated"
+          ],
+          "limit": 1
+        }
+      },
+      {
+        "method": "listEntityHistory",
+        "query": {
+          "entity_type": "affiliate_integration",
+          "entity_id": "65e700000000000000000402",
+          "actions": [
+            "brand.integration.attached",
+            "brand.integration.updated"
+          ],
+          "limit": 1
+        }
+      },
+      {
+        "method": "listEntityHistory",
+        "query": {
+          "entity_type": "affiliate_integration",
+          "entity_id": "65e70000000000000000040d",
+          "actions": [
+            "brand.integration.attached",
+            "brand.integration.updated"
+          ],
+          "limit": 1
+        }
+      }
+    ],
+    "alertCalls": []
+  }
+}

@@ -4,8 +4,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
 import {
   HQ_ACCESS,
@@ -14,24 +13,18 @@ import {
 import { requireObjectId } from 'src/common/mongo-query';
 import { assertQuestVisible } from 'src/point/quest-geo-scope';
 import { isPositiveReferralCap } from 'src/point/quest-revision-readiness';
-import { Quest, QuestDocument } from 'src/point/schemas/quest.schema';
-import { User } from 'src/user/schemas/user.schema';
 
 import {
   summariseQuestReferralEarnings,
   type ReferralEarningsInviter,
-  type ReferralEarningsRow,
 } from './quest-referral-earnings';
+import { QuestReferralEarningsPort } from './quest-referral-earnings.port';
 import { referralStageAwardPoints } from './quest-task-progress.service';
 import {
   isReferralV2Enabled,
   REFERRAL_V2_START_LINE_PROVIDER,
   type ReferralV2StartLineProvider,
 } from './referral-v2';
-import {
-  QuestTaskProgress,
-  QuestTaskProgressDocument,
-} from './schemas/quest-task-progress.schema';
 
 /** Rows read per request. A quest past this is reported as truncated. */
 const REFERRAL_EARNINGS_ROW_LIMIT = 5000;
@@ -71,10 +64,7 @@ export type QuestReferralEarningsResponse = {
 @Injectable()
 export class QuestReferralEarningsService {
   constructor(
-    @InjectModel(Quest.name) private readonly questModel: Model<QuestDocument>,
-    @InjectModel(User.name) private readonly userModel: Model<User>,
-    @InjectModel(QuestTaskProgress.name)
-    private readonly progressModel: Model<QuestTaskProgressDocument>,
+    private readonly store: QuestReferralEarningsPort,
     @Optional()
     @Inject(REFERRAL_V2_START_LINE_PROVIDER)
     private readonly referralV2StartLine?: ReferralV2StartLineProvider,
@@ -85,15 +75,7 @@ export class QuestReferralEarningsService {
     access: AdminGeoAccess = HQ_ACCESS,
   ): Promise<QuestReferralEarningsResponse> {
     const oid = requireObjectId(questId, 'quest id');
-    const quest = (await this.questModel
-      .findById(oid)
-      .populate({ path: 'tasks.offer', select: 'countries_iso countries' })
-      .lean()) as unknown as
-      | (Quest & {
-          _id: Types.ObjectId;
-          tasks?: Array<Record<string, unknown>>;
-        })
-      | null;
+    const quest = await this.store.questWithTaskOffers(oid);
     if (!quest) throw new NotFoundException('Quest not found.');
     assertQuestVisible(quest as never, access);
 
@@ -126,21 +108,10 @@ export class QuestReferralEarningsService {
         ? await this.referralV2StartLine()
         : null;
 
-    const rows = (await this.progressModel
-      .find(
-        { quest_id: oid, task_type: 'friend_referral' },
-        {
-          beneficiary_user_id: 1,
-          referee_user_id: 1,
-          progress_scope_key: 1,
-          active_award: 1,
-          award_epoch: 1,
-          cap_reason: 1,
-          active_awarded_points: 1,
-        },
-      )
-      .limit(REFERRAL_EARNINGS_ROW_LIMIT + 1)
-      .lean()) as unknown as ReferralEarningsRow[];
+    const rows = await this.store.friendReferralRows(
+      oid,
+      REFERRAL_EARNINGS_ROW_LIMIT + 1,
+    );
     const truncated = rows.length > REFERRAL_EARNINGS_ROW_LIMIT;
     const kept = truncated ? rows.slice(0, REFERRAL_EARNINGS_ROW_LIMIT) : rows;
 
@@ -152,12 +123,7 @@ export class QuestReferralEarningsService {
       }
     }
     const users = ids.size
-      ? ((await this.userModel
-          .find(
-            { _id: { $in: [...ids].map((id) => new Types.ObjectId(id)) } },
-            { username: 1 },
-          )
-          .lean()) as unknown as Array<{ _id: unknown; username?: unknown }>)
+      ? await this.store.usernames([...ids].map((id) => new Types.ObjectId(id)))
       : [];
     const names = new Map<string, string>();
     for (const user of users) {
@@ -171,11 +137,10 @@ export class QuestReferralEarningsService {
     if (v2Enabled && startedAt && task) {
       const questStart = new Date(quest.start_date);
       const from = startedAt > questStart ? startedAt : questStart;
-      awaitingPhone = await this.userModel.countDocuments({
-        referred_by: { $exists: true, $nin: [null, ''] },
-        createdAt: { $gte: from, $lte: new Date(quest.end_date) },
-        verified_phone_e164: { $exists: false },
-      });
+      awaitingPhone = await this.store.countAwaitingPhone(
+        from,
+        new Date(quest.end_date),
+      );
     }
 
     return {

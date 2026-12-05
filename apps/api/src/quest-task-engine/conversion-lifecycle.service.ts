@@ -6,8 +6,8 @@ import {
   Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { InjectConnection, InjectModel } from '@nestjs/mongoose';
-import { ClientSession, Connection, Model } from 'mongoose';
+import { InjectConnection } from '@nestjs/mongoose';
+import { ClientSession, Connection } from 'mongoose';
 import { amountBand } from '@gogocash/analytics-schema';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { hashAnalyticsId } from 'src/analytics/actor-key';
@@ -16,29 +16,15 @@ import {
   movesFinalConversionStatusBackwards,
 } from 'src/common/conversion-status';
 import type { WriteFence } from 'src/common/scheduler-lock/scheduler-fence';
+import { mongoTokenFor } from 'src/data-access/transaction.mongo.adapter';
+import type { TransactionToken } from 'src/data-access/transaction.port';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { bangkokDayKey } from 'src/utils/bangkok-day';
 import {
   enrichConversionWithUserId,
   parseUserIdFromAffSub1,
 } from 'src/withdraw/conversion-user-id.util';
-import {
-  Conversion,
-  ConversionDocument,
-} from 'src/withdraw/schemas/conversion.schema';
 
-import {
-  QuestConversionQuarantine,
-  QuestConversionQuarantineDocument,
-} from './schemas/quest-conversion-quarantine.schema';
-import {
-  QuestConversionTransition,
-  QuestConversionTransitionDocument,
-} from './schemas/quest-conversion-transition.schema';
-import {
-  QuestOutbox,
-  QuestOutboxDocument,
-} from './schemas/quest-outbox.schema';
 import { QuestTaskTransactionService } from './quest-task-transaction.service';
 import { ConversionLifecyclePort } from './conversion-lifecycle.port';
 import {
@@ -48,12 +34,10 @@ import {
 } from './conversion-provider-identity';
 import { QuestRevisionFenceService } from './quest-revision-fence.service';
 import {
-  MERCHANT_ORDER_CLAIMS_COLLECTION,
   MERCHANT_ORDER_IDENTITY_CONFLICT_REASON,
   type MerchantOrderIdentityStrategy,
   merchantOrderAdvSubFields,
   merchantOrderClaim,
-  merchantOrderExistingOwnerFilter,
   resolveMerchantOrderIdentity,
 } from './merchant-order-claim';
 
@@ -263,18 +247,6 @@ const REJECTED_STATUSES = new Set([
 ]);
 
 type Address = CanonicalConversionAddress;
-
-type MerchantOrderClaimCollection = {
-  updateOne(
-    filter: Record<string, unknown>,
-    update: Record<string, unknown>,
-    options: Record<string, unknown>,
-  ): Promise<unknown>;
-  findOne(
-    filter: Record<string, unknown>,
-    options?: Record<string, unknown>,
-  ): Promise<Record<string, unknown> | null>;
-};
 
 /**
  * Write-path normalizer: defaults a missing status to `pending` and folds
@@ -491,17 +463,13 @@ export class QuestConversionLifecycleService {
   /** Analytics emits are fire-and-forget; a rejection must be logged, not thrown. */
   private readonly logger = new Logger(QuestConversionLifecycleService.name);
   constructor(
+    // The service still opens the lifecycle transaction itself: the caller's
+    // hooks and the revision fence take its driver session (#6403 Part 9b,
+    // remainder).
     @InjectConnection() private readonly connection: Connection,
-    @InjectModel(Conversion.name)
-    private readonly conversionModel: Model<ConversionDocument>,
-    // #6403 Part 9b, PR B: the legacy path's conversion reads and writes.
+    // #6403 Part 9b: every conversion, journal, quarantine and merchant-order
+    // claim read and write (PR B, then the remainder).
     private readonly lifecycle: ConversionLifecyclePort,
-    @InjectModel(QuestConversionTransition.name)
-    private readonly transitionModel: Model<QuestConversionTransitionDocument>,
-    @InjectModel(QuestConversionQuarantine.name)
-    private readonly quarantineModel: Model<QuestConversionQuarantineDocument>,
-    @InjectModel(QuestOutbox.name)
-    private readonly outboxModel: Model<QuestOutboxDocument>,
     private readonly transactions: QuestTaskTransactionService,
     private readonly revisionFence: QuestRevisionFenceService,
     @Optional() private readonly analytics?: AnalyticsService,
@@ -1265,23 +1233,17 @@ export class QuestConversionLifecycleService {
     options: ConversionLifecycleOptions,
     session: ClientSession,
   ): Promise<ConversionLifecycleOutcome> {
-    let existing = (await this.conversionModel.findOne(address, null, {
-      session,
-    })) as unknown as Record<string, unknown> | null;
+    const tx = mongoTokenFor(session);
+    let existing = await this.lifecycle.findJournalConversion(address, tx);
     if (!existing && address.source === 'involve') {
       const legacyConversionId = Number(
         conversion.conversion_id ?? address.provider_conversion_id,
       );
       if (Number.isFinite(legacyConversionId)) {
-        existing = (await this.conversionModel.findOne(
-          {
-            conversion_id: legacyConversionId,
-            provider_conversion_id: { $exists: false },
-            $or: [{ source: 'involve' }, { source: { $exists: false } }],
-          },
-          null,
-          { session },
-        )) as unknown as Record<string, unknown> | null;
+        existing = await this.lifecycle.findUnmigratedInvolveConversion(
+          legacyConversionId,
+          tx,
+        );
       }
     }
     const highWater = number(existing?.lifecycle_transition_version);
@@ -1293,10 +1255,10 @@ export class QuestConversionLifecycleService {
       storedGuard &&
       !(
         existing &&
-        (await this.conversionModel.findOne(
-          { _id: existing._id, $and: [storedGuard] },
-          { _id: 1 },
-          { session },
+        (await this.lifecycle.journalConversionMatchesGuard(
+          existing._id,
+          storedGuard,
+          tx,
         ))
       )
     ) {
@@ -1319,7 +1281,7 @@ export class QuestConversionLifecycleService {
         highWater,
         conversion,
         'immutable_attribution_conflict',
-        session,
+        tx,
       );
     }
     if (!storedConversionAt && !incomingConversionAt) {
@@ -1328,7 +1290,7 @@ export class QuestConversionLifecycleService {
         highWater,
         conversion,
         'missing_immutable_datetime_conversion',
-        session,
+        tx,
       );
     }
     if (
@@ -1342,7 +1304,7 @@ export class QuestConversionLifecycleService {
         highWater,
         conversion,
         'immutable_datetime_conversion_conflict',
-        session,
+        tx,
       );
     }
     const conversionAt = storedConversionAt ?? incomingConversionAt!;
@@ -1355,7 +1317,7 @@ export class QuestConversionLifecycleService {
         existing,
         conversion,
         options,
-        session,
+        tx,
       );
     }
     const canonicalConversion = {
@@ -1381,7 +1343,7 @@ export class QuestConversionLifecycleService {
           highWater,
           canonicalConversion,
           'provider_version_payload_conflict',
-          session,
+          tx,
         );
       }
       return {
@@ -1423,23 +1385,20 @@ export class QuestConversionLifecycleService {
               `${address.source}\0${address.provider_account}\0${address.provider_conversion_id}\0${highWater}\0${hash}`,
             )
             .digest('hex');
-          await this.quarantineModel.updateOne(
-            { ambiguity_key: ambiguityKey },
+          await this.lifecycle.insertQuarantineIfAbsent(
             {
-              $setOnInsert: {
-                ambiguity_key: ambiguityKey,
-                ...address,
-                reason: 'provider_order_ambiguous',
-                observed_high_water_version: highWater,
-                payload: this.snapshot(
-                  canonicalConversion,
-                  address,
-                  conversionAt,
-                ),
-                status: 'pending',
-              },
+              ambiguity_key: ambiguityKey,
+              ...address,
+              reason: 'provider_order_ambiguous',
+              observed_high_water_version: highWater,
+              payload: this.snapshot(
+                canonicalConversion,
+                address,
+                conversionAt,
+              ),
+              status: 'pending',
             },
-            { upsert: true, session },
+            tx,
           );
           return { outcome: 'quarantined', high_water_version: highWater };
         }
@@ -1464,13 +1423,13 @@ export class QuestConversionLifecycleService {
     };
     if (
       this.shouldFenceMerchantOrder(fenceSubject, options) &&
-      !(await this.claimMerchantOrder(fenceSubject, address, session))
+      !(await this.claimMerchantOrder(fenceSubject, address, tx))
     ) {
       return this.quarantineMerchantOrderConflict(
         address,
         highWater,
         conversion,
-        session,
+        tx,
       );
     }
     const eventType = this.eventType(
@@ -1488,28 +1447,24 @@ export class QuestConversionLifecycleService {
       lifecycle_ordering_key: orderingKey,
       lifecycle_payload_hash: hash,
     };
-    const expectedFilter = existing
-      ? {
-          ...(lifecycleInitialized
-            ? {
-                _id: existing._id,
-                lifecycle_transition_version: highWater,
-              }
-            : {
-                _id: existing._id,
-                $or: [
-                  { lifecycle_transition_version: 0 },
-                  { lifecycle_transition_version: { $exists: false } },
-                ],
-              }),
-          // #5185: the caller's guard is part of the compare-and-set too.
-          ...(storedGuard ? { $and: [storedGuard] } : {}),
-        }
-      : address;
-    const projected = await this.conversionModel.findOneAndUpdate(
-      expectedFilter,
-      { $set: enrichConversionWithUserId(projection as never) },
-      { upsert: !existing, returnDocument: 'after', session },
+    // #5185: the caller's guard is part of the compare-and-set too.
+    const projected = await this.lifecycle.projectJournalConversion(
+      existing
+        ? lifecycleInitialized
+          ? {
+              kind: 'advance',
+              id: existing._id,
+              highWater,
+              onlyIfStoredMatches: storedGuard,
+            }
+          : {
+              kind: 'adopt',
+              id: existing._id,
+              onlyIfStoredMatches: storedGuard,
+            }
+        : { kind: 'insert', address },
+      enrichConversionWithUserId(projection as never),
+      tx,
     );
     if (!projected) {
       // Another writer advanced the high-water mark after our snapshot. Do not
@@ -1548,26 +1503,21 @@ export class QuestConversionLifecycleService {
       current,
       quarantined: false,
     };
-    await this.transitionModel.create(
-      [transition as unknown as QuestConversionTransition],
-      { session },
-    );
-    await this.outboxModel.create(
-      [
-        {
-          source_type: 'affiliate_conversion',
-          source_event_id: sourceEventId,
-          aggregate_id: canonicalIdentity,
-          event_type: eventType,
-          transition_version: version,
-          occurred_at: effectiveOccurredAt,
-          payload: transition,
-          status: 'pending',
-          attempts: 0,
-          available_at: effectiveOccurredAt,
-        },
-      ],
-      { session },
+    await this.lifecycle.insertJournalTransition(transition, tx);
+    await this.lifecycle.insertJournalOutbox(
+      {
+        source_type: 'affiliate_conversion',
+        source_event_id: sourceEventId,
+        aggregate_id: canonicalIdentity,
+        event_type: eventType,
+        transition_version: version,
+        occurred_at: effectiveOccurredAt,
+        payload: transition,
+        status: 'pending',
+        attempts: 0,
+        available_at: effectiveOccurredAt,
+      },
+      tx,
     );
     return {
       outcome: 'applied',
@@ -1595,7 +1545,7 @@ export class QuestConversionLifecycleService {
   private async claimMerchantOrder(
     conversion: Record<string, unknown>,
     address: Address,
-    session?: ClientSession,
+    tx?: TransactionToken,
   ): Promise<boolean> {
     const claim = merchantOrderClaim(conversion, address);
     if (!claim) return true;
@@ -1606,14 +1556,10 @@ export class QuestConversionLifecycleService {
     // scan, because siblings share one order id and must not block each other
     // (#3093). Line-item programmes still look for a manual admin row of the
     // same order.
-    const existingOwnerFilter = merchantOrderExistingOwnerFilter(claim);
-    const existingOrder = existingOwnerFilter
-      ? ((await this.conversionModel.findOne(
-          existingOwnerFilter,
-          null,
-          session ? { session } : undefined,
-        )) as unknown as Record<string, unknown> | null)
-      : null;
+    const existingOrder = await this.lifecycle.findMerchantOrderOwner(
+      claim,
+      tx,
+    );
     if (existingOrder) {
       try {
         if (
@@ -1628,43 +1574,19 @@ export class QuestConversionLifecycleService {
       }
     }
 
-    const claims = this.connection.collection(
-      MERCHANT_ORDER_CLAIMS_COLLECTION,
-    ) as unknown as MerchantOrderClaimCollection;
-    try {
-      await claims.updateOne(
-        { _id: claim.claimId },
-        {
-          $setOnInsert: {
-            _id: claim.claimId,
-            canonical_identity: claim.canonicalIdentity,
-            merchant_id: claim.merchantId,
-            source: address.source,
-            provider_account: address.provider_account,
-            provider_conversion_id: address.provider_conversion_id,
-            created_at: new Date(),
-          },
-        },
-        {
-          upsert: true,
-          ...(session ? { session } : {}),
-        },
-      );
-    } catch (error) {
-      // A concurrent non-transactional upsert can lose on _id after both
-      // writers observed absence. The winner is readable below. Inside
-      // withTransaction the error MUST escape: MongoDB may have aborted the
-      // transaction, and the driver's retry loop only works when it sees it.
-      if (!session && isDuplicateKeyError(error)) {
-        // Continue to the owner read.
-      } else {
-        throw error;
-      }
-    }
-
-    const owner = await claims.findOne(
-      { _id: claim.claimId },
-      session ? { session } : undefined,
+    // A rival's claim that won the race outside a transaction is answered,
+    // not refused; inside one the refusal escapes so the driver retries.
+    const owner = await this.lifecycle.claimMerchantOrder(
+      {
+        _id: claim.claimId,
+        canonical_identity: claim.canonicalIdentity,
+        merchant_id: claim.merchantId,
+        source: address.source,
+        provider_account: address.provider_account,
+        provider_conversion_id: address.provider_conversion_id,
+        created_at: new Date(),
+      },
+      tx ?? null,
     );
     if (!owner) {
       // Acknowledged claim write followed by no readable owner is uncertain
@@ -1740,7 +1662,7 @@ export class QuestConversionLifecycleService {
     existing: Record<string, unknown>,
     incoming: Record<string, unknown>,
     options: ConversionLifecycleOptions,
-    session?: ClientSession,
+    tx?: TransactionToken,
   ): Promise<ConversionLifecycleOutcome> {
     const fromStatus = String(existing.conversion_status ?? '')
       .trim()
@@ -1753,25 +1675,22 @@ export class QuestConversionLifecycleService {
       )
       .digest('hex');
     const now = new Date();
-    await this.quarantineModel.updateOne(
-      { ambiguity_key: ambiguityKey },
+    await this.lifecycle.insertQuarantineIfAbsent(
       {
-        $setOnInsert: {
-          ambiguity_key: ambiguityKey,
-          ...address,
-          reason: STATUS_REGRESSION_IGNORED_REASON,
-          observed_high_water_version: highWater,
-          payload: {
-            from_status: fromStatus,
-            to_status: toStatus,
-            adapter,
-            conversion_id: incoming.conversion_id ?? existing.conversion_id,
-          },
-          status: 'dismissed',
-          resolved_at: now,
+        ambiguity_key: ambiguityKey,
+        ...address,
+        reason: STATUS_REGRESSION_IGNORED_REASON,
+        observed_high_water_version: highWater,
+        payload: {
+          from_status: fromStatus,
+          to_status: toStatus,
+          adapter,
+          conversion_id: incoming.conversion_id ?? existing.conversion_id,
         },
+        status: 'dismissed',
+        resolved_at: now,
       },
-      { upsert: true, ...(session ? { session } : {}) },
+      tx ?? null,
     );
     this.logger.warn(
       [
@@ -1799,10 +1718,7 @@ export class QuestConversionLifecycleService {
   ): Promise<'same' | 'different' | null> {
     const claim = merchantOrderClaim(conversion, address);
     if (!claim) return null;
-    const claims = this.connection.collection(
-      MERCHANT_ORDER_CLAIMS_COLLECTION,
-    ) as unknown as MerchantOrderClaimCollection;
-    const owner = await claims.findOne({ _id: claim.claimId });
+    const owner = await this.lifecycle.findMerchantOrderClaim(claim.claimId);
     if (!owner) return null;
     return owner.canonical_identity === claim.canonicalIdentity
       ? 'same'
@@ -1814,14 +1730,14 @@ export class QuestConversionLifecycleService {
     address: Address,
     highWater: number,
     conversion: Record<string, unknown>,
-    session?: ClientSession,
+    tx?: TransactionToken,
   ): Promise<ConversionLifecycleOutcome> {
     const outcome = await this.quarantineImmutableTimestamp(
       address,
       highWater,
       conversion,
       MERCHANT_ORDER_IDENTITY_CONFLICT_REASON,
-      session,
+      tx,
     );
     return {
       ...outcome,
@@ -1893,26 +1809,23 @@ export class QuestConversionLifecycleService {
     highWater: number,
     conversion: Record<string, unknown>,
     reason: string,
-    session?: ClientSession,
+    tx?: TransactionToken,
   ): Promise<ConversionLifecycleOutcome> {
     const ambiguityKey = createHash('sha256')
       .update(
         `${address.source}\0${address.provider_account}\0${address.provider_conversion_id}\0${highWater}\0${reason}\0${this.payloadHash(conversion)}`,
       )
       .digest('hex');
-    await this.quarantineModel.updateOne(
-      { ambiguity_key: ambiguityKey },
+    await this.lifecycle.insertQuarantineIfAbsent(
       {
-        $setOnInsert: {
-          ambiguity_key: ambiguityKey,
-          ...address,
-          reason,
-          observed_high_water_version: highWater,
-          payload: { ...conversion, ...address },
-          status: 'pending',
-        },
+        ambiguity_key: ambiguityKey,
+        ...address,
+        reason,
+        observed_high_water_version: highWater,
+        payload: { ...conversion, ...address },
+        status: 'pending',
       },
-      { upsert: true, ...(session ? { session } : {}) },
+      tx ?? null,
     );
     return { outcome: 'quarantined', high_water_version: highWater };
   }

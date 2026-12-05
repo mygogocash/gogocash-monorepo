@@ -1,0 +1,69 @@
+{
+  "call": {
+    "site": "G1",
+    "member": "LIVE",
+    "before": "a v4 call cached 4, then the row moved to 5",
+    "calls": [
+      "claimed 5",
+      "claimed 4"
+    ]
+  },
+  "output": {
+    "claimed5": {
+      "allowed": true,
+      "user": {
+        "userId": "639910000000000000000001",
+        "firebaseId": "fixture-login",
+        "session_version": 5,
+        "iat": 1796446800,
+        "exp": 1796450400,
+        "sub": "639910000000000000000001"
+      }
+    },
+    "claimed4": {
+      "refused": {
+        "class": "UnauthorizedException",
+        "status": 401,
+        "response": {
+          "message": "Your session has expired. Please sign in again.",
+          "error": "Unauthorized",
+          "statusCode": 401
+        }
+      }
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "find",
+          "body": {
+            "find": "users",
+            "filter": {
+              "_id": {
+                "$oid": "639910000000000000000001"
+              }
+            },
+            "projection": {
+              "disabled": {
+                "$numberInt": "1"
+              },
+              "session_version": {
+                "$numberInt": "1"
+              },
+              "merged_into_user_id": {
+                "$numberInt": "1"
+              }
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        }
+      ],
+      "rows": [],
+      "logs": []
+    }
+  }
+}

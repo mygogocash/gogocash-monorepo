@@ -61,6 +61,7 @@ import {
 } from '../money-operations/testing/recording-effects';
 import { MemberMergeController } from './member-merge.controller';
 import { MemberMergePreviewService } from './member-merge-preview.service';
+import { MEMBER_MERGE_PORT_PROVIDER } from './member-merge.mongo.adapter';
 import {
   ADMINS,
   CONVERSIONS,
@@ -124,6 +125,7 @@ const balanceGate = balanceGateStandIn();
   controllers: [MemberMergeController],
   providers: [
     MemberMergePreviewService,
+    MEMBER_MERGE_PORT_PROVIDER,
     AdminActivityService,
     ADMIN_ACTIVITY_PORT_PROVIDER,
     RolesGuard,
