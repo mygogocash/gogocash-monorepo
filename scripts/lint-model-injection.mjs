@@ -251,6 +251,9 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // command journal and the quest only through QuestMediaWritePort; the
   // quest commit runs on the caller's transaction token.
   'point/quest-media-write.service.ts',
+  // #6403 Part 13a-2: the auto-close cron reads its candidates only through
+  // QuestAutoClosePort.
+  'point/quest-auto-close.cron.ts',
   // #6403 Part 9a: one file. Quest-task awards read and write only through
   // QuestTaskAwardsPort. The rest of quest-task-engine/ has not moved, and
   // quest-referral-earnings.service.ts stays founder-locked.
@@ -539,6 +542,11 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'notification-campaign/campaign-outbox-consumer.service.ts',
   'notification-campaign/campaign-updates.service.ts',
   'notification-campaign/admin-emails.service.ts',
+  // #6467 Part 4: one file. The nightly funnel catch-up reads the converted
+  // friends and their rows only through ReferralPort; ReferralVisit is
+  // injected only inside the adapter. The funnel writes it hands on stay in
+  // referral-member-step.ts until #6467 Parts 6 and 7. No named exception.
+  'user/referral-step-advance.ts',
 ]);
 
 /**

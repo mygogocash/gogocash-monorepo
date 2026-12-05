@@ -104,12 +104,13 @@ import {
   sumDecimals,
   sumDecimalsByCurrency,
 } from './exact-decimal';
-import {
+import { AdminMoneyOperationsPort } from './admin-money-operations.port';
+import type {
   AdminMoneyOperation,
+  AdminMoneyOperationKind,
   AdminMoneyOperationPreview,
-  type AdminMoneyOperationKind,
-  type AdminMoneyOperationStatus,
-  type AdminMoneyPreviewKind,
+  AdminMoneyOperationStatus,
+  AdminMoneyPreviewKind,
 } from './schemas/admin-money-operation.schema';
 import { isMyCashbackAdjudicationEnabled } from './mycashback-adjudication-enabled';
 import {
@@ -842,10 +843,8 @@ export class AdminMoneyOperationsService {
   private indexSetupError?: unknown;
 
   constructor(
-    @InjectModel(AdminMoneyOperation.name)
-    private readonly operationModel: Model<AdminMoneyOperation>,
-    @InjectModel(AdminMoneyOperationPreview.name)
-    private readonly previewModel: Model<AdminMoneyOperationPreview>,
+    /** #6405 Part 4a: the run journal and the previews. */
+    private readonly moneyOperations: AdminMoneyOperationsPort,
     @InjectModel(Conversion.name)
     private readonly conversionModel: Model<Conversion>,
     @InjectModel(Deeplink.name)
@@ -2169,11 +2168,7 @@ export class AdminMoneyOperationsService {
       }
       const after = await this.involveStatusOf(conversionId);
       const row = involveRereadRow(conversionId, before, after, failure);
-      await this.operationModel
-        .updateOne({ idempotency_key: idempotencyKey } as never, {
-          $push: { progress: row },
-        })
-        .exec();
+      await this.moneyOperations.pushRunProgress(idempotencyKey, row);
       results.push(row);
     }
     return results;
@@ -2631,10 +2626,7 @@ export class AdminMoneyOperationsService {
   private async ensureIndexReady(): Promise<void> {
     if (!this.indexSetup) {
       this.indexSetupError = undefined;
-      this.indexSetup = Promise.all([
-        this.operationModel.createIndexes(),
-        this.previewModel.createIndexes(),
-      ]).then(
+      this.indexSetup = this.moneyOperations.ensureIndexes().then(
         () => undefined,
         (error: unknown) => {
           this.indexSetupError = error;
@@ -3369,7 +3361,7 @@ export class AdminMoneyOperationsService {
     await this.ensureIndexReady();
     const token = randomBytes(24).toString('base64url');
     const expiresAt = new Date(Date.now() + PREVIEW_TTL_MS);
-    await this.previewModel.create({
+    await this.moneyOperations.insertPreview({
       token,
       kind,
       actor_id: actor.id,
@@ -3391,10 +3383,7 @@ export class AdminMoneyOperationsService {
     params: Record<string, unknown>,
     token: string,
   ) {
-    const preview = (await this.previewModel
-      .findOne({ token } as never)
-      .lean()
-      .exec()) as unknown as AdminMoneyOperationPreview | null;
+    const preview = await this.moneyOperations.findPreview(token);
     if (
       !preview ||
       preview.kind !== kind ||
@@ -3482,17 +3471,11 @@ export class AdminMoneyOperationsService {
 
     // A used request id: `replay` refuses it for another operation, target
     // or admin before it ends anything, and then ends only its own stale run.
-    const existing = await this.operationModel
-      .findOne({ idempotency_key: spec.input.idempotency_key } as never)
-      .lean()
-      .exec();
+    const existing = await this.moneyOperations.findRun(
+      spec.input.idempotency_key,
+    );
     if (existing) {
-      return this.replay(
-        existing as unknown as AdminMoneyOperation,
-        spec,
-        paramsKey,
-        staleMs,
-      );
+      return this.replay(existing, spec, paramsKey, staleMs);
     }
 
     const preview = await spec.requirePreview();
@@ -3507,32 +3490,26 @@ export class AdminMoneyOperationsService {
     await this.abandonStaleLock(spec.lockKey);
 
     const now = new Date();
-    try {
-      await this.operationModel.create({
-        idempotency_key: spec.input.idempotency_key,
-        operation: spec.operation,
-        lock_key: spec.lockKey,
-        status: 'running',
-        actor_id: spec.actor.id,
-        actor_label: spec.actor.label,
-        reason,
-        params_key: paramsKey,
-        preview_token: spec.input.preview_token,
-        started_at: now,
-      });
-    } catch (error) {
-      if (!isDuplicateKeyError(error)) throw error;
-      const raced = await this.operationModel
-        .findOne({ idempotency_key: spec.input.idempotency_key } as never)
-        .lean()
-        .exec();
+    // The port stores the run as `running`; `duplicate` is a unique fence's
+    // refusal (main's code-11000 test): the request id is taken, or another
+    // run holds the lock. Any other failure rejects.
+    const started = await this.moneyOperations.startRun({
+      idempotency_key: spec.input.idempotency_key,
+      operation: spec.operation,
+      lock_key: spec.lockKey,
+      actor_id: spec.actor.id,
+      actor_label: spec.actor.label,
+      reason,
+      params_key: paramsKey,
+      preview_token: spec.input.preview_token,
+      started_at: now,
+    });
+    if (started === 'duplicate') {
+      const raced = await this.moneyOperations.findRun(
+        spec.input.idempotency_key,
+      );
       if (raced) {
-        return this.replay(
-          raced as unknown as AdminMoneyOperation,
-          spec,
-          paramsKey,
-          staleMs,
-        );
+        return this.replay(raced, spec, paramsKey, staleMs);
       }
       throw new ConflictException({
         code: 'OPERATION_IN_PROGRESS',
@@ -3582,17 +3559,9 @@ export class AdminMoneyOperationsService {
     outcome: { status: AdminMoneyOperationStatus } & Record<string, unknown>,
   ) {
     const key = spec.input.idempotency_key;
-    const finished = await this.operationModel
-      .updateOne({ idempotency_key: key, status: 'running' } as never, {
-        $set: outcome,
-      })
-      .exec();
-    if (finished.matchedCount !== 0) return;
-    await this.operationModel
-      .updateOne({ idempotency_key: key, status: 'abandoned' } as never, {
-        $set: { late_outcome: outcome },
-      })
-      .exec();
+    const finished = await this.moneyOperations.finishRun(key, outcome);
+    if (finished === 'finished') return;
+    await this.moneyOperations.recordLateOutcome(key, outcome);
     this.logger.warn(
       `admin_money_operation_late_finish operation=${spec.operation} idempotency_key=${key} late_status=${outcome.status}`,
     );
@@ -3604,10 +3573,7 @@ export class AdminMoneyOperationsService {
    * takes over a partner refresh still inside its 90 minutes.
    */
   private async abandonStaleLock(lockKey: string, now: Date = new Date()) {
-    const holder = (await this.operationModel
-      .findOne({ lock_key: lockKey, status: 'running' } as never)
-      .lean()
-      .exec()) as unknown as AdminMoneyOperation | null;
+    const holder = await this.moneyOperations.findRunningRun(lockKey);
     if (!holder) return;
     await this.abandonStaleRuns(
       { idempotency_key: holder.idempotency_key },
@@ -3628,22 +3594,11 @@ export class AdminMoneyOperationsService {
     staleMs: number,
     now: Date = new Date(),
   ) {
-    await this.operationModel
-      .updateMany(
-        {
-          ...target,
-          status: 'running',
-          started_at: { $lt: new Date(now.getTime() - staleMs) },
-        } as never,
-        {
-          $set: {
-            status: 'abandoned',
-            finished_at: now,
-            error: 'lock expired',
-          },
-        },
-      )
-      .exec();
+    await this.moneyOperations.abandonStaleRun(
+      target.idempotency_key,
+      new Date(now.getTime() - staleMs),
+      now,
+    );
   }
 
   /**
@@ -3679,11 +3634,7 @@ export class AdminMoneyOperationsService {
         { idempotency_key: run.idempotency_key },
         staleMs,
       );
-      run =
-        ((await this.operationModel
-          .findOne({ idempotency_key: run.idempotency_key } as never)
-          .lean()
-          .exec()) as unknown as AdminMoneyOperation | null) ?? run;
+      run = (await this.moneyOperations.findRun(run.idempotency_key)) ?? run;
     }
     if (run.status === 'running') {
       throw new ConflictException({
