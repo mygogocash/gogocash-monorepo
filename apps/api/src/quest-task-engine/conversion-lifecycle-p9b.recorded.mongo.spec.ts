@@ -353,11 +353,13 @@ describeMongo(
       }
       service = new QuestConversionLifecycleService(
         connection,
-        conversion as never,
-        new MongoConversionLifecycleAdapter(conversion as never),
-        transition as never,
-        quarantine as never,
-        event as never,
+        new MongoConversionLifecycleAdapter(
+          conversion as never,
+          transition as never,
+          quarantine as never,
+          event as never,
+          connection,
+        ),
         {
           durableJournalRequired: async () => durable,
           assertReady: async () => undefined,

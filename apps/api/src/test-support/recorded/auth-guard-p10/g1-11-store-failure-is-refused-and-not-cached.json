@@ -1,0 +1,96 @@
+{
+  "call": {
+    "site": "G1",
+    "member": "LIVE",
+    "calls": [
+      "through users_refusing",
+      "through users"
+    ]
+  },
+  "output": {
+    "failed": {
+      "refused": {
+        "class": "UnauthorizedException",
+        "status": 401,
+        "response": {
+          "message": "Your session has expired. Please sign in again.",
+          "error": "Unauthorized",
+          "statusCode": 401
+        }
+      }
+    },
+    "next": {
+      "allowed": true,
+      "user": {
+        "userId": "639910000000000000000001",
+        "firebaseId": "fixture-login",
+        "session_version": 4,
+        "iat": 1796446800,
+        "exp": 1796450400,
+        "sub": "639910000000000000000001"
+      }
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "find",
+          "body": {
+            "find": "users_refusing",
+            "filter": {
+              "_id": {
+                "$oid": "639910000000000000000001"
+              }
+            },
+            "projection": {
+              "disabled": {
+                "$numberInt": "1"
+              },
+              "session_version": {
+                "$numberInt": "1"
+              },
+              "merged_into_user_id": {
+                "$numberInt": "1"
+              }
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        },
+        {
+          "command": "find",
+          "body": {
+            "find": "users",
+            "filter": {
+              "_id": {
+                "$oid": "639910000000000000000001"
+              }
+            },
+            "projection": {
+              "disabled": {
+                "$numberInt": "1"
+              },
+              "session_version": {
+                "$numberInt": "1"
+              },
+              "merged_into_user_id": {
+                "$numberInt": "1"
+              }
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        }
+      ],
+      "rows": [],
+      "logs": [
+        "error: session_version lookup failed for 639910000000000000000001: MongoServerError: Executor error during aggregate command on namespace: <db>.users_refusing :: caused by :: can't $divide by zero"
+      ]
+    }
+  }
+}

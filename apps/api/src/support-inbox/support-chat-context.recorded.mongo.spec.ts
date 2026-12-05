@@ -18,6 +18,7 @@ import { recordedServiceCalls } from '../test-support/recorded-service-call';
 import { Withdraw, WithdrawSchema } from '../withdraw/schemas/withdraw.schema';
 
 import { SupportChatContextService } from './support-chat-context.service';
+import { MongoSupportInboxMemberRecordsAdapter } from './support-inbox-member-records.mongo.adapter';
 
 /**
  * #6468 Part 2. The chat context card's ownership check and snapshot,
@@ -363,12 +364,18 @@ describeLocalMongo('support chat context, recorded (#6468 Part 2)', () => {
       },
     ]);
     service = new SupportChatContextService(
-      orders as never,
-      withdraws as never,
+      new MongoSupportInboxMemberRecordsAdapter(
+        orders as never,
+        withdraws as never,
+        undefined as never,
+      ),
     );
     failing = new SupportChatContextService(
-      failingOrders as never,
-      failingWithdraws as never,
+      new MongoSupportInboxMemberRecordsAdapter(
+        failingOrders as never,
+        failingWithdraws as never,
+        undefined as never,
+      ),
     );
   });
 

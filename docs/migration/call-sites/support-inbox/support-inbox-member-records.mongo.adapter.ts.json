@@ -1,13 +1,18 @@
 {
-  "file": "support-inbox/support-chat-context.service.ts",
+  "file": "support-inbox/support-inbox-member-records.mongo.adapter.ts",
   "module": "support-inbox",
-  "calls": 2,
+  "calls": 5,
   "inTransaction": 0,
-  "moved": false,
+  "moved": true,
   "locked": false,
   "models": [
     {
       "model": "MissionOrder",
+      "calls": 3,
+      "passingSession": 0
+    },
+    {
+      "model": "Conversion",
       "calls": 1,
       "passingSession": 0
     },

@@ -8,6 +8,7 @@ import {
   SELF_DECLARED_DEPS_METADATA,
 } from '@nestjs/common/constants';
 import { JwtModule } from '@nestjs/jwt';
+import { Test } from '@nestjs/testing';
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
@@ -15,6 +16,7 @@ import { TransactionPort } from 'src/data-access/transaction.port';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { Point } from 'src/point/schemas/point.schema';
 import { Quest } from 'src/point/schemas/quest.schema';
+import { User } from 'src/user/schemas/user.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 
@@ -36,11 +38,18 @@ import { QuestOutboxPort } from './quest-outbox.port';
 import { MongoQuestReconciliationAdapter } from './quest-reconciliation.mongo.adapter';
 import { QuestReconciliationPort } from './quest-reconciliation.port';
 import { QuestReconciliationService } from './quest-reconciliation.service';
+import {
+  MongoQuestReferralEarningsAdapter,
+  QUEST_REFERRAL_EARNINGS_PORT_PROVIDER,
+} from './quest-referral-earnings.mongo.adapter';
+import { QuestReferralEarningsPort } from './quest-referral-earnings.port';
+import { QuestReferralEarningsService } from './quest-referral-earnings.service';
 import { QuestRevisionFenceService } from './quest-revision-fence.service';
 import { QuestTaskEngineModule } from './quest-task-engine.module';
 import { QuestTaskProgressService } from './quest-task-progress.service';
 import { QuestTaskStateInspectorService } from './quest-task-state-inspector.service';
 import { QuestTaskTransactionService } from './quest-task-transaction.service';
+import { REFERRAL_V2_START_LINE_PROVIDER } from './referral-v2';
 import { QuestAccountTransition } from './schemas/quest-account-transition.schema';
 import { QuestConversionQuarantine } from './schemas/quest-conversion-quarantine.schema';
 import { QuestConversionTransition } from './schemas/quest-conversion-transition.schema';
@@ -276,8 +285,8 @@ describe('QuestTaskEngineModule reconciliation wiring (#6403 Part 3c-2)', () => 
   });
 });
 
-describe('QuestTaskEngineModule conversion lifecycle wiring (#6403 Part 9b, PR B)', () => {
-  it('provides the Mongo lifecycle adapter over the Conversion model', () => {
+describe('QuestTaskEngineModule conversion lifecycle wiring (#6403 Part 9b)', () => {
+  it('provides the Mongo lifecycle adapter over the conversion, journal and quarantine models and the connection', () => {
     const providers: unknown[] = Reflect.getMetadata(
       MODULE_METADATA.PROVIDERS,
       QuestTaskEngineModule,
@@ -288,25 +297,102 @@ describe('QuestTaskEngineModule conversion lifecycle wiring (#6403 Part 9b, PR B
     });
     expect(declaredDependencies(MongoConversionLifecycleAdapter)).toEqual([
       { index: 0, param: getModelToken(Conversion.name) },
+      { index: 1, param: getModelToken(QuestConversionTransition.name) },
+      { index: 2, param: getModelToken(QuestConversionQuarantine.name) },
+      { index: 3, param: getModelToken(QuestOutbox.name) },
+      { index: 4, param: getConnectionToken() },
     ]);
   });
 
-  it('requires the lifecycle port in the service, right after the Conversion model', () => {
+  it('requires the lifecycle port in the service, right after the connection, and no model', () => {
     const paramtypes: unknown[] = Reflect.getMetadata(
       'design:paramtypes',
       QuestConversionLifecycleService,
     );
-    expect(paramtypes[2]).toBe(ConversionLifecyclePort);
-    expect(
-      declaredDependencies(QuestConversionLifecycleService).map(
-        ({ index }) => index,
-      ),
-    ).not.toContain(2);
+    expect(paramtypes[1]).toBe(ConversionLifecyclePort);
+    // #6403 Part 9b, remainder: the connection is the service's only
+    // injected token; it still opens the lifecycle transaction.
+    expect(declaredDependencies(QuestConversionLifecycleService)).toEqual([
+      { index: 0, param: getConnectionToken() },
+    ]);
     expect(
       Reflect.getMetadata(
         OPTIONAL_DEPS_METADATA,
         QuestConversionLifecycleService,
       ) ?? [],
-    ).not.toContain(2);
+    ).not.toContain(1);
+  });
+});
+
+describe('QuestTaskEngineModule referral earnings wiring (#6403 Part 9c, PR B)', () => {
+  const models = [Quest, User, QuestTaskProgress].map(({ name }) =>
+    getModelToken(name),
+  );
+
+  it('provides the Mongo referral earnings adapter over the Quest, User and QuestTaskProgress models', () => {
+    const providers: unknown[] = Reflect.getMetadata(
+      MODULE_METADATA.PROVIDERS,
+      QuestTaskEngineModule,
+    );
+    expect(providers).toContainEqual({
+      provide: QuestReferralEarningsPort,
+      useClass: MongoQuestReferralEarningsAdapter,
+    });
+    expect(declaredDependencies(MongoQuestReferralEarningsAdapter)).toEqual(
+      models.map((param, index) => ({ index, param })),
+    );
+    const imports: Array<{ providers?: Array<{ provide?: unknown }> }> =
+      Reflect.getMetadata(MODULE_METADATA.IMPORTS, QuestTaskEngineModule);
+    const registered = imports.flatMap((entry) =>
+      (entry?.providers ?? []).map((provider) => provider?.provide),
+    );
+    expect(registered).toEqual(expect.arrayContaining(models));
+  });
+
+  it('requires the referral earnings port in the service, and no model', () => {
+    const params: unknown[] = Reflect.getMetadata(
+      'design:paramtypes',
+      QuestReferralEarningsService,
+    );
+    expect(params[0]).toBe(QuestReferralEarningsPort);
+    expect(params).toHaveLength(2);
+    expect(declaredDependencies(QuestReferralEarningsService)).toEqual([
+      { index: 1, param: REFERRAL_V2_START_LINE_PROVIDER },
+    ]);
+    expect(
+      Reflect.getMetadata(
+        OPTIONAL_DEPS_METADATA,
+        QuestReferralEarningsService,
+      ) ?? [],
+    ).toEqual([1]);
+  });
+
+  it('hands the service the adapter, each model in its own slot', async () => {
+    const [quest, user, progress] = models.map((token) => ({ token }));
+    const moduleRef = await Test.createTestingModule({
+      providers: [
+        QUEST_REFERRAL_EARNINGS_PORT_PROVIDER,
+        QuestReferralEarningsService,
+        { provide: models[0], useValue: quest },
+        { provide: models[1], useValue: user },
+        { provide: models[2], useValue: progress },
+      ],
+    }).compile();
+
+    const port = moduleRef.get(QuestReferralEarningsPort);
+    expect(port).toBeInstanceOf(MongoQuestReferralEarningsAdapter);
+    expect(port).toMatchObject({
+      questModel: quest,
+      userModel: user,
+      progressModel: progress,
+    });
+    expect(
+      (
+        moduleRef.get(QuestReferralEarningsService) as unknown as {
+          store: unknown;
+        }
+      ).store,
+    ).toBe(port);
+    await moduleRef.close();
   });
 });
