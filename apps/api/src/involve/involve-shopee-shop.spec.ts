@@ -1,4 +1,22 @@
-import { providerShopFieldsOf, stampProviderShop } from './involve-shopee-shop';
+import { MongoConversionIngestAdapter } from './conversion-ingest.mongo.adapter';
+import { providerShopFieldsOf } from './involve-shopee-shop';
+
+/**
+ * #6398 Part 10a: the stamp's write moved from this file's helper into
+ * `MongoConversionIngestAdapter.stampProviderShop`, so these cases build the
+ * adapter over the same Conversion stand-in; what they expect is unchanged.
+ */
+const stampProviderShop = (
+  conversionModel: { updateOne: jest.Mock },
+  conversion: Record<string, unknown>,
+) =>
+  new MongoConversionIngestAdapter(
+    {} as never,
+    {} as never,
+    conversionModel as never,
+    {} as never,
+    {} as never,
+  ).stampProviderShop(conversion);
 
 const SAME = '123456789 | PREFERRED_CB | ORDERED_IN_SAME_SHOP';
 const SHOPEE_TH = { source: 'involve', offer_id: 5031, merchant_id: 103877 };
