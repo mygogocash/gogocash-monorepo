@@ -4,14 +4,16 @@ import { expectPlainRow } from 'src/test-support/mongo-port-contract';
 import {
   LEGACY_PURCHASE_RECONCILIATION_VERSION,
   type LegacyPurchasePort,
+  type PurchaseReversalClaim,
 } from './legacy-purchase.port';
 
 /**
- * The contract every `LegacyPurchasePort` adapter keeps (#6403 Part 15a). It
- * pins what the legacy purchase writer relies on: the member read's fields
- * and stored types, each fenced write's conditions (one case per condition,
- * each changing nothing), the hold's earliest time, the completion's bonus
- * fields, and that a store failure rejects instead of answering.
+ * The contract every `LegacyPurchasePort` adapter keeps (#6403 Parts 15a and
+ * 15b). It pins what the legacy purchase writer and its reversal rely on: the
+ * member read's fields and stored types, each fenced write's conditions (one
+ * case per condition, each changing nothing), the hold's earliest time, the
+ * completion's bonus fields, the reversal claim's status taken exactly as
+ * given, and that a store failure rejects instead of answering.
  *
  * Every write case stores a neighbour first that matches every condition but
  * the `_id`, so a write that loses its `_id` lands on the neighbour.
@@ -48,6 +50,10 @@ const HELD_AT = new Date('2026-11-28T00:00:00.000Z');
 const LATE = new Date('2026-11-30T00:00:00.000Z');
 const COMPLETED_AT = new Date('2026-12-02T03:00:00.000Z');
 const NEXT_ATTEMPT_AT = new Date('2026-12-02T03:15:00.000Z');
+const REVERSED_AT = new Date('2026-12-04T08:00:00.000Z');
+const LATER_REVERSED_AT = new Date('2026-12-04T09:00:00.000Z');
+const REVERSAL_KEY =
+  'legacy:purchase:reversal:conversion:involve:th:contract-p15a';
 
 /** A ready, unpaid, unfrozen purchase under `PAYOUT_KEY`. */
 function purchase(overrides: Row = {}): Row {
@@ -90,6 +96,30 @@ function neighbour(overrides: Row = {}): Row {
 
 /** A frozen purchase, as the completion fence reads it. */
 const FROZEN = { legacy_point_amount: 250 };
+
+/** A completed, credited purchase the network has since rejected. */
+const CREDITED: Row = {
+  ...FROZEN,
+  conversion_status: 'rejected',
+  add_point: true,
+  legacy_point_reconciliation_status: 'completed',
+  legacy_point_completed_at: COMPLETED_AT,
+};
+
+/** The reversal claim of the target, as the reversal sends it for `CREDITED`. */
+function reversal(
+  overrides: Partial<PurchaseReversalClaim> = {},
+): PurchaseReversalClaim {
+  return {
+    id: TARGET_ID,
+    payoutKey: PAYOUT_KEY,
+    conversionStatus: 'rejected',
+    amount: 250,
+    reversalKey: REVERSAL_KEY,
+    reversedAt: REVERSED_AT,
+    ...overrides,
+  };
+}
 
 /** Fields the completion and the dispatch plan may write. */
 function dispatchFields(row: Row | undefined): Row {
@@ -767,6 +797,126 @@ export function describeLegacyPurchasePortContract(
             $set: { referral_bonus_dispatch_status: 'settled' },
           }),
         ).rejects.toThrow();
+      });
+    });
+
+    describe('claimReversal', () => {
+      it('quarantines a completed credited purchase with the reversal key and time, answers claimed, and leaves a neighbour alone', async () => {
+        const decoy = neighbour(CREDITED);
+        const before = purchase(CREDITED);
+        await h.storePurchases(decoy, before);
+
+        await expect(port.claimReversal(reversal())).resolves.toBe('claimed');
+
+        const [storedDecoy, stored] = await h.storedPurchases();
+        expect(storedDecoy).toEqual(decoy);
+        expect(stored).toEqual({
+          ...before,
+          legacy_point_reconciliation_status: 'quarantined',
+          legacy_point_reversal_key: REVERSAL_KEY,
+          legacy_point_reversed_at: REVERSED_AT,
+          updatedAt: expect.any(Date),
+        });
+      });
+
+      it('matches the status exactly as given, padding and case kept', async () => {
+        await h.storePurchases(
+          purchase({ ...CREDITED, conversion_status: ' Rejected ' }),
+        );
+
+        await expect(
+          port.claimReversal(reversal({ conversionStatus: ' Rejected ' })),
+        ).resolves.toBe('claimed');
+
+        expect(await target()).toMatchObject({
+          conversion_status: ' Rejected ',
+          legacy_point_reconciliation_status: 'quarantined',
+          legacy_point_reversal_key: REVERSAL_KEY,
+        });
+      });
+
+      it.each<[string, Row]>([
+        [
+          'a purchase another hold already quarantined',
+          { legacy_point_reconciliation_status: 'quarantined' },
+        ],
+        ['a purchase whose credit was cleared', { add_point: false }],
+        ['a purchase with no credit flag', { add_point: undefined }],
+        [
+          'a purchase whose status the network flipped back',
+          { conversion_status: 'approved' },
+        ],
+        [
+          'a purchase whose status is spelled otherwise',
+          { conversion_status: ' rejected ' },
+        ],
+        ['a purchase frozen at another amount', { legacy_point_amount: 300 }],
+        [
+          'a purchase whose amount is stored as text',
+          { legacy_point_amount: '250' },
+        ],
+        [
+          'a purchase under another payout key',
+          { legacy_point_payout_key: OTHER_PAYOUT_KEY },
+        ],
+      ])('answers lost and writes nothing for %s', async (_case, change) => {
+        const rows = [
+          neighbour({ ...CREDITED, ...change }),
+          purchase({ ...CREDITED, ...change }),
+        ];
+        await h.storePurchases(...rows);
+
+        await expect(port.claimReversal(reversal())).resolves.toBe('lost');
+
+        await expectStoredUnchanged(rows);
+      });
+
+      it('answers lost, and creates no row, for an id no purchase has', async () => {
+        const rows = [
+          neighbour({ ...CREDITED, conversion_status: 'approved' }),
+        ];
+        await h.storePurchases(...rows);
+
+        await expect(
+          port.claimReversal(reversal({ id: ABSENT_ID })),
+        ).resolves.toBe('lost');
+
+        await expectStoredUnchanged(rows);
+      });
+
+      it('rejects when the database refuses the write', async () => {
+        await expect(
+          h.brokenPort().claimReversal(reversal()),
+        ).rejects.toThrow();
+      });
+
+      it('two claims at once: exactly one answers claimed, and its time is the one stored', async () => {
+        await h.storePurchases(purchase(CREDITED));
+
+        const answers = await Promise.all([
+          port.claimReversal(reversal()),
+          port.claimReversal(reversal({ reversedAt: LATER_REVERSED_AT })),
+        ]);
+
+        expect([...answers].sort()).toEqual(['claimed', 'lost']);
+        expect(await target()).toMatchObject({
+          legacy_point_reconciliation_status: 'quarantined',
+          legacy_point_reversal_key: REVERSAL_KEY,
+          legacy_point_reversed_at:
+            answers[0] === 'claimed' ? REVERSED_AT : LATER_REVERSED_AT,
+        });
+      });
+
+      it('a replayed claim answers lost and keeps the first claim', async () => {
+        await h.storePurchases(purchase(CREDITED));
+        await port.claimReversal(reversal());
+        const first = await h.storedPurchases();
+
+        await expect(
+          port.claimReversal(reversal({ reversedAt: LATER_REVERSED_AT })),
+        ).resolves.toBe('lost');
+
+        await expectStoredUnchanged(first);
       });
     });
   });

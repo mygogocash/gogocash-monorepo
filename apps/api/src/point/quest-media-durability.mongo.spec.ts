@@ -195,12 +195,11 @@ describeLocalMongo(
         media as never,
       );
       writer = new QuestMediaWriteService(
-        commandModel as unknown as Model<QuestMediaWriteCommandDocument>,
-        questModel,
         media as never,
         cleanup,
         new MongoQuestMediaWriteAdapter(
           commandModel as unknown as Model<QuestMediaWriteCommandDocument>,
+          questModel,
         ),
       );
     });
