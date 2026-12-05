@@ -207,6 +207,11 @@ export function describeQuestReconciliationPortContract(
           quarantineRow(11, {
             authoritative_payload: [{ conversion_id: 11 }],
           }),
+          // A BSON value that is an object in JavaScript but not an embedded
+          // document: `$type: 'object'` does not match it.
+          quarantineRow(12, {
+            authoritative_payload: Types.Decimal128.fromString('1.5'),
+          }),
         ]);
 
         const rows = await h.port().findVerifiedPendingQuarantine(25);
@@ -538,12 +543,20 @@ export function describeQuestReconciliationPortContract(
           h.port().acquireCursorLease(OTHER_TOKEN, NOW, EXPIRES),
         ]);
 
-        const winners = answers.filter((answer) => answer !== null);
-        expect(winners).toHaveLength(1);
+        const tokens = [TOKEN, OTHER_TOKEN];
+        const winnerIndexes = answers.flatMap((answer, index) =>
+          answer === null ? [] : [index],
+        );
+        expect(winnerIndexes).toHaveLength(1);
+        const winner = winnerIndexes[0]!;
+        // The answer must go to the caller whose token it carries: a null for
+        // the winner and a cursor owned by the other token would still hold
+        // one stored owner, but neither caller would run the reconciliation.
+        expect(answers[winner]!.owner_token).toBe(tokens[winner]);
         expect(await h.storedCursors()).toEqual([
           {
             _id: CURSOR_ID,
-            owner_token: winners[0]!.owner_token,
+            owner_token: tokens[winner],
             lease_expires_at: EXPIRES,
           },
         ]);
@@ -706,6 +719,29 @@ export function describeQuestReconciliationPortContract(
             'cashback_locked conversion_id=99 stage=after_reconciliation',
           ],
         ]);
+      });
+
+      it('locks an uncapped order at its payout less the saved fee', async () => {
+        process.env[LOCK_SWITCH] = '1';
+        const order = without(confirmedOrder(), 'terms_max_cap');
+        await h.insertOrders([order]);
+        const logger = lockLogger();
+
+        await h
+          .port()
+          .lockConfirmedCashback(
+            VERIFIED_PAYLOAD,
+            'after_reconciliation',
+            logger,
+          );
+
+        const [locked] = await h.storedOrders();
+        expect(locked).toEqual({
+          ...order,
+          locked_cashback: 80,
+          locked_payout: 100,
+          locked_at: expect.any(Date),
+        });
       });
 
       it('locks an order whose saved cap is Off at the Fee Structure limit', async () => {

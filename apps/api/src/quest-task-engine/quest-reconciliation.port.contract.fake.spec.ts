@@ -41,9 +41,7 @@ function isPlainObject(value: unknown): boolean {
   return (
     value !== null &&
     typeof value === 'object' &&
-    !Array.isArray(value) &&
-    !(value instanceof Date) &&
-    !(value instanceof Types.ObjectId)
+    Object.getPrototypeOf(value) === Object.prototype
   );
 }
 

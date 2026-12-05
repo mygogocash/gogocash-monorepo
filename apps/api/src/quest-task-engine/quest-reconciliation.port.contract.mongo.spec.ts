@@ -100,8 +100,11 @@ describeMongo('QuestReconciliationPort on real MongoDB', () => {
 
   afterAll(async () => {
     if (!connection) return;
-    await connection.dropDatabase();
-    await connection.close();
+    try {
+      await connection.dropDatabase();
+    } finally {
+      await connection.close();
+    }
   });
 
   function insert(collection: () => mongo.Collection) {
