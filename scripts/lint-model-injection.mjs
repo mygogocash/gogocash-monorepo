@@ -547,6 +547,9 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // injected only inside the adapter. The funnel writes it hands on stay in
   // referral-member-step.ts until #6467 Parts 6 and 7. No named exception.
   'user/referral-step-advance.ts',
+  // #6404 Part 7: the retained GoGoSpend erasure. The five Spend models are
+  // injected only inside its adapter. No named exception.
+  'user/spend-data-erasure.service.ts',
 ]);
 
 /**
