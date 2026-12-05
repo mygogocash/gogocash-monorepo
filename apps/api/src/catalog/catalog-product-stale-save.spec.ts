@@ -7,6 +7,7 @@ import {
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import { MongoCatalogProductsAdapter } from './catalog-products.mongo.adapter';
 import { CatalogService } from './catalog.service';
 import type { UpdateCatalogProductDto } from './dto/catalog.dto';
 
@@ -156,7 +157,7 @@ function serviceFor() {
   };
   const service = new CatalogService(
     {} as never,
-    {} as never,
+    new MongoCatalogProductsAdapter(stored.model as never),
     stored.model as never,
     brandModel as never,
     undefined,
