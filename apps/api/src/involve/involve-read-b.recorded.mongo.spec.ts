@@ -30,6 +30,7 @@ import { MongoInvolveStorageIndexAdapter } from './involve-storage-index.mongo.a
 import { InvolveService } from './involve.service';
 import { Deeplink, DeeplinkSchema } from './schemas/deeplink.schema';
 import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
+import { MongoInvolveCatalogueSyncAdapter } from './involve-catalogue-sync.mongo.adapter';
 import { MongoInvolveMintReservationAdapter } from './involve-mint-reservation.mongo.adapter';
 
 /**
@@ -345,6 +346,7 @@ describeLocalMongo(
         ),
         new MongoAffiliateCatalogueAdapter(offerModel as never, {} as never),
         new MongoInvolveMintReservationAdapter(deeplinkModel),
+        new MongoInvolveCatalogueSyncAdapter(offerModel as never, {} as never),
       );
     }
 

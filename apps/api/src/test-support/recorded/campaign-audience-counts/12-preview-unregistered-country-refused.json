@@ -1,0 +1,32 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/notification-campaigns/preview",
+    "body": {
+      "audience": {
+        "countries": [
+          "ZZ"
+        ]
+      }
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "177",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b1-v5zZCFUViZCTktPMK1b1h97QAB0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "audience.countries contains unregistered country code(s): ZZ",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/notification-campaigns/preview"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "exact": []
+  }
+}

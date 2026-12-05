@@ -83,6 +83,11 @@ import {
   MongoInvolveMintReservationAdapter,
 } from './involve-mint-reservation.mongo.adapter';
 import {
+  INVOLVE_CATALOGUE_SYNC_PORT_PROVIDER,
+  MongoInvolveCatalogueSyncAdapter,
+} from './involve-catalogue-sync.mongo.adapter';
+import { runOnSession } from './testing/run-on-session';
+import {
   mintReservationRow,
   storedMintReservation,
 } from './testing/mint-reservation-rows';
@@ -264,7 +269,7 @@ describe('InvolveService', () => {
   let categoryIntegrity: {
     withNormalWrite: jest.Mock;
     withInvolveCategoryAssignment: jest.Mock;
-    withIntegrityMutation: jest.Mock;
+    withIntegrityMutationWithTx: jest.Mock;
   };
 
   beforeEach(async () => {
@@ -317,8 +322,8 @@ describe('InvolveService', () => {
       withInvolveCategoryAssignment: jest.fn((_category, writer) =>
         writer({ categories_normalized: 'test' }, { id: 'session' }),
       ),
-      withIntegrityMutation: jest.fn((writer) =>
-        writer({ id: 'integrity-session' }),
+      withIntegrityMutationWithTx: jest.fn((run) =>
+        runOnSession({ id: 'integrity-session' }, run),
       ),
     };
 
@@ -329,6 +334,7 @@ describe('InvolveService', () => {
         AFFILIATE_CATALOGUE_PORT_PROVIDER,
         // #6465 Part 8: and the mint reservation port.
         INVOLVE_MINT_RESERVATION_PORT_PROVIDER,
+        INVOLVE_CATALOGUE_SYNC_PORT_PROVIDER,
         INVOLVE_STORAGE_INDEX_PORT_PROVIDER,
         INVOLVE_READ_PORT_PROVIDER,
         INVOLVE_CLICK_WRITE_PORT_PROVIDER,
@@ -396,6 +402,10 @@ describe('InvolveService', () => {
       ),
       new MongoAffiliateCatalogueAdapter(offerModel as never, {} as never),
       new MongoInvolveMintReservationAdapter(deeplinkModel as never),
+      new MongoInvolveCatalogueSyncAdapter(
+        offerModel as never,
+        feeRateModel as never,
+      ),
     );
 
   it('should be defined', () => {
@@ -982,6 +992,10 @@ describe('InvolveService', () => {
         ),
         new MongoAffiliateCatalogueAdapter(offerModel as never, {} as never),
         new MongoInvolveMintReservationAdapter(deeplinkModel as never),
+        new MongoInvolveCatalogueSyncAdapter(
+          offerModel as never,
+          feeRateModel as never,
+        ),
         undefined,
         mintQuota as never,
       );
@@ -1044,6 +1058,10 @@ describe('InvolveService', () => {
         ),
         new MongoAffiliateCatalogueAdapter(offerModel as never, {} as never),
         new MongoInvolveMintReservationAdapter(deeplinkModel as never),
+        new MongoInvolveCatalogueSyncAdapter(
+          offerModel as never,
+          feeRateModel as never,
+        ),
         undefined,
         mintQuota as never,
       );
@@ -1478,6 +1496,10 @@ describe('InvolveService', () => {
         ),
         new MongoAffiliateCatalogueAdapter(offerModel as never, {} as never),
         new MongoInvolveMintReservationAdapter(deeplinkModel as never),
+        new MongoInvolveCatalogueSyncAdapter(
+          offerModel as never,
+          feeRateModel as never,
+        ),
         undefined,
         mintQuota as never,
       );
@@ -6793,7 +6815,9 @@ describe('InvolveService', () => {
       expect(update.$set).not.toHaveProperty('disabled');
       expect(update.$set).not.toHaveProperty('status');
       expect(update.$set).not.toHaveProperty('type');
-      expect(categoryIntegrity.withIntegrityMutation).toHaveBeenCalledTimes(1);
+      expect(
+        categoryIntegrity.withIntegrityMutationWithTx,
+      ).toHaveBeenCalledTimes(1);
     });
 
     it('findAll > given a live brand whose Involve id moved > then retargets tracking on that card and does not insert a second brand', async () => {

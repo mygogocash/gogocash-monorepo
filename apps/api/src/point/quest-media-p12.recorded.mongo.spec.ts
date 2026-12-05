@@ -546,11 +546,9 @@ describeLocalMongo(
         storedMedia,
       );
       writer = new QuestMediaWriteService(
-        commands,
-        questModel,
         storedMedia,
         cleanup,
-        new MongoQuestMediaWriteAdapter(commands),
+        new MongoQuestMediaWriteAdapter(commands, questModel),
       );
       qa = new QuestMediaQaService(commands, questModel, cleanups, cleanup);
     }

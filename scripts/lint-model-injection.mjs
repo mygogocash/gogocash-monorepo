@@ -247,6 +247,10 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // #6403 Part 13a-1
   'point/quest-task-catalog.service.ts',
   'point/quest-task-insights.service.ts',
+  // #6403 Part 12b-2: one file. The quest media writer reads and writes the
+  // command journal and the quest only through QuestMediaWritePort; the
+  // quest commit runs on the caller's transaction token.
+  'point/quest-media-write.service.ts',
   // #6403 Part 9a: one file. Quest-task awards read and write only through
   // QuestTaskAwardsPort. The rest of quest-task-engine/ has not moved, and
   // quest-referral-earnings.service.ts stays founder-locked.
@@ -408,6 +412,12 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // change runs on TransactionPort.run. The change's activity row is the one
   // named exception below.
   'admin/roles',
+  // #6402 Part 18b: the admin scope folder. AdminScopeService reads and seeds
+  // the admin regions and reads the stored scope of the admin a token names
+  // only through AdminScopePort; only the adapter holds the AdminRegion and
+  // UserAdmin models (AdminScopeModule still exports them for the countries
+  // adapter). No named exception.
+  'admin/scope',
   // #6403 Part 4: one file. Registration reads and writes go through
   // AccountRegistrationPort. User stays for the referral helpers, and the
   // compensating path still reads 11000 (the exceptions below). The rest of

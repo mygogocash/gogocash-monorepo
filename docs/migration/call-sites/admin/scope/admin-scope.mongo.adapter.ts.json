@@ -1,9 +1,9 @@
 {
-  "file": "admin/scope/admin-scope.service.ts",
+  "file": "admin/scope/admin-scope.mongo.adapter.ts",
   "module": "admin/scope",
   "calls": 3,
   "inTransaction": 0,
-  "moved": false,
+  "moved": true,
   "locked": false,
   "models": [
     {
