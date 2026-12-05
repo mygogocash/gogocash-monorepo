@@ -9,6 +9,7 @@ import {
   type PurchaseAmountFreeze,
   type PurchaseCompletion,
   type PurchaseHold,
+  type PurchaseReversalClaim,
 } from './legacy-purchase.port';
 
 /** #5602: the member row the hold reads, as the admin credits read it. */
@@ -31,15 +32,17 @@ export interface ConversionStateModel {
 }
 
 /**
- * `LegacyPurchasePort` on MongoDB (#6403 Part 15a). Each method is the
- * `findById`, `findOne` or `updateOne` the legacy purchase writer sent before
- * the move, with the same filter, update, projection and `.lean()`, on the
- * same Mongoose models, so the schema's casts and `updatedAt` stamp are
- * unchanged. A store error is rethrown.
+ * `LegacyPurchasePort` on MongoDB (#6403 Parts 15a and 15b). Each method is
+ * the `findById`, `findOne` or `updateOne` the legacy purchase writer or its
+ * reversal sent before the move, with the same filter, update, projection and
+ * `.lean()`, on the same Mongoose models, so the schema's casts and
+ * `updatedAt` stamp are unchanged. A store error is rethrown.
  *
- * Its callers, the tasks and daily points adapters, hand the writer the
+ * The writer's callers, the tasks and daily points adapters, hand it the
  * Conversion and User models they hold (the daily points adapter is
- * founder-locked), and the writer wraps them here. Nest does not construct it.
+ * founder-locked), and the writer wraps them here; the reversal wraps the
+ * Conversion model its caller hands it the same way. Nest does not construct
+ * it.
  */
 export class MongoLegacyPurchaseAdapter extends LegacyPurchasePort {
   constructor(
@@ -142,5 +145,30 @@ export class MongoLegacyPurchaseAdapter extends LegacyPurchasePort {
     plan: ReferralSweepPlan,
   ): Promise<void> {
     await this.conversionModel.updateOne({ _id: id }, plan);
+  }
+
+  async claimReversal(
+    claim: PurchaseReversalClaim,
+  ): Promise<'claimed' | 'lost'> {
+    const result = await this.conversionModel.updateOne(
+      {
+        _id: claim.id,
+        legacy_point_reconciliation_status: 'completed',
+        add_point: true,
+        conversion_status: claim.conversionStatus,
+        legacy_point_amount: claim.amount,
+        legacy_point_payout_key: claim.payoutKey,
+      },
+      {
+        $set: {
+          legacy_point_reconciliation_status: 'quarantined',
+          legacy_point_reversal_key: claim.reversalKey,
+          legacy_point_reversed_at: claim.reversedAt,
+        },
+      },
+    );
+    // Main read `matchedCount === 0` as the lost claim; an answer without a
+    // count was taken as a match, and still is.
+    return result.matchedCount === 0 ? 'lost' : 'claimed';
   }
 }

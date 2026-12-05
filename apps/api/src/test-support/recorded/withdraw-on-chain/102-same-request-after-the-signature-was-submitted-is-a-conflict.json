@@ -1,0 +1,56 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/signature",
+    "body": {
+      "userid": "64054a00000000000000000c",
+      "userAddress": "0xacacacacacacacacacacacacacacacacacacacac",
+      "totalCashbackAmount": "12.5",
+      "conversionIdHashes": [
+        "1001",
+        "1002"
+      ],
+      "expireAt": "4098408420",
+      "chain": 42220
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "151",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"97-uHTcAXefbdL3IaVnryKW12E4NlI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This withdrawal authorization is no longer reusable.",
+      "timestamp": "2099-11-15T06:42:00.000Z",
+      "path": "/withdraw/signature"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64054a00000000000000000c\"}},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64054a00000000000000000c\"},\"idempotency_key\":{\"$eq\":\"signature:9fa0515170d7b96f3ce98046f44d9e1c61a08be74fcf701e2cd47e2dbbbd441e\",\"$type\":\"string\"}},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64054a00000000000000000c\"},\"method\":\"on_chain_signature\",\"status\":\"pending\",\"authorization_expires_at\":{\"$lte\":{\"$date\":\"2099-11-15T06:32:00.000Z\"}}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0}}",
+      "findAndModify users {\"findAndModify\":\"users\",\"query\":{\"_id\":{\"$oid\":\"64054a00000000000000000c\"},\"wallet_frozen\":{\"$ne\":true},\"merged_into_user_id\":null},\"remove\":false,\"new\":false,\"upsert\":false,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T06:42:00.000Z\"}},\"$inc\":{\"withdraw_lock_seq\":1}},\"autocommit\":false,\"startTransaction\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64054a00000000000000000c\"},\"idempotency_key\":\"signature:9fa0515170d7b96f3ce98046f44d9e1c61a08be74fcf701e2cd47e2dbbbd441e\"},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "abortTransaction"
+    ],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/signature -> 409: This withdrawal authorization is no longer reusable.",
+          "ConflictException: This withdrawal authorization is no longer reusable."
+        ]
+      }
+    ],
+    "balanceGate": [],
+    "chain": [],
+    "outside": []
+  }
+}

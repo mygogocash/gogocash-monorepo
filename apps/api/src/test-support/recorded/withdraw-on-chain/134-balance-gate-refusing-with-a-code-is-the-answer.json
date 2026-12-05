@@ -1,0 +1,91 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/signature",
+    "body": {
+      "userid": "64054a000000000000000001",
+      "userAddress": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+      "totalCashbackAmount": "12.5",
+      "conversionIdHashes": [
+        "1001",
+        "1002"
+      ],
+      "expireAt": "4098410340",
+      "chain": 42220
+    }
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "content-length": "121",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"79-Dn96ywMaG6zzmbH0EatNwp3/g60\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 503,
+      "message": "Rates are unavailable.",
+      "timestamp": "2099-11-15T07:14:00.000Z",
+      "path": "/withdraw/signature"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64054a000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64054a000000000000000001\"},\"idempotency_key\":{\"$eq\":\"signature:f282ddd12eceecd168f2afd390036bed17954a535e8f7df1f78d2ccaf7852e3c\",\"$type\":\"string\"}},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64054a000000000000000001\"},\"method\":\"on_chain_signature\",\"status\":\"pending\",\"authorization_expires_at\":{\"$lte\":{\"$date\":\"2099-11-15T07:04:00.000Z\"}}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0}}",
+      "findAndModify users {\"findAndModify\":\"users\",\"query\":{\"_id\":{\"$oid\":\"64054a000000000000000001\"},\"wallet_frozen\":{\"$ne\":true},\"merged_into_user_id\":null},\"remove\":false,\"new\":false,\"upsert\":false,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T07:14:00.000Z\"}},\"$inc\":{\"withdraw_lock_seq\":1}},\"autocommit\":false,\"startTransaction\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64054a000000000000000001\"},\"idempotency_key\":\"signature:f282ddd12eceecd168f2afd390036bed17954a535e8f7df1f78d2ccaf7852e3c\"},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64054a000000000000000001\"},\"authorization_slot_active\":true},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "abortTransaction"
+    ],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/signature -> 503: Rates are unavailable.",
+          "HttpException: Rates are unavailable."
+        ]
+      }
+    ],
+    "balanceGate": [
+      [
+        "checkWithdraw",
+        "64054a000000000000000001",
+        {
+          "scope": {
+            "kind": "hq"
+          },
+          "countrySet": "all"
+        },
+        [
+          "warmInto"
+        ]
+      ],
+      [
+        "checkWithdraw",
+        "64054a000000000000000001",
+        {
+          "scope": {
+            "kind": "hq"
+          },
+          "countrySet": "all"
+        },
+        [
+          "cacheOnly"
+        ]
+      ]
+    ],
+    "chain": [
+      [
+        "getConversionIdsWithdrawedByUserId",
+        "64054a000000000000000001",
+        42220,
+        true
+      ]
+    ],
+    "outside": []
+  }
+}

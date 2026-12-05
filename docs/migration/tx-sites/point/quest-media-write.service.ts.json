@@ -8,14 +8,13 @@
       "enclosing": "QuestMediaWriteService.execute",
       "via": "(session work) input.commitFence",
       "ordinal": 1,
-      "models": [
-        "questModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
+        "mongoTokenFor",
         "this.commitQuest"
       ],
-      "unresolved": false
+      "unresolved": true
     }
   ]
 }

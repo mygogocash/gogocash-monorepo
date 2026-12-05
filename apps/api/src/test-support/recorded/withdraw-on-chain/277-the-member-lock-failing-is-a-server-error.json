@@ -1,0 +1,69 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw",
+    "headers": {
+      "idempotency-key": "k-277"
+    },
+    "body": {
+      "conversion_ids": [
+        1001,
+        1002
+      ],
+      "amount_net": 12.5,
+      "chain": 42220,
+      "currency": "USDT"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "110",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"6e-HFNFa6Fz3vEkgr+wUjzZomavO8Q\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-11-15T09:37:00.000Z",
+      "path": "/withdraw"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64054a000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64054a000000000000000001\"}},\"projection\":{\"_id\":1,\"merged_into_user_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"idempotency_key\":{\"$eq\":\"k-277\",\"$type\":\"string\"},\"user_id\":{\"$oid\":\"64054a000000000000000001\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64054a000000000000000001\"},\"authorization_slot_active\":true,\"authorization_state\":{\"$in\":[\"issued\",\"expired_unverified\",\"executed_unclaimed\"]},\"status\":\"pending\"},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "balanceGate": [
+      [
+        "checkWithdraw",
+        "64054a000000000000000001",
+        {
+          "scope": {
+            "kind": "hq"
+          },
+          "countrySet": "all"
+        },
+        [
+          "warmInto"
+        ]
+      ]
+    ],
+    "chain": [],
+    "outside": []
+  }
+}

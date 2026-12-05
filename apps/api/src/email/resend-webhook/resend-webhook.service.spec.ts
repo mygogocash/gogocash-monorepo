@@ -117,9 +117,9 @@ function build(
       inbox as never,
       notification as never,
       ops as never,
+      users as never,
     ),
     resend,
-    users as never,
   );
   return { service, notification, ops, inbox, users };
 }
