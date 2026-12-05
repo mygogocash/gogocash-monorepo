@@ -169,11 +169,13 @@ describe('postback duplicate vendor-id credit (#2066)', () => {
       };
       const realLifecycle = new QuestConversionLifecycleService(
         { collection: jest.fn() } as never,
-        lifecycleConversions as never,
-        new MongoConversionLifecycleAdapter(lifecycleConversions as never),
-        { create: jest.fn() } as never,
-        quarantine as never,
-        { create: jest.fn() } as never,
+        new MongoConversionLifecycleAdapter(
+          lifecycleConversions as never,
+          { create: jest.fn() } as never,
+          quarantine as never,
+          { create: jest.fn() } as never,
+          { collection: jest.fn() } as never,
+        ),
         { durableJournalRequired: jest.fn().mockResolvedValue(false) } as never,
         {} as never,
       );

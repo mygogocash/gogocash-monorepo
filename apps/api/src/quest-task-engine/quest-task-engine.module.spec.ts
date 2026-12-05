@@ -8,7 +8,7 @@ import {
   SELF_DECLARED_DEPS_METADATA,
 } from '@nestjs/common/constants';
 import { JwtModule } from '@nestjs/jwt';
-import { getModelToken } from '@nestjs/mongoose';
+import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 import { TransactionPort } from 'src/data-access/transaction.port';
@@ -31,7 +31,9 @@ import { QuestTaskEngineModule } from './quest-task-engine.module';
 import { QuestTaskStateInspectorService } from './quest-task-state-inspector.service';
 import { QuestTaskTransactionService } from './quest-task-transaction.service';
 import { QuestAccountTransition } from './schemas/quest-account-transition.schema';
+import { QuestConversionQuarantine } from './schemas/quest-conversion-quarantine.schema';
 import { QuestConversionTransition } from './schemas/quest-conversion-transition.schema';
+import { QuestOutbox } from './schemas/quest-outbox.schema';
 import { QuestSourceConfigFence } from './schemas/quest-source-config-fence.schema';
 import { QuestTaskProgress } from './schemas/quest-task-progress.schema';
 
@@ -158,8 +160,8 @@ describe('QuestTaskEngineModule config fence wiring', () => {
   });
 });
 
-describe('QuestTaskEngineModule conversion lifecycle wiring (#6403 Part 9b, PR B)', () => {
-  it('provides the Mongo lifecycle adapter over the Conversion model', () => {
+describe('QuestTaskEngineModule conversion lifecycle wiring (#6403 Part 9b)', () => {
+  it('provides the Mongo lifecycle adapter over the conversion, journal and quarantine models and the connection', () => {
     const providers: unknown[] = Reflect.getMetadata(
       MODULE_METADATA.PROVIDERS,
       QuestTaskEngineModule,
@@ -170,25 +172,29 @@ describe('QuestTaskEngineModule conversion lifecycle wiring (#6403 Part 9b, PR B
     });
     expect(declaredDependencies(MongoConversionLifecycleAdapter)).toEqual([
       { index: 0, param: getModelToken(Conversion.name) },
+      { index: 1, param: getModelToken(QuestConversionTransition.name) },
+      { index: 2, param: getModelToken(QuestConversionQuarantine.name) },
+      { index: 3, param: getModelToken(QuestOutbox.name) },
+      { index: 4, param: getConnectionToken() },
     ]);
   });
 
-  it('requires the lifecycle port in the service, right after the Conversion model', () => {
+  it('requires the lifecycle port in the service, right after the connection, and no model', () => {
     const paramtypes: unknown[] = Reflect.getMetadata(
       'design:paramtypes',
       QuestConversionLifecycleService,
     );
-    expect(paramtypes[2]).toBe(ConversionLifecyclePort);
-    expect(
-      declaredDependencies(QuestConversionLifecycleService).map(
-        ({ index }) => index,
-      ),
-    ).not.toContain(2);
+    expect(paramtypes[1]).toBe(ConversionLifecyclePort);
+    // #6403 Part 9b, remainder: the connection is the service's only
+    // injected token; it still opens the lifecycle transaction.
+    expect(declaredDependencies(QuestConversionLifecycleService)).toEqual([
+      { index: 0, param: getConnectionToken() },
+    ]);
     expect(
       Reflect.getMetadata(
         OPTIONAL_DEPS_METADATA,
         QuestConversionLifecycleService,
       ) ?? [],
-    ).not.toContain(2);
+    ).not.toContain(1);
   });
 });
