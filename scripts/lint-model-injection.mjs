@@ -406,6 +406,12 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // change runs on TransactionPort.run. The change's activity row is the one
   // named exception below.
   'admin/roles',
+  // #6402 Part 18b: the admin scope folder. AdminScopeService reads and seeds
+  // the admin regions and reads the stored scope of the admin a token names
+  // only through AdminScopePort; only the adapter holds the AdminRegion and
+  // UserAdmin models (AdminScopeModule still exports them for the countries
+  // adapter). No named exception.
+  'admin/scope',
   // #6403 Part 4: one file. Registration reads and writes go through
   // AccountRegistrationPort. User stays for the referral helpers, and the
   // compensating path still reads 11000 (the exceptions below). The rest of
@@ -414,6 +420,9 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // #6403 Part 3 PR B, slice A: the source fence and config inspection.
   'quest-task-engine/quest-revision-fence.service.ts',
   'quest-task-engine/quest-task-state-inspector.service.ts',
+  // #6403 Part 3c-1, slice C: the outbox drain. The award inside its
+  // transaction still takes the native session (the exception below).
+  'quest-task-engine/quest-outbox-consumer.service.ts',
   // #6403 Part 6: the provisional-score engine. Quest, Conversion, Point and
   // Offer are owned by other modules and injected only inside the engine
   // adapter. The read service, the worker and the prize confirmation stay
@@ -434,9 +443,10 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'quest-provisional-score/quest-provisional-score.coordinator.ts',
   'quest-provisional-score/quest-provisional-score.worker.ts',
   // #6403 Part 7: the operator evidence reads. Part 7b-1 moved the quest
-  // reads and the window conversion scan onto the same port. The journal,
-  // cursor, canary write and remaining reconciliation slices still use the
-  // named exceptions below.
+  // reads and the window conversion scan onto the same port, and Part 7b-2
+  // the score state reads and the legacy canary event and state seed. The
+  // journal, cursor and remaining reconciliation slices still use the named
+  // exceptions below.
   'quest-provisional-score/quest-provisional-score.operator-runtime.ts',
   // #6402 Part 17: one file and one folder. The admin invite and password
   // reset service reads and writes the admin accounts, the invite and reset
@@ -555,24 +565,6 @@ export const EXCEPTIONS = Object.freeze([
     why: "Chat context reads a member's withdrawal card. Withdraw moves behind the layer in #6405.",
   },
   {
-    file: 'support-inbox/support-chat.service.ts',
-    call: '@InjectModel(User.name)',
-    ticket: '#6399',
-    why: 'Member chat reads the signed-in member. User moves behind the layer in #6399.',
-  },
-  {
-    file: 'support-inbox/support-inbox-notes.service.ts',
-    call: '@InjectModel(User.name)',
-    ticket: '#6399',
-    why: "Member notes check the member against the admin's markets in the users query. User moves behind the layer in #6399. Notes and saved replies are already behind SupportInboxNotesPort.",
-  },
-  {
-    file: 'support-inbox/support-inbox.service.ts',
-    call: '@InjectModel(User.name)',
-    ticket: '#6399',
-    why: "The inbox still reads the member's country for a chat's snapshot and the member a LINE id names for the auto-link (the market scope moved behind the layer in #6468 Part 8). User moves behind the layer in #6399.",
-  },
-  {
     file: 'support-inbox/support-inbox.service.ts',
     call: '@InjectModel(Conversion.name)',
     ticket: '#6466',
@@ -607,12 +599,6 @@ export const EXCEPTIONS = Object.freeze([
     call: '@InjectModel(CampaignInboxCursor.name)',
     ticket: '#6400',
     why: 'Retention still deletes old campaign inbox cursors. CampaignInboxCursor stays until #6400.',
-  },
-  {
-    file: 'support-inbox/support-wake-push.ts',
-    call: '@InjectModel(User.name)',
-    ticket: '#6399',
-    why: 'The wake push still reads the member it notifies. User moves behind the layer in #6399.',
   },
   {
     file: 'tasks/legacy-reward-manifest-resolution.mongo.ts',
@@ -661,18 +647,6 @@ export const EXCEPTIONS = Object.freeze([
     call: 'mongoSessionOf(tx)',
     ticket: '#6402',
     why: 'The draft and publish writes append their audit row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the same transaction. The admin activity module moves behind the layer in #6402.',
-  },
-  {
-    file: 'product-access/product-access.service.ts',
-    call: '@InjectModel(User.name)',
-    ticket: '#6399',
-    why: 'find (the grants list and the country member filter), countDocuments (how many listed members are in the admin countries) and exists (the member must be in those countries) stay on User until the user module moves (#6399).',
-  },
-  {
-    file: 'product-access/product-access-summary.service.ts',
-    call: '@InjectModel(User.name)',
-    ticket: '#6399',
-    why: 'The reach summary aggregates User by market until the user module moves (#6399).',
   },
   // #6466 Part 4. The Parts named are those of the #6466 Plan (comment 6936836884).
   {
@@ -838,6 +812,12 @@ export const EXCEPTIONS = Object.freeze([
     ticket: '#6403',
     why: 'The revision fence and the PointModule config mutation callback still accept the same native session. The callback must commit or roll back with the inspection, as in the PR A recordings.',
   },
+  {
+    file: 'quest-task-engine/quest-outbox-consumer.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6403',
+    why: 'QuestTaskProgressService.applyOutboxInSession still writes the award through the native session. The award and the completion must commit or roll back together, as in the quest-outbox-consumer-p3 recordings.',
+  },
   // #6403 Part 5
   {
     file: 'quest-provisional-score/quest-provisional-score.worker.ts',
@@ -858,18 +838,6 @@ export const EXCEPTIONS = Object.freeze([
     call: 'getConnectionToken()',
     ticket: '#6403',
     why: 'The operator CLI still opens and ends its own MongoDB sessions through the exported context.',
-  },
-  {
-    file: 'quest-provisional-score/quest-provisional-score.operator-runtime.ts',
-    call: '@InjectModel(QuestConversionScoreEvent.name)',
-    ticket: '#6403',
-    why: 'The legacy canary event seed stays with the operator writes until their own slice.',
-  },
-  {
-    file: 'quest-provisional-score/quest-provisional-score.operator-runtime.ts',
-    call: '@InjectModel(QuestConversionScoreState.name)',
-    ticket: '#6403',
-    why: 'Candidate state queries and the legacy canary state seed stay with the candidate and write slices.',
   },
   {
     file: 'email/resend-webhook/resend-webhook.service.ts',

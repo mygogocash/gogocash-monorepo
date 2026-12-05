@@ -16,13 +16,17 @@ export const OPERATOR_EVIDENCE_COLLECTIONS = {
   offers: 'offers',
   projections: 'quest_user_score_projections',
   quests: 'quests',
+  states: 'quest_conversion_score_states',
+  events: 'quest_conversion_score_events',
 } as const;
 
 export type EvidenceCollection = keyof typeof OPERATOR_EVIDENCE_COLLECTIONS;
 type MoneyEvidenceCollection = Exclude<
   EvidenceCollection,
-  'offers' | 'projections' | 'quests'
+  'offers' | 'projections' | 'quests' | 'states' | 'events'
 >;
+/** The two collections a legacy canary seed writes. */
+export type SeedCollection = 'states' | 'events';
 type Row = Record<string, unknown>;
 type Fixtures = Partial<Record<EvidenceCollection, Row[]>>;
 
@@ -40,6 +44,20 @@ export interface OperatorEvidenceHarness {
   ): Promise<void>;
   brokenPort(): QuestProvisionalScoreOperatorPort;
   isStoreFailure(error: unknown): boolean;
+  /**
+   * Run `write` in one transaction of the store, then commit it or abort it.
+   * When `write` throws, the transaction is aborted and the error rethrown.
+   */
+  transaction(
+    write: (tx: TransactionToken) => Promise<void>,
+    end: 'commit' | 'abort',
+  ): Promise<void>;
+  /** Every committed row of a seed collection, as stored. */
+  stored(collection: SeedCollection): Promise<Row[]>;
+  /** The store refused a write on that collection's unique key. */
+  isDuplicate(error: unknown, collection: SeedCollection): boolean;
+  /** The schema refused the row before any write. */
+  isRefusedRow(error: unknown): boolean;
 }
 
 const id = (value: number) =>
@@ -131,6 +149,79 @@ function windowConversion(value: number, conversionAt: unknown, extra = {}) {
     ...extra,
   };
 }
+
+function scoreState(value: number, extra: Row = {}): Row {
+  return {
+    _id: id(value),
+    quest_id: quest,
+    projection_version: version,
+    conversion_id: id(500 + value),
+    user_id: user,
+    score_active: true,
+    source_payload_hash: `fixture-source-${value}`,
+    frozen_score: value,
+    ...extra,
+  };
+}
+
+const observedAt = new Date('2026-07-03T04:05:06Z');
+
+/** A legacy canary seed in the shape `buildQuestScoreLegacyCanarySeed` gives. */
+export function canarySeed(eventKey: string, conversionId: Types.ObjectId) {
+  const shared = {
+    quest_id: quest,
+    conversion_id: conversionId,
+    canonical_provider_identity: 'involve:fixture-conversion',
+    user_id: user,
+    projection_version: version,
+    status: 'pending',
+    classification: 'eligible',
+    reason: 'operator_canary_legacy_seed',
+    frozen_score: 44,
+    epoch: 1,
+    fx_currency: 'THB',
+    fx_rate_to_thb: 1,
+    fx_source: 'legacy_purchase_point',
+    fx_as_of: at,
+    source_payload_hash: 'fixture-seed-source',
+    score_input_hash: 'fixture-seed-input',
+    score_conversion_at: at,
+  };
+  return {
+    event: {
+      event_key: eventKey,
+      ...shared,
+      delta: 44,
+      observed_at: observedAt,
+      event_kind: 'operator_canary_seed',
+    } as Row,
+    state: {
+      ...shared,
+      score_active: true,
+      merchant_id: 142,
+      last_observed_at: observedAt,
+    } as Row,
+  };
+}
+
+/** A row as `create` stores it: a new id, both timestamps at one instant, version key 0. */
+function expectCreated(row: Row, fields: Row): void {
+  expect(row).toStrictEqual({
+    ...fields,
+    _id: expect.any(Types.ObjectId),
+    createdAt: expect.any(Date),
+    updatedAt: expect.any(Date),
+    __v: 0,
+  });
+  expect((row.updatedAt as Date).getTime()).toBe(
+    (row.createdAt as Date).getTime(),
+  );
+}
+
+const byId = (rows: Row[]) =>
+  [...rows].sort((left, right) =>
+    String(left._id).localeCompare(String(right._id)),
+  );
 
 function rankedRow(member: Types.ObjectId, score: number) {
   return {
@@ -514,6 +605,236 @@ export function describeOperatorEvidenceContract(
       expect(await port.readWindowConversions(conversionWindow)).toEqual([]);
     });
 
+    it('reads the source hash of every state of the quest at its version, as stored', async () => {
+      const hashed = scoreState(110);
+      const unhashed = scoreState(111);
+      delete unhashed.source_payload_hash;
+      const numeric = scoreState(112, { source_payload_hash: 7 });
+      await store.seed({
+        states: [
+          scoreState(113, { quest_id: id(21) }),
+          numeric,
+          scoreState(114, { projection_version: version + 1 }),
+          hashed,
+          unhashed,
+        ],
+      });
+
+      const rows = await store
+        .port()
+        .readScoreStateSourceHashes(quest, version);
+      expectPlainRow(rows);
+      expect(byId(rows)).toStrictEqual(
+        [hashed, unhashed, numeric].map((row) => {
+          const picked: Row = {
+            _id: row._id,
+            conversion_id: row.conversion_id,
+          };
+          if ('source_payload_hash' in row)
+            picked.source_payload_hash = row.source_payload_hash;
+          return picked;
+        }),
+      );
+    });
+
+    it('reads the activity of the listed conversions only, as stored', async () => {
+      const active = scoreState(120);
+      const textFlag = scoreState(121, { score_active: 'true' });
+      const inactive = scoreState(122, { score_active: false });
+      await store.seed({
+        states: [
+          inactive,
+          scoreState(123, {
+            quest_id: id(21),
+            conversion_id: active.conversion_id,
+          }),
+          textFlag,
+          scoreState(124, {
+            projection_version: version + 1,
+            conversion_id: active.conversion_id,
+          }),
+          active,
+        ],
+      });
+
+      const port = store.port();
+      const rows = await port.readScoreStateActivity(quest, version, [
+        textFlag.conversion_id as Types.ObjectId,
+        id(599),
+        active.conversion_id as Types.ObjectId,
+      ]);
+      expectPlainRow(rows);
+      expect(byId(rows)).toStrictEqual(
+        [active, textFlag].map((row) => ({
+          _id: row._id,
+          conversion_id: row.conversion_id,
+          score_active: row.score_active,
+        })),
+      );
+      expect(await port.readScoreStateActivity(quest, version, [])).toEqual([]);
+    });
+
+    it('inserts the event then the state of a legacy canary seed with the schema casts and timestamps', async () => {
+      const seed = canarySeed('fixture-event-1', conversion);
+      const port = store.port();
+      await store.transaction(
+        (tx) =>
+          port.insertLegacyCanarySeed(
+            {
+              event: {
+                ...seed.event,
+                user_id: user.toHexString(),
+                unlisted_field: 'dropped',
+              },
+              state: {
+                ...seed.state,
+                user_id: user.toHexString(),
+                unlisted_field: 'dropped',
+              },
+            },
+            tx,
+          ),
+        'commit',
+      );
+
+      const events = await store.stored('events');
+      const states = await store.stored('states');
+      expect(events).toHaveLength(1);
+      expect(states).toHaveLength(1);
+      expectCreated(events[0], seed.event);
+      expectCreated(states[0], seed.state);
+    });
+
+    it('lands the seed in the caller transaction and leaves the abort to the caller', async () => {
+      const seed = canarySeed('fixture-event-2', conversion);
+      const port = store.port();
+      await store.transaction(async (tx) => {
+        await port.insertLegacyCanarySeed(seed, tx);
+        expect(
+          await port.readScoreStateSourceHashes(quest, version, tx),
+        ).toStrictEqual([
+          {
+            _id: expect.any(Types.ObjectId),
+            conversion_id: conversion,
+            source_payload_hash: 'fixture-seed-source',
+          },
+        ]);
+        expect(
+          await port.readScoreStateActivity(quest, version, [conversion], tx),
+        ).toStrictEqual([
+          {
+            _id: expect.any(Types.ObjectId),
+            conversion_id: conversion,
+            score_active: true,
+          },
+        ]);
+      }, 'abort');
+
+      expect(await store.stored('events')).toEqual([]);
+      expect(await store.stored('states')).toEqual([]);
+      expect(await port.readScoreStateSourceHashes(quest, version)).toEqual([]);
+      expect(
+        await port.readScoreStateActivity(quest, version, [conversion]),
+      ).toEqual([]);
+    });
+
+    it('refuses the same seed a second time and keeps one event and one state', async () => {
+      const seed = canarySeed('fixture-event-3', conversion);
+      const port = store.port();
+      await store.transaction(
+        (tx) => port.insertLegacyCanarySeed(seed, tx),
+        'commit',
+      );
+      const [event] = await store.stored('events');
+      const [state] = await store.stored('states');
+
+      let refusal: unknown;
+      await store
+        .transaction((tx) => port.insertLegacyCanarySeed(seed, tx), 'commit')
+        .catch((error: unknown) => {
+          refusal = error;
+        });
+      expect(store.isDuplicate(refusal, 'events')).toBe(true);
+      expect(await store.stored('events')).toStrictEqual([event]);
+      expect(await store.stored('states')).toStrictEqual([state]);
+    });
+
+    it('refuses a seed whose conversion already has a state and rolls its event back', async () => {
+      const existing = scoreState(130, { conversion_id: conversion });
+      await store.seed({ states: [existing] });
+      const port = store.port();
+
+      let refusal: unknown;
+      await store
+        .transaction(
+          (tx) =>
+            port.insertLegacyCanarySeed(
+              canarySeed('fixture-event-4', conversion),
+              tx,
+            ),
+          'commit',
+        )
+        .catch((error: unknown) => {
+          refusal = error;
+        });
+      expect(store.isDuplicate(refusal, 'states')).toBe(true);
+      expect(await store.stored('events')).toEqual([]);
+      expect(await store.stored('states')).toStrictEqual([existing]);
+    });
+
+    it('writes the event before the state, so a taken event key is the refusal', async () => {
+      const port = store.port();
+      const first = canarySeed('fixture-event-5', conversion);
+      await store.transaction(
+        (tx) => port.insertLegacyCanarySeed(first, tx),
+        'commit',
+      );
+
+      let refusal: unknown;
+      await store
+        .transaction(
+          (tx) =>
+            port.insertLegacyCanarySeed(
+              canarySeed('fixture-event-5', conversion),
+              tx,
+            ),
+          'commit',
+        )
+        .catch((error: unknown) => {
+          refusal = error;
+        });
+      expect(store.isDuplicate(refusal, 'events')).toBe(true);
+      expect(store.isDuplicate(refusal, 'states')).toBe(false);
+    });
+
+    it.each([
+      ['an event without its required fx date', 'event', 'fx_as_of', undefined],
+      ['a state with a negative frozen score', 'state', 'frozen_score', -1],
+    ] as const)(
+      'refuses %s and writes neither row',
+      async (_name, row, field, value) => {
+        const seed = canarySeed('fixture-event-6', conversion);
+        const refused = { ...seed[row] };
+        if (value === undefined) delete refused[field];
+        else refused[field] = value;
+        const port = store.port();
+
+        let refusal: unknown;
+        await store
+          .transaction(
+            (tx) =>
+              port.insertLegacyCanarySeed({ ...seed, [row]: refused }, tx),
+            'commit',
+          )
+          .catch((error: unknown) => {
+            refusal = error;
+          });
+        expect(store.isRefusedRow(refusal)).toBe(true);
+        expect(await store.stored('events')).toEqual([]);
+        expect(await store.stored('states')).toEqual([]);
+      },
+    );
+
     const moneyCollections: MoneyEvidenceCollection[] = [
       'users',
       'conversions',
@@ -551,6 +872,10 @@ export function describeOperatorEvidenceContract(
       quest: (port: QuestProvisionalScoreOperatorPort) => port.readQuest(quest),
       conversions: (port: QuestProvisionalScoreOperatorPort) =>
         port.readWindowConversions(conversionWindow),
+      'state hashes': (port: QuestProvisionalScoreOperatorPort) =>
+        port.readScoreStateSourceHashes(quest, version),
+      'state activity': (port: QuestProvisionalScoreOperatorPort) =>
+        port.readScoreStateActivity(quest, version, [conversion]),
     };
 
     it.each(Object.entries(failingReads))(
@@ -561,5 +886,22 @@ export function describeOperatorEvidenceContract(
         ).resolves.toBe(true);
       },
     );
+
+    it('propagates the canary seed write failure', async () => {
+      const broken = store.brokenPort();
+      await expect(
+        store
+          .transaction(
+            (tx) =>
+              broken.insertLegacyCanarySeed(
+                canarySeed('fixture-event-7', conversion),
+                tx,
+              ),
+            'commit',
+          )
+          .catch(store.isStoreFailure),
+      ).resolves.toBe(true);
+      expect(await store.stored('events')).toEqual([]);
+    });
   });
 }

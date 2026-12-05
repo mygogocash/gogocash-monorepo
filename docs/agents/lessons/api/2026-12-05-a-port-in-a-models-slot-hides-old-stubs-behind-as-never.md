@@ -1,0 +1,5 @@
+# A port in a model's constructor slot hides old stubs behind `as never`
+
+- Lesson: When a port takes over the constructor slot a model had, `tsc` does not find the specs that still pass the old model stub, because most of them pass it `as never`. Those specs then hand the service a model where it expects the port, and they fail only at run time, or pass for the wrong reason when the stubbed method is never reached. Before running the tests, find every construction of each service (`new <Service>(` and each `Test.createTestingModule` provider list) and give the slot the adapter over the stub (`new MongoXAdapter(stub as never)`). Then the spec still checks the commands the stub receives.
+- Why: in #6468 Part 10a, PR B, `SupportInboxMemberPort` replaced `@InjectModel(User.name)` in four services. `tsc` flagged 4 constructions, but 29 needed the adapter. The others passed `as never` and compiled without an error.
+- Source: #6468 Part 10a, PR B (`apps/api/src/support-inbox/support-inbox-member.mongo.adapter.ts` and the support-inbox specs)

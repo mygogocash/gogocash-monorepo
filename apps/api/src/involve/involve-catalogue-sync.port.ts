@@ -9,7 +9,7 @@
  * is the MongoDB side, and every adapter runs
  * `involve-catalogue-sync.port.contract.ts`.
  *
- * Nothing calls the port yet. Part 10 moves `InvolveService` onto it, with the
+ * `InvolveService` sends these calls through the port since Part 10, with the
  * three integrity transactions (`findAll`, `importOfferFromFeed` and
  * `syncRecentlyUpdatedOffers`) on `withIntegrityMutationWithTx`.
  *
@@ -60,10 +60,16 @@ export type ProjectedProgrammeRow = Readonly<Record<string, unknown>>;
  * What `insertImportedOffer` did. `'exists'`: a programme of this offer id
  * was already stored, and its import fields did not change (the call is an
  * upsert, so the schema's timestamps still stamp `updatedAt`, as the same
- * call does today). `'duplicate'`: outside a run, a unique key refused the
- * insert (a rival import won the race); nothing of this call was stored.
+ * call does today). `{ outcome: 'duplicate' }`: outside a run, a unique key
+ * refused the insert (a rival import won the race); nothing of this call was
+ * stored. Its `cause` is the store's own error, the very object the store
+ * threw: a caller that finds no winning row lets it leave, as main's import
+ * does (#6465 Part 10). The caller never reads a store code from it.
  */
-export type ImportedOfferInsert = 'inserted' | 'exists' | 'duplicate';
+export type ImportedOfferInsert =
+  | 'inserted'
+  | 'exists'
+  | { readonly outcome: 'duplicate'; readonly cause: unknown };
 
 /** The managed sync update the service builds (`buildManagedAffiliateSyncUpdate`, with the intake answer). */
 export type CatalogueSyncUpdate = {
@@ -89,8 +95,8 @@ export abstract class InvolveCatalogueSyncPort {
    * fields and answers `'exists'` (the upsert still moves its `updatedAt`).
    * The stored row carries `offer_id` and
    * `fields`. Outside a run (`null`), a unique key that refuses the insert
-   * answers `'duplicate'`; inside a run it rejects with `DuplicateKeyError`
-   * and ends the run.
+   * answers `{ outcome: 'duplicate', cause }` with the store's own error;
+   * inside a run it rejects with `DuplicateKeyError` and ends the run.
    */
   abstract insertImportedOffer(
     offerId: number,

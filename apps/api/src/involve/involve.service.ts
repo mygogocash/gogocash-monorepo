@@ -60,7 +60,6 @@ import type {
   CatalogueSyncOptions,
   OfferLookupOptions,
 } from 'src/affiliate/affiliate-provider.interface';
-import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
 import {
   assertInvolveCardAllowsCashback,
   assertInvolveWrappedProgrammeAllowsCashback,
@@ -115,10 +114,12 @@ import {
 import {
   flagManualMemberRateAfterPartnerSync,
   type ManualFeeFlagInput,
-  manualFeeFlagPercent,
   mayFlagManualMemberRate,
   PROGRAM_FEE_FLAG_FIELDS,
 } from 'src/offer/program-fee-mode';
+import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
+import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import type { TransactionToken } from 'src/data-access/transaction.port';
 import { AffiliateCataloguePort } from 'src/affiliate/affiliate-catalogue.port';
 import {
   dispatchCatalogueShortListAlert,
@@ -139,6 +140,10 @@ import {
 import { offerHopPersistPort } from './involve-tracking-liveness.mongo.adapter';
 import { persistHopObservationAndMaybeHide } from './involve-tracking-liveness-persist';
 import { relinkMissingInvolveTrackingIdentities } from './involve-tracking-relink-apply';
+import {
+  InvolveCatalogueSyncPort,
+  type ImportedOfferInsert,
+} from './involve-catalogue-sync.port';
 import { isTrackingLivenessProbesEnabled } from './involve-tracking-liveness-gate';
 import { dispatchTrackingHopHiddenAlert } from 'src/ops-alert/tracking-hop-hidden-alert';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
@@ -610,6 +615,21 @@ function providerRejectionException(
  */
 export type InvolveMintOptions = { shopNowPage?: boolean };
 
+/**
+ * #6465 Part 10: the error a catalogue run leaves with. In a run the port
+ * reports a unique key that refuses a write as `DuplicateKeyError`, and
+ * `TransactionPort.run` wraps a raw one the same way (#6557). Before the
+ * move the session bridge (`withIntegrityMutation`) handed the sync the
+ * store's own error, so the cause leaves, the very object the store threw
+ * (the exception filter logs the same line). Any other error leaves as it
+ * came.
+ */
+function storeErrorOf(error: unknown): unknown {
+  return error instanceof DuplicateKeyError && error.cause !== undefined
+    ? error.cause
+    : error;
+}
+
 @Injectable()
 export class InvolveService implements OnModuleInit {
   private readonly logger = new Logger(InvolveService.name);
@@ -657,6 +677,11 @@ export class InvolveService implements OnModuleInit {
     // command on affiliate_mint_reservations goes through it. Required:
     // InvolveModule provides it.
     private readonly mintReservations: InvolveMintReservationPort,
+    // #6465 Part 10: the catalogue sync's store calls: the single-offer
+    // import, the commercial write with its identity relink and its Fee
+    // Structure read, and the tracking-hop list. Required: InvolveModule
+    // provides it.
+    private readonly catalogueSync: InvolveCatalogueSyncPort,
     @Optional() private readonly opsAlerts?: OpsAlertService,
     @Optional() private readonly mintQuota?: InvolveMintQuotaService,
     // #3112 S1: the hide audit trail. Optional only for hand-built specs.
@@ -3156,14 +3181,18 @@ export class InvolveService implements OnModuleInit {
     const manualFeeFlags: ManualFeeFlagInput[] = [];
     const persisted = await this.categoryIntegrity.withNormalWrite({
       legacy: () =>
-        this.persistInvolveCommercialData(offers, undefined, persistOptions),
+        this.persistInvolveCommercialData(offers, null, persistOptions),
       enforced: () =>
-        this.categoryIntegrity.withIntegrityMutation((session) =>
-          this.persistInvolveCommercialData(offers, session, {
-            ...persistOptions,
-            manualFeeFlags,
+        this.categoryIntegrity
+          .withIntegrityMutationWithTx((tx) =>
+            this.persistInvolveCommercialData(offers, tx, {
+              ...persistOptions,
+              manualFeeFlags,
+            }),
+          )
+          .catch((error: unknown) => {
+            throw storeErrorOf(error);
           }),
-        ),
     });
     await this.appendManualFeeFlags(manualFeeFlags);
     await this.reportHeldCurrencies(heldCurrencies);
@@ -3309,34 +3338,32 @@ export class InvolveService implements OnModuleInit {
 
     // Insert-only: `$set` is folded into `$setOnInsert`, so an upsert that
     // matches a row created since the lookup above changes nothing on it.
-    const insertOnly = {
-      $setOnInsert: { ...update.$setOnInsert, ...update.$set },
-    };
-    const insert = (session?: import('mongoose').ClientSession) =>
-      this.offerModel.updateOne(
-        { source: { $in: ['involve', null] }, offer_id: offerId },
-        insertOnly,
-        { upsert: true, ...(session ? { session } : {}) },
-      );
-    let inserted: boolean;
+    const fields = { ...update.$setOnInsert, ...update.$set };
+    let answer: ImportedOfferInsert;
     try {
-      const result = await this.categoryIntegrity.withNormalWrite({
-        legacy: () => insert(),
+      answer = await this.categoryIntegrity.withNormalWrite({
+        legacy: () =>
+          this.catalogueSync.insertImportedOffer(offerId, fields, null),
         enforced: () =>
-          this.categoryIntegrity.withIntegrityMutation((session) =>
-            insert(session),
+          this.categoryIntegrity.withIntegrityMutationWithTx((tx) =>
+            this.catalogueSync.insertImportedOffer(offerId, fields, tx),
           ),
       });
-      inserted = (result?.upsertedCount ?? 0) > 0;
     } catch (error) {
+      // In a run, a unique key that refuses the insert ends the run with
+      // `DuplicateKeyError`; its cause is the store's own error.
+      if (!(error instanceof DuplicateKeyError)) throw error;
+      answer = { outcome: 'duplicate', cause: storeErrorOf(error) };
+    }
+    if (typeof answer === 'object') {
       // Two admins importing the same offer: the unique (source, offer_id)
       // index lets exactly one insert win. The loser reports the winner's row.
-      if ((error as { code?: unknown })?.code === 11000) {
-        const winner = await this.findImportedInvolveOffer(offerId);
-        if (winner) return { outcome: 'already_in_admin', offer: winner };
-      }
-      throw error;
+      // With no winner stored, the store's own refusal leaves, as before.
+      const winner = await this.findImportedInvolveOffer(offerId);
+      if (winner) return { outcome: 'already_in_admin', offer: winner };
+      throw answer.cause;
     }
+    const inserted = answer === 'inserted';
 
     const created = await this.findImportedInvolveOffer(offerId);
     if (!created) {
@@ -3353,29 +3380,14 @@ export class InvolveService implements OnModuleInit {
   private async findImportedInvolveOffer(
     offerId: number,
   ): Promise<InvolveOfferImportResult['offer'] | null> {
-    const row = await this.offerModel
-      .findOne(
-        {
-          source: { $in: ['involve', null] },
-          $or: [{ offer_id: offerId }, { provider_offer_id: offerId }],
-        },
-        {
-          _id: 1,
-          offer_id: 1,
-          status: 1,
-          offer_name_display: 1,
-          offer_name: 1,
-          partner_display_name: 1,
-        },
-      )
-      .lean<{
-        _id: Types.ObjectId;
-        offer_id?: number;
-        status?: string | null;
-        offer_name_display?: string;
-        offer_name?: string;
-        partner_display_name?: string;
-      }>();
+    const row = (await this.catalogueSync.findImportedOffer(offerId)) as {
+      _id: unknown;
+      offer_id?: number;
+      status?: string | null;
+      offer_name_display?: string;
+      offer_name?: string;
+      partner_display_name?: string;
+    } | null;
     if (!row) return null;
     const name =
       [row.offer_name_display, row.offer_name, row.partner_display_name]
@@ -3485,18 +3497,22 @@ export class InvolveService implements OnModuleInit {
     const heldCurrencies: HeldCapCurrency[] = [];
     const persisted = await this.categoryIntegrity.withNormalWrite({
       legacy: () =>
-        this.persistInvolveCommercialData(deltaOffers, undefined, {
+        this.persistInvolveCommercialData(deltaOffers, null, {
           markMissingUnavailable: false,
           heldCurrencies,
         }),
       enforced: () =>
-        this.categoryIntegrity.withIntegrityMutation((session) =>
-          this.persistInvolveCommercialData(deltaOffers, session, {
-            markMissingUnavailable: false,
-            manualFeeFlags,
-            heldCurrencies,
+        this.categoryIntegrity
+          .withIntegrityMutationWithTx((tx) =>
+            this.persistInvolveCommercialData(deltaOffers, tx, {
+              markMissingUnavailable: false,
+              manualFeeFlags,
+              heldCurrencies,
+            }),
+          )
+          .catch((error: unknown) => {
+            throw storeErrorOf(error);
           }),
-        ),
     });
     await this.appendManualFeeFlags(manualFeeFlags);
     await this.reportHeldCurrencies(heldCurrencies);
@@ -3560,7 +3576,8 @@ export class InvolveService implements OnModuleInit {
    */
   private async persistInvolveCommercialData(
     offers: readonly Record<string, unknown>[],
-    session?: import('mongoose').ClientSession,
+    // #6465 Part 10: the integrity run's token, or null on the legacy path.
+    tx: TransactionToken | null,
     options?: {
       markMissingUnavailable?: boolean;
       /** #3112 S1: false when the read stopped before the last page. */
@@ -3603,42 +3620,43 @@ export class InvolveService implements OnModuleInit {
       feedRows.push(mapped);
     }
 
-    const catalog = await this.offerModel
-      .find({
-        source: { $in: ['involve', null] },
-        disabled: { $ne: true },
-        status: { $nin: ['pending_review', 'rejected'] },
-      })
-      .select(
-        'offer_id merchant_id offer_name preview_url tracking_link provider_offer_id provider_merchant_id partner_availability',
-      )
-      .lean<
-        Array<{
-          _id: Types.ObjectId;
-          offer_id?: number;
-          merchant_id?: number;
-          offer_name?: string;
-          preview_url?: string;
-          tracking_link?: string;
-          provider_offer_id?: number;
-          provider_merchant_id?: number;
-          partner_availability?: string;
-        }>
-      >();
+    // The catalogue is read outside the run, as before (no token).
+    const catalog = (await this.catalogueSync.listSyncCatalogue()) as Array<{
+      _id: Types.ObjectId;
+      offer_id?: number;
+      merchant_id?: number;
+      offer_name?: string;
+      preview_url?: string;
+      tracking_link?: string;
+      provider_offer_id?: number;
+      provider_merchant_id?: number;
+      partner_availability?: string;
+    }>;
 
     const claimedFeedOfferIds = await relinkMissingInvolveTrackingIdentities(
-      this.offerModel,
+      {
+        // The relink's one write, by the row's id as read, in this run.
+        updateOne: (filter, update) =>
+          this.catalogueSync.relinkTrackingIdentity(
+            filter._id,
+            update.$set as Record<string, unknown>,
+            tx,
+          ),
+      },
       catalog,
       feedRows,
       now,
-      session,
+      // No session: the writer above carries the run's token.
+      undefined,
       // A sync never revives a hidden row. The relink still repairs the link and
       // claims the id, but leaves availability alone.
       async () => false,
     );
 
     const ids: number[] = [];
-    const writeOptions = session ? { session } : {};
+    // The cap-currency guard, the hide sweep and the activity row still take
+    // a `ClientSession` (#6398, #6402): the run's own, through the bridge.
+    const session = this.sessionOf(tx);
     const syncActor = catalogueSyncActor('involve');
     const commercialSelect = [
       ...new Set([
@@ -3658,7 +3676,7 @@ export class InvolveService implements OnModuleInit {
     ].join(' ');
     // #4969: Fee Structure's fee for the Manual fee flag, once per run, and
     // only while PROGRAM_MANUAL_FEE_ENABLED=1.
-    const manualFeePercent = await manualFeeFlagPercent(this.feeRateModel);
+    const manualFeePercent = await this.catalogueSync.manualFeePercent();
     for (const mapped of feedRows) {
       const offerId = Number(mapped.offer_id);
       const built = buildManagedAffiliateSyncUpdate(
@@ -3674,17 +3692,11 @@ export class InvolveService implements OnModuleInit {
       ids.push(offerId);
       if (claimedFeedOfferIds.has(offerId)) {
         // Brand already exists; refresh commercial fields on that card only.
-        const claimedFilter: Record<string, unknown> = {
-          source: { $in: ['involve', null] },
-          $or: [{ offer_id: offerId }, { provider_offer_id: offerId }],
-        };
-        const claimedQuery = this.offerModel
-          .findOne(claimedFilter)
-          .select(commercialSelect);
-        if (session) claimedQuery.session(session);
-        const beforeClaimed = (await claimedQuery
-          .lean()
-          .exec()) as unknown as Record<string, unknown> | null;
+        const beforeClaimed = (await this.catalogueSync.readClaimedProgramme(
+          offerId,
+          commercialSelect,
+          tx ?? undefined,
+        )) as Record<string, unknown> | null;
         // #5438: a capped program keeps its currency (cap-currency-guard.ts).
         const claimedCurrency = planCapCurrencyWrite(
           guardMode,
@@ -3693,12 +3705,11 @@ export class InvolveService implements OnModuleInit {
         );
         // The write takes the row the guard read: the either-id filter can
         // match two rows, and the guard decided for this one.
-        await this.offerModel.updateOne(
-          beforeClaimed?._id == null
-            ? claimedFilter
-            : { ...claimedFilter, _id: beforeClaimed._id },
-          { $set: claimedCurrency.$set },
-          writeOptions,
+        await this.catalogueSync.writeClaimedProgramme(
+          offerId,
+          beforeClaimed?._id,
+          claimedCurrency.$set,
+          tx,
         );
         const claimedPatch = {
           ...claimedCurrency.$set,
@@ -3731,17 +3742,11 @@ export class InvolveService implements OnModuleInit {
       // (programme-intake-rules.ts). Off, or a programme already stored:
       // exactly as before. A skipped insert still refreshes a stored row.
       const intake = involveProgrammeIntake(mapped);
-      const refreshFilter: Record<string, unknown> = {
-        source: { $in: ['involve', null] },
-        offer_id: offerId,
-      };
-      const refreshQuery = this.offerModel
-        .findOne(refreshFilter)
-        .select(commercialSelect);
-      if (session) refreshQuery.session(session);
-      const beforeRefresh = (await refreshQuery
-        .lean()
-        .exec()) as unknown as Record<string, unknown> | null;
+      const beforeRefresh = (await this.catalogueSync.readRefreshProgramme(
+        offerId,
+        commercialSelect,
+        tx ?? undefined,
+      )) as Record<string, unknown> | null;
       // #5438: a capped program keeps its currency (cap-currency-guard.ts).
       const refreshCurrency = planCapCurrencyWrite(
         guardMode,
@@ -3752,13 +3757,14 @@ export class InvolveService implements OnModuleInit {
         withCapCurrencyPlan(update, refreshCurrency),
         intake,
       );
-      const written = await this.offerModel.updateOne(
-        refreshFilter,
+      const written = await this.catalogueSync.refreshProgramme(
+        offerId,
         intakeUpdate,
-        { upsert: intake.insert, ...writeOptions },
+        intake.insert,
+        tx,
       );
       // #3982: refresh of a stored programme — record commercial before/after.
-      if (beforeRefresh && written.upsertedId == null) {
+      if (beforeRefresh && written.insertedId == null) {
         const refreshPatch = {
           ...(intakeUpdate.$set ?? {}),
           ...(await settleCapCurrency(
@@ -3792,7 +3798,7 @@ export class InvolveService implements OnModuleInit {
       if (
         intake.insert &&
         intake.cashbackAllowed !== null &&
-        written.upsertedId != null
+        written.insertedId != null
       ) {
         const actor = catalogueSyncActor('involve');
         // #4419: the market this insert seeded (seedInsertCountries), so an admin
@@ -3806,7 +3812,7 @@ export class InvolveService implements OnModuleInit {
             actor_label: actor.label,
             action: 'offer.cashback_allowed.updated',
             entity_type: 'offer',
-            entity_id: String(written.upsertedId),
+            entity_id: written.insertedId,
             summary: `Set "Partner allows cashback" to ${intake.cashbackAllowed ? 'Yes' : 'No'} from the partner terms`,
             metadata: {
               cashback_allowed_before: null,
@@ -3854,6 +3860,17 @@ export class InvolveService implements OnModuleInit {
   }
 
   /**
+   * #6465 Part 10: the one session bridge of the catalogue sync. The
+   * cap-currency guard (`settleCapCurrency`), the hide sweep
+   * (`hideProgrammesMissingFromFeed`) and the cashback answer's activity row
+   * (`appendRequired`) still take a `ClientSession`; inside a run they get
+   * the run's own. Outside one, none.
+   */
+  private sessionOf(tx: TransactionToken | null) {
+    return tx ? mongoSessionOf(tx) : undefined;
+  }
+
+  /**
    * Involve can still list a campaign while the tracking hop is a pause
    * interstitial. Mark those catalog cards unavailable so Shop Now cannot
    * send a member there. Never unhides: a sync no longer revives a hidden row,
@@ -3861,22 +3878,14 @@ export class InvolveService implements OnModuleInit {
    */
   private async hidePausedInvolveTrackingHops() {
     if (!isTrackingLivenessProbesEnabled()) return;
-    const rows = await this.offerModel
-      .find({
-        source: { $in: ['involve', null] },
-        tracking_link: { $type: 'string' },
-        ...ACTIVE_OFFER_FILTER,
-      })
-      .select('_id offer_id offer_name offer_name_display tracking_link')
-      .lean<
-        Array<{
-          _id: Types.ObjectId;
-          offer_id?: number;
-          offer_name?: string;
-          offer_name_display?: string;
-          tracking_link?: string;
-        }>
-      >();
+    const rows =
+      (await this.catalogueSync.listTrackedLiveProgrammes()) as Array<{
+        _id: Types.ObjectId;
+        offer_id?: number;
+        offer_name?: string;
+        offer_name_display?: string;
+        tracking_link?: string;
+      }>;
 
     let hidden = 0;
     const hiddenNames: string[] = [];

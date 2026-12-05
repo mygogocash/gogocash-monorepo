@@ -22,10 +22,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
-
-import { User } from '../user/schemas/user.schema';
+import { Types } from 'mongoose';
 
 import type { SendMemberSupportMessageDto } from './dto/support-chat-send.dto';
 import type { SupportContextSnapshot } from './schemas/support-message.schema';
@@ -50,6 +47,7 @@ import {
   type SupportChatThread,
 } from './support-chat.port';
 import { readSupportHours, supportHoursSummary } from './support-hours';
+import { SupportInboxMemberPort } from './support-inbox-member.port';
 import { SupportInboxService } from './support-inbox.service';
 import {
   decodeSupportCursor,
@@ -341,9 +339,9 @@ export class SupportChatService {
   private readonly logger = new Logger(SupportChatService.name);
 
   constructor(
-    // The member's language: a `User` read that stays until #6399.
-    @InjectModel(User.name)
-    private readonly users: Model<User>,
+    // #6468 Part 10a: the member's language read goes through it. Not
+    // optional, so the type checker refuses a hand-built service without it.
+    private readonly members: SupportInboxMemberPort,
     private readonly inbox: SupportInboxService,
     private readonly contexts: SupportChatContextService,
     // #6468 Parts 4 and 5: the member's thread, messages, counts, status and
@@ -575,11 +573,9 @@ export class SupportChatService {
   ): Promise<UserLocale> {
     if (requested && isUserLocale(requested)) return requested;
     if (!EXACT_OBJECT_ID_HEX.test(userId)) return normalizeUserLocale(null);
-    const user = (await this.users
-      .findById(new Types.ObjectId(userId))
-      .select({ locale: 1 })
-      .lean()) as { locale?: string } | null;
-    return normalizeUserLocale(user?.locale);
+    const locale = (await this.members.findMemberLocale(userId)) as
+      string | undefined;
+    return normalizeUserLocale(locale);
   }
 
   private async unreadCount(thread: SupportChatThread): Promise<number> {

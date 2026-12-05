@@ -1,9 +1,12 @@
 /**
  * The product-access port of the data-access layer (Neon move, S1.6, #6396
  * Part 2). `ProductAccessService` reads and writes `product_access` and
- * `product_access_grants` only through it. Reads of `User` stay on the
- * service until the user module moves (#6399). `MongoProductAccessAdapter`
- * is the MongoDB side, and every adapter runs the shared contract in
+ * `product_access_grants` only through it. Since Part 10 it also holds the
+ * module's reads of member accounts (`users`, which the user module owns
+ * and writes), for `ProductAccessService` and `ProductAccessSummaryService`:
+ * a module reads another module's records in its own adapter (#6402
+ * question 2, option A). `MongoProductAccessAdapter` is the MongoDB side,
+ * and every adapter runs the shared contracts in
  * `product-access.port.contract.ts`.
  *
  * Writes here run outside a transaction, so none take a transaction token.
@@ -12,6 +15,8 @@
  * already there throws, and so does any other store failure. The service
  * does not read a store error code.
  */
+
+import type { AdminCountrySet } from '../admin/scope/admin-geo-scope';
 
 import type {
   ProductAccessMode,
@@ -36,6 +41,25 @@ export type NewestGrantsQuery = {
   limit: number;
   maxTimeMS: number;
 };
+
+/**
+ * One member's contact fields for the grants list: the member id as a hex
+ * string, and `email` and `verified_phone_e164` as stored. A field the
+ * account does not hold is left out. No other field of the account is read.
+ */
+export type StoredGrantContact = {
+  user_id: string;
+  email?: unknown;
+  verified_phone_e164?: unknown;
+};
+
+/**
+ * One group per stored `market` value, as stored: a missing or null market
+ * is one group under null, and no case or padding is folded (the summary
+ * service folds). `count` is the number of accounts in the group. Groups
+ * come in no fixed order.
+ */
+export type MemberMarketCount = { market: unknown; count: unknown };
 
 export type ProductAccessInsert = {
   product: ProductAccessProduct;
@@ -132,4 +156,68 @@ export abstract class ProductAccessPort {
    * when the store refuses the write.
    */
   abstract insertAccess(row: ProductAccessInsert): Promise<void>;
+
+  /*
+   * Member reads (#6396 Part 10). A member is in a country set the way
+   * `mergeMarketScope` reads it: head office (`'all'`) takes every account;
+   * a country set takes the accounts whose `market` is one of its codes, and
+   * an account with no market (missing or null) when the set holds the home
+   * market. Member ids cross the port as hex strings. An empty id list or an
+   * empty country set matches no account. The services refuse an empty
+   * assignment, and skip an empty grants list, before they call here.
+   */
+
+  /**
+   * The contact fields of each listed member that still has an account, in
+   * no order, bounded by `maxTimeMS`. Every market counts. Throws when the
+   * store cannot be read or the read passes `maxTimeMS`, never an empty
+   * list for that.
+   */
+  abstract findGrantContacts(
+    userIds: readonly string[],
+    maxTimeMS: number,
+  ): Promise<StoredGrantContact[]>;
+
+  /**
+   * The ids of the listed members whose account is in `countrySet`, in no
+   * order, bounded by `maxTimeMS`. Throws when the store cannot be read or
+   * the read passes `maxTimeMS`, never an empty list for that.
+   */
+  abstract listMemberIdsInCountries(
+    userIds: readonly string[],
+    countrySet: AdminCountrySet,
+    maxTimeMS: number,
+  ): Promise<string[]>;
+
+  /**
+   * How many of the listed members have an account in `countrySet`, bounded
+   * by `maxTimeMS`. Throws when the store cannot be read or the read passes
+   * `maxTimeMS`, never zero for that.
+   */
+  abstract countMembersInCountries(
+    userIds: readonly string[],
+    countrySet: AdminCountrySet,
+    maxTimeMS: number,
+  ): Promise<number>;
+
+  /**
+   * Whether the member has an account in `countrySet`. An id nobody holds is
+   * false. Not time-bounded. Throws when the store cannot be read, never
+   * false for that.
+   */
+  abstract memberExistsInCountries(
+    userId: string,
+    countrySet: AdminCountrySet,
+  ): Promise<boolean>;
+
+  /**
+   * The accounts in `countries` that are not switched off (`disabled` is not
+   * true), one group per stored market, bounded by `maxTimeMS`. Throws when
+   * the store cannot be read or the read passes `maxTimeMS`, never an empty
+   * list for that.
+   */
+  abstract countMembersByMarket(
+    countries: readonly string[],
+    maxTimeMS: number,
+  ): Promise<MemberMarketCount[]>;
 }

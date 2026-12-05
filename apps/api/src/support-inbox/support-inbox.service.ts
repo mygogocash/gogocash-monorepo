@@ -43,11 +43,9 @@ import {
 import { sharedSecretMatches } from '../common/shared-secret-token';
 import {
   MergedAccountUnresolvedError,
-  rawMergeLinkLoader,
   resolveMergedUserId,
 } from '../user/merged-account';
 import { MissionOrder } from '../offer/schemas/missing-order.schema';
-import { User } from '../user/schemas/user.schema';
 import { Conversion } from '../withdraw/schemas/conversion.schema';
 
 import {
@@ -73,6 +71,7 @@ import {
   type SupportInboxLatestMessage,
   type SupportInboxThreadFilter,
 } from './support-inbox-list.port';
+import { SupportInboxMemberPort } from './support-inbox-member.port';
 import { SupportInboxNotesService } from './support-inbox-notes.service';
 import {
   SupportInboxSendPort,
@@ -573,8 +572,11 @@ export class SupportInboxService {
   private readonly logger = new Logger(SupportInboxService.name);
 
   constructor(
-    @InjectModel(User.name)
-    private readonly users: Model<User>,
+    // #6468 Part 10a: the member reads (the late Messenger reply's merge
+    // links and scope read, the snapshot's country, the LINE auto-link) go
+    // through it. Not optional, so the type checker refuses a hand-built
+    // service without it.
+    private readonly members: SupportInboxMemberPort,
     @InjectModel(Conversion.name)
     private readonly conversions: Model<Conversion>,
     @InjectModel(MissionOrder.name)
@@ -1346,9 +1348,8 @@ export class SupportInboxService {
     if (!EXACT_OBJECT_ID_HEX.test(asked)) return null;
     let kept: Types.ObjectId;
     try {
-      kept = await resolveMergedUserId(
-        new Types.ObjectId(asked),
-        rawMergeLinkLoader(this.users),
+      kept = await resolveMergedUserId(new Types.ObjectId(asked), (id) =>
+        this.members.readMergeLink(id),
       );
     } catch (error) {
       if (!(error instanceof MergedAccountUnresolvedError)) throw error;
@@ -1358,14 +1359,10 @@ export class SupportInboxService {
       return null;
     }
     const memberId = kept.toHexString();
-    const member = await this.users
-      .findOne({
-        _id: kept,
-        anonymized_at: null,
-        ...(marketScopeFilter(access.countrySet) ?? {}),
-      })
-      .select({ _id: 1 })
-      .lean();
+    const member = await this.members.isLiveMemberInMarkets({
+      memberId: kept,
+      countrySet: access.countrySet,
+    });
     if (!member) return null;
     if (isSupportChatEnabled()) {
       return { via: 'in_app', memberId, deliveryKind: 'in_app' };
@@ -2230,8 +2227,8 @@ export class SupportInboxService {
         openMissingOrders: 0,
       };
     }
-    const [user, lastConversion, openMissingOrders] = await Promise.all([
-      this.users.findById(userId).select({ country: 1 }).lean(),
+    const [country, lastConversion, openMissingOrders] = await Promise.all([
+      this.members.findMemberCountry(linkText(thread.link)),
       this.conversions
         .findOne({ user_id: userId })
         .sort({ datetime_conversion: -1, createdAt: -1 })
@@ -2245,8 +2242,8 @@ export class SupportInboxService {
     return {
       linked: true,
       country:
-        typeof user?.country === 'string' && user.country.trim()
-          ? user.country.trim().toUpperCase()
+        typeof country === 'string' && country.trim()
+          ? country.trim().toUpperCase()
           : null,
       lastConversion: lastConversion
         ? {
@@ -2266,12 +2263,11 @@ export class SupportInboxService {
   private async tryAutoLink(stored: SupportInboundStored): Promise<void> {
     if (stored.chat.linked) return;
     if (stored.chat.channel !== 'line_oa') return;
-    const user = await this.users
-      .findOne({ id_line: stored.chat.channelUserId })
-      .select({ _id: 1 })
-      .lean();
-    if (!user) return;
-    await stored.linkByLineId(String(user._id));
+    const memberId = await this.members.findMemberIdByLineId(
+      stored.chat.channelUserId,
+    );
+    if (!memberId) return;
+    await stored.linkByLineId(memberId);
   }
 
   private async storeInbound(input: {
