@@ -1,0 +1,766 @@
+"use client";
+
+import { QUEST_MEDIA_MAX_UPLOAD_BYTES } from "@gogocash/contracts";
+import {
+  useIsMutating,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { useEffect, useId, useRef, useState } from "react";
+
+import {
+  QUEST_BANNER_SURFACE_LABEL,
+  questBannerFieldsForSurface,
+} from "@/components/quest/questBannerFields";
+import {
+  buildQuestCampaignFormData,
+  nextQuestCampaignRequest,
+  questCampaignFingerprint,
+  type QuestCampaignRequest,
+} from "@/components/quest/questCampaignFormData";
+import { BANGKOK_TIMEZONE_LABEL } from "@/components/quest/questDateTime";
+import { usePermissions } from "@/hooks/usePermissions";
+import {
+  fetchAdminQuests,
+  fetchQuestEffectiveTasks,
+  questEffectiveTasksQueryKey,
+  questListQueryKey,
+  saveQuestCampaign,
+} from "@/lib/query/questQueries";
+import { isSuperadminApiRole } from "@/lib/rbac/roles";
+import type { ResponseQuestDate } from "@/types/quest";
+
+import PageHeader from "../PageHeader";
+import BilingualFields from "../ui/BilingualFields";
+import Button, { ButtonLink } from "../ui/Button";
+import ErrorLine from "../ui/ErrorLine";
+import FormField from "../ui/FormField";
+import ImageUpload, { type ImageType } from "../ui/ImageUpload";
+import Notice from "../ui/Notice";
+import PageContainer from "../ui/PageContainer";
+import RefusalLine from "../ui/RefusalLine";
+import StateBlock from "../ui/StateBlock";
+import { describeError } from "../ui/errorCases";
+import { isRefusal } from "../ui/refusal";
+import EditQuestReadAgain from "./EditQuestReadAgain";
+import {
+  clearUnsure,
+  heldNoticeShown,
+  noteUnread,
+  noteUnsure,
+  noteWriteFailure,
+  readQuestsAgain,
+  releaseWrite,
+  settleWrites,
+  useHeldWrite,
+  useNeedsRead,
+  useUnsureWrite,
+  type HeldWrite,
+} from "./editQuestHeld";
+import {
+  CARD_LINE_MAX,
+  QUEST_NAME_MAX,
+  generalCampaignInput,
+  generalChanged,
+  generalFromQuest,
+  generalLocks,
+  generalOutcome,
+  generalProblems,
+  kindWords,
+  questMoved,
+  savedWords,
+  type EditQuestGeneral,
+  type GeneralField,
+  type GeneralLocks,
+} from "./editQuestModel";
+
+const TITLE = "Edit quest";
+const IMAGE_TYPES: readonly ImageType[] = [
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+];
+const SURFACES = ["hero", "howToEarn", "promo", "card"] as const;
+const WRITE_KEY = ["quest", "edit", "general", "write"] as const;
+const SUPER_ADMIN_ONLY =
+  "Only a Super Admin with head-office scope can change a quest. You can read it here.";
+const CAPS_MISSING =
+  "The server did not say what this quest lets you change, so nothing can be changed here.";
+
+/**
+ * One request key per quest while the same change is retried, kept outside
+ * the page so a retry after no answer sends the same key even after leaving
+ * and coming back (rule 3). The API treats a repeated key as the same save.
+ */
+const campaignRequests = new Map<string, QuestCampaignRequest>();
+
+/**
+ * Edit quest, General step (leftover-pages canvas, board 4, approved 3 Dec
+ * 2026). Behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=edit-quest on
+ * `/quest/<id>/edit`. Tasks and Rewards follow in their own PRs; the piece
+ * stays off until all three land.
+ *
+ * Saves `PATCH /point/admin-quest/:id/campaign` (`@Roles('superadmin')`): the
+ * name, card lines, dates, share links and pictures, the same multipart body
+ * the classic editor sends. The quest's own capabilities lock the dates and
+ * share links once it has started, and the pictures when presentation is
+ * frozen.
+ */
+export default function EditQuestPage({ questId }: { questId: string }) {
+  const { apiRole, can, canChangeGlobalSetting } = usePermissions();
+  // A quest runs in every market: a head-office setting (#5326). A region
+  // lead or a country Super Admin reads it only.
+  const mayWrite =
+    can("quest:manage") &&
+    canChangeGlobalSetting === true &&
+    isSuperadminApiRole(apiRole);
+
+  const listQ = useQuery({
+    queryKey: questListQueryKey,
+    queryFn: fetchAdminQuests,
+    // The save is built from this quest's revisions: read it fresh on every
+    // visit, never from the 2-minute cache.
+    refetchOnMount: "always",
+    staleTime: 0,
+  });
+  const quest = listQ.data?.find((row) => row._id === questId) ?? null;
+
+  const capsQ = useQuery({
+    queryKey: questEffectiveTasksQueryKey(questId),
+    queryFn: () => fetchQuestEffectiveTasks(questId),
+    enabled: mayWrite && quest !== null,
+    refetchOnMount: "always",
+    staleTime: 0,
+  });
+
+  const header = (
+    <PageHeader
+      title={TITLE}
+      record={quest?.name?.trim() || null}
+      icon="grid"
+      tile="gold"
+      subtitle="The quest's name, card lines, dates, share links and pictures."
+    />
+  );
+
+  let body;
+  if (listQ.isError && !listQ.data && isRefusal(listQ.error)) {
+    body = (
+      <RefusalLine error={listQ.error} about="Could not load the quest." />
+    );
+  } else if (!listQ.data) {
+    body = (
+      <StateBlock
+        variant="read"
+        what="the quest"
+        shape="lines"
+        count={6}
+        label="Loading the quest"
+        error={listQ.isError && !listQ.isFetching ? listQ.error : null}
+        onRetry={() => void listQ.refetch()}
+      />
+    );
+  } else if (!quest) {
+    body = (
+      <StateBlock
+        variant="empty"
+        title="This quest is not in the list"
+        text="It may have been removed, or the link is wrong."
+        action={
+          <ButtonLink href="/quest" variant="secondary">
+            Back to the quest list
+          </ButtonLink>
+        }
+      />
+    );
+  } else {
+    // A revisit draws the cached quest at once, but nothing is written from
+    // it until this visit's own reads of the quest and its capabilities
+    // have come back (#7489 review).
+    const listFresh = listQ.isFetchedAfterMount && listQ.isSuccess;
+    body = (
+      <>
+        {listQ.isError ? (
+          isRefusal(listQ.error) ? (
+            <RefusalLine
+              error={listQ.error}
+              about="Could not read the quest again."
+            />
+          ) : (
+            <StateBlock
+              variant="read"
+              what="the quest"
+              shape="lines"
+              count={1}
+              label="Reading the quest again"
+              error={listQ.isFetching ? null : listQ.error}
+              onRetry={() => void listQ.refetch()}
+            />
+          )
+        ) : null}
+        <EditQuestReadAgain questId={quest._id} />
+        <GeneralEditor
+          key={quest._id}
+          quest={quest}
+          mayWrite={mayWrite}
+          listFresh={listFresh}
+          capsPending={
+            mayWrite &&
+            !capsQ.isError &&
+            !(capsQ.isFetchedAfterMount && capsQ.isSuccess)
+          }
+          capsError={capsQ.isError ? capsQ.error : null}
+          capsMissing={capsQ.isSuccess && !capsQ.data?.capabilities}
+          onCapsRetry={() => void capsQ.refetch()}
+          locks={generalLocks(capsQ.data?.capabilities)}
+        />
+      </>
+    );
+  }
+
+  return (
+    <PageContainer width="reading">
+      {header}
+      {!mayWrite ? <Notice tone="rule">{SUPER_ADMIN_ONLY}</Notice> : null}
+      {body}
+    </PageContainer>
+  );
+}
+
+type EditorProps = {
+  quest: ResponseQuestDate;
+  mayWrite: boolean;
+  /** This visit's own read of the quest list has come back. */
+  listFresh: boolean;
+  capsPending: boolean;
+  capsError: unknown;
+  capsMissing: boolean;
+  onCapsRetry: () => void;
+  locks: GeneralLocks;
+};
+
+type GeneralWrite = HeldWrite<EditQuestGeneral>;
+
+function GeneralEditor({
+  quest,
+  mayWrite,
+  listFresh,
+  capsPending,
+  capsError,
+  capsMissing,
+  onCapsRetry,
+  locks,
+}: EditorProps) {
+  const queryClient = useQueryClient();
+  const idBase = useId();
+  // A save with no clear answer is held outside the page (rule 9): while it
+  // is, the fields show what was sent and every write on the quest is off.
+  const held = useHeldWrite(quest._id);
+  const heldHere = held?.step === "general" ? (held as GeneralWrite) : null;
+  // A Check that found a new picture it cannot attribute keeps the change
+  // and the doubt in the shared store, so a revisit shows both again.
+  const unsureWrite = useUnsureWrite(quest._id);
+  const unsureHere =
+    unsureWrite?.step === "general" ? (unsureWrite as GeneralWrite) : null;
+  // The draft is judged against the quest as it was opened. A re-read that
+  // brings someone else's save follows it while nothing is typed; with an
+  // edit in progress, saving waits until the admin starts from the latest.
+  const [base, setBase] = useState(
+    () => heldHere?.base ?? unsureHere?.base ?? quest,
+  );
+  const [draft, setDraft] = useState<EditQuestGeneral>(
+    () => heldHere?.draft ?? unsureHere?.draft ?? generalFromQuest(quest),
+  );
+  // A save sent before a revisit can fail after it: the hold then appears
+  // here, and the fields take what it sent, so what shows is what Send it
+  // again sends (#7485 review).
+  const [shownHeld, setShownHeld] = useState(heldHere);
+  if (heldHere !== shownHeld) {
+    setShownHeld(heldHere);
+    if (heldHere) {
+      setBase(heldHere.base);
+      setDraft(heldHere.draft);
+    }
+  }
+  const [attempted, setAttempted] = useState(false);
+  const [done, setDone] = useState<{ key: number; text: string } | null>(null);
+  // The save went through but the list could not be read after it: every
+  // write on the quest stays off until a read comes back, and the page
+  // offers its own read, which never sends the save again.
+  const needsRead = useNeedsRead(quest._id);
+  // The save landed or not, but the page cannot tell whose picture is
+  // stored now: it keeps the change and says so.
+  const unsure = unsureHere !== null;
+  const [checking, setChecking] = useState(false);
+  const [checked, setChecked] = useState<string | null>(null);
+  const [focusOn, setFocusOn] = useState<
+    "done" | "checked" | "stale" | "heading" | null
+  >(null);
+  const doneRef = useRef<HTMLDivElement>(null);
+  const checkedRef = useRef<HTMLDivElement>(null);
+  const staleRef = useRef<HTMLParagraphElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (focusOn === null) return;
+    const target = {
+      done: doneRef,
+      checked: checkedRef,
+      stale: staleRef,
+      heading: headingRef,
+    }[focusOn].current;
+    // The target can arrive a render later (the stale line waits for the
+    // list read to reach the page): keep asking until it is there.
+    if (!target) return;
+    target.focus();
+    setFocusOn(null);
+  });
+
+  const changed = generalChanged(draft, base);
+  const moved = questMoved(base, quest);
+  if (moved && !changed && held === null) {
+    setBase(quest);
+    setDraft(generalFromQuest(quest));
+  }
+  const stale = (moved && changed && held === null) || unsure;
+
+  const save = useMutation({
+    mutationKey: WRITE_KEY,
+    mutationFn: async (sent: GeneralWrite) => {
+      const input = generalCampaignInput(sent.base, sent.draft);
+      const request = nextQuestCampaignRequest(
+        campaignRequests.get(sent.base._id) ?? null,
+        questCampaignFingerprint(input),
+      );
+      campaignRequests.set(sent.base._id, request);
+      const saved = await saveQuestCampaign(
+        buildQuestCampaignFormData({
+          ...input,
+          requestKey: request.requestKey,
+        }),
+      );
+      campaignRequests.delete(sent.base._id);
+      settleWrites(sent.base._id);
+      // Read the quest and its capabilities again before saying it worked:
+      // a schedule change rotates task identities on the server. The answer
+      // to the save stands on its own: a failed read must not undo it.
+      const [rows] = await Promise.all([
+        readQuestsAgain(queryClient),
+        queryClient
+          .invalidateQueries({
+            queryKey: questEffectiveTasksQueryKey(sent.base._id),
+          })
+          .catch(() => undefined),
+      ]);
+      return { saved, rows };
+    },
+    onMutate: () => {
+      setDone(null);
+      setChecked(null);
+    },
+    onError: (error, sent) => noteWriteFailure(sent.base._id, sent, error),
+    onSuccess: ({ saved, rows }) => {
+      const row = rows?.find((item) => item._id === saved._id) ?? null;
+      // The list row only when it is at least as new as the save's answer.
+      const latest = row && !questMoved(row, saved) ? row : saved;
+      setBase(latest);
+      setDraft(generalFromQuest(latest));
+      setAttempted(false);
+      if (!rows) noteUnread(queryClient, latest._id);
+      setDone({
+        key: Date.now(),
+        text: rows
+          ? savedWords(latest)
+          : `${savedWords(latest)} The quest could not be read again, so the page shows what the save answered. Read it again before the next change.`,
+      });
+      setFocusOn("done");
+    },
+  });
+
+  const writing = useIsMutating({ mutationKey: WRITE_KEY }) > 0;
+  // A rate limit or going offline resends on its own: keep the fields as
+  // they were sent until it does.
+  const waitingRetry =
+    save.isError &&
+    ["rateLimited", "offline"].includes(
+      describeError(save.error, { op: "write" }).kind,
+    );
+  const capsKnown = !capsPending && capsError === null && !capsMissing;
+  const editable = mayWrite && capsKnown && listFresh;
+  const locked =
+    writing || held !== null || needsRead || checking || waitingRetry;
+  const scheduleOff = !editable || locks.schedule || locked;
+  const picturesOff = !editable || locks.pictures || locked;
+  const textOff = !editable || locked;
+
+  const problems = generalProblems(draft, base);
+  const problemFor = (field: GeneralField) =>
+    attempted
+      ? (problems.find((problem) => problem.field === field)?.message ?? null)
+      : null;
+  const fieldId = (field: GeneralField) => `${idBase}-${field}`;
+
+  function patch(next: Partial<EditQuestGeneral>) {
+    setDraft((current) => ({ ...current, ...next }));
+    setDone(null);
+    setChecked(null);
+  }
+
+  // The server refused this draft (403): sending it again cannot change
+  // that. Save stays off until the draft changes (#7489 review).
+  const refusedDraft =
+    save.variables !== undefined &&
+    isRefusal(save.error) &&
+    save.variables.draft === draft;
+
+  function submit() {
+    if (!editable || locked || stale || refusedDraft || !changed) return;
+    setAttempted(true);
+    const first = problems[0];
+    if (first) {
+      document.getElementById(fieldId(first.field))?.focus();
+      return;
+    }
+    save.mutate({ step: "general", base, draft });
+  }
+
+  /**
+   * Sends the held save again, exactly as it went: the same request key.
+   * Only with today's permission, and never over a newer copy someone else
+   * saved or one the page has not read.
+   */
+  function sendAgain() {
+    if (!editable || checking || writing || needsRead) return;
+    if (!heldHere && stale) return;
+    const again = heldHere ?? save.variables;
+    if (again) save.mutate(again);
+  }
+
+  /**
+   * Settles a held save with a read made now. Only the save held when the
+   * read began is released, so a newer unclear save stays held.
+   */
+  async function checkHeld() {
+    const write = heldHere;
+    if (!write || checking || writing) return;
+    setChecking(true);
+    const rows = await readQuestsAgain(queryClient);
+    setChecking(false);
+    if (!rows) {
+      setChecked(
+        "The quest could not be read, so it is still not known whether the save went through. Check again in a moment.",
+      );
+      setFocusOn("checked");
+      return;
+    }
+    const latest = rows.find((row) => row._id === write.base._id);
+    if (!latest) {
+      // A read without the quest says nothing about the save: keep it held.
+      setChecked(
+        "The quest was not in the list just read, so it is still not known whether the save went through. Check again in a moment.",
+      );
+      setFocusOn("checked");
+      return;
+    }
+    const outcome = generalOutcome(write, latest);
+    // The doubt is stored before the hold goes, so no render shows neither.
+    if (outcome === "unsure") noteUnsure(write.base._id, write);
+    releaseWrite(write.base._id, write);
+    save.reset();
+    if (outcome === "saved") {
+      setBase(latest);
+      setDraft(generalFromQuest(latest));
+      setAttempted(false);
+      setDone({ key: Date.now(), text: savedWords(latest) });
+      setFocusOn("done");
+      return;
+    }
+    setBase(write.base);
+    setDraft(write.draft);
+    if (outcome === "notSaved") {
+      // The read shows the save had not landed when it ran, not that it
+      // never can: a late one moves the revision, so a second save built on
+      // the old one is refused, never applied twice.
+      setChecked(
+        "Your save was not in the quest just read. Your changes are still here, and Save sends them. If the first save lands meanwhile, the server refuses the second as out of date.",
+      );
+      setFocusOn("checked");
+    } else {
+      setFocusOn("stale");
+    }
+  }
+
+  async function reload() {
+    await readQuestsAgain(queryClient);
+    save.reset();
+  }
+
+  function startFromLatest() {
+    clearUnsure(quest._id);
+    setBase(quest);
+    setDraft(generalFromQuest(quest));
+    setAttempted(false);
+    setChecked(null);
+    save.reset();
+    // The notice and its button go: focus the step's heading (#7484 review).
+    setFocusOn("heading");
+  }
+
+  return (
+    <form
+      aria-label="General"
+      noValidate
+      className="flex flex-col gap-6"
+      onSubmit={(event) => {
+        event.preventDefault();
+        submit();
+      }}
+    >
+      {done ? (
+        <Notice key={done.key} ref={doneRef} tabIndex={-1} tone="confirmation">
+          {done.text}
+        </Notice>
+      ) : null}
+
+      {checked ? (
+        <Notice ref={checkedRef} tabIndex={-1} tone="rule">
+          {checked}
+        </Notice>
+      ) : null}
+
+      {mayWrite && capsError !== null ? (
+        isRefusal(capsError) ? (
+          <RefusalLine
+            error={capsError}
+            about="Could not read what this quest lets you change."
+          />
+        ) : (
+          <StateBlock
+            variant="read"
+            what="what this quest lets you change"
+            shape="lines"
+            count={1}
+            error={capsError}
+            onRetry={onCapsRetry}
+          />
+        )
+      ) : null}
+      {mayWrite && capsMissing ? (
+        <Notice tone="rule">{CAPS_MISSING}</Notice>
+      ) : null}
+
+      <section className="flex flex-col gap-3">
+        <h2
+          ref={headingRef}
+          tabIndex={-1}
+          className="text-ggc-card-title text-ggc-ink m-0 font-bold"
+        >
+          General
+        </h2>
+        <p className="text-ggc-body text-ggc-ink-muted m-0">
+          {`Kind: ${kindWords(quest)}. The kind is set when a quest is made and cannot change.`}
+        </p>
+        {editable && locks.schedule ? (
+          <Notice tone="rule">
+            The quest has started, so its dates and share links are locked. The
+            name and card lines can still change.
+          </Notice>
+        ) : null}
+        {editable && locks.pictures ? (
+          <Notice tone="rule">The pictures are locked for this quest.</Notice>
+        ) : null}
+      </section>
+      <FormField
+        id={fieldId("name")}
+        label="Name"
+        value={draft.name}
+        disabled={textOff}
+        state={problemFor("name") ? "invalid" : "default"}
+        help={
+          problemFor("name") ??
+          `Team only, never shown to members. Up to ${QUEST_NAME_MAX} characters.`
+        }
+        onChange={(event) => patch({ name: event.target.value })}
+      />
+
+      <BilingualFields
+        label="Card line"
+        languages={[{ code: "th" }, { code: "en" }]}
+        value={{ th: draft.cardTh, en: draft.cardEn }}
+        maxCharacters={CARD_LINE_MAX}
+        disabled={textOff}
+        hint="Shown on the member's quest card."
+        onChange={(next) =>
+          patch({ cardTh: next.th ?? "", cardEn: next.en ?? "" })
+        }
+      />
+
+      <div className="grid gap-3 md:grid-cols-2">
+        <FormField
+          id={fieldId("startDate")}
+          label="Starts"
+          type="datetime-local"
+          value={draft.startDate}
+          disabled={scheduleOff}
+          state={problemFor("startDate") ? "invalid" : "default"}
+          help={problemFor("startDate") ?? BANGKOK_TIMEZONE_LABEL}
+          onChange={(event) => patch({ startDate: event.target.value })}
+        />
+        <FormField
+          id={fieldId("endDate")}
+          label="Ends"
+          type="datetime-local"
+          value={draft.endDate}
+          disabled={scheduleOff}
+          state={problemFor("endDate") ? "invalid" : "default"}
+          help={problemFor("endDate") ?? BANGKOK_TIMEZONE_LABEL}
+          onChange={(event) => patch({ endDate: event.target.value })}
+        />
+      </div>
+
+      <section className="flex flex-col gap-3">
+        <h2 className="text-ggc-card-title text-ggc-ink m-0 font-bold">
+          Share links
+        </h2>
+        <FormField
+          label="Facebook page"
+          optional
+          value={draft.facebookPage}
+          disabled={scheduleOff}
+          onChange={(event) => patch({ facebookPage: event.target.value })}
+        />
+        <FormField
+          label="Facebook post"
+          optional
+          value={draft.facebookPost}
+          disabled={scheduleOff}
+          onChange={(event) => patch({ facebookPost: event.target.value })}
+        />
+        <FormField
+          label="LINE link"
+          optional
+          value={draft.line}
+          disabled={scheduleOff}
+          onChange={(event) => patch({ line: event.target.value })}
+        />
+      </section>
+
+      <section className="flex flex-col gap-4">
+        <h2 className="text-ggc-card-title text-ggc-ink m-0 font-bold">
+          Pictures
+        </h2>
+        <p className="text-ggc-body text-ggc-ink-muted m-0">
+          The stored pictures stay unless you pick a new one.
+        </p>
+        {SURFACES.map((surface) => (
+          <div key={surface} className="flex flex-col gap-3">
+            <h3 className="text-ggc-body text-ggc-ink m-0 font-bold">
+              {QUEST_BANNER_SURFACE_LABEL[surface]}
+            </h3>
+            <div className="grid gap-3 md:grid-cols-2">
+              {questBannerFieldsForSurface(surface).map((field) => {
+                const stored = quest[field.slotKey];
+                return (
+                  <ImageUpload
+                    key={field.slotKey}
+                    label={field.label}
+                    types={IMAGE_TYPES}
+                    maxBytes={QUEST_MEDIA_MAX_UPLOAD_BYTES}
+                    hint={
+                      field.heightFlexible
+                        ? `At least ${field.width} px wide`
+                        : `${field.width} × ${field.height} px`
+                    }
+                    current={
+                      typeof stored === "string" && stored
+                        ? { src: stored, name: field.label }
+                        : null
+                    }
+                    file={draft.banners[field.draftKey]}
+                    disabled={picturesOff}
+                    onFile={(file) =>
+                      patch({
+                        banners: { ...draft.banners, [field.draftKey]: file },
+                      })
+                    }
+                  />
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </section>
+
+      {heldHere && heldNoticeShown(save.error) ? (
+        <div className="flex flex-col items-start gap-2">
+          <p role="alert" className="text-ggc-body text-ggc-ink m-0">
+            Your last save got no clear answer, so it may have gone through. The
+            fields show what was sent. Check before changing anything else.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={checking || writing}
+              onClick={() => void checkHeld()}
+            >
+              {checking ? "Checking…" : "Check if it was saved"}
+            </Button>
+            {editable ? (
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={checking || writing}
+                onClick={sendAgain}
+              >
+                Send it again
+              </Button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
+      {stale ? (
+        <div className="flex flex-col items-start gap-2">
+          <p
+            ref={staleRef}
+            tabIndex={-1}
+            role="alert"
+            className="text-ggc-body text-ggc-ink m-0"
+          >
+            {unsure
+              ? "The quest has a new picture since your save, and the page cannot tell whether it is yours or someone else's. Your changes are still here. Look at the quest as it is now before saving again."
+              : "Someone else saved this quest while you were editing, and what is stored now is not your change."}
+          </p>
+          <Button type="button" variant="secondary" onClick={startFromLatest}>
+            Start again from the latest
+          </Button>
+        </div>
+      ) : null}
+
+      <ErrorLine
+        error={save.error}
+        op="write"
+        about="Could not save the quest."
+        onRetry={editable && !stale ? sendAgain : undefined}
+        onCheck={() => void checkHeld()}
+        onReload={() => void reload()}
+      />
+
+      {mayWrite ? (
+        <div className="border-ggc-line flex flex-wrap items-center justify-end gap-2 border-t pt-4">
+          <ButtonLink href="/quest" variant="secondary">
+            Back to the quest list
+          </ButtonLink>
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={!editable || locked || stale || refusedDraft || !changed}
+          >
+            {save.isPending ? "Saving…" : "Save"}
+          </Button>
+        </div>
+      ) : null}
+    </form>
+  );
+}
