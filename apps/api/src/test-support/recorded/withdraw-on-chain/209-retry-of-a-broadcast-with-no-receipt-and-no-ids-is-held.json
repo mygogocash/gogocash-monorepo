@@ -1,0 +1,163 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw",
+    "headers": {
+      "idempotency-key": "recorded-key-broadcast"
+    },
+    "body": {
+      "conversion_ids": [
+        3001
+      ],
+      "amount_net": 5,
+      "chain": 42220,
+      "currency": "USDT"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "378",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"17a-o+E7l7ZlJ6/rw0ZUW/8dT615cWY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "message": "Withdraw request is still processing",
+      "data": {
+        "_id": "64054b00000000000000009a",
+        "status": "pending",
+        "method": "on_chain",
+        "currency": "USDT",
+        "amount_net": 5,
+        "amount_total": 5,
+        "bank_name": "",
+        "account_number": "",
+        "account_name": "",
+        "payout_correction_fields": [],
+        "createdAt": "2099-11-10T05:00:00.000Z",
+        "updatedAt": "2099-11-15T08:29:00.000Z"
+      },
+      "status": "processing",
+      "reused": true
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64054a00000000000000000f\"}},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"idempotency_key\":{\"$eq\":\"recorded-key-broadcast\",\"$type\":\"string\"},\"user_id\":{\"$oid\":\"64054a00000000000000000f\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64054a00000000000000000f\"},\"authorization_slot_active\":true,\"authorization_state\":{\"$in\":[\"issued\",\"expired_unverified\",\"executed_unclaimed\"]},\"status\":\"pending\"},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify users {\"findAndModify\":\"users\",\"query\":{\"_id\":{\"$oid\":\"64054a00000000000000000f\"},\"wallet_frozen\":{\"$ne\":true},\"merged_into_user_id\":null},\"remove\":false,\"new\":false,\"upsert\":false,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T08:29:00.000Z\"}},\"$inc\":{\"withdraw_lock_seq\":1}},\"autocommit\":false,\"startTransaction\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64054a00000000000000000f\"},\"idempotency_key\":{\"$eq\":\"recorded-key-broadcast\",\"$type\":\"string\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "commitTransaction",
+      "findAndModify withdraws {\"findAndModify\":\"withdraws\",\"query\":{\"_id\":{\"$oid\":\"64054b00000000000000009a\"},\"status\":\"pending\",\"idempotency_key\":\"recorded-key-broadcast\",\"chain_record_state\":{\"$in\":[\"processing\",\"broadcast\"]}},\"remove\":false,\"new\":true,\"upsert\":false,\"fields\":{\"return_reason\":0,\"return_evidence_file\":0},\"update\":{\"$set\":{\"flagged\":true,\"flag_reason\":\"chain_record_receipt_pending\",\"flag_source\":\"system\",\"chain_record_lease_until\":{\"$date\":\"2099-11-15T08:39:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T08:29:00.000Z\"}}}}"
+    ],
+    "rows": {
+      "users": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64054a00000000000000000f"
+            },
+            "createdAt": {
+              "$date": "2099-01-01T05:00:00.000Z"
+            },
+            "email": "member.15@example.invalid",
+            "id_firebase": "synthetic-firebase-uid-15",
+            "market": "TH",
+            "updatedAt": {
+              "$date": "2099-11-15T08:29:00.000Z"
+            },
+            "username": "Synthetic Member 15",
+            "withdraw_lock_seq": 1
+          }
+        }
+      ],
+      "withdraws": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64054b00000000000000009a"
+            },
+            "account_name": "",
+            "account_number": "",
+            "address": "",
+            "amount_net": 5,
+            "amount_total": 5,
+            "bank_name": "",
+            "chain_record_attempts": 1,
+            "chain_record_broadcast_at": {
+              "$date": "2099-11-10T05:05:00.000Z"
+            },
+            "chain_record_broadcast_hash": "0xd4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4",
+            "chain_record_chain_id": 42220,
+            "chain_record_lease_until": {
+              "$date": "2099-11-15T08:39:00.000Z"
+            },
+            "chain_record_state": "broadcast",
+            "conversion_id": [
+              3001
+            ],
+            "createdAt": {
+              "$date": "2099-11-10T05:00:00.000Z"
+            },
+            "currency": "USDT",
+            "flag_reason": "chain_record_receipt_pending",
+            "flag_source": "system",
+            "flagged": true,
+            "idempotency_effect_hash": "a7f8db378d21e5fc1b558cb77c3567b0abdd337ce986e3d2742cc8cfec28cbd7",
+            "idempotency_key": "recorded-key-broadcast",
+            "market": "TH",
+            "method": "on_chain",
+            "mycashback_companion_amount": 2,
+            "mycashback_id": [],
+            "percent_fee": 0,
+            "rate": 0,
+            "status": "pending",
+            "tx_hash": "",
+            "tx_hash_record": "",
+            "updatedAt": {
+              "$date": "2099-11-15T08:29:00.000Z"
+            },
+            "user_id": {
+              "$oid": "64054a00000000000000000f"
+            }
+          }
+        }
+      ]
+    },
+    "admin_activity_events": [],
+    "logs": [],
+    "balanceGate": [
+      [
+        "checkWithdraw",
+        "64054a00000000000000000f",
+        {
+          "scope": {
+            "kind": "hq"
+          },
+          "countrySet": "all"
+        },
+        [
+          "warmInto"
+        ]
+      ]
+    ],
+    "chain": [
+      [
+        "getChainRecordReceiptState",
+        42220,
+        "0xd4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4"
+      ],
+      [
+        "getConversionIdsWithdrawedByUserId",
+        "64054a00000000000000000f",
+        42220,
+        true
+      ]
+    ],
+    "outside": []
+  }
+}

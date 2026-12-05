@@ -1,42 +1,24 @@
 import { randomUUID } from 'node:crypto';
 
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { Interval } from '@nestjs/schedule';
-import { Connection, Model, Types } from 'mongoose';
-import { Point } from 'src/point/schemas/point.schema';
-import { lockConfirmedCashbackAndLog } from 'src/withdraw/cashback-lock';
-import {
-  Conversion,
-  ConversionDocument,
-} from 'src/withdraw/schemas/conversion.schema';
-import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
+import { Types } from 'mongoose';
 
 import { QuestConversionLifecycleService } from './conversion-lifecycle.service';
 import { canonicalConversionIdentity } from './conversion-provider-identity';
 import { QuestTaskTransactionService } from './quest-task-transaction.service';
-import {
-  QuestAccountTransition,
-  QuestAccountTransitionDocument,
-} from './schemas/quest-account-transition.schema';
-import {
-  QuestConversionQuarantine,
-  QuestConversionQuarantineDocument,
-} from './schemas/quest-conversion-quarantine.schema';
-import {
-  QuestConversionTransition,
-  QuestConversionTransitionDocument,
-} from './schemas/quest-conversion-transition.schema';
 import { QuestOutboxPort, type QuestOutboxWrite } from './quest-outbox.port';
+import {
+  QuestReconciliationPort,
+  type ReconciliationCursor,
+  type ReconciliationHighWaterField,
+} from './quest-reconciliation.port';
 
 /**
- * One document holds the scheduled scan's lease and where it got to. Transition
+ * One cursor holds the scheduled scan's lease and where it got to. Transition
  * rows are append-only and every field is immutable, so a row scanned once
  * never needs scanning again: the tick resumes after the stored `_id`.
  */
-const RECONCILIATION_CURSOR_COLLECTION = 'quest_reconciliation_cursors';
-const OUTBOX_RECONCILIATION_CURSOR_ID =
-  'quest-task-v2:outbox-reconciliation:v1';
 const RECONCILIATION_PAGE_SIZE = 100;
 /** Pages per source per tick; a backlog is worked off over later ticks. */
 const RECONCILIATION_MAX_PAGES_PER_TICK = 10;
@@ -52,18 +34,10 @@ const RECONCILIATION_SETTLE_MS = 2 * 60_000;
 
 type OutboxSourceType = 'account_registration' | 'affiliate_conversion';
 
-type ReconciliationCursor = {
-  _id: string;
-  owner_token?: string;
-  lease_expires_at?: Date;
-  account_high_water_id?: Types.ObjectId;
-  conversion_high_water_id?: Types.ObjectId;
-};
-
 const CURSOR_FIELD = {
   account_registration: 'account_high_water_id',
   affiliate_conversion: 'conversion_high_water_id',
-} as const satisfies Record<OutboxSourceType, keyof ReconciliationCursor>;
+} as const satisfies Record<OutboxSourceType, ReconciliationHighWaterField>;
 
 /** A transition row and, built only if it is needed, its outbox row. */
 type TransitionCandidate = {
@@ -78,24 +52,11 @@ export class QuestReconciliationService {
   private running = false;
 
   constructor(
-    @InjectConnection() private readonly connection: Connection,
-    @InjectModel(QuestAccountTransition.name)
-    private readonly accountTransitionModel: Model<QuestAccountTransitionDocument>,
-    @InjectModel(QuestConversionTransition.name)
-    private readonly conversionTransitionModel: Model<QuestConversionTransitionDocument>,
-    @InjectModel(QuestConversionQuarantine.name)
-    private readonly quarantineModel: Model<QuestConversionQuarantineDocument>,
+    private readonly reconciliation: QuestReconciliationPort,
     @Inject(QuestOutboxPort)
     private readonly outbox: QuestOutboxPort,
-    @InjectModel(Point.name) private readonly pointModel: Model<Point>,
     private readonly lifecycle: QuestConversionLifecycleService,
     private readonly transactions: QuestTaskTransactionService,
-    // #3106: the cashback lock after a verified resolution reads and writes the
-    // order, and reads the live global Max cap for an order whose cap is Off.
-    @InjectModel(Conversion.name)
-    private readonly conversionModel: Model<ConversionDocument>,
-    @InjectModel(FeeRate.name)
-    private readonly feeRateModel: Model<FeeRate>,
   ) {}
 
   /**
@@ -154,17 +115,10 @@ export class QuestReconciliationService {
   async resolveAuthoritativeQuarantine(limit = 25): Promise<number> {
     if (!this.transactions.enabled) return 0;
     await this.transactions.assertReady();
-    const rows = await this.quarantineModel
-      .find({
-        status: 'pending',
-        authoritative_payload: { $type: 'object' },
-        authoritative_verified_at: { $type: 'date' },
-      })
-      .sort({ createdAt: 1 })
-      .limit(limit);
+    const rows = await this.reconciliation.findVerifiedPendingQuarantine(limit);
     let resolved = 0;
     for (const row of rows) {
-      const outcome = await this.lifecycle.ingest(row.authoritative_payload!, {
+      const outcome = await this.lifecycle.ingest(row.authoritative_payload, {
         adapter: 'reconciliation',
         authoritative: true,
         occurred_at: row.authoritative_verified_at,
@@ -173,10 +127,7 @@ export class QuestReconciliationService {
         // #3107 — the verified partner state would move a final row back to
         // open, which statuses never do. Left pending, it would be replayed
         // every tick and hold one of the oldest-first slots for good.
-        await this.quarantineModel.updateOne(
-          { _id: row._id, status: 'pending' },
-          { $set: { status: 'dismissed', resolved_at: new Date() } },
-        );
+        await this.reconciliation.dismissPendingQuarantine(row._id, new Date());
         continue;
       }
       if (outcome.outcome !== 'applied' && outcome.outcome !== 'duplicate') {
@@ -186,28 +137,17 @@ export class QuestReconciliationService {
       // a hold release does, and before the row is marked resolved: a run that
       // stops in between replays the payload as `duplicate`, which locks it
       // then. Off while CASHBACK_LOCK_ENABLED is not `1`; never throws.
-      await lockConfirmedCashbackAndLog(
-        {
-          conversionModel: this.conversionModel as never,
-          feeRateModel: this.feeRateModel as never,
-        },
-        row.authoritative_payload!,
+      await this.reconciliation.lockConfirmedCashback(
+        row.authoritative_payload,
         'after_reconciliation',
         this.logger,
       );
-      const update = await this.quarantineModel.updateOne(
-        { _id: row._id, status: 'pending' },
-        {
-          $set: {
-            status: 'resolved',
-            resolved_at: new Date(),
-            ...(outcome.source_event_id
-              ? { resolution_transition_id: outcome.source_event_id }
-              : {}),
-          },
-        },
+      const marked = await this.reconciliation.resolvePendingQuarantine(
+        row._id,
+        new Date(),
+        outcome.source_event_id,
       );
-      if (update.matchedCount === 1) resolved += 1;
+      if (marked) resolved += 1;
     }
     return resolved;
   }
@@ -243,14 +183,12 @@ export class QuestReconciliationService {
         if (rows.length === 0) break;
         await this.repairOutboxPage(sourceType, rows);
         after = rows[rows.length - 1]._id;
-        const advanced = await this.cursorCollection().updateOne(
-          {
-            _id: OUTBOX_RECONCILIATION_CURSOR_ID,
-            owner_token: lease.owner_token,
-          },
-          { $set: { [field]: after } },
+        const advanced = await this.reconciliation.advanceCursor(
+          lease.owner_token,
+          field,
+          after,
         );
-        if (advanced.matchedCount !== 1) return false;
+        if (!advanced) return false;
         if (rows.length < RECONCILIATION_PAGE_SIZE) break;
       }
     }
@@ -262,17 +200,8 @@ export class QuestReconciliationService {
     range: { after?: Types.ObjectId; before?: Types.ObjectId },
     size: number,
   ): Promise<TransitionCandidate[]> {
-    const idRange = {
-      ...(range.after ? { $gt: range.after } : {}),
-      ...(range.before ? { $lt: range.before } : {}),
-    };
-    const idFilter = Object.keys(idRange).length > 0 ? { _id: idRange } : {};
-
     if (sourceType === 'account_registration') {
-      const rows = await this.accountTransitionModel
-        .find(idFilter)
-        .sort({ _id: 1 })
-        .limit(size);
+      const rows = await this.reconciliation.accountTransitionPage(range, size);
       return rows.map((transition) => ({
         _id: transition._id,
         source_event_id: transition.transition_id,
@@ -295,27 +224,23 @@ export class QuestReconciliationService {
       }));
     }
 
-    const rows = await this.conversionTransitionModel
-      .find({ quarantined: { $ne: true }, ...idFilter })
-      .sort({ _id: 1 })
-      .limit(size);
+    const rows = await this.reconciliation.conversionTransitionPage(
+      range,
+      size,
+    );
     return rows.map((transition) => ({
       _id: transition._id,
       source_event_id: transition.transition_id,
-      outbox: () => {
-        const payload = transition.toObject();
-        return {
-          source_type: sourceType,
-          source_event_id: transition.transition_id,
-          aggregate_id: canonicalConversionIdentity(
-            payload as unknown as Record<string, unknown>,
-          ),
-          event_type: transition.event_type,
-          transition_version: transition.transition_version,
-          occurred_at: transition.occurred_at,
-          payload,
-        };
-      },
+      outbox: () => ({
+        source_type: sourceType,
+        source_event_id: transition.transition_id,
+        aggregate_id: canonicalConversionIdentity(transition),
+        event_type: transition.event_type,
+        transition_version: transition.transition_version,
+        occurred_at: transition.occurred_at,
+        // The adapter answers the row as `toObject()` gave it here before.
+        payload: transition,
+      }),
     }));
   }
 
@@ -350,53 +275,27 @@ export class QuestReconciliationService {
     return repaired;
   }
 
-  private cursorCollection() {
-    return this.connection.db!.collection<ReconciliationCursor>(
-      RECONCILIATION_CURSOR_COLLECTION,
-    );
-  }
-
   /** The cursor, now leased to this process, or null when another holds it. */
   private async acquireCursorLease(): Promise<
     (ReconciliationCursor & { owner_token: string }) | null
   > {
     const ownerToken = randomUUID();
     const now = new Date(Date.now());
-    let cursor: ReconciliationCursor | null;
-    try {
-      cursor = await this.cursorCollection().findOneAndUpdate(
-        {
-          _id: OUTBOX_RECONCILIATION_CURSOR_ID,
-          $or: [
-            { lease_expires_at: { $lte: now } },
-            { lease_expires_at: { $exists: false } },
-          ],
-        },
-        {
-          $set: {
-            owner_token: ownerToken,
-            lease_expires_at: new Date(now.getTime() + RECONCILIATION_LEASE_MS),
-          },
-        },
-        { upsert: true, returnDocument: 'after' },
-      );
-    } catch (error) {
-      // A held lease fails the filter, so the upsert collides on `_id`.
-      if ((error as { code?: number })?.code === 11000) return null;
-      throw error;
-    }
+    // `null` when another process holds the lease.
+    const cursor = await this.reconciliation.acquireCursorLease(
+      ownerToken,
+      now,
+      new Date(now.getTime() + RECONCILIATION_LEASE_MS),
+    );
     return cursor?.owner_token === ownerToken
       ? { ...cursor, owner_token: ownerToken }
       : null;
   }
 
   private async releaseCursorLease(ownerToken: string): Promise<void> {
-    await this.cursorCollection().updateOne(
-      { _id: OUTBOX_RECONCILIATION_CURSOR_ID, owner_token: ownerToken },
-      {
-        $set: { lease_expires_at: new Date(Date.now()) },
-        $unset: { owner_token: 1 },
-      },
+    await this.reconciliation.releaseCursorLease(
+      ownerToken,
+      new Date(Date.now()),
     );
   }
 }
