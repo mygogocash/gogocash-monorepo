@@ -91,6 +91,11 @@ import {
   mintReservationRow,
   storedMintReservation,
 } from './testing/mint-reservation-rows';
+import {
+  INVOLVE_TRACKING_LIVENESS_PORT_PROVIDER,
+  offerHopPersistPort,
+} from './involve-tracking-liveness.mongo.adapter';
+import { InvolveTrackingLivenessRun } from './schemas/involve-tracking-liveness-run.schema';
 const mockConvertToUSD = convertToUSD as jest.Mock;
 const mockConvertToTHB = convertToTHB as jest.Mock;
 
@@ -335,6 +340,12 @@ describe('InvolveService', () => {
         // #6465 Part 8: and the mint reservation port.
         INVOLVE_MINT_RESERVATION_PORT_PROVIDER,
         INVOLVE_CATALOGUE_SYNC_PORT_PROVIDER,
+        // #6465 Part 11: and the tracking-hop writes.
+        INVOLVE_TRACKING_LIVENESS_PORT_PROVIDER,
+        {
+          provide: getModelToken(InvolveTrackingLivenessRun.name),
+          useValue: {},
+        },
         INVOLVE_STORAGE_INDEX_PORT_PROVIDER,
         INVOLVE_READ_PORT_PROVIDER,
         INVOLVE_CLICK_WRITE_PORT_PROVIDER,
@@ -375,13 +386,6 @@ describe('InvolveService', () => {
   const constructIndependentService = () =>
     new InvolveService(
       cache as never,
-      offerModel as never,
-      deeplinkModel as never,
-      userModel as never,
-      categoryModel as never,
-      conversionModel as never,
-      feeRateModel as never,
-      involveShopModel as never,
       {} as never,
       new MongoInvolveStorageIndexAdapter(
         offerModel as never,
@@ -406,6 +410,7 @@ describe('InvolveService', () => {
         offerModel as never,
         feeRateModel as never,
       ),
+      offerHopPersistPort(offerModel as never),
     );
 
   it('should be defined', () => {
@@ -965,13 +970,6 @@ describe('InvolveService', () => {
       const mintQuota = { assertAllows: jest.fn() };
       const guarded = new InvolveService(
         cache as never,
-        offerModel as never,
-        deeplinkModel as never,
-        userModel as never,
-        categoryModel as never,
-        conversionModel as never,
-        feeRateModel as never,
-        involveShopModel as never,
         categoryIntegrity as never,
         new MongoInvolveStorageIndexAdapter(
           offerModel as never,
@@ -996,6 +994,7 @@ describe('InvolveService', () => {
           offerModel as never,
           feeRateModel as never,
         ),
+        offerHopPersistPort(offerModel as never),
         undefined,
         mintQuota as never,
       );
@@ -1031,13 +1030,6 @@ describe('InvolveService', () => {
       const mintQuota = { assertAllows: jest.fn() };
       const guarded = new InvolveService(
         cache as never,
-        offerModel as never,
-        deeplinkModel as never,
-        userModel as never,
-        categoryModel as never,
-        conversionModel as never,
-        feeRateModel as never,
-        involveShopModel as never,
         categoryIntegrity as never,
         new MongoInvolveStorageIndexAdapter(
           offerModel as never,
@@ -1062,6 +1054,7 @@ describe('InvolveService', () => {
           offerModel as never,
           feeRateModel as never,
         ),
+        offerHopPersistPort(offerModel as never),
         undefined,
         mintQuota as never,
       );
@@ -1469,13 +1462,6 @@ describe('InvolveService', () => {
       };
       const guarded = new InvolveService(
         cache as never,
-        offerModel as never,
-        deeplinkModel as never,
-        userModel as never,
-        categoryModel as never,
-        conversionModel as never,
-        feeRateModel as never,
-        involveShopModel as never,
         categoryIntegrity as never,
         new MongoInvolveStorageIndexAdapter(
           offerModel as never,
@@ -1500,6 +1486,7 @@ describe('InvolveService', () => {
           offerModel as never,
           feeRateModel as never,
         ),
+        offerHopPersistPort(offerModel as never),
         undefined,
         mintQuota as never,
       );
