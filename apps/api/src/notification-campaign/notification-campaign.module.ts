@@ -43,6 +43,7 @@ import {
 import { OPS_ALERT_DELIVERY_PORT_PROVIDER } from 'src/ops-alert/ops-alert-delivery.mongo.adapter';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 
+import { ADMIN_EMAIL_ROSTER_PORT_PROVIDER } from './admin-email-roster.mongo.adapter';
 import { AdminEmailCountsController } from './admin-email-counts.controller';
 import { AdminEmailCountsService } from './admin-email-counts.service';
 import { AdminEmailPreviewService } from './admin-email-preview.service';
@@ -50,6 +51,7 @@ import { AdminEmailsController } from './admin-emails.controller';
 import { AdminEmailsService } from './admin-emails.service';
 import { CAMPAIGN_INBOX_CURSOR_PORT_PROVIDER } from './campaign-inbox-cursor.mongo.adapter';
 import { CAMPAIGN_INBOX_ITEM_PORT_PROVIDER } from './campaign-inbox-item.mongo.adapter';
+import { CAMPAIGN_MEMBER_READ_PORT_PROVIDER } from './campaign-member-read.mongo.adapter';
 import { CAMPAIGN_OUTBOX_PORT_PROVIDER } from './campaign-outbox.mongo.adapter';
 import { CAMPAIGN_RECIPIENT_PORT_PROVIDER } from './campaign-recipient.mongo.adapter';
 import { CampaignOutboxConsumerService } from './campaign-outbox-consumer.service';
@@ -167,6 +169,13 @@ import {
     // this port, and NotificationCampaignService builds its index (#6400
     // Part 17); the model behind it stays registered above for the adapter.
     CAMPAIGN_RECIPIENT_PORT_PROVIDER,
+    // The outbox consumer's audience page and email rows, the member feed's
+    // locale read and the admin email member list read `users` through this
+    // port, and the ops routing roster reads `useradmins` through the next
+    // (#6400 Part 24b); the User and UserAdmin models stay registered above
+    // for the adapters and NotificationCampaignService.
+    CAMPAIGN_MEMBER_READ_PORT_PROVIDER,
+    ADMIN_EMAIL_ROSTER_PORT_PROVIDER,
     // Writes inbox items during fan-out and serves every member read of them.
     CampaignUpdatesService,
     // Drains `campaign_outbox` on an @Interval. Gated by CRON_ENABLED (which

@@ -14,6 +14,7 @@ import type {
   SupportPushSlotClaim,
   SupportWakePushPort,
 } from './support-wake-push.port';
+import { MongoSupportInboxMemberAdapter } from './support-inbox-member.mongo.adapter';
 
 /**
  * S10 (plan 2026-09-27 §9, T8): the support-reply wake push is text-free,
@@ -93,7 +94,7 @@ function setup(
   };
   const service = new SupportWakePushService(
     new MongoSupportWakePushAdapter(threads as never),
-    users as never,
+    new MongoSupportInboxMemberAdapter(users as never),
     preferences as never,
     dispatcher as never,
   );
@@ -355,7 +356,7 @@ describe('SupportWakePushService on the wake push port', () => {
     };
     const service = new SupportWakePushService(
       port,
-      users as never,
+      new MongoSupportInboxMemberAdapter(users as never),
       preferences as never,
       dispatcher as never,
     );

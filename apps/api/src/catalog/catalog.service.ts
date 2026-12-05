@@ -32,6 +32,7 @@ import {
 } from 'src/common/mongo-query';
 import { CatalogBanner } from './schemas/catalog-banner.schema';
 import { CatalogBannersPort } from './catalog-banners.port';
+import { CatalogProductsPort } from './catalog-products.port';
 import type { CatalogBannerPlacement } from './schemas/catalog-banner.schema';
 import { CatalogProduct } from './schemas/catalog-product.schema';
 import { catalogProductChanged } from './catalog-product-conflict';
@@ -65,6 +66,7 @@ type Actor = { userId?: string; email?: string };
 export class CatalogService {
   constructor(
     private readonly banners: CatalogBannersPort,
+    private readonly products: CatalogProductsPort,
     @InjectModel(CatalogProduct.name)
     private readonly productModel: Model<CatalogProduct>,
     @InjectModel(Brand.name) private readonly brandModel: Model<Brand>,
@@ -110,19 +112,14 @@ export class CatalogService {
   }
 
   async listPublishedProducts(query: ListCatalogDto = {}) {
-    const filter = this.publishedProductFilter();
-    if (query.shop_slug)
-      filter.shop_slug = mongoEq(normalizeSlugSegment(query.shop_slug));
-    if (query.search) {
-      filter.title = mongoCaseInsensitiveRegex(query.search);
-    }
-
-    const products = await this.productModel
-      .find(mongoFilter(filter))
-      .sort({ published_at: -1, createdAt: -1 })
-      .limit(Math.min(query.limit || 20, 100))
-      .lean()
-      .exec();
+    const products = await this.products.listPublished({
+      now: new Date(),
+      shopSlug: query.shop_slug
+        ? normalizeSlugSegment(query.shop_slug)
+        : undefined,
+      search: query.search || undefined,
+      limit: Math.min(query.limit || 20, 100),
+    });
     // Public, no-login route: same allowlist as the product detail.
     return products.map((product) =>
       toPublicCatalogProduct(product as CatalogProduct),
@@ -130,16 +127,10 @@ export class CatalogService {
   }
 
   async getPublishedProduct(slug: string) {
-    const product = await this.productModel
-      .findOne(
-        mongoFilter(
-          this.publishedProductFilter({
-            slug: mongoEq(normalizeSlugSegment(slug)),
-          }),
-        ),
-      )
-      .lean()
-      .exec();
+    const product = await this.products.findPublishedBySlug({
+      now: new Date(),
+      slug: normalizeSlugSegment(slug),
+    });
     if (!product) throw new NotFoundException('Product not found');
     // Public, no-login route: the stored product carries `created_by` and
     // `updated_by` (admin email), so only the allowlist leaves.
@@ -223,23 +214,16 @@ export class CatalogService {
     query: ListCatalogDto = {},
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
-    const filter: QueryFilter<CatalogProduct> = {};
-    if (query.shop_slug)
-      filter.shop_slug = mongoEq(normalizeSlugSegment(query.shop_slug));
-    if (query.search) {
-      filter.title = mongoCaseInsensitiveRegex(query.search);
-    }
     const brandScope = await this.scopedCatalogBrandIds(access);
     if (brandScope === 'empty') return [];
-    if (brandScope !== 'all') {
-      filter.brand_id = { $in: brandScope };
-    }
-    return this.productModel
-      .find(mongoFilter(filter))
-      .sort({ updatedAt: -1 })
-      .limit(Math.min(query.limit || 50, 100))
-      .lean()
-      .exec();
+    return this.products.listForAdmin({
+      shopSlug: query.shop_slug
+        ? normalizeSlugSegment(query.shop_slug)
+        : undefined,
+      search: query.search || undefined,
+      brandIds: brandScope === 'all' ? undefined : brandScope,
+      limit: Math.min(query.limit || 50, 100),
+    });
   }
 
   async createProduct(
@@ -655,30 +639,6 @@ export class CatalogService {
 
   private assertObjectId(id: string) {
     requireObjectId(id);
-  }
-
-  private publishedProductFilter(
-    filter: QueryFilter<CatalogProduct> = {},
-  ): QueryFilter<CatalogProduct> {
-    const now = new Date();
-    return {
-      ...filter,
-      status: 'published',
-      $and: [
-        {
-          $or: [
-            { scheduled_start_at: { $exists: false } },
-            { scheduled_start_at: { $lte: now } },
-          ],
-        },
-        {
-          $or: [
-            { scheduled_end_at: { $exists: false } },
-            { scheduled_end_at: { $gte: now } },
-          ],
-        },
-      ],
-    };
   }
 
   private toBannerPlacement(value: string): CatalogBannerPlacement {

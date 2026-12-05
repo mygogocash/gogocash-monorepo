@@ -24,6 +24,7 @@ import {
   type SupportWakePushResult,
 } from './support-wake-push';
 import { MongoSupportWakePushAdapter } from './support-wake-push.mongo.adapter';
+import { MongoSupportInboxMemberAdapter } from './support-inbox-member.mongo.adapter';
 
 /**
  * #6468 Part 2. The support-reply wake push, recorded on the code before the
@@ -474,19 +475,19 @@ describeLocalMongo('support wake push, recorded (#6468 Part 2)', () => {
     };
     service = new SupportWakePushService(
       new MongoSupportWakePushAdapter(threadRows),
-      users as never,
+      new MongoSupportInboxMemberAdapter(users as never),
       stubPreferences as never,
       stubDispatcher as never,
     );
     threadsDown = new SupportWakePushService(
       new MongoSupportWakePushAdapter(failingThreads),
-      users as never,
+      new MongoSupportInboxMemberAdapter(users as never),
       stubPreferences as never,
       stubDispatcher as never,
     );
     usersDown = new SupportWakePushService(
       new MongoSupportWakePushAdapter(threadRows),
-      failingUsers as never,
+      new MongoSupportInboxMemberAdapter(failingUsers as never),
       stubPreferences as never,
       stubDispatcher as never,
     );

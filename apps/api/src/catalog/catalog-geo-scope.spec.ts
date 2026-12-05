@@ -48,6 +48,7 @@ describe('CatalogService geo scope', () => {
     const service = new CatalogService(
       {} as never,
       {} as never,
+      {} as never,
       brandModel as never,
       offerModel as never,
     );
@@ -100,6 +101,7 @@ describe('CatalogService geo scope', () => {
     const service = new CatalogService(
       {} as never,
       {} as never,
+      {} as never,
       brandModel as never,
       offerModel as never,
     );
@@ -121,6 +123,7 @@ describe('CatalogService geo scope', () => {
     };
     const service = new CatalogService(
       new MongoCatalogBannersAdapter(bannerModel as never),
+      {} as never,
       {} as never,
       {} as never,
     );
