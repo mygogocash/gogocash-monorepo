@@ -396,6 +396,13 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // modules and injected only inside the adapter (#6402 question 2, option A).
   // No named exception.
   'admin/transactions',
+  // #6405 Part Q1a: the withdrawal fee coupon admin routes. The coupons, their
+  // standing uses (redemptions) and their withdrawals' currency are behind
+  // WithdrawFeeCouponsPort; the three models are injected only inside the
+  // adapter (#6402 question 2, option A). A create and an edit run on
+  // TransactionPort.run; their activity event is the one named exception
+  // below.
+  'admin/withdraw-fee-coupons',
   // #6402 Part 16: the admin session service (refresh chains, the account
   // generation). The admin rows and the refresh chains are behind
   // AdminSessionPort; UserAdmin and AdminRefreshChain are injected only
@@ -582,6 +589,10 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // builds the adapter over the visit model only when no port is passed.
   // No named exception.
   'user/referral-view-forget.ts',
+  // #6405 Part 6a: one file. The member-merge compare sheet reads its eight
+  // models only through MemberMergePort. The merge write, the record movers
+  // and the late sweep stay out until their own Parts. No named exception.
+  'admin/member-merge/member-merge-preview.service.ts',
   // #6405 Part 20a, PR B: one file. The account-closure payout plan's
   // member, closure-key and saved-method reads go through
   // AccountClosurePayoutPort. Two named exceptions keep the User and
@@ -762,6 +773,13 @@ export const EXCEPTIONS = Object.freeze([
     call: 'mongoSessionOf(tx)',
     ticket: '#6402',
     why: "A claim's hand-off or note writes its activity row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the transaction of the claim write (appendActivity). The admin activity module moves behind the layer in #6402 Part 3.",
+  },
+  // #6405 Part Q1a
+  {
+    file: 'admin/withdraw-fee-coupons/withdraw-fee-coupons.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6402',
+    why: "A coupon create or edit writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the coupon write's transaction (appendActivity). The admin activity module moves behind the layer in #6402 Part 3.",
   },
   // #6402 Part 39: the admin/brand-grouping folder is listed; each service
   // keeps its one sessionOf for the callers that still take a session.
