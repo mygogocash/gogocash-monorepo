@@ -39,6 +39,7 @@ import { MongoAdminGuardAccountsAdapter } from '../user-admin/admin-guard-accoun
 import { UserAdmin } from '../user-admin/schemas/user-admin.schema';
 import { MemberMergeController } from './member-merge.controller';
 import { MemberMergePreviewService } from './member-merge-preview.service';
+import { MEMBER_MERGE_PORT_PROVIDER } from './member-merge.mongo.adapter';
 import {
   FIXTURE_NOW,
   IDS,
@@ -107,6 +108,7 @@ async function makeApp(store: MemberMergeStore, appendRead: jest.Mock) {
       Reflector,
       RolesGuard,
       MemberMergePreviewService,
+      MEMBER_MERGE_PORT_PROVIDER,
       AdminScopeService,
       ADMIN_SCOPE_PORT_PROVIDER,
       { provide: getModelToken(User.name), useValue: store.users },

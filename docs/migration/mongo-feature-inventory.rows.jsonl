@@ -164,7 +164,7 @@
 
 {"file":"apps/api/src/admin/wallets/wallets.service.ts","countedUses":[{"kind":"find-and-update","enclosing":"WalletsService.assertCashbackRequestOwnerOpen","count":1},{"kind":"find-and-update","enclosing":"WalletsService.changeFreezeState","count":1},{"kind":"find-and-update","enclosing":"WalletsService.resolveCashbackRequest","count":1},{"kind":"increment","enclosing":"WalletsService.assertCashbackRequestOwnerOpen","count":1},{"kind":"pattern-match","enclosing":"WalletsService.findAll","count":2}]}
 
-{"file":"apps/api/src/admin/withdraw-fee-coupons/withdraw-fee-coupons.service.ts","countedUses":[{"kind":"pattern-match","enclosing":"couponListFilter","count":2}]}
+{"file":"apps/api/src/admin/withdraw-fee-coupons/withdraw-fee-coupons.mongo.adapter.ts","countedUses":[{"kind":"pattern-match","enclosing":"couponListFilter","count":2}]}
 
 {"file":"apps/api/src/admin/withdraw-reservation-release.ts","countedUses":[{"kind":"find-and-update","enclosing":"releaseWithdrawReservation","count":2},{"kind":"increment","enclosing":"releaseWithdrawReservation","count":1}]}
 
