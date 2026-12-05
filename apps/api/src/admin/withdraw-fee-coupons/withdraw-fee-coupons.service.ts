@@ -327,6 +327,12 @@ export class WithdrawFeeCouponsService {
     if (!Types.ObjectId.isValid(id)) {
       throw new BadRequestException('Invalid coupon id');
     }
+    // Raised below, inside the run, when the read finds no coupon (gone since
+    // the list was read). Written here so the refusals read in the order the
+    // admin app's parity test pins: the id, then gone, then the values.
+    const refuseGone: () => never = () => {
+      throw new NotFoundException('Coupon not found');
+    };
 
     return this.transactions.run(async (tx) => {
       // The coupon as read and the fields set on it, for the activity event.
@@ -338,6 +344,7 @@ export class WithdrawFeeCouponsService {
         id,
         (existing) => {
           decided.read = existing;
+          // The fields are set in the order the service always set them.
           const edit: WithdrawFeeCouponEdit = {};
           const discountMode = dto.discount_mode ?? existing.discount_mode;
           const discountValue =
@@ -367,7 +374,6 @@ export class WithdrawFeeCouponsService {
             });
           }
 
-          // The fields are set in the order the service always set them.
           if (dto.start_at || dto.end_at) {
             const startAt = new Date(dto.start_at ?? existing.start_at);
             const endAt = new Date(dto.end_at ?? existing.end_at);
@@ -415,7 +421,7 @@ export class WithdrawFeeCouponsService {
       // Thrown inside the run, so the transaction aborts as it did.
       const { read, edit } = decided;
       if (!updated || !read) {
-        throw new NotFoundException('Coupon not found');
+        refuseGone();
       }
       // The event names the coupon as saved, as before the move: its id and
       // code (never edited), and its switch and mode after this edit.
