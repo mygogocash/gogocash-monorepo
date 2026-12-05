@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/withdraw-fee-coupons/13a008000000000000000001",
+    "body": {
+      "code": "RENAMED"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "162",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a2-6H22wh1ikRJGW+cHh2TAIO/fCOY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "property code should not exist",
+      "timestamp": "2099-11-15T12:16:00.000Z",
+      "path": "/admin/withdraw-fee-coupons/13a008000000000000000001"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/withdraw-fee-coupons/13a008000000000000000001 -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": []
+  }
+}

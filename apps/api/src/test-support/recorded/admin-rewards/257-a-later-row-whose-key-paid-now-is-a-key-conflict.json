@@ -1,0 +1,79 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/rewards/give",
+    "headers": {
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "rows": [
+        {
+          "key": "seed-key-a1",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Launch giveaway",
+          "amount": "100",
+          "currency": "THB",
+          "reference": "REF-001 Campaign X",
+          "pay_at": "2099-11-15T09:47:00.000Z"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "178",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b2-9I603Ay1mXF7u8dw8Cv+MoG5Cvc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "results": [
+        {
+          "key": "seed-key-a1",
+          "user": "640514000000000000000001",
+          "outcome": "not_given",
+          "code": "key_conflict",
+          "replayed": false
+        }
+      ],
+      "counts": {
+        "paid": 0,
+        "scheduled": 0,
+        "not_given": 1
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2099-11-15T09:17:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "reward.list_given",
+        "entity_type": "reward_list",
+        "summary": "Gave a list of 1 rewards: 0 paid, 0 scheduled, 1 not given",
+        "metadata": {
+          "rows": 1,
+          "paid": 0,
+          "scheduled": 0,
+          "not_given": 1,
+          "replayed": 0,
+          "not_given_codes": {
+            "key_conflict": 1
+          }
+        }
+      }
+    ],
+    "commands": [
+      "find scheduled_rewards {\"find\":\"scheduled_rewards\",\"filter\":{\"user_id\":{\"$oid\":\"640514000000000000000001\"},\"idempotency_key\":\"seed-key-a1\"},\"limit\":1,\"singleBatch\":true}",
+      "find walletadjustments {\"find\":\"walletadjustments\",\"filter\":{\"user_id\":{\"$oid\":\"640514000000000000000001\"},\"idempotency_key\":\"seed-key-a1\"},\"limit\":1,\"singleBatch\":true}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T09:17:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"reward.list_given\",\"entity_type\":\"reward_list\",\"summary\":\"Gave a list of 1 rewards: 0 paid, 0 scheduled, 1 not given\",\"metadata\":{\"rows\":1,\"paid\":0,\"scheduled\":0,\"not_given\":1,\"replayed\":0,\"not_given_codes\":{\"key_conflict\":1}},\"_id\":{\"$oid\":\"f448e30c0305060402000001\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false,\"startTransaction\":true}",
+      "commitTransaction"
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

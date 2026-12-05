@@ -1,0 +1,95 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/withdraw-fee-coupons/summary"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "136",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"88-K3RcBeqggUb0fSpuaqGu/1ZUm60\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-11-15T08:35:00.000Z",
+      "path": "/admin/withdraw-fee-coupons/summary"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "withdraw_fee_coupons",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "disabled": 1,
+          "start_at": 1,
+          "end_at": 1,
+          "quantity": 1,
+          "quantity_used": 1,
+          "unlimited_quantity": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}",
+      "find withdraw_fee_coupons {\"find\":\"withdraw_fee_coupons\",\"filter\":{},\"projection\":{\"disabled\":1,\"start_at\":1,\"end_at\":1,\"quantity\":1,\"quantity_used\":1,\"unlimited_quantity\":1},\"maxTimeMS\":5000}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/withdraw-fee-coupons/summary -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "failures": [
+      {
+        "model": "WithdrawFeeCouponRedemption",
+        "method": "find",
+        "nth": 1,
+        "call": [
+          {
+            "coupon_id": {
+              "$in": [
+                "13a008000000000000000003",
+                "13a008000000000000000001",
+                "13a008000000000000000002",
+                "13a008000000000000000005",
+                "13a008000000000000000004",
+                "13a008000000000000000006",
+                "13a008000000000000000007",
+                "13a008000000000000000008"
+              ]
+            }
+          },
+          "coupon_id withdraw_id discount_amount createdAt"
+        ]
+      }
+    ],
+    "rawFailures": [],
+    "outbound": []
+  }
+}

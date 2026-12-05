@@ -1,0 +1,192 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/withdraw-fee-coupons/13a008000000000000000001",
+    "body": {
+      "discount_value": 15
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "491",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1eb-g+IMnbadabTyIWafsZqNwFzv13A\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "13a008000000000000000001",
+      "name": "Live percent ten",
+      "description": "Synthetic description 1",
+      "discount_mode": "percent",
+      "discount_value": 15,
+      "currency": "THB",
+      "start_at": "2099-11-01T00:00:00.000Z",
+      "end_at": "2099-12-31T00:00:00.000Z",
+      "disabled": false,
+      "quantity": 50,
+      "quantity_used": 3,
+      "unlimited_quantity": false,
+      "usage_per_user": 1,
+      "applies_to": [
+        "bank_transfer"
+      ],
+      "min_withdraw_amount": 100,
+      "createdAt": "2099-11-01T06:00:00.000Z",
+      "updatedAt": "2099-11-15T11:54:00.000Z",
+      "__v": 0,
+      "code": "LIVE10"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "withdraw_fee_coupons",
+        "filter": {
+          "_id": {
+            "$oid": "13a008000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "update",
+        "collection": "withdraw_fee_coupons",
+        "filter": {
+          "_id": {
+            "$oid": "13a008000000000000000001"
+          }
+        },
+        "update": {
+          "$set": {
+            "discount_value": 15,
+            "updatedAt": {
+              "$date": "2099-11-15T11:54:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "in the transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2099-11-15T11:54:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "13a001000000000000000002",
+          "actor_label": "Synthetic Admin 2",
+          "action": "fee_coupon.updated",
+          "entity_type": "withdraw_fee_coupon",
+          "entity_id": "13a008000000000000000001",
+          "summary": "Updated fee coupon LIVE10",
+          "metadata": {
+            "code": "LIVE10",
+            "disabled": false,
+            "discount_mode": "percent"
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ],
+    "wire": [
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}",
+      "find withdraw_fee_coupons {\"find\":\"withdraw_fee_coupons\",\"filter\":{\"_id\":{\"$oid\":\"13a008000000000000000001\"}},\"limit\":1,\"singleBatch\":true,\"autocommit\":false,\"startTransaction\":true}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T11:54:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"13a001000000000000000002\",\"actor_label\":\"Synthetic Admin 2\",\"action\":\"fee_coupon.updated\",\"entity_type\":\"withdraw_fee_coupon\",\"entity_id\":\"13a008000000000000000001\",\"summary\":\"Updated fee coupon LIVE10\",\"metadata\":{\"code\":\"LIVE10\",\"disabled\":false,\"discount_mode\":\"percent\"},\"_id\":{\"$oid\":\"f44907d801030a0103000001\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}",
+      "update withdraw_fee_coupons {\"update\":\"withdraw_fee_coupons\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"13a008000000000000000001\"}},\"u\":{\"$set\":{\"discount_value\":15,\"updatedAt\":{\"$date\":\"2099-11-15T11:54:00.000Z\"}}}}],\"ordered\":true,\"autocommit\":false}"
+    ],
+    "rows": {
+      "withdraw_fee_coupons": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "13a008000000000000000001"
+            },
+            "applies_to": [
+              "bank_transfer"
+            ],
+            "code": "LIVE10",
+            "createdAt": {
+              "$date": "2099-11-01T06:00:00.000Z"
+            },
+            "currency": "THB",
+            "description": "Synthetic description 1",
+            "disabled": false,
+            "discount_mode": "percent",
+            "discount_value": 15,
+            "end_at": {
+              "$date": "2099-12-31T00:00:00.000Z"
+            },
+            "min_withdraw_amount": 100,
+            "name": "Live percent ten",
+            "quantity": 50,
+            "quantity_used": 3,
+            "start_at": {
+              "$date": "2099-11-01T00:00:00.000Z"
+            },
+            "unlimited_quantity": false,
+            "updatedAt": {
+              "$date": "2099-11-15T11:54:00.000Z"
+            },
+            "usage_per_user": 1
+          }
+        }
+      ],
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f44907d801030a0103000001"
+            },
+            "action": "fee_coupon.updated",
+            "actor_id": "13a001000000000000000002",
+            "actor_label": "Synthetic Admin 2",
+            "actor_type": "admin",
+            "entity_id": "13a008000000000000000001",
+            "entity_type": "withdraw_fee_coupon",
+            "metadata": {
+              "code": "LIVE10",
+              "disabled": false,
+              "discount_mode": "percent"
+            },
+            "occurred_at": {
+              "$date": "2099-11-15T11:54:00.000Z"
+            },
+            "summary": "Updated fee coupon LIVE10"
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": []
+  }
+}

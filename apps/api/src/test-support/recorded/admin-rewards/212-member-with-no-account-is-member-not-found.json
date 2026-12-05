@@ -1,0 +1,102 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/rewards/give",
+    "headers": {
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "rows": [
+        {
+          "key": "give-key-1",
+          "user": "64051400000000000000000c",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "10.00",
+          "currency": "THB"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "181",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b5-ksvjF/mP260VFjWG9XoQlYv3T3w\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "results": [
+        {
+          "key": "give-key-1",
+          "user": "64051400000000000000000c",
+          "outcome": "not_given",
+          "code": "member_not_found",
+          "replayed": false
+        }
+      ],
+      "counts": {
+        "paid": 0,
+        "scheduled": 0,
+        "not_given": 1
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2099-11-15T08:32:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "reward.list_given",
+        "entity_type": "reward_list",
+        "summary": "Gave a list of 1 rewards: 0 paid, 0 scheduled, 1 not given",
+        "metadata": {
+          "rows": 1,
+          "paid": 0,
+          "scheduled": 0,
+          "not_given": 1,
+          "replayed": 0,
+          "not_given_codes": {
+            "member_not_found": 1
+          }
+        }
+      }
+    ],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"reward_idempotency_key\":\"give-key-1\"},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "find scheduled_rewards {\"find\":\"scheduled_rewards\",\"filter\":{\"user_id\":{\"$oid\":\"64051400000000000000000c\"},\"idempotency_key\":\"give-key-1\"},\"limit\":1,\"singleBatch\":true}",
+      "find walletadjustments {\"find\":\"walletadjustments\",\"filter\":{\"user_id\":{\"$oid\":\"64051400000000000000000c\"},\"idempotency_key\":\"give-key-1\"},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify users {\"findAndModify\":\"users\",\"query\":{\"_id\":{\"$oid\":\"64051400000000000000000c\"},\"merged_into_user_id\":null},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T08:32:00.000Z\"}},\"$inc\":{\"withdraw_lock_seq\":1}},\"autocommit\":false,\"startTransaction\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64051400000000000000000c\"}},\"projection\":{\"_id\":1,\"merged_into_user_id\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "abortTransaction",
+      "update reward_key_refusals {\"update\":\"reward_key_refusals\",\"updates\":[{\"q\":{\"idempotency_key\":\"give-key-1\"},\"u\":{\"$setOnInsert\":{\"user_id\":{\"$oid\":\"64051400000000000000000c\"},\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"code\":\"member_not_found\",\"source\":\"list\",\"createdAt\":{\"$date\":\"2099-11-15T08:32:00.000Z\"},\"__v\":0}},\"upsert\":true}],\"ordered\":true}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T08:32:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"reward.list_given\",\"entity_type\":\"reward_list\",\"summary\":\"Gave a list of 1 rewards: 0 paid, 0 scheduled, 1 not given\",\"metadata\":{\"rows\":1,\"paid\":0,\"scheduled\":0,\"not_given\":1,\"replayed\":0,\"not_given_codes\":{\"member_not_found\":1}},\"_id\":{\"$oid\":\"f448d8800305060402000002\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false,\"startTransaction\":true}",
+      "commitTransaction"
+    ],
+    "rows": {
+      "reward_key_refusals": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": "(an _id the server picked for an upsert)",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "code": "member_not_found",
+            "createdAt": {
+              "$date": "2099-11-15T08:32:00.000Z"
+            },
+            "idempotency_key": "give-key-1",
+            "source": "list",
+            "user_id": {
+              "$oid": "64051400000000000000000c"
+            }
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}
