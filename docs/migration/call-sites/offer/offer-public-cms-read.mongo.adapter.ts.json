@@ -1,7 +1,7 @@
 {
   "file": "offer/offer-public-cms-read.mongo.adapter.ts",
   "module": "offer",
-  "calls": 9,
+  "calls": 8,
   "inTransaction": 0,
   "moved": true,
   "locked": false,
@@ -13,11 +13,6 @@
     },
     {
       "model": "Banner",
-      "calls": 1,
-      "passingSession": 0
-    },
-    {
-      "model": "Brand",
       "calls": 1,
       "passingSession": 0
     },

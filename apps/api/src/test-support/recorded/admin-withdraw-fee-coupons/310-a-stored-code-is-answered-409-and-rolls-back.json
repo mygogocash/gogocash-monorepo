@@ -1,0 +1,102 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/withdraw-fee-coupons",
+    "body": {
+      "code": "live10",
+      "name": "New ten percent",
+      "discount_mode": "percent",
+      "discount_value": 10,
+      "start_at": "2099-11-20T00:00:00.000Z",
+      "end_at": "2099-12-20T00:00:00.000Z",
+      "unlimited_quantity": false,
+      "quantity": 40
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "140",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8c-AS2DHmL65zG89tO/P/MLmg4m7gs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "Coupon code LIVE10 already exists",
+      "timestamp": "2099-11-15T10:10:00.000Z",
+      "path": "/admin/withdraw-fee-coupons"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "withdraw_fee_coupons",
+        "document": {
+          "code": "LIVE10",
+          "name": "New ten percent",
+          "discount_mode": "percent",
+          "discount_value": 10,
+          "currency": "THB",
+          "start_at": {
+            "$date": "2099-11-20T00:00:00.000Z"
+          },
+          "end_at": {
+            "$date": "2099-12-20T00:00:00.000Z"
+          },
+          "disabled": false,
+          "quantity": 40,
+          "quantity_used": 0,
+          "unlimited_quantity": false,
+          "usage_per_user": 1,
+          "applies_to": [
+            "bank_transfer"
+          ],
+          "createdAt": {
+            "$date": "2099-11-15T10:10:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-11-15T10:10:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "starts a transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "wire": [
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}",
+      "insert withdraw_fee_coupons {\"insert\":\"withdraw_fee_coupons\",\"documents\":[{\"code\":\"LIVE10\",\"name\":\"New ten percent\",\"discount_mode\":\"percent\",\"discount_value\":10,\"currency\":\"THB\",\"start_at\":{\"$date\":\"2099-11-20T00:00:00.000Z\"},\"end_at\":{\"$date\":\"2099-12-20T00:00:00.000Z\"},\"disabled\":false,\"quantity\":40,\"quantity_used\":0,\"unlimited_quantity\":false,\"usage_per_user\":1,\"applies_to\":[\"bank_transfer\"],\"_id\":{\"$oid\":\"f448ef7801030a0103000001\"},\"createdAt\":{\"$date\":\"2099-11-15T10:10:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T10:10:00.000Z\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false,\"startTransaction\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/withdraw-fee-coupons -> 409: Coupon code LIVE10 already exists",
+          "ConflictException: Coupon code LIVE10 already exists"
+        ]
+      }
+    ],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": []
+  }
+}

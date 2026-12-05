@@ -1,0 +1,58 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/withdraw-fee-coupons/13a008000000000000000001",
+    "body": {
+      "disabled": true
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "185",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b9-hoMaZVcogtp9XhDXwPqpyoJRiW4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "Country teams cannot change worldwide brand settings.",
+      "timestamp": "2099-11-15T12:00:00.000Z",
+      "path": "/admin/withdraw-fee-coupons/13a008000000000000000001"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/withdraw-fee-coupons/13a008000000000000000001 -> 403: Country teams cannot change worldwide brand settings.",
+          "ForbiddenException: Country teams cannot change worldwide brand settings."
+        ]
+      }
+    ],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": []
+  }
+}

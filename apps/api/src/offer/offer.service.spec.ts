@@ -36,7 +36,8 @@ import { OFFER_STORAGE_PORT_PROVIDER } from './offer-storage.mongo.adapter';
 import { MISSING_ORDER_CLAIM_MAX_AGE_DAYS } from './offer.service';
 import { OfferService } from './offer.service';
 import { Offer } from './schemas/offer.schema';
-import { Brand } from 'src/brand/schemas/brand.schema';
+import { MongoBrandReadAdapter } from 'src/brand/brand-read.mongo.adapter';
+import { BrandReadPort } from 'src/brand/brand-read.port';
 import { Category } from './schemas/category.schema';
 import { Coupon } from './schemas/coupon.schema';
 import { FavoriteOffer } from './schemas/favorite-offer.schema';
@@ -457,7 +458,10 @@ describe('OfferService', () => {
           useValue: { providerFor: () => null },
         },
         { provide: getModelToken(Offer.name), useValue: offerModel },
-        { provide: getModelToken(Brand.name), useValue: brandModel },
+        {
+          provide: BrandReadPort,
+          useValue: MongoBrandReadAdapter.forPublicReads(brandModel as never),
+        },
         { provide: getModelToken(Deeplink.name), useValue: deeplinkModel },
         { provide: getModelToken(User.name), useValue: userModel },
         { provide: getModelToken(Category.name), useValue: categoryModel },

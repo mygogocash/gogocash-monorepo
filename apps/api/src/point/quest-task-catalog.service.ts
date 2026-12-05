@@ -4,8 +4,7 @@ import {
   InternalServerErrorException,
   Optional,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 import {
   HQ_ACCESS,
   isHqCountrySet,
@@ -13,14 +12,8 @@ import {
 } from 'src/admin/scope/admin-geo-scope';
 import { assertQuestVisible } from './quest-geo-scope';
 
-import { CASHBACK_ALLOWED_CLAUSE } from 'src/offer/cashback-allowed';
 import { resolvePublicOfferLogo } from 'src/offer/offer-logo.util';
-import { Offer } from 'src/offer/schemas/offer.schema';
-import { Brand } from 'src/brand/schemas/brand.schema';
-import {
-  loadLinkedBrandNames,
-  withCustomerOfferName,
-} from 'src/offer/customer-offer-names';
+import { withCustomerOfferName } from 'src/offer/customer-offer-names';
 
 import {
   QuestEconomicMutationPolicy,
@@ -40,12 +33,11 @@ import {
   QuestTaskCatalogTask,
   QuestTaskCatalogTaskSource,
 } from './quest-task-catalog.contract';
-import { Quest } from './schemas/quest.schema';
 import {
   normalizeHiddenBackupOfferIds,
   withoutHiddenBackupOffers,
 } from './quest-hidden-backup-brands';
-import { activeQuestFilter, isActiveQuestRecord } from './quest-active-filter';
+import { isActiveQuestRecord } from './quest-active-filter';
 import { QuestRevisionPreflightService } from './quest-revision-preflight.service';
 import { questRevisionWorkflowReadiness } from './quest-revision-readiness';
 import {
@@ -53,35 +45,18 @@ import {
   rankMerchantsByPopularity,
 } from './quest-brand-popularity';
 import { QuestBrandPopularityPort } from './quest-brand-popularity.port';
+import {
+  QuestTaskCatalogPort,
+  type QuestCatalogRow as QuestRecord,
+  type QuestCatalogOfferRow as OfferRecord,
+} from './quest-task-catalog.port';
 
-// #3118: keeps in step with point.service.ts and SEED_OFFER_FILTER in
-// quest-task-seed-from-offers.ts, which price the same set. A brand the
-// partner forbids cashback on is not offered as a quest brand.
-const ACTIVE_OFFER_FILTER = {
-  disabled: { $ne: true },
-  status: { $nin: ['pending_review', 'rejected'] },
-  ...CASHBACK_ALLOWED_CLAUSE,
-};
-
-// `banner`/`banner_mobile` are not rendered by the catalog — they are what
-// `resolvePublicOfferLogo` needs to reject a banner duplicated into
-// `logo_circle`. Drop them and a wide cover renders inside a circular tile.
-// `merchant_id` is what scoring dedupes brand bonuses by, so the catalogue has
-// to project it too — without it a merchant already priced by a stored task
-// would render a second time as an offer fallback row.
-// `brand_id` names the shop after its linked Brand (#2839, #2872). Only
-// `publicOffer` leaves this module, and it never returns the link.
-const CATALOG_OFFER_SELECT =
-  '_id offer_name offer_name_display logo logo_circle logo_mobile logo_desktop banner banner_mobile disabled status extra_point merchant_id brand_id';
 const LEGACY_CATALOG_TASK_LIMIT = 100;
 
 /** Which shop names a catalogue read shows (#2839, #2872). */
 type CatalogNames = { customerNames: boolean };
 const CUSTOMER_NAMES: CatalogNames = { customerNames: true };
 const STORED_NAMES: CatalogNames = { customerNames: false };
-
-type QuestRecord = Record<string, any>;
-type OfferRecord = Record<string, any>;
 
 type ResolvedTask = QuestTaskCatalogTask & {
   source: QuestTaskCatalogTaskSource;
@@ -328,8 +303,7 @@ function decodeCanonicalCatalogTask(
 @Injectable()
 export class QuestTaskCatalogService {
   constructor(
-    @InjectModel(Quest.name) private readonly questModel: Model<Quest>,
-    @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
+    private readonly catalogPort: QuestTaskCatalogPort,
     private readonly mutationPolicy: QuestEconomicMutationPolicy,
     private readonly revisionPreflight: QuestRevisionPreflightService,
     // Optional so any wiring that does not provide the ranking port still
@@ -338,12 +312,6 @@ export class QuestTaskCatalogService {
     // provides it (quest-task-aggregations.wiring.spec pins that).
     @Optional()
     private readonly brandPopularity?: QuestBrandPopularityPort,
-    // #2839 (#2872): the public catalogue names a shop after its linked Brand.
-    // Optional like the ranking port: without it names are only stripped
-    // of programme text. point.module.spec asserts PointModule registers it.
-    @Optional()
-    @InjectModel(Brand.name)
-    private readonly brandModel?: Model<Brand>,
   ) {}
 
   /**
@@ -357,7 +325,7 @@ export class QuestTaskCatalogService {
     customerNames: boolean,
   ): Promise<OfferRecord[]> {
     if (!customerNames || offers.length === 0) return offers;
-    const brandNames = await loadLinkedBrandNames(this.brandModel, offers);
+    const brandNames = await this.catalogPort.linkedBrandNames(offers);
     return offers.map((offer) => withCustomerOfferName(offer, brandNames));
   }
 
@@ -422,9 +390,10 @@ export class QuestTaskCatalogService {
       throw new HttpException('Invalid quest id', 400);
     }
     const now = new Date();
-    const quest = (await this.questModel
-      .findOne({ ...activeQuestFilter(now), _id: new Types.ObjectId(id) })
-      .lean()) as QuestRecord | null;
+    const quest = await this.catalogPort.liveQuestById(
+      new Types.ObjectId(id),
+      now,
+    );
     if (!quest) {
       throw new HttpException('Quest not found', 404);
     }
@@ -440,14 +409,9 @@ export class QuestTaskCatalogService {
     if (!Types.ObjectId.isValid(id)) {
       throw new HttpException('Invalid quest id', 400);
     }
-    const questQuery = this.questModel.findById(new Types.ObjectId(id));
-    if (!isHqCountrySet(access.countrySet)) {
-      questQuery.populate({
-        path: 'tasks.offer',
-        select: 'countries_iso countries',
-      });
-    }
-    const quest = (await questQuery.lean()) as QuestRecord | null;
+    const quest = await this.catalogPort.questForAdmin(new Types.ObjectId(id), {
+      taskOfferCountries: !isHqCountrySet(access.countrySet),
+    });
     if (!quest) {
       throw new HttpException('Quest not found', 404);
     }
@@ -504,10 +468,7 @@ export class QuestTaskCatalogService {
     names: CatalogNames,
   ): Promise<ResolvedCatalog> {
     const now = new Date();
-    const quest = (await this.questModel
-      .findOne(activeQuestFilter(now, { questType: 'ggq' }))
-      .sort({ start_date: -1, _id: -1 })
-      .lean()) as QuestRecord | null;
+    const quest = await this.catalogPort.liveMonthlyQuest(now);
     if (!quest) {
       return {
         quest: null,
@@ -635,10 +596,7 @@ export class QuestTaskCatalogService {
     const missingIds = offerIds.filter((id) => !offersById.has(String(id)));
     if (missingIds.length > 0) {
       const topUp = await this.presentOffers(
-        (await this.offerModel
-          .find({ _id: { $in: missingIds }, ...ACTIVE_OFFER_FILTER } as any)
-          .select(CATALOG_OFFER_SELECT)
-          .lean()) as OfferRecord[],
+        await this.catalogPort.activeOffersByIds(missingIds),
         names.customerNames,
       );
       for (const offer of topUp) offersById.set(String(offer._id), offer);
@@ -753,12 +711,7 @@ export class QuestTaskCatalogService {
     names: CatalogNames,
   ): Promise<OfferRecord[]> {
     const offers = await this.presentOffers(
-      (await this.offerModel
-        .find({ extra_point: { $gt: 1 }, ...ACTIVE_OFFER_FILTER } as any)
-        .select(CATALOG_OFFER_SELECT)
-        .sort({ extra_point: -1, offer_name: 1, _id: 1 })
-        .limit(LEGACY_CATALOG_TASK_LIMIT)
-        .lean()) as OfferRecord[],
+      await this.catalogPort.qualifyingLegacyOffers(LEGACY_CATALOG_TASK_LIMIT),
       names.customerNames,
     );
 

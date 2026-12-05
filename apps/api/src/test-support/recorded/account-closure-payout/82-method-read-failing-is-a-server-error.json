@@ -1,0 +1,47 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/withdraw/account-closure-payout"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "133",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"85-X0wKjqxP0+2F+dAaZ4zDpmVZSP0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-11-15T06:22:00.000Z",
+      "path": "/withdraw/account-closure-payout"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64050a000000000000000001\"}},\"projection\":{\"market\":1,\"wallet_frozen\":1,\"anonymized_at\":1,\"deletion_requested_at\":1},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64050a000000000000000001\"},\"idempotency_key\":\"account-closure:v1\"},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /withdraw/account-closure-payout -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "balanceGate": [
+      [
+        "checkWithdraw",
+        "64050a000000000000000001",
+        null,
+        {
+          "staleWhileRevalidate": true
+        }
+      ]
+    ]
+  }
+}

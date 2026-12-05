@@ -1,0 +1,46 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/withdraw/account-closure-payout"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "149",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"95-r45cmeRaB/bl9rZf0HaDawBKhpE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The balance cannot be read right now.",
+      "timestamp": "2099-11-15T06:11:00.000Z",
+      "path": "/withdraw/account-closure-payout"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64050a000000000000000001\"}},\"projection\":{\"market\":1,\"wallet_frozen\":1,\"anonymized_at\":1,\"deletion_requested_at\":1},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /withdraw/account-closure-payout -> 400: The balance cannot be read right now.",
+          "HttpException: The balance cannot be read right now."
+        ]
+      }
+    ],
+    "balanceGate": [
+      [
+        "checkWithdraw",
+        "64050a000000000000000001",
+        null,
+        {
+          "staleWhileRevalidate": true
+        }
+      ]
+    ]
+  }
+}

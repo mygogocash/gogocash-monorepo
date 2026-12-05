@@ -1,0 +1,262 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/withdraw-fee-coupons/summary"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1064",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"428-0xayfrqX7Dy+Tae3rU9AtiJXeIg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "summary": {
+        "counts": {
+          "live": 4,
+          "ended": 1,
+          "used_this_month": 8
+        },
+        "totals": {
+          "waived_this_month": {
+            "amount": 31.17,
+            "currency": "THB"
+          }
+        },
+        "items": {
+          "13a008000000000000000003": {
+            "counts": {
+              "used_this_month": 1
+            },
+            "totals": {
+              "waived": {
+                "amount": 0,
+                "currency": "THB"
+              }
+            }
+          },
+          "13a008000000000000000001": {
+            "counts": {
+              "used_this_month": 2
+            },
+            "totals": {
+              "waived": {
+                "amount": 34.99,
+                "currency": "THB"
+              }
+            }
+          },
+          "13a008000000000000000002": {
+            "counts": {
+              "used_this_month": 2
+            },
+            "totals": {
+              "waived": {
+                "amount": 0,
+                "currency": "THB"
+              }
+            }
+          },
+          "13a008000000000000000005": {
+            "counts": {
+              "used_this_month": 0
+            },
+            "totals": {
+              "waived": {
+                "amount": 0,
+                "currency": "THB"
+              }
+            }
+          },
+          "13a008000000000000000004": {
+            "counts": {
+              "used_this_month": 0
+            },
+            "totals": {
+              "waived": {
+                "amount": 2.5,
+                "currency": "THB"
+              }
+            }
+          },
+          "13a008000000000000000006": {
+            "counts": {
+              "used_this_month": 1
+            },
+            "totals": {
+              "waived": {
+                "amount": 0,
+                "currency": "THB"
+              }
+            }
+          },
+          "13a008000000000000000007": {
+            "counts": {
+              "used_this_month": 1
+            },
+            "totals": {
+              "waived": {
+                "amount": 0.07,
+                "currency": "THB"
+              }
+            }
+          },
+          "13a008000000000000000008": {
+            "counts": {
+              "used_this_month": 1
+            },
+            "totals": {
+              "waived": {
+                "amount": 1.11,
+                "currency": "THB"
+              }
+            }
+          }
+        },
+        "asOf": "2099-11-15T08:20:00.000Z"
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "withdraw_fee_coupons",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "disabled": 1,
+          "start_at": 1,
+          "end_at": 1,
+          "quantity": 1,
+          "quantity_used": 1,
+          "unlimited_quantity": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "withdraw_fee_coupon_redemptions",
+        "filter": {
+          "coupon_id": {
+            "$in": [
+              {
+                "$oid": "13a008000000000000000003"
+              },
+              {
+                "$oid": "13a008000000000000000001"
+              },
+              {
+                "$oid": "13a008000000000000000002"
+              },
+              {
+                "$oid": "13a008000000000000000005"
+              },
+              {
+                "$oid": "13a008000000000000000004"
+              },
+              {
+                "$oid": "13a008000000000000000006"
+              },
+              {
+                "$oid": "13a008000000000000000007"
+              },
+              {
+                "$oid": "13a008000000000000000008"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "coupon_id": 1,
+          "withdraw_id": 1,
+          "discount_amount": 1,
+          "createdAt": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "withdraws",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "13a00a000000000000000001"
+              },
+              {
+                "$oid": "13a00a000000000000000002"
+              },
+              {
+                "$oid": "13a00a000000000000000003"
+              },
+              {
+                "$oid": "13a00a000000000000000004"
+              },
+              {
+                "$oid": "13a00a000000000000000005"
+              },
+              {
+                "$oid": "13a00a000000000000000006"
+              },
+              {
+                "$oid": "13a00a000000000000000007"
+              },
+              {
+                "$oid": "13a00a000000000000000008"
+              },
+              {
+                "$oid": "13a00a000000000000000009"
+              },
+              {
+                "$oid": "13a00a00000000000000000a"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "currency": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}",
+      "find withdraw_fee_coupon_redemptions {\"find\":\"withdraw_fee_coupon_redemptions\",\"filter\":{\"coupon_id\":{\"$in\":[{\"$oid\":\"13a008000000000000000003\"},{\"$oid\":\"13a008000000000000000001\"},{\"$oid\":\"13a008000000000000000002\"},{\"$oid\":\"13a008000000000000000005\"},{\"$oid\":\"13a008000000000000000004\"},{\"$oid\":\"13a008000000000000000006\"},{\"$oid\":\"13a008000000000000000007\"},{\"$oid\":\"13a008000000000000000008\"}]}},\"projection\":{\"coupon_id\":1,\"withdraw_id\":1,\"discount_amount\":1,\"createdAt\":1},\"maxTimeMS\":5000}",
+      "find withdraw_fee_coupons {\"find\":\"withdraw_fee_coupons\",\"filter\":{},\"projection\":{\"disabled\":1,\"start_at\":1,\"end_at\":1,\"quantity\":1,\"quantity_used\":1,\"unlimited_quantity\":1},\"maxTimeMS\":5000}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"13a00a000000000000000001\"},{\"$oid\":\"13a00a000000000000000002\"},{\"$oid\":\"13a00a000000000000000003\"},{\"$oid\":\"13a00a000000000000000004\"},{\"$oid\":\"13a00a000000000000000005\"},{\"$oid\":\"13a00a000000000000000006\"},{\"$oid\":\"13a00a000000000000000007\"},{\"$oid\":\"13a00a000000000000000008\"},{\"$oid\":\"13a00a000000000000000009\"},{\"$oid\":\"13a00a00000000000000000a\"}]}},\"projection\":{\"currency\":1},\"maxTimeMS\":5000}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.warn",
+        "args": [
+          "1 fee coupon use(s) have no readable withdrawal; they count but add nothing to a THB total."
+        ]
+      }
+    ],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": []
+  }
+}

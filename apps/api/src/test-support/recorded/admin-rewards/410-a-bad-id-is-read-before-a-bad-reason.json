@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/rewards/scheduled/not-a-payout-id/cancel",
+    "headers": {
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "reason": ""
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "164",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a4-EuVCOyhq59ToOuwQALAzUbhab6w\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The scheduled reward id is not valid.",
+      "timestamp": "2099-11-15T11:50:00.000Z",
+      "path": "/admin/rewards/scheduled/not-a-payout-id/cancel"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/rewards/scheduled/not-a-payout-id/cancel -> 400: The scheduled reward id is not valid.",
+          "BadRequestException: The scheduled reward id is not valid."
+        ]
+      }
+    ]
+  }
+}
