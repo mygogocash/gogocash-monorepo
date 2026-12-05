@@ -1,0 +1,121 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/brand",
+    "body": {
+      "brand_name": "Legacy Race"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "107",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"6b-TgD4kG7Pl4oyPOwXWdZJfHYMiB4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/brand"
+    }
+  },
+  "effects": {
+    "brands": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "646400000000000000000505"
+          },
+          "brand_name": "Rival Shop",
+          "brand_slug": "legacy-race",
+          "default_country": "Thailand",
+          "is_global": false,
+          "disabled": false,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": [],
+    "mediaWrite": {
+      "commands": [
+        {
+          "op": "find",
+          "collection": "brands",
+          "filter": {
+            "$or": [
+              {
+                "brand_slug": "legacy-race"
+              },
+              {
+                "former_slugs": "legacy-race"
+              }
+            ]
+          },
+          "limit": 1,
+          "sort": null,
+          "projection": null,
+          "inTransaction": false
+        },
+        {
+          "op": "insert",
+          "collection": "brands",
+          "document": {
+            "brand_name": "Rival Shop",
+            "brand_slug": "legacy-race",
+            "default_country": "Thailand",
+            "is_global": false,
+            "disabled": false,
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "inTransaction": false
+        },
+        {
+          "op": "insert",
+          "collection": "brands",
+          "document": {
+            "brand_name": "Legacy Race",
+            "brand_slug": "legacy-race",
+            "is_global": false,
+            "categories": [],
+            "shop_status": "draft",
+            "shop_visible": false,
+            "fulfillment_owner": "gogocash",
+            "disabled": false,
+            "route_mode": "legacy",
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          },
+          "inTransaction": false
+        }
+      ],
+      "media": [],
+      "rows": {
+        "policy_media_write_commands": [],
+        "policy_media_asset_registry": [],
+        "policy_media_cleanup": [],
+        "policy_integrity_states": []
+      }
+    }
+  }
+}

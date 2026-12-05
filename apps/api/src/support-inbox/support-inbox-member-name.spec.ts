@@ -8,6 +8,7 @@ import { MongoSupportInboxSendAdapter } from './support-inbox-send.mongo.adapter
 import { MongoSupportInboxStoreAdapter } from './support-inbox-store.mongo.adapter';
 import { MongoSupportInboxThreadAdapter } from './support-inbox-thread.mongo.adapter';
 import { MongoSupportLineAutoAckAdapter } from './support-line-auto-ack.mongo.adapter';
+import { MongoSupportInboxMemberAdapter } from './support-inbox-member.mongo.adapter';
 
 /**
  * #3667 (BE-01): each customer-inbox thread carries `memberName` from
@@ -154,7 +155,7 @@ function makeService(seed?: {
   };
 
   const service = new SupportInboxService(
-    userModel as never,
+    new MongoSupportInboxMemberAdapter(userModel as never),
     conversionModel as never,
     missingOrderModel as never,
     new MongoSupportLineAutoAckAdapter(

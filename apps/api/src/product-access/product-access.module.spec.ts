@@ -1,10 +1,15 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
 import { MODULE_METADATA } from '@nestjs/common/constants';
 import { getModelToken } from '@nestjs/mongoose';
+import { Test } from '@nestjs/testing';
 
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { RolesGuard } from '../admin/roles.guard';
 import { AdminScopeModule } from '../admin/scope/admin-scope.module';
 import { AppChromeModule } from '../app-chrome/app-chrome.module';
+import { AppChromeService } from '../app-chrome/app-chrome.service';
 import { User } from '../user/schemas/user.schema';
 import { ProductAccessGate } from './product-access-gate';
 import { ProductAccessModule } from './product-access.module';
@@ -66,6 +71,40 @@ describe('ProductAccessModule (#4361)', () => {
         getModelToken(User.name),
       ]),
     );
+  });
+
+  it('does not build the summary service without ProductAccessPort (#6396 Part 10)', async () => {
+    await expect(
+      Test.createTestingModule({
+        providers: [
+          ProductAccessSummaryService,
+          { provide: AppChromeService, useValue: {} },
+        ],
+      }).compile(),
+    ).rejects.toThrow(/ProductAccessPort/);
+  });
+
+  /**
+   * #6396 Part 10 removed the folder's last named exceptions (the two
+   * services' `User` models), so nothing else fails if the folder leaves the
+   * data-access layer's lint list. Read as the stage-1 audit reads the list
+   * (`audit/stage-1-modules.ts`).
+   */
+  it("lists product-access on the data-access layer's lint list, with no named exception", () => {
+    const lint = readFileSync(
+      path.join(__dirname, '../../../../scripts/lint-model-injection.mjs'),
+      'utf8',
+    );
+    const list =
+      /MODULES_BEHIND_THE_LAYER\s*=\s*Object\.freeze\(\[([^\]]*)\]/.exec(
+        lint,
+      )?.[1] ?? '';
+    const entries = [
+      ...list.replace(/\/\/.*$/gm, '').matchAll(/'([^']+)'/g),
+    ].map((match) => match[1]);
+    expect(entries).toContain('product-access');
+    expect(lint).toContain('EXCEPTIONS = Object.freeze([');
+    expect([...lint.matchAll(/file: 'product-access\//g)]).toEqual([]);
   });
 
   it('exports the access service and the gate Spend and Compare call, nothing else (PIN, #4921)', () => {

@@ -26,12 +26,21 @@ import {
   QUEST_CONFIG_TRANSACTION_PORT,
   QuestConfigFencePort,
 } from './quest-config-fence.port';
+import { QuestOutboxConsumerService } from './quest-outbox-consumer.service';
+import { MongoQuestOutboxDrainAdapter } from './quest-outbox-drain.mongo.adapter';
+import {
+  QUEST_OUTBOX_DRAIN_TRANSACTION_PORT,
+  QuestOutboxDrainPort,
+} from './quest-outbox-drain.port';
 import { QuestRevisionFenceService } from './quest-revision-fence.service';
 import { QuestTaskEngineModule } from './quest-task-engine.module';
+import { QuestTaskProgressService } from './quest-task-progress.service';
 import { QuestTaskStateInspectorService } from './quest-task-state-inspector.service';
 import { QuestTaskTransactionService } from './quest-task-transaction.service';
 import { QuestAccountTransition } from './schemas/quest-account-transition.schema';
 import { QuestConversionTransition } from './schemas/quest-conversion-transition.schema';
+import { QuestEventIngestion } from './schemas/quest-event-ingestion.schema';
+import { QuestOutbox } from './schemas/quest-outbox.schema';
 import { QuestSourceConfigFence } from './schemas/quest-source-config-fence.schema';
 import { QuestTaskProgress } from './schemas/quest-task-progress.schema';
 
@@ -155,6 +164,59 @@ describe('QuestTaskEngineModule config fence wiring', () => {
         Reflect.getMetadata(OPTIONAL_DEPS_METADATA, service) ?? [],
       ).toEqual([]);
     }
+  });
+});
+
+describe('QuestTaskEngineModule outbox drain wiring (#6403 Part 3c-1)', () => {
+  it('provides the Mongo drain adapter and the native-session drain transaction', () => {
+    const providers: unknown[] = Reflect.getMetadata(
+      MODULE_METADATA.PROVIDERS,
+      QuestTaskEngineModule,
+    );
+    expect(providers).toContainEqual({
+      provide: QuestOutboxDrainPort,
+      useClass: MongoQuestOutboxDrainAdapter,
+    });
+    expect(providers).toContainEqual({
+      provide: QUEST_OUTBOX_DRAIN_TRANSACTION_PORT,
+      useClass: MongoTransactionAdapter,
+    });
+  });
+
+  it('injects each registered model into its own drain adapter slot', () => {
+    const tokens = [QuestOutbox, QuestEventIngestion, Point].map(({ name }) =>
+      getModelToken(name),
+    );
+    expect(declaredDependencies(MongoQuestOutboxDrainAdapter)).toEqual(
+      tokens.map((param, index) => ({ index, param })),
+    );
+    const imports: Array<{ providers?: Array<{ provide?: unknown }> }> =
+      Reflect.getMetadata(MODULE_METADATA.IMPORTS, QuestTaskEngineModule);
+    const registered = imports.flatMap((entry) =>
+      (entry?.providers ?? []).map((provider) => provider?.provide),
+    );
+    expect(registered).toEqual(expect.arrayContaining(tokens));
+  });
+
+  it('requires the drain port and the native-session transaction in the consumer, and no model', () => {
+    const params: unknown[] = Reflect.getMetadata(
+      'design:paramtypes',
+      QuestOutboxConsumerService,
+    );
+    expect(params.slice(0, 4)).toEqual([
+      TransactionPort,
+      QuestOutboxDrainPort,
+      QuestTaskProgressService,
+      QuestTaskTransactionService,
+    ]);
+    expect(params).toHaveLength(6);
+    expect(declaredDependencies(QuestOutboxConsumerService)).toEqual([
+      { index: 0, param: QUEST_OUTBOX_DRAIN_TRANSACTION_PORT },
+    ]);
+    // Only the mail dependency is optional; neither port is.
+    expect(
+      Reflect.getMetadata(OPTIONAL_DEPS_METADATA, QuestOutboxConsumerService),
+    ).toEqual([5]);
   });
 });
 

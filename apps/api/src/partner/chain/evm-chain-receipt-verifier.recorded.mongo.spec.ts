@@ -29,6 +29,7 @@ import {
   PartnerChainClaim,
   PartnerChainClaimSchema,
 } from '../schemas/partner-chain-claim.schema';
+import { partnerPortFromModels } from '../testing/partner-port-test-adapter';
 
 /**
  * #6398 Part 9b PR A. What `EvmChainReceiptVerifier` sends to MongoDB today,
@@ -335,9 +336,12 @@ describeLocalMongo(
 
     /** The one place the verifier is built, so the move changes one line. */
     function openVerifier(model: Model<PartnerChainClaim>) {
-      return new EvmChainReceiptVerifier(model as never, {
-        create: () => rpc,
-      });
+      return new EvmChainReceiptVerifier(
+        partnerPortFromModels({ chainClaims: model }),
+        {
+          create: () => rpc,
+        },
+      );
     }
 
     beforeAll(async () => {

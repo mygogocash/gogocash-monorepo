@@ -8,15 +8,12 @@ import type {
 } from '@gogocash/contracts';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
 
 import {
   HQ_ACCESS,
   isEmptyCountryAssignment,
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
-import { UserAdmin } from 'src/admin/user-admin/schemas/user-admin.schema';
 import { CountriesService } from 'src/countries/countries.service';
 import { SYSTEM_EMAILS } from 'src/email/system-email.catalog';
 import { renderNotificationCopy } from 'src/notification/notification-copy.catalog';
@@ -28,13 +25,13 @@ import {
 } from 'src/notification/notification-event.catalog';
 import { audienceForOpsAlert } from 'src/ops-alert/ops-alert-audience';
 import { OPS_ALERT_EVENT_KEYS } from 'src/ops-alert/ops-alert-event.catalog';
-import { User } from 'src/user/schemas/user.schema';
 
+import { AdminEmailRosterPort } from './admin-email-roster.port';
 import {
-  buildCampaignAudienceFilter,
-  emailDeliverableUserMatch,
-  scopedAdminCampaignMarket,
-} from './notification-campaign-audience';
+  CampaignMemberReadPort,
+  type CampaignEmailMemberRow,
+} from './campaign-member-read.port';
+import { scopedAdminCampaignMarket } from './notification-campaign-audience';
 
 const LOOKS_LIKE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const DEFAULT_LIMIT = 50;
@@ -63,20 +60,16 @@ export const CATALOG_SAMPLE_VARS: NotificationEventVars = {
   inviterReward: 'cash',
 };
 
-type MemberRow = {
-  _id: Types.ObjectId;
-  email?: string;
-  market?: string;
-  country?: string;
-  membership_tier?: string;
-};
-
 @Injectable()
 export class AdminEmailsService {
   constructor(
-    @InjectModel(User.name) private readonly userModel: Model<User>,
-    @InjectModel(UserAdmin.name)
-    private readonly adminModel: Model<UserAdmin>,
+    /**
+     * The admin email member list (#6400 Part 24b): the member aggregation
+     * reads `users` in the campaign module's own adapter.
+     */
+    private readonly members: CampaignMemberReadPort,
+    /** The ops routing roster (#6400 Part 24b), read from `useradmins`. */
+    private readonly roster: AdminEmailRosterPort,
     private readonly config: ConfigService,
     private readonly countries: CountriesService,
   ) {}
@@ -102,60 +95,13 @@ export class AdminEmailsService {
     // A non-HQ admin reads only its own markets: an explicit market, TH
     // included, must be in scope, and no market means TH only when TH is.
     const scope = scopedAdminCampaignMarket(market, registered, access);
-    const filter = {
-      ...buildCampaignAudienceFilter(scope, {}),
-      ...emailDeliverableUserMatch(),
-    };
-
-    const [facet] = await this.userModel.aggregate<{
-      total?: Array<{ count?: number }>;
-      page?: MemberRow[];
-    }>([
-      { $match: filter },
-      {
-        $lookup: {
-          from: 'notificationpreferences',
-          let: { userId: '$_id' },
-          pipeline: [
-            {
-              $match: {
-                $expr: {
-                  $and: [
-                    { $eq: ['$user_id', '$$userId'] },
-                    { $eq: ['$email_enabled', true] },
-                  ],
-                },
-              },
-            },
-            { $limit: 1 },
-          ],
-          as: 'emailPreference',
-        },
-      },
-      { $match: { 'emailPreference.0': { $exists: true } } },
-      {
-        $facet: {
-          total: [{ $count: 'count' }],
-          page: [
-            { $sort: { _id: 1 } },
-            { $skip: (safePage - 1) * safeLimit },
-            { $limit: safeLimit },
-            {
-              $project: {
-                email: 1,
-                market: 1,
-                country: 1,
-                membership_tier: 1,
-              },
-            },
-          ],
-        },
-      },
-    ]);
-
-    const total = Number(facet?.total?.[0]?.count ?? 0);
+    const { total, page: rows } = await this.members.listEmailMembersPage({
+      market: scope,
+      skip: (safePage - 1) * safeLimit,
+      limit: safeLimit,
+    });
     return {
-      members: (facet?.page ?? []).map(toEmailRow),
+      members: rows.map(toEmailRow),
       pagination: { page: safePage, limit: safeLimit, total },
     };
   }
@@ -200,21 +146,14 @@ export class AdminEmailsService {
     const shared = (
       this.config.get<string>('env.OPS_ALERT_EMAIL') ?? ''
     ).trim();
-    const rows = (await this.adminModel
-      .find({
-        role: {
-          $in: [
-            'superadmin',
-            'super_admin',
-            'approver',
-            'admin',
-            // #3113: the Accountant receives the withdrawal alerts.
-            'accountant',
-          ],
-        },
-      })
-      .select({ _id: 0, email: 1, role: 1 })
-      .lean()) as unknown as Array<{ email?: string; role?: string }>;
+    const rows = await this.roster.listOpsRoutingAdmins([
+      'superadmin',
+      'super_admin',
+      'approver',
+      'admin',
+      // #3113: the Accountant receives the withdrawal alerts.
+      'accountant',
+    ]);
 
     const seen = new Set<string>();
     const adminEmails: AdminOpsRoutingResponse['admin_emails'] = [];
@@ -252,7 +191,7 @@ function catalogWords(
   };
 }
 
-function toEmailRow(row: MemberRow): NotificationCampaignEmailRow {
+function toEmailRow(row: CampaignEmailMemberRow): NotificationCampaignEmailRow {
   return {
     id: String(row._id),
     email: String(row.email ?? ''),

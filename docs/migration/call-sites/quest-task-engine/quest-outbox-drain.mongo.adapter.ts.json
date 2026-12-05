@@ -1,9 +1,9 @@
 {
-  "file": "quest-task-engine/quest-outbox-consumer.service.ts",
+  "file": "quest-task-engine/quest-outbox-drain.mongo.adapter.ts",
   "module": "quest-task-engine",
   "calls": 8,
   "inTransaction": 2,
-  "moved": false,
+  "moved": true,
   "locked": false,
   "models": [
     {
