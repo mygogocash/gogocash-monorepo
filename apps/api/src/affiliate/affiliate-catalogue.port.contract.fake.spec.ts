@@ -1,22 +1,38 @@
 import { Types, type ClientSession } from 'mongoose';
 
 import type { AdminV2MaxCapCurrency } from '@gogocash/contracts';
+import {
+  BRAND_MINT_CIRCUIT_COOLDOWN_MS,
+  BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD,
+} from 'src/involve/brand-mint-circuit';
+import {
+  trackingHopPersistFields,
+  type InvolveTrackingHopObservation,
+} from 'src/involve/involve-tracking-hop';
+import { appliedByFields } from 'src/involve/involve-tracking-liveness-persist';
 import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
+import { CASHBACK_ALLOWED_CLAUSE } from 'src/offer/cashback-allowed';
+import type { PartnerHiddenReason } from 'src/offer/schemas/offer.schema';
 import { mongoFilterMatches } from 'src/test-support/mongo-filter-match';
 
 import {
   AffiliateCataloguePort,
+  type AutoReturnCandidateRow,
+  type AutoReturnStampRow,
   type CapCurrencyProgramRow,
   type CatalogueSweepRow,
   type HeldCurrencyMark,
   type HeldCurrencyRecord,
+  type MintTargetRow,
 } from './affiliate-catalogue.port';
 import {
   describeAffiliateCataloguePortContract,
   type AffiliateCatalogueContractHarness,
 } from './affiliate-catalogue.port.contract';
+import type { AutoReturnNetwork } from './catalogue-auto-return.service';
 import {
   isFeedRefused,
+  PARTNER_HIDDEN_CLEARED,
   partnerHiddenFields,
   type CatalogueActor,
   type CatalogueSweepSource,
@@ -181,6 +197,70 @@ function heldRecordFilter(record: HeldCurrencyRecord): Doc {
     [`${HELD}.currency`]: record.currency,
     [`${HELD}.kept`]: record.kept,
   };
+}
+
+const MINT_TARGET_FIELDS = [
+  'source',
+  'offer_id',
+  'merchant_id',
+  'preview_url',
+  'tracking_link',
+  'merchant_domains',
+  'shop_now_url',
+];
+
+const CANDIDATE_FIELDS = [
+  'source',
+  'offer_id',
+  'offer_name',
+  'offer_name_display',
+  'tracking_link',
+  'cashback_allowed',
+  'commission_store',
+  'product_type',
+  'partner_hidden_reason',
+  'partner_hidden_was_live',
+  'consecutive_mint_failures',
+  'mint_circuit_last_failure_at',
+];
+
+const STAMP_FIELDS = [
+  'partner_availability',
+  'tracking_liveness_applied_by_id',
+  'tracking_liveness_applied_at',
+];
+
+function liveRowFilter(network: AutoReturnNetwork): Doc {
+  return {
+    source: network === 'involve' ? { $in: ['involve', null] } : 'optimise',
+    disabled: { $ne: true },
+    status: { $nin: ['pending_review', 'rejected'] },
+    ...CASHBACK_ALLOWED_CLAUSE,
+  };
+}
+
+function mintCircuitNotOpen(now: Date): Doc {
+  return {
+    $or: [
+      {
+        consecutive_mint_failures: {
+          $lt: BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD,
+        },
+      },
+      { consecutive_mint_failures: null },
+      {
+        mint_circuit_last_failure_at: {
+          $lte: new Date(now.getTime() - BRAND_MINT_CIRCUIT_COOLDOWN_MS),
+        },
+      },
+    ],
+  };
+}
+
+/** MongoDB's ascending sort: a missing or null check sorts first. */
+function probedAt(row: Doc): number {
+  const at = row.tracking_hop_probed_at;
+  return at instanceof Date ? at.getTime() : Number.NEGATIVE_INFINITY;
 }
 
 /**
@@ -392,6 +472,121 @@ class StandInAffiliateCataloguePort extends AffiliateCataloguePort {
       { ...heldRecordFilter(record), [field]: at },
       { $unset: { [field]: 1 } },
     );
+  }
+
+  async findLiveMintTarget(input: {
+    source: string;
+    offerId: number;
+    merchantId: number;
+  }): Promise<MintTargetRow | null> {
+    const sourceFilter: Doc =
+      input.source === 'involve'
+        ? { $or: [{ source: 'involve' }, { source: { $exists: false } }] }
+        : { source: input.source };
+    const row = this.rows('offers').find((each) =>
+      mongoFilterMatches(each, {
+        ...sourceFilter,
+        offer_id: input.offerId,
+        merchant_id: input.merchantId,
+        ...ACTIVE_OFFER_FILTER,
+      }),
+    );
+    return row ? (project(row, MINT_TARGET_FIELDS) as MintTargetRow) : null;
+  }
+
+  async findMintTargetSource(input: {
+    offerId: number;
+    merchantId: number;
+  }): Promise<{ _id?: unknown; source?: string | null } | null> {
+    const row = this.rows('offers').find((each) =>
+      mongoFilterMatches(each, {
+        offer_id: input.offerId,
+        merchant_id: input.merchantId,
+      }),
+    );
+    return row ? project(row, ['source']) : null;
+  }
+
+  async findAutoReturnCandidates(input: {
+    network: AutoReturnNetwork;
+    offerIds: readonly number[];
+    reasons: readonly PartnerHiddenReason[];
+    now: Date;
+    limit: number;
+  }): Promise<AutoReturnCandidateRow[]> {
+    const ids = [...input.offerIds];
+    const andClauses: Doc[] = [
+      {
+        $or: [{ offer_id: { $in: ids } }, { provider_offer_id: { $in: ids } }],
+      },
+      { partner_hidden_reason: { $in: [...input.reasons] } },
+    ];
+    if (input.network === 'involve') {
+      andClauses.push(mintCircuitNotOpen(input.now));
+    }
+    const filter = {
+      ...liveRowFilter(input.network),
+      partner_availability: 'unavailable',
+      tracking_link: { $type: 'string' },
+      $and: andClauses,
+    };
+    return this.rows('offers')
+      .filter((each) => mongoFilterMatches(each, filter))
+      .sort(
+        (a, b) =>
+          probedAt(a) - probedAt(b) ||
+          String(a._id).localeCompare(String(b._id)),
+      )
+      .slice(0, input.limit)
+      .map((each) => project(each, CANDIDATE_FIELDS) as AutoReturnCandidateRow);
+  }
+
+  async returnHiddenProgramme(input: {
+    network: AutoReturnNetwork;
+    id: Types.ObjectId;
+    reason: PartnerHiddenReason;
+    observation: InvolveTrackingHopObservation;
+    actor: CatalogueActor;
+    now: Date;
+  }): Promise<boolean> {
+    const unchanged: Doc = {
+      _id: input.id,
+      ...liveRowFilter(input.network),
+      partner_availability: 'unavailable',
+      partner_hidden_reason: input.reason,
+    };
+    if (input.network === 'involve') {
+      unchanged.$and = [mintCircuitNotOpen(input.now)];
+    }
+    return updateOne(this.rows('offers'), unchanged, {
+      $set: {
+        partner_availability: 'available',
+        ...PARTNER_HIDDEN_CLEARED,
+        ...trackingHopPersistFields(input.observation, input.now),
+        ...appliedByFields(input.actor, input.now),
+      },
+    }).matched;
+  }
+
+  async saveTrackingHopCheck(
+    id: Types.ObjectId,
+    observation: InvolveTrackingHopObservation,
+    now: Date,
+  ): Promise<void> {
+    updateOne(
+      this.rows('offers'),
+      { _id: id },
+      { $set: trackingHopPersistFields(observation, now) },
+    );
+  }
+
+  async readAutoReturnStamp(
+    id: Types.ObjectId,
+  ): Promise<AutoReturnStampRow | null> {
+    const row = this.rows('offers').find((each) =>
+      mongoFilterMatches(each, { _id: id }),
+    );
+    return row ? project(row, STAMP_FIELDS) : null;
   }
 }
 

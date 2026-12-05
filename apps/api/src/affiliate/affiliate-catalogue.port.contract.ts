@@ -163,6 +163,106 @@ function capRow(row: Record<string, unknown>): Record<string, unknown> {
   );
 }
 
+/** #6398 Part 7b: the seven fields the mint reads, as a row stores them. */
+const MINT_FIELDS = [
+  '_id',
+  'source',
+  'offer_id',
+  'merchant_id',
+  'preview_url',
+  'tracking_link',
+  'merchant_domains',
+  'shop_now_url',
+] as const;
+
+/** The fields the auto-return reads from each candidate. */
+const CANDIDATE_FIELDS = [
+  '_id',
+  'source',
+  'offer_id',
+  'offer_name',
+  'offer_name_display',
+  'tracking_link',
+  'cashback_allowed',
+  'commission_store',
+  'product_type',
+  'partner_hidden_reason',
+  'partner_hidden_was_live',
+  'consecutive_mint_failures',
+  'mint_circuit_last_failure_at',
+] as const;
+
+function only(
+  row: Record<string, unknown>,
+  fields: readonly string[],
+): Record<string, unknown> {
+  return Object.fromEntries(
+    fields.filter((field) => field in row).map((field) => [field, row[field]]),
+  );
+}
+
+const MERCHANT_HOP = {
+  class: 'merchant' as const,
+  status: 302,
+  host: 'www.shop.example',
+  error: null,
+  remap_previous_offer_id: null,
+  remap_next_offer_id: null,
+};
+
+const RETURN_ACTOR: CatalogueActor = {
+  type: 'system',
+  id: 'catalogue-auto-return:involve',
+  label: 'Catalogue auto-return',
+};
+
+/** What a link check saves, at `at`. */
+function hopFields(at: Date): Record<string, unknown> {
+  return {
+    tracking_hop_class: 'merchant',
+    tracking_hop_probed_at: at,
+    tracking_hop_status: 302,
+    tracking_hop_host: 'www.shop.example',
+    tracking_hop_error: null,
+    tracking_hop_remap_previous_offer_id: null,
+    tracking_hop_remap_next_offer_id: null,
+  };
+}
+
+type SeededRow = Record<string, unknown> & {
+  _id: Types.ObjectId;
+  offer_id: number;
+};
+
+/** A hidden programme the Involve auto-return can bring back. */
+function hiddenRow(n: number, extra: Record<string, unknown> = {}): SeededRow {
+  return {
+    _id: oid(n),
+    source: 'involve',
+    offer_id: 7000 + n,
+    merchant_id: 1,
+    offer_name: `Shop ${n}`,
+    tracking_link: `https://track.example/${n}`,
+    disabled: false,
+    status: 'approved',
+    cashback_allowed: true,
+    partner_availability: 'unavailable',
+    partner_hidden_reason: 'partner_dropped',
+    partner_hidden_at: OLD,
+    partner_hidden_by_type: 'system',
+    partner_hidden_by_id: 'catalogue-sync:involve',
+    partner_hidden_by_label: 'Involve catalogue sync',
+    partner_hidden_was_live: true,
+    ...extra,
+  };
+}
+
+/** A mint-circuit failure count at the threshold: the circuit is open. */
+const OPEN_CIRCUIT = {
+  consecutive_mint_failures: 10,
+  mint_circuit_last_failure_at: new Date(NOW.getTime() - 60_000),
+};
+
 export function describeAffiliateCataloguePortContract(
   label: string,
   harness: () => AffiliateCatalogueContractHarness,
@@ -1218,6 +1318,457 @@ export function describeAffiliateCataloguePortContract(
         await expect(
           h.broken().releaseHeldMark(key(target._id), 'entry_at', NOW),
         ).rejects.toThrow();
+      });
+    });
+
+    describe('findLiveMintTarget (#6398 Part 7b)', () => {
+      const target = {
+        _id: oid(0x7b01),
+        source: 'optimise',
+        offer_id: 501,
+        merchant_id: 9,
+        offer_name: 'Target',
+        preview_url: 'https://shop.example',
+        tracking_link: 'https://track.example/501',
+        merchant_domains: ['shop.example'],
+        shop_now_url: 'https://shop.example/now',
+        status: 'approved',
+        disabled: false,
+      };
+
+      it('reads the live row of the source it names with the seven mint fields, past a decoy for each predicate stored first', async () => {
+        await h.seedOffer({ ...target, _id: oid(0x7b02), source: 'involve' });
+        await h.seedOffer({ ...target, _id: oid(0x7b03), merchant_id: 8 });
+        await h.seedOffer({ ...target, _id: oid(0x7b04), offer_id: 502 });
+        await h.seedOffer({ ...target, _id: oid(0x7b05), disabled: true });
+        await h.seedOffer({
+          ...target,
+          _id: oid(0x7b06),
+          status: 'pending_review',
+        });
+        await h.seedOffer({ ...target, _id: oid(0x7b07), status: 'rejected' });
+        await h.seedOffer({
+          ...target,
+          _id: oid(0x7b08),
+          partner_availability: 'unavailable',
+        });
+        await h.seedOffer({
+          ...target,
+          _id: oid(0x7b09),
+          cashback_allowed: false,
+        });
+        await h.seedOffer(target);
+        const row = await h.port().findLiveMintTarget({
+          source: 'optimise',
+          offerId: 501,
+          merchantId: 9,
+        });
+        expect(row).toStrictEqual(only(target, MINT_FIELDS));
+        expect(row?._id).toBeInstanceOf(Types.ObjectId);
+      });
+
+      it("for involve, takes a row stored without a source and leaves another network's row", async () => {
+        const { source: _s, ...legacy } = target;
+        await h.seedOffer({ ...target, _id: oid(0x7b0a), source: 'optimise' });
+        await h.seedOffer(legacy);
+        await expect(
+          h.port().findLiveMintTarget({
+            source: 'involve',
+            offerId: 501,
+            merchantId: 9,
+          }),
+        ).resolves.toStrictEqual(only(legacy, MINT_FIELDS));
+        await expect(
+          h.port().findLiveMintTarget({
+            source: 'accesstrade',
+            offerId: 501,
+            merchantId: 9,
+          }),
+        ).resolves.toBeNull();
+      });
+
+      it('answers null when the only matching row is hidden, off or unapproved', async () => {
+        await h.seedOffer({ ...target, partner_availability: 'unavailable' });
+        await expect(
+          h.port().findLiveMintTarget({
+            source: 'optimise',
+            offerId: 501,
+            merchantId: 9,
+          }),
+        ).resolves.toBeNull();
+      });
+
+      it('mint-target-read: rethrows a broken read', async () => {
+        await h.seedOffer(target);
+        await expect(
+          h.broken().findLiveMintTarget({
+            source: 'optimise',
+            offerId: 501,
+            merchantId: 9,
+          }),
+        ).rejects.toThrow();
+      });
+    });
+
+    describe('findMintTargetSource (#6398 Part 7b)', () => {
+      it('reads only the source of a row with both ids, whatever its state, past decoys stored first', async () => {
+        await h.seedOffer({
+          _id: oid(0x7b11),
+          source: 'impact',
+          offer_id: 601,
+          merchant_id: 8,
+        });
+        await h.seedOffer({
+          _id: oid(0x7b12),
+          source: 'impact',
+          offer_id: 602,
+          merchant_id: 9,
+        });
+        await h.seedOffer({
+          _id: oid(0x7b13),
+          source: 'manual',
+          offer_id: 601,
+          merchant_id: 9,
+          offer_name: 'Manual',
+          disabled: true,
+          partner_availability: 'unavailable',
+        });
+        await expect(
+          h.port().findMintTargetSource({ offerId: 601, merchantId: 9 }),
+        ).resolves.toStrictEqual({ _id: oid(0x7b13), source: 'manual' });
+      });
+
+      it('answers a row stored without a source as its id alone, and null when no row has both ids', async () => {
+        await h.seedOffer({ _id: oid(0x7b14), offer_id: 603, merchant_id: 9 });
+        await expect(
+          h.port().findMintTargetSource({ offerId: 603, merchantId: 9 }),
+        ).resolves.toStrictEqual({ _id: oid(0x7b14) });
+        await expect(
+          h.port().findMintTargetSource({ offerId: 603, merchantId: 8 }),
+        ).resolves.toBeNull();
+      });
+
+      it('mint-target-source-read: rethrows a broken read', async () => {
+        await h.seedOffer({ _id: oid(0x7b15), offer_id: 603, merchant_id: 9 });
+        await expect(
+          h.broken().findMintTargetSource({ offerId: 603, merchantId: 9 }),
+        ).rejects.toThrow();
+      });
+    });
+
+    describe('findAutoReturnCandidates (#6398 Part 7b)', () => {
+      const INVOLVE_REASONS = [
+        'partner_dropped',
+        'link_paused',
+        'mint_failures',
+      ] as const;
+
+      it('involve: reads the returnable hidden rows with the candidate fields, past a decoy for each predicate', async () => {
+        const decoys = [
+          hiddenRow(0x10, { source: 'optimise' }),
+          hiddenRow(0x11, { disabled: true }),
+          hiddenRow(0x12, { status: 'pending_review' }),
+          hiddenRow(0x13, { status: 'rejected' }),
+          hiddenRow(0x14, { cashback_allowed: false }),
+          hiddenRow(0x15, { partner_availability: 'available' }),
+          hiddenRow(0x16, { tracking_link: null }),
+          hiddenRow(0x17, { offer_id: 9999 }),
+          hiddenRow(0x18, { partner_hidden_reason: 'link_paused' }),
+          hiddenRow(0x19, OPEN_CIRCUIT),
+        ];
+        for (const decoy of decoys) await h.seedOffer(decoy);
+        const { source: _s, ...legacy } = hiddenRow(0x20);
+        const relinked = hiddenRow(0x21, {
+          offer_id: 8888,
+          provider_offer_id: 7000 + 0x21,
+        });
+        const cooled = hiddenRow(0x22, {
+          partner_hidden_reason: 'mint_failures',
+          consecutive_mint_failures: 12,
+          mint_circuit_last_failure_at: new Date(
+            NOW.getTime() - 6 * 60 * 60 * 1000,
+          ),
+        });
+        const belowThreshold = hiddenRow(0x23, {
+          consecutive_mint_failures: 9,
+          mint_circuit_last_failure_at: NOW,
+          commission_store: 4,
+          product_type: 'percent',
+        });
+        for (const row of [legacy, relinked, cooled, belowThreshold]) {
+          await h.seedOffer(row);
+        }
+        // Every row is listed but the offer-id decoy; the relinked row only
+        // by its live id.
+        const ids = [
+          ...[...decoys, legacy, cooled, belowThreshold]
+            .filter((row) => row.offer_id !== 9999)
+            .map((row) => row.offer_id),
+          7000 + 0x21,
+        ];
+        const rows = await h.port().findAutoReturnCandidates({
+          network: 'involve',
+          offerIds: ids,
+          reasons: ['partner_dropped', 'mint_failures'],
+          now: NOW,
+          limit: 200,
+        });
+        expect(byId(rows)).toStrictEqual(
+          [legacy, relinked, cooled, belowThreshold].map((row) =>
+            only(row, CANDIDATE_FIELDS),
+          ),
+        );
+        expect(rows[0]._id).toBeInstanceOf(Types.ObjectId);
+      });
+
+      it('optimise: reads only optimise rows, and an open mint circuit does not keep one out', async () => {
+        const involve = hiddenRow(0x30);
+        const optimise = hiddenRow(0x31, {
+          source: 'optimise',
+          ...OPEN_CIRCUIT,
+        });
+        await h.seedOffer(involve);
+        await h.seedOffer(optimise);
+        const rows = await h.port().findAutoReturnCandidates({
+          network: 'optimise',
+          offerIds: [involve.offer_id, optimise.offer_id],
+          reasons: [...INVOLVE_REASONS],
+          now: NOW,
+          limit: 200,
+        });
+        expect(rows).toStrictEqual([only(optimise, CANDIDATE_FIELDS)]);
+      });
+
+      it('orders a never-checked row first, then the oldest link check, then by _id, and stops at 200', async () => {
+        const rows = Array.from({ length: 201 }, (_, i) =>
+          hiddenRow(0x1000 + i, {
+            offer_id: 1,
+            tracking_hop_probed_at: new Date(LATER.getTime() - i * 1000),
+          }),
+        );
+        // Two rows share the oldest check: `_id` decides between them.
+        rows[199].tracking_hop_probed_at = rows[200].tracking_hop_probed_at;
+        const neverChecked = hiddenRow(0x0fff, { offer_id: 1 });
+        for (const row of [...rows, neverChecked]) await h.seedOffer(row);
+        const found = await h.port().findAutoReturnCandidates({
+          network: 'involve',
+          offerIds: [1],
+          reasons: ['partner_dropped'],
+          now: NOW,
+          limit: 200,
+        });
+        expect(found).toHaveLength(200);
+        expect(found.map((row) => String(row._id))).toStrictEqual(
+          [
+            neverChecked._id,
+            rows[199]._id,
+            rows[200]._id,
+            ...rows
+              .slice(0, 199)
+              .reverse()
+              .map((row) => row._id),
+          ]
+            .slice(0, 200)
+            .map(String),
+        );
+      });
+
+      it('auto-return-candidates-read: rethrows a broken read', async () => {
+        await h.seedOffer(hiddenRow(0x40));
+        await expect(
+          h.broken().findAutoReturnCandidates({
+            network: 'involve',
+            offerIds: [7000 + 0x40],
+            reasons: ['partner_dropped'],
+            now: NOW,
+            limit: 200,
+          }),
+        ).rejects.toThrow();
+      });
+    });
+
+    describe('returnHiddenProgramme (#6398 Part 7b)', () => {
+      const returned = (row: Record<string, unknown>) => ({
+        ...row,
+        partner_availability: 'available',
+        partner_hidden_reason: null,
+        partner_hidden_at: null,
+        partner_hidden_by_type: null,
+        partner_hidden_by_id: null,
+        partner_hidden_by_label: null,
+        partner_hidden_was_live: null,
+        ...hopFields(NOW),
+        tracking_liveness_applied_by_type: 'system',
+        tracking_liveness_applied_by_id: RETURN_ACTOR.id,
+        tracking_liveness_applied_by_label: RETURN_ACTOR.label,
+        tracking_liveness_applied_at: NOW,
+      });
+
+      it.each([['involve'], ['optimise']] as const)(
+        '%s: brings a still-hidden row back with the reason cleared, the link check and the stamp, and touches no other row',
+        async (network) => {
+          const other = hiddenRow(0x50, { source: network });
+          const target = hiddenRow(0x51, { source: network });
+          await h.seedOffer(other);
+          await h.seedOffer(target);
+          await expect(
+            h.port().returnHiddenProgramme({
+              network,
+              id: target._id,
+              reason: 'partner_dropped',
+              observation: MERCHANT_HOP,
+              actor: RETURN_ACTOR,
+              now: NOW,
+            }),
+          ).resolves.toBe(true);
+          expect(await storedOffer(h, target._id)).toStrictEqual(
+            returned(target),
+          );
+          expect(await storedOffer(h, other._id)).toStrictEqual(other);
+        },
+      );
+
+      it('brings back a legacy Involve row stored without a source, and an Optimise row whose mint circuit is open', async () => {
+        const { source: _s, ...legacy } = hiddenRow(0x52);
+        const optimise = hiddenRow(0x53, {
+          source: 'optimise',
+          ...OPEN_CIRCUIT,
+        });
+        await h.seedOffer(legacy);
+        await h.seedOffer(optimise);
+        for (const [network, row] of [
+          ['involve', legacy],
+          ['optimise', optimise],
+        ] as const) {
+          await expect(
+            h.port().returnHiddenProgramme({
+              network,
+              id: row._id,
+              reason: 'partner_dropped',
+              observation: MERCHANT_HOP,
+              actor: RETURN_ACTOR,
+              now: NOW,
+            }),
+          ).resolves.toBe(true);
+          expect(await storedOffer(h, row._id)).toStrictEqual(returned(row));
+        }
+      });
+
+      it.each([
+        ['already shown', { partner_availability: 'available' }],
+        ['hidden for another reason', { partner_hidden_reason: 'link_paused' }],
+        ['switched off', { disabled: true }],
+        ['back in review', { status: 'pending_review' }],
+        ['rejected', { status: 'rejected' }],
+        ['cashback refused', { cashback_allowed: false }],
+        ['on another network', { source: 'optimise' }],
+        ['with its mint circuit open', OPEN_CIRCUIT],
+      ])(
+        'auto-return-write: answers false and writes nothing when the row is %s',
+        async (_why, change) => {
+          const row = hiddenRow(0x54, change);
+          await h.seedOffer(row);
+          await expect(
+            h.port().returnHiddenProgramme({
+              network: 'involve',
+              id: row._id,
+              reason: 'partner_dropped',
+              observation: MERCHANT_HOP,
+              actor: RETURN_ACTOR,
+              now: NOW,
+            }),
+          ).resolves.toBe(false);
+          expect(await storedOffer(h, row._id)).toStrictEqual(row);
+        },
+      );
+
+      it('auto-return-write: rethrows a broken write', async () => {
+        const row = hiddenRow(0x55);
+        await h.seedOffer(row);
+        await expect(
+          h.broken().returnHiddenProgramme({
+            network: 'involve',
+            id: row._id,
+            reason: 'partner_dropped',
+            observation: MERCHANT_HOP,
+            actor: RETURN_ACTOR,
+            now: NOW,
+          }),
+        ).rejects.toThrow();
+        expect(await storedOffer(h, row._id)).toStrictEqual(row);
+      });
+    });
+
+    describe('saveTrackingHopCheck (#6398 Part 7b)', () => {
+      it('saves the seven link-check fields on that row only, whatever its state, over an earlier check', async () => {
+        const other = hiddenRow(0x60);
+        const target = hiddenRow(0x61, {
+          disabled: true,
+          ...hopFields(OLD),
+          tracking_hop_class: 'unknown',
+          tracking_hop_error: 'timeout',
+        });
+        await h.seedOffer(other);
+        await h.seedOffer(target);
+        await h.port().saveTrackingHopCheck(target._id, MERCHANT_HOP, NOW);
+        expect(await storedOffer(h, target._id)).toStrictEqual({
+          ...target,
+          ...hopFields(NOW),
+        });
+        expect(await storedOffer(h, other._id)).toStrictEqual(other);
+      });
+
+      it('link-check-write: rethrows a broken write', async () => {
+        const row = hiddenRow(0x62);
+        await h.seedOffer(row);
+        await expect(
+          h.broken().saveTrackingHopCheck(row._id, MERCHANT_HOP, NOW),
+        ).rejects.toThrow();
+        expect(await storedOffer(h, row._id)).toStrictEqual(row);
+      });
+    });
+
+    describe('readAutoReturnStamp (#6398 Part 7b)', () => {
+      it('reads the three stamp fields of that row only, past another row stored first', async () => {
+        await h.seedOffer(
+          hiddenRow(0x70, {
+            partner_availability: 'available',
+            tracking_liveness_applied_by_id: 'someone-else',
+            tracking_liveness_applied_at: OLD,
+          }),
+        );
+        const target = hiddenRow(0x71, {
+          partner_availability: 'available',
+          tracking_liveness_applied_by_type: 'system',
+          tracking_liveness_applied_by_id: RETURN_ACTOR.id,
+          tracking_liveness_applied_at: NOW,
+        });
+        await h.seedOffer(target);
+        const row = await h.port().readAutoReturnStamp(target._id);
+        expect(row).toStrictEqual({
+          _id: target._id,
+          partner_availability: 'available',
+          tracking_liveness_applied_by_id: RETURN_ACTOR.id,
+          tracking_liveness_applied_at: NOW,
+        });
+        expect(row?.tracking_liveness_applied_at).toBeInstanceOf(Date);
+      });
+
+      it('answers a row stored without a stamp as its id alone, and a missing row as null', async () => {
+        const { partner_availability: _p, ...bare } = hiddenRow(0x72);
+        await h.seedOffer(bare);
+        await expect(
+          h.port().readAutoReturnStamp(bare._id),
+        ).resolves.toStrictEqual({ _id: bare._id });
+        await expect(
+          h.port().readAutoReturnStamp(oid(0x73)),
+        ).resolves.toBeNull();
+      });
+
+      it('return-landed-read: rethrows a broken read', async () => {
+        const row = hiddenRow(0x74);
+        await h.seedOffer(row);
+        await expect(h.broken().readAutoReturnStamp(row._id)).rejects.toThrow();
       });
     });
 
