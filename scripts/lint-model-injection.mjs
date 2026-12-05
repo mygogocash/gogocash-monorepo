@@ -436,6 +436,10 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // and cursor reads and writes and the #3106 cashback lock go through
   // QuestReconciliationPort.
   'quest-task-engine/quest-reconciliation.service.ts',
+  // #6403 Part 9c, PR B: the admin referral earnings read. Its quest,
+  // progress, name and awaiting-phone reads go through
+  // QuestReferralEarningsPort.
+  'quest-task-engine/quest-referral-earnings.service.ts',
   // #6403 Part 6: the provisional-score engine. Quest, Conversion, Point and
   // Offer are owned by other modules and injected only inside the engine
   // adapter. The read service, the worker and the prize confirmation stay
