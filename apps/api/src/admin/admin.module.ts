@@ -141,6 +141,7 @@ import { CommissionManagementService } from './commission-management/commission-
 import { COMMISSION_MANAGEMENT_PORT_PROVIDER } from './commission-management/commission-management.mongo.adapter';
 import { WithdrawFeeCouponsController } from './withdraw-fee-coupons/withdraw-fee-coupons.controller';
 import { WithdrawFeeCouponsService } from './withdraw-fee-coupons/withdraw-fee-coupons.service';
+import { WITHDRAW_FEE_COUPONS_PORT_PROVIDER } from './withdraw-fee-coupons/withdraw-fee-coupons.mongo.adapter';
 import { AdminActivityModule } from './activity/admin-activity.module';
 import { AdminScopeModule } from './scope/admin-scope.module';
 import { AdminRoleModule } from './roles/admin-role.module';
@@ -805,6 +806,11 @@ import {
     // port (Offer and FeeRate models).
     COMMISSION_MANAGEMENT_PORT_PROVIDER,
     WithdrawFeeCouponsService,
+    // #6405 Part Q1a, PR B: the withdrawal fee coupons' port (the
+    // WithdrawFeeCoupon model, and the redemption and Withdraw models for the
+    // summary); a create and an edit run in TRANSACTION_PORT_PROVIDER, listed
+    // above.
+    WITHDRAW_FEE_COUPONS_PORT_PROVIDER,
     StuckReservationAdminService,
     // #6402 Part 32: the stuck mint reservations and their cached links' port
     // (the Deeplink model and its connection's raw reservation collection);

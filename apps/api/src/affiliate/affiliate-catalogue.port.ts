@@ -1,7 +1,13 @@
 import type { ClientSession, Types } from 'mongoose';
 
 import type { AdminV2MaxCapCurrency } from '@gogocash/contracts';
+import type { InvolveTrackingHopObservation } from 'src/involve/involve-tracking-hop';
+import type {
+  Offer,
+  PartnerHiddenReason,
+} from 'src/offer/schemas/offer.schema';
 
+import type { AutoReturnNetwork } from './catalogue-auto-return.service';
 import type {
   CatalogueActor,
   CatalogueSweepSource,
@@ -50,11 +56,54 @@ export type HeldCurrencyRecord = {
 };
 
 /**
+ * The catalogue row a mint resolves to: the seven fields the mint and the
+ * status read select, typed as the read before the move typed them. A
+ * legacy Involve row stored without a source comes back without one.
+ */
+export type MintTargetRow = Pick<
+  Offer,
+  | 'source'
+  | 'offer_id'
+  | 'merchant_id'
+  | 'preview_url'
+  | 'tracking_link'
+  | 'merchant_domains'
+  | 'shop_now_url'
+> & { _id?: unknown };
+
+/** A hidden programme the auto-return may bring back, as stored. */
+export type AutoReturnCandidateRow = {
+  _id: Types.ObjectId;
+  source?: string | null;
+  offer_id?: number;
+  offer_name?: string;
+  offer_name_display?: string;
+  tracking_link?: string;
+  cashback_allowed?: boolean | null;
+  commission_store?: unknown;
+  product_type?: unknown;
+  partner_hidden_reason?: PartnerHiddenReason | null;
+  partner_hidden_was_live?: boolean | null;
+  consecutive_mint_failures?: number | null;
+  mint_circuit_last_failure_at?: Date | null;
+};
+
+/** The three fields that show whether an auto-return write landed. */
+export type AutoReturnStampRow = {
+  partner_availability?: unknown;
+  tracking_liveness_applied_by_id?: unknown;
+  tracking_liveness_applied_at?: unknown;
+};
+
+/**
  * The store behind catalogue visibility and the cap-currency guard (#6398
- * Part 7a). `catalogue-visibility.ts` and `cap-currency-guard.ts` make every
- * store call through this port; InvolveModule, OptimiseModule and
- * AccesstradeModule provide it, and InvolveService, the Optimise and
- * AccessTrade adapters and FlaggedProgrammeHoldService take it by injection.
+ * Part 7a), and, since Part 7b, the mint target read of
+ * `affiliate-tracking.service.ts` and the catalogue auto-return. The helpers
+ * `catalogue-visibility.ts` and `cap-currency-guard.ts` make every store call
+ * through this port; InvolveModule, OptimiseModule, AccesstradeModule and
+ * AffiliateModule provide it, and InvolveService, the Optimise and
+ * AccessTrade adapters, FlaggedProgrammeHoldService, AffiliateTrackingService
+ * and CatalogueAutoReturnService take it by injection.
  *
  * Every method rethrows a store error as the store raised it. The helpers
  * decide what a failure means: the baseline read fails closed, the baseline
@@ -173,4 +222,69 @@ export abstract class AffiliateCataloguePort {
     mark: HeldCurrencyMark,
     at: Date,
   ): Promise<void>;
+
+  /**
+   * The live row a mint for `source` would use: `offerId` and `merchantId`,
+   * past `ACTIVE_OFFER_FILTER`, and for `involve` also a row stored without a
+   * source. Null when there is none.
+   */
+  abstract findLiveMintTarget(input: {
+    source: string;
+    offerId: number;
+    merchantId: number;
+  }): Promise<MintTargetRow | null>;
+
+  /**
+   * Any row with `offerId` and `merchantId`, whatever its source or state,
+   * with only its `source`. The mint reads it after a miss, to say why it
+   * refuses. Null when there is none.
+   */
+  abstract findMintTargetSource(input: {
+    offerId: number;
+    merchantId: number;
+  }): Promise<{ _id?: unknown; source?: string | null } | null>;
+
+  /**
+   * The hidden programmes of `network` the auto-return may bring back, at
+   * most `limit`: live (on, approved, cashback allowed),
+   * hidden as `partner_availability: 'unavailable'` for one of `reasons`,
+   * with a string tracking link, listed again under `offerIds` (as the
+   * catalogue id or the relinked `provider_offer_id`) and, for Involve,
+   * whose mint circuit is not open at `now`. Oldest link check first, a row
+   * never checked first of all, then by `_id`.
+   */
+  abstract findAutoReturnCandidates(input: {
+    network: AutoReturnNetwork;
+    offerIds: readonly number[];
+    reasons: readonly PartnerHiddenReason[];
+    now: Date;
+    limit: number;
+  }): Promise<AutoReturnCandidateRow[]>;
+
+  /**
+   * Brings the programme back (`available`, the saved reason cleared, the
+   * link check and the actor's stamp at `now`), only while it is still live,
+   * hidden for `reason` and, for Involve, its mint circuit is not open at
+   * `now`. Answers whether the row matched.
+   */
+  abstract returnHiddenProgramme(input: {
+    network: AutoReturnNetwork;
+    id: Types.ObjectId;
+    reason: PartnerHiddenReason;
+    observation: InvolveTrackingHopObservation;
+    actor: CatalogueActor;
+    now: Date;
+  }): Promise<boolean>;
+
+  /** Saves the link check of a programme that stays hidden. */
+  abstract saveTrackingHopCheck(
+    id: Types.ObjectId,
+    observation: InvolveTrackingHopObservation,
+    now: Date,
+  ): Promise<void>;
+
+  /** The row's availability and its last applied stamp, or null. */
+  abstract readAutoReturnStamp(
+    id: Types.ObjectId,
+  ): Promise<AutoReturnStampRow | null>;
 }

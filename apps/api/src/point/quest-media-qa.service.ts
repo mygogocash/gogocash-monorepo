@@ -5,16 +5,11 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
 import type { CommandOwnedStoredMediaAsset } from 'src/media/stored-media.service';
-import {
-  mongoEq,
-  requireObjectId,
-  requireTrimmedString,
-} from 'src/common/mongo-query';
+import { requireObjectId, requireTrimmedString } from 'src/common/mongo-query';
 
 import { QuestMediaQaCleanupDto } from './dto/create-quest.dto';
 import { QuestMediaCleanupService } from './quest-media-cleanup.service';
@@ -22,15 +17,10 @@ import {
   questMediaQaMutationEnabled,
   assertQuestMediaQaMutationEnabled,
 } from './quest-media-qa.guard';
-import { Quest } from './schemas/quest.schema';
 import {
-  QuestMediaCleanup,
-  QuestMediaCleanupDocument,
-} from './schemas/quest-media-cleanup.schema';
-import {
-  QuestMediaWriteCommand,
-  QuestMediaWriteCommandDocument,
-} from './schemas/quest-media-write-command.schema';
+  QuestMediaQaPort,
+  type QuestMediaQaQuest,
+} from './quest-media-qa.port';
 
 const QA_ROLES = [
   'banner_en',
@@ -68,10 +58,6 @@ function nonceMatches(nonce: string, expectedHash: string): boolean {
   );
 }
 
-function escapeRegex(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
 function exactQaAssets(command: QaCommand) {
   const byRole = new Map<QaRole, CommandOwnedStoredMediaAsset>();
   for (const plan of command.planned_assets ?? []) {
@@ -102,12 +88,8 @@ function exactQaAssets(command: QaCommand) {
 @Injectable()
 export class QuestMediaQaService {
   constructor(
-    @InjectModel(QuestMediaWriteCommand.name)
-    private readonly commandModel: Model<QuestMediaWriteCommandDocument>,
-    @InjectModel(Quest.name)
-    private readonly questModel: Model<Quest>,
-    @InjectModel(QuestMediaCleanup.name)
-    private readonly cleanupModel: Model<QuestMediaCleanupDocument>,
+    // #6403 Part 12c: the command, quest and tombstone reads and writes.
+    private readonly qa: QuestMediaQaPort,
     private readonly cleanup: QuestMediaCleanupService,
   ) {}
 
@@ -132,10 +114,7 @@ export class QuestMediaQaService {
   }
 
   async status(requestKey: string) {
-    const command = await this.commandModel
-      .findOne({ request_key: requestKey })
-      .read('primary')
-      .lean();
+    const command = await this.qa.commandByRequestKey(requestKey);
     if (!command) {
       return {
         request_key: requestKey,
@@ -144,25 +123,12 @@ export class QuestMediaQaService {
         cleanup: 0,
       };
     }
-    const quest = await this.questModel
-      .findOne({
-        _id: command.quest_id,
-        media_command_key: command.request_key,
-        media_attempt_token: command.attempt_token,
-      })
-      .read('primary')
-      .lean();
-    const cleanup = await this.cleanupModel.countDocuments({
-      $or: [
-        { cleanup_key: command.request_key },
-        {
-          cleanup_key: {
-            $regex: `^qa-cleanup:${escapeRegex(command.request_key)}:`,
-          },
-        },
-      ],
-      status: 'pending',
-    });
+    const quest = await this.qa.questOfCommand(
+      command.quest_id,
+      command.request_key,
+      command.attempt_token,
+    );
+    const cleanup = await this.qa.pendingCleanupOfRequest(command.request_key);
     return {
       request_key: requestKey,
       command: {
@@ -189,15 +155,11 @@ export class QuestMediaQaService {
     command: QaCommand,
     assets: CommandOwnedStoredMediaAsset[],
   ): Promise<boolean> {
-    const rows = (await this.cleanupModel
-      .find({
-        cleanup_key: cleanupKey,
-        quest_id: command.quest_id,
-        replacement_revision: command.committed_revision,
-        reason: 'qa-acceptance',
-      })
-      .read('primary')
-      .lean()) as Array<{
+    const rows = (await this.qa.qaTombstones(
+      cleanupKey,
+      command.quest_id,
+      command.committed_revision,
+    )) as Array<{
       status?: string;
       asset?: Partial<CommandOwnedStoredMediaAsset>;
     }>;
@@ -235,15 +197,11 @@ export class QuestMediaQaService {
       'cleanup nonce',
     );
     const questId = requireObjectId(input.quest_id, 'quest id');
-    const command = (await this.commandModel
-      .findOne({
-        request_key: mongoEq(requestKey),
-        quest_id: mongoEq(questId),
-        status: 'committed',
-        qa_marker: mongoEq(qaMarker),
-      })
-      .read('primary')
-      .lean()) as QaCommand | null;
+    const command = (await this.qa.committedQaCommand(
+      requestKey,
+      questId,
+      qaMarker,
+    )) as QaCommand | null;
     if (!command) {
       throw new NotFoundException('Marker-owned quest media command not found');
     }
@@ -253,16 +211,14 @@ export class QuestMediaQaService {
 
     const { assets, byRole } = exactQaAssets(command);
     const cleanupKey = `qa-cleanup:${requestKey}:${command.attempt_token}`;
-    const quest = await this.questModel
-      .findOne({
-        _id: mongoEq(questId),
-        qa_marker: mongoEq(qaMarker),
-        media_command_key: mongoEq(requestKey),
-        media_attempt_token: command.attempt_token,
-        campaign_revision: command.committed_revision,
-      })
-      .read('primary')
-      .lean();
+    const qaQuest: QuestMediaQaQuest = {
+      questId,
+      qaMarker,
+      requestKey,
+      attemptToken: command.attempt_token,
+      revision: command.committed_revision,
+    };
+    const quest = await this.qa.qaQuest(qaQuest);
     if (quest) {
       for (const role of QA_ROLES) {
         if (quest[role] !== byRole.get(role)!.url) {
@@ -280,14 +236,7 @@ export class QuestMediaQaService {
         reason: 'qa-acceptance',
         assets,
       });
-      const deletedQuest = await this.questModel.findOneAndDelete({
-        _id: mongoEq(questId),
-        qa_marker: mongoEq(qaMarker),
-        media_command_key: mongoEq(requestKey),
-        media_attempt_token: command.attempt_token,
-        campaign_revision: command.committed_revision,
-      });
-      if (!deletedQuest) {
+      if ((await this.qa.deleteQaQuest(qaQuest)) === 'stale') {
         throw new ConflictException('QA quest cleanup fence was lost');
       }
     } else if (
@@ -304,68 +253,54 @@ export class QuestMediaQaService {
           'QA quest was removed, but exact object cleanup is still pending.',
         );
       }
-      const deletedObjects = await this.cleanupModel.countDocuments({
-        cleanup_key: cleanupKey,
-        status: 'deleted',
-      });
+      const deletedObjects = await this.qa.deletedTombstoneCount(cleanupKey);
       if (deletedObjects !== QA_ROLES.length) {
         throw new ServiceUnavailableException(
           'QA object cleanup could not be proven complete.',
         );
       }
-      const marked = await this.commandModel.findOneAndUpdate(
+      const marked = await this.qa.markQaObjectsDeleted(
         {
-          request_key: mongoEq(requestKey),
-          quest_id: mongoEq(questId),
-          attempt_token: command.attempt_token,
-          status: 'committed',
-          qa_marker: mongoEq(qaMarker),
-          qa_cleanup_nonce_hash: command.qa_cleanup_nonce_hash,
+          requestKey,
+          questId,
+          attemptToken: command.attempt_token,
+          qaMarker,
+          nonceHash: command.qa_cleanup_nonce_hash,
         },
-        { $set: { qa_cleanup_objects_deleted_at: new Date() } },
-        { returnDocument: 'after' },
+        new Date(),
       );
-      if (!marked) {
+      if (marked === 'lost') {
         throw new ServiceUnavailableException(
           'QA object cleanup completion could not be fenced.',
         );
       }
     }
 
-    const pendingQuestCleanup = await this.cleanupModel.countDocuments({
-      quest_id: mongoEq(questId),
-      status: 'pending',
-    });
+    const pendingQuestCleanup = await this.qa.pendingTombstonesOfQuest(questId);
     if (pendingQuestCleanup !== 0) {
       throw new ServiceUnavailableException(
         'QA quest still has pending historical object cleanup.',
       );
     }
-    const deletedTombstones = await this.cleanupModel.deleteMany({
-      quest_id: mongoEq(questId),
-    });
-    const remainingTombstones = await this.cleanupModel.countDocuments({
-      quest_id: mongoEq(questId),
-    });
+    const deletedTombstones = await this.qa.deleteTombstonesOfQuest(questId);
+    const remainingTombstones = await this.qa.tombstonesOfQuest(questId);
     if (remainingTombstones !== 0) {
       throw new ServiceUnavailableException(
         'QA tombstone cleanup could not be proven',
       );
     }
     const intentScope = {
-      quest_id: mongoEq(questId),
-      status: 'committed' as const,
-      qa_marker: mongoEq(qaMarker),
-      qa_cleanup_nonce_hash: command.qa_cleanup_nonce_hash,
+      questId,
+      qaMarker,
+      nonceHash: command.qa_cleanup_nonce_hash,
     };
-    const deletedIntents = await this.commandModel.deleteMany(intentScope);
-    if ((deletedIntents.deletedCount ?? 0) < 1) {
+    const deletedIntents = await this.qa.deleteQaCommands(intentScope);
+    if ((deletedIntents ?? 0) < 1) {
       throw new ServiceUnavailableException(
         'QA intent cleanup could not be proven',
       );
     }
-    const remainingIntents =
-      await this.commandModel.countDocuments(intentScope);
+    const remainingIntents = await this.qa.qaCommandCount(intentScope);
     if (remainingIntents !== 0) {
       throw new ServiceUnavailableException(
         'QA historical intent cleanup could not be proven',
@@ -375,8 +310,8 @@ export class QuestMediaQaService {
       quest_deleted: true,
       objects_deleted: QA_ROLES.length,
       intent_deleted: true,
-      intents_deleted: deletedIntents.deletedCount,
-      tombstones_deleted: deletedTombstones.deletedCount,
+      intents_deleted: deletedIntents,
+      tombstones_deleted: deletedTombstones,
     };
   }
 }

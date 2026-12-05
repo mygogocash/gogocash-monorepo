@@ -1,5 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 
+import { MongoBrandReadAdapter } from '../brand/brand-read.mongo.adapter';
 import { CatalogService } from './catalog.service';
 
 function findOneQuery(value: unknown) {
@@ -18,7 +19,11 @@ describe('CatalogService.checkShopSlug (#4255)', () => {
     const service = new CatalogService(
       {} as never,
       {} as never,
-      {} as never,
+      new MongoBrandReadAdapter(
+        brandModel as never,
+        undefined as never,
+        undefined as never,
+      ),
       brandModel as never,
     );
 
@@ -39,7 +44,11 @@ describe('CatalogService.checkShopSlug (#4255)', () => {
     const service = new CatalogService(
       {} as never,
       {} as never,
-      {} as never,
+      new MongoBrandReadAdapter(
+        brandModel as never,
+        undefined as never,
+        undefined as never,
+      ),
       brandModel as never,
     );
 

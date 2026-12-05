@@ -5,6 +5,7 @@ import {
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
 
+import { MongoBrandReadAdapter } from '../brand/brand-read.mongo.adapter';
 import { MongoCatalogBannersAdapter } from './catalog-banners.mongo.adapter';
 import { CatalogService } from './catalog.service';
 
@@ -48,7 +49,11 @@ describe('CatalogService geo scope', () => {
     const service = new CatalogService(
       {} as never,
       {} as never,
-      {} as never,
+      new MongoBrandReadAdapter(
+        brandModel as never,
+        offerModel as never,
+        undefined as never,
+      ),
       brandModel as never,
       offerModel as never,
     );
@@ -101,7 +106,11 @@ describe('CatalogService geo scope', () => {
     const service = new CatalogService(
       {} as never,
       {} as never,
-      {} as never,
+      new MongoBrandReadAdapter(
+        brandModel as never,
+        offerModel as never,
+        undefined as never,
+      ),
       brandModel as never,
       offerModel as never,
     );

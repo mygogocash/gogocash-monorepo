@@ -1,7 +1,27 @@
 {
   "file": "admin/member-merge/member-merge-write.port.contract.ts",
-  "wrappers": [],
+  "wrappers": [
+    {
+      "name": "expectMethodRejectsInRun",
+      "file": "admin/member-merge/member-merge-write.port.contract.ts",
+      "reach": "function"
+    }
+  ],
   "sites": [
+    {
+      "kind": "wrapper",
+      "file": "admin/member-merge/member-merge-write.port.contract.ts",
+      "enclosing": "expectMethodRejectsInRun",
+      "via": "TransactionPort.run",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "answers.push",
+        "call"
+      ],
+      "unresolved": true
+    },
     {
       "kind": "wrapper-caller",
       "file": "admin/member-merge/member-merge-write.port.contract.ts",
@@ -19,8 +39,8 @@
       "kind": "wrapper-caller",
       "file": "admin/member-merge/member-merge-write.port.contract.ts",
       "enclosing": "describeMemberMergeWritePortContract",
-      "via": "run",
-      "ordinal": 2,
+      "via": "expectMethodRejectsInRun",
+      "ordinal": 1,
       "models": [],
       "collections": [],
       "sessionPassedTo": [
@@ -32,8 +52,8 @@
       "kind": "wrapper-caller",
       "file": "admin/member-merge/member-merge-write.port.contract.ts",
       "enclosing": "describeMemberMergeWritePortContract",
-      "via": "run",
-      "ordinal": 3,
+      "via": "expectMethodRejectsInRun",
+      "ordinal": 2,
       "models": [],
       "collections": [],
       "sessionPassedTo": [
@@ -45,8 +65,8 @@
       "kind": "wrapper-caller",
       "file": "admin/member-merge/member-merge-write.port.contract.ts",
       "enclosing": "describeMemberMergeWritePortContract",
-      "via": "run",
-      "ordinal": 4,
+      "via": "expectMethodRejectsInRun",
+      "ordinal": 3,
       "models": [],
       "collections": [],
       "sessionPassedTo": [
@@ -58,8 +78,8 @@
       "kind": "wrapper-caller",
       "file": "admin/member-merge/member-merge-write.port.contract.ts",
       "enclosing": "describeMemberMergeWritePortContract",
-      "via": "run",
-      "ordinal": 5,
+      "via": "expectMethodRejectsInRun",
+      "ordinal": 4,
       "models": [],
       "collections": [],
       "sessionPassedTo": [
@@ -71,8 +91,8 @@
       "kind": "wrapper-caller",
       "file": "admin/member-merge/member-merge-write.port.contract.ts",
       "enclosing": "describeMemberMergeWritePortContract",
-      "via": "run",
-      "ordinal": 6,
+      "via": "expectMethodRejectsInRun",
+      "ordinal": 5,
       "models": [],
       "collections": [],
       "sessionPassedTo": [
@@ -84,8 +104,8 @@
       "kind": "wrapper-caller",
       "file": "admin/member-merge/member-merge-write.port.contract.ts",
       "enclosing": "describeMemberMergeWritePortContract",
-      "via": "run",
-      "ordinal": 7,
+      "via": "expectMethodRejectsInRun",
+      "ordinal": 6,
       "models": [],
       "collections": [],
       "sessionPassedTo": [
@@ -97,8 +117,8 @@
       "kind": "wrapper-caller",
       "file": "admin/member-merge/member-merge-write.port.contract.ts",
       "enclosing": "describeMemberMergeWritePortContract",
-      "via": "run",
-      "ordinal": 8,
+      "via": "expectMethodRejectsInRun",
+      "ordinal": 7,
       "models": [],
       "collections": [],
       "sessionPassedTo": [

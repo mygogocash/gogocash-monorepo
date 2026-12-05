@@ -1373,11 +1373,13 @@ suite('migrate-mycashback-buyer-id-hash on a real Mongo (#2229)', () => {
       // writes the versioned transition, and its hash is the one stored.
       lifecycle = new QuestConversionLifecycleService(
         connection,
-        conversionModel as never,
-        new MongoConversionLifecycleAdapter(conversionModel as never),
-        transitionModel as never,
-        quarantineModel as never,
-        outboxModel as never,
+        new MongoConversionLifecycleAdapter(
+          conversionModel as never,
+          transitionModel as never,
+          quarantineModel as never,
+          outboxModel as never,
+          connection,
+        ),
         {
           durableJournalRequired: async () => true,
           assertReady: async () => undefined,
