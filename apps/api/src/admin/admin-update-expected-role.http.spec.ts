@@ -16,6 +16,7 @@ import request from 'supertest';
 
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { SanitisedExceptionFilter } from 'src/common/sanitised-exception.filter';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
 
 import { AdminActivityService } from './activity/admin-activity.service';
@@ -34,6 +35,7 @@ import {
 } from './scope/admin-geo-scope';
 import { AdminScopeService } from './scope/admin-scope.service';
 import { AdminSessionService } from './session/admin-session.service';
+import { MongoAdminAccountsAdapter } from './user-admin/admin-accounts.mongo.adapter';
 import { UserAdminService } from './user-admin/user-admin-service';
 
 /*
@@ -108,14 +110,20 @@ describe('PATCH /admin/:id: a save made from an older read is refused (#5705)', 
   const appendRequired = jest.fn(async () => undefined);
   const existsCustomRole = jest.fn(async () => false);
   // The real update method, over the stand-ins it reads.
+  const connection = {
+    startSession: jest.fn(async () => session),
+    collection: jest.fn(() => ({ findOneAndUpdate: lockBump })),
+  };
   const adminService = Object.assign(
     Object.create(AdminService.prototype) as AdminService,
     {
-      userAdminModel: { findById, findOneAndUpdate, countDocuments },
-      connection: {
-        startSession: jest.fn(async () => session),
-        collection: jest.fn(() => ({ findOneAndUpdate: lockBump })),
-      },
+      // #6402 Part 19: the roster reads and writes go through the accounts
+      // port and the transaction runner, over the same stand-ins.
+      accounts: new MongoAdminAccountsAdapter(
+        { findById, findOneAndUpdate, countDocuments } as never,
+        connection as never,
+      ),
+      transactions: new MongoTransactionAdapter(connection as never),
       adminActivity: { appendRequired },
       adminRoles: { existsCustomRole },
     },

@@ -4,7 +4,8 @@ import type { PartnerCredentialEnv } from './schemas/partner-credential.schema';
 
 /**
  * Partner registry, credentials, ingest receipts and circuit-breaker events
- * (#6398 Part 7). The five services reached MongoDB only through this port;
+ * (#6398 Part 7), and the chain claim pin (Part 9b). The five services and the
+ * chain receipt verifier reach MongoDB only through this port;
  * `MongoPartnerAdapter` is the MongoDB side and every adapter runs the shared
  * contract in `partner.port.contract.ts`.
  *
@@ -13,6 +14,8 @@ import type { PartnerCredentialEnv } from './schemas/partner-credential.schema';
  */
 
 export type PartnerReceiptInsertResult = 'inserted' | 'duplicate';
+
+export type PartnerChainClaimResult = 'claimed' | 'duplicate';
 
 export abstract class PartnerPort {
   /** Every partner app, `partner_key` ascending. Throws when the store fails. */
@@ -142,6 +145,16 @@ export abstract class PartnerPort {
     receiptId: Types.ObjectId,
     userId: Types.ObjectId,
   ): Promise<void>;
+
+  /**
+   * Pins one on-chain log to the partner receipt that claimed it (#6398 Part
+   * 9b). `'duplicate'` is the unique `(chain_id, tx_hash, log_index)` fence:
+   * the log was claimed first by another receipt, whose row is kept. Any
+   * other failure, a refused row included, throws.
+   */
+  abstract claimChainLog(
+    doc: Record<string, unknown>,
+  ): Promise<PartnerChainClaimResult>;
 
   /** Appends one circuit-breaker event row. Throws on store failure. */
   abstract createPartnerCircuitBreakerEvent(

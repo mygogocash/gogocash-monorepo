@@ -1,0 +1,48 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/withdraw-fee-coupons",
+    "body": {
+      "code": "NEWTEN",
+      "name": "New ten percent",
+      "discount_mode": "percent",
+      "discount_value": 10,
+      "start_at": "2099-11-20T00:00:00.000Z",
+      "end_at": "2099-12-20T00:00:00.000Z",
+      "unlimited_quantity": false,
+      "quantity": 40
+    }
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "171",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ab-AvLIxO952b7S0rjAL/UuCIvrvOw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "Your admin session is missing an identity. Please sign in again.",
+      "timestamp": "2099-11-15T10:34:00.000Z",
+      "path": "/admin/withdraw-fee-coupons"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/withdraw-fee-coupons -> 401: Your admin session is missing an identity. Please sign in again.",
+          "UnauthorizedException: Your admin session is missing an identity. Please sign in again."
+        ]
+      }
+    ],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": []
+  }
+}

@@ -3,10 +3,11 @@ import path from 'node:path';
 
 import {
   MODULE_METADATA,
+  OPTIONAL_DEPS_METADATA,
   SELF_DECLARED_DEPS_METADATA,
 } from '@nestjs/common/constants';
 import { JwtService } from '@nestjs/jwt';
-import { getModelToken } from '@nestjs/mongoose';
+import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 import { Types } from 'mongoose';
 
@@ -16,6 +17,7 @@ import { RejectionReasonService } from 'src/involve/rejection-reason.service';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import { AdminActivityEvent } from '../activity/schemas/admin-activity-event.schema';
 import { AdminModule } from '../admin.module';
+import { AdminService } from '../admin.service';
 import { RejectionReasonsAdminController } from '../rejection-reasons/rejection-reasons-admin.controller';
 import { AdminRoleService } from '../roles/admin-role.service';
 import { AdminScopeService } from '../scope/admin-scope.service';
@@ -108,11 +110,60 @@ describe("the admin accounts port's wiring (#6402 Part 14)", () => {
     ).rejects.toThrow(AdminAccountsPort.name);
   });
 
-  it('injects the admin model by its own token', () => {
+  it('injects the admin model by its own token, and the connection (optional) for the roster lock', () => {
+    // #6402 Part 19: the roster lock is a raw collection write, so the
+    // adapter takes the connection too; optional, so the modules that use
+    // only the account reads need none, and the lock refuses without it.
     expect(declaredDeps(MongoAdminAccountsAdapter)).toEqual([
       [0, getModelToken(UserAdmin.name)],
+      [1, getConnectionToken()],
     ]);
+    expect(
+      Reflect.getMetadata(OPTIONAL_DEPS_METADATA, MongoAdminAccountsAdapter),
+    ).toEqual([1]);
   });
+
+  /**
+   * #6402 Part 19: AdminService's roster methods read and write through the
+   * port, in the UserAdmin model's place (index 0), and run their changes
+   * in the transaction runner, appended last. Neither is optional, so a
+   * module without either provider fails to boot.
+   */
+  it("gives AdminService the port in the UserAdmin model's place (index 0) and the transaction runner last, neither optional", () => {
+    const params = Reflect.getMetadata(
+      'design:paramtypes',
+      AdminService,
+    ) as unknown[];
+    expect(params.indexOf(AdminAccountsPort)).toBe(0);
+    expect(params.indexOf(TransactionPort)).toBe(params.length - 1);
+    expect(params.length).toBe(40);
+    expect(params.filter((param) => param === AdminAccountsPort)).toHaveLength(
+      1,
+    );
+    expect(params.filter((param) => param === TransactionPort)).toHaveLength(1);
+    const optional = (Reflect.getMetadata(
+      OPTIONAL_DEPS_METADATA,
+      AdminService,
+    ) ?? []) as number[];
+    expect(optional).not.toContain(0);
+    expect(optional).not.toContain(params.length - 1);
+    expect(
+      declaredDeps(AdminService).filter(
+        ([, token]) => token === getModelToken(UserAdmin.name),
+      ),
+    ).toEqual([]);
+  });
+
+  it.each([AdminAccountsPort, TransactionPort])(
+    'refuses to build AdminService in a module without %p, naming it',
+    async (missing) => {
+      await expect(
+        Test.createTestingModule({ providers: [AdminService] })
+          .useMocker((token) => (token === missing ? undefined : {}))
+          .compile(),
+      ).rejects.toThrow(missing.name);
+    },
+  );
 
   it('provides the port by its MongoDB adapter, which holds the admin model and reads through it', async () => {
     const store = fakeAdminAccountsStore();

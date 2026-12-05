@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/rewards?from=2099-11-10T00%3A00%3A00.000Z&to=2099-11-09T00%3A00%3A00.000Z"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "158",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9e-l9KzjE7KH36KbNGxQqq/BooQATg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "from must be before or equal to to",
+      "timestamp": "2099-11-15T06:06:00.000Z",
+      "path": "/admin/rewards?from=[redacted]&to=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/rewards?from=[redacted]&to=[redacted] -> 400: from must be before or equal to to",
+          "BadRequestException: from must be before or equal to to"
+        ]
+      }
+    ]
+  }
+}

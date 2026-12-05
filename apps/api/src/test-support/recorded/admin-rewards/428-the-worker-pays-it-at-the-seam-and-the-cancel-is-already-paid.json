@@ -1,0 +1,83 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/rewards/scheduled/640517000000000000000001/cancel",
+    "headers": {
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "reason": "Synthetic reason the admin typed"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "221",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"dd-yQa/YH7OjUmYY+HLsaaUPt/EtBk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This reward was already paid, so it cannot be cancelled.",
+      "code": "REWARD_ALREADY_PAID",
+      "timestamp": "2099-11-15T12:08:00.000Z",
+      "path": "/admin/rewards/scheduled/640517000000000000000001/cancel"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "findAndModify scheduled_rewards {\"findAndModify\":\"scheduled_rewards\",\"query\":{\"_id\":{\"$oid\":\"640517000000000000000001\"},\"status\":\"scheduled\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_token\":1,\"lease_expires_at\":1},\"$set\":{\"status\":\"cancelled\",\"cancelled_at\":{\"$date\":\"2099-11-15T12:08:00.000Z\"},\"cancelled_by\":\"recorder@example.invalid\",\"cancelled_by_id\":\"recorder-admin\",\"cancel_reason\":\"Synthetic reason the admin typed\",\"updatedAt\":{\"$date\":\"2099-11-15T12:08:00.000Z\"}}},\"autocommit\":false,\"startTransaction\":true}",
+      "find scheduled_rewards {\"find\":\"scheduled_rewards\",\"filter\":{\"_id\":{\"$oid\":\"640517000000000000000001\"}},\"projection\":{\"status\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "abortTransaction"
+    ],
+    "rows": {
+      "scheduled_rewards": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640517000000000000000001"
+            },
+            "admin_id": "640518000000000000000001",
+            "admin_name": "alice@example.invalid",
+            "amount_minor": 1500,
+            "attempts": 0,
+            "createdAt": {
+              "$date": "2099-11-01T00:00:00.000Z"
+            },
+            "currency": "THB",
+            "idempotency_effect_hash": "7cb8fda03be0cc94e2a2ac32565701c90efbc9ed216da60ab3330d08f37228cc",
+            "idempotency_key": "sched-key-1",
+            "pay_at": {
+              "$date": "2099-11-20T03:00:00.000Z"
+            },
+            "reason": "Later payout 1",
+            "record_id": {
+              "$oid": "64051500000000000000005f"
+            },
+            "reference": "REF-S1",
+            "reward_kind": "giveaway",
+            "status": "paid",
+            "updatedAt": {
+              "$date": "2099-11-01T00:00:00.000Z"
+            },
+            "user_id": {
+              "$oid": "640514000000000000000001"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/rewards/scheduled/640517000000000000000001/cancel -> 409: This reward was already paid, so it cannot be cancelled.",
+          "ConflictException: This reward was already paid, so it cannot be cancelled."
+        ]
+      }
+    ]
+  }
+}
