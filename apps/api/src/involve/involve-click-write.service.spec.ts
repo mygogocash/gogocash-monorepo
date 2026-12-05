@@ -25,6 +25,13 @@ import type { InvolveStorageIndexPort } from './involve-storage-index.port';
 import { InvolveService } from './involve.service';
 import { AFFILIATE_MINT_RESERVATION_COLLECTION } from './schemas/affiliate-mint-reservation.schema';
 import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
+import { MongoInvolveMintReservationAdapter } from './involve-mint-reservation.mongo.adapter';
+import { MongoInvolveCatalogueSyncAdapter } from './involve-catalogue-sync.mongo.adapter';
+import {
+  type MintIdentity,
+  mintReservationRow,
+  storedMintReservation,
+} from './testing/mint-reservation-rows';
 
 /**
  * #6465 Part 6: what `InvolveService` does around the writes that moved
@@ -252,6 +259,11 @@ function build(options: { exact?: Array<CachedDestinationRow | null> } = {}) {
       untouchable('the offer model') as never,
       {} as never,
     ),
+    new MongoInvolveMintReservationAdapter(deeplinkModel as never),
+    new MongoInvolveCatalogueSyncAdapter(
+      untouchable('the offer model') as never,
+      untouchable('the fee rate model') as never,
+    ),
     opsAlerts as never,
     undefined,
     adminActivity as never,
@@ -280,11 +292,6 @@ type Internals = {
   recordBrandMintCircuitSuccess(id: Types.ObjectId | undefined): Promise<void>;
   relinkInvolveTrackingIdentity(offer: MintOfferRow | null): Promise<unknown>;
   destinationIdentity(dto: unknown, userId: string): Record<string, unknown>;
-  newReservation(
-    identity: unknown,
-    owner: string,
-    attempt: string,
-  ): Record<string, unknown>;
   finalizePersistedProviderResult(
     dto: unknown,
     userId: string,
@@ -610,11 +617,16 @@ describe('InvolveService on the click write port (#6465 Part 6)', () => {
         USER,
       );
       const reservation = {
-        ...inside(built.service).newReservation(identity, 'owner', 'attempt'),
+        ...mintReservationRow(identity as MintIdentity, 'owner', 'attempt'),
         status: 'provider_succeeded',
         tracked_deeplink: TRACKED,
       };
-      built.held.reservation = reservation;
+      // The collection holds the row as the store keeps it: an ObjectId member.
+      built.held.reservation = {
+        ...storedMintReservation(identity as MintIdentity, 'owner', 'attempt'),
+        status: 'provider_succeeded',
+        tracked_deeplink: TRACKED,
+      };
       return inside(built.service).finalizePersistedProviderResult(
         dto(TARGET),
         USER,

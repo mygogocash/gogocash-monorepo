@@ -1,0 +1,192 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/withdraw-fee-coupons/13a008000000000000000007",
+    "body": {
+      "name": "Legacy edited"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "407",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"197-38m68HK8zYgN+liSZr6RH9onDzc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "applies_to": [
+        "bank_transfer"
+      ],
+      "_id": "13a008000000000000000007",
+      "name": "Legacy edited",
+      "discount_mode": "percent",
+      "discount_value": 7,
+      "currency": "THB",
+      "start_at": "2099-11-01T00:00:00.000Z",
+      "end_at": "2099-12-31T00:00:00.000Z",
+      "disabled": false,
+      "quantity_used": 0,
+      "unlimited_quantity": true,
+      "usage_per_user": 1,
+      "createdAt": "2099-11-01T12:00:00.000Z",
+      "updatedAt": "2099-11-15T11:47:00.000Z",
+      "code": "DOTTED7",
+      "__v": 1
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "withdraw_fee_coupons",
+        "filter": {
+          "_id": {
+            "$oid": "13a008000000000000000007"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "update",
+        "collection": "withdraw_fee_coupons",
+        "filter": {
+          "_id": {
+            "$oid": "13a008000000000000000007"
+          }
+        },
+        "update": {
+          "$set": {
+            "name": "Legacy edited",
+            "updatedAt": {
+              "$date": "2099-11-15T11:47:00.000Z"
+            },
+            "applies_to": [
+              "bank_transfer"
+            ]
+          },
+          "$inc": {
+            "__v": 1
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "in the transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2099-11-15T11:47:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "13a001000000000000000002",
+          "actor_label": "Synthetic Admin 2",
+          "action": "fee_coupon.updated",
+          "entity_type": "withdraw_fee_coupon",
+          "entity_id": "13a008000000000000000007",
+          "summary": "Updated fee coupon DOTTED7",
+          "metadata": {
+            "code": "DOTTED7",
+            "disabled": false,
+            "discount_mode": "percent"
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ],
+    "wire": [
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}",
+      "find withdraw_fee_coupons {\"find\":\"withdraw_fee_coupons\",\"filter\":{\"_id\":{\"$oid\":\"13a008000000000000000007\"}},\"limit\":1,\"singleBatch\":true,\"autocommit\":false,\"startTransaction\":true}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T11:47:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"13a001000000000000000002\",\"actor_label\":\"Synthetic Admin 2\",\"action\":\"fee_coupon.updated\",\"entity_type\":\"withdraw_fee_coupon\",\"entity_id\":\"13a008000000000000000007\",\"summary\":\"Updated fee coupon DOTTED7\",\"metadata\":{\"code\":\"DOTTED7\",\"disabled\":false,\"discount_mode\":\"percent\"},\"_id\":{\"$oid\":\"f449063401030a0103000001\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}",
+      "update withdraw_fee_coupons {\"update\":\"withdraw_fee_coupons\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"13a008000000000000000007\"}},\"u\":{\"$set\":{\"name\":\"Legacy edited\",\"updatedAt\":{\"$date\":\"2099-11-15T11:47:00.000Z\"},\"applies_to\":[\"bank_transfer\"]},\"$inc\":{\"__v\":1}}}],\"ordered\":true,\"autocommit\":false}"
+    ],
+    "rows": {
+      "withdraw_fee_coupons": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "13a008000000000000000007"
+            },
+            "applies_to": [
+              "bank_transfer"
+            ],
+            "code": "DOTTED7",
+            "createdAt": {
+              "$date": "2099-11-01T12:00:00.000Z"
+            },
+            "currency": "THB",
+            "disabled": false,
+            "discount_mode": "percent",
+            "discount_value": 7,
+            "end_at": {
+              "$date": "2099-12-31T00:00:00.000Z"
+            },
+            "name": "Legacy edited",
+            "quantity_used": 0,
+            "start_at": {
+              "$date": "2099-11-01T00:00:00.000Z"
+            },
+            "unlimited_quantity": true,
+            "updatedAt": {
+              "$date": "2099-11-15T11:47:00.000Z"
+            },
+            "usage_per_user": 1
+          }
+        }
+      ],
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f449063401030a0103000001"
+            },
+            "action": "fee_coupon.updated",
+            "actor_id": "13a001000000000000000002",
+            "actor_label": "Synthetic Admin 2",
+            "actor_type": "admin",
+            "entity_id": "13a008000000000000000007",
+            "entity_type": "withdraw_fee_coupon",
+            "metadata": {
+              "code": "DOTTED7",
+              "disabled": false,
+              "discount_mode": "percent"
+            },
+            "occurred_at": {
+              "$date": "2099-11-15T11:47:00.000Z"
+            },
+            "summary": "Updated fee coupon DOTTED7"
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": []
+  }
+}

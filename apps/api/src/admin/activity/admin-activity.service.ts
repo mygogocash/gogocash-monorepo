@@ -4,14 +4,18 @@ import {
   isHqCountrySet,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
-import { InjectModel } from '@nestjs/mongoose';
-import { ClientSession, Model } from 'mongoose';
-import { escapeRegexLiteral } from 'src/common/escape-regex';
+import type { ClientSession } from 'mongoose';
 import { isMaintenanceWritesFrozen } from 'src/common/maintenance-gate';
 import {
-  AdminActivityActorType,
-  AdminActivityEvent,
-} from './schemas/admin-activity-event.schema';
+  hasOpenMongoTransaction,
+  mongoTokenFor,
+} from 'src/data-access/transaction.mongo.adapter';
+import { AdminActivityActorType } from './schemas/admin-activity-event.schema';
+import {
+  AdminActivityPort,
+  type AdminActivityChangeRow,
+  type AdminActivityFilter,
+} from './admin-activity.port';
 import {
   ADMIN_ACTIVITY_MAX_FILTER_LENGTH,
   ADMIN_ACTIVITY_MAX_LIMIT,
@@ -89,10 +93,7 @@ export class AdminActivityService {
   private readonly logger = new Logger(AdminActivityService.name);
   private readonly listeners = new Set<ActivityAppendedListener>();
 
-  constructor(
-    @InjectModel(AdminActivityEvent.name)
-    private readonly activityModel: Model<AdminActivityEvent>,
-  ) {}
+  constructor(private readonly port: AdminActivityPort) {}
 
   /**
    * #4537: `listener` hears every change saved from now on (`append` and
@@ -140,7 +141,7 @@ export class AdminActivityService {
    * Security-sensitive transactional mutations should use appendRequired.
    */
   async append(input: AppendActivityInput): Promise<void> {
-    await this.activityModel.create(this.toDocument(input));
+    await this.port.insertChange(this.toDocument(input));
     this.notify(input);
   }
 
@@ -184,7 +185,7 @@ export class AdminActivityService {
       );
       return;
     }
-    await this.activityModel.create(row);
+    await this.port.insertRead(row);
   }
 
   /**
@@ -200,7 +201,16 @@ export class AdminActivityService {
     // (#1874), which opts in to a non-transactional audit because there is no
     // transaction to enlist in. Failures still propagate, so a caller cannot
     // report a clean privileged action with no forensic record.
-    await this.activityModel.create([this.toDocument(input)], { session });
+    const row = this.toDocument(input);
+    // #6402 Part 3: a session with an open transaction reaches the port as
+    // its token; an idle one is the session the insert goes on.
+    if (!session) {
+      await this.port.insertRequiredChange(row, null);
+    } else if (hasOpenMongoTransaction(session)) {
+      await this.port.insertRequiredChange(row, mongoTokenFor(session));
+    } else {
+      await this.port.insertRequiredChange(row, null, session);
+    }
     this.notify(input, session);
   }
 
@@ -222,14 +232,8 @@ export class AdminActivityService {
     const filter = this.buildFilter(query, access);
 
     const [rows, total] = await Promise.all([
-      this.activityModel
-        .find(filter)
-        .sort({ occurred_at: -1 })
-        .skip(skip)
-        .limit(limit)
-        .lean()
-        .exec(),
-      this.activityModel.countDocuments(filter).exec(),
+      this.port.findEvents(filter, { skip, limit }),
+      this.port.countEvents(filter),
     ]);
 
     const data = rows.map((row) => {
@@ -256,19 +260,14 @@ export class AdminActivityService {
     access: AdminGeoAccess,
   ): Promise<{ csv: string; rowCount: number }> {
     const filter = this.buildFilter(query, access);
-    const total = await this.activityModel.countDocuments(filter).exec();
+    const total = await this.port.countEvents(filter);
     if (total > ADMIN_ACTIVITY_EXPORT_MAX_ROWS) {
       throw this.exportTooLargeError();
     }
-    const rows = await this.activityModel
-      .find(filter)
-      .select(
-        'occurred_at actor_type actor_id actor_label action entity_type entity_id summary metadata access_kind via',
-      )
-      .sort({ occurred_at: -1 })
-      .limit(ADMIN_ACTIVITY_EXPORT_MAX_ROWS + 1)
-      .lean()
-      .exec();
+    const rows = await this.port.findEventsForExport(
+      filter,
+      ADMIN_ACTIVITY_EXPORT_MAX_ROWS + 1,
+    );
     if (rows.length > ADMIN_ACTIVITY_EXPORT_MAX_ROWS) {
       throw this.exportTooLargeError();
     }
@@ -280,38 +279,28 @@ export class AdminActivityService {
   }
 
   /**
-   * The Mongo filter that `list` and `exportCsv` share (#3960). It validates
-   * the filters, so a bad input throws before any read.
+   * The filter that `list` and `exportCsv` share (#3960). It validates the
+   * filters, so a bad input throws before any read.
    */
   private buildFilter(
     query: Omit<ListActivityQuery, 'page' | 'limit'>,
     access: AdminGeoAccess,
-  ): Record<string, unknown> {
-    const filter: Record<string, unknown> = {};
+  ): AdminActivityFilter {
     const actorId = this.boundedText(
       query.actor_id,
       ADMIN_ACTIVITY_MAX_FILTER_LENGTH,
       'actor_id',
     );
-    if (actorId) {
-      filter.actor_id = actorId;
-    }
     const action = this.boundedText(
       query.action,
       ADMIN_ACTIVITY_MAX_FILTER_LENGTH,
       'action',
     );
-    if (action) {
-      filter.action = action;
-    }
     const entityType = this.boundedText(
       query.entity_type,
       ADMIN_ACTIVITY_MAX_FILTER_LENGTH,
       'entity_type',
     );
-    if (entityType) {
-      filter.entity_type = entityType;
-    }
     const entityId = this.boundedText(
       query.entity_id,
       ADMIN_ACTIVITY_MAX_FILTER_LENGTH,
@@ -329,69 +318,40 @@ export class AdminActivityService {
       Boolean(entityId) ||
       Boolean(brandId) ||
       (typeof action === 'string' && isAdminReadAction(action));
-    if (!includeReads) {
-      filter.access_kind = { $ne: 'read' };
-    }
 
-    const occurredRange: Record<string, Date> = {};
     let fromDate: Date | undefined;
     let toDate: Date | undefined;
     if (query.from) {
       fromDate = this.validDate(query.from, 'from');
-      occurredRange.$gte = fromDate;
     }
     if (query.to) {
       toDate = this.validDate(query.to, 'to');
-      occurredRange.$lte = toDate;
     }
     if (fromDate && toDate && fromDate > toDate) {
       throw new BadRequestException('from must be before or equal to to');
     }
-    if (Object.keys(occurredRange).length > 0) {
-      filter.occurred_at = occurredRange;
-    }
 
-    const extra: Record<string, unknown>[] = [];
-    if (brandId) {
-      // #3982: brand info rows + every programme event stamped with this brand.
-      // Drop a conflicting entity_type so the brand page can ask by brand alone.
-      delete filter.entity_type;
-      extra.push({
-        $or: [
-          { entity_type: 'brand', entity_id: brandId },
-          { 'metadata.brand_id': brandId },
-          { 'metadata.subject_ids': brandId },
-        ],
-      });
-    } else if (entityId) {
-      extra.push({
-        $or: [{ entity_id: entityId }, { 'metadata.subject_ids': entityId }],
-      });
-    }
     const search = this.boundedText(
       query.search,
       ADMIN_ACTIVITY_MAX_SEARCH_LENGTH,
       'search',
     );
-    if (search) {
-      const q = escapeRegexLiteral(search);
-      extra.push({
-        $or: [
-          { summary: { $regex: q, $options: 'i' } },
-          { actor_label: { $regex: q, $options: 'i' } },
-          { action: { $regex: q, $options: 'i' } },
-        ],
-      });
-    }
-    if (extra.length === 1) {
-      Object.assign(filter, extra[0]);
-    } else if (extra.length > 1) {
-      filter.$and = extra;
-    }
-    if (!isHqCountrySet(access.countrySet)) {
-      filter['metadata.market'] = { $in: [...access.countrySet] };
-    }
-    return filter;
+    return {
+      actorId,
+      action,
+      // #3982: a brand page asks by the brand alone (brand info rows and
+      // every programme event stamped with it); its entity type is not used.
+      entityType,
+      entityId,
+      brandId,
+      search,
+      includeReads,
+      from: fromDate,
+      to: toDate,
+      markets: isHqCountrySet(access.countrySet)
+        ? undefined
+        : [...access.countrySet],
+    };
   }
 
   /**
@@ -422,21 +382,17 @@ export class AdminActivityService {
       ADMIN_ACTIVITY_MAX_LIMIT,
       'limit',
     );
-    const filter: Record<string, unknown> = {
-      entity_type: input.entity_type,
-      entity_id: input.entity_id,
-      action: { $in: [...input.actions] },
-      access_kind: { $ne: 'read' },
+    const history = {
+      entityType: input.entity_type,
+      entityId: input.entity_id,
+      actions: input.actions,
     };
     const [rows, total] = await Promise.all([
-      this.activityModel
-        .find(filter)
-        .sort({ occurred_at: -1 })
-        .skip((page - 1) * limit)
-        .limit(limit)
-        .lean()
-        .exec(),
-      this.activityModel.countDocuments(filter).exec(),
+      this.port.findEntityHistory(history, {
+        skip: (page - 1) * limit,
+        limit,
+      }),
+      this.port.countEntityHistory(history),
     ]);
     return {
       rows: rows.map((row) => ({
@@ -463,15 +419,11 @@ export class AdminActivityService {
     const ids = [...new Set(input.entity_ids.filter(Boolean))];
     const labels = new Map<string, string>();
     if (ids.length === 0) return labels;
-    const rows = (await this.activityModel
-      .find({
-        entity_type: input.entity_type,
-        entity_id: { $in: ids },
-        action: input.action,
-      })
-      .select('entity_id actor_label')
-      .lean()
-      .exec()) as Array<{ entity_id?: string; actor_label?: string }>;
+    const rows = await this.port.findActorLabels({
+      entityType: input.entity_type,
+      entityIds: ids,
+      action: input.action,
+    });
     for (const row of rows) {
       if (row.entity_id && row.actor_label && !labels.has(row.entity_id)) {
         labels.set(row.entity_id, row.actor_label);
@@ -544,7 +496,7 @@ export class AdminActivityService {
     return parsed;
   }
 
-  private toDocument(input: AppendActivityInput) {
+  private toDocument(input: AppendActivityInput): AdminActivityChangeRow {
     return {
       occurred_at: input.occurred_at ?? new Date(),
       actor_type: input.actor_type,

@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/wallets/640511000000000000000001/freeze",
+    "body": {
+      "reason": "abcd"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "177",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b1-HAPfMtFDdJQP589ZhVt727PXBtQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "reason must be longer than or equal to 5 characters",
+      "timestamp": "2099-11-15T06:05:00.000Z",
+      "path": "/admin/wallets/640511000000000000000001/freeze"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "balance_reads": [],
+    "commands": [],
+    "payout_records": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/wallets/640511000000000000000001/freeze -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}

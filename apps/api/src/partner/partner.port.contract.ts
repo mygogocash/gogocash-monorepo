@@ -34,7 +34,8 @@ export type PartnerStoreFault =
   | 'credential-write'
   | 'receipt-read'
   | 'receipt-write'
-  | 'breaker-write';
+  | 'breaker-write'
+  | 'chain-claim-write';
 
 export interface PartnerContractHarness {
   port(): PartnerPort;
@@ -46,6 +47,7 @@ export interface PartnerContractHarness {
   credentials(): Promise<Record<string, unknown>[]>;
   receipts(): Promise<Record<string, unknown>[]>;
   breakerEvents(): Promise<Record<string, unknown>[]>;
+  chainClaims(): Promise<Record<string, unknown>[]>;
   broken(fault: PartnerStoreFault): PartnerPort;
 }
 
@@ -53,6 +55,41 @@ const PARTNER_A = 'alpha';
 const PARTNER_B = 'beta';
 const CRED_A = 'pk_alpha_1';
 const CRED_B = 'pk_beta_1';
+
+/** One verified Transfer log, as the chain receipt verifier pins it. */
+function chainClaimDoc(
+  overrides: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return {
+    partner_key: PARTNER_A,
+    chain_id: 42_220,
+    tx_hash:
+      '0x00000000000000000000000000000000000000000000000000000000000c1a10',
+    log_index: 0,
+    event_id: 'evt-claim-1',
+    token_address: '0xceb0000000000000000000000000000000000001',
+    recipient: '0xabc0000000000000000000000000000000000042',
+    amount_minor: '1000000',
+    confirmations: 3,
+    ...overrides,
+  };
+}
+
+const CHAIN_CLAIM_FIELDS = [
+  'partner_key',
+  'chain_id',
+  'tx_hash',
+  'log_index',
+  'event_id',
+  'token_address',
+  'recipient',
+  'amount_minor',
+  'confirmations',
+] as const;
+
+function claimFields(row: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(CHAIN_CLAIM_FIELDS.map((k) => [k, row[k]]));
+}
 
 function seedAppDoc(overrides: Record<string, unknown>) {
   return {
@@ -584,6 +621,74 @@ export function describePartnerPortContract(
       expect(await h.breakerEvents()).toHaveLength(1);
     });
 
+    describe('claimChainLog, the chain claim pin (#6398 Part 9b)', () => {
+      it('claimChainLog stores the claim field for field and answers claimed', async () => {
+        const doc = chainClaimDoc();
+        expect(await answered(h.port().claimChainLog(doc))).toBe('claimed');
+        const rows = await h.chainClaims();
+        expect(rows).toHaveLength(1);
+        expect(claimFields(rows[0])).toEqual(claimFields(doc));
+      });
+
+      it('claimChainLog answers duplicate for a second claim of the same log and keeps the first row', async () => {
+        expect(await answered(h.port().claimChainLog(chainClaimDoc()))).toBe(
+          'claimed',
+        );
+        // Another partner, and the same partner under a new event id: both lose.
+        expect(
+          await answered(
+            h
+              .port()
+              .claimChainLog(
+                chainClaimDoc({ partner_key: PARTNER_B, event_id: 'evt-b' }),
+              ),
+          ),
+        ).toBe('duplicate');
+        expect(
+          await answered(
+            h.port().claimChainLog(chainClaimDoc({ event_id: 'evt-claim-2' })),
+          ),
+        ).toBe('duplicate');
+        const rows = await h.chainClaims();
+        expect(rows).toHaveLength(1);
+        expect(claimFields(rows[0])).toEqual(claimFields(chainClaimDoc()));
+      });
+
+      it('claimChainLog claims a log that differs from a claimed one in only chain_id, only log_index or only tx_hash', async () => {
+        expect(await answered(h.port().claimChainLog(chainClaimDoc()))).toBe(
+          'claimed',
+        );
+        const decoys = [
+          chainClaimDoc({ chain_id: 44_787, event_id: 'evt-chain' }),
+          chainClaimDoc({ log_index: 1, event_id: 'evt-log' }),
+          chainClaimDoc({
+            tx_hash:
+              '0x00000000000000000000000000000000000000000000000000000000000c1a11',
+            event_id: 'evt-tx',
+          }),
+        ];
+        for (const decoy of decoys) {
+          expect(await answered(h.port().claimChainLog(decoy))).toBe('claimed');
+        }
+        const rows = await h.chainClaims();
+        expect(rows.map((r) => r.event_id).sort()).toEqual(
+          ['evt-chain', 'evt-claim-1', 'evt-log', 'evt-tx'].sort(),
+        );
+      });
+
+      it('claimChainLog answers claimed exactly once when eight claims of one log arrive at once', async () => {
+        const attempts = Array.from({ length: 8 }, (_, i) =>
+          h.port().claimChainLog(chainClaimDoc({ event_id: `evt-race-${i}` })),
+        );
+        const answers = await answered(Promise.all(attempts));
+        expect(answers.filter((a) => a === 'claimed')).toHaveLength(1);
+        expect(answers.filter((a) => a === 'duplicate')).toHaveLength(7);
+        const rows = await h.chainClaims();
+        expect(rows).toHaveLength(1);
+        expect(rows[0].event_id).toBe(`evt-race-${answers.indexOf('claimed')}`);
+      });
+    });
+
     describe('store failures throw and answer nothing falsey', () => {
       it('app-read', async () => {
         await expect(h.broken('app-read').listPartnerApps()).rejects.toThrow();
@@ -626,6 +731,23 @@ export function describePartnerPortContract(
             partner_key: 'a',
           }),
         ).rejects.toThrow();
+      });
+      it('chain-claim-write: a store failure that is not a duplicate throws, never answers duplicate', async () => {
+        let answer: unknown;
+        let failure: unknown;
+        try {
+          answer = await h
+            .broken('chain-claim-write')
+            .claimChainLog(chainClaimDoc());
+        } catch (error) {
+          failure = error;
+        }
+        expect(answer).toBeUndefined();
+        expect(failure).toBeInstanceOf(Error);
+        expect(String((failure as Error).message)).not.toBe(
+          UNBUILT_PARTNER_PORT_SENTINEL,
+        );
+        expect(await h.chainClaims()).toHaveLength(0);
       });
     });
   });

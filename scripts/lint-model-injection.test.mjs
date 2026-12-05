@@ -5,7 +5,7 @@
  */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -15,6 +15,18 @@ import { EXCEPTIONS, MODULES_BEHIND_THE_LAYER, findViolations } from './lint-mod
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const script = path.join(here, 'lint-model-injection.mjs');
+const srcRoot = path.resolve(here, '../apps/api/src');
+
+function wholeApiModules() {
+  return readdirSync(srcRoot, { withFileTypes: true })
+    .filter(
+      (entry) =>
+        entry.isDirectory() ||
+        (entry.isFile() && /\.(ts|tsx|mts|cts|js|mjs|cjs)$/.test(entry.name) && !entry.name.endsWith('.d.ts')),
+    )
+    .map((entry) => entry.name)
+    .sort();
+}
 
 function fixture(files) {
   const root = mkdtempSync(path.join(tmpdir(), 'lint-model-injection-'));
@@ -286,6 +298,22 @@ test('the repository passes with its own list, and every exception names a ticke
   }
 });
 
+test('the whole API scan finds violations outside Mongo adapters', () => {
+  const findings = findViolations({ srcRoot, modules: wholeApiModules(), exceptions: [] });
+  assert.ok(findings.length > 0, 'expected findings before the Stage 1 exit');
+  for (const { file } of findings) {
+    assert.doesNotMatch(file, /\.mongo\.adapter\.[^/]+$/);
+  }
+});
+
+test('the whole API is behind the layer, with no module list and no exceptions (#6407 Part 1B)', {
+  todo: 'Stage 1 exit: turns on in #6407 Part 1B',
+}, () => {
+  const findings = findViolations({ srcRoot, modules: wholeApiModules(), exceptions: [] });
+  const examples = findings.slice(0, 5).map(({ file, line }) => `${file}:${line}`).join(', ');
+  assert.equal(findings.length, 0, `expected no findings, found ${findings.length}: ${examples}`);
+});
+
 test('an exception that no longer matches anything is a finding', () => {
   const root = fixture({ 'ads/ads.service.ts': 'export class AdsService {}\n' });
   try {
@@ -369,6 +397,14 @@ test('the brand countries files are behind the layer and hold no named exception
   }
   assert.deepEqual(
     EXCEPTIONS.filter((e) => e.file.startsWith('brand/')),
+    [],
+  );
+});
+
+test('the brand category resolver is behind the layer and holds no named exception (#6464 Part 2)', () => {
+  assert.ok(MODULES_BEHIND_THE_LAYER.includes('brand/brand-category-resolver.ts'));
+  assert.deepEqual(
+    EXCEPTIONS.filter((e) => e.file === 'brand/brand-category-resolver.ts'),
     [],
   );
 });
@@ -1207,7 +1243,6 @@ test('every duplicate-key exception names its ticket: the Point ledger reversal,
       'support-inbox/support-inbox.service.ts 11000 #6468',
       'tasks/legacy-reward-manifest-resolution.mongo.ts 11000 #6423',
       'tasks/legacy-reward-manifest-resolution.mongo.ts 11000 #6423',
-      'partner/chain/evm-chain-receipt-verifier.ts 11000 #6398',
       'quest-task-engine/account-registration.service.ts 11000 #6403',
     ],
   );

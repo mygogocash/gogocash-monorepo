@@ -1,6 +1,9 @@
 import { createHash } from 'node:crypto';
 
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+
 import { StuckReservationAdminService } from './stuck-reservation-admin.service';
+import { MongoStuckReservationsAdapter } from './stuck-reservations.mongo.adapter';
 
 describe('StuckReservationAdminService', () => {
   const HOUR = 60 * 60 * 1000;
@@ -121,8 +124,9 @@ describe('StuckReservationAdminService', () => {
       : jest.fn().mockResolvedValue(undefined);
     const adminActivity = { appendRequired };
     const service = new StuckReservationAdminService(
-      deeplinkModel as never,
+      new MongoStuckReservationsAdapter(deeplinkModel as never),
       adminActivity as never,
+      new MongoTransactionAdapter(deeplinkModel.db as never),
     );
     return {
       adminActivity,

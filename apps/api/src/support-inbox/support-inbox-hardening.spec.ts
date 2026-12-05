@@ -9,6 +9,7 @@ import { MongoSupportInboxStoreAdapter } from './support-inbox-store.mongo.adapt
 import { MongoSupportInboxThreadAdapter } from './support-inbox-thread.mongo.adapter';
 import { MongoSupportLineAutoAckAdapter } from './support-line-auto-ack.mongo.adapter';
 import { LINE_PUSH_URL, LINE_REPLY_URL } from './support-provider-client';
+import { MongoSupportInboxMemberAdapter } from './support-inbox-member.mongo.adapter';
 
 /**
  * S4 (plan 2026-09-27 §5.5, §5.8, §13): support-inbox hardening.
@@ -2209,7 +2210,7 @@ function makeFakes(options?: {
   const missingOrderModel = { countDocuments: async () => 0 };
 
   const service = new SupportInboxService(
-    userModel as never,
+    new MongoSupportInboxMemberAdapter(userModel as never),
     conversionModel as never,
     missingOrderModel as never,
     new MongoSupportLineAutoAckAdapter(

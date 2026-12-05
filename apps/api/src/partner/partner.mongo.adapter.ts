@@ -4,11 +4,19 @@ import { type Model, Types } from 'mongoose';
 
 import { isMongoDuplicateKey } from 'src/data-access/transaction.mongo.adapter';
 
-import { PartnerPort, type PartnerReceiptInsertResult } from './partner.port';
+import {
+  type PartnerChainClaimResult,
+  PartnerPort,
+  type PartnerReceiptInsertResult,
+} from './partner.port';
 import {
   PartnerApp,
   type PartnerAppDocument,
 } from './schemas/partner-app.schema';
+import {
+  PartnerChainClaim,
+  type PartnerChainClaimDocument,
+} from './schemas/partner-chain-claim.schema';
 import {
   PartnerCircuitBreakerEvent,
   type PartnerCircuitBreakerEventDocument,
@@ -33,8 +41,9 @@ function plainDoc<T extends { toObject?: () => Record<string, unknown> }>(
 }
 
 /**
- * `PartnerPort` on MongoDB (#6398 Part 7). The commands are the ones the five
- * partner services sent before the move. Registry `save()` and credential
+ * `PartnerPort` on MongoDB (#6398 Part 7; the chain claim pin, Part 9b). The
+ * commands are the ones the five partner services and the chain receipt
+ * verifier sent before the move. Registry `save()` and credential
  * `save()` stay inside this adapter; services never call `.save()`.
  */
 @Injectable()
@@ -48,6 +57,8 @@ export class MongoPartnerAdapter extends PartnerPort {
     private readonly receiptModel: Model<PartnerEventReceiptDocument>,
     @InjectModel(PartnerCircuitBreakerEvent.name)
     private readonly breakerModel: Model<PartnerCircuitBreakerEventDocument>,
+    @InjectModel(PartnerChainClaim.name)
+    private readonly chainClaimModel: Model<PartnerChainClaimDocument>,
   ) {
     super();
   }
@@ -260,6 +271,22 @@ export class MongoPartnerAdapter extends PartnerPort {
       },
       { $set: { user_id: userId } },
     );
+  }
+
+  /**
+   * A hydrated `create`, as the verifier sent it: the schema's trim,
+   * lower-casing, required checks and timestamps are part of the pin.
+   */
+  async claimChainLog(
+    doc: Record<string, unknown>,
+  ): Promise<PartnerChainClaimResult> {
+    try {
+      await this.chainClaimModel.create(doc);
+      return 'claimed';
+    } catch (error) {
+      if (isMongoDuplicateKey(error)) return 'duplicate';
+      throw error;
+    }
   }
 
   async createPartnerCircuitBreakerEvent(

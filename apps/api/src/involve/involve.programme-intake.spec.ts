@@ -4,6 +4,10 @@ import { MongoInvolveClickWriteAdapter } from './involve-click-write.mongo.adapt
 import { MongoInvolveReadAdapter } from './involve-read.mongo.adapter';
 import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
 import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
+import { MongoInvolveMintReservationAdapter } from './involve-mint-reservation.mongo.adapter';
+import { MongoInvolveCatalogueSyncAdapter } from './involve-catalogue-sync.mongo.adapter';
+import { runOnSession } from './testing/run-on-session';
+import type { TransactionToken } from 'src/data-access/transaction.port';
 
 type Row = Record<string, unknown>;
 
@@ -65,7 +69,7 @@ function setup(input: {
     withNormalWrite: jest.fn(({ legacy }: { legacy: () => unknown }) =>
       legacy(),
     ),
-    withIntegrityMutation: jest.fn(),
+    withIntegrityMutationWithTx: jest.fn(),
   };
   const service = new InvolveService(
     { get: jest.fn(), set: jest.fn() } as never,
@@ -95,6 +99,8 @@ function setup(input: {
       offerModel as never,
       feedBaselines as never,
     ),
+    new MongoInvolveMintReservationAdapter({} as never),
+    new MongoInvolveCatalogueSyncAdapter(offerModel as never, {} as never),
     opsAlerts as never,
     undefined,
     adminActivity as never,
@@ -310,13 +316,14 @@ describe('InvolveService.findAll: #3884 programme intake', () => {
     const SESSION = { id: 'txn-1' };
     const integrity = categoryIntegrity as unknown as {
       withNormalWrite: jest.Mock;
-      withIntegrityMutation: jest.Mock;
+      withIntegrityMutationWithTx: jest.Mock;
     };
     integrity.withNormalWrite.mockImplementation(
       ({ enforced }: { enforced: () => unknown }) => enforced(),
     );
-    integrity.withIntegrityMutation.mockImplementation(
-      (run: (session: unknown) => unknown) => run(SESSION),
+    integrity.withIntegrityMutationWithTx.mockImplementation(
+      (run: (tx: TransactionToken) => Promise<unknown>) =>
+        runOnSession(SESSION, run),
     );
     offerModel.updateOne.mockImplementation(
       async (_filter: Row, _update: unknown, options?: { upsert?: boolean }) =>

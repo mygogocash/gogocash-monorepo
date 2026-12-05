@@ -23,6 +23,7 @@ import {
 } from './schemas/support-saved-reply.schema';
 import { MongoSupportInboxNotesAdapter } from './support-inbox-notes.mongo.adapter';
 import { SupportInboxNotesService } from './support-inbox-notes.service';
+import { MongoSupportInboxMemberAdapter } from './support-inbox-member.mongo.adapter';
 
 /**
  * #4273 slice 2 on a REAL MongoDB (review round 1, M1 and L5): the notes
@@ -124,7 +125,7 @@ describeLocalMongo(
           noteModel as never,
           replyModel as never,
         ),
-        userModel as never,
+        new MongoSupportInboxMemberAdapter(userModel as never),
       );
     });
 

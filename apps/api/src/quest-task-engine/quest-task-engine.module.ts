@@ -44,6 +44,7 @@ import { AnalyticsService } from 'src/analytics/analytics.service';
 import { buildReferralSignupAttachedHook } from 'src/analytics/referral-analytics.hooks';
 import { NotificationService } from 'src/notification/notification.service';
 import { buildReferralFriendJoinedNotifyHook } from 'src/notification/reward-notify.hooks';
+import { CONVERSION_LIFECYCLE_PORT_PROVIDER } from './conversion-lifecycle.mongo.adapter';
 import { QuestConversionLifecycleService } from './conversion-lifecycle.service';
 import {
   DefaultQuestFxRateProvider,
@@ -51,6 +52,10 @@ import {
 } from './quest-fx-rate.provider';
 import { QuestEngineFailureInjectionHook } from './quest-engine-failure-injection.hook';
 import { QuestOutboxConsumerService } from './quest-outbox-consumer.service';
+import {
+  QUEST_OUTBOX_DRAIN_PORT_PROVIDER,
+  QUEST_OUTBOX_DRAIN_TRANSACTION_PORT_PROVIDER,
+} from './quest-outbox-drain.mongo.adapter';
 import { QuestReconciliationService } from './quest-reconciliation.service';
 import {
   QUEST_CONFIG_FENCE_PORT_PROVIDER,
@@ -187,6 +192,7 @@ import { QuestOutboxDataModule } from './quest-outbox-data.module';
     QuestRevisionFenceService,
     ACCOUNT_REGISTRATION_PORT_PROVIDER,
     AccountRegistrationService,
+    CONVERSION_LIFECYCLE_PORT_PROVIDER,
     QuestConversionLifecycleService,
     QuestEngineFailureInjectionHook,
     DefaultQuestFxRateProvider,
@@ -197,6 +203,8 @@ import { QuestOutboxDataModule } from './quest-outbox-data.module';
     QUEST_TASK_AWARDS_PORT_PROVIDER,
     QuestTaskProgressService,
     QuestReferralEarningsService,
+    QUEST_OUTBOX_DRAIN_PORT_PROVIDER,
+    QUEST_OUTBOX_DRAIN_TRANSACTION_PORT_PROVIDER,
     QuestOutboxConsumerService,
     QuestReconciliationService,
     QuestTaskStateInspectorService,

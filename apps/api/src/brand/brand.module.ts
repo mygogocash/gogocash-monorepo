@@ -36,7 +36,9 @@ import { Category, CategorySchema } from '../offer/schemas/category.schema';
 import { CountriesModule } from '../countries/countries.module';
 import { BrandCountriesService } from './brand-countries.service';
 import { BRAND_COUNTRIES_PORT_PROVIDER } from './brand-countries.mongo.adapter';
+import { BrandReadModule } from './brand-read.module';
 import { BrandCategoryResolver } from './brand-category-resolver';
+import { BRAND_CATEGORY_LIST_PORT_PROVIDER } from './brand-category-list.mongo.adapter';
 
 /**
  * Brand parent collection + admin CRUD endpoints + customer variant resolver.
@@ -46,6 +48,7 @@ import { BrandCategoryResolver } from './brand-category-resolver';
  */
 @Module({
   imports: [
+    BrandReadModule,
     CategoryIntegrityModule,
     // #3130 slice D: the go-live gate reads programme rules records.
     ProgrammeRulesModule,
@@ -84,6 +87,8 @@ import { BrandCategoryResolver } from './brand-category-resolver';
     // #6464 Part 3: the brand countries port, on MongoDB.
     BRAND_COUNTRIES_PORT_PROVIDER,
     BrandCategoryResolver,
+    // #6464 Part 2: the category list the resolver checks, on MongoDB.
+    BRAND_CATEGORY_LIST_PORT_PROVIDER,
     JwtService,
     AuthAdminGuard,
     RolesGuard,

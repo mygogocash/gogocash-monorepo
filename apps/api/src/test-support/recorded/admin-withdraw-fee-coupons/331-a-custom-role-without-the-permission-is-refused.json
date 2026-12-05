@@ -1,0 +1,63 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/withdraw-fee-coupons",
+    "body": {
+      "code": "NEWTEN",
+      "name": "New ten percent",
+      "discount_mode": "percent",
+      "discount_value": 10,
+      "start_at": "2099-11-20T00:00:00.000Z",
+      "end_at": "2099-12-20T00:00:00.000Z",
+      "unlimited_quantity": false,
+      "quantity": 40
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "190",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"be-yVljEHiJXkHWCXkh39kOAuRJEw8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "You don't have permission for this action. Ask an administrator if you need access.",
+      "timestamp": "2099-11-15T10:31:00.000Z",
+      "path": "/admin/withdraw-fee-coupons"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_roles",
+        "filter": {
+          "roleId": "coupon_reader",
+          "system": false
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find admin_roles {\"find\":\"admin_roles\",\"filter\":{\"roleId\":\"coupon_reader\",\"system\":false},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/withdraw-fee-coupons -> 403: You don't have permission for this action. Ask an administrator if you need access.",
+          "ForbiddenException: You don't have permission for this action. Ask an administrator if you need access."
+        ]
+      }
+    ],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": []
+  }
+}

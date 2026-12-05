@@ -1,0 +1,46 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/rewards/key-release",
+    "headers": {
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "key": "refused-by-me",
+      "reason": "Member asked us to drop it"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "266",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"10a-k09PDeRY1qH27yS5zq+dG1jf2pg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "You asked for this reward, so you cannot drop it. Another admin with the Accountant role must drop it. Nothing was changed.",
+      "code": "REWARD_KEY_RELEASE_BY_ASKER",
+      "timestamp": "2099-11-15T13:31:00.000Z",
+      "path": "/admin/rewards/key-release"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find reward_key_refusals {\"find\":\"reward_key_refusals\",\"filter\":{\"idempotency_key\":\"refused-by-me\"},\"limit\":1,\"singleBatch\":true}",
+      "find reward_key_releases {\"find\":\"reward_key_releases\",\"filter\":{\"idempotency_key\":\"refused-by-me\"},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/rewards/key-release -> 403: You asked for this reward, so you cannot drop it. Another admin with the Accountant role must drop it. Nothing was changed.",
+          "ForbiddenException: You asked for this reward, so you cannot drop it. Another admin with the Accountant role must drop it. Nothing was changed."
+        ]
+      }
+    ]
+  }
+}

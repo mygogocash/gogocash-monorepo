@@ -1,0 +1,51 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/conversion-all/export"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "cache-control": "no-store",
+      "content-disposition": "attachment; filename=\"conversions-2026-11-15.csv\"",
+      "content-length": "2379",
+      "content-type": "text/csv; charset=utf-8",
+      "etag": "W/\"94b-pzsxSQ1hzrJOas01qfwfgmVHiIw\"",
+      "x-powered-by": "Express"
+    },
+    "body": "﻿conversion_id,converted_at,shop,offer_id,merchant_id,market,member_user_id,order_id_1,order_id_2,order_id_3,order_id_4,currency,sale_amount,commission,member_cashback,status\n9004,2026-11-02T21:00:00.000Z,Synthetic Offer 4,501,77,TH,6405031a0100000000000001,synthetic-adv1-4,synthetic-adv2-4,synthetic-adv3-4,synthetic-adv4-4,THB,1000.00,50.00,40.00,approved\n9012,2026-11-01T17:00:00.000Z,Synthetic Offer 12,501,77,TH,6405031a0100000000000001,synthetic-adv1-12,synthetic-adv2-12,synthetic-adv3-12,synthetic-adv4-12,THB,1000.00,50.00,40.00,approved\n9011,2026-11-01T16:00:00.000Z,Synthetic Offer 11,501,77,TH,6405031a0100000000000001,synthetic-adv1-11,synthetic-adv2-11,synthetic-adv3-11,synthetic-adv4-11,THB,1000.00,50.00,40.00,approved\n9010,2026-11-01T15:00:00.000Z,Synthetic Offer 10,501,77,,6405031a0100000000000001,synthetic-adv1-10,synthetic-adv2-10,synthetic-adv3-10,synthetic-adv4-10,THB,1000.00,50.00,40.00,held\n9009,2026-11-01T14:00:00.000Z,Synthetic Offer 9,501,77,TH,6405031a0100000000000001,synthetic-adv1-9,synthetic-adv2-9,synthetic-adv3-9,synthetic-adv4-9,THB,1000.00,50.00,40.00,approved\n9008,2026-11-01T13:00:00.000Z,Synthetic Offer 8,501,77,TH,6405031a0100000000000001,a.*b,synthetic-adv2-8,synthetic-adv3-8,synthetic-adv4-8,THB,1000.00,50.00,40.00,pending\n9007,2026-11-01T12:00:00.000Z,Synthetic Offer 7,501,77,TH,6405031a0100000000000001,synthetic-adv1-7,synthetic-adv2-7,synthetic-adv3-7,synthetic-adv4-7,THB,1000.00,50.00,40.00,unapproved\n9006,2026-11-01T11:00:00.000Z,Synthetic Offer 6,501,77,TH,6405031a0100000000000001,synthetic-adv1-6,Needle-Two,synthetic-adv3-6,synthetic-adv4-6,THB,1000.00,50.00,40.00,rejected\n9005,2026-11-01T10:00:00.000Z,Synthetic Offer 5,501,77,LA,6405031a0100000000000001,synthetic-adv1-5,synthetic-adv2-5,synthetic-adv3-5,synthetic-adv4-5,THB,1000.00,500.00,100.00,approved\n9003,2026-11-01T08:00:00.000Z,Synthetic Offer 3,503,77,TH,6405031a0100000000000002,synthetic-adv1-3,synthetic-adv2-3,synthetic-adv3-3,synthetic-adv4-3,THB,1000.00,50.00,40.00,approved\n9002,2026-11-01T07:00:00.000Z,Synthetic Offer 2,501,77,VN,6405031a0100000000000001,synthetic-adv1-2,synthetic-adv2-2,synthetic-adv3-2,synthetic-adv4-2,THB,1000.00,50.00,40.00,pending\n9001,2026-11-01T06:00:00.000Z,Synthetic Offer 1,501,77,TH,6405031a0100000000000001,synthetic-adv1-1,synthetic-adv2-1,synthetic-adv3-1,synthetic-adv4-1,THB,1000.00,500.00,100.00,pending\n"
+  },
+  "effects": {
+    "wire": [
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{}},{\"$count\":\"total\"}],\"cursor\":{}}",
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{}},{\"$sort\":{\"datetime_conversion\":-1}},{\"$limit\":10001},{\"$lookup\":{\"from\":\"offers\",\"let\":{\"oid\":{\"$ifNull\":[\"$catalog_offer_id\",\"$offer_id\"]},\"src\":{\"$ifNull\":[\"$catalog_offer_source\",{\"$ifNull\":[\"$source\",\"involve\"]}]}},\"pipeline\":[{\"$match\":{\"$expr\":{\"$and\":[{\"$eq\":[{\"$ifNull\":[\"$source\",\"involve\"]},\"$$src\"]},{\"$eq\":[\"$offer_id\",\"$$oid\"]}]}}},{\"$limit\":1}],\"as\":\"offer\"}},{\"$unwind\":{\"path\":\"$offer\",\"preserveNullAndEmptyArrays\":true}},{\"$addFields\":{\"max_cap\":{\"$cond\":[{\"$or\":[{\"$eq\":[\"$catalog_offer_source\",\"manual\"]},{\"$eq\":[\"$attribution_source\",\"shop_detail_manual\"]}]},{\"$cond\":[{\"$isNumber\":\"$catalog_max_cap\"},{\"$cond\":[{\"$gt\":[\"$catalog_max_cap\",0]},\"$catalog_max_cap\",100]},null]},{\"$cond\":[{\"$isNumber\":\"$offer.max_cap\"},{\"$cond\":[{\"$gt\":[\"$offer.max_cap\",0]},\"$offer.max_cap\",100]},100]}]},\"catalog_policy_resolved\":{\"$cond\":[{\"$or\":[{\"$eq\":[\"$catalog_offer_source\",\"manual\"]},{\"$eq\":[\"$attribution_source\",\"shop_detail_manual\"]}]},{\"$and\":[{\"$isNumber\":\"$catalog_max_cap\"},{\"$gte\":[\"$catalog_max_cap\",0]},{\"$gt\":[\"$catalog_policy_version\",0]},{\"$eq\":[\"$catalog_currency\",{\"$toUpper\":{\"$ifNull\":[\"$original_currency\",{\"$ifNull\":[\"$currency\",\"THB\"]}]}}]}]},true]}}},{\"$addFields\":{\"payoutNew\":{\"$cond\":[{\"$or\":[{\"$in\":[\"$offer_name\",[\"reward_conversion_quest\",\"referral_bonus_conversion\"]]},{\"$eq\":[\"$quest_synthetic_reward\",true]}]},\"$payout\",{\"$cond\":[{\"$isNumber\":\"$terms_fee_percent\"},{\"$divide\":[{\"$trunc\":{\"$round\":[{\"$multiply\":[{\"$let\":{\"vars\":{\"payoutAfterFee\":{\"$subtract\":[\"$payout\",{\"$divide\":[{\"$multiply\":[\"$payout\",\"$terms_fee_percent\"]},100]}]}},\"in\":{\"$cond\":[{\"$isNumber\":\"$terms_max_cap\"},{\"$let\":{\"vars\":{\"cap\":{\"$cond\":[{\"$gt\":[\"$terms_max_cap\",0]},\"$terms_max_cap\",100]}},\"in\":{\"$cond\":[{\"$gt\":[\"$$payoutAfterFee\",\"$$cap\"]},\"$$cap\",\"$$payoutAfterFee\"]}}},\"$$payoutAfterFee\"]}}},100]},6]}},100]},{\"$let\":{\"vars\":{\"payoutAfterFee\":{\"$subtract\":[\"$payout\",{\"$divide\":[{\"$multiply\":[\"$payout\",20]},100]}]},\"conversionAt\":{\"$ifNull\":[{\"$convert\":{\"input\":\"$datetime_conversion\",\"to\":\"date\",\"onError\":null,\"onNull\":null}},{\"$ifNull\":[{\"$convert\":{\"input\":\"$createdAt\",\"to\":\"date\",\"onError\":null,\"onNull\":null}},\"$$NOW\"]}]}},\"in\":{\"$cond\":[{\"$lt\":[\"$$conversionAt\",{\"$date\":\"2026-07-26T16:02:40.000Z\"}]},\"$$payoutAfterFee\",{\"$cond\":[{\"$gt\":[\"$$payoutAfterFee\",\"$max_cap\"]},\"$max_cap\",\"$$payoutAfterFee\"]}]}}}]}]}}},{\"$project\":{\"_id\":0,\"conversion_id\":1,\"datetime_conversion\":1,\"offer_name\":1,\"offer_id\":1,\"merchant_id\":1,\"market\":1,\"aff_sub1\":1,\"adv_sub1\":1,\"adv_sub2\":1,\"adv_sub3\":1,\"adv_sub4\":1,\"currency\":1,\"sale_amount\":1,\"payout\":1,\"payoutNew\":1,\"conversion_status\":1}}],\"cursor\":{}}",
+      "find feerates {\"find\":\"feerates\",\"filter\":{},\"limit\":1,\"singleBatch\":true}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2026-11-15T15:00:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"conversion.list_exported\",\"entity_type\":\"conversion\",\"summary\":\"Exported the conversion list\",\"metadata\":{\"result_count\":12,\"query_kind\":\"empty\",\"query_len\":0},\"access_kind\":\"read\",\"expire_at\":{\"$date\":\"2027-11-15T15:00:00.000Z\"},\"_id\":{\"$oid\":\"6af9c8f00305060402000001\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "ordered": "not kept: a read route starts its reads together",
+    "rows": {},
+    "activity": [
+      {
+        "occurred_at": "2026-11-15T15:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "conversion.list_exported",
+        "entity_type": "conversion",
+        "summary": "Exported the conversion list",
+        "metadata": {
+          "result_count": 12,
+          "query_kind": "empty",
+          "query_len": 0
+        },
+        "access_kind": "read",
+        "expire_at": "occurred_at + 365 days"
+      }
+    ],
+    "media": [],
+    "outside": [],
+    "fx": [],
+    "logs": [],
+    "failures": []
+  }
+}

@@ -1,3 +1,5 @@
+import { MongoCatalogBannersAdapter } from './catalog-banners.mongo.adapter';
+import { MongoCatalogProductsAdapter } from './catalog-products.mongo.adapter';
 import { CatalogService } from './catalog.service';
 import {
   STORED_MAIN_LINK_SETTER,
@@ -31,7 +33,8 @@ function serviceWith(brands: unknown[]) {
   const productModel = { find: jest.fn().mockReturnValue(listQuery([])) };
   const brandModel = { find: jest.fn().mockReturnValue(listQuery(brands)) };
   return new CatalogService(
-    bannerModel as never,
+    new MongoCatalogBannersAdapter(bannerModel as never),
+    new MongoCatalogProductsAdapter(productModel as never),
     productModel as never,
     brandModel as never,
   );

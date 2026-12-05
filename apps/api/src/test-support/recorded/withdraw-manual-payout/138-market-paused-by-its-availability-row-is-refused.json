@@ -1,0 +1,48 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/request-manual",
+    "headers": {
+      "idempotency-key": "k-138"
+    },
+    "body": {
+      "address": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "currency": "USDT",
+      "amount": 10
+    }
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "content-length": "173",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ad-iFxBehdIcvoadLqvBlO+/Bf/GAA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 503,
+      "message": "Withdrawal requests are temporarily paused. Please try again shortly.",
+      "timestamp": "2099-11-15T07:18:00.000Z",
+      "path": "/withdraw/request-manual"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64053a00000000000000000a\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/request-manual -> 503: Withdrawal requests are temporarily paused. Please try again shortly.",
+          "ServiceUnavailableException: Withdrawal requests are temporarily paused. Please try again shortly."
+        ]
+      }
+    ],
+    "balanceGate": [],
+    "receipts": [],
+    "outside": []
+  }
+}

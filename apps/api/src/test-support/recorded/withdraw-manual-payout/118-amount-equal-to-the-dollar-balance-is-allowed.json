@@ -1,0 +1,203 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/request-manual",
+    "headers": {
+      "idempotency-key": "k-118"
+    },
+    "body": {
+      "address": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+      "currency": "USDT",
+      "amount": 12.345678
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "363",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"16b-1s1ZArAhdQoAkBAkYaaXNTvEETE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "success": true,
+      "data": {
+        "_id": "f448c2780305060402000001",
+        "status": "pending",
+        "method": "minipay_manual",
+        "currency": "USDT",
+        "amount_net": 11.845678,
+        "amount_total": 12.345678,
+        "bank_name": "",
+        "account_number": "",
+        "account_name": "Synthetic Member 1",
+        "payout_correction_fields": [],
+        "createdAt": "2099-11-15T06:58:00.000Z",
+        "updatedAt": "2099-11-15T06:58:00.000Z"
+      },
+      "reused": false
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64053a000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64053a000000000000000001\"}},\"projection\":{\"_id\":1,\"merged_into_user_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"idempotency_key\":{\"$eq\":\"k-118\",\"$type\":\"string\"},\"user_id\":{\"$oid\":\"64053a000000000000000001\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64053a000000000000000001\"},\"method\":\"on_chain_signature\",\"status\":\"pending\",\"authorization_expires_at\":{\"$lte\":{\"$date\":\"2099-11-15T06:48:00.000Z\"}}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0}}",
+      "findAndModify users {\"findAndModify\":\"users\",\"query\":{\"_id\":{\"$oid\":\"64053a000000000000000001\"},\"wallet_frozen\":{\"$ne\":true},\"merged_into_user_id\":null},\"remove\":false,\"new\":false,\"upsert\":false,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T06:58:00.000Z\"}},\"$inc\":{\"withdraw_lock_seq\":1}},\"autocommit\":false,\"startTransaction\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64053a000000000000000001\"},\"idempotency_key\":{\"$eq\":\"k-118\",\"$type\":\"string\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find feerates {\"find\":\"feerates\",\"filter\":{},\"limit\":1,\"singleBatch\":true}",
+      "find memberships {\"find\":\"memberships\",\"filter\":{\"user_id\":{\"$oid\":\"64053a000000000000000001\"},\"end_date\":{\"$gt\":{\"$date\":\"2099-11-15T06:58:00.000Z\"}},\"last_verified_at\":{\"$gte\":{\"$date\":\"2099-11-14T06:58:00.000Z\"}},\"provider_entitlement_id\":\"gogopass\",\"provider_environment\":\"production\",\"provider_product_id\":{\"$in\":[\"synthetic.gogopass.monthly\"]},\"source\":\"revenuecat\",\"start_date\":{\"$lte\":{\"$date\":\"2099-11-15T06:58:00.000Z\"}},\"status\":\"active\",\"tier_id\":{\"$oid\":\"6405ff000000000000000001\"}},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "insert withdraws {\"insert\":\"withdraws\",\"documents\":[{\"address\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"account_number\":\"\",\"account_name\":\"Synthetic Member 1\",\"bank_name\":\"\",\"amount_total\":12.345678,\"amount_net\":11.845678,\"percent_fee\":0,\"status\":\"pending\",\"method\":\"minipay_manual\",\"tx_hash\":\"\",\"tx_hash_record\":\"\",\"user_id\":{\"$oid\":\"64053a000000000000000001\"},\"conversion_id\":[],\"currency\":\"USDT\",\"market\":\"TH\",\"mycashback_id\":[],\"mycashback_voided_at\":null,\"mycashback_void_reason\":null,\"rate\":0,\"idempotency_key\":\"k-118\",\"idempotency_effect_hash\":\"64979cbe5cb71d752f9e474b9a74685e46ba3bc00bb9cdb0a60946ff447ad677\",\"chain_record_attempts\":0,\"flagged\":false,\"payout_correction_fields\":[],\"withdraw_mode\":\"manual\",\"chain\":\"CELO\",\"withdraw_fee_base\":0.5,\"withdraw_fee_discount\":0,\"withdraw_fee_final\":0.5,\"payout_address_differs_from_signin_wallet\":false,\"_id\":{\"$oid\":\"f448c2780305060402000001\"},\"createdAt\":{\"$date\":\"2099-11-15T06:58:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T06:58:00.000Z\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}",
+      "commitTransaction"
+    ],
+    "rows": {
+      "users": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64053a000000000000000001"
+            },
+            "address": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+            "createdAt": {
+              "$date": "2099-01-01T05:00:00.000Z"
+            },
+            "email": "member.1@example.invalid",
+            "id_firebase": "minipay:0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+            "market": "TH",
+            "updatedAt": {
+              "$date": "2099-11-15T06:58:00.000Z"
+            },
+            "username": "Synthetic Member 1",
+            "withdraw_lock_seq": 1
+          }
+        }
+      ],
+      "withdraws": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f448c2780305060402000001"
+            },
+            "account_name": "Synthetic Member 1",
+            "account_number": "",
+            "address": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+            "amount_net": 11.845678,
+            "amount_total": 12.345678,
+            "bank_name": "",
+            "chain": "CELO",
+            "chain_record_attempts": 0,
+            "conversion_id": [],
+            "createdAt": {
+              "$date": "2099-11-15T06:58:00.000Z"
+            },
+            "currency": "USDT",
+            "flagged": false,
+            "idempotency_effect_hash": "64979cbe5cb71d752f9e474b9a74685e46ba3bc00bb9cdb0a60946ff447ad677",
+            "idempotency_key": "k-118",
+            "market": "TH",
+            "method": "minipay_manual",
+            "mycashback_id": [],
+            "mycashback_void_reason": null,
+            "mycashback_voided_at": null,
+            "payout_address_differs_from_signin_wallet": false,
+            "payout_correction_fields": [],
+            "percent_fee": 0,
+            "rate": 0,
+            "status": "pending",
+            "tx_hash": "",
+            "tx_hash_record": "",
+            "updatedAt": {
+              "$date": "2099-11-15T06:58:00.000Z"
+            },
+            "user_id": {
+              "$oid": "64053a000000000000000001"
+            },
+            "withdraw_fee_base": 0.5,
+            "withdraw_fee_discount": 0,
+            "withdraw_fee_final": 0.5,
+            "withdraw_mode": "manual"
+          }
+        }
+      ]
+    },
+    "admin_activity_events": [],
+    "logs": [],
+    "balanceGate": [
+      [
+        "checkWithdraw",
+        "64053a000000000000000001",
+        {
+          "scope": {
+            "kind": "hq"
+          },
+          "countrySet": "all"
+        },
+        [
+          "warmInto"
+        ]
+      ],
+      [
+        "checkWithdraw",
+        "64053a000000000000000001",
+        {
+          "scope": {
+            "kind": "hq"
+          },
+          "countrySet": "all"
+        },
+        [
+          "cacheOnly"
+        ]
+      ]
+    ],
+    "receipts": [],
+    "outside": [
+      [
+        "AnalyticsService.capture",
+        "withdraw_requested",
+        {
+          "userId": "64053a000000000000000001",
+          "platform": "api"
+        },
+        {
+          "withdraw_method": "minipay_manual",
+          "amount_band": "0-100",
+          "currency": "USDT",
+          "withdrawal_id_hash": "<hash>"
+        }
+      ],
+      [
+        "OpsAlertService.dispatch",
+        {
+          "event": "ops.withdrawal.requested",
+          "occurrenceId": "f448c2780305060402000001",
+          "vars": {
+            "amount": "11.84",
+            "currency": "USDT",
+            "method": "minipay_manual",
+            "reference": "f448c2780305060402000001",
+            "userRef": "000001",
+            "occurredAt": "2099-11-15T06:58:00.000Z"
+          }
+        }
+      ],
+      [
+        "NotificationService.dispatch",
+        {
+          "userId": "64053a000000000000000001",
+          "event": "withdrawal.requested",
+          "occurrenceId": "f448c2780305060402000001",
+          "vars": {
+            "amount": "11.84",
+            "currency": "USDT",
+            "method": "minipay_manual",
+            "reference": "f448c2780305060402000001"
+          }
+        }
+      ]
+    ]
+  }
+}

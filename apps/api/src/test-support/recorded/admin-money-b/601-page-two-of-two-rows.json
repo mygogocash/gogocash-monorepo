@@ -1,0 +1,124 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/created-conversions?limit=2&page=2"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "642",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"282-Z/WdunLPVdHaPqIqvnzIjy1LKzw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "640531b0020000000000000b",
+          "createdAt": "2026-10-01T05:00:00.000Z",
+          "updatedAt": "2026-10-01T05:00:00.000Z",
+          "__v": 0,
+          "conversion_id": 6101,
+          "offer_name": "reward_conversion_quest",
+          "market": "TH",
+          "datetime_conversion": "2026-10-09T03:00:00.000Z",
+          "conversion_status": "approved",
+          "payout": 50
+        },
+        {
+          "_id": "640531b00200000000000011",
+          "createdAt": "2026-10-01T05:00:00.000Z",
+          "updatedAt": "2026-10-01T05:00:00.000Z",
+          "__v": 0,
+          "conversion_id": 6105,
+          "offer_name": "reward_conversion_quest",
+          "market": "PH",
+          "datetime_conversion": "2026-10-07T03:00:00.000Z",
+          "conversion_status": "approved",
+          "payout": 9
+        }
+      ],
+      "pagination": {
+        "page": 2,
+        "limit": 2,
+        "total": 6,
+        "totalPages": 3
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "conversions",
+        "pipeline": [
+          {
+            "$match": {
+              "$or": [
+                {
+                  "raw.source": "admin_manual"
+                },
+                {
+                  "offer_name": "reward_conversion_quest"
+                }
+              ]
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "$or": [
+            {
+              "raw.source": "admin_manual"
+            },
+            {
+              "offer_name": "reward_conversion_quest"
+            }
+          ]
+        },
+        "limit": 2,
+        "sort": [
+          [
+            "datetime_conversion",
+            -1
+          ]
+        ],
+        "projection": {
+          "raw": 0
+        },
+        "skip": 2,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "calls": [],
+    "logs": [],
+    "failures": []
+  }
+}

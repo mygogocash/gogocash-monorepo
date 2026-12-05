@@ -1,0 +1,49 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/preview-fee",
+    "body": {
+      "amount": 500,
+      "currency": "THB",
+      "method": "bank_transfer"
+    }
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "content-length": "123",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7b-LL8Lw/gJDSoTq2YUT5J+VOmusEQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 503,
+      "message": "Rates are unavailable.",
+      "timestamp": "2099-11-15T07:41:00.000Z",
+      "path": "/withdraw/preview-fee"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find feerates {\"find\":\"feerates\",\"filter\":{},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/preview-fee -> 503: Rates are unavailable.",
+          "HttpException: Rates are unavailable."
+        ]
+      }
+    ],
+    "balanceGate": [
+      [
+        "checkWithdraw",
+        "64052b000000000000000001",
+        null,
+        null
+      ]
+    ]
+  }
+}

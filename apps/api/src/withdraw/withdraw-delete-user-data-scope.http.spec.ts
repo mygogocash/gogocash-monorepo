@@ -11,6 +11,7 @@ import { RolesGuard } from 'src/admin/roles.guard';
 import { ADMIN_GEO_OUT_OF_SCOPE } from 'src/admin/scope/admin-geo-scope';
 import { AdminRegion } from 'src/admin/scope/admin-region.schema';
 import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
+import { ADMIN_SCOPE_PORT_PROVIDER } from 'src/admin/scope/admin-scope.mongo.adapter';
 import { UserAdmin } from 'src/admin/user-admin/schemas/user-admin.schema';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
@@ -95,6 +96,7 @@ describe('POST /withdraw/delete-user-data applies the admin country scope (#4422
       providers: [
         AdminMemberErasureService,
         AdminScopeService,
+        ADMIN_SCOPE_PORT_PROVIDER,
         {
           provide: getModelToken(AdminRegion.name),
           useValue: adminRegionModel,

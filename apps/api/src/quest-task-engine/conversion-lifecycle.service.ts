@@ -40,6 +40,7 @@ import {
   QuestOutboxDocument,
 } from './schemas/quest-outbox.schema';
 import { QuestTaskTransactionService } from './quest-task-transaction.service';
+import { ConversionLifecyclePort } from './conversion-lifecycle.port';
 import {
   canonicalConversionAddress,
   CanonicalConversionAddress,
@@ -440,64 +441,6 @@ const LEGACY_UPDATE_ATTEMPTS = 3;
  */
 const LEGACY_UPDATE_RACED = Symbol('legacy_update_raced');
 
-/**
- * #6358 Part 2 (A1): the fields the guarded legacy write must always still
- * find on the row as the read saw it. `updatedAt` moves on a write through
- * the model in a later millisecond; status and payout are compared as well,
- * because some bookkeeping writers pass `timestamps: false`.
- *
- * #7121: Mongoose stamps `updatedAt` from the clock, to the millisecond, so
- * a rival write in the same millisecond keeps it. The guard therefore also
- * compares every field the write itself sets (`legacyReadState`), so a
- * rival change to one of those fields is never written over, whatever the
- * clock reads.
- */
-const LEGACY_READ_STATE_FIELDS = [
-  'updatedAt',
-  'conversion_status',
-  'payout',
-] as const;
-
-/**
- * #6358 Part 2 (A1b): the guard's clause, built from the row as stored (a
- * lean read), never as the model casts it. A1 compared the cast values, so
- * a row whose payout is stored as text, NaN or Decimal128, or whose
- * `updatedAt` is not a date (written outside the model), never matched its
- * own unchanged read and answered `stale` on every write.
- *
- * It is an `$expr`, because Mongoose casts a plain equality to the schema
- * type (text `'40'` becomes the number 40, which never matches). Mongoose also
- * casts `$expr` comparisons whose left side is a bare `'$path'`, even through
- * `$literal` (`helpers/query/cast$expr.js`, mongoose 9.11.4); a left side of
- * `$ifNull` is not cast. `$ifNull` also makes a missing field read as null,
- * and a value the read did not see is null, so missing and null match each
- * other as before. `$literal` keeps a stored text that starts with `$` from
- * reading as a field path.
- *
- * `writtenFields` are the fields the guarded write sets (#7121). The
- * first-attribution backfill is not one of them: its own `$exists: false`
- * fence guards it, with its own answer.
- */
-function legacyReadState(
-  storedRow: Record<string, unknown>,
-  writtenFields: readonly string[],
-): Record<string, unknown> {
-  const fields = new Set<string>([
-    ...LEGACY_READ_STATE_FIELDS,
-    ...writtenFields,
-  ]);
-  return {
-    $expr: {
-      $and: [...fields].map((field) => ({
-        $eq: [
-          { $ifNull: [`$${field}`, null] },
-          { $literal: storedRow[field] ?? null },
-        ],
-      })),
-    },
-  };
-}
-
 function immutableAttributionConflict(
   existing: Record<string, unknown>,
   incoming: Record<string, unknown>,
@@ -551,6 +494,8 @@ export class QuestConversionLifecycleService {
     @InjectConnection() private readonly connection: Connection,
     @InjectModel(Conversion.name)
     private readonly conversionModel: Model<ConversionDocument>,
+    // #6403 Part 9b, PR B: the legacy path's conversion reads and writes.
+    private readonly lifecycle: ConversionLifecyclePort,
     @InjectModel(QuestConversionTransition.name)
     private readonly transitionModel: Model<QuestConversionTransitionDocument>,
     @InjectModel(QuestConversionQuarantine.name)
@@ -636,30 +581,6 @@ export class QuestConversionLifecycleService {
     return { outcome: 'stale', stale_reason: CONVERSION_UPDATE_RACED_REASON };
   }
 
-  /**
-   * #6358 Part 2 (A1): the guarded first write of the legacy path inserts
-   * only. On a row that is already there (one that appeared after the read)
-   * it changes nothing, not even `updatedAt`, and answers false. An answer
-   * that does not say which happened is uncertain storage state, not
-   * permission to go on with a money write.
-   */
-  private async insertLegacyConversionIfAbsent(
-    filter: Record<string, unknown>,
-    fields: Record<string, unknown>,
-  ): Promise<boolean> {
-    const now = new Date();
-    const result = await this.conversionModel.findOneAndUpdate(
-      filter,
-      { $setOnInsert: { ...fields, createdAt: now, updatedAt: now } },
-      { upsert: true, includeResultMetadata: true, timestamps: false },
-    );
-    const updatedExisting = result?.lastErrorObject?.updatedExisting;
-    if (typeof updatedExisting !== 'boolean') {
-      throw new Error('Conversion first write could not be verified.');
-    }
-    return !updatedExisting;
-  }
-
   /** One try of the pre-task-v2 path, from its own read of the row. */
   private async ingestLegacyOnce(
     conversion: Record<string, unknown>,
@@ -684,21 +605,15 @@ export class QuestConversionLifecycleService {
     let existing: Record<string, unknown> | null;
     let storedRow: Record<string, unknown> | null = null;
     if (guardUpdate) {
-      storedRow = (await this.conversionModel.findOne(
+      const read = await this.lifecycle.findLegacyConversionAsStored(
         legacyCompatibleFilter,
-        null,
-        { lean: true },
-      )) as unknown as Record<string, unknown> | null;
-      existing = storedRow
-        ? (this.conversionModel.hydrate(storedRow) as unknown as Record<
-            string,
-            unknown
-          >)
-        : null;
+      );
+      storedRow = read?.stored ?? null;
+      existing = read?.row ?? null;
     } else {
-      existing = (await this.conversionModel.findOne(
+      existing = await this.lifecycle.findLegacyConversion(
         legacyCompatibleFilter,
-      )) as unknown as Record<string, unknown> | null;
+      );
     }
     // #5185: a conditional caller checked a row that must still be there;
     // it never inserts one.
@@ -800,40 +715,32 @@ export class QuestConversionLifecycleService {
       // was read (`readState`, from the stored types), so a writer that
       // landed since is never overwritten.
       const readState = storedRow
-        ? legacyReadState(storedRow, Object.keys(mutableProjection))
+        ? { stored: storedRow, writtenFields: Object.keys(mutableProjection) }
         : undefined;
-      const writeConditions = [
-        ...backfillFields.map((field) => ({
-          [field]: { $exists: false },
-        })),
-        ...(storedGuard ? [storedGuard] : []),
-        ...(readState ? [readState] : []),
-      ];
       // #6358 Part 2 A3: the run still holds the lock, just before it writes.
       if (options.writeFence) await options.writeFence.assertHeld();
-      const updated = await this.conversionModel.findOneAndUpdate(
+      const updated = await this.lifecycle.updateLegacyConversion(
+        legacyCompatibleFilter,
         {
-          ...legacyCompatibleFilter,
-          ...(writeConditions.length > 0 ? { $and: writeConditions } : {}),
+          ...mutableProjection,
+          ...Object.fromEntries(
+            attributionBackfillFields.map((field) => [
+              field,
+              immutableBundle[field],
+            ]),
+          ),
+          ...Object.fromEntries(
+            financialIdentityBackfillFields.map((field) => [
+              field,
+              immutableFinancialBundle[field],
+            ]),
+          ),
         },
         {
-          $set: {
-            ...mutableProjection,
-            ...Object.fromEntries(
-              attributionBackfillFields.map((field) => [
-                field,
-                immutableBundle[field],
-              ]),
-            ),
-            ...Object.fromEntries(
-              financialIdentityBackfillFields.map((field) => [
-                field,
-                immutableFinancialBundle[field],
-              ]),
-            ),
-          },
+          absentFields: backfillFields,
+          onlyIfStoredMatches: storedGuard,
+          readState,
         },
-        { upsert: false, returnDocument: 'after' },
       );
       // #5185: the row moved on since the caller checked it (another
       // writer won). Nothing was written; the backfill fence answers
@@ -844,9 +751,9 @@ export class QuestConversionLifecycleService {
         !updated &&
         storedGuard &&
         ((backfillFields.length === 0 && !readState) ||
-          !(await this.conversionModel.findOne(
-            { ...legacyCompatibleFilter, $and: [storedGuard] },
-            { _id: 1 },
+          !(await this.lifecycle.legacyConversionMatchesGuard(
+            legacyCompatibleFilter,
+            storedGuard,
           )))
       ) {
         return { outcome: 'precondition_failed' };
@@ -858,9 +765,9 @@ export class QuestConversionLifecycleService {
       if (
         !updated &&
         readState &&
-        !(await this.conversionModel.findOne(
-          { ...legacyCompatibleFilter, $and: [readState] },
-          { _id: 1 },
+        !(await this.lifecycle.legacyConversionStillAsRead(
+          legacyCompatibleFilter,
+          readState,
         ))
       ) {
         return LEGACY_UPDATE_RACED;
@@ -874,12 +781,6 @@ export class QuestConversionLifecycleService {
         );
       }
     } else {
-      const firstWriteFilter = {
-        ...legacyCompatibleFilter,
-        $and: Object.entries(immutableInsertBundle).map(([field, value]) => ({
-          [field]: value,
-        })),
-      };
       // #6358 Part 2 A3: the run still holds the lock, just before it writes.
       // A fenced write always takes the guarded insert below, so the
       // lost-insert overwrite after it is never reached under a fence.
@@ -890,7 +791,7 @@ export class QuestConversionLifecycleService {
           // read above is never written over; the notice is judged again
           // on that row.
           if (
-            !(await this.insertLegacyConversionIfAbsent(
+            !(await this.lifecycle.insertLegacyConversionIfAbsent(
               legacyCompatibleFilter,
               { ...mutableProjection, ...immutableInsertBundle },
             ))
@@ -898,22 +799,17 @@ export class QuestConversionLifecycleService {
             return LEGACY_UPDATE_RACED;
           }
         } else {
-          await this.conversionModel.findOneAndUpdate(
-            firstWriteFilter,
-            {
-              $set: mutableProjection,
-              ...(Object.keys(immutableInsertBundle).length > 0
-                ? { $setOnInsert: immutableInsertBundle }
-                : {}),
-            },
-            { upsert: true, returnDocument: 'after' },
+          await this.lifecycle.upsertFirstLegacyConversion(
+            legacyCompatibleFilter,
+            immutableInsertBundle,
+            mutableProjection,
           );
         }
       } catch (error) {
         if (!isDuplicateKeyError(error)) throw error;
-        const winner = (await this.conversionModel.findOne(
+        const winner = await this.lifecycle.findLegacyConversion(
           legacyCompatibleFilter,
-        )) as unknown as Record<string, unknown> | null;
+        );
         if (
           !winner ||
           immutableAttributionConflict(winner, canonicalConversion) ||
@@ -930,10 +826,10 @@ export class QuestConversionLifecycleService {
         // writes over the winner: it runs again from the winner's row, so
         // a backwards move is refused there.
         if (guardUpdate) return LEGACY_UPDATE_RACED;
-        const retried = await this.conversionModel.findOneAndUpdate(
-          firstWriteFilter,
-          { $set: mutableProjection },
-          { upsert: false, returnDocument: 'after' },
+        const retried = await this.lifecycle.retryFirstLegacyConversion(
+          legacyCompatibleFilter,
+          immutableInsertBundle,
+          mutableProjection,
         );
         if (!retried) {
           return this.quarantineImmutableTimestamp(

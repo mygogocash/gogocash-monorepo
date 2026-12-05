@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/coupons/lookup",
+    "body": {
+      "code": "MINIPAY"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "165",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a5-4Pqev/EVXNbIJdSEzOdv8Td31UU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "This coupon does not apply to the selected withdrawal method.",
+      "timestamp": "2099-11-15T08:31:00.000Z",
+      "path": "/withdraw/coupons/lookup"
+    }
+  },
+  "effects": {
+    "commands": [
+      "aggregate withdraw_fee_coupon_redemptions {\"aggregate\":\"withdraw_fee_coupon_redemptions\",\"pipeline\":[{\"$match\":{\"coupon_id\":{\"$oid\":\"64050e00000000000000000d\"},\"user_id\":{\"$oid\":\"64052b000000000000000001\"}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find withdraw_fee_coupons {\"find\":\"withdraw_fee_coupons\",\"filter\":{\"code\":\"MINIPAY\"},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/coupons/lookup -> 400: This coupon does not apply to the selected withdrawal method.",
+          "HttpException: This coupon does not apply to the selected withdrawal method."
+        ]
+      }
+    ],
+    "balanceGate": []
+  }
+}

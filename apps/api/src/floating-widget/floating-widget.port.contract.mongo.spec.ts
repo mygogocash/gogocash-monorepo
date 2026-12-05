@@ -1,6 +1,7 @@
 import { SEEDED_COUNTRY_CODES } from '@gogocash/contracts';
 import mongoose, { type Connection, type Model } from 'mongoose';
 
+import { MongoAdminActivityAdapter } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -109,7 +110,9 @@ describeLocalMongo(
       // The schema's timestamps are the store's own: no reader uses them.
       stored: storedSets,
       appendAudit: (tx, market) =>
-        new AdminActivityService(activityModel).appendRequired(
+        new AdminActivityService(
+          new MongoAdminActivityAdapter(activityModel),
+        ).appendRequired(
           {
             actor_type: 'admin',
             actor_id: 'admin-1',
@@ -200,7 +203,9 @@ describeLocalMongo(
         jest.restoreAllMocks();
         await sets.deleteMany({});
         await activityModel.deleteMany({});
-        activity = new AdminActivityService(activityModel);
+        activity = new AdminActivityService(
+          new MongoAdminActivityAdapter(activityModel),
+        );
         service = new FloatingWidgetService(
           new MongoFloatingWidgetAdapter(sets),
           {} as StoredMediaService,

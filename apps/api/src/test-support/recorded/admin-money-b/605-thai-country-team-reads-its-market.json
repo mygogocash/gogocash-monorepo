@@ -1,0 +1,158 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/created-conversions"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1198",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"4ae-Kt531vxu1W/EEeArlUO/pAtTIxk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "640531b0020000000000000f",
+          "createdAt": "2026-10-01T05:00:00.000Z",
+          "updatedAt": "2026-10-01T05:00:00.000Z",
+          "__v": 0,
+          "conversion_id": -13,
+          "offer_name": "Synthetic Involve 7001",
+          "market": "TH",
+          "datetime_conversion": "2026-10-15T03:00:00.000Z",
+          "conversion_status": "pending",
+          "payout": 7
+        },
+        {
+          "_id": "640531b0020000000000000d",
+          "createdAt": "2026-10-01T05:00:00.000Z",
+          "updatedAt": "2026-10-01T05:00:00.000Z",
+          "__v": 0,
+          "conversion_id": -12,
+          "offer_name": "Synthetic Legacy 7002",
+          "datetime_conversion": "2026-10-12T03:00:00.000Z",
+          "conversion_status": "pending",
+          "payout": 3.25
+        },
+        {
+          "_id": "640531b0020000000000000b",
+          "createdAt": "2026-10-01T05:00:00.000Z",
+          "updatedAt": "2026-10-01T05:00:00.000Z",
+          "__v": 0,
+          "conversion_id": 6101,
+          "offer_name": "reward_conversion_quest",
+          "market": "TH",
+          "datetime_conversion": "2026-10-09T03:00:00.000Z",
+          "conversion_status": "approved",
+          "payout": 50
+        },
+        {
+          "_id": "640531b0020000000000000e",
+          "createdAt": "2026-10-01T05:00:00.000Z",
+          "updatedAt": "2026-10-01T05:00:00.000Z",
+          "__v": 0,
+          "conversion_id": 6103,
+          "offer_name": "reward_conversion_quest",
+          "market": null,
+          "datetime_conversion": "2026-10-03T03:00:00.000Z",
+          "conversion_status": "approved",
+          "payout": 20
+        }
+      ],
+      "pagination": {
+        "page": 1,
+        "limit": 10,
+        "total": 4,
+        "totalPages": 1
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "conversions",
+        "pipeline": [
+          {
+            "$match": {
+              "$or": [
+                {
+                  "raw.source": "admin_manual"
+                },
+                {
+                  "offer_name": "reward_conversion_quest"
+                }
+              ],
+              "market": {
+                "$in": [
+                  "TH",
+                  null
+                ]
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "$or": [
+            {
+              "raw.source": "admin_manual"
+            },
+            {
+              "offer_name": "reward_conversion_quest"
+            }
+          ],
+          "market": {
+            "$in": [
+              "TH",
+              null
+            ]
+          }
+        },
+        "limit": 10,
+        "sort": [
+          [
+            "datetime_conversion",
+            -1
+          ]
+        ],
+        "projection": {
+          "raw": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "calls": [],
+    "logs": [],
+    "failures": []
+  }
+}

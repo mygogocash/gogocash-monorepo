@@ -40,6 +40,7 @@ import { MongoSupportInboxStoreAdapter } from './support-inbox-store.mongo.adapt
 import { MongoSupportInboxThreadAdapter } from './support-inbox-thread.mongo.adapter';
 import { SupportInboxService } from './support-inbox.service';
 import { MongoSupportLineAutoAckAdapter } from './support-line-auto-ack.mongo.adapter';
+import { MongoSupportInboxMemberAdapter } from './support-inbox-member.mongo.adapter';
 
 /**
  * #6468 Part 8. `SupportInboxService.getOrCreateMemberThread`, the member's own
@@ -448,7 +449,7 @@ describeLocalMongo('support inbox member chat, recorded (#6468 Part 8)', () => {
       MissionOrderSchema,
     );
     service = new SupportInboxService(
-      users,
+      new MongoSupportInboxMemberAdapter(users),
       conversions as never,
       missingOrders as never,
       new MongoSupportLineAutoAckAdapter(threads, messages, users),

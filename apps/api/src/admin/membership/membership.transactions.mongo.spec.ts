@@ -13,6 +13,7 @@ import {
 import { createFailingView } from 'src/test-support/mongo-port-contract';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 
+import { MongoAdminActivityAdapter } from '../activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -198,7 +199,9 @@ describeLocalMongo(
           tiers,
           options.memberships ?? memberships,
         ),
-        new AdminActivityService(options.events ?? events),
+        new AdminActivityService(
+          new MongoAdminActivityAdapter(options.events ?? events),
+        ),
         createRevenueCatOptions({}),
         options.transactions ?? new MongoTransactionAdapter(connection),
       );

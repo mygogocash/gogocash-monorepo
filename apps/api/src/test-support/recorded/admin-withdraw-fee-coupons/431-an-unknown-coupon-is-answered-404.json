@@ -1,0 +1,75 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/withdraw-fee-coupons/13a00800000000000000004d",
+    "body": {
+      "disabled": true
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "148",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"94-n6x5PkiKV5SHKLhWUDyST6+IR80\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Coupon not found",
+      "timestamp": "2099-11-15T12:11:00.000Z",
+      "path": "/admin/withdraw-fee-coupons/13a00800000000000000004d"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "withdraw_fee_coupons",
+        "filter": {
+          "_id": {
+            "$oid": "13a00800000000000000004d"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "wire": [
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}",
+      "find withdraw_fee_coupons {\"find\":\"withdraw_fee_coupons\",\"filter\":{\"_id\":{\"$oid\":\"13a00800000000000000004d\"}},\"limit\":1,\"singleBatch\":true,\"autocommit\":false,\"startTransaction\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/withdraw-fee-coupons/13a00800000000000000004d -> 404: Coupon not found",
+          "NotFoundException: Coupon not found"
+        ]
+      }
+    ],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": []
+  }
+}

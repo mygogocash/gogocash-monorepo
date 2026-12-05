@@ -1,0 +1,76 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/withdraw/methods/64050c000000000000000002",
+    "body": {
+      "account_no": "7777777777",
+      "account_name": "Synthetic Holder 1",
+      "bank_name": "Synthetic Bank",
+      "bank_code": "000",
+      "is_default": true
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "398",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"18e-TBBVrVvi2zBClmoZs6Puh+Hlmis\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "message": "Withdraw method updated",
+      "data": {
+        "_id": "64050c000000000000000002",
+        "user_id": "64052b000000000000000001",
+        "account_no": "7777777777",
+        "account_name": "Synthetic Holder 1",
+        "bank_name": "Synthetic Bank",
+        "bank_code": "000",
+        "is_default": true,
+        "createdAt": "2099-02-01T05:00:00.000Z",
+        "updatedAt": "2099-11-15T14:20:00.000Z",
+        "__v": 0,
+        "needs_update_at": null,
+        "needs_update_reason": null
+      },
+      "status": "success"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find withdrawmethods {\"find\":\"withdrawmethods\",\"filter\":{\"_id\":{\"$oid\":\"64050c000000000000000002\"},\"user_id\":{\"$oid\":\"64052b000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify withdrawmethods {\"findAndModify\":\"withdrawmethods\",\"query\":{\"_id\":{\"$oid\":\"64050c000000000000000002\"},\"user_id\":{\"$oid\":\"64052b000000000000000001\"}},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"account_no\":\"7777777777\",\"account_name\":\"Synthetic Holder 1\",\"bank_name\":\"Synthetic Bank\",\"bank_code\":\"000\",\"is_default\":true,\"needs_update_at\":null,\"needs_update_reason\":null,\"updatedAt\":{\"$date\":\"2099-11-15T14:20:00.000Z\"}}}}"
+    ],
+    "rows": {
+      "withdrawmethods": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64050c000000000000000002"
+            },
+            "account_name": "Synthetic Holder 1",
+            "account_no": "7777777777",
+            "bank_code": "000",
+            "bank_name": "Synthetic Bank",
+            "createdAt": {
+              "$date": "2099-02-01T05:00:00.000Z"
+            },
+            "is_default": true,
+            "needs_update_at": null,
+            "needs_update_reason": null,
+            "updatedAt": {
+              "$date": "2099-11-15T14:20:00.000Z"
+            },
+            "user_id": {
+              "$oid": "64052b000000000000000001"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "balanceGate": []
+  }
+}

@@ -143,7 +143,7 @@ export function MissingFillGuide(props: MissingFillGuideProps) {
             accessibilityLabel={`${tc("Store or marketplace")}, ${props.shop || tc("Choose a store")}`}
             accessibilityRole="button"
             onPress={() => setStoresOpen(true)}
-            style={[styles.box, edge(Boolean(props.shop))]}
+            style={[styles.box, edge(g, Boolean(props.shop))]}
             testID="missing-guide-store"
           >
             <MissingDisc iconSize={16} size={32} />
@@ -181,7 +181,7 @@ export function MissingFillGuide(props: MissingFillGuideProps) {
           <GText bold size={14}>
             {tc("Note (Optional)")}
           </GText>
-          <View style={[styles.noteBox, edge(props.note.length > 0)]}>
+          <View style={[styles.noteBox, edge(g, props.note.length > 0)]}>
             <TextInput
               accessibilityLabel={tc("Note (Optional)")}
               multiline
@@ -261,8 +261,8 @@ export function MissingFillGuide(props: MissingFillGuideProps) {
   );
 }
 
-function edge(lit: boolean) {
-  const g = useGuide();
+/** The box edge: green while focused or filled. The caller passes its own palette, so this stays a plain function, not a hook. */
+function edge(g: GuidePalette, lit: boolean) {
   return { borderColor: lit ? g.greenText : g.line };
 }
 
@@ -286,7 +286,7 @@ function InputBox({
   const g = useGuide();
   const [focused, setFocused] = useState(false);
   return (
-    <View style={[styles.box, edge(focused || value.length > 0)]}>
+    <View style={[styles.box, edge(g, focused || value.length > 0)]}>
       {Icon ? <Icon color={g.ink3} size={20} /> : null}
       <TextInput
         accessibilityLabel={label}

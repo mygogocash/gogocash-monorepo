@@ -1,0 +1,27 @@
+{
+  "call": {
+    "method": "removePointsFromUser",
+    "args": [
+      "64030b000000000000000001",
+      4,
+      9301,
+      null,
+      ""
+    ]
+  },
+  "output": {
+    "outcome": "threw",
+    "name": "BadRequestException",
+    "message": "idempotencyKey must be a nonempty string",
+    "status": 400
+  },
+  "effects": {
+    "commands": [],
+    "points": [],
+    "users": [],
+    "admin_activity_events": [],
+    "AnalyticsService.capture": [],
+    "QuestProvisionalScoreService.refreshPointDerivedProjection": [],
+    "errors": []
+  }
+}

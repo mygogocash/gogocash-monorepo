@@ -8,6 +8,7 @@ import type {
 } from 'src/media/stored-media.service';
 
 import type { QuestBannerKey } from './quest-media.validation';
+import { MongoQuestMediaWriteAdapter } from './quest-media-write.mongo.adapter';
 import {
   questMediaPayloadHash,
   QuestMediaWriteService,
@@ -92,6 +93,7 @@ describe('QuestMediaWriteService', () => {
       questModel as never,
       media as never,
       cleanup as never,
+      new MongoQuestMediaWriteAdapter(commandModel as never),
     );
   });
 

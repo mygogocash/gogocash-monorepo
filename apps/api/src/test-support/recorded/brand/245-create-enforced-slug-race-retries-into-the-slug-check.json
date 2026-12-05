@@ -1,0 +1,191 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/brand",
+    "body": {
+      "brand_name": "Race Shop"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "192",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c0-vQviE0nNcKDPu+ulAXaRrusVN0M\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "A brand with slug \"race-shop\" already exists. Pass a different brand_slug or update the existing record.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/brand"
+    }
+  },
+  "effects": {
+    "brands": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "646400000000000000000505"
+          },
+          "brand_name": "Rival Shop",
+          "brand_slug": "race-shop",
+          "default_country": "Thailand",
+          "is_global": false,
+          "disabled": false,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": [],
+    "mediaWrite": {
+      "commands": [
+        {
+          "op": "findAndModify",
+          "collection": "policy_integrity_states",
+          "filter": {
+            "key": "category-integrity",
+            "status": "ready",
+            "migration_version": 2
+          },
+          "update": {
+            "$set": {
+              "updatedAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              }
+            },
+            "$inc": {
+              "write_epoch": 1
+            }
+          },
+          "upsert": false,
+          "new": true,
+          "inTransaction": true
+        },
+        {
+          "op": "find",
+          "collection": "brands",
+          "filter": {
+            "$or": [
+              {
+                "brand_slug": "race-shop"
+              },
+              {
+                "former_slugs": "race-shop"
+              }
+            ]
+          },
+          "limit": 1,
+          "sort": null,
+          "projection": null,
+          "inTransaction": true
+        },
+        {
+          "op": "insert",
+          "collection": "brands",
+          "document": {
+            "brand_name": "Rival Shop",
+            "brand_slug": "race-shop",
+            "default_country": "Thailand",
+            "is_global": false,
+            "disabled": false,
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "inTransaction": false
+        },
+        {
+          "op": "insert",
+          "collection": "brands",
+          "document": {
+            "brand_name": "Race Shop",
+            "brand_slug": "race-shop",
+            "is_global": false,
+            "categories": [],
+            "shop_status": "draft",
+            "shop_visible": false,
+            "fulfillment_owner": "gogocash",
+            "disabled": false,
+            "route_mode": "legacy",
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          },
+          "inTransaction": true
+        },
+        {
+          "op": "abortTransaction",
+          "collection": "transaction"
+        },
+        {
+          "op": "findAndModify",
+          "collection": "policy_integrity_states",
+          "filter": {
+            "key": "category-integrity",
+            "status": "ready",
+            "migration_version": 2
+          },
+          "update": {
+            "$set": {
+              "updatedAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              }
+            },
+            "$inc": {
+              "write_epoch": 1
+            }
+          },
+          "upsert": false,
+          "new": true,
+          "inTransaction": true
+        },
+        {
+          "op": "find",
+          "collection": "brands",
+          "filter": {
+            "$or": [
+              {
+                "brand_slug": "race-shop"
+              },
+              {
+                "former_slugs": "race-shop"
+              }
+            ]
+          },
+          "limit": 1,
+          "sort": null,
+          "projection": null,
+          "inTransaction": true
+        },
+        {
+          "op": "abortTransaction",
+          "collection": "transaction"
+        }
+      ],
+      "media": [],
+      "rows": {
+        "policy_media_write_commands": [],
+        "policy_media_asset_registry": [],
+        "policy_media_cleanup": [],
+        "policy_integrity_states": []
+      }
+    }
+  }
+}

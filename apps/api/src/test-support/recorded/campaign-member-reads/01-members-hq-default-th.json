@@ -1,0 +1,156 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/emails/members"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "615",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"267-TX0DpfXHWQqkLIWLO2nU+ps6eSY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "members": [
+        {
+          "id": "64b201000000000000000001",
+          "email": "member-1@example.com",
+          "market": "TH",
+          "country": "TH",
+          "membership_tier": "gogopass"
+        },
+        {
+          "id": "64b201000000000000000002",
+          "email": "member-2@example.com",
+          "market": "TH"
+        },
+        {
+          "id": "64b201000000000000000003",
+          "email": "member-3@example.com",
+          "market": "TH",
+          "country": "LA",
+          "membership_tier": "standard"
+        },
+        {
+          "id": "64b201000000000000000004",
+          "email": "member-4@example.com",
+          "market": "TH",
+          "country": "TH",
+          "membership_tier": "gogopass"
+        },
+        {
+          "id": "64b201000000000000000013",
+          "email": "member-13@example.com",
+          "market": "TH",
+          "membership_tier": "gogopass"
+        }
+      ],
+      "pagination": {
+        "page": 1,
+        "limit": 50,
+        "total": 5
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "users",
+        "pipeline": [
+          {
+            "$match": {
+              "market": "TH",
+              "disabled": {
+                "$ne": true
+              },
+              "anonymized_at": null,
+              "email": {
+                "$type": "string",
+                "$nin": [
+                  ""
+                ]
+              },
+              "email_verified": true
+            }
+          },
+          {
+            "$lookup": {
+              "from": "notificationpreferences",
+              "let": {
+                "userId": "$_id"
+              },
+              "pipeline": [
+                {
+                  "$match": {
+                    "$expr": {
+                      "$and": [
+                        {
+                          "$eq": [
+                            "$user_id",
+                            "$$userId"
+                          ]
+                        },
+                        {
+                          "$eq": [
+                            "$email_enabled",
+                            true
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "$limit": 1
+                }
+              ],
+              "as": "emailPreference"
+            }
+          },
+          {
+            "$match": {
+              "emailPreference.0": {
+                "$exists": true
+              }
+            }
+          },
+          {
+            "$facet": {
+              "total": [
+                {
+                  "$count": "count"
+                }
+              ],
+              "page": [
+                {
+                  "$sort": {
+                    "_id": 1
+                  }
+                },
+                {
+                  "$skip": 0
+                },
+                {
+                  "$limit": 50
+                },
+                {
+                  "$project": {
+                    "email": 1,
+                    "market": 1,
+                    "country": 1,
+                    "membership_tier": 1
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "exact": [
+      "{\"aggregate\":\"users\",\"pipeline\":[{\"$match\":{\"market\":\"TH\",\"disabled\":{\"$ne\":true},\"anonymized_at\":null,\"email\":{\"$type\":\"string\",\"$nin\":[\"\"]},\"email_verified\":true}},{\"$lookup\":{\"from\":\"notificationpreferences\",\"let\":{\"userId\":\"$_id\"},\"pipeline\":[{\"$match\":{\"$expr\":{\"$and\":[{\"$eq\":[\"$user_id\",\"$$userId\"]},{\"$eq\":[\"$email_enabled\",true]}]}}},{\"$limit\":1}],\"as\":\"emailPreference\"}},{\"$match\":{\"emailPreference.0\":{\"$exists\":true}}},{\"$facet\":{\"total\":[{\"$count\":\"count\"}],\"page\":[{\"$sort\":{\"_id\":1}},{\"$skip\":0},{\"$limit\":50},{\"$project\":{\"email\":1,\"market\":1,\"country\":1,\"membership_tier\":1}}]}}],\"cursor\":{}}"
+    ]
+  }
+}

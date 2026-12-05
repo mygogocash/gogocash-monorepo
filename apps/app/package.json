@@ -33,6 +33,8 @@
     "measure:bundle": "node scripts/measure-web-bundle.mjs",
     "check:static-routes": "node scripts/check-static-routes.mjs",
     "typecheck": "tsc --noEmit",
+    "lint": "oxlint .",
+    "lint:ci": "oxlint --max-warnings=450 .",
     "test:e2e": "playwright test",
     "test:maestro": "maestro test .maestro/flows/",
     "bug-hunt:maestro": "maestro test .maestro/flows/home.yaml .maestro/flows/auth-guard.yaml .maestro/flows/wallet-profile-auth-guard.yaml",
@@ -119,6 +121,7 @@
     "@types/react": "^19",
     "@vitest/coverage-v8": "^4.1.12",
     "happy-dom": "^21.0.4",
+    "oxlint": "^1.94.0",
     "react-test-renderer": "19.3.0",
     "typescript": "^7.0.2",
     "vitest": "^4.1.12"

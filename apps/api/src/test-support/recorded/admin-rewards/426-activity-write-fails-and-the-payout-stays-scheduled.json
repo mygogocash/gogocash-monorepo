@@ -1,0 +1,44 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/rewards/scheduled/640517000000000000000001/cancel",
+    "headers": {
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "reason": "Synthetic reason the admin typed"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "157",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9d-XtP11vmnAA+viwwwJO0Xu9UylHM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-11-15T12:06:00.000Z",
+      "path": "/admin/rewards/scheduled/640517000000000000000001/cancel"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "findAndModify scheduled_rewards {\"findAndModify\":\"scheduled_rewards\",\"query\":{\"_id\":{\"$oid\":\"640517000000000000000001\"},\"status\":\"scheduled\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_token\":1,\"lease_expires_at\":1},\"$set\":{\"status\":\"cancelled\",\"cancelled_at\":{\"$date\":\"2099-11-15T12:06:00.000Z\"},\"cancelled_by\":\"recorder@example.invalid\",\"cancelled_by_id\":\"recorder-admin\",\"cancel_reason\":\"Synthetic reason the admin typed\",\"updatedAt\":{\"$date\":\"2099-11-15T12:06:00.000Z\"}}},\"autocommit\":false,\"startTransaction\":true}",
+      "abortTransaction"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/rewards/scheduled/640517000000000000000001/cancel -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

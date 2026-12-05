@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/withdraw/account-closure-payout"
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "126",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7e-CXgU5TnKB5yS/Ww1I9lEa/yS/nI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "User not found",
+      "timestamp": "2099-11-15T06:01:00.000Z",
+      "path": "/withdraw/account-closure-payout"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /withdraw/account-closure-payout -> 401: User not found",
+          "UnauthorizedException: User not found"
+        ]
+      }
+    ],
+    "balanceGate": []
+  }
+}

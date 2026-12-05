@@ -4,10 +4,9 @@ import {
   OnModuleInit,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
 import { Cron } from '@nestjs/schedule';
 import { createHash, randomUUID } from 'node:crypto';
-import { Model, Types } from 'mongoose';
+import type { Types } from 'mongoose';
 
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { MEDIA_FOLDER } from 'src/media/media-folders.config';
@@ -16,16 +15,10 @@ import {
   StoredMediaService,
 } from 'src/media/stored-media.service';
 
-import { Quest } from './schemas/quest.schema';
 import {
-  QuestMediaCleanup,
-  QuestMediaCleanupDocument,
-} from './schemas/quest-media-cleanup.schema';
-import { questMediaLiveReferenceClauses } from './quest-media.validation';
-import {
-  QuestMediaWriteCommand,
-  QuestMediaWriteCommandDocument,
-} from './schemas/quest-media-write-command.schema';
+  QuestMediaCleanupPort,
+  type QuestMediaCleanupRow,
+} from './quest-media-cleanup.port';
 
 const CLEANUP_LEASE_MS = 60_000;
 const DELETE_TIMEOUT_MS = 15_000;
@@ -44,7 +37,7 @@ export type QuestMediaCleanupJournal = {
   assets: CommandOwnedStoredMediaAsset[];
 };
 
-type CleanupRow = QuestMediaCleanup & { _id: Types.ObjectId };
+type CleanupRow = QuestMediaCleanupRow;
 
 function cleanupPayloadHash(
   input: QuestMediaCleanupJournal,
@@ -74,12 +67,7 @@ export class QuestMediaCleanupService implements OnModuleInit {
   private indexSetupError?: unknown;
 
   constructor(
-    @InjectModel(QuestMediaCleanup.name)
-    private readonly cleanupModel: Model<QuestMediaCleanupDocument>,
-    @InjectModel(QuestMediaWriteCommand.name)
-    private readonly commandModel: Model<QuestMediaWriteCommandDocument>,
-    @InjectModel(Quest.name)
-    private readonly questModel: Model<Quest>,
+    private readonly store: QuestMediaCleanupPort,
     private readonly media: StoredMediaService,
   ) {}
 
@@ -94,7 +82,7 @@ export class QuestMediaCleanupService implements OnModuleInit {
   private startIndexSetup(): void {
     if (this.indexSetup) return;
     this.indexSetupError = undefined;
-    this.indexSetup = this.cleanupModel.createIndexes().then(
+    this.indexSetup = this.store.ensureIndexes().then(
       () => undefined,
       (error: unknown) => {
         this.indexSetupError = error;
@@ -130,51 +118,29 @@ export class QuestMediaCleanupService implements OnModuleInit {
         throw new Error('Refusing to tombstone unverified quest media');
       }
       const payloadHash = cleanupPayloadHash(input, asset);
-      await this.cleanupModel.updateOne(
-        {
-          cleanup_key: input.cleanupKey,
-          'asset.object_key': asset.object_key,
-        },
-        {
-          $setOnInsert: {
-            quest_id: input.questId,
-            cleanup_key: input.cleanupKey,
-            payload_hash: payloadHash,
-            replacement_revision: input.replacementRevision,
-            reason: input.reason,
-            asset,
-            status: 'pending',
-            attempts: 0,
-          },
-        },
-        { upsert: true },
-      );
+      await this.store.recordTombstone({
+        questId: input.questId,
+        cleanupKey: input.cleanupKey,
+        payloadHash,
+        replacementRevision: input.replacementRevision,
+        reason: input.reason,
+        asset,
+      });
     }
   }
 
   async hasPending(cleanupKey: string): Promise<boolean> {
-    return (
-      (await this.cleanupModel.countDocuments({
-        cleanup_key: cleanupKey,
-        status: 'pending',
-      })) > 0
-    );
+    return this.store.hasPendingTombstones(cleanupKey);
   }
 
   async runForKey(cleanupKey: string): Promise<void> {
     let afterId: Types.ObjectId | undefined;
     do {
-      const filter: Record<string, unknown> = {
-        cleanup_key: cleanupKey,
-        status: 'pending',
-      };
-      if (afterId) filter._id = { $gt: afterId };
-      const rows = (await this.cleanupModel
-        .find(filter)
-        .sort({ _id: 1 })
-        .limit(BATCH_SIZE)
-        .read('primary')
-        .lean()) as CleanupRow[];
+      const rows = await this.store.pendingTombstones(
+        cleanupKey,
+        afterId,
+        BATCH_SIZE,
+      );
       for (const row of rows) await this.deleteRow(row);
       if (rows.length < BATCH_SIZE) return;
       afterId = rows[rows.length - 1]?._id;
@@ -184,50 +150,15 @@ export class QuestMediaCleanupService implements OnModuleInit {
   private async deleteRow(row: CleanupRow): Promise<void> {
     const workerToken = randomUUID();
     const now = new Date();
-    const claimed = (await this.cleanupModel.findOneAndUpdate(
-      {
-        _id: row._id,
-        status: 'pending',
-        $and: [
-          {
-            $or: [
-              { lease_expires_at: { $lte: now } },
-              { lease_expires_at: { $exists: false } },
-            ],
-          },
-          {
-            $or: [
-              { delete_confirm_after: { $lte: now } },
-              { delete_confirm_after: { $exists: false } },
-            ],
-          },
-        ],
-      },
-      {
-        $set: {
-          worker_token: workerToken,
-          lease_expires_at: new Date(now.getTime() + CLEANUP_LEASE_MS),
-        },
-        $inc: { attempts: 1 },
-      },
-      { returnDocument: 'after' },
-    )) as CleanupRow | null;
+    const claimed = await this.store.claimTombstone(
+      row._id,
+      workerToken,
+      now,
+      new Date(now.getTime() + CLEANUP_LEASE_MS),
+    );
     if (!claimed) return;
 
-    const sourceCommand = await this.commandModel
-      .findOne({
-        request_key: claimed.asset.owner_key,
-        attempt_token: claimed.asset.owner_attempt_token,
-        planned_assets: {
-          $elemMatch: {
-            'asset.object_key': claimed.asset.object_key,
-            'asset.url': claimed.asset.url,
-          },
-        },
-      })
-      .read('primary')
-      .lean();
-    if (!sourceCommand) {
+    if (!(await this.store.ownerCommandHolds(claimed.asset))) {
       await this.release(
         claimed,
         workerToken,
@@ -236,17 +167,9 @@ export class QuestMediaCleanupService implements OnModuleInit {
       return;
     }
 
-    const currentReference = await this.questModel
-      .findOne({
-        // Derived from the slot registry, never hand-written. A slot missing
-        // from this guard makes the worker delete an R2 object a live quest
-        // still references — silent data loss. Covered by
-        // quest-media-slots.contract-parity.spec.ts.
-        $or: questMediaLiveReferenceClauses(claimed.asset.url),
-      })
-      .read('primary')
-      .lean();
-    if (currentReference) {
+    // The adapter builds the filter from the slot registry
+    // (questMediaLiveReferenceClauses), never by hand.
+    if (await this.store.questStillReferences(claimed.asset.url)) {
       await this.release(
         claimed,
         workerToken,
@@ -265,21 +188,11 @@ export class QuestMediaCleanupService implements OnModuleInit {
         claimed.reason === 'precommit-failure' &&
         !claimed.initial_delete_completed_at
       ) {
-        await this.cleanupModel.updateOne(
-          { _id: claimed._id, status: 'pending', worker_token: workerToken },
-          {
-            $set: {
-              initial_delete_completed_at: new Date(),
-              delete_confirm_after: new Date(
-                Date.now() + AMBIGUOUS_PUT_QUIESCENCE_MS,
-              ),
-            },
-            $unset: {
-              worker_token: 1,
-              lease_expires_at: 1,
-              last_error: 1,
-            },
-          },
+        await this.store.markFirstDeleteDone(
+          claimed._id,
+          workerToken,
+          new Date(),
+          new Date(Date.now() + AMBIGUOUS_PUT_QUIESCENCE_MS),
         );
         return;
       }
@@ -288,12 +201,10 @@ export class QuestMediaCleanupService implements OnModuleInit {
         MEDIA_FOLDER.QUESTS,
         ABSENCE_PROOF_TIMEOUT_MS,
       );
-      await this.cleanupModel.updateOne(
-        { _id: claimed._id, status: 'pending', worker_token: workerToken },
-        {
-          $set: { status: 'deleted', deleted_at: new Date() },
-          $unset: { worker_token: 1, lease_expires_at: 1, last_error: 1 },
-        },
+      await this.store.markTombstoneDeleted(
+        claimed._id,
+        workerToken,
+        new Date(),
       );
     } catch (error) {
       await this.release(claimed, workerToken, errorMessage(error));
@@ -305,40 +216,13 @@ export class QuestMediaCleanupService implements OnModuleInit {
     workerToken: string,
     lastError: string,
   ): Promise<void> {
-    await this.cleanupModel.updateOne(
-      { _id: row._id, status: 'pending', worker_token: workerToken },
-      {
-        $set: { last_error: lastError },
-        $unset: { worker_token: 1, lease_expires_at: 1 },
-      },
-    );
+    await this.store.releaseTombstone(row._id, workerToken, lastError);
   }
 
   @Cron('30 */10 * * * *')
   async retryPending(): Promise<void> {
     if (!isLegacyCronEnabled()) return;
-    const rows = (await this.cleanupModel
-      .find({
-        status: 'pending',
-        $and: [
-          {
-            $or: [
-              { lease_expires_at: { $lte: new Date() } },
-              { lease_expires_at: { $exists: false } },
-            ],
-          },
-          {
-            $or: [
-              { delete_confirm_after: { $lte: new Date() } },
-              { delete_confirm_after: { $exists: false } },
-            ],
-          },
-        ],
-      })
-      .sort({ _id: 1 })
-      .limit(BATCH_SIZE)
-      .read('primary')
-      .lean()) as CleanupRow[];
+    const rows = await this.store.dueTombstones(BATCH_SIZE);
     for (const row of rows) {
       try {
         await this.deleteRow(row);

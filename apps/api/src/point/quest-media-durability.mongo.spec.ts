@@ -23,8 +23,10 @@ import {
   optionalLocalMongoUri,
 } from 'src/test-support/local-mongo-uri';
 
+import { MongoQuestMediaCleanupAdapter } from './quest-media-cleanup.mongo.adapter';
 import { QuestMediaCleanupService } from './quest-media-cleanup.service';
 import { QuestMediaQaService } from './quest-media-qa.service';
+import { MongoQuestMediaWriteAdapter } from './quest-media-write.mongo.adapter';
 import {
   questMediaPayloadHash,
   QuestMediaWriteInput,
@@ -185,9 +187,11 @@ describeLocalMongo(
         verifyCommandOwnedAbsentStrict: jest.fn().mockResolvedValue(undefined),
       };
       cleanup = new QuestMediaCleanupService(
-        cleanupModel as unknown as Model<QuestMediaCleanupDocument>,
-        commandModel as unknown as Model<QuestMediaWriteCommandDocument>,
-        questModel,
+        new MongoQuestMediaCleanupAdapter(
+          cleanupModel as unknown as Model<QuestMediaCleanupDocument>,
+          commandModel as unknown as Model<QuestMediaWriteCommandDocument>,
+          questModel,
+        ),
         media as never,
       );
       writer = new QuestMediaWriteService(
@@ -195,6 +199,9 @@ describeLocalMongo(
         questModel,
         media as never,
         cleanup,
+        new MongoQuestMediaWriteAdapter(
+          commandModel as unknown as Model<QuestMediaWriteCommandDocument>,
+        ),
       );
     });
 

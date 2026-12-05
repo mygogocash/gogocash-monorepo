@@ -1,0 +1,50 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/wallets/640511000000000000000001/adjust",
+    "headers": {
+      "idempotency-key": "step-key-0001"
+    },
+    "body": {
+      "type": "credit",
+      "amount": 20,
+      "currency": "THB",
+      "reason": "Synthetic reason the admin typed",
+      "reward_kind": "compensation",
+      "order_partner": "involve",
+      "order_shop_offer_id": 7001,
+      "order_number": "2026-11-15"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "264",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"108-JjESwTWXZ73B4Q7d6uc1BJdTnfk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The order number must be 4 to 64 letters, digits, dots, slashes or hyphens, with at least one digit, and not a date. Nothing was credited.",
+      "timestamp": "2099-11-15T07:23:00.000Z",
+      "path": "/admin/wallets/640511000000000000000001/adjust"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "balance_reads": [],
+    "commands": [],
+    "payout_records": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/wallets/640511000000000000000001/adjust -> 400: The order number must be 4 to 64 letters, digits, dots, slashes or hyphens, with at least one digit, and not a date. Nothing was credited.",
+          "BadRequestException: The order number must be 4 to 64 letters, digits, dots, slashes or hyphens, with at least one digit, and not a date. Nothing was credited."
+        ]
+      }
+    ]
+  }
+}

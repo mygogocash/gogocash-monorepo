@@ -1,0 +1,48 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/preview-fee",
+    "body": {
+      "amount": 500,
+      "currency": "THB",
+      "method": "bank_transfer"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "162",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a2-ElpGFFb3mwHhboPgpZVv/ijXOhc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "ok": true,
+      "available_balance": 1000,
+      "min_withdraw": 100,
+      "base_fee": 20,
+      "discount": 0,
+      "final_fee": 20,
+      "you_will_receive": 480,
+      "remaining_cashback": 500,
+      "currency": "THB"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find feerates {\"find\":\"feerates\",\"filter\":{},\"limit\":1,\"singleBatch\":true}",
+      "find memberships {\"find\":\"memberships\",\"filter\":{\"user_id\":{\"$oid\":\"64052b00000000000000000a\"},\"end_date\":{\"$gt\":{\"$date\":\"2099-11-15T07:34:00.000Z\"}},\"last_verified_at\":{\"$gte\":{\"$date\":\"2099-11-14T07:34:00.000Z\"}},\"provider_entitlement_id\":\"gogopass\",\"provider_environment\":\"production\",\"provider_product_id\":{\"$in\":[\"synthetic.gogopass.monthly\"]},\"source\":\"revenuecat\",\"start_date\":{\"$lte\":{\"$date\":\"2099-11-15T07:34:00.000Z\"}},\"status\":\"active\",\"tier_id\":{\"$oid\":\"6405ff000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64052b00000000000000000a\"}},\"projection\":{\"market\":1},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "balanceGate": [
+      [
+        "checkWithdraw",
+        "64052b00000000000000000a",
+        null,
+        null
+      ]
+    ]
+  }
+}

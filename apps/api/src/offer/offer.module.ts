@@ -5,7 +5,7 @@ import { OfferService } from './offer.service';
 import { OfferController } from './offer.controller';
 import { MongooseModule } from '@nestjs/mongoose';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
-import { Brand, BrandSchema } from 'src/brand/schemas/brand.schema';
+import { BrandReadModule } from 'src/brand/brand-read.module';
 import { Deeplink, DeeplinkSchema } from 'src/involve/schemas/deeplink.schema';
 import {
   TrackingTap,
@@ -123,12 +123,12 @@ import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.ada
     // TasksService (the offer-sync cron) injects OfferPendingReviewAlertService.
     OpsAlertModule,
     CountriesModule,
+    BrandReadModule,
     // The member check of `POST /offer/my-offers` reads through UserReadPort
     // (#6463 Part 11, #6399 Part 0).
     UserDataModule,
     MongooseModule.forFeature([
       { name: Offer.name, schema: OfferSchema },
-      { name: Brand.name, schema: BrandSchema },
       {
         name: Deeplink.name,
         schema: DeeplinkSchema,
@@ -182,7 +182,9 @@ import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.ada
     // Startup index backfill and the legacy offer_id_1 drop (#6463 Part 7).
     OFFER_STORAGE_PORT_PROVIDER,
     // The category lists, the extra-store and extra-point lists, the
-    // claim-brand options and the category summary counts (#6463 Part 9).
+    // claim-brand options and the category summary counts (#6463 Part 9). The
+    // catalogue port also answers the shown names of a member's linked offers
+    // (Part 11), and the current GGQ quest and a member's links page (Part 18).
     OFFER_CATEGORY_READ_PORT_PROVIDER,
     OFFER_CATALOGUE_READ_PORT_PROVIDER,
     // The browse list and its count, the market dedupe candidates, the
@@ -191,7 +193,9 @@ import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.ada
     // A member's favorites: the toggle, the list and its count (#6463 Part 11).
     OFFER_FAVORITE_PORT_PROVIDER,
     // A member's missing-order claims: the open-claim check, the tap a claim
-    // copies, the write, and the list with its count (#6463 Part 12).
+    // copies, the write, and the list with its count (#6463 Part 12); also the
+    // member a claim is filed for and the member's conversions that may hold
+    // the order (#3094, Part 18).
     MISSING_ORDER_CLAIM_PORT_PROVIDER,
     // The coupon reads that open no transaction: the admin list and its
     // country scope, a shop's public coupons, the browse and the brand card

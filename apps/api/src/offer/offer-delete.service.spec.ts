@@ -66,23 +66,6 @@ function ownedAsset(ownerKey: string) {
   };
 }
 
-/** A model the service must no longer reach: every property throws. */
-function unreachable(model: string): never {
-  return new Proxy(
-    {},
-    {
-      get: (_target, property) => {
-        if (property === 'then' || typeof property === 'symbol') {
-          return undefined;
-        }
-        throw new Error(
-          `removeOffer reached the ${model} model; every call goes through OfferDeletePort`,
-        );
-      },
-    },
-  ) as never;
-}
-
 type PortCall = { method: string; args: unknown[] };
 
 /**
@@ -219,28 +202,11 @@ describe('OfferService.removeOffer on OfferDeletePort (#6463 Part 17)', () => {
     adminActivity = { append: jest.fn().mockResolvedValue(undefined) };
 
     const positional: unknown[] = [
-      unreachable('Offer'),
-      unreachable('Brand'),
-      unreachable('Deeplink'),
-      unreachable('User'),
-      unreachable('Category'),
-      unreachable('Coupon'),
-      unreachable('FavoriteOffer'),
-      unreachable('Banner'),
-      unreachable('AllBrandBanner'),
-      unreachable('TopBrandConfig'),
-      unreachable('LandingRailConfig'),
-      unreachable('MissionOrder'),
-      unreachable('Quest'),
-      unreachable('FeaturedSearchTerm'),
-      unreachable('SearchBoostRule'),
-      unreachable('SearchBlacklist'),
       {},
       categoryIntegrity,
       {},
       {},
       policyMediaCleanup,
-      unreachable('Conversion'),
       {},
     ];
     service = new (

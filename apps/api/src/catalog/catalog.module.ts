@@ -20,6 +20,8 @@ import {
   CommerceController,
   CommercePaymentsController,
 } from './catalog.controller';
+import { CATALOG_BANNERS_PORT_PROVIDER } from './catalog-banners.mongo.adapter';
+import { CATALOG_PRODUCTS_PORT_PROVIDER } from './catalog-products.mongo.adapter';
 import { CatalogMediaService } from './media.service';
 import { CatalogService } from './catalog.service';
 import { CommerceService } from './commerce.service';
@@ -72,6 +74,8 @@ import {
   ],
   providers: [
     CatalogService,
+    CATALOG_BANNERS_PORT_PROVIDER,
+    CATALOG_PRODUCTS_PORT_PROVIDER,
     CommerceService,
     CatalogMediaService,
     AuthAdminGuard,

@@ -13,8 +13,9 @@ import type { BrandJoinProgramBefore } from './brand-join.schema';
  * brand picked in each of its countries, with Undo (#5486 slice C). The
  * service reads and writes offers, brands, brand routes and join records only
  * through it; `MongoBrandJoinAdapter` is the MongoDB side, and every adapter
- * runs `brand-join.port.contract.ts`. The Involve duplicate helpers
- * (`involve-duplicate.ts`, Part 39) have not moved.
+ * runs `brand-join.port.contract.ts`. The join calls none of the Involve
+ * duplicate helpers (`involve-duplicate.ts`): it holds a campaign's other row
+ * with its own `holdCampaignRow`.
  *
  * Each method is one query the service sent before the move, call for call
  * (same filter, projection, limit, options and chain). The two reads of a

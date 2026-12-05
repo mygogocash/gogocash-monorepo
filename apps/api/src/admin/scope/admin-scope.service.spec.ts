@@ -1,5 +1,6 @@
 import { HQ_ACCESS, HQ_SCOPE, SEA_ADMIN_REGION } from './admin-geo-scope';
 import { AdminScopeService } from './admin-scope.service';
+import { MongoAdminScopeAdapter } from './admin-scope.mongo.adapter';
 
 describe('AdminScopeService', () => {
   function makeService(
@@ -29,8 +30,7 @@ describe('AdminScopeService', () => {
       }),
     };
     const service = new AdminScopeService(
-      regionModel as never,
-      userAdminModel as never,
+      new MongoAdminScopeAdapter(regionModel as never, userAdminModel as never),
     );
     return { service, regionModel, userAdminModel };
   }

@@ -3,6 +3,7 @@ import { APP_INTERCEPTOR } from '@nestjs/core';
 import { MongooseModule } from '@nestjs/mongoose';
 import mongoose, { type Connection } from 'mongoose';
 
+import { ADMIN_ACTIVITY_PORT_PROVIDER } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -83,11 +84,9 @@ import {
  * the step; ids are fixed (`20...`); the clock is 12:00 on 15 Nov 2026 in
  * Bangkok plus the step's own number in minutes. Everything is synthetic.
  *
- * Two things the server's clock decides, which no frozen JavaScript clock
- * reaches, are recorded as markers and never as a date: the stats' "start of
- * this month" is the start of the month in the SERVER'S time zone (`new
- * Date(year, month, 1)`), and a tier change that moves a member to another
- * tier stamps `tier_assignment_started_at` with the server's `$$NOW`.
+ * The stats' month start is marked in the recording because local midnight
+ * depends on the process time zone. A tier change also records a marker for
+ * `tier_assignment_started_at`, which MongoDB stamps with its own `$$NOW`.
  */
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 const describeLocalMongo = baseMongoUri ? describe : describe.skip;
@@ -113,6 +112,7 @@ const describeLocalMongo = baseMongoUri ? describe : describe.skip;
     MEMBERSHIP_PORT_PROVIDER,
     TRANSACTION_PORT_PROVIDER,
     AdminActivityService,
+    ADMIN_ACTIVITY_PORT_PROVIDER,
     RolesGuard,
     { provide: APP_INTERCEPTOR, useClass: RecordedAnswerInterceptor },
   ],
@@ -399,6 +399,7 @@ describeLocalMongo(
       edit: ((w: World) => World) | undefined,
       name: string,
     ): Promise<void> {
+      setStepClock(name, STEP_BASE);
       const w = edit ? edit(baseWorld()) : baseWorld();
       await replaceRows(side, collectionOf(User.name), w.users);
       await replaceRows(side, collectionOf(MembershipTier.name), w.tiers);
@@ -410,7 +411,6 @@ describeLocalMongo(
       );
       await replaceRows(side, collectionOf(AdminActivityEvent.name), []);
       pinObjectIds();
-      setStepClock(name, STEP_BASE);
     }
 
     beforeAll(async () => {
@@ -565,6 +565,17 @@ describeLocalMongo(
     // -----------------------------------------------------------------------
 
     describe('stats', () => {
+      // Build the boundary row when the step seeds under its frozen clock.
+      const addStatsMembership = (offsetMs: number) => (w: World) =>
+        addRows({
+          users: [member(9, 'TH')],
+          memberships: [
+            membership(9, 9, 1, {
+              createdAt: new Date(localMonthStart().getTime() + offsetMs),
+            }),
+          ],
+        })(w);
+
       step(
         '101-stats-head-office-counts-every-active-membership',
         get(`${ROUTE}/stats`),
@@ -617,28 +628,12 @@ describeLocalMongo(
       step(
         '108-stats-counts-a-membership-created-at-the-very-start-of-the-month',
         get(`${ROUTE}/stats`),
-        {
-          edit: addRows({
-            users: [member(9, 'TH')],
-            memberships: [
-              membership(9, 9, 1, { createdAt: localMonthStart() }),
-            ],
-          }),
-        },
+        { edit: addStatsMembership(0) },
       );
       step(
         '109-stats-does-not-count-a-membership-created-an-hour-before-the-month',
         get(`${ROUTE}/stats`),
-        {
-          edit: addRows({
-            users: [member(9, 'TH')],
-            memberships: [
-              membership(9, 9, 1, {
-                createdAt: new Date(localMonthStart().getTime() - 3_600_000),
-              }),
-            ],
-          }),
-        },
+        { edit: addStatsMembership(-3_600_000) },
       );
       step('110-stats-member-read-fails-answers-500', get(`${ROUTE}/stats`), {
         as: THAILAND,

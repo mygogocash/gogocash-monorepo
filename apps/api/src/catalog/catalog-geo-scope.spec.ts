@@ -5,6 +5,7 @@ import {
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
 
+import { MongoCatalogBannersAdapter } from './catalog-banners.mongo.adapter';
 import { CatalogService } from './catalog.service';
 
 const TH_ACCESS: AdminGeoAccess = {
@@ -45,6 +46,7 @@ describe('CatalogService geo scope', () => {
       ),
     };
     const service = new CatalogService(
+      {} as never,
       {} as never,
       {} as never,
       brandModel as never,
@@ -99,6 +101,7 @@ describe('CatalogService geo scope', () => {
     const service = new CatalogService(
       {} as never,
       {} as never,
+      {} as never,
       brandModel as never,
       offerModel as never,
     );
@@ -119,7 +122,8 @@ describe('CatalogService geo scope', () => {
       findByIdAndUpdate: jest.fn(),
     };
     const service = new CatalogService(
-      bannerModel as never,
+      new MongoCatalogBannersAdapter(bannerModel as never),
+      {} as never,
       {} as never,
       {} as never,
     );

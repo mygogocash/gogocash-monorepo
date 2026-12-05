@@ -1,0 +1,42 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/withdraw/64053b000000000000000026/approve"
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "252",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"fc-JiU3QlZRQvlVG3ZhSEr+jVEnI0I\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This MyCashback withdrawal was voided, so it cannot be moved toward payment. Nothing was changed.",
+      "code": "WITHDRAW_MCB_ROW_VOIDED",
+      "timestamp": "2099-11-15T11:48:00.000Z",
+      "path": "/withdraw/64053b000000000000000026/approve"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64053a000000000000000002\"}},\"projection\":{\"market\":1,\"email\":1},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$oid\":\"64053b000000000000000026\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /withdraw/64053b000000000000000026/approve -> 409: This MyCashback withdrawal was voided, so it cannot be moved toward payment. Nothing was changed.",
+          "ConflictException: This MyCashback withdrawal was voided, so it cannot be moved toward payment. Nothing was changed."
+        ]
+      }
+    ],
+    "balanceGate": [],
+    "receipts": [],
+    "outside": []
+  }
+}

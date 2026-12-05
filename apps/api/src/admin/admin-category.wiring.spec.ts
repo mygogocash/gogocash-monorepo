@@ -98,13 +98,14 @@ describe("the admin category port's wiring (#6402 Part 28)", () => {
     }
   });
 
-  it("gives AdminService the port in the Category model's place (index 9), once, of 39 arguments, and not as optional", () => {
+  it("gives AdminService the port in the Category model's place (index 9), once, of 40 arguments, and not as optional", () => {
     const params = Reflect.getMetadata(
       'design:paramtypes',
       AdminService,
     ) as unknown[];
     expect(params.indexOf(AdminCategoryPort)).toBe(9);
-    expect(params.length).toBe(39);
+    // Part 19 appends the transaction runner: 39 arguments became 40.
+    expect(params.length).toBe(40);
     expect(params.filter((param) => param === AdminCategoryPort)).toHaveLength(
       1,
     );
