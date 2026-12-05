@@ -397,6 +397,8 @@ describeLocalMongo(
         new MongoAdminMoneyOperationsAdapter(
           connection.model(AdminMoneyOperation.name) as never,
           connection.model(AdminMoneyOperationPreview.name) as never,
+          conversionModel as never,
+          unused as never,
         ),
         conversionModel as never,
         deeplinkModel as never,
@@ -412,7 +414,6 @@ describeLocalMongo(
         new AdminActivityService(
           new MongoAdminActivityAdapter(activityModel as never),
         ),
-        unused as never,
       );
       const realIngest = lifecycle.ingest.bind(lifecycle);
       for (let round = 0; round < ROUNDS; round += 1) {

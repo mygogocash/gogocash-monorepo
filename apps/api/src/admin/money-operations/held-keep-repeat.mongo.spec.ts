@@ -275,6 +275,8 @@ describeLocalMongo('held conversion Keep, repeated (real Mongo, #5218)', () => {
       new MongoAdminMoneyOperationsAdapter(
         operationModel as never,
         previewModel as never,
+        conversionModel as never,
+        unused as never,
       ),
       conversionModel as never,
       deeplinkModel as never,
@@ -296,7 +298,6 @@ describeLocalMongo('held conversion Keep, repeated (real Mongo, #5218)', () => {
       new AdminActivityService(
         new MongoAdminActivityAdapter(activityModel as never),
       ),
-      unused as never,
     );
   });
 

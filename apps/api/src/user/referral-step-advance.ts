@@ -55,14 +55,17 @@ export function referralStepsFromState(
 
 export interface ReferralStepAdvanceDeps {
   /**
-   * #6467 Part 4: the converted friends, and each friend's rows, are read
-   * through this port. The nightly repair and its script do not pass one
-   * yet, so the helper reads through the MongoDB adapter over `visitModel`,
-   * which sends the same commands.
+   * #6467 Parts 4 and 7: the converted friends, and each friend's rows, are
+   * read, and each step written, through this port. The nightly repair and
+   * its script do not pass one yet, so the helper goes through the MongoDB
+   * adapter over `visitModel`, which sends the same commands.
    */
   referrals?: Pick<
     ReferralPort,
-    'findVisitsConvertedBy' | 'listConvertedMemberIds'
+    | 'findVisitsConvertedBy'
+    | 'listConvertedMemberIds'
+    | 'addConvertedVisitStep'
+    | 'appendConsentedConvertedTrail'
   > | null;
   visitModel: {
     distinct(

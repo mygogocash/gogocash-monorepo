@@ -457,6 +457,8 @@ function build(
     new MongoAdminMoneyOperationsAdapter(
       operations as never,
       previews as never,
+      conversionModel as never,
+      {} as never,
     ),
     conversionModel as never,
     deeplinkModel as never,
@@ -469,7 +471,6 @@ function build(
     conversionIngest as never,
     jobService,
     adminActivity as never,
-    {} as never,
   );
 
   return {
