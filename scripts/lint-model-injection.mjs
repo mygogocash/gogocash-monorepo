@@ -794,20 +794,6 @@ export const EXCEPTIONS = Object.freeze([
     ticket: '#6402',
     why: "Creating, editing or deleting a custom role writes its activity event through the controller's recorder, AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the transaction of the catalog change (recordIn). The admin activity module moves behind the layer in #6402 Part 3.",
   },
-  // #6398 Part 7 PR B: chain claims stay on PartnerChainClaim until a follow-on
-  // part extends PartnerPort (Plan: four registry/ingest models only).
-  {
-    file: 'partner/chain/evm-chain-receipt-verifier.ts',
-    call: '@InjectModel(PartnerChainClaim.name)',
-    ticket: '#6398',
-    why: 'EVM chain receipt verification still reads and writes PartnerChainClaim outside the four models moved behind PartnerPort in Part 7 PR B.',
-  },
-  {
-    file: 'partner/chain/evm-chain-receipt-verifier.ts',
-    call: '11000',
-    ticket: '#6398',
-    why: 'The chain verifier reads a duplicate PartnerChainClaim insert as already claimed until chain claims move behind the layer.',
-  },
   {
     file: 'quest-task-engine/account-registration.service.ts',
     call: '@InjectConnection()',
