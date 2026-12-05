@@ -56,6 +56,7 @@ import { QuestMediaWriteService } from './quest-media-write.service';
 import { QuestMediaCleanupService } from './quest-media-cleanup.service';
 import { QUEST_MEDIA_CLEANUP_PORT_PROVIDER } from './quest-media-cleanup.mongo.adapter';
 import { QuestMediaQaService } from './quest-media-qa.service';
+import { QUEST_MEDIA_QA_PORT_PROVIDER } from './quest-media-qa.mongo.adapter';
 import { QuestTaskEngineModule } from 'src/quest-task-engine/quest-task-engine.module';
 import {
   MembershipTier,
@@ -170,6 +171,9 @@ import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
     // through this port. The service requires it; the wiring spec pins it.
     QUEST_MEDIA_CLEANUP_PORT_PROVIDER,
     QuestMediaQaService,
+    // #6403 Part 12c: the media QA status and clean-up read and write only
+    // through this port. The service requires it; the wiring spec pins it.
+    QUEST_MEDIA_QA_PORT_PROVIDER,
     QuestTaskCatalogService,
     QUEST_TASK_CATALOG_PORT_PROVIDER,
     QuestEconomicMutationPolicy,

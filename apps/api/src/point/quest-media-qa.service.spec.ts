@@ -8,6 +8,7 @@ import { Types } from 'mongoose';
 
 import type { CommandOwnedStoredMediaAsset } from 'src/media/stored-media.service';
 
+import { MongoQuestMediaQaAdapter } from './quest-media-qa.mongo.adapter';
 import { QuestMediaQaService } from './quest-media-qa.service';
 
 function query<T>(value: T) {
@@ -74,9 +75,11 @@ describe('QuestMediaQaService', () => {
 
   function service() {
     return new QuestMediaQaService(
-      commandModel as never,
-      questModel as never,
-      cleanupModel as never,
+      new MongoQuestMediaQaAdapter(
+        commandModel as never,
+        questModel as never,
+        cleanupModel as never,
+      ),
       cleanup as never,
     );
   }

@@ -254,6 +254,10 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // #6403 Part 13a-2: the auto-close cron reads its candidates only through
   // QuestAutoClosePort.
   'point/quest-auto-close.cron.ts',
+  // #6403 Part 12c: one file. The quest media QA status and acceptance
+  // clean-up read and write the command, the quest and the tombstones only
+  // through QuestMediaQaPort.
+  'point/quest-media-qa.service.ts',
   // #6403 Part 9a: one file. Quest-task awards read and write only through
   // QuestTaskAwardsPort. The rest of quest-task-engine/ has not moved, and
   // quest-referral-earnings.service.ts stays founder-locked.
@@ -512,6 +516,23 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // only inside the adapter. A caller's MongoDB session reaches the port as
   // a token (open transaction) or as the session the insert goes on (idle).
   'admin/activity',
+  // #6402 Part 44: eight admin folders that never held a model. Each is
+  // DTOs, a controller or a service that reads through another module's
+  // service, so listing them guards them against a model injected later. No
+  // named exception.
+  'admin/dto',
+  'admin/feature-status',
+  'admin/involve-quota',
+  'admin/qa-seed',
+  'admin/shop-orders-watch',
+  'admin/summary',
+  'admin/tracking-liveness',
+  'admin/untagged-orders',
+  // #6402 Part 44: the root admin service, as one file. Its model calls are
+  // the money half (#6405) and a few offer calls; see the named exceptions
+  // below. The roster, role, scope, catalogue and offer-review calls already
+  // moved behind their ports.
+  'admin/admin.service.ts',
   // #6463 Part 18: the whole offer module. Its services read and write only
   // through the offer ports (the browse, catalogue, category, coupon,
   // favorite, public CMS, search catalogue, storage, create, delete and
@@ -547,6 +568,11 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // injected only inside the adapter. The funnel writes it hands on stay in
   // referral-member-step.ts until #6467 Parts 6 and 7. No named exception.
   'user/referral-step-advance.ts',
+  // #6467 Part 7: one file. The visitor's summary reads, and the forget
+  // deletes, a view's anonymous rows only through ReferralPort; the helper
+  // builds the adapter over the visit model only when no port is passed.
+  // No named exception.
+  'user/referral-view-forget.ts',
 ]);
 
 /**
@@ -801,6 +827,105 @@ export const EXCEPTIONS = Object.freeze([
     call: 'mongoSessionOf(tx)',
     ticket: '#6402',
     why: "Creating, editing or deleting a custom role writes its activity event through the controller's recorder, AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the transaction of the catalog change (recordIn). The admin activity module moves behind the layer in #6402 Part 3.",
+  },
+  // #6402 Part 44: the root admin service. One exception per reference, each
+  // naming the ticket that moves it: #6405 for the money half, #6402 for the
+  // offer calls and the leftovers that the offer Parts did not remove.
+  {
+    file: 'admin/admin.service.ts',
+    call: '@InjectModel(Withdraw.name)',
+    ticket: '#6405',
+    why: 'The withdrawal approval (updateRequestWithdraw) and the withdrawal list, search and summary (getWithdrawAll, getWithdrawSummary, buildWithdrawSearchClauses) read and write Withdraw. The money half of this service stays here until #6405 moves it behind the layer.',
+  },
+  {
+    file: 'admin/admin.service.ts',
+    call: '@InjectModel(WithdrawFeeCoupon.name)',
+    ticket: '#6405',
+    why: "The withdrawal approval hands the model to releaseWithdrawReservation, which gives a rejected or returned withdrawal's fee coupon back. The money half of this service stays here until #6405 moves it behind the layer.",
+  },
+  {
+    file: 'admin/admin.service.ts',
+    call: '@InjectModel(WithdrawFeeCouponRedemption.name)',
+    ticket: '#6405',
+    why: "The withdrawal approval hands the model to releaseWithdrawReservation, which releases the coupon's redemption row. The money half of this service stays here until #6405 moves it behind the layer.",
+  },
+  {
+    file: 'admin/admin.service.ts',
+    call: '@InjectModel(GoGoPassBenefitRedemption.name)',
+    ticket: '#6405',
+    why: 'The withdrawal approval hands the model to releaseWithdrawReservation, which gives the GoGoPass benefit slot back. The money half of this service stays here until #6405 moves it behind the layer.',
+  },
+  {
+    file: 'admin/admin.service.ts',
+    call: '@InjectModel(User.name)',
+    ticket: '#6405',
+    why: 'The withdrawal approval (payout user and merge refusal), the withdrawal search, the Involve conversion list and the manual conversion (addManualConversion) read User. The money half of this service stays here until #6405 moves it behind the layer.',
+  },
+  {
+    file: 'admin/admin.service.ts',
+    call: '@InjectModel(FeeRate.name)',
+    ticket: '#6405',
+    why: 'The fee rate and referral bonus reads and writes (getFeeRate, getReferralBonusPercent, updateFeeRate) and the conversion list and export read FeeRate. The money half of this service stays here until #6405 moves it behind the layer.',
+  },
+  {
+    file: 'admin/admin.service.ts',
+    call: '@InjectModel(Offer.name)',
+    ticket: '#6405',
+    why: 'The manual conversion (addManualConversion) reads Offer, which is the money half. saveTopBrands also hands the model to mirrorTopBrandExtraStoreFlags, an offer call that #6402 has not yet moved behind AdminTopBrandsPort (see the next-steps note of #6402 Part 44), so #6405 removes this reference only after that call has moved.',
+  },
+  {
+    file: 'admin/admin.service.ts',
+    call: '@InjectModel(Brand.name)',
+    ticket: '#6402',
+    why: 'No method reads brandModel any more: the offer Parts moved its last read. The parameter keeps its place because the constructor takes the next ports by position (AdminCategoryPort follows it). A later #6402 Part removes it with the constructor change.',
+  },
+  {
+    file: 'admin/admin.service.ts',
+    call: '@InjectModel(Conversion.name)',
+    ticket: '#6405',
+    why: 'The conversion list, summary, export, quarantine release, created-conversion reads and the manual conversion (addManualConversion) read and write Conversion. The money half of this service stays here until #6405 moves it behind the layer.',
+  },
+  {
+    file: 'admin/admin.service.ts',
+    call: '@InjectModel(TopBrandConfig.name)',
+    ticket: '#6402',
+    why: 'writeOfferUpdate and rejectOffer hand the model to syncOfferTopBrandMembership, which pulls a disabled or rejected offer out of the curated Top brands. Offer Parts 42 and 43 left this call. A later #6402 Part moves it onto AdminTopBrandsPort.',
+  },
+  {
+    file: 'admin/admin.service.ts',
+    call: '@InjectConnection()',
+    ticket: '#6405',
+    why: 'The withdrawal approval (updateRequestWithdraw) and the fee rate save (updateFeeRate) open their own transactions with connection.startSession. #6405 moves both onto TransactionPort.run with the rest of the money half.',
+  },
+  {
+    file: 'admin/admin.service.ts',
+    call: '@InjectModel(WithdrawMethod.name)',
+    ticket: '#6405',
+    why: 'The withdrawal approval flags a saved payout method when a transfer to it comes back (updateRequestWithdraw). The money half of this service stays here until #6405 moves it behind the layer.',
+  },
+  {
+    file: 'admin/admin.service.ts',
+    call: '@InjectModel(BrandTermsVersion.name)',
+    ticket: '#6405',
+    why: "The fee rate save (updateFeeRate) appends a brand_terms_versions row in the save's transaction when the fee or the global cap changes. The money half of this service stays here until #6405 moves it behind the layer.",
+  },
+  {
+    file: 'admin/admin.service.ts',
+    call: '@InjectModel(InvolveShop.name)',
+    ticket: '#6402',
+    why: "No method reads involveShopModel any more: the offer Parts moved the save warning's shop read. The parameter is optional and last of the models, and a spec that builds the service by position passes the next argument after it. A later #6402 Part removes it with the constructor change.",
+  },
+  {
+    file: 'admin/admin.service.ts',
+    call: 'created.save({session})',
+    ticket: '#6405',
+    why: 'updateFeeRate creates a fee rate row with created.save({ session }) inside its transaction. #6405 moves the fee rate save behind the layer with the rest of the money half.',
+  },
+  {
+    file: 'admin/admin.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6402',
+    why: "appendActivityInRun hands a run's token to AdminActivityService.appendRequired, which keeps accepting a MongoDB session (its callers do not change), so the activity row commits in the transaction of the withdrawal approval and of the offer saves. The bridge goes when no caller passes a session.",
   },
   {
     file: 'quest-task-engine/account-registration.service.ts',

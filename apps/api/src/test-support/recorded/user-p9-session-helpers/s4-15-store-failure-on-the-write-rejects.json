@@ -1,0 +1,79 @@
+{
+  "call": {
+    "helper": "writeAdjudicatedLink",
+    "member": "L_NONE",
+    "account": "ACCOUNT_B",
+    "store": {
+      "updateOne": "users_broken",
+      "findOne": "users"
+    }
+  },
+  "output": {
+    "error": {
+      "class": "MongoServerError",
+      "code": 166,
+      "codeName": null
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "update",
+          "session": "implicit",
+          "body": {
+            "update": "users_broken",
+            "updates": [
+              {
+                "q": {
+                  "$or": [
+                    {
+                      "mycashback_linked_ids": null
+                    },
+                    {
+                      "mycashback_linked_ids": {
+                        "$size": {
+                          "$numberInt": "0"
+                        }
+                      }
+                    }
+                  ],
+                  "_id": {
+                    "$oid": "639909000000000000000028"
+                  },
+                  "anonymized_at": null,
+                  "deletion_requested_at": null
+                },
+                "u": {
+                  "$set": {
+                    "mycashback_linked_ids": [
+                      {
+                        "$oid": "639909000000000000000033"
+                      }
+                    ],
+                    "mycashback_linked_at": {
+                      "$date": {
+                        "$numberLong": "1796446800000"
+                      }
+                    },
+                    "mycashback_linked_by": "admin:p9-recorder",
+                    "updatedAt": {
+                      "$date": {
+                        "$numberLong": "1796446800000"
+                      }
+                    }
+                  }
+                }
+              }
+            ],
+            "ordered": true
+          }
+        }
+      ],
+      "rows": {
+        "users": [],
+        "p9_rollback_markers": []
+      }
+    }
+  }
+}

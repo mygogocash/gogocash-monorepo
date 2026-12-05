@@ -3,6 +3,9 @@ import { MODULE_METADATA } from '@nestjs/common/constants';
 import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 
+import { MissionOrder } from 'src/offer/schemas/missing-order.schema';
+import { Conversion } from 'src/withdraw/schemas/conversion.schema';
+
 import { AdminModule } from '../admin.module';
 import {
   ADMIN_MONEY_OPERATIONS_PORT_PROVIDER,
@@ -54,6 +57,29 @@ describe('AdminMoneyOperationsPort wiring (#6405 Part 3)', () => {
     );
   });
 
+  it('no longer injects the MissionOrder model into AdminMoneyOperationsService (#6405 Part 4b)', () => {
+    const injectedTokens = (
+      (Reflect.getMetadata('self:paramtypes', AdminMoneyOperationsService) ??
+        []) as { param: unknown }[]
+    ).map((entry) => entry.param);
+    const adapterTokens = (
+      (Reflect.getMetadata(
+        'self:paramtypes',
+        MongoAdminMoneyOperationsAdapter,
+      ) ?? []) as { index: number; param: unknown }[]
+    )
+      .sort((a, b) => a.index - b.index)
+      .map((entry) => entry.param);
+
+    expect(injectedTokens).not.toContain(getModelToken(MissionOrder.name));
+    expect(adapterTokens).toEqual([
+      getModelToken(AdminMoneyOperation.name),
+      getModelToken(AdminMoneyOperationPreview.name),
+      getModelToken(Conversion.name),
+      getModelToken(MissionOrder.name),
+    ]);
+  });
+
   it('registers the two models the adapter injects', () => {
     const tokens = metadata(MODULE_METADATA.IMPORTS).flatMap(
       (imported) =>
@@ -64,6 +90,9 @@ describe('AdminMoneyOperationsPort wiring (#6405 Part 3)', () => {
 
     expect(tokens).toContain(getModelToken(AdminMoneyOperation.name));
     expect(tokens).toContain(getModelToken(AdminMoneyOperationPreview.name));
+    // #6405 Part 4b: and the conversion and claim models it reads.
+    expect(tokens).toContain(getModelToken(Conversion.name));
+    expect(tokens).toContain(getModelToken(MissionOrder.name));
   });
 
   it('resolves the port with the run model and the preview model each in its place', async () => {
@@ -74,6 +103,10 @@ describe('AdminMoneyOperationsPort wiring (#6405 Part 3)', () => {
     });
     const runs = reading(runRow);
     const previews = reading(previewRow);
+    // #6405 Part 4b: the conversion and claim models, each in its place.
+    const conversionRow = { conversion_id: 7 };
+    const conversions = reading(conversionRow);
+    const claims = reading(null);
     const moduleRef = await Test.createTestingModule({
       providers: [
         ADMIN_MONEY_OPERATIONS_PORT_PROVIDER,
@@ -82,6 +115,8 @@ describe('AdminMoneyOperationsPort wiring (#6405 Part 3)', () => {
           provide: getModelToken(AdminMoneyOperationPreview.name),
           useValue: previews,
         },
+        { provide: getModelToken(Conversion.name), useValue: conversions },
+        { provide: getModelToken(MissionOrder.name), useValue: claims },
       ],
     }).compile();
 
@@ -92,5 +127,8 @@ describe('AdminMoneyOperationsPort wiring (#6405 Part 3)', () => {
     expect(runs.findOne).toHaveBeenCalledWith({ idempotency_key: 'k1' });
     await expect(port.findPreview('tok-1')).resolves.toBe(previewRow);
     expect(previews.findOne).toHaveBeenCalledWith({ token: 'tok-1' });
+    await expect(port.findConversion('7')).resolves.toBe(conversionRow);
+    expect(conversions.findOne).toHaveBeenCalledWith({ conversion_id: '7' });
+    expect(claims.findOne).not.toHaveBeenCalled();
   });
 });
