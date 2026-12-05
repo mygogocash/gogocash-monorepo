@@ -427,11 +427,13 @@ export function describeBrandDetailReads(h: BrandReadContractHarness): void {
           priority: 2,
           createdAt: at(8),
         });
-        const thEarlier = route({
+        // Ties on priority with another country: neither the stored order nor
+        // the resolver index's country order puts it before thLater.
+        const vnEarlier = route({
           _id: id(23),
           brand_id: BRAND,
           integration_id: id(13),
-          country: 'TH',
+          country: 'VN',
           priority: 2,
           createdAt: at(3),
         });
@@ -464,12 +466,12 @@ export function describeBrandDetailReads(h: BrandReadContractHarness): void {
           withoutEnabled,
           thLater,
           vnFirst,
-          thEarlier,
+          vnEarlier,
         );
 
         const rows = await port().listEnabledBrandRoutes(BRAND);
 
-        expect(rows).toEqual([vnFirst, thEarlier, thLater]);
+        expect(rows).toEqual([vnFirst, vnEarlier, thLater]);
         expectPlainRow(rows);
       });
 
