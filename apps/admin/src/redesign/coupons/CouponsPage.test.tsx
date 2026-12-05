@@ -6,7 +6,9 @@
 import React from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -89,10 +91,16 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+vi.mock(
+  "next/navigation",
+  async () => (await import("../testing/addressHistory")).addressNavigationMock,
+);
+
 import CouponsPage from "./CouponsPage";
 import {
   couponListResponse,
   FIXTURE_COULD_NOT_LOAD,
+  FIXTURE_ENDED,
   FIXTURE_LIST,
   FIXTURE_LIVE,
   FIXTURE_NOW,
@@ -100,6 +108,7 @@ import {
   FIXTURE_STARTS_LATER,
 } from "./couponFixtures";
 
+import { address, startAt } from "@/redesign/testing/addressHistory";
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import {
   chooseShow,
@@ -121,6 +130,7 @@ beforeEach(() => {
     now: FIXTURE_NOW,
     toFake: ["Date"],
   });
+  startAt("/coupon");
   perms.role = "admin";
   perms.canMutateGlobal = true;
   perms.denied.clear();
@@ -430,5 +440,240 @@ describe("CouponsPage: Show on page 1 (#5707)", () => {
     chooseShow(nav, 50);
     expect(pagerRange(nav)).toBe("Showing 1 to 50 of 60 results");
     expect(bodyRows()).toBe(50);
+  });
+});
+
+describe("CouponsPage keeps its list view in the address (#5707 S13)", () => {
+  const sixty = () =>
+    couponListResponse(
+      Array.from({ length: 60 }, (_, i) => ({
+        ...FIXTURE_LIVE,
+        _id: `c${String(i).padStart(4, "0")}`,
+        code: `CODE${String(i).padStart(2, "0")}`,
+        name: `Coupon ${String(i).padStart(2, "0")}`,
+      })),
+    );
+
+  it("a deep link restores the frame", async () => {
+    startAt("/coupon?frame=ended");
+    renderPage();
+    await screen.findByText("June five");
+    expect(screen.queryByText("Save ten")).toBeNull();
+    expect(screen.queryByText("August twenty")).toBeNull();
+    expect(address()).toBe("/coupon?frame=ended");
+  });
+
+  it("a frame press rewrites this entry, and a second press removes it", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderPage();
+    await screen.findByText("Save ten");
+    const before = window.history.length;
+    await user.click(screen.getByTitle("Show only coupons that start later"));
+    await waitFor(() => expect(address()).toBe("/coupon?frame=starts-later"));
+    expect(screen.queryByText("Save ten")).toBeNull();
+    expect(screen.getByText("August twenty")).toBeTruthy();
+    await user.click(screen.getByTitle("Show all coupons"));
+    await waitFor(() => expect(address()).toBe("/coupon"));
+    expect(screen.getByText("Save ten")).toBeTruthy();
+    expect(window.history.length).toBe(before);
+  });
+
+  it("a deep link restores the page and the size", async () => {
+    api.listCoupons.mockResolvedValue(sixty());
+    startAt("/coupon?page=2&size=10");
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Coupons" });
+    await within(table).findByText("Coupon 10");
+    expect(pagerRange(pagerNav())).toBe("Showing 11 to 20 of 60 results");
+    expect(address()).toBe("/coupon?page=2&size=10");
+  });
+
+  it("Next writes the page, and Show writes the size and goes back to page 1", async () => {
+    api.listCoupons.mockResolvedValue(sixty());
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderPage();
+    await screen.findByText("Coupon 00");
+    const before = window.history.length;
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await waitFor(() => expect(address()).toBe("/coupon?page=2"));
+    expect(pagerRange(pagerNav())).toBe("Showing 26 to 50 of 60 results");
+    chooseShow(pagerNav(), 50);
+    await waitFor(() => expect(address()).toBe("/coupon?size=50"));
+    expect(pagerRange(pagerNav())).toBe("Showing 1 to 50 of 60 results");
+    chooseShow(pagerNav(), 25);
+    await waitFor(() => expect(address()).toBe("/coupon"));
+    expect(window.history.length).toBe(before);
+  });
+
+  it("a frame press on page 2 goes back to page 1", async () => {
+    api.listCoupons.mockResolvedValue(sixty());
+    startAt("/coupon?page=2&size=10");
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderPage();
+    await screen.findByText("Coupon 10");
+    await user.click(screen.getByTitle("Show only live coupons"));
+    await waitFor(() => expect(address()).toBe("/coupon?size=10&frame=live"));
+    expect(pagerRange(pagerNav())).toBe("Showing 1 to 10 of 60 results");
+  });
+
+  it("a deep link past the last page shows the last page, and the address says so", async () => {
+    api.listCoupons.mockResolvedValue(sixty());
+    startAt("/coupon?page=9&kept=1");
+    renderPage();
+    await screen.findByText("Coupon 50");
+    await waitFor(() => expect(address()).toBe("/coupon?page=3&kept=1"));
+    expect(pagerRange(pagerNav())).toBe("Showing 51 to 60 of 60 results");
+  });
+
+  it("strips a bad frame and size and keeps the other keys", async () => {
+    startAt("/coupon?frame=Live&size=15&kept=1");
+    renderPage();
+    await screen.findByText("Save ten");
+    await waitFor(() => expect(address()).toBe("/coupon?kept=1"));
+    expect(screen.getByText("June five")).toBeTruthy();
+  });
+
+  it("a search and a brand are never written, and each goes back to page 1", async () => {
+    api.listCoupons.mockResolvedValue(sixty());
+    startAt("/coupon?page=2&kept=1");
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderPage();
+    await screen.findByText("Coupon 25");
+    await user.selectOptions(screen.getByLabelText("Brand"), "Shopee TH");
+    await waitFor(() => expect(address()).toBe("/coupon?kept=1"));
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await waitFor(() => expect(address()).toBe("/coupon?kept=1&page=2"));
+    fireEvent.change(
+      screen.getByRole("searchbox", { name: "Search coupons" }),
+      {
+        target: { value: "SAVE10" },
+      },
+    );
+    await waitFor(() => expect(address()).toBe("/coupon?kept=1"));
+    expect(address()).not.toMatch(/SAVE10|Shopee/i);
+  });
+
+  it("Clear filters drops the frame and the page, and keeps other keys", async () => {
+    api.listCoupons.mockResolvedValue(
+      couponListResponse([FIXTURE_LIVE, FIXTURE_STARTS_LATER]),
+    );
+    startAt("/coupon?frame=ended&page=2&kept=1");
+    renderPage();
+    const clear = await screen.findByRole("button", { name: "Clear filters" });
+    fireEvent.click(clear);
+    await waitFor(() => expect(address()).toBe("/coupon?kept=1"));
+    expect(screen.getByText("Save ten")).toBeTruthy();
+    expect(screen.getByText("August twenty")).toBeTruthy();
+  });
+
+  it("View puts the coupon id in the address as a new entry, and Back closes it", async () => {
+    startAt("/coupon?frame=live");
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderPage();
+    await screen.findByText("Save ten");
+    const before = window.history.length;
+    await user.click(screen.getByRole("button", { name: "View Save ten" }));
+    await screen.findByRole("dialog", { name: "Save ten" });
+    expect(address()).toBe("/coupon?frame=live&open=c-live");
+    expect(window.history.length).toBe(before + 1);
+    await act(async () => {
+      window.history.back();
+    });
+    await waitFor(() => {
+      expect(address()).toBe("/coupon?frame=live");
+      expect(screen.queryByRole("dialog", { name: "Save ten" })).toBeNull();
+    });
+  });
+
+  it("Close coupon removes the id from the address", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderPage();
+    await screen.findByText("Save ten");
+    await user.click(screen.getByRole("button", { name: "View Save ten" }));
+    const panel = await screen.findByRole("dialog", { name: "Save ten" });
+    await user.click(
+      within(panel).getByRole("button", { name: "Close coupon" }),
+    );
+    await waitFor(() => expect(address()).toBe("/coupon"));
+    expect(screen.queryByRole("dialog", { name: "Save ten" })).toBeNull();
+  });
+
+  it("a deep link opens the coupon from the rows on screen", async () => {
+    startAt("/coupon?open=c-ended");
+    renderPage();
+    const panel = await screen.findByRole("dialog", { name: "June five" });
+    expect(panel).toBeTruthy();
+    await waitFor(() => {
+      expect(api.loadCouponNumbers).toHaveBeenCalledWith(FIXTURE_ENDED._id);
+    });
+    expect(address()).toBe("/coupon?open=c-ended");
+  });
+
+  it("drops an open id that is not in the rows, and a malformed one", async () => {
+    startAt("/coupon?open=c-gone&kept=1");
+    renderPage();
+    await screen.findByText("Save ten");
+    await waitFor(() => expect(address()).toBe("/coupon?kept=1"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.loadCouponNumbers).not.toHaveBeenCalled();
+    cleanup();
+    startAt("/coupon?open=someone@example.com");
+    renderPage();
+    await waitFor(() => expect(address()).toBe("/coupon"));
+  });
+
+  it("an open coupon a new search no longer lists stays open until closed", async () => {
+    startAt("/coupon?open=c-live");
+    renderPage();
+    await screen.findByRole("dialog", { name: "Save ten" });
+    api.listCoupons.mockResolvedValue(
+      couponListResponse([FIXTURE_STARTS_LATER]),
+    );
+    fireEvent.change(
+      screen.getByRole("searchbox", { name: "Search coupons" }),
+      {
+        target: { value: "August" },
+      },
+    );
+    await waitFor(() => {
+      expect(api.listCoupons).toHaveBeenLastCalledWith(
+        expect.objectContaining({ search: "August" }),
+      );
+    });
+    const table = await screen.findByRole("table", { name: "Coupons" });
+    await within(table).findByText("August twenty");
+    expect(within(table).queryByText("Save ten")).toBeNull();
+    expect(screen.getByRole("dialog", { name: "Save ten" })).toBeTruthy();
+    expect(address()).toBe("/coupon?open=c-live");
+  });
+
+  it("Edit from the open coupon closes it in the address and opens the editor", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderPage();
+    await screen.findByText("Save ten");
+    await user.click(screen.getByRole("button", { name: "View Save ten" }));
+    const panel = await screen.findByRole("dialog", { name: "Save ten" });
+    await user.click(within(panel).getByRole("button", { name: "Edit" }));
+    await waitFor(() => expect(address()).toBe("/coupon"));
+    // The editor takes the coupon's name as its title; the numbers go.
+    const editor = screen.getByRole("dialog", { name: "Save ten" });
+    expect(within(editor).getByLabelText("Name")).toHaveValue("Save ten");
+    expect(screen.queryByText("Detail views")).toBeNull();
+  });
+
+  it("deleting the open coupon drops it from the address", async () => {
+    startAt("/coupon?open=c-live&kept=1");
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderPage();
+    await screen.findByRole("dialog", { name: "Save ten" });
+    await user.click(
+      screen.getAllByRole("button", { name: "Delete Save ten" })[0]!,
+    );
+    const confirmButtons = screen.getAllByRole("button", {
+      name: "Delete Save ten",
+    });
+    await user.click(confirmButtons[confirmButtons.length - 1]!);
+    await waitFor(() => expect(address()).toBe("/coupon?kept=1"));
+    expect(api.deleteCoupon).toHaveBeenCalledWith("c-live");
   });
 });
