@@ -13,8 +13,10 @@ import { XTRA_CLICK_SOURCE } from './schemas/deeplink.schema';
  * lines of one order. `adv_sub3` is a category label and `adv_sub4` a
  * constant, so neither names the shop.
  *
- * Ingest copies the three parts onto the order once (`stampProviderShop`),
- * and the backfill fills older orders from their stored `adv_sub5`. The admin
+ * Ingest copies the three parts onto the order once (the conversion ingest
+ * port's `stampProviderShop`, whose MongoDB adapter sends the write since
+ * #6398 Part 10a), and the backfill fills older orders from their stored
+ * `adv_sub5`. The admin
  * Shops page counts orders per shop from them. Bookkeeping only: no status,
  * hold, payout, rate or withdrawal path reads these fields.
  */
@@ -151,41 +153,4 @@ export function providerShopFieldsOf(
   row: Record<string, unknown>,
 ): ProviderShopFields | null {
   return isInvolveShopeeTh(row) ? parseShopeeAdvSub5(row.adv_sub5) : null;
-}
-
-type ProviderShopStore = {
-  updateOne: (
-    filter: Record<string, unknown>,
-    update: Record<string, unknown>,
-    options: { timestamps: false },
-  ) => PromiseLike<unknown>;
-};
-
-/**
- * Writes the fields on the stored Involve order once. The guard on the shop
- * id being null matches a missing or null field, so a re-read, a retry or a
- * racing writer can never change or clear what was written. Nothing is
- * written for a row the parser refuses. The write runs with timestamps off,
- * so updatedAt never moves: a stamp on a settled order must not reopen the
- * #3110 re-read windows.
- */
-export async function stampProviderShop(
-  conversionModel: ProviderShopStore,
-  conversion: Record<string, unknown>,
-): Promise<'skipped' | 'stamped' | 'already_set'> {
-  const fields = providerShopFieldsOf(conversion);
-  const conversionId = conversion.conversion_id;
-  if (!fields || conversionId === undefined || conversionId === null) {
-    return 'skipped';
-  }
-  const result = (await conversionModel.updateOne(
-    {
-      conversion_id: conversionId,
-      source: { $in: ['involve', null] },
-      provider_shop_id: null,
-    },
-    { $set: fields },
-    { timestamps: false },
-  )) as { modifiedCount?: number } | null;
-  return (result?.modifiedCount ?? 0) > 0 ? 'stamped' : 'already_set';
 }

@@ -1,0 +1,75 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/withdraw-fee-coupons/13a008000000000000000003",
+    "body": {
+      "name": "Fixed renamed"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "199",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c7-mnf2ti+xd0kdJC6WN8euOUKgb08\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "Unlimited, waive, fixed, and 100% fee coupons require a superadmin.",
+      "timestamp": "2099-11-15T11:57:00.000Z",
+      "path": "/admin/withdraw-fee-coupons/13a008000000000000000003"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "withdraw_fee_coupons",
+        "filter": {
+          "_id": {
+            "$oid": "13a008000000000000000003"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "wire": [
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}",
+      "find withdraw_fee_coupons {\"find\":\"withdraw_fee_coupons\",\"filter\":{\"_id\":{\"$oid\":\"13a008000000000000000003\"}},\"limit\":1,\"singleBatch\":true,\"autocommit\":false,\"startTransaction\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/withdraw-fee-coupons/13a008000000000000000003 -> 403: Unlimited, waive, fixed, and 100% fee coupons require a superadmin.",
+          "ForbiddenException: Unlimited, waive, fixed, and 100% fee coupons require a superadmin."
+        ]
+      }
+    ],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": []
+  }
+}

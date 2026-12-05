@@ -1,0 +1,20 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/withdraw/methods/not-an-id"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "0",
+      "x-powered-by": "Express"
+    },
+    "body": ""
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "logs": [],
+    "balanceGate": []
+  }
+}

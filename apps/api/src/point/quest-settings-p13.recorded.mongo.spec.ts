@@ -40,7 +40,9 @@ import { QuestEconomicMutationPolicy } from './quest-economic-mutation-policy.se
 import { QuestRevisionPreflightService } from './quest-revision-preflight.service';
 import { QuestRevisionService } from './quest-revision.service';
 import { QUEST_TASK_ACTIVITY_PORT_PROVIDER } from './quest-task-activity.mongo.adapter';
+import { QUEST_TASK_CATALOG_PORT_PROVIDER } from './quest-task-catalog.mongo.adapter';
 import { QuestTaskCatalogService } from './quest-task-catalog.service';
+import { QUEST_TASK_INSIGHTS_PORT_PROVIDER } from './quest-task-insights.mongo.adapter';
 import { QuestTaskInsightsService } from './quest-task-insights.service';
 import {
   QuestTaskActivity,
@@ -539,7 +541,9 @@ describeLocalMongo(
           QuestRevisionService,
           QuestRevisionPreflightService,
           QuestTaskCatalogService,
+          QUEST_TASK_CATALOG_PORT_PROVIDER,
           QuestTaskInsightsService,
+          QUEST_TASK_INSIGHTS_PORT_PROVIDER,
           QuestAutoCloseCron,
           QuestEconomicMutationPolicy,
           QUEST_BRAND_POPULARITY_PORT_PROVIDER,

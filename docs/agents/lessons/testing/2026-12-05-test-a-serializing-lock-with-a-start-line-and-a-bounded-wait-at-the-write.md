@@ -1,0 +1,5 @@
+# Test a serializing lock with a start line at the lock and a bounded wait at the write
+
+- Lesson: When a lock record is the first write of each run (the admin roster lock), a two-party barrier at the guarded write deadlocks: the second run cannot pass the lock until the first commits, and the first waits at the barrier for the second. Hold each racer at the lock call until both have arrived (a start line, so both runs are open together), then hold each at the guarded write for a bounded time only. Assert the business rule first (one change committed, the other refused, one superadmin left), then that the start line met and that exactly one racer reached the write. A refused run aborts, so its take of the lock is undone: a lock counter counts commits, not attempts.
+- Why: On #6402 Part 19 the race spec passed 9 of 9 rounds with the lock. With the lock dropped from `AdminService.remove`, the two-delete and delete-plus-demote rounds failed 6 of 6 with `fulfilled: 2` and no superadmin left. Before the assertions were reordered, the same mutant failed on the start-line check instead, which names the symptom, not the rule.
+- Source: #6402 Part 19

@@ -242,6 +242,9 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // writes only through QuestMediaCleanupPort; QuestMediaWriteCommand and
   // Quest are read inside the adapter (#6402 question 2, option A).
   'point/quest-media-cleanup.service.ts',
+  // #6403 Part 13a-1
+  'point/quest-task-catalog.service.ts',
+  'point/quest-task-insights.service.ts',
   // #6403 Part 9a: one file. Quest-task awards read and write only through
   // QuestTaskAwardsPort. The rest of quest-task-engine/ has not moved, and
   // quest-referral-earnings.service.ts stays founder-locked.
@@ -503,6 +506,16 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // to 14. Models are injected only in the three adapters. No named
   // exception.
   'analytics',
+  // #6400 Part 24b: three files. The outbox consumer's audience page and
+  // email rows, the member feed's locale read and the admin email member
+  // list read User through CampaignMemberReadPort, and the ops routing
+  // roster reads UserAdmin through AdminEmailRosterPort, both in the
+  // module's own adapters (#6402 question 2, option A). The folder waits for
+  // Part 24c (notification-campaign.service.ts) and the audience audit. No
+  // named exception.
+  'notification-campaign/campaign-outbox-consumer.service.ts',
+  'notification-campaign/campaign-updates.service.ts',
+  'notification-campaign/admin-emails.service.ts',
 ]);
 
 /**
@@ -793,20 +806,6 @@ export const EXCEPTIONS = Object.freeze([
     call: 'mongoSessionOf(tx)',
     ticket: '#6402',
     why: "Creating, editing or deleting a custom role writes its activity event through the controller's recorder, AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the transaction of the catalog change (recordIn). The admin activity module moves behind the layer in #6402 Part 3.",
-  },
-  // #6398 Part 7 PR B: chain claims stay on PartnerChainClaim until a follow-on
-  // part extends PartnerPort (Plan: four registry/ingest models only).
-  {
-    file: 'partner/chain/evm-chain-receipt-verifier.ts',
-    call: '@InjectModel(PartnerChainClaim.name)',
-    ticket: '#6398',
-    why: 'EVM chain receipt verification still reads and writes PartnerChainClaim outside the four models moved behind PartnerPort in Part 7 PR B.',
-  },
-  {
-    file: 'partner/chain/evm-chain-receipt-verifier.ts',
-    call: '11000',
-    ticket: '#6398',
-    why: 'The chain verifier reads a duplicate PartnerChainClaim insert as already claimed until chain claims move behind the layer.',
   },
   {
     file: 'quest-task-engine/account-registration.service.ts',
