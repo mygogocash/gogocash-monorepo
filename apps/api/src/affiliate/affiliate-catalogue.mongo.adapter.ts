@@ -1,21 +1,39 @@
 import { Injectable, type Provider } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import type { ClientSession, Model, QueryFilter } from 'mongoose';
+import type { ClientSession, Model, QueryFilter, Types } from 'mongoose';
 
 import type { AdminV2MaxCapCurrency } from '@gogocash/contracts';
+import {
+  BRAND_MINT_CIRCUIT_COOLDOWN_MS,
+  BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD,
+} from 'src/involve/brand-mint-circuit';
+import {
+  trackingHopPersistFields,
+  type InvolveTrackingHopObservation,
+} from 'src/involve/involve-tracking-hop';
+import { appliedByFields } from 'src/involve/involve-tracking-liveness-persist';
 import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
-import { Offer } from 'src/offer/schemas/offer.schema';
+import { CASHBACK_ALLOWED_CLAUSE } from 'src/offer/cashback-allowed';
+import {
+  Offer,
+  type PartnerHiddenReason,
+} from 'src/offer/schemas/offer.schema';
 
 import {
   AffiliateCataloguePort,
+  type AutoReturnCandidateRow,
+  type AutoReturnStampRow,
   type CapCurrencyProgramRow,
   type CatalogueSweepRow,
   type HeldCurrencyMark,
   type HeldCurrencyRecord,
+  type MintTargetRow,
 } from './affiliate-catalogue.port';
 import { PARTNER_CURRENCY_HELD_FIELD } from './cap-currency-guard';
+import type { AutoReturnNetwork } from './catalogue-auto-return.service';
 import {
   isFeedRefused,
+  PARTNER_HIDDEN_CLEARED,
   partnerHiddenFields,
   type CatalogueActor,
   type CatalogueSweepSource,
@@ -58,6 +76,48 @@ const CAP_PROGRAM_PROJECTION = {
   upsize_max_cap: 1,
 } as const;
 
+/** #6398 Part 7b: the fields the mint and the status read select. */
+const MINT_TARGET_PROJECTION =
+  'source offer_id merchant_id preview_url tracking_link merchant_domains shop_now_url';
+
+/** The fields the auto-return reads from each candidate. */
+const AUTO_RETURN_CANDIDATE_PROJECTION =
+  '_id source offer_id offer_name offer_name_display tracking_link cashback_allowed commission_store product_type partner_hidden_reason partner_hidden_was_live consecutive_mint_failures mint_circuit_last_failure_at';
+
+/** The rows of `network` that are on, approved and allow cashback. */
+function liveRowFilter(network: AutoReturnNetwork) {
+  return {
+    source: network === 'involve' ? { $in: ['involve', null] } : 'optimise',
+    disabled: { $ne: true },
+    status: { $nin: ['pending_review', 'rejected'] },
+    ...CASHBACK_ALLOWED_CLAUSE,
+  };
+}
+
+/**
+ * The mint circuit's hide may be undone only while the circuit is not open:
+ * fewer failures than the threshold (a missing count is none), or half-open,
+ * with the cooldown passed since the last failure. The Mongo twin of
+ * `brandMintCircuitState`; keep the two in step.
+ */
+function mintCircuitNotOpen(now: Date) {
+  return {
+    $or: [
+      {
+        consecutive_mint_failures: {
+          $lt: BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD,
+        },
+      },
+      { consecutive_mint_failures: null },
+      {
+        mint_circuit_last_failure_at: {
+          $lte: new Date(now.getTime() - BRAND_MINT_CIRCUIT_COOLDOWN_MS),
+        },
+      },
+    ],
+  };
+}
+
 function heldRecordFilter(record: HeldCurrencyRecord): Record<string, unknown> {
   return {
     _id: record.programId,
@@ -75,7 +135,9 @@ function matched(
 /**
  * `AffiliateCataloguePort` on MongoDB (#6398 Part 7a). The 13 calls are the
  * ones `catalogue-visibility.ts` and `cap-currency-guard.ts` sent before the
- * move: the same filters, projections, updates, options and order. Each is
+ * move: the same filters, projections, updates, options and order. Part 7b
+ * adds the six of `affiliate-tracking.service.ts` (the mint target) and
+ * `catalogue-auto-return.service.ts`, sent as before, `.exec()` included. Each is
  * made on the injected model itself, looked up when it runs, so a spec's spy
  * on the model sees it and the call-sites scan counts it. A store error is
  * rethrown as the driver raised it.
@@ -298,12 +360,137 @@ export class MongoAffiliateCatalogueAdapter extends AffiliateCataloguePort {
       { $unset: { [field]: 1 } },
     );
   }
+
+  async findLiveMintTarget(input: {
+    source: string;
+    offerId: number;
+    merchantId: number;
+  }): Promise<MintTargetRow | null> {
+    const sourceFilter: Record<string, unknown> =
+      input.source === 'involve'
+        ? {
+            $or: [{ source: 'involve' }, { source: { $exists: false } }],
+          }
+        : { source: input.source };
+    return (await this.offerModel
+      .findOne({
+        ...sourceFilter,
+        offer_id: input.offerId,
+        merchant_id: input.merchantId,
+        ...ACTIVE_OFFER_FILTER,
+      })
+      .select(MINT_TARGET_PROJECTION)
+      .lean()) as MintTargetRow | null;
+  }
+
+  async findMintTargetSource(input: {
+    offerId: number;
+    merchantId: number;
+  }): Promise<{ _id?: unknown; source?: string | null } | null> {
+    return (await this.offerModel
+      .findOne({
+        offer_id: input.offerId,
+        merchant_id: input.merchantId,
+      })
+      .select('source')
+      .lean()) as { _id?: unknown; source?: string | null } | null;
+  }
+
+  async findAutoReturnCandidates(input: {
+    network: AutoReturnNetwork;
+    offerIds: readonly number[];
+    reasons: readonly PartnerHiddenReason[];
+    now: Date;
+    limit: number;
+  }): Promise<AutoReturnCandidateRow[]> {
+    const ids = [...input.offerIds];
+    const andClauses: Record<string, unknown>[] = [
+      {
+        $or: [{ offer_id: { $in: ids } }, { provider_offer_id: { $in: ids } }],
+      },
+      { partner_hidden_reason: { $in: [...input.reasons] } },
+    ];
+    // Involve only: a mint-circuit hide waits for the circuit to close.
+    if (input.network === 'involve') {
+      andClauses.push(mintCircuitNotOpen(input.now));
+    }
+    const filter = {
+      ...liveRowFilter(input.network),
+      partner_availability: 'unavailable',
+      tracking_link: { $type: 'string' },
+      $and: andClauses,
+    };
+    return (
+      (await this.offerModel
+        .find(filter as never)
+        .select(AUTO_RETURN_CANDIDATE_PROJECTION)
+        // Oldest hop probe first, missing first, before the limit: a row kept
+        // every run cannot starve the rest of the list.
+        .sort({ tracking_hop_probed_at: 1, _id: 1 })
+        .limit(input.limit)
+        .lean()
+        .exec()) as unknown as AutoReturnCandidateRow[]
+    );
+  }
+
+  async returnHiddenProgramme(input: {
+    network: AutoReturnNetwork;
+    id: Types.ObjectId;
+    reason: PartnerHiddenReason;
+    observation: InvolveTrackingHopObservation;
+    actor: CatalogueActor;
+    now: Date;
+  }): Promise<boolean> {
+    const unchanged: Record<string, unknown> = {
+      _id: input.id,
+      ...liveRowFilter(input.network),
+      partner_availability: 'unavailable',
+      partner_hidden_reason: input.reason,
+    };
+    // Involve only: a failure during the probe may have re-opened the circuit.
+    if (input.network === 'involve') {
+      unchanged.$and = [mintCircuitNotOpen(input.now)];
+    }
+    return matched(
+      await this.offerModel.updateOne(unchanged as never, {
+        $set: {
+          partner_availability: 'available',
+          ...PARTNER_HIDDEN_CLEARED,
+          ...trackingHopPersistFields(input.observation, input.now),
+          ...appliedByFields(input.actor, input.now),
+        },
+      }),
+    );
+  }
+
+  async saveTrackingHopCheck(
+    id: Types.ObjectId,
+    observation: InvolveTrackingHopObservation,
+    now: Date,
+  ): Promise<void> {
+    await this.offerModel.updateOne(
+      { _id: id },
+      { $set: trackingHopPersistFields(observation, now) },
+    );
+  }
+
+  async readAutoReturnStamp(
+    id: Types.ObjectId,
+  ): Promise<AutoReturnStampRow | null> {
+    return (await this.offerModel
+      .findOne({ _id: id })
+      .select(
+        'partner_availability tracking_liveness_applied_by_id tracking_liveness_applied_at',
+      )
+      .lean()
+      .exec()) as unknown as AutoReturnStampRow | null;
+  }
 }
 
 /**
- * The catalogue port on MongoDB. InvolveModule, OptimiseModule and
- * AccesstradeModule each list it; each registers the Offer and
- * PartnerFeedBaseline models it injects.
+ * The catalogue port on MongoDB. InvolveModule, OptimiseModule,
+ * AccesstradeModule and AffiliateModule each list it; each registers the
+ * Offer and PartnerFeedBaseline models it injects.
  */
 export const AFFILIATE_CATALOGUE_PORT_PROVIDER: Provider = {
   provide: AffiliateCataloguePort,
