@@ -125,7 +125,6 @@ function build(
   const unused = {} as never;
   const service = new AdminMoneyOperationsService(
     unused,
-    unused,
     conversionModel as never,
     unused,
     unused,

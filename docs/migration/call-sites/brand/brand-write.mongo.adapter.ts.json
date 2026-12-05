@@ -1,0 +1,15 @@
+{
+  "file": "brand/brand-write.mongo.adapter.ts",
+  "module": "brand",
+  "calls": 4,
+  "inTransaction": 2,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "Brand",
+      "calls": 4,
+      "passingSession": 2
+    }
+  ]
+}

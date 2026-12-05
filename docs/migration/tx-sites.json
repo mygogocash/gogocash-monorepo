@@ -8,8 +8,8 @@
   "counts": {
     "opening": 68,
     "wrapper": 42,
-    "wrapper-caller": 100,
-    "unresolved": 110
+    "wrapper-caller": 102,
+    "unresolved": 119
   },
   "wrappers": [
     {
@@ -1509,15 +1509,15 @@
       "enclosing": "BrandService.create > enforced",
       "via": "withIntegrityMutation",
       "ordinal": 1,
-      "models": [
-        "brandModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
         "this.assertSlugAvailability",
+        "this.brandWrite.createBrand",
+        "this.brandWriteTx",
         "this.mediaRegistry.touchAttachInSession"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
@@ -1525,14 +1525,15 @@
       "enclosing": "BrandService.createWithMedia",
       "via": "execute",
       "ordinal": 1,
-      "models": [
-        "brandModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.assertSlugAvailability"
+        "this.assertSlugAvailability",
+        "this.brandWrite.committedBrand (no session)",
+        "this.brandWrite.createBrand",
+        "this.brandWriteTx"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
@@ -1540,12 +1541,14 @@
       "enclosing": "BrandService.updateMedia",
       "via": "execute",
       "ordinal": 1,
-      "models": [
-        "brandModel"
-      ],
+      "models": [],
       "collections": [],
-      "sessionPassedTo": [],
-      "unresolved": false
+      "sessionPassedTo": [
+        "this.brandWrite.committedBrand (no session)",
+        "this.brandWrite.setBrandMedia",
+        "this.brandWriteTx"
+      ],
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
@@ -1678,6 +1681,32 @@
         "switchOn"
       ],
       "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "catalog/catalog-product-writes.port.contract.ts",
+      "enclosing": "describeCatalogProductWritesPortContract",
+      "via": "(session work) h.inTransaction",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "port().create"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "catalog/catalog-product-writes.port.contract.ts",
+      "enclosing": "describeCatalogProductWritesPortContract",
+      "via": "(session work) h.inTransaction",
+      "ordinal": 2,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "port().create"
+      ],
+      "unresolved": true
     },
     {
       "kind": "opening",
@@ -1972,48 +2001,40 @@
       "kind": "wrapper-caller",
       "file": "involve/involve.service.ts",
       "enclosing": "InvolveService.findAll > enforced",
-      "via": "withIntegrityMutation",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 1,
-      "models": [
-        "feeRateModel",
-        "offerModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
         "this.persistInvolveCommercialData"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
       "file": "involve/involve.service.ts",
       "enclosing": "InvolveService.importOfferFromFeed > enforced",
-      "via": "withIntegrityMutation",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 1,
-      "models": [
-        "offerModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "insert"
+        "this.catalogueSync.insertImportedOffer"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
       "file": "involve/involve.service.ts",
       "enclosing": "InvolveService.syncRecentlyUpdatedOffers > enforced",
-      "via": "withIntegrityMutation",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 1,
-      "models": [
-        "feeRateModel",
-        "offerModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
         "this.persistInvolveCommercialData"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper",
@@ -2330,14 +2351,13 @@
       "enclosing": "QuestMediaWriteService.execute",
       "via": "(session work) input.commitFence",
       "ordinal": 1,
-      "models": [
-        "questModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
+        "mongoTokenFor",
         "this.commitQuest"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "opening",
