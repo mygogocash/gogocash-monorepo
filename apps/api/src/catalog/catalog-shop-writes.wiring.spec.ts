@@ -45,10 +45,13 @@ type Read = Pick<
   | 'isEnabledBrand'
 >;
 
-function ports(overrides: Partial<Read> = {}) {
+/** A row as the service reads it: this pins the wiring, not the row types. */
+type Row = Record<string, unknown>;
+
+function ports() {
   const read = {
     findCatalogBrand: jest.fn<
-      ReturnType<Read['findCatalogBrand']>,
+      Promise<Row | null>,
       Parameters<Read['findCatalogBrand']>
     >(async () => ({
       _id: BRAND,
@@ -57,7 +60,7 @@ function ports(overrides: Partial<Read> = {}) {
       default_country: 'TH',
     })),
     listCatalogProgramCountries: jest.fn<
-      ReturnType<Read['listCatalogProgramCountries']>,
+      Promise<Row[]>,
       Parameters<Read['listCatalogProgramCountries']>
     >(async () => [{ _id: new Types.ObjectId(), countries_iso: ['VN'] }]),
     isShopSlugHeldByOtherBrand: jest.fn<
@@ -68,10 +71,9 @@ function ports(overrides: Partial<Read> = {}) {
       ReturnType<Read['isEnabledBrand']>,
       Parameters<Read['isEnabledBrand']>
     >(async () => true),
-    ...overrides,
   };
   const setShopFields = jest.fn<
-    ReturnType<BrandWritePort['setShopFields']>,
+    Promise<Row | null>,
     Parameters<BrandWritePort['setShopFields']>
   >(async (id, fields) => ({
     _id: id,
@@ -159,9 +161,8 @@ describe('CatalogService shop writes through the Brand ports (#6464 Part K5)', (
   });
 
   it('refuses a shop slug another brand holds with a conflict, and writes nothing', async () => {
-    const { service, setShopFields, adminActivity } = ports({
-      isShopSlugHeldByOtherBrand: jest.fn(async () => true),
-    });
+    const { service, read, setShopFields, adminActivity } = ports();
+    read.isShopSlugHeldByOtherBrand.mockResolvedValueOnce(true);
 
     await expect(
       service.updateShop(BRAND.toHexString(), { shop_slug: 'taken' }, ADMIN),
@@ -181,9 +182,8 @@ describe('CatalogService shop writes through the Brand ports (#6464 Part K5)', (
   });
 
   it("stops a country team's save when the brand is missing, before its programs and the write", async () => {
-    const { service, read, setShopFields } = ports({
-      findCatalogBrand: jest.fn(async () => null),
-    });
+    const { service, read, setShopFields } = ports();
+    read.findCatalogBrand.mockResolvedValueOnce(null);
 
     await expect(
       service.updateShop(
