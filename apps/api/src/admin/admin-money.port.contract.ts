@@ -132,6 +132,9 @@ function termsVersion(overrides: Row = {}): Row {
 /** A run that throws after `fn`'s writes: everything it wrote must be gone. */
 const ROLLED_BACK = 'synthetic failure after the write';
 
+/** What `settled` answers for a run that is still running after 20 s. */
+const STILL_RUNNING = 'the run had not settled after 20 s';
+
 export function describeAdminMoneyPortContract(
   name: string,
   harness: () => AdminMoneyContractHarness,
@@ -158,6 +161,30 @@ export function describeAdminMoneyPortContract(
       ).rejects.toThrow(ROLLED_BACK);
 
     /**
+     * What a run settles to: its answer, its error, or `STILL_RUNNING` when
+     * it has not settled after 20 s. The driver re-runs a run whose
+     * transaction a swallowed failure ended, so such a run fails the case's
+     * assertion here instead of the test's time limit.
+     */
+    const settled = async (run: Promise<unknown>): Promise<unknown> => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const stillRunning = new Promise<unknown>((resolve) => {
+        timer = setTimeout(() => resolve(STILL_RUNNING), 20_000);
+      });
+      try {
+        return await Promise.race([
+          run.then(
+            (answer: unknown) => answer,
+            (error: unknown) => error,
+          ),
+          stillRunning,
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+
+    /**
      * Runs `fn` in a run that swallows what `fn` throws and returns normally:
      * a duplicate must still end the run, after one attempt (#7278).
      */
@@ -165,20 +192,19 @@ export function describeAdminMoneyPortContract(
       fn: (tx: TransactionToken) => Promise<unknown>,
     ) => {
       let attempts = 0;
-      const failure = await inRun(async (tx) => {
-        attempts += 1;
-        await fn(tx).catch(() => undefined);
-        return 'the run went on';
-      }).catch((error: unknown) => error);
+      const failure = await settled(
+        inRun(async (tx) => {
+          attempts += 1;
+          await fn(tx).catch(() => undefined);
+          return 'the run went on';
+        }),
+      );
       return { failure, attempts };
     };
 
-    /** What a write on the store that is down rejects with. */
-    const brokenWrite = (fn: (tx: TransactionToken) => Promise<unknown>) =>
-      inRun(fn).then(
-        () => 'resolved',
-        (error: unknown) => error,
-      );
+    /** What a call in a run on the store that is down rejects with. */
+    const brokenInRun = (fn: (tx: TransactionToken) => Promise<unknown>) =>
+      settled(inRun(fn).then(() => 'resolved'));
 
     describe('listFeeRates', () => {
       it('answers an empty list when no fee record is stored', async () => {
@@ -329,9 +355,10 @@ export function describeAdminMoneyPortContract(
       });
 
       it('rejects on a failing store instead of answering null', async () => {
-        await expect(
-          inRun((tx) => h.brokenPort().feeRateInRun(feeKey(1), tx)),
-        ).rejects.toThrow();
+        const failure = await brokenInRun((tx) =>
+          h.brokenPort().feeRateInRun(feeKey(1), tx),
+        );
+        expect(failure).toBeInstanceOf(Error);
       });
     });
 
@@ -470,7 +497,7 @@ export function describeAdminMoneyPortContract(
       });
 
       it("rejects on a failing store with the store's own error, not DuplicateKeyError", async () => {
-        const failure = await brokenWrite((tx) =>
+        const failure = await brokenInRun((tx) =>
           h.brokenPort().setFeeRate(feeKey(1), { system: 1 }, tx),
         );
         expect(failure).toBeInstanceOf(Error);
@@ -553,7 +580,7 @@ export function describeAdminMoneyPortContract(
       });
 
       it("rejects on a failing store with the store's own error, not DuplicateKeyError", async () => {
-        const failure = await brokenWrite((tx) =>
+        const failure = await brokenInRun((tx) =>
           h.brokenPort().createFeeRate({ system: 1 }, tx),
         );
         expect(failure).toBeInstanceOf(Error);
@@ -656,7 +683,7 @@ export function describeAdminMoneyPortContract(
       });
 
       it("rejects on a failing store with the store's own error, not DuplicateKeyError", async () => {
-        const failure = await brokenWrite((tx) =>
+        const failure = await brokenInRun((tx) =>
           h.brokenPort().addFeeTermsVersion(termsVersion(), tx),
         );
         expect(failure).toBeInstanceOf(Error);
