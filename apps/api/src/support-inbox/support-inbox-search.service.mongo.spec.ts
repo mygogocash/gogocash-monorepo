@@ -26,6 +26,7 @@ import { MongoSupportInboxSendAdapter } from './support-inbox-send.mongo.adapter
 import { MongoSupportInboxStoreAdapter } from './support-inbox-store.mongo.adapter';
 import { MongoSupportInboxThreadAdapter } from './support-inbox-thread.mongo.adapter';
 import { MongoSupportLineAutoAckAdapter } from './support-line-auto-ack.mongo.adapter';
+import { MongoSupportInboxMemberAdapter } from './support-inbox-member.mongo.adapter';
 
 /**
  * #4273 slice 3 on a REAL MongoDB (#5295 review round 2, L1 and L2): the
@@ -181,7 +182,7 @@ describeLocalMongo(
         }),
       ]);
       service = new SupportInboxService(
-        userModel as never,
+        new MongoSupportInboxMemberAdapter(userModel as never),
         {} as never,
         {} as never,
         new MongoSupportLineAutoAckAdapter(

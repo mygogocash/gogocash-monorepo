@@ -13,6 +13,7 @@ import { MongoSupportInboxStoreAdapter } from './support-inbox-store.mongo.adapt
 import { MongoSupportInboxThreadAdapter } from './support-inbox-thread.mongo.adapter';
 import { MongoSupportLineAutoAckAdapter } from './support-line-auto-ack.mongo.adapter';
 import { encodeSupportCursor } from './support-paging';
+import { MongoSupportInboxMemberAdapter } from './support-inbox-member.mongo.adapter';
 
 /**
  * S10 (plan 2026-09-27 §5.3, §5.5, §7, §13): in-app support chat core.
@@ -2802,7 +2803,7 @@ function makeFakes(options: { failIndexes?: boolean } = {}) {
   };
 
   const inbox = new SupportInboxService(
-    userModel as never,
+    new MongoSupportInboxMemberAdapter(userModel as never),
     conversionModel as never,
     missingOrderModel as never,
     new MongoSupportLineAutoAckAdapter(
@@ -2836,7 +2837,7 @@ function makeFakes(options: { failIndexes?: boolean } = {}) {
     messageModel as never,
   );
   const chat = new SupportChatService(
-    userModel as never,
+    new MongoSupportInboxMemberAdapter(userModel as never),
     inbox,
     contexts,
     chatPort,

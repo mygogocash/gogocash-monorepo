@@ -545,24 +545,6 @@ export const EXCEPTIONS = Object.freeze([
     why: "Chat context reads a member's withdrawal card. Withdraw moves behind the layer in #6405.",
   },
   {
-    file: 'support-inbox/support-chat.service.ts',
-    call: '@InjectModel(User.name)',
-    ticket: '#6399',
-    why: 'Member chat reads the signed-in member. User moves behind the layer in #6399.',
-  },
-  {
-    file: 'support-inbox/support-inbox-notes.service.ts',
-    call: '@InjectModel(User.name)',
-    ticket: '#6399',
-    why: "Member notes check the member against the admin's markets in the users query. User moves behind the layer in #6399. Notes and saved replies are already behind SupportInboxNotesPort.",
-  },
-  {
-    file: 'support-inbox/support-inbox.service.ts',
-    call: '@InjectModel(User.name)',
-    ticket: '#6399',
-    why: "The inbox still reads the member's country for a chat's snapshot and the member a LINE id names for the auto-link (the market scope moved behind the layer in #6468 Part 8). User moves behind the layer in #6399.",
-  },
-  {
     file: 'support-inbox/support-inbox.service.ts',
     call: '@InjectModel(Conversion.name)',
     ticket: '#6466',
@@ -597,12 +579,6 @@ export const EXCEPTIONS = Object.freeze([
     call: '@InjectModel(CampaignInboxCursor.name)',
     ticket: '#6400',
     why: 'Retention still deletes old campaign inbox cursors. CampaignInboxCursor stays until #6400.',
-  },
-  {
-    file: 'support-inbox/support-wake-push.ts',
-    call: '@InjectModel(User.name)',
-    ticket: '#6399',
-    why: 'The wake push still reads the member it notifies. User moves behind the layer in #6399.',
   },
   {
     file: 'tasks/legacy-reward-manifest-resolution.mongo.ts',
