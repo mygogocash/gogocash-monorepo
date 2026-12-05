@@ -243,6 +243,8 @@ describeLocalMongo(
         new MongoAdminMoneyOperationsAdapter(
           operationModel as never,
           previewModel as never,
+          conversionModel as never,
+          unused as never,
         ),
         conversionModel as never,
         deeplinkModel as never,
@@ -266,7 +268,6 @@ describeLocalMongo(
         new AdminActivityService(
           new MongoAdminActivityAdapter(activityModel as never),
         ),
-        unused as never,
       );
     });
 

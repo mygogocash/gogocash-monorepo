@@ -9,7 +9,7 @@
     "opening": 68,
     "wrapper": 42,
     "wrapper-caller": 102,
-    "unresolved": 119
+    "unresolved": 116
   },
   "wrappers": [
     {
@@ -1509,15 +1509,15 @@
       "enclosing": "BrandService.create > enforced",
       "via": "withIntegrityMutation",
       "ordinal": 1,
-      "models": [],
+      "models": [
+        "brandModel"
+      ],
       "collections": [],
       "sessionPassedTo": [
         "this.assertSlugAvailability",
-        "this.brandWrite.createBrand",
-        "this.brandWriteTx",
         "this.mediaRegistry.touchAttachInSession"
       ],
-      "unresolved": true
+      "unresolved": false
     },
     {
       "kind": "wrapper-caller",
@@ -1525,15 +1525,14 @@
       "enclosing": "BrandService.createWithMedia",
       "via": "execute",
       "ordinal": 1,
-      "models": [],
+      "models": [
+        "brandModel"
+      ],
       "collections": [],
       "sessionPassedTo": [
-        "this.assertSlugAvailability",
-        "this.brandWrite.committedBrand (no session)",
-        "this.brandWrite.createBrand",
-        "this.brandWriteTx"
+        "this.assertSlugAvailability"
       ],
-      "unresolved": true
+      "unresolved": false
     },
     {
       "kind": "wrapper-caller",
@@ -1541,14 +1540,12 @@
       "enclosing": "BrandService.updateMedia",
       "via": "execute",
       "ordinal": 1,
-      "models": [],
-      "collections": [],
-      "sessionPassedTo": [
-        "this.brandWrite.committedBrand (no session)",
-        "this.brandWrite.setBrandMedia",
-        "this.brandWriteTx"
+      "models": [
+        "brandModel"
       ],
-      "unresolved": true
+      "collections": [],
+      "sessionPassedTo": [],
+      "unresolved": false
     },
     {
       "kind": "wrapper-caller",
