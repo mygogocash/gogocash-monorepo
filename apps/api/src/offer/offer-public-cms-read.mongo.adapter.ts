@@ -1,15 +1,14 @@
-import { Injectable, Optional, type Provider } from '@nestjs/common';
+import { Inject, Injectable, Optional, type Provider } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { Model } from 'mongoose';
 
-import { Brand } from 'src/brand/schemas/brand.schema';
+import { BrandReadPort } from 'src/brand/brand-read.port';
 import { approvedConversionStatusMongoMatch } from 'src/common/conversion-status';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 
 import { ACTIVE_OFFER_FILTER } from './active-offer-filter';
 import { plainRows } from './offer-plain-rows';
 import {
-  CARD_BRAND_FIELDS,
   OfferPublicCmsReadPort,
   TOP_BRAND_CARD_FIELDS,
   type CuratedListRow,
@@ -24,7 +23,6 @@ import { TopBrandConfig } from './schemas/top-brand-config.schema';
 import type { SpecificPageBannerTarget } from './specific-page-banner.contract';
 
 const TOP_BRAND_CARD_SELECT = TOP_BRAND_CARD_FIELDS.join(' ');
-const CARD_BRAND_SELECT = CARD_BRAND_FIELDS.join(' ');
 
 /** One market's document, or the legacy one stored with no `market` at all. */
 function marketFilter(
@@ -70,7 +68,8 @@ export class MongoOfferPublicCmsReadAdapter extends OfferPublicCmsReadPort {
     @InjectModel(LandingRailConfig.name)
     private readonly landingRailConfigModel: Model<LandingRailConfig>,
     @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
-    @InjectModel(Brand.name) private readonly brandModel: Model<Brand>,
+    @Inject(BrandReadPort)
+    private readonly brandRead: Pick<BrandReadPort, 'findCardBrands'>,
     @InjectModel(Conversion.name)
     private readonly conversionModel: Model<Conversion>,
     @Optional()
@@ -147,11 +146,7 @@ export class MongoOfferPublicCmsReadAdapter extends OfferPublicCmsReadPort {
   }
 
   async findCardBrands(brandIds: readonly string[]): Promise<PublicCmsRow[]> {
-    const brands = await this.brandModel
-      .find({ _id: { $in: [...brandIds] }, disabled: { $ne: true } } as never)
-      .select(CARD_BRAND_SELECT)
-      .lean();
-    return plainRows(brands);
+    return this.brandRead.findCardBrands(brandIds);
   }
 
   async rankApprovedConversionOfferIds(

@@ -83,7 +83,7 @@ describe('Admin offer create wiring (#6463 Part 16)', () => {
   it('keeps the constructor as it was: the port is not a constructor parameter', () => {
     const params = (Reflect.getMetadata('design:paramtypes', OfferService) ??
       []) as unknown[];
-    expect(params).toHaveLength(25);
+    expect(params).toHaveLength(7);
     expect(params).not.toContain(OfferCreatePort);
   });
 

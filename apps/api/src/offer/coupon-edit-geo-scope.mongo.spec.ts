@@ -101,10 +101,8 @@ suite('Brand coupon edit country scope on a real replica set (#5603)', () => {
       { _id: MY_OFFER, countries_iso: ['MY'], countries: 'Malaysia' },
     ]);
 
-    // OfferService built positionally: offers first, coupons sixth.
-    const positional = Array.from({ length: 23 }, () => ({}) as never);
-    positional[0] = offerModel as never;
-    positional[5] = couponModel as never;
+    // OfferService built positionally, with no model (#6463 Part 18).
+    const positional = Array.from({ length: 6 }, () => ({}) as never);
     service = new (
       OfferService as unknown as new (...args: never[]) => OfferService
     )(...positional);
