@@ -19,6 +19,7 @@ const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 const describeLocalMongo = baseMongoUri ? describe : describe.skip;
 
 const PREFERENCES = 'notificationpreferences';
+const PUSH_DEVICES = 'pushdevices';
 
 type CommandEvent = {
   commandName: string;
@@ -46,6 +47,7 @@ describeLocalMongo(
       users = connection.model(User.name, UserSchema) as unknown as Model<User>;
       await users.createCollection();
       await connection.createCollection(PREFERENCES);
+      await connection.createCollection(PUSH_DEVICES);
       await createFailingView(
         connection,
         users.collection.name,
@@ -80,6 +82,7 @@ describeLocalMongo(
       reset: async () => {
         await connection.collection(users.collection.name).deleteMany({});
         await connection.collection(PREFERENCES).deleteMany({});
+        await connection.collection(PUSH_DEVICES).deleteMany({});
       },
       storeMembers: async (...rows) => {
         if (rows.length === 0) return;
@@ -91,6 +94,12 @@ describeLocalMongo(
         if (rows.length === 0) return;
         await connection
           .collection(PREFERENCES)
+          .insertMany(rows.map((row) => ({ ...row })));
+      },
+      storePushDevices: async (...rows) => {
+        if (rows.length === 0) return;
+        await connection
+          .collection(PUSH_DEVICES)
           .insertMany(rows.map((row) => ({ ...row })));
       },
       brokenPort: () => new MongoCampaignMemberReadAdapter(broken as never),
@@ -265,6 +274,139 @@ describeLocalMongo(
             ],
           },
         });
+        expect(only.command.maxTimeMS).toBeUndefined();
+      });
+
+      const AUDIENCE_KEYS = [
+        'market',
+        'disabled',
+        'anonymized_at',
+        'country',
+        'membership_tier',
+      ];
+
+      it('countAudience sends one aggregate on users: the audience filter, keys in order, then the count group (#6400 Part 24c)', async () => {
+        const port = new MongoCampaignMemberReadAdapter(users as never);
+        const [only, ...rest] = await commandsOf(() =>
+          port.countAudience({
+            market: 'TH',
+            audience: { countries: ['th'], membership_tiers: ['gogopass'] },
+          }),
+        );
+        expect(rest).toEqual([]);
+        expect(only.commandName).toBe('aggregate');
+        expect(only.command.aggregate).toBe('users');
+        const pipeline = only.command.pipeline as Array<
+          Record<string, Record<string, unknown>>
+        >;
+        expect(Object.keys(pipeline[0].$match)).toEqual(AUDIENCE_KEYS);
+        expect(pipeline).toEqual([
+          {
+            $match: {
+              market: 'TH',
+              disabled: { $ne: true },
+              anonymized_at: null,
+              country: { $in: ['TH'] },
+              membership_tier: { $in: ['gogopass'] },
+            },
+          },
+          { $group: { _id: 1, n: { $sum: 1 } } },
+        ]);
+        expect(only.command.maxTimeMS).toBeUndefined();
+      });
+
+      it('countReachable sends one aggregate on users: the audience $match, then one $facet of push, email and, when promotional, inbox_promo (#6400 Part 24c)', async () => {
+        const port = new MongoCampaignMemberReadAdapter(users as never);
+        const [promo, ...rest] = await commandsOf(() =>
+          port.countReachable({
+            market: 'TH',
+            audience: undefined,
+            promotional: true,
+            optOut: true,
+          }),
+        );
+        expect(rest).toEqual([]);
+        expect(promo.commandName).toBe('aggregate');
+        expect(promo.command.aggregate).toBe('users');
+        const pipeline = promo.command.pipeline as Array<
+          Record<string, Record<string, unknown>>
+        >;
+        expect(pipeline.map((stage) => Object.keys(stage)[0])).toEqual([
+          '$match',
+          '$facet',
+        ]);
+        expect(Object.keys(pipeline[0].$match)).toEqual(
+          AUDIENCE_KEYS.slice(0, 3),
+        );
+        expect(Object.keys(pipeline[1].$facet)).toEqual([
+          'push',
+          'email',
+          'inbox_promo',
+        ]);
+        expect(
+          JSON.stringify(pipeline[1].$facet.inbox_promo as unknown),
+        ).toContain('["$marketing_in_app_enabled",false]');
+        expect(promo.command.maxTimeMS).toBeUndefined();
+
+        const [plain] = await commandsOf(() =>
+          port.countReachable({
+            market: 'TH',
+            audience: undefined,
+            promotional: false,
+            optOut: false,
+          }),
+        );
+        const plainPipeline = plain.command.pipeline as Array<
+          Record<string, Record<string, unknown>>
+        >;
+        expect(Object.keys(plainPipeline[1].$facet)).toEqual(['push', 'email']);
+      });
+
+      it('listDeliverableEmailPage sends one aggregate on users: the cursor last in the first $match, sort { _id: 1 }, the limit, the four-field projection (#6400 Part 24c)', async () => {
+        const port = new MongoCampaignMemberReadAdapter(users as never);
+        const [only, ...rest] = await commandsOf(() =>
+          port.listDeliverableEmailPage({
+            market: 'TH',
+            audience: undefined,
+            cursorAfter: MEMBER.toHexString(),
+            limit: 51,
+          }),
+        );
+        expect(rest).toEqual([]);
+        expect(only.commandName).toBe('aggregate');
+        expect(only.command.aggregate).toBe('users');
+        const pipeline = only.command.pipeline as Array<
+          Record<string, Record<string, unknown>>
+        >;
+        expect(pipeline.map((stage) => Object.keys(stage)[0])).toEqual([
+          '$match',
+          '$lookup',
+          '$match',
+          '$sort',
+          '$limit',
+          '$project',
+        ]);
+        expect(Object.keys(pipeline[0].$match)).toEqual([
+          'market',
+          'disabled',
+          'anonymized_at',
+          'email',
+          'email_verified',
+          '_id',
+        ]);
+        expect(pipeline[0].$match._id).toEqual({ $gt: MEMBER });
+        expect(pipeline.slice(3)).toEqual([
+          { $sort: { _id: 1 } },
+          { $limit: 51 },
+          {
+            $project: {
+              email: 1,
+              market: 1,
+              country: 1,
+              membership_tier: 1,
+            },
+          },
+        ]);
         expect(only.command.maxTimeMS).toBeUndefined();
       });
     });

@@ -520,9 +520,12 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // email rows, the member feed's locale read and the admin email member
   // list read User through CampaignMemberReadPort, and the ops routing
   // roster reads UserAdmin through AdminEmailRosterPort, both in the
-  // module's own adapters (#6402 question 2, option A). The folder waits for
-  // Part 24c (notification-campaign.service.ts) and the audience audit. No
-  // named exception.
+  // module's own adapters (#6402 question 2, option A). No named exception.
+  // Part 24c moved notification-campaign.service.ts's five User reads (the
+  // three audience counts, the reach counts and the deliverable email page)
+  // to the same adapter, but the service still injects NotificationCampaignDoc
+  // for the audience audit's raw database handle, so neither it nor the
+  // folder can be listed until the audit moves.
   'notification-campaign/campaign-outbox-consumer.service.ts',
   'notification-campaign/campaign-updates.service.ts',
   'notification-campaign/admin-emails.service.ts',

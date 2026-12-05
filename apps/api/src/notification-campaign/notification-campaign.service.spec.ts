@@ -10,6 +10,7 @@ import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
 import { matchesMongoFilter } from 'src/test-support/matches-mongo-filter';
 
 import { campaignApprovalHash } from './campaign-inbox-rules';
+import { MongoCampaignMemberReadAdapter } from './campaign-member-read.mongo.adapter';
 import { buildCampaignAudienceFilter } from './notification-campaign-audience';
 import { NOTIFICATION_CAMPAIGNS_ENABLED_ENV } from './notification-campaign-enabled';
 import { NotificationCampaignService } from './notification-campaign.service';
@@ -286,7 +287,9 @@ function harness(
     campaignModel as never,
     outbox as never,
     recipients as never,
-    userModel as never,
+    // The member reads run in the module's adapter (#6400 Part 24c): the
+    // real adapter over the same User stand-in.
+    new MongoCampaignMemberReadAdapter(userModel as never),
     countries as never,
     campaigns as never,
     updates as never,
@@ -848,6 +851,20 @@ describe('send', () => {
     expect(h.enqueued[0]).toMatchObject({ batchNumber: 1 });
   });
 
+  it("counts the campaign's stored audience in the send's market before the claim (#6400 Part 24c)", async () => {
+    process.env[NOTIFICATION_CAMPAIGNS_ENABLED_ENV] = '1';
+    const audience = { countries: ['la'], membership_tiers: ['gogopass'] };
+    const h = harness({
+      userCount: 3,
+      campaign: approvedBySecondAdmin({ audience }),
+    });
+
+    await h.service.send(String(CAMPAIGN_ID), dto, undefined, 'TH');
+
+    expect(h.countCalls).toEqual([buildCampaignAudienceFilter('TH', audience)]);
+    expect(h.enqueued).toHaveLength(1);
+  });
+
   it('loses the second click to the atomic transition rather than fanning out twice', async () => {
     process.env[NOTIFICATION_CAMPAIGNS_ENABLED_ENV] = '1';
     const h = harness({
@@ -978,6 +995,25 @@ describe('scheduled send', () => {
     });
 
     await expect(h.service.processDueSchedules(now)).resolves.toBe(1);
+    expect(h.enqueued).toHaveLength(1);
+  });
+
+  it("recounts a due schedule's stored audience in its own market (#6400 Part 24c)", async () => {
+    const audience = { countries: ['la'], membership_tiers: ['gogopass'] };
+    const h = harness({
+      userCount: 3,
+      campaign: approvedBySecondAdmin({
+        market: 'VN',
+        audience,
+        status: 'scheduled',
+        scheduled_at: now,
+        scheduled_recipient_count: 3,
+      }),
+    });
+
+    await expect(h.service.processDueSchedules(now)).resolves.toBe(1);
+
+    expect(h.countCalls).toEqual([buildCampaignAudienceFilter('VN', audience)]);
     expect(h.enqueued).toHaveLength(1);
   });
 
