@@ -55,6 +55,9 @@ describe('policy category integrity hosted QA gate', () => {
       join(fakeBin, 'curl'),
       `#!/usr/bin/env bash
 printf '%s\n' "$*" >>"$NETWORK_LOG"
+# The QA scripts pipe request bodies into curl (--data-binary @-). Real curl
+# reads stdin; drain it here too, or the writer can die of SIGPIPE (141).
+if [[ "$*" == *'@-'* ]]; then cat >/dev/null; fi
 if [[ "$*" == *'/offer/deployment-proof'* ]]; then
   printf '%s\n' "\${DEPLOYMENT_PROOF_RESPONSE}"
   exit 0
@@ -309,6 +312,9 @@ exit 99
       join(fakeBin, 'curl'),
       `#!/usr/bin/env bash
 printf '%s\n' "$*" >>"$NETWORK_LOG"
+# The QA scripts pipe request bodies into curl (--data-binary @-). Real curl
+# reads stdin; drain it here too, or the writer can die of SIGPIPE (141).
+if [[ "$*" == *'@-'* ]]; then cat >/dev/null; fi
 if [[ "$*" == *'/offer/deployment-proof'* ]]; then
   printf '%s\n' "\${DEPLOYMENT_PROOF_RESPONSE}"
 elif [[ "$*" == *'/policy/qa/failure-injection'* && "$*" == *'-X POST'* ]]; then

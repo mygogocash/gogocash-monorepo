@@ -1,5 +1,6 @@
 import type { Types } from 'mongoose';
 
+import type { UndeliverableAddressMark } from '../email-undeliverable';
 import type { RESEND_OUTCOME_FIELDS } from './resend-webhook-event';
 
 /**
@@ -12,8 +13,14 @@ import type { RESEND_OUTCOME_FIELDS } from './resend-webhook-event';
  * ledger row an address mark needs. Those ledgers belong to the notification
  * and ops-alert modules; by the founder decision of 18 Nov 2026 (#6402
  * question 2, option A) the webhook reaches them through its own adapter,
- * call for call. The member's address mark belongs to the user module and
- * stays in the service until #6400 Part 25b.
+ * call for call.
+ *
+ * Since Part 25b it also reads the member's address and writes the
+ * undeliverable mark on it (`users`), by the same founder decision: the user
+ * module owns those records, and the webhook reaches them through its own
+ * adapter. The decision whether to mark (the recipient's fingerprint, the
+ * stored form of the address) stays in `markEmailUndeliverable`; the port
+ * only reads and writes.
  *
  * Every method is a query the service sent before the move, call for call.
  * None runs in a transaction, so none takes a token.
@@ -80,6 +87,19 @@ export type ResendMemberSend = {
   createdAt?: Date;
 };
 
+/**
+ * The member an address mark reads, lean: the store's `_id` and only the
+ * `email` field, which a member may lack. The address is read as stored, of
+ * whatever type, and never logged.
+ */
+export type ResendMemberAddress = {
+  _id: Types.ObjectId;
+  email?: unknown;
+};
+
+/** `'marked'` when the mark was written, `'unchanged'` when it was not. */
+export type ResendAddressMarkWrite = 'marked' | 'unchanged';
+
 export abstract class ResendWebhookPort {
   /**
    * Builds, once and safely again, what the route relies on: the inbox's
@@ -140,4 +160,34 @@ export abstract class ResendWebhookPort {
   abstract findMemberSend(
     providerMessageId: string,
   ): Promise<ResendMemberSend | null>;
+
+  /**
+   * The member with this id, as a plain row holding only `_id` and `email`,
+   * or `null` when no member has the id. A store failure throws, and is
+   * never answered as `null`.
+   */
+  abstract findMemberAddress(
+    userId: Types.ObjectId,
+  ): Promise<ResendMemberAddress | null>;
+
+  /**
+   * Marks the member's address undeliverable in one compare-and-set: it sets
+   * `email_undeliverable_at`, `email_undeliverable_reason` and
+   * `email_undeliverable_fingerprint` on the member with `mark.userId`, only
+   * while all of these hold:
+   * - the member's `email` is exactly `mark.email`, the address the caller
+   *   read, so a change that lands meanwhile wins;
+   * - the stored fingerprint is not `mark.fingerprint`, so an address already
+   *   marked keeps its first time and reason (a mark naming another address
+   *   is replaced);
+   * - with a send time, the address was never cleared or was cleared before
+   *   it (`email_undeliverable_cleared_at` absent, null or earlier); with no
+   *   send time, it was never cleared.
+   * The store stamps `updatedAt` on a written member. Answers `'marked'` when
+   * the mark was written, `'unchanged'` when nothing matched; never creates a
+   * member. A store failure throws, and is never answered as `'unchanged'`.
+   */
+  abstract markMemberAddressUndeliverable(
+    mark: UndeliverableAddressMark,
+  ): Promise<ResendAddressMarkWrite>;
 }

@@ -25,6 +25,7 @@ describe('MongoCampaignMemberReadAdapter on the fake store (CI)', () => {
     reset: async () => store.reset(),
     storeMembers: async (...rows) => store.insertUsers(rows),
     storePreferences: async (...rows) => store.insertPreferences(rows),
+    storePushDevices: async (...rows) => store.insertPushDevices(rows),
     brokenPort: () =>
       new MongoCampaignMemberReadAdapter(store.brokenUsers as never),
     isStoreDownError: (error) =>
@@ -204,6 +205,268 @@ describe('MongoCampaignMemberReadAdapter calls (#6400 Part 24b)', () => {
         },
       ],
     ]);
+  });
+
+  const LA_GOGOPASS_FILTER = {
+    market: 'TH',
+    disabled: { $ne: true },
+    anonymized_at: null,
+    country: { $in: ['LA'] },
+    membership_tier: { $in: ['gogopass'] },
+  };
+  const LA_GOGOPASS = { countries: ['la'], membership_tiers: ['gogopass'] };
+
+  const preferenceLookup = (field: string) => ({
+    $lookup: {
+      from: 'notificationpreferences',
+      let: { userId: '$_id' },
+      pipeline: [
+        {
+          $match: {
+            $expr: {
+              $and: [
+                { $eq: ['$user_id', '$$userId'] },
+                { $eq: [`$${field}`, true] },
+              ],
+            },
+          },
+        },
+        { $limit: 1 },
+      ],
+      as: 'pref',
+    },
+  });
+
+  const reachPipeline = (inboxPromo?: Record<string, unknown>[]) => [
+    { $match: LA_GOGOPASS_FILTER },
+    {
+      $facet: {
+        push: [
+          preferenceLookup('push_enabled'),
+          { $match: { 'pref.0': { $exists: true } } },
+          {
+            $lookup: {
+              from: 'pushdevices',
+              let: { userId: '$_id' },
+              pipeline: [
+                { $match: { $expr: { $eq: ['$user_id', '$$userId'] } } },
+                { $limit: 1 },
+              ],
+              as: 'pushDevice',
+            },
+          },
+          { $match: { 'pushDevice.0': { $exists: true } } },
+          { $count: 'count' },
+        ],
+        email: [
+          {
+            $match: {
+              email: { $type: 'string', $nin: [''] },
+              email_verified: true,
+            },
+          },
+          preferenceLookup('email_enabled'),
+          { $match: { 'pref.0': { $exists: true } } },
+          { $count: 'count' },
+        ],
+        ...(inboxPromo ? { inbox_promo: inboxPromo } : {}),
+      },
+    },
+  ];
+
+  const promoFacet = (consent: boolean) => [
+    {
+      $lookup: {
+        from: 'notificationpreferences',
+        let: { userId: '$_id' },
+        pipeline: [
+          {
+            $match: {
+              $expr: {
+                $and: [
+                  { $eq: ['$user_id', '$$userId'] },
+                  { $eq: ['$marketing_in_app_enabled', consent] },
+                ],
+              },
+            },
+          },
+          { $limit: 1 },
+        ],
+        as: 'promoPref',
+      },
+    },
+    { $match: { 'promoPref.0': { $exists: true } } },
+    { $count: 'count' },
+  ];
+
+  it('countAudience sends countDocuments(the audience filter), keys in order (#6400 Part 24c)', async () => {
+    const model = { countDocuments: jest.fn(() => Promise.resolve(7)) };
+    await expect(
+      new MongoCampaignMemberReadAdapter(model as never).countAudience({
+        market: 'TH',
+        audience: LA_GOGOPASS,
+      }),
+    ).resolves.toBe(7);
+    expect(model.countDocuments).toHaveBeenCalledTimes(1);
+    const [filter] = model.countDocuments.mock.calls[0] as unknown as [
+      Record<string, unknown>,
+    ];
+    expect(Object.keys(filter)).toEqual([
+      'market',
+      'disabled',
+      'anonymized_at',
+      'country',
+      'membership_tier',
+    ]);
+    expect(filter).toEqual(LA_GOGOPASS_FILTER);
+  });
+
+  it('countReachable sends the reach aggregation with no inbox_promo facet for a campaign that is not promotional (#6400 Part 24c)', async () => {
+    const model = {
+      aggregate: jest.fn(() =>
+        Promise.resolve([{ push: [{ count: 3 }], email: [{ count: 2 }] }]),
+      ),
+    };
+    await expect(
+      new MongoCampaignMemberReadAdapter(model as never).countReachable({
+        market: 'TH',
+        audience: LA_GOGOPASS,
+        promotional: false,
+        optOut: true,
+      }),
+    ).resolves.toEqual({ push: 3, email: 2, inboxPromo: 0 });
+    expect(model.aggregate).toHaveBeenCalledTimes(1);
+    expect(model.aggregate.mock.calls[0]).toEqual([reachPipeline()]);
+  });
+
+  it.each([
+    ['opt_in', false, true],
+    ['opt_out', true, false],
+  ])(
+    'countReachable sends the inbox_promo facet on marketing_in_app_enabled %s (#6400 Part 24c)',
+    async (_mode, optOut, consent) => {
+      const model = {
+        aggregate: jest.fn(() =>
+          Promise.resolve([
+            { push: [], email: [], inbox_promo: [{ count: 4 }] },
+          ]),
+        ),
+      };
+      await expect(
+        new MongoCampaignMemberReadAdapter(model as never).countReachable({
+          market: 'TH',
+          audience: LA_GOGOPASS,
+          promotional: true,
+          optOut,
+        }),
+      ).resolves.toEqual({ push: 0, email: 0, inboxPromo: 4 });
+      expect(model.aggregate.mock.calls[0]).toEqual([
+        reachPipeline(promoFacet(consent)),
+      ]);
+    },
+  );
+
+  it('countReachable answers zeros when the store answers no facet (#6400 Part 24c)', async () => {
+    const model = { aggregate: jest.fn(() => Promise.resolve([])) };
+    await expect(
+      new MongoCampaignMemberReadAdapter(model as never).countReachable({
+        market: 'TH',
+        audience: undefined,
+        promotional: true,
+        optOut: false,
+      }),
+    ).resolves.toEqual({ push: 0, email: 0, inboxPromo: 0 });
+  });
+
+  it('listDeliverableEmailPage sends the deliverable email aggregation, the cursor last in its $match (#6400 Part 24c)', async () => {
+    const model = { aggregate: jest.fn(() => Promise.resolve([])) };
+    await new MongoCampaignMemberReadAdapter(
+      model as never,
+    ).listDeliverableEmailPage({
+      market: 'TH',
+      audience: LA_GOGOPASS,
+      cursorAfter: MEMBER.toHexString(),
+      limit: 51,
+    });
+    expect(model.aggregate).toHaveBeenCalledTimes(1);
+    const [[pipeline]] = model.aggregate.mock.calls as unknown as [
+      [Array<Record<string, Record<string, unknown>>>],
+    ];
+    expect(Object.keys(pipeline[0].$match)).toEqual([
+      'market',
+      'disabled',
+      'anonymized_at',
+      'country',
+      'membership_tier',
+      'email',
+      'email_verified',
+      '_id',
+    ]);
+    expect(pipeline).toEqual([
+      {
+        $match: {
+          ...LA_GOGOPASS_FILTER,
+          email: { $type: 'string', $nin: [''] },
+          email_verified: true,
+          _id: { $gt: MEMBER },
+        },
+      },
+      {
+        $lookup: {
+          from: 'notificationpreferences',
+          let: { userId: '$_id' },
+          pipeline: [
+            {
+              $match: {
+                $expr: {
+                  $and: [
+                    { $eq: ['$user_id', '$$userId'] },
+                    { $eq: ['$email_enabled', true] },
+                  ],
+                },
+              },
+            },
+            { $limit: 1 },
+          ],
+          as: 'emailPreference',
+        },
+      },
+      { $match: { 'emailPreference.0': { $exists: true } } },
+      { $sort: { _id: 1 } },
+      { $limit: 51 },
+      {
+        $project: {
+          email: 1,
+          market: 1,
+          country: 1,
+          membership_tier: 1,
+        },
+      },
+    ]);
+  });
+
+  it('listDeliverableEmailPage sends no _id clause for a cursor that is not an ObjectId (#6400 Part 24c)', async () => {
+    const model = { aggregate: jest.fn(() => Promise.resolve([])) };
+    await new MongoCampaignMemberReadAdapter(
+      model as never,
+    ).listDeliverableEmailPage({
+      market: 'TH',
+      audience: undefined,
+      cursorAfter: 'not-an-id',
+      limit: 51,
+    });
+    const [[pipeline]] = model.aggregate.mock.calls as unknown as [
+      [Array<Record<string, unknown>>],
+    ];
+    expect(pipeline[0]).toEqual({
+      $match: {
+        market: 'TH',
+        disabled: { $ne: true },
+        anonymized_at: null,
+        email: { $type: 'string', $nin: [''] },
+        email_verified: true,
+      },
+    });
   });
 
   it('listEmailMembersPage answers a zero total and no rows when the store answers no facet', async () => {

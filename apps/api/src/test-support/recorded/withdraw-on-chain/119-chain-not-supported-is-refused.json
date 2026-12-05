@@ -1,0 +1,51 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/signature",
+    "body": {
+      "userid": "64054a000000000000000001",
+      "userAddress": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+      "totalCashbackAmount": "12.5",
+      "conversionIdHashes": [
+        "1001",
+        "1002"
+      ],
+      "expireAt": "4098409440",
+      "chain": 1
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "128",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"80-gLgMaA8AJu7BEldyBmoYDkbbP28\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Unsupported withdrawal chain.",
+      "timestamp": "2099-11-15T06:59:00.000Z",
+      "path": "/withdraw/signature"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64054a000000000000000001\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/signature -> 400: Unsupported withdrawal chain.",
+          "BadRequestException: Unsupported withdrawal chain."
+        ]
+      }
+    ],
+    "balanceGate": [],
+    "chain": [],
+    "outside": []
+  }
+}

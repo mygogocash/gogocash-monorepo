@@ -8,6 +8,7 @@ import {
   type SeedRow,
   type StoredRow,
 } from './admin-money-operations.port.contract';
+import { describeAdminMoneyOperationsJournalSwitch } from './testing/admin-money-operations-journal-switch.scenarios';
 import { FakeAdminMoneyOperationsStore } from './testing/fake-admin-money-operations-models';
 
 /**
@@ -50,7 +51,7 @@ const asHex = (rows: Record<string, unknown>[]): StoredRow[] =>
     )
     .sort((a, b) => a._id.localeCompare(b._id));
 
-describeAdminMoneyOperationsPortContract('in-memory models', () => ({
+const harness = () => ({
   port: () => adapterOn(store),
   brokenPort: () => adapterOn(broken),
   reset: () => store.reset(),
@@ -67,7 +68,12 @@ describeAdminMoneyOperationsPortContract('in-memory models', () => ({
     previews: store.previewModel.indexShapes(),
   }),
   isStoreDuplicate: isMongoDuplicateKey,
-}));
+});
+
+describeAdminMoneyOperationsPortContract('in-memory models', harness);
+
+// #6405 Part 4a: the service's own journal and preview calls, on the same store.
+describeAdminMoneyOperationsJournalSwitch('in-memory models', harness);
 
 /**
  * Outside a run, a write keeps the store's own error: the port rejects with

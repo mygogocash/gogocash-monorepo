@@ -9,6 +9,7 @@ import {
   MongoAdminMoneyOperationsAdapter,
 } from './admin-money-operations.mongo.adapter';
 import { AdminMoneyOperationsPort } from './admin-money-operations.port';
+import { AdminMoneyOperationsService } from './admin-money-operations.service';
 import {
   AdminMoneyOperation,
   AdminMoneyOperationPreview,
@@ -16,9 +17,9 @@ import {
 
 /**
  * #6405 Part 3: AdminModule provides the money-operation journal port on
- * MongoDB. Nothing injects it until Part 4 moves AdminMoneyOperationsService
- * onto it, and CI boots no Nest app against a database, so the wiring is
- * pinned here.
+ * MongoDB, and since Part 4a AdminMoneyOperationsService injects it in place
+ * of the run and preview models. CI boots no Nest app against a database, so
+ * the wiring is pinned here.
  */
 describe('AdminMoneyOperationsPort wiring (#6405 Part 3)', () => {
   const metadata = (key: string): unknown[] =>
@@ -32,6 +33,25 @@ describe('AdminMoneyOperationsPort wiring (#6405 Part 3)', () => {
       provide: AdminMoneyOperationsPort,
       useClass: MongoAdminMoneyOperationsAdapter,
     });
+  });
+
+  it('injects the port into AdminMoneyOperationsService as its first argument, and neither journal model', () => {
+    const paramTypes = Reflect.getMetadata(
+      'design:paramtypes',
+      AdminMoneyOperationsService,
+    ) as unknown[];
+    const injectedTokens = (
+      (Reflect.getMetadata('self:paramtypes', AdminMoneyOperationsService) ??
+        []) as { param: unknown }[]
+    ).map((entry) => entry.param);
+
+    expect(paramTypes[0]).toBe(AdminMoneyOperationsPort);
+    expect(injectedTokens).not.toContain(
+      getModelToken(AdminMoneyOperation.name),
+    );
+    expect(injectedTokens).not.toContain(
+      getModelToken(AdminMoneyOperationPreview.name),
+    );
   });
 
   it('registers the two models the adapter injects', () => {

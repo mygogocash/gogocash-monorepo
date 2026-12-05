@@ -1,8 +1,8 @@
 {
   "file": "brand/brand.service.ts",
   "module": "brand",
-  "calls": 83,
-  "inTransaction": 20,
+  "calls": 77,
+  "inTransaction": 17,
   "moved": false,
   "locked": true,
   "models": [
@@ -13,8 +13,8 @@
     },
     {
       "model": "Brand",
-      "calls": 30,
-      "passingSession": 8
+      "calls": 24,
+      "passingSession": 5
     },
     {
       "model": "BrandRoute",

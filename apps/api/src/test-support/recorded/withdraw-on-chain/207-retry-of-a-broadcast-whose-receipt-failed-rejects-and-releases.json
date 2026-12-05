@@ -1,0 +1,274 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw",
+    "headers": {
+      "idempotency-key": "recorded-key-broadcast"
+    },
+    "body": {
+      "conversion_ids": [
+        3001
+      ],
+      "amount_net": 5,
+      "chain": 42220,
+      "currency": "USDT"
+    }
+  },
+  "response": {
+    "status": 502,
+    "headers": {
+      "content-length": "205",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"cd-LPsyhPaqZ5NMlIaSmLsSA/aNgxo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 502,
+      "message": "We couldn't complete your withdrawal right now. No funds were moved — please try again shortly or contact support.",
+      "timestamp": "2099-11-15T08:27:00.000Z",
+      "path": "/withdraw"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64054a00000000000000000f\"}},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"idempotency_key\":{\"$eq\":\"recorded-key-broadcast\",\"$type\":\"string\"},\"user_id\":{\"$oid\":\"64054a00000000000000000f\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64054a00000000000000000f\"},\"authorization_slot_active\":true,\"authorization_state\":{\"$in\":[\"issued\",\"expired_unverified\",\"executed_unclaimed\"]},\"status\":\"pending\"},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify users {\"findAndModify\":\"users\",\"query\":{\"_id\":{\"$oid\":\"64054a00000000000000000f\"},\"wallet_frozen\":{\"$ne\":true},\"merged_into_user_id\":null},\"remove\":false,\"new\":false,\"upsert\":false,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T08:27:00.000Z\"}},\"$inc\":{\"withdraw_lock_seq\":1}},\"autocommit\":false,\"startTransaction\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64054a00000000000000000f\"},\"idempotency_key\":{\"$eq\":\"recorded-key-broadcast\",\"$type\":\"string\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "commitTransaction",
+      "findAndModify withdraws {\"findAndModify\":\"withdraws\",\"query\":{\"_id\":{\"$oid\":\"64054b00000000000000009a\"},\"status\":\"pending\",\"tx_hash_record\":{\"$in\":[\"\",null]},\"chain_record_state\":{\"$in\":[\"processing\",\"broadcast\"]}},\"remove\":false,\"new\":true,\"upsert\":false,\"fields\":{\"return_reason\":0,\"return_evidence_file\":0},\"update\":{\"$unset\":{\"chain_record_lease_until\":1,\"chain_record_lease_owner\":1},\"$set\":{\"status\":\"rejected\",\"chain_record_state\":\"failed\",\"flag_reason\":\"on_chain_record_failed\",\"updatedAt\":{\"$date\":\"2099-11-15T08:27:00.000Z\"}}},\"autocommit\":false,\"startTransaction\":true}",
+      "update withdraws {\"update\":\"withdraws\",\"updates\":[{\"q\":{\"parent_withdraw_id\":{\"$oid\":\"64054b00000000000000009a\"},\"status\":\"pending\"},\"u\":{\"$set\":{\"status\":\"rejected\",\"flag_reason\":\"on_chain_record_failed\",\"updatedAt\":{\"$date\":\"2099-11-15T08:27:00.000Z\"}}},\"multi\":true}],\"ordered\":true,\"autocommit\":false}",
+      "findAndModify gogopass_benefit_redemptions {\"findAndModify\":\"gogopass_benefit_redemptions\",\"query\":{\"benefit_key\":\"withdraw_fee_waiver_v1\",\"withdraw_id\":{\"$oid\":\"64054b00000000000000009a\"}},\"remove\":true,\"new\":false,\"upsert\":false,\"autocommit\":false}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T08:27:00.000Z\"},\"actor_type\":\"system\",\"actor_id\":\"withdraw-chain-rollback\",\"actor_label\":\"withdraw-chain-rollback\",\"action\":\"withdraw.gogopass_benefit.released\",\"entity_type\":\"gogopass_benefit_redemption\",\"entity_id\":\"64054d000000000000000001\",\"summary\":\"Released GoGoPass benefit after definitive chain-record failure\",\"metadata\":{\"benefit_key\":\"withdraw_fee_waiver_v1\",\"reason\":\"on_chain_record_failed\",\"withdraw_id\":\"64054b00000000000000009a\"},\"_id\":{\"$oid\":\"f448d7540305060402000001\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}",
+      "commitTransaction"
+    ],
+    "rows": {
+      "users": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64054a00000000000000000f"
+            },
+            "createdAt": {
+              "$date": "2099-01-01T05:00:00.000Z"
+            },
+            "email": "member.15@example.invalid",
+            "id_firebase": "synthetic-firebase-uid-15",
+            "market": "TH",
+            "updatedAt": {
+              "$date": "2099-11-15T08:27:00.000Z"
+            },
+            "username": "Synthetic Member 15",
+            "withdraw_lock_seq": 1
+          }
+        }
+      ],
+      "withdraws": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64054b00000000000000009a"
+            },
+            "account_name": "",
+            "account_number": "",
+            "address": "",
+            "amount_net": 5,
+            "amount_total": 5,
+            "bank_name": "",
+            "chain_record_attempts": 1,
+            "chain_record_broadcast_at": {
+              "$date": "2099-11-10T05:05:00.000Z"
+            },
+            "chain_record_broadcast_hash": "0xd4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4",
+            "chain_record_chain_id": 42220,
+            "chain_record_state": "failed",
+            "conversion_id": [
+              3001
+            ],
+            "createdAt": {
+              "$date": "2099-11-10T05:00:00.000Z"
+            },
+            "currency": "USDT",
+            "flag_reason": "on_chain_record_failed",
+            "idempotency_effect_hash": "a7f8db378d21e5fc1b558cb77c3567b0abdd337ce986e3d2742cc8cfec28cbd7",
+            "idempotency_key": "recorded-key-broadcast",
+            "market": "TH",
+            "method": "on_chain",
+            "mycashback_companion_amount": 2,
+            "mycashback_id": [],
+            "percent_fee": 0,
+            "rate": 0,
+            "status": "rejected",
+            "tx_hash": "",
+            "tx_hash_record": "",
+            "updatedAt": {
+              "$date": "2099-11-15T08:27:00.000Z"
+            },
+            "user_id": {
+              "$oid": "64054a00000000000000000f"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64054b00000000000000009b"
+            },
+            "account_name": "",
+            "account_number": "",
+            "address": "",
+            "amount_net": 2,
+            "amount_total": 2,
+            "bank_name": "",
+            "conversion_id": [],
+            "createdAt": {
+              "$date": "2099-11-10T05:00:00.000Z"
+            },
+            "currency": "USDT",
+            "flag_reason": "on_chain_record_failed",
+            "market": "TH",
+            "method": "on_chain",
+            "mycashback_id": [
+              {
+                "$oid": "64054e000000000000000001"
+              }
+            ],
+            "parent_withdraw_id": {
+              "$oid": "64054b00000000000000009a"
+            },
+            "percent_fee": 0,
+            "rate": 0,
+            "status": "rejected",
+            "tx_hash": "",
+            "tx_hash_record": "",
+            "updatedAt": {
+              "$date": "2099-11-15T08:27:00.000Z"
+            },
+            "user_id": {
+              "$oid": "64054a00000000000000000f"
+            }
+          }
+        }
+      ],
+      "gogopass_benefit_redemptions": [
+        {
+          "op": "deleted",
+          "row": {
+            "_id": {
+              "$oid": "64054d000000000000000001"
+            },
+            "base_fee": 0.5,
+            "benefit_key": "withdraw_fee_waiver_v1",
+            "createdAt": {
+              "$date": "2099-11-10T05:00:00.000Z"
+            },
+            "discount_amount": 0.5,
+            "final_fee": 0,
+            "membership_id": {
+              "$oid": "64054d000000000000000002"
+            },
+            "period_end": {
+              "$date": "2099-12-01T00:00:00.000Z"
+            },
+            "period_start": {
+              "$date": "2099-11-01T00:00:00.000Z"
+            },
+            "policy_version": "gogopass-v1",
+            "slot": 1,
+            "updatedAt": {
+              "$date": "2099-11-10T05:00:00.000Z"
+            },
+            "user_id": {
+              "$oid": "64054a00000000000000000f"
+            },
+            "withdraw_id": {
+              "$oid": "64054b00000000000000009a"
+            }
+          }
+        }
+      ]
+    },
+    "admin_activity_events": [
+      {
+        "occurred_at": "2099-11-15T08:27:00.000Z",
+        "actor_type": "system",
+        "actor_id": "withdraw-chain-rollback",
+        "actor_label": "withdraw-chain-rollback",
+        "action": "withdraw.gogopass_benefit.released",
+        "entity_type": "gogopass_benefit_redemption",
+        "entity_id": "64054d000000000000000001",
+        "summary": "Released GoGoPass benefit after definitive chain-record failure",
+        "metadata": {
+          "benefit_key": "withdraw_fee_waiver_v1",
+          "reason": "on_chain_record_failed",
+          "withdraw_id": "64054b00000000000000009a"
+        }
+      }
+    ],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw -> 502: We couldn't complete your withdrawal right now. No funds were moved — please try again shortly or contact support.",
+          "HttpException: We couldn't complete your withdrawal right now. No funds were moved — please try again shortly or contact support."
+        ]
+      }
+    ],
+    "balanceGate": [
+      [
+        "checkWithdraw",
+        "64054a00000000000000000f",
+        {
+          "scope": {
+            "kind": "hq"
+          },
+          "countrySet": "all"
+        },
+        [
+          "warmInto"
+        ]
+      ]
+    ],
+    "chain": [
+      [
+        "getChainRecordReceiptState",
+        42220,
+        "0xd4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4"
+      ]
+    ],
+    "outside": [
+      [
+        "AnalyticsService.capture",
+        "withdraw_failed",
+        {
+          "userId": "64054a00000000000000000f",
+          "platform": "api"
+        },
+        {
+          "failure_reason": "on_chain_record_failed",
+          "amount_band": "0-100",
+          "withdrawal_id_hash": "<hash>"
+        }
+      ],
+      [
+        "NotificationService.dispatch",
+        {
+          "userId": "64054a00000000000000000f",
+          "event": "withdrawal.rejected",
+          "occurrenceId": "64054b00000000000000009a",
+          "vars": {
+            "amount": "5.00",
+            "currency": "USDT",
+            "method": "on_chain",
+            "reference": "64054b00000000000000009a",
+            "reason": "the payout could not be recorded on-chain"
+          }
+        }
+      ]
+    ]
+  }
+}

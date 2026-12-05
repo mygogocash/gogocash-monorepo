@@ -13,7 +13,7 @@ import type { CampaignMemberReadPort } from './campaign-member-read.port';
 export interface CampaignMemberReadContractHarness {
   /** A port over the stores the suite empties before each test. */
   port(): CampaignMemberReadPort;
-  /** Empties the members and the notification preferences. */
+  /** Empties the members, the notification preferences and the push devices. */
   reset(): Promise<void>;
   /** Stores members exactly as given, outside the port, with no schema default. */
   storeMembers(
@@ -21,6 +21,8 @@ export interface CampaignMemberReadContractHarness {
   ): Promise<void>;
   /** Stores notification preference rows exactly as given. */
   storePreferences(...rows: Array<Record<string, unknown>>): Promise<void>;
+  /** Stores push device rows exactly as given (#6400 Part 24c). */
+  storePushDevices(...rows: Array<Record<string, unknown>>): Promise<void>;
   /** A port whose database fails every read. */
   brokenPort(): CampaignMemberReadPort;
   /** True for the error the broken port's store raises. */
@@ -80,6 +82,19 @@ function emailOptIn(
     push_enabled: true,
     ...overrides,
   };
+}
+
+/** A preference row of a member with exactly the given switches. */
+function preference(
+  memberId: Types.ObjectId,
+  switches: Record<string, unknown>,
+): Record<string, unknown> {
+  return { _id: new Types.ObjectId(), user_id: memberId, ...switches };
+}
+
+/** A registered push device of a member. */
+function device(memberId: Types.ObjectId): Record<string, unknown> {
+  return { _id: new Types.ObjectId(), user_id: memberId, platform: 'ios' };
 }
 
 /** The row an admin list page holds for a fixture member. */
@@ -419,6 +434,389 @@ export function describeCampaignMemberReadPortContract(
         await h.storePreferences(emailOptIn(M1));
         await expectStoreDown(h, (port) =>
           port.listEmailMembersPage({ market: 'TH', skip: 0, limit: 50 }),
+        );
+      });
+    });
+
+    describe('countAudience (#6400 Part 24c)', () => {
+      it("countAudience counts the market's live members, and no one else", async () => {
+        await h.storeMembers(
+          member(M3),
+          member(M1, { disabled: false }),
+          member(M2, { disabled: null }),
+          member(M4, { disabled: true }),
+          member(M5, { anonymized_at: AT }),
+          member(OTHER, { market: 'VN' }),
+        );
+        await expect(
+          h.port().countAudience({ market: 'TH', audience: undefined }),
+        ).resolves.toBe(3);
+      });
+
+      it("countAudience keeps only the audience's countries and tiers when it names them", async () => {
+        await h.storeMembers(
+          member(M1, { country: 'LA', membership_tier: 'gogopass' }),
+          member(M2, { country: 'LA', membership_tier: 'basic' }),
+          member(M3, { country: 'TH', membership_tier: 'gogopass' }),
+          member(M4, { membership_tier: 'gogopass', country: undefined }),
+          member(M5, { country: 'LA', membership_tier: 'gogopass' }),
+        );
+        await expect(
+          h.port().countAudience({
+            market: 'TH',
+            audience: { countries: ['la'], membership_tiers: ['gogopass'] },
+          }),
+        ).resolves.toBe(2);
+        await expect(
+          h.port().countAudience({
+            market: 'TH',
+            audience: { countries: [], membership_tiers: ['basic'] },
+          }),
+        ).resolves.toBe(1);
+      });
+
+      it('countAudience answers 0 for an audience no member is in', async () => {
+        await h.storeMembers(member(M1, { market: 'VN' }));
+        await expect(
+          h.port().countAudience({ market: 'TH', audience: undefined }),
+        ).resolves.toBe(0);
+      });
+
+      it('countAudience throws the store failure, and never answers 0 for it', async () => {
+        await h.storeMembers(member(M1));
+        await expectStoreDown(h, (port) =>
+          port.countAudience({ market: 'TH', audience: undefined }),
+        );
+      });
+    });
+
+    describe('countReachable (#6400 Part 24c)', () => {
+      const reach = (
+        overrides: Partial<{
+          market: string;
+          audience: { countries?: string[]; membership_tiers?: string[] };
+          promotional: boolean;
+          optOut: boolean;
+        }> = {},
+      ) =>
+        h.port().countReachable({
+          market: 'TH',
+          audience: undefined,
+          promotional: false,
+          optOut: false,
+          ...overrides,
+        });
+
+      it('countReachable counts push reach only for a member with a push opt-in and a device, once however many devices', async () => {
+        await h.storeMembers(
+          member(M1),
+          member(M2),
+          member(M3),
+          member(M4),
+          member(M5),
+        );
+        await h.storePreferences(
+          preference(M1, { push_enabled: true }),
+          // Opted in, no device.
+          preference(M2, { push_enabled: true }),
+          // A device, opted out.
+          preference(M3, { push_enabled: false }),
+          // A device and an opt-in that is not the boolean true.
+          preference(M5, { push_enabled: 'true' }),
+        );
+        await h.storePushDevices(
+          device(M1),
+          device(M1),
+          device(M3),
+          // A device and no preference row at all.
+          device(M4),
+          device(M5),
+          // A device of nobody stored reaches no one.
+          device(ABSENT),
+        );
+        await expect(reach()).resolves.toEqual({
+          push: 1,
+          email: 0,
+          inboxPromo: 0,
+        });
+      });
+
+      it('countReachable counts email reach only for a deliverable member with an email opt-in', async () => {
+        await h.storeMembers(
+          member(M1),
+          member(M2, { email_verified: false }),
+          member(M3, { email: '' }),
+          member(M4),
+          member(M5),
+          member(OTHER, { email: 42 }),
+        );
+        await h.storePreferences(
+          preference(M1, { email_enabled: true }),
+          preference(M2, { email_enabled: true }),
+          preference(M3, { email_enabled: true }),
+          preference(M4, { email_enabled: false }),
+          // No preference row for M5.
+          preference(OTHER, { email_enabled: true }),
+        );
+        await h.storePushDevices(device(M1));
+        await expect(reach()).resolves.toEqual({
+          push: 0,
+          email: 1,
+          inboxPromo: 0,
+        });
+      });
+
+      it('countReachable counts a member with several matching preference rows once', async () => {
+        await h.storeMembers(member(M1), member(M2));
+        await h.storePreferences(
+          preference(M1, { push_enabled: true, email_enabled: true }),
+          preference(M1, { push_enabled: true, email_enabled: true }),
+          preference(M2, { push_enabled: false, email_enabled: false }),
+          preference(M2, { push_enabled: true, email_enabled: true }),
+        );
+        await h.storePushDevices(device(M1), device(M2));
+        await expect(reach()).resolves.toEqual({
+          push: 2,
+          email: 2,
+          inboxPromo: 0,
+        });
+      });
+
+      it('countReachable reaches only the audience: another market, a disabled or erased member and one outside its countries and tiers are not counted', async () => {
+        const allOn = {
+          push_enabled: true,
+          email_enabled: true,
+          marketing_in_app_enabled: true,
+        };
+        await h.storeMembers(
+          member(M1, { country: 'LA' }),
+          member(M2, { country: 'LA', market: 'VN' }),
+          member(M3, { country: 'LA', disabled: true }),
+          member(M4, { country: 'LA', anonymized_at: AT }),
+          member(M5, { country: 'TH' }),
+          member(OTHER, { country: 'LA', membership_tier: 'basic' }),
+        );
+        const everyone = [M1, M2, M3, M4, M5, OTHER];
+        await h.storePreferences(
+          ...everyone.map((each) => preference(each, allOn)),
+        );
+        await h.storePushDevices(...everyone.map((each) => device(each)));
+        await expect(
+          reach({
+            audience: { countries: ['la'], membership_tiers: ['gogopass'] },
+            promotional: true,
+          }),
+        ).resolves.toEqual({ push: 1, email: 1, inboxPromo: 1 });
+      });
+
+      it('countReachable counts, for a promotional campaign in opt_in mode, the members whose inbox consent said yes', async () => {
+        await h.storeMembers(member(M1), member(M2), member(M3), member(M4));
+        await h.storePreferences(
+          preference(M1, { marketing_in_app_enabled: true }),
+          preference(M2, { marketing_in_app_enabled: false }),
+          preference(M4, { marketing_in_app_enabled: 'true' }),
+        );
+        await expect(
+          reach({ promotional: true, optOut: false }),
+        ).resolves.toEqual({ push: 0, email: 0, inboxPromo: 1 });
+      });
+
+      it('countReachable counts, for a promotional campaign in opt_out mode, the members whose inbox consent said no', async () => {
+        await h.storeMembers(
+          member(M1),
+          member(M2),
+          member(M3),
+          member(M4),
+          member(M5),
+        );
+        await h.storePreferences(
+          preference(M1, { marketing_in_app_enabled: true }),
+          preference(M2, { marketing_in_app_enabled: false }),
+          preference(M4, { marketing_in_app_enabled: null }),
+          preference(M5, { marketing_in_app_enabled: false }),
+          preference(M5, { marketing_in_app_enabled: false }),
+        );
+        await expect(
+          reach({ promotional: true, optOut: true }),
+        ).resolves.toEqual({ push: 0, email: 0, inboxPromo: 2 });
+      });
+
+      it('countReachable answers inboxPromo 0 for a campaign that is not promotional, whatever the consents', async () => {
+        await h.storeMembers(member(M1), member(M2));
+        await h.storePreferences(
+          preference(M1, { marketing_in_app_enabled: true }),
+          preference(M2, { marketing_in_app_enabled: false }),
+        );
+        await expect(
+          reach({ promotional: false, optOut: false }),
+        ).resolves.toEqual({ push: 0, email: 0, inboxPromo: 0 });
+        await expect(
+          reach({ promotional: false, optOut: true }),
+        ).resolves.toEqual({ push: 0, email: 0, inboxPromo: 0 });
+      });
+
+      it('countReachable answers zeros for an audience no member is in', async () => {
+        await h.storeMembers(member(M1, { market: 'VN' }));
+        await h.storePreferences(
+          preference(M1, {
+            push_enabled: true,
+            email_enabled: true,
+            marketing_in_app_enabled: true,
+          }),
+        );
+        await h.storePushDevices(device(M1));
+        await expect(reach({ promotional: true })).resolves.toEqual({
+          push: 0,
+          email: 0,
+          inboxPromo: 0,
+        });
+      });
+
+      it('countReachable throws the store failure, and never answers zeros for it', async () => {
+        await h.storeMembers(member(M1));
+        await expectStoreDown(h, (port) =>
+          port.countReachable({
+            market: 'TH',
+            audience: undefined,
+            promotional: true,
+            optOut: false,
+          }),
+        );
+      });
+    });
+
+    describe('listDeliverableEmailPage (#6400 Part 24c)', () => {
+      const emails = (
+        overrides: Partial<{
+          audience: { countries?: string[]; membership_tiers?: string[] };
+          cursorAfter: string;
+          limit: number;
+        }> = {},
+      ) =>
+        h.port().listDeliverableEmailPage({
+          market: 'TH',
+          audience: undefined,
+          limit: 51,
+          ...overrides,
+        });
+
+      it("listDeliverableEmailPage answers the audience's reachable members by ascending id, each row its id, email, market, country and tier, and no other field", async () => {
+        await h.storeMembers(
+          member(M3),
+          member(M1),
+          member(M2, { country: undefined, membership_tier: undefined }),
+        );
+        await h.storePreferences(
+          emailOptIn(M1),
+          emailOptIn(M2),
+          emailOptIn(M3),
+        );
+        const rows = await emails();
+        expectPlainRow(rows);
+        expect(rows).toEqual([
+          listRow(M1),
+          { _id: M2, email: 'member-02@example.test', market: 'TH' },
+          listRow(M3),
+        ]);
+      });
+
+      it('listDeliverableEmailPage leaves out a member who is not deliverable, not opted in to email or not in the audience', async () => {
+        const OUT = [M2, M3, M4, M5, OTHER, ABSENT].concat(
+          ['b0', 'b1', 'b2', 'b3'].map(id),
+        );
+        await h.storeMembers(
+          member(M1),
+          member(OUT[0], { email_verified: false }),
+          member(OUT[1], { email: '' }),
+          member(OUT[2], { email: 42 }),
+          member(OUT[3], { email: undefined }),
+          member(OUT[4], { disabled: true }),
+          member(OUT[5], { anonymized_at: AT }),
+          member(OUT[6], { market: 'VN' }),
+          // No preference row for OUT[7].
+          member(OUT[7]),
+          member(OUT[8]),
+          member(OUT[9]),
+        );
+        await h.storePreferences(
+          emailOptIn(M1),
+          ...OUT.slice(0, 7).map((each) => emailOptIn(each)),
+          emailOptIn(OUT[8], { email_enabled: false }),
+          emailOptIn(OUT[9], { email_enabled: 'true' }),
+        );
+        await expect(emails()).resolves.toEqual([listRow(M1)]);
+      });
+
+      it('listDeliverableEmailPage lists a member with several preference rows once, when one opts in', async () => {
+        await h.storeMembers(member(M1), member(M2));
+        await h.storePreferences(
+          emailOptIn(M1),
+          emailOptIn(M1),
+          emailOptIn(M2, { email_enabled: false }),
+          emailOptIn(M2),
+        );
+        await expect(emails()).resolves.toEqual([listRow(M1), listRow(M2)]);
+      });
+
+      it('listDeliverableEmailPage answers at most limit rows, the lowest ids first', async () => {
+        const all = [M5, M4, M3, M2, M1];
+        await h.storeMembers(...all.map((each) => member(each)));
+        await h.storePreferences(...all.map((each) => emailOptIn(each)));
+        await expect(emails({ limit: 2 })).resolves.toEqual([
+          listRow(M1),
+          listRow(M2),
+        ]);
+      });
+
+      it('listDeliverableEmailPage reads only the rows after the cursor', async () => {
+        const all = [M1, M2, M3, M4];
+        await h.storeMembers(...all.map((each) => member(each)));
+        await h.storePreferences(...all.map((each) => emailOptIn(each)));
+        await expect(
+          emails({ cursorAfter: M2.toHexString(), limit: 51 }),
+        ).resolves.toEqual([listRow(M3), listRow(M4)]);
+      });
+
+      it('listDeliverableEmailPage reads from the start for a cursor that is not an ObjectId', async () => {
+        await h.storeMembers(member(M1), member(M2));
+        await h.storePreferences(emailOptIn(M1), emailOptIn(M2));
+        await expect(emails({ cursorAfter: 'not-an-id' })).resolves.toEqual([
+          listRow(M1),
+          listRow(M2),
+        ]);
+        await expect(emails({ cursorAfter: '' })).resolves.toEqual([
+          listRow(M1),
+          listRow(M2),
+        ]);
+      });
+
+      it("listDeliverableEmailPage keeps only the audience's countries and tiers when it names them", async () => {
+        await h.storeMembers(
+          member(M1, { country: 'LA' }),
+          member(M2, { country: 'LA', membership_tier: 'basic' }),
+          member(M3),
+        );
+        await h.storePreferences(
+          emailOptIn(M1),
+          emailOptIn(M2),
+          emailOptIn(M3),
+        );
+        await expect(
+          emails({
+            audience: { countries: ['la'], membership_tiers: ['gogopass'] },
+          }),
+        ).resolves.toEqual([listRow(M1, { country: 'LA' })]);
+      });
+
+      it('listDeliverableEmailPage throws the store failure, where the healthy port answers the same call', async () => {
+        await h.storeMembers(member(M1));
+        await h.storePreferences(emailOptIn(M1));
+        await expectStoreDown(h, (port) =>
+          port.listDeliverableEmailPage({
+            market: 'TH',
+            audience: undefined,
+            limit: 51,
+          }),
         );
       });
     });

@@ -198,6 +198,7 @@ import { AdminGoGoPassController } from './gogopass/admin-gogopass.controller';
 import { ADMIN_GOGOPASS_PORT_PROVIDER } from './gogopass/admin-gogopass.mongo.adapter';
 import { AdminGoGoPassService } from './gogopass/admin-gogopass.service';
 import { MemberMergeController } from './member-merge/member-merge.controller';
+import { MEMBER_MERGE_PORT_PROVIDER } from './member-merge/member-merge.mongo.adapter';
 import { MemberMergePreviewService } from './member-merge/member-merge-preview.service';
 import { MemberMergeLateSweepCron } from './member-merge/member-merge-late-sweep.cron';
 import {
@@ -834,6 +835,11 @@ import {
     // #6402 Part 9b: the GoGoPass reads' port (Membership, waiver and point models).
     ADMIN_GOGOPASS_PORT_PROVIDER,
     MemberMergePreviewService,
+    // #6405 Part 5: the member-merge compare sheet's reads' port (User,
+    // Withdraw, WithdrawMethod, Conversion, Point, Membership, MembershipTier
+    // and UserAdmin models). Nothing injects it until Part 6 moves the
+    // preview service onto it.
+    MEMBER_MERGE_PORT_PROVIDER,
     // #4336 slice B2 review M1: worker only; runs whatever MEMBER_MERGE_ENABLED
     // says (founder, 6 Nov 2026).
     MemberMergeLateSweepCron,
