@@ -560,7 +560,7 @@ describeLocalMongo(
     );
 
     itStep(
-      '06-self-referral-queues-nothing',
+      '06-own-id-as-inviter-queues-nothing',
       'a member whose referred_by is their own id queues nothing',
       {
         id: MEMBER.toHexString(),
