@@ -1,0 +1,258 @@
+import { Types } from 'mongoose';
+
+import { buildMyCashbackLinkOwnerFilter } from 'src/user/mycashback-link';
+
+import {
+  buildConversionMaxCapExpression,
+  buildConversionOfferLookupVariables,
+  buildConversionPolicyResolvedExpression,
+} from './conversion-offer-identity.util';
+import { buildWithdrawableUserConversionsFilter } from './conversion-user-id.util';
+import {
+  fakeWithdrawReadModels,
+  type FakeWithdrawReadModels,
+} from './testing/fake-withdraw-read-models';
+import { MongoWithdrawReadAdapter } from './withdraw-read.mongo.adapter';
+import { describeWithdrawReadPortContract } from './withdraw-read.port.contract';
+import { reservedWithdrawStatusMongoMatch } from './withdraw-status';
+
+/**
+ * #6405 Part 24: the withdraw read port's shared contract, run in CI on the
+ * REAL MongoDB adapter over in-memory models whose filters Mongoose casts
+ * with the real schemas. The same contract runs on a real replica set in
+ * `withdraw-read.port.contract.mongo.spec.ts`.
+ */
+const adapterOn = (models: FakeWithdrawReadModels) =>
+  new MongoWithdrawReadAdapter(
+    models.users as never,
+    models.feeRates as never,
+    models.conversions as never,
+    models.withdraws as never,
+    models.walletAdjustments as never,
+    models.myCashbackAccounts as never,
+  );
+
+const KINDS = [
+  'users',
+  'feeRates',
+  'conversions',
+  'offers',
+  'withdraws',
+  'walletAdjustments',
+  'myCashbackAccounts',
+] as const;
+
+describeWithdrawReadPortContract('in-memory models', () => {
+  let models = fakeWithdrawReadModels();
+  return {
+    port: () => adapterOn(models),
+    reset: async () => {
+      models = fakeWithdrawReadModels();
+    },
+    store: async (kind, ...rows) => {
+      models[kind].docs.push(...rows.map((row) => ({ ...row })));
+    },
+    brokenPort: () => {
+      const broken = fakeWithdrawReadModels();
+      for (const kind of KINDS) broken[kind].failWith = new Error('store down');
+      return adapterOn(broken);
+    },
+  };
+});
+
+/**
+ * What the shared contract cannot see: each method sends main's call shape
+ * (`withdraw.service.ts` at #6405 Part 24's base), the same model, method,
+ * filter or pipeline and chain. The pipeline and the status sets are built
+ * here by the helpers main calls, so a copy that drifts from them fails.
+ */
+describe('MongoWithdrawReadAdapter: the calls main sends', () => {
+  const MEMBER_HEX = '64052401000000000000abc1';
+  const MEMBER_ID = new Types.ObjectId(MEMBER_HEX);
+  const ACCOUNT = new Types.ObjectId('640524030000000000000001');
+  const CUTOVER = new Date('2026-10-15T00:00:00.000Z');
+
+  const run = async (call: (adapter: MongoWithdrawReadAdapter) => unknown) => {
+    const models = fakeWithdrawReadModels();
+    await call(adapterOn(models));
+    return models.calls.map(({ model, method, chain, filter, pipeline }) => ({
+      model,
+      method,
+      chain,
+      ...(pipeline === undefined ? { filter } : { pipeline }),
+    }));
+  };
+
+  it('findMember reads one hydrated member by its ObjectId', async () => {
+    expect(await run((adapter) => adapter.findMember(MEMBER_HEX))).toEqual([
+      {
+        model: 'User',
+        method: 'findOne',
+        chain: ['exec'],
+        filter: { _id: MEMBER_ID },
+      },
+    ]);
+  });
+
+  it('findFeeRate reads the first fee row, hydrated, with no filter', async () => {
+    expect(await run((adapter) => adapter.findFeeRate())).toEqual([
+      {
+        model: 'FeeRate',
+        method: 'findOne',
+        chain: ['exec'],
+        filter: undefined,
+      },
+    ]);
+  });
+
+  it('withdrawableConversions sends main pipeline, built by main helpers', async () => {
+    expect(
+      await run((adapter) =>
+        adapter.withdrawableConversions(MEMBER_ID, CUTOVER, 1000),
+      ),
+    ).toEqual([
+      {
+        model: 'Conversion',
+        method: 'aggregate',
+        chain: [],
+        pipeline: [
+          {
+            $match: buildWithdrawableUserConversionsFilter(MEMBER_ID, CUTOVER),
+          },
+          {
+            $lookup: {
+              from: 'offers',
+              let: buildConversionOfferLookupVariables(),
+              pipeline: [
+                {
+                  $match: {
+                    $expr: {
+                      $and: [
+                        { $eq: [{ $ifNull: ['$source', 'involve'] }, '$$src'] },
+                        { $eq: ['$offer_id', '$$oid'] },
+                      ],
+                    },
+                  },
+                },
+                { $limit: 1 },
+              ],
+              as: 'offer',
+            },
+          },
+          { $unwind: { path: '$offer', preserveNullAndEmptyArrays: true } },
+          {
+            $addFields: {
+              max_cap: buildConversionMaxCapExpression(1000),
+              catalog_policy_resolved:
+                buildConversionPolicyResolvedExpression(),
+            },
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('withdrawableConversions answers the model aggregate itself, unwrapped', () => {
+    const models = fakeWithdrawReadModels();
+    const aggregate = { then: jest.fn() };
+    jest
+      .spyOn(models.conversions, 'aggregate')
+      .mockReturnValue(aggregate as never);
+
+    expect(
+      adapterOn(models).withdrawableConversions(MEMBER_ID, null, 1000),
+    ).toBe(aggregate);
+    expect(aggregate.then).not.toHaveBeenCalled();
+  });
+
+  it('reservedWithdrawals reads lean GoGoCash withdrawals in the reserved statuses', async () => {
+    expect(
+      await run((adapter) => adapter.reservedWithdrawals(MEMBER_ID)),
+    ).toEqual([
+      {
+        model: 'Withdraw',
+        method: 'find',
+        chain: ['lean'],
+        filter: {
+          user_id: MEMBER_ID,
+          mycashback_id: [],
+          status: reservedWithdrawStatusMongoMatch(),
+        },
+      },
+    ]);
+  });
+
+  it('walletAdjustments reads the member adjustments, lean', async () => {
+    expect(
+      await run((adapter) => adapter.walletAdjustments(MEMBER_ID)),
+    ).toEqual([
+      {
+        model: 'WalletAdjustment',
+        method: 'find',
+        chain: ['lean'],
+        filter: { user_id: MEMBER_ID },
+      },
+    ]);
+  });
+
+  it('findMyCashbackAccount reads the account by id, lean, passing the text as main does', async () => {
+    expect(
+      await run((adapter) =>
+        adapter.findMyCashbackAccount(ACCOUNT.toHexString()),
+      ),
+    ).toEqual([
+      {
+        model: 'UserMyCashback',
+        method: 'findById',
+        chain: ['lean'],
+        filter: ACCOUNT.toHexString(),
+      },
+    ]);
+  });
+
+  it('findMyCashbackOwner reads the owner, hydrated, by the link filter, and reads nothing for a malformed id', async () => {
+    expect(
+      await run((adapter) => adapter.findMyCashbackOwner(ACCOUNT)),
+    ).toEqual([
+      {
+        model: 'User',
+        method: 'findOne',
+        chain: ['exec'],
+        filter: buildMyCashbackLinkOwnerFilter(ACCOUNT),
+      },
+    ]);
+    expect(
+      await run((adapter) => adapter.findMyCashbackOwner('not-an-id')),
+    ).toEqual([]);
+  });
+
+  it('myCashbackAccounts reads the accounts by id, lean', async () => {
+    expect(
+      await run((adapter) => adapter.myCashbackAccounts([ACCOUNT])),
+    ).toEqual([
+      {
+        model: 'UserMyCashback',
+        method: 'find',
+        chain: ['lean'],
+        filter: { _id: { $in: [ACCOUNT] } },
+      },
+    ]);
+  });
+
+  it('myCashbackReservedWithdrawals reads by account, reserved and unvoided, with no member clause', async () => {
+    expect(
+      await run((adapter) => adapter.myCashbackReservedWithdrawals([ACCOUNT])),
+    ).toEqual([
+      {
+        model: 'Withdraw',
+        method: 'find',
+        chain: ['lean'],
+        filter: {
+          mycashback_id: { $in: [ACCOUNT] },
+          status: reservedWithdrawStatusMongoMatch(),
+          mycashback_voided_at: null,
+        },
+      },
+    ]);
+  });
+});
