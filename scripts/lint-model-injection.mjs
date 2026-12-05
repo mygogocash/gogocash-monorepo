@@ -431,9 +431,10 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'quest-provisional-score/quest-provisional-score.coordinator.ts',
   'quest-provisional-score/quest-provisional-score.worker.ts',
   // #6403 Part 7: the operator evidence reads. Part 7b-1 moved the quest
-  // reads and the window conversion scan onto the same port. The journal,
-  // cursor, canary write and remaining reconciliation slices still use the
-  // named exceptions below.
+  // reads and the window conversion scan onto the same port, and Part 7b-2
+  // the score state reads and the legacy canary event and state seed. The
+  // journal, cursor and remaining reconciliation slices still use the named
+  // exceptions below.
   'quest-provisional-score/quest-provisional-score.operator-runtime.ts',
   // #6402 Part 17: one file and one folder. The admin invite and password
   // reset service reads and writes the admin accounts, the invite and reset
@@ -859,18 +860,6 @@ export const EXCEPTIONS = Object.freeze([
     call: 'getConnectionToken()',
     ticket: '#6403',
     why: 'The operator CLI still opens and ends its own MongoDB sessions through the exported context.',
-  },
-  {
-    file: 'quest-provisional-score/quest-provisional-score.operator-runtime.ts',
-    call: '@InjectModel(QuestConversionScoreEvent.name)',
-    ticket: '#6403',
-    why: 'The legacy canary event seed stays with the operator writes until their own slice.',
-  },
-  {
-    file: 'quest-provisional-score/quest-provisional-score.operator-runtime.ts',
-    call: '@InjectModel(QuestConversionScoreState.name)',
-    ticket: '#6403',
-    why: 'Candidate state queries and the legacy canary state seed stay with the candidate and write slices.',
   },
   {
     file: 'email/resend-webhook/resend-webhook.service.ts',
