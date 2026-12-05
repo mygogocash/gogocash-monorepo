@@ -1,13 +1,16 @@
 import { Types } from 'mongoose';
 
 import { isMongoDuplicateKey } from 'src/data-access/transaction.mongo.adapter';
+import { isMaxTimeMSExpired } from 'src/test-support/mongo-port-contract';
 
+import { describeAdminMoneyOperationsReadsContract } from './admin-money-operations-reads.port.contract';
 import { MongoAdminMoneyOperationsAdapter } from './admin-money-operations.mongo.adapter';
 import {
   describeAdminMoneyOperationsPortContract,
   type SeedRow,
   type StoredRow,
 } from './admin-money-operations.port.contract';
+import { describeAdminMoneyOperationsConversionReadsSwitch } from './testing/admin-money-operations-conversion-reads-switch.scenarios';
 import { describeAdminMoneyOperationsJournalSwitch } from './testing/admin-money-operations-journal-switch.scenarios';
 import { FakeAdminMoneyOperationsStore } from './testing/fake-admin-money-operations-models';
 
@@ -21,10 +24,15 @@ import { FakeAdminMoneyOperationsStore } from './testing/fake-admin-money-operat
 const store = FakeAdminMoneyOperationsStore.working();
 const broken = FakeAdminMoneyOperationsStore.broken();
 
-const adapterOn = (on: FakeAdminMoneyOperationsStore) =>
+const adapterOn = (
+  on: FakeAdminMoneyOperationsStore,
+  claimModel: unknown = on.claimModel,
+) =>
   new MongoAdminMoneyOperationsAdapter(
     on.operationModel as never,
     on.previewModel as never,
+    on.conversionModel as never,
+    claimModel as never,
   );
 
 const MONGOOSE_FIELDS = new Set(['createdAt', 'updatedAt', '__v']);
@@ -75,6 +83,26 @@ describeAdminMoneyOperationsPortContract('in-memory models', harness);
 // #6405 Part 4a: the service's own journal and preview calls, on the same store.
 describeAdminMoneyOperationsJournalSwitch('in-memory models', harness);
 
+// #6405 Part 4b: the conversion and missing-order claim reads.
+const readsHarness = () => ({
+  port: () => adapterOn(store),
+  brokenPort: () => adapterOn(broken),
+  reset: () => store.reset(),
+  seedConversions: async (rows: readonly SeedRow[]) =>
+    store.conversionModel.seed(rows.map(asStored)),
+  seedClaims: async (rows: readonly SeedRow[]) =>
+    store.claimModel.seed(rows.map(asStored)),
+  slowClaimsPort: async (msPerRow: number) =>
+    adapterOn(store, store.claimModel.slowed(msPerRow)),
+  isTimeLimit: isMaxTimeMSExpired,
+});
+
+describeAdminMoneyOperationsReadsContract('in-memory models', readsHarness);
+describeAdminMoneyOperationsConversionReadsSwitch(
+  'in-memory models',
+  readsHarness,
+);
+
 /**
  * Outside a run, a write keeps the store's own error: the port rejects with
  * the very object the store threw. The shared contract cannot tell a wrapper
@@ -107,6 +135,8 @@ describe('MongoAdminMoneyOperationsAdapter: the store error is kept', () => {
     const adapter = new MongoAdminMoneyOperationsAdapter(
       rejecting(duplicate) as never,
       {} as never,
+      {} as never,
+      {} as never,
     );
     await expect(adapter.startRun(run)).resolves.toBe('duplicate');
   });
@@ -114,6 +144,8 @@ describe('MongoAdminMoneyOperationsAdapter: the store error is kept', () => {
   it('startRun rejects with the same object for a failure that is not a duplicate', async () => {
     const adapter = new MongoAdminMoneyOperationsAdapter(
       rejecting(other) as never,
+      {} as never,
+      {} as never,
       {} as never,
     );
     await expect(adapter.startRun(run)).rejects.toBe(other);
@@ -126,6 +158,8 @@ describe('MongoAdminMoneyOperationsAdapter: the store error is kept', () => {
     const adapter = new MongoAdminMoneyOperationsAdapter(
       rejecting(legacy) as never,
       {} as never,
+      {} as never,
+      {} as never,
     );
     await expect(adapter.startRun(run)).rejects.toBe(legacy);
   });
@@ -134,6 +168,8 @@ describe('MongoAdminMoneyOperationsAdapter: the store error is kept', () => {
     const adapter = new MongoAdminMoneyOperationsAdapter(
       {} as never,
       rejecting(duplicate) as never,
+      {} as never,
+      {} as never,
     );
     await expect(
       adapter.insertPreview({

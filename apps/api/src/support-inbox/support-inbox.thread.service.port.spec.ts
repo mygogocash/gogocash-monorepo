@@ -9,6 +9,7 @@ import type { AdminGeoAccess } from '../admin/scope/admin-geo-scope';
 import { captureEveryLog } from '../test-support/capture-every-log';
 import { queryReturning } from '../test-support/query-returning';
 
+import { MongoSupportInboxMemberRecordsAdapter } from './support-inbox-member-records.mongo.adapter';
 import type {
   SupportInboxMemberThread,
   SupportInboxThreadMessage,
@@ -198,8 +199,11 @@ function world(given: World = {}) {
   };
   const service = new SupportInboxService(
     new MongoSupportInboxMemberAdapter(users as never),
-    conversions as never,
-    missingOrders as never,
+    new MongoSupportInboxMemberRecordsAdapter(
+      missingOrders as never,
+      undefined as never,
+      conversions as never,
+    ),
     refusing('lineAck') as never,
     list as never,
     port as never,

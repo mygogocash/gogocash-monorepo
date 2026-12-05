@@ -1,0 +1,52 @@
+{
+  "call": {
+    "site": "G1",
+    "calls": [
+      "typ refresh",
+      "no userId",
+      "no bearer"
+    ]
+  },
+  "output": {
+    "refresh": {
+      "refused": {
+        "class": "UnauthorizedException",
+        "status": 401,
+        "response": {
+          "message": "Your session has expired. Please sign in again.",
+          "error": "Unauthorized",
+          "statusCode": 401
+        }
+      }
+    },
+    "noSubject": {
+      "refused": {
+        "class": "UnauthorizedException",
+        "status": 401,
+        "response": {
+          "message": "Your session has expired. Please sign in again.",
+          "error": "Unauthorized",
+          "statusCode": 401
+        }
+      }
+    },
+    "noBearer": {
+      "refused": {
+        "class": "UnauthorizedException",
+        "status": 401,
+        "response": {
+          "message": "Missing token",
+          "error": "Unauthorized",
+          "statusCode": 401
+        }
+      }
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [],
+      "rows": [],
+      "logs": []
+    }
+  }
+}

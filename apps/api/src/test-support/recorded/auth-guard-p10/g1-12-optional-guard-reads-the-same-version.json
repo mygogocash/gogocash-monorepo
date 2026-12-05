@@ -1,0 +1,92 @@
+{
+  "call": {
+    "site": "G1",
+    "guard": "OptionalFirebaseAuthGuard",
+    "calls": [
+      "LIVE claimed 4",
+      "DISABLED",
+      "LIVE claimed 3 (cached)"
+    ]
+  },
+  "output": {
+    "LIVE": {
+      "allowed": true,
+      "user": {
+        "userId": "639910000000000000000001",
+        "firebaseId": "fixture-login",
+        "session_version": 4,
+        "iat": 1796446800,
+        "exp": 1796450400,
+        "sub": "639910000000000000000001"
+      }
+    },
+    "DISABLED": {
+      "allowed": true,
+      "user": null
+    },
+    "LIVE_3": {
+      "allowed": true,
+      "user": null
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "find",
+          "body": {
+            "find": "users",
+            "filter": {
+              "_id": {
+                "$oid": "639910000000000000000001"
+              }
+            },
+            "projection": {
+              "disabled": {
+                "$numberInt": "1"
+              },
+              "session_version": {
+                "$numberInt": "1"
+              },
+              "merged_into_user_id": {
+                "$numberInt": "1"
+              }
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        },
+        {
+          "command": "find",
+          "body": {
+            "find": "users",
+            "filter": {
+              "_id": {
+                "$oid": "639910000000000000000006"
+              }
+            },
+            "projection": {
+              "disabled": {
+                "$numberInt": "1"
+              },
+              "session_version": {
+                "$numberInt": "1"
+              },
+              "merged_into_user_id": {
+                "$numberInt": "1"
+              }
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        }
+      ],
+      "rows": [],
+      "logs": []
+    }
+  }
+}

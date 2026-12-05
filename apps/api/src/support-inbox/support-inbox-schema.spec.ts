@@ -18,6 +18,7 @@ import {
   SUPPORT_MESSAGE_INDEXES,
   SUPPORT_THREAD_INDEXES,
 } from './support-inbox-indexes';
+import { MongoSupportInboxMemberRecordsAdapter } from './support-inbox-member-records.mongo.adapter';
 import { MongoSupportInboxSendAdapter } from './support-inbox-send.mongo.adapter';
 import { MongoSupportInboxStoreAdapter } from './support-inbox-store.mongo.adapter';
 import { MongoSupportInboxThreadAdapter } from './support-inbox-thread.mongo.adapter';
@@ -183,8 +184,11 @@ describe('support thread chat state survives the Mongoose cast (#4273)', () => {
     };
     const inbox = new SupportInboxService(
       {} as never,
-      {} as never,
-      {} as never,
+      new MongoSupportInboxMemberRecordsAdapter(
+        {} as never,
+        undefined as never,
+        {} as never,
+      ),
       {} as never,
       {} as never,
       new MongoSupportInboxThreadAdapter(

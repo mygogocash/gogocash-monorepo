@@ -219,11 +219,13 @@ function build(
   const quarantineModel = { updateOne: jest.fn().mockResolvedValue({}) };
   const lifecycle = new QuestConversionLifecycleService(
     { collection: jest.fn() } as never,
-    store.model as never,
-    new MongoConversionLifecycleAdapter(store.model as never),
-    { create: jest.fn() } as never,
-    quarantineModel as never,
-    { create: jest.fn() } as never,
+    new MongoConversionLifecycleAdapter(
+      store.model as never,
+      { create: jest.fn() } as never,
+      quarantineModel as never,
+      { create: jest.fn() } as never,
+      { collection: jest.fn() } as never,
+    ),
     {
       durableJournalRequired: jest.fn().mockResolvedValue(false),
       assertReady: jest.fn(),

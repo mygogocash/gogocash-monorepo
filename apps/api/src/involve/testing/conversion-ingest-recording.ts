@@ -967,11 +967,13 @@ export function useIngestRig(options: IngestRigOptions) {
     const lifecycle = (durable: boolean) =>
       new QuestConversionLifecycleService(
         connection,
-        models.conversions as never,
-        new MongoConversionLifecycleAdapter(models.conversions as never),
-        models.transitions as never,
-        models.quarantines as never,
-        models.outbox as never,
+        new MongoConversionLifecycleAdapter(
+          models.conversions as never,
+          models.transitions as never,
+          models.quarantines as never,
+          models.outbox as never,
+          connection,
+        ),
         {
           durableJournalRequired: async (...args: unknown[]) => {
             calls.durableJournalRequired.push(args);

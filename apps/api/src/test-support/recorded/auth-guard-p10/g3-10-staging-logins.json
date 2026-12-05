@@ -1,0 +1,167 @@
+{
+  "call": {
+    "site": "G3",
+    "project": "secondary",
+    "calls": [
+      "unlinkable uid",
+      "linked uid",
+      "unknown uid with a verified email"
+    ]
+  },
+  "output": {
+    "unlinkable": {
+      "refused": {
+        "class": "UnauthorizedException",
+        "status": 401,
+        "response": {
+          "message": "Your session has expired. Please sign in again.",
+          "error": "Unauthorized",
+          "statusCode": 401
+        }
+      }
+    },
+    "linked": {
+      "allowed": true,
+      "user": {
+        "sub": "639910000000000000000029",
+        "userId": "639910000000000000000029",
+        "firebaseId": "FixtureSecondaryLogin0000001"
+      }
+    },
+    "unknown": {
+      "refused": {
+        "class": "UnauthorizedException",
+        "status": 401,
+        "response": {
+          "message": "Your session has expired. Please sign in again.",
+          "error": "Unauthorized",
+          "statusCode": 401
+        }
+      }
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "find",
+          "body": {
+            "find": "users",
+            "filter": {
+              "$or": [
+                {
+                  "id_firebase": "FixtureSecondaryLogin0000001"
+                },
+                {
+                  "id_google": "FixtureSecondaryLogin0000001"
+                }
+              ]
+            },
+            "projection": {
+              "_id": {
+                "$numberInt": "1"
+              },
+              "id_firebase": {
+                "$numberInt": "1"
+              },
+              "id_google": {
+                "$numberInt": "1"
+              },
+              "id_facebook": {
+                "$numberInt": "1"
+              },
+              "id_password": {
+                "$numberInt": "1"
+              },
+              "retired_password_uids": {
+                "$numberInt": "1"
+              },
+              "disabled": {
+                "$numberInt": "1"
+              },
+              "sessions_revoked_at": {
+                "$numberInt": "1"
+              },
+              "verified_phone_e164": {
+                "$numberInt": "1"
+              },
+              "provider": {
+                "$numberInt": "1"
+              },
+              "merged_into_user_id": {
+                "$numberInt": "1"
+              }
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        },
+        {
+          "command": "find",
+          "body": {
+            "find": "users",
+            "filter": {
+              "$or": [
+                {
+                  "id_firebase": "FixtureSecondaryLogin0000002"
+                },
+                {
+                  "id_google": "FixtureSecondaryLogin0000002"
+                }
+              ]
+            },
+            "projection": {
+              "_id": {
+                "$numberInt": "1"
+              },
+              "id_firebase": {
+                "$numberInt": "1"
+              },
+              "id_google": {
+                "$numberInt": "1"
+              },
+              "id_facebook": {
+                "$numberInt": "1"
+              },
+              "id_password": {
+                "$numberInt": "1"
+              },
+              "retired_password_uids": {
+                "$numberInt": "1"
+              },
+              "disabled": {
+                "$numberInt": "1"
+              },
+              "sessions_revoked_at": {
+                "$numberInt": "1"
+              },
+              "verified_phone_e164": {
+                "$numberInt": "1"
+              },
+              "provider": {
+                "$numberInt": "1"
+              },
+              "merged_into_user_id": {
+                "$numberInt": "1"
+              }
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        }
+      ],
+      "rows": [],
+      "logs": [
+        "warn: firebase_secondary_login path=guard outcome=refused reason=unlinkable_uid provider=google.com user=-",
+        "warn: Firebase token verification failed: Sign-in isn't available in this version of the app. Please update GoGoCash from the store, then try again.",
+        "warn: firebase_secondary_login path=guard outcome=allowed reason=- provider=google.com user=639910000000000000000029",
+        "warn: firebase_secondary_login path=guard outcome=refused reason=unlinked provider=google.com user=-",
+        "warn: Firebase token verification failed: User not found"
+      ]
+    }
+  }
+}

@@ -28,4 +28,8 @@ describeReferralPortContract('fake', {
   seedProgrammes: async (rows) => {
     programmes.push(...rows);
   },
+  storedVisits: async () =>
+    [...visits]
+      .map(({ updatedAt: _stamp, ...row }) => ({ ...row }) as Row)
+      .sort((a, b) => String(a._id).localeCompare(String(b._id))),
 });
