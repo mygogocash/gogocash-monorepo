@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 
 import type { ReferralMemberStep } from './referral-member-step';
 import {
+  type ReferralCodeAllocation,
   ReferralPort,
   type ReferralProgrammeHoldRow,
   type ReferralTrailEntry,
@@ -24,6 +25,7 @@ export class FakeReferral extends ReferralPort {
   constructor(
     private readonly visits: Row[],
     private readonly programmes?: Row[],
+    private readonly users?: Row[],
   ) {
     super();
   }
@@ -144,6 +146,26 @@ export class FakeReferral extends ReferralPort {
     return this.remove((row) => sameObjectId(row.converted_user_id, userId));
   }
 
+  async setReferralCodeIfUnset(
+    userId: Types.ObjectId,
+    code: string,
+  ): Promise<ReferralCodeAllocation> {
+    if (!this.users) {
+      throw new TypeError('FakeReferral has no user store');
+    }
+    this.check();
+    const index = this.users.findIndex(
+      (row) => sameObjectId(row._id, userId) && hasNoReferralCode(row),
+    );
+    if (index === -1) return 'unchanged';
+    // The unique index covers non-empty text codes only.
+    if (this.users.some((row) => row.referral_code === code)) {
+      return 'duplicate';
+    }
+    this.users[index] = { ...this.users[index], referral_code: code };
+    return 'set';
+  }
+
   /** Replaces each matching row with a changed copy; answers the count. */
   private rewrite(
     matches: (row: Row) => boolean,
@@ -182,6 +204,15 @@ function isObjectId(value: unknown): value is Types.ObjectId {
 
 function sameObjectId(value: unknown, id: Types.ObjectId): boolean {
   return isObjectId(value) && id.equals(value);
+}
+
+/** The field absent, null or empty, as the allocation filter matches. */
+function hasNoReferralCode(row: Row): boolean {
+  return (
+    !('referral_code' in row) ||
+    row.referral_code === null ||
+    row.referral_code === ''
+  );
 }
 
 function keyOf(value: unknown): string {
