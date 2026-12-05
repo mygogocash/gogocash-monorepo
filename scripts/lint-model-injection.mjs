@@ -434,6 +434,10 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // #6403 Part 3c-1, slice C: the outbox drain. The award inside its
   // transaction still takes the native session (the exception below).
   'quest-task-engine/quest-outbox-consumer.service.ts',
+  // #6403 Part 3c-2, slice B: the reconciliation. Its quarantine, transition
+  // and cursor reads and writes and the #3106 cashback lock go through
+  // QuestReconciliationPort.
+  'quest-task-engine/quest-reconciliation.service.ts',
   // #6403 Part 6: the provisional-score engine. Quest, Conversion, Point and
   // Offer are owned by other modules and injected only inside the engine
   // adapter. The read service, the worker and the prize confirmation stay

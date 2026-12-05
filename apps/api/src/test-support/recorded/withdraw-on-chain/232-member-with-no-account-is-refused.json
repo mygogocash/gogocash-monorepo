@@ -1,0 +1,52 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw",
+    "headers": {
+      "idempotency-key": "k-232"
+    },
+    "body": {
+      "conversion_ids": [
+        1001,
+        1002
+      ],
+      "amount_net": 12.5,
+      "chain": 42220,
+      "currency": "USDT"
+    }
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "103",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"67-o/YP6nJ2iQ2hei5on+xx0usQ94U\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "User not found",
+      "timestamp": "2099-11-15T08:52:00.000Z",
+      "path": "/withdraw"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64054a000000000000000063\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw -> 401: User not found",
+          "UnauthorizedException: User not found"
+        ]
+      }
+    ],
+    "balanceGate": [],
+    "chain": [],
+    "outside": []
+  }
+}

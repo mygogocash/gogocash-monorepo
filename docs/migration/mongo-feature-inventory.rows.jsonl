@@ -546,7 +546,7 @@
 
 {"file":"apps/api/src/quest-task-engine/quest-outbox.mongo.adapter.ts","countedUses":[{"kind":"pattern-match","enclosing":"MongoQuestOutboxAdapter.hasSourceEventOrLegacy","count":1},{"kind":"upsert","enclosing":"MongoQuestOutboxAdapter.upsertIfAbsent","count":2}]}
 
-{"file":"apps/api/src/quest-task-engine/quest-reconciliation.service.ts","rawDriverCalls":[{"enclosing":"QuestReconciliationService.cursorCollection","ordinal":1,"via":"collection()","target":"RECONCILIATION_CURSOR_COLLECTION"}],"countedUses":[{"kind":"find-and-update","enclosing":"QuestReconciliationService.acquireCursorLease","count":1},{"kind":"upsert","enclosing":"QuestReconciliationService.acquireCursorLease","count":1}]}
+{"file":"apps/api/src/quest-task-engine/quest-reconciliation.mongo.adapter.ts","rawDriverCalls":[{"enclosing":"MongoQuestReconciliationAdapter.cursorCollection","ordinal":1,"via":"collection()","target":"RECONCILIATION_CURSOR_COLLECTION"}],"countedUses":[{"kind":"find-and-update","enclosing":"MongoQuestReconciliationAdapter.acquireCursorLease","count":1},{"kind":"upsert","enclosing":"MongoQuestReconciliationAdapter.acquireCursorLease","count":1}]}
 
 {"file":"apps/api/src/quest-task-engine/quest-referral-earnings.service.ts","countedUses":[{"kind":"populate","enclosing":"QuestReferralEarningsService.getQuestReferralEarnings","count":1}]}
 
