@@ -29,7 +29,10 @@ import { GLOBAL_VALIDATION_PIPE_OPTIONS } from '../common/validation-pipe.option
 import { User } from '../user/schemas/user.schema';
 import { AdminProductAccessController } from './admin-product-access.controller';
 import { ProductAccessSummaryService } from './product-access-summary.service';
+import { PRODUCT_ACCESS_PORT_PROVIDER } from './product-access.mongo.adapter';
 import { ProductAccessService } from './product-access.service';
+import { ProductAccessGrant } from './schemas/product-access-grant.schema';
+import { ProductAccess } from './schemas/product-access.schema';
 
 /*
  * #4361 (BE-02, page 29): the HTTP boundary of the Product access reach. The
@@ -501,8 +504,12 @@ describe('The product reach for every kind of admin, through the real scope serv
         },
         { provide: AdminActivityService, useValue: { appendRead: jest.fn() } },
         // Built by Nest from its own constructor metadata, so both of its
-        // injections (the switches service and the users model) are proven.
+        // injections (the switches service and the port, whose adapter
+        // reads the users model) are proven.
         ProductAccessSummaryService,
+        PRODUCT_ACCESS_PORT_PROVIDER,
+        { provide: getModelToken(ProductAccess.name), useValue: {} },
+        { provide: getModelToken(ProductAccessGrant.name), useValue: {} },
         {
           provide: AppChromeService,
           useValue: new AppChromeService(

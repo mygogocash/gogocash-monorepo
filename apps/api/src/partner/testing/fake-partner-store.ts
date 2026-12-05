@@ -175,12 +175,17 @@ export function createPartnerContractHarness(): PartnerContractHarness {
   const credentials = new MemoryCollection([], [['credential_id']]);
   const receipts = new MemoryCollection([], [['partner_key', 'event_id']]);
   const breaker = new MemoryCollection([]);
+  const chainClaims = new MemoryCollection(
+    [],
+    [['chain_id', 'tx_hash', 'log_index']],
+  );
 
   const port = new MongoPartnerAdapter(
     apps as never,
     credentials as never,
     receipts as never,
     breaker as never,
+    chainClaims as never,
   );
 
   const faultMap: Record<PartnerStoreFault, MemoryCollection> = {
@@ -191,6 +196,7 @@ export function createPartnerContractHarness(): PartnerContractHarness {
     'receipt-read': receipts,
     'receipt-write': receipts,
     'breaker-write': breaker,
+    'chain-claim-write': chainClaims,
   };
 
   return {
@@ -200,7 +206,8 @@ export function createPartnerContractHarness(): PartnerContractHarness {
       credentials.docs.length = 0;
       receipts.docs.length = 0;
       breaker.docs.length = 0;
-      for (const col of [apps, credentials, receipts, breaker]) {
+      chainClaims.docs.length = 0;
+      for (const col of [apps, credentials, receipts, breaker, chainClaims]) {
         col.failOn(null);
       }
     },
@@ -233,8 +240,9 @@ export function createPartnerContractHarness(): PartnerContractHarness {
     credentials: async () => [...credentials.docs],
     receipts: async () => [...receipts.docs],
     breakerEvents: async () => [...breaker.docs],
+    chainClaims: async () => chainClaims.docs.map((row) => ({ ...row })),
     broken: (fault) => {
-      for (const col of [apps, credentials, receipts, breaker]) {
+      for (const col of [apps, credentials, receipts, breaker, chainClaims]) {
         col.failOn(null);
       }
       const target = faultMap[fault];

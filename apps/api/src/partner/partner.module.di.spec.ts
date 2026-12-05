@@ -1,6 +1,7 @@
 import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 
+import { EvmChainReceiptVerifier } from './chain/evm-chain-receipt-verifier';
 import { PARTNER_PORT_PROVIDER } from './partner.mongo.adapter';
 import { PartnerCircuitBreakerService } from './partner-circuit-breaker.service';
 import { PartnerCredentialService } from './partner-credential.service';
@@ -8,6 +9,7 @@ import { MongoPartnerAdapter } from './partner.mongo.adapter';
 import { PartnerPort } from './partner.port';
 import { PartnerRegistryService } from './partner-registry.service';
 import { PartnerApp } from './schemas/partner-app.schema';
+import { PartnerChainClaim } from './schemas/partner-chain-claim.schema';
 import { PartnerCircuitBreakerEvent } from './schemas/partner-circuit-breaker-event.schema';
 import { PartnerCredential } from './schemas/partner-credential.schema';
 import { PartnerEventReceipt } from './schemas/partner-event-receipt.schema';
@@ -20,6 +22,7 @@ describe('PartnerModule DI compilation', () => {
         PartnerRegistryService,
         PartnerCredentialService,
         PartnerCircuitBreakerService,
+        EvmChainReceiptVerifier,
         { provide: getModelToken(PartnerApp.name), useValue: {} },
         { provide: getModelToken(PartnerCredential.name), useValue: {} },
         { provide: getModelToken(PartnerEventReceipt.name), useValue: {} },
@@ -27,6 +30,7 @@ describe('PartnerModule DI compilation', () => {
           provide: getModelToken(PartnerCircuitBreakerEvent.name),
           useValue: {},
         },
+        { provide: getModelToken(PartnerChainClaim.name), useValue: {} },
       ],
     }).compile();
 
@@ -40,6 +44,12 @@ describe('PartnerModule DI compilation', () => {
       );
       expect(moduleRef.get(PartnerCircuitBreakerService)).toBeInstanceOf(
         PartnerCircuitBreakerService,
+      );
+      // #6398 Part 9b: the chain verifier reaches the claim pin through the port.
+      const verifier = moduleRef.get(EvmChainReceiptVerifier);
+      expect(verifier).toBeInstanceOf(EvmChainReceiptVerifier);
+      expect((verifier as unknown as { partners: PartnerPort }).partners).toBe(
+        moduleRef.get(PartnerPort),
       );
     } finally {
       await moduleRef.close();
