@@ -26,6 +26,7 @@ import { InvolveService } from './involve.service';
 import { AFFILIATE_MINT_RESERVATION_COLLECTION } from './schemas/affiliate-mint-reservation.schema';
 import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
 import { MongoInvolveMintReservationAdapter } from './involve-mint-reservation.mongo.adapter';
+import { MongoInvolveCatalogueSyncAdapter } from './involve-catalogue-sync.mongo.adapter';
 import {
   type MintIdentity,
   mintReservationRow,
@@ -259,6 +260,10 @@ function build(options: { exact?: Array<CachedDestinationRow | null> } = {}) {
       {} as never,
     ),
     new MongoInvolveMintReservationAdapter(deeplinkModel as never),
+    new MongoInvolveCatalogueSyncAdapter(
+      untouchable('the offer model') as never,
+      untouchable('the fee rate model') as never,
+    ),
     opsAlerts as never,
     undefined,
     adminActivity as never,

@@ -92,9 +92,9 @@ export class MongoInvolveCatalogueSyncAdapter extends InvolveCatalogueSyncPort {
       return (result?.upsertedCount ?? 0) > 0 ? 'inserted' : 'exists';
     } catch (error) {
       // Outside a run, main's own test: a rival import won the unique
-      // (source, offer_id) race.
+      // (source, offer_id) race. The store's own error rides along.
       if (!tx && (error as { code?: unknown })?.code === 11000) {
-        return 'duplicate';
+        return { outcome: 'duplicate', cause: error };
       }
       throw writeFailure(error, tx);
     }
