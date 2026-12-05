@@ -33,7 +33,7 @@ describe('OfferService coupon saves on the fake stores (#6463 Part 15)', () => {
   const stores = fakeCouponWriteStores();
 
   function serviceWith(appendRequired: jest.Mock): OfferService {
-    const positional = Array.from({ length: 23 }, () => ({}) as never);
+    const positional = Array.from({ length: 6 }, () => ({}) as never);
     const service = new (
       OfferService as unknown as new (...args: never[]) => OfferService
     )(...positional);

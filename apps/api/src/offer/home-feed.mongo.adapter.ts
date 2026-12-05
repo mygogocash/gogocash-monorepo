@@ -1,7 +1,7 @@
-import { Injectable, type Provider } from '@nestjs/common';
+import { Inject, Injectable, type Provider } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
-import { Brand } from 'src/brand/schemas/brand.schema';
+import { BrandReadPort } from 'src/brand/brand-read.port';
 import {
   INVOLVE_CAMPAIGN_SOURCE,
   InvolveCampaign,
@@ -10,10 +10,7 @@ import { bangkokDayKey } from 'src/utils/bangkok-day';
 import { countryEligibilityClause } from 'src/utils/country';
 
 import { ACTIVE_OFFER_FILTER } from './active-offer-filter';
-import {
-  BRAND_PRESENTATION_SELECT,
-  SHOP_DETAIL_GATE_FILTER,
-} from './home-feed-parent-gate';
+import { SHOP_DETAIL_GATE_FILTER } from './home-feed-parent-gate';
 import {
   HOME_FEED_COUPON_QUERY_LIMIT,
   HOME_FEED_DEAL_QUERY_LIMIT,
@@ -104,7 +101,8 @@ const DEAL_POOL_SELECT = [
 export class MongoHomeFeedAdapter extends HomeFeedPort {
   constructor(
     @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
-    @InjectModel(Brand.name) private readonly brandModel: Model<Brand>,
+    @Inject(BrandReadPort)
+    private readonly brandRead: Pick<BrandReadPort, 'findHomeFeedBrands'>,
     @InjectModel(Coupon.name) private readonly couponModel: Model<Coupon>,
     @InjectModel(InvolveCampaign.name)
     private readonly campaignModel: Model<InvolveCampaign>,
@@ -133,13 +131,7 @@ export class MongoHomeFeedAdapter extends HomeFeedPort {
   }
 
   async findBrandsByIds(ids: readonly string[]): Promise<HomeFeedPlainRow[]> {
-    if (ids.length === 0) return [];
-    const rows = await this.brandModel
-      .find({ _id: { $in: [...ids] }, disabled: { $ne: true } } as never)
-      .select(BRAND_PRESENTATION_SELECT)
-      .lean()
-      .exec();
-    return plainRows(rows);
+    return this.brandRead.findHomeFeedBrands(ids);
   }
 
   async findCouponsForParents(

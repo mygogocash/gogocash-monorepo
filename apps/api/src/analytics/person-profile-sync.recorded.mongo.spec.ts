@@ -20,6 +20,7 @@ import {
 } from 'src/withdraw/schemas/conversion.schema';
 
 import { createPostHogClient } from './create-posthog-client';
+import { MongoPersonProfileSyncAdapter } from './person-profile-sync.mongo.adapter';
 import { PersonProfileSyncService } from './person-profile-sync.service';
 
 jest.mock('./create-posthog-client', () => ({
@@ -191,7 +192,12 @@ describeLocalMongo(
     const service = (
       model: Model<unknown>,
       erased?: { has(distinctId: string): Promise<boolean> },
-    ) => new PersonProfileSyncService(model as never, erased as never);
+    ) =>
+      // The same model, behind the port since #6466 Part 12.
+      new PersonProfileSyncService(
+        new MongoPersonProfileSyncAdapter(model as never),
+        erased as never,
+      );
 
     beforeAll(async () => {
       const database = `recorded_person_profile_${process.pid}_${Date.now()}`;
