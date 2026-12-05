@@ -249,6 +249,10 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // command journal and the quest only through QuestMediaWritePort; the
   // quest commit runs on the caller's transaction token.
   'point/quest-media-write.service.ts',
+  // #6403 Part 12c: one file. The quest media QA status and acceptance
+  // clean-up read and write the command, the quest and the tombstones only
+  // through QuestMediaQaPort.
+  'point/quest-media-qa.service.ts',
   // #6403 Part 9a: one file. Quest-task awards read and write only through
   // QuestTaskAwardsPort. The rest of quest-task-engine/ has not moved, and
   // quest-referral-earnings.service.ts stays founder-locked.
