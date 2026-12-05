@@ -1,0 +1,51 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/signature",
+    "body": {
+      "userid": "64054a000000000000000001",
+      "userAddress": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+      "totalCashbackAmount": "12.5000001",
+      "conversionIdHashes": [
+        "1001",
+        "1002"
+      ],
+      "expireAt": "4098409680",
+      "chain": 42220
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "125",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7d-UByt5U8CLfIUdEZdg5G3z/iWcqw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Invalid withdrawal amount.",
+      "timestamp": "2099-11-15T07:03:00.000Z",
+      "path": "/withdraw/signature"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64054a000000000000000001\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/signature -> 400: Invalid withdrawal amount.",
+          "BadRequestException: Invalid withdrawal amount."
+        ]
+      }
+    ],
+    "balanceGate": [],
+    "chain": [],
+    "outside": []
+  }
+}
