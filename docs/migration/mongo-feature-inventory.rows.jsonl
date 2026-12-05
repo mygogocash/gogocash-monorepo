@@ -366,11 +366,11 @@
 
 {"file":"apps/api/src/notification/schemas/push-outbox.schema.ts","countedUses":[{"kind":"free-form-field","enclosing":"PushOutbox","count":1}]}
 
-{"file":"apps/api/src/notification-campaign/admin-emails.service.ts","aggregations":[{"enclosing":"AdminEmailsService.listMembers","ordinal":1,"stages":["$match","$lookup","$match","$facet"],"nestedStages":["$count","$limit","$project","$skip","$sort"],"pipeline":"in call"}],"countedUses":[{"kind":"expression-filter","enclosing":"AdminEmailsService.listMembers","count":1}]}
-
 {"file":"apps/api/src/notification-campaign/campaign-inbox-cursor.mongo.adapter.ts","countedUses":[{"kind":"upsert","enclosing":"MongoCampaignInboxCursorAdapter.write","count":1}]}
 
 {"file":"apps/api/src/notification-campaign/campaign-inbox-item.mongo.adapter.ts","countedUses":[{"kind":"bulk-write","enclosing":"MongoCampaignInboxItemAdapter.deliver","count":1},{"kind":"upsert","enclosing":"MongoCampaignInboxItemAdapter.deliver","count":2}]}
+
+{"file":"apps/api/src/notification-campaign/campaign-member-read.mongo.adapter.ts","aggregations":[{"enclosing":"MongoCampaignMemberReadAdapter.listEmailMembersPage","ordinal":1,"stages":["$match","$lookup","$match","$facet"],"nestedStages":["$count","$limit","$project","$skip","$sort"],"pipeline":"in call"}],"countedUses":[{"kind":"expression-filter","enclosing":"MongoCampaignMemberReadAdapter.listEmailMembersPage","count":1}]}
 
 {"file":"apps/api/src/notification-campaign/campaign-outbox.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoCampaignOutboxAdapter.claimNext","count":1},{"kind":"increment","enclosing":"MongoCampaignOutboxAdapter.claimNext","count":1},{"kind":"increment","enclosing":"MongoCampaignOutboxAdapter.parkUntil","count":1}]}
 
