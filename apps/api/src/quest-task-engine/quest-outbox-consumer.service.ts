@@ -1,24 +1,20 @@
 import { randomUUID } from 'node:crypto';
 
-import { Injectable, Logger, Optional } from '@nestjs/common';
-import { InjectConnection, InjectModel } from '@nestjs/mongoose';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
-import { Connection, Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
-import { reverseQuestTaskAdDoubleIfAwardReversed } from 'src/ads/ad-double-reversal';
 import { parseQuestTaskAwardKey } from 'src/ads/rewarded-ads-double';
 import { AnalyticsService } from 'src/analytics/analytics.service';
+import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
+import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import { TransactionPort } from 'src/data-access/transaction.port';
 import { NotificationService } from 'src/notification/notification.service';
-import { Point } from 'src/point/schemas/point.schema';
 
 import {
-  QuestEventIngestion,
-  QuestEventIngestionDocument,
-} from './schemas/quest-event-ingestion.schema';
-import {
-  QuestOutbox,
-  QuestOutboxDocument,
-} from './schemas/quest-outbox.schema';
+  QUEST_OUTBOX_DRAIN_TRANSACTION_PORT,
+  QuestOutboxDrainPort,
+} from './quest-outbox-drain.port';
 import { QuestTaskProgressService } from './quest-task-progress.service';
 import { QuestTaskTransactionService } from './quest-task-transaction.service';
 
@@ -31,16 +27,14 @@ export class QuestOutboxConsumerService {
   private draining = false;
 
   constructor(
-    @InjectConnection() private readonly connection: Connection,
-    @InjectModel(QuestOutbox.name)
-    private readonly outboxModel: Model<QuestOutboxDocument>,
-    @InjectModel(QuestEventIngestion.name)
-    private readonly ingestionModel: Model<QuestEventIngestionDocument>,
+    // #6403 Part 3c-1: the award inside the run still writes through the
+    // native session, so this is a MongoDB transaction whatever DATA_STORE says.
+    @Inject(QUEST_OUTBOX_DRAIN_TRANSACTION_PORT)
+    private readonly transaction: TransactionPort,
+    private readonly drain: QuestOutboxDrainPort,
     private readonly progress: QuestTaskProgressService,
     private readonly transactions: QuestTaskTransactionService,
     private readonly analytics: AnalyticsService,
-    @InjectModel(Point.name)
-    private readonly pointModel: Model<Point>,
     @Optional()
     private readonly notifications?: NotificationService,
   ) {}
@@ -62,44 +56,21 @@ export class QuestOutboxConsumerService {
     if (!this.transactions.enabled) return false;
     await this.transactions.assertReady();
     const leaseToken = randomUUID();
-    const leased = await this.outboxModel.findOneAndUpdate(
-      {
-        $or: [
-          {
-            status: 'pending',
-            $or: [
-              { available_at: { $lte: now } },
-              { available_at: { $exists: false } },
-            ],
-          },
-          {
-            status: 'retryable',
-            $or: [
-              { available_at: { $lte: now } },
-              { available_at: { $exists: false } },
-            ],
-          },
-          { status: 'leased', lease_expires_at: { $lte: now } },
-        ],
-      },
-      {
-        $set: {
-          status: 'leased',
-          lease_token: leaseToken,
-          lease_expires_at: new Date(now.getTime() + LEASE_MS),
-        },
-        $inc: { attempts: 1 },
-        $unset: { last_error: 1 },
-      },
-      { returnDocument: 'after', sort: { createdAt: 1 } },
+    const leased = await this.drain.claimNext(
+      leaseToken,
+      now,
+      new Date(now.getTime() + LEASE_MS),
     );
     if (!leased) return false;
 
-    const session = await this.connection.startSession();
     // Awards to notify about, harvested inside the transaction and only sent
     // after it commits. withTransaction re-runs its callback on a transient
     // error, so this is overwritten (never appended to) per attempt.
     let outcome: Record<string, unknown> | undefined;
+    // True from the call to run until its callback first starts. run opens the
+    // session as its first step, so a rejection while this is true means the
+    // event never ran (#6403 Part 3c-1, fix round 1).
+    let openingTransaction = false;
     try {
       // #6458 Part 2: the THB quote this event can need is fetched here, after
       // the lease and before the transaction opens, so no network call holds
@@ -110,35 +81,48 @@ export class QuestOutboxConsumerService {
       // needs the quote, so the event fails into the same retryable row and
       // back-off below.
       const eventFx = await this.progress.prefetchOutboxFx(leased);
-      await session.withTransaction(async () => {
-        const owned = await this.outboxModel.findOne(
-          { _id: leased._id, status: 'leased', lease_token: leaseToken },
-          null,
-          { session },
-        );
-        if (!owned) throw new Error('Quest outbox lease ownership was lost.');
-        outcome = await this.progress.applyOutboxInSession(
-          owned,
-          session,
-          eventFx,
-        );
-        const completed = await this.outboxModel.updateOne(
-          { _id: owned._id, status: 'leased', lease_token: leaseToken },
-          {
-            $set: { status: 'completed', completed_at: new Date() },
-            $unset: {
-              lease_token: 1,
-              lease_expires_at: 1,
-              last_error: 1,
-            },
-          },
-          { session },
-        );
-        if (completed.matchedCount !== 1) {
-          throw new Error('Quest outbox completion CAS was lost.');
-        }
-      });
+      // The award's own error leaves the run as it threw it. Any other
+      // duplicate key (the completion's) reaches the retry below as the
+      // store's error, as it did when the drain held the session itself.
+      let applyError: unknown;
+      openingTransaction = true;
+      try {
+        await this.transaction.run(async (tx) => {
+          openingTransaction = false;
+          applyError = undefined;
+          const owned = await this.drain.findOwned(leased._id, leaseToken, tx);
+          if (!owned) {
+            throw new Error('Quest outbox lease ownership was lost.');
+          }
+          try {
+            outcome = await this.progress.applyOutboxInSession(
+              owned,
+              mongoSessionOf(tx),
+              eventFx,
+            );
+          } catch (error) {
+            applyError = error;
+            throw error;
+          }
+          if (
+            !(await this.drain.complete(owned._id, leaseToken, new Date(), tx))
+          ) {
+            throw new Error('Quest outbox completion CAS was lost.');
+          }
+        });
+      } catch (error) {
+        throw error !== applyError &&
+          error instanceof DuplicateKeyError &&
+          error.cause !== undefined
+          ? error.cause
+          : error;
+      }
     } catch (error) {
+      // A session that would not open leaves the lease to expire and drainOne
+      // to reject, with no release and no ingestion write, as on main, where
+      // startSession ran after the claim and outside this try. Failures once
+      // the callback has started, commit failures included, are retried below.
+      if (openingTransaction) throw error;
       const message =
         error instanceof Error ? error.message.slice(0, 1_000) : String(error);
       const attempt = Math.max(1, Number(leased.attempts ?? 1));
@@ -146,17 +130,7 @@ export class QuestOutboxConsumerService {
         Date.now() + Math.min(300_000, 1_000 * 2 ** Math.min(8, attempt - 1)),
       );
       await Promise.all([
-        this.outboxModel.updateOne(
-          { _id: leased._id, status: 'leased', lease_token: leaseToken },
-          {
-            $set: {
-              status: 'retryable',
-              available_at: retryAt,
-              last_error: message,
-            },
-            $unset: { lease_token: 1, lease_expires_at: 1 },
-          },
-        ),
+        this.drain.release(leased._id, leaseToken, retryAt, message),
         this.markIngestionRetryable(
           leased.source_type,
           leased.source_event_id,
@@ -164,8 +138,6 @@ export class QuestOutboxConsumerService {
         ),
       ]);
       return true;
-    } finally {
-      await session.endSession();
     }
 
     // Success path only — the catch above returns. Deliberately outside the try:
@@ -332,11 +304,10 @@ export class QuestOutboxConsumerService {
       );
       if (!award) continue;
       try {
-        const reversal = await reverseQuestTaskAdDoubleIfAwardReversed({
-          pointModel: this.pointModel,
-          member: new Types.ObjectId(memberHex),
-          identity: award.identity,
-        });
+        const reversal = await this.drain.reverseAdDoubleIfAwardReversed(
+          new Types.ObjectId(memberHex),
+          award.identity,
+        );
         if (reversal.created) {
           this.logger.warn('rewarded_ads_double_reversed_after_commit');
         }
@@ -354,10 +325,7 @@ export class QuestOutboxConsumerService {
     sourceEventId: string,
     message: string,
   ): Promise<void> {
-    const existing = await this.ingestionModel.findOne({
-      source_type: sourceType,
-      source_event_id: sourceEventId,
-    });
+    const existing = await this.drain.findIngestion(sourceType, sourceEventId);
     if (
       existing &&
       ['completed', 'ignored', 'quarantined'].includes(existing.status)
@@ -365,37 +333,19 @@ export class QuestOutboxConsumerService {
       return;
     }
     if (existing) {
-      await this.ingestionModel.updateOne(
-        {
-          _id: existing._id,
-          status: { $nin: ['completed', 'ignored', 'quarantined'] },
-        },
-        { $set: { status: 'retryable', error_code: message } },
-      );
+      await this.drain.markIngestionRetryableById(existing._id, message);
       return;
     }
-    try {
-      await this.ingestionModel.updateOne(
-        { source_type: sourceType, source_event_id: sourceEventId },
-        {
-          $setOnInsert: {
-            source_type: sourceType,
-            source_event_id: sourceEventId,
-            status: 'retryable',
-            error_code: message,
-          },
-        },
-        { upsert: true },
-      );
-    } catch (error) {
-      if ((error as { code?: number })?.code !== 11000) throw error;
-      await this.ingestionModel.updateOne(
-        {
-          source_type: sourceType,
-          source_event_id: sourceEventId,
-          status: { $nin: ['completed', 'ignored', 'quarantined'] },
-        },
-        { $set: { status: 'retryable', error_code: message } },
+    const inserted = await this.drain.insertIngestionRetryableIfAbsent(
+      sourceType,
+      sourceEventId,
+      message,
+    );
+    if (inserted === 'duplicate') {
+      await this.drain.markIngestionRetryableByKey(
+        sourceType,
+        sourceEventId,
+        message,
       );
     }
   }

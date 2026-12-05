@@ -23,6 +23,7 @@ import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.optio
 
 import { AdminRegion } from '../scope/admin-region.schema';
 import { AdminScopeService } from '../scope/admin-scope.service';
+import { ADMIN_SCOPE_PORT_PROVIDER } from '../scope/admin-scope.mongo.adapter';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import { UserAdmin } from '../user-admin/schemas/user-admin.schema';
@@ -431,6 +432,7 @@ describe('GET /admin/referral-payouts/summary with the real AdminScopeService (#
       providers: [
         Reflector,
         AdminScopeService,
+        ADMIN_SCOPE_PORT_PROVIDER,
         {
           provide: getModelToken(AdminRegion.name),
           useValue: adminRegionModel,

@@ -21,6 +21,7 @@ import {
 } from '../test-support/local-mongo-uri';
 import { selectedPlanUsesNamedIxscan } from './mongo-explain-index-proof';
 import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
+import { MongoInvolveCatalogueSyncAdapter } from './involve-catalogue-sync.mongo.adapter';
 import { MongoInvolveMintReservationAdapter } from './involve-mint-reservation.mongo.adapter';
 
 /** Lean CI skip + owner: see involve-mint-reservation.mongo.spec.ts / E2E_QA_PLAN §7.10. #2158. */
@@ -125,6 +126,7 @@ describeLocalMongo('deeplink owner/offer/merchant index (local Mongo)', () => {
       ),
       new MongoAffiliateCatalogueAdapter(offerModel as never, {} as never),
       new MongoInvolveMintReservationAdapter(deeplinkModel),
+      new MongoInvolveCatalogueSyncAdapter(offerModel as never, {} as never),
     );
   }
 

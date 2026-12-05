@@ -44,6 +44,7 @@ import { AFFILIATE_MINT_RESERVATION_COLLECTION } from './schemas/affiliate-mint-
 import { Deeplink, DeeplinkSchema } from './schemas/deeplink.schema';
 import { AFFILIATE_CATALOGUE_PORT_PROVIDER } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
 import { INVOLVE_MINT_RESERVATION_PORT_PROVIDER } from './involve-mint-reservation.mongo.adapter';
+import { INVOLVE_CATALOGUE_SYNC_PORT_PROVIDER } from './involve-catalogue-sync.mongo.adapter';
 import { PartnerFeedBaseline } from 'src/affiliate/schemas/partner-feed-baseline.schema';
 
 /**
@@ -263,6 +264,7 @@ describeLocalMongo(
           AFFILIATE_CATALOGUE_PORT_PROVIDER,
           // #6465 Part 8: InvolveService takes the mint reservation port.
           INVOLVE_MINT_RESERVATION_PORT_PROVIDER,
+          INVOLVE_CATALOGUE_SYNC_PORT_PROVIDER,
           { provide: CACHE_MANAGER, useValue: { get: async () => 'token' } },
           { provide: getModelToken(Offer.name), useValue: offers },
           { provide: getModelToken(PartnerFeedBaseline.name), useValue: {} },

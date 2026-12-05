@@ -1,11 +1,16 @@
 {
   "file": "quest-provisional-score/quest-provisional-score.operator.mongo.adapter.ts",
   "module": "quest-provisional-score",
-  "calls": 3,
-  "inTransaction": 3,
+  "calls": 7,
+  "inTransaction": 7,
   "moved": true,
   "locked": false,
   "models": [
+    {
+      "model": "QuestConversionScoreState",
+      "calls": 3,
+      "passingSession": 3
+    },
     {
       "model": "Conversion",
       "calls": 1,
@@ -13,6 +18,11 @@
     },
     {
       "model": "Quest",
+      "calls": 1,
+      "passingSession": 1
+    },
+    {
+      "model": "QuestConversionScoreEvent",
       "calls": 1,
       "passingSession": 1
     },

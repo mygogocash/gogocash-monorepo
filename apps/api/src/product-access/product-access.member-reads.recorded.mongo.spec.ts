@@ -225,13 +225,20 @@ describeLocalMongo(
           {} as never,
           countries as never,
         ),
-        userModel as never,
+        new MongoProductAccessAdapter(
+          access as never,
+          grants as never,
+          userModel as never,
+        ),
       );
 
     const accessService = () =>
       new ProductAccessService(
-        new MongoProductAccessAdapter(access as never, grants as never),
-        users as never,
+        new MongoProductAccessAdapter(
+          access as never,
+          grants as never,
+          users as never,
+        ),
       );
 
     beforeAll(async () => {
