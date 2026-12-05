@@ -1257,26 +1257,47 @@ async function rejectionOf(run: () => Promise<unknown>): Promise<unknown> {
  * every run open until all have written, so no run commits before the others
  * have staged their write (#6466 Part 10, fix round 1). Answers what each
  * write answered, in order.
+ *
+ * When a write or a run fails, the runs still waiting for the others are told
+ * to throw, so their transactions roll back, and the helper returns only after
+ * every run has settled, so no transaction stays open into the next test
+ * (fix round 2). It then rejects with the first failure.
  */
-async function writesOpenTogether(
+export async function writesOpenTogether(
   transactions: TransactionPort,
   writes: Array<(tx: TransactionToken) => Promise<boolean>>,
 ): Promise<boolean[]> {
   let written = 0;
+  let failure: { error: unknown } | undefined;
   let release!: () => void;
-  const allWritten = new Promise<void>((resolve) => {
+  let abort!: (error: unknown) => void;
+  const allWritten = new Promise<void>((resolve, reject) => {
     release = resolve;
+    abort = reject;
   });
-  return Promise.all(
+  // A failure before any run waits on the barrier must not surface as unhandled.
+  allWritten.catch(() => undefined);
+  const fail = (error: unknown): never => {
+    failure ??= { error };
+    abort(error);
+    throw error;
+  };
+  const settled = await Promise.allSettled(
     writes.map((write) =>
-      transactions.run(async (tx) => {
-        const answered = await write(tx);
-        written += 1;
-        if (written === writes.length) release();
-        await allWritten;
-        return answered;
-      }),
+      transactions
+        .run(async (tx) => {
+          const answered = await write(tx).catch(fail);
+          written += 1;
+          if (written === writes.length) release();
+          await allWritten;
+          return answered;
+        })
+        .catch(fail),
     ),
+  );
+  if (failure) throw failure.error;
+  return settled.map(
+    (result) => (result as PromiseFulfilledResult<boolean>).value,
   );
 }
 

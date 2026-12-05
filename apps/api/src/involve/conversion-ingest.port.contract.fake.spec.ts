@@ -4,10 +4,14 @@ import {
   MongoTransactionAdapter,
   mongoTokenFor,
 } from 'src/data-access/transaction.mongo.adapter';
+import type { TransactionPort } from 'src/data-access/transaction.port';
 import { mongoFilterMatches } from 'src/test-support/mongo-filter-match';
 
 import { MongoConversionIngestAdapter } from './conversion-ingest.mongo.adapter';
-import { describeConversionIngestPortContract } from './conversion-ingest.port.contract';
+import {
+  describeConversionIngestPortContract,
+  writesOpenTogether,
+} from './conversion-ingest.port.contract';
 
 /**
  * The conversion ingest's port contract on an in-memory fake (#6466 Part 4,
@@ -868,9 +872,12 @@ describe('MongoConversionIngestAdapter on the fake store (CI)', () => {
     expect(keptOf(7001)).toBe('First');
     expect(keptOf(7003)).toBe('Second');
 
-    // The same row: the later commit refuses, and the first Keep stays.
+    // The same row: the later commit refuses and writes none of its staged
+    // rows, not even the row ahead of the conflict, which an independent hold
+    // stored before 7001 shows (a commit that applied each row as it checked
+    // it would keep the Keep on 7002 and then refuse).
     stores.conversions.length = 0;
-    stores.conversions.push(holdRow(1));
+    stores.conversions.push(holdRow(2), holdRow(1));
     first.startTransaction();
     second.startTransaction();
     await port.recordHoldKeep(
@@ -879,14 +886,20 @@ describe('MongoConversionIngestAdapter on the fake store (CI)', () => {
       mongoTokenFor(first as never),
     );
     await port.recordHoldKeep(
+      7002,
+      keep('Second'),
+      mongoTokenFor(second as never),
+    );
+    await port.recordHoldKeep(
       7001,
       keep('Second'),
       mongoTokenFor(second as never),
     );
     await first.commitTransaction();
     await expect(second.commitTransaction()).rejects.toThrow('write conflict');
-    expect(stores.conversions).toHaveLength(1);
+    expect(stores.conversions).toHaveLength(2);
     expect(keptOf(7001)).toBe('First');
+    expect(keptOf(7002)).toBeUndefined();
     await first.endSession();
     await second.endSession();
   });
@@ -1394,5 +1407,82 @@ describe('MongoConversionIngestAdapter on the fake store (CI)', () => {
       ).resolves.toBe('fee_missing');
       expect(noFee.conversions[0].terms_fee_percent).toBeUndefined();
     });
+  });
+});
+
+/**
+ * `writesOpenTogether` holds every run open until all have written, and when a
+ * write fails it rolls the other runs back and settles them before it rejects,
+ * so no transaction is left open for the next test (#6466 Part 10, fix round 2).
+ */
+describe('writesOpenTogether', () => {
+  /** A transaction port that counts the runs open, and which committed. */
+  const countingPort = () => {
+    const state = { open: 0, committed: 0, rolledBack: 0 };
+    const transactions: TransactionPort = {
+      async run(fn) {
+        state.open += 1;
+        try {
+          const result = await fn({ kind: 'transaction-token' });
+          state.committed += 1;
+          return result;
+        } catch (error) {
+          state.rolledBack += 1;
+          throw error;
+        } finally {
+          state.open -= 1;
+        }
+      },
+    };
+    return { state, transactions };
+  };
+
+  it('commits neither run before both have written', async () => {
+    const { state, transactions } = countingPort();
+    const committedAtSecondWrite: number[] = [];
+    const answers = await writesOpenTogether(transactions, [
+      async () => true,
+      async () => {
+        await new Promise((resolve) => setImmediate(resolve));
+        committedAtSecondWrite.push(state.committed);
+        return false;
+      },
+    ]);
+    expect(answers).toEqual([true, false]);
+    expect(committedAtSecondWrite).toEqual([0]);
+    expect(state).toEqual({ open: 0, committed: 2, rolledBack: 0 });
+  });
+
+  it('rolls back the run that already wrote, and leaves none open, when the other write rejects', async () => {
+    const { state, transactions } = countingPort();
+    const refusal = new Error('the second write refused');
+    await expect(
+      writesOpenTogether(transactions, [
+        async () => true,
+        async () => {
+          await new Promise((resolve) => setImmediate(resolve));
+          throw refusal;
+        },
+      ]),
+    ).rejects.toBe(refusal);
+    expect(state).toEqual({ open: 0, committed: 0, rolledBack: 2 });
+  });
+
+  it('rejects with the first failure when the run itself fails before it writes', async () => {
+    const { state, transactions } = countingPort();
+    const refusal = new Error('the run refused');
+    let calls = 0;
+    const refusing: TransactionPort = {
+      async run(fn) {
+        calls += 1;
+        if (calls === 2) throw refusal;
+        return transactions.run(fn);
+      },
+    };
+    await expect(
+      writesOpenTogether(refusing, [async () => true, async () => true]),
+    ).rejects.toBe(refusal);
+    expect(state.open).toBe(0);
+    expect(state.committed).toBe(0);
   });
 });
