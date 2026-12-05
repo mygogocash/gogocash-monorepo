@@ -8,7 +8,7 @@ import {
   SELF_DECLARED_DEPS_METADATA,
 } from '@nestjs/common/constants';
 import { JwtModule } from '@nestjs/jwt';
-import { getModelToken } from '@nestjs/mongoose';
+import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 import { TransactionPort } from 'src/data-access/transaction.port';
@@ -32,12 +32,17 @@ import {
   QUEST_OUTBOX_DRAIN_TRANSACTION_PORT,
   QuestOutboxDrainPort,
 } from './quest-outbox-drain.port';
+import { QuestOutboxPort } from './quest-outbox.port';
+import { MongoQuestReconciliationAdapter } from './quest-reconciliation.mongo.adapter';
+import { QuestReconciliationPort } from './quest-reconciliation.port';
+import { QuestReconciliationService } from './quest-reconciliation.service';
 import { QuestRevisionFenceService } from './quest-revision-fence.service';
 import { QuestTaskEngineModule } from './quest-task-engine.module';
 import { QuestTaskProgressService } from './quest-task-progress.service';
 import { QuestTaskStateInspectorService } from './quest-task-state-inspector.service';
 import { QuestTaskTransactionService } from './quest-task-transaction.service';
 import { QuestAccountTransition } from './schemas/quest-account-transition.schema';
+import { QuestConversionQuarantine } from './schemas/quest-conversion-quarantine.schema';
 import { QuestConversionTransition } from './schemas/quest-conversion-transition.schema';
 import { QuestEventIngestion } from './schemas/quest-event-ingestion.schema';
 import { QuestOutbox } from './schemas/quest-outbox.schema';
@@ -76,8 +81,8 @@ describe('QuestTaskEngineModule auth wiring', () => {
 
   /**
    * #3106 — QuestReconciliationService locks the cashback of an order a
-   * verified resolution approves. It reads the order through the Conversion
-   * model and an Off Max cap's live global limit through the FeeRate model,
+   * verified resolution approves. Its adapter (#6403 Part 3c-2) reads the
+   * order through the Conversion model and an Off Max cap's live global limit through the FeeRate model,
    * so both must be registered here.
    */
   it('registers the Conversion and FeeRate models for the cashback lock after a verified resolution', () => {
@@ -217,6 +222,57 @@ describe('QuestTaskEngineModule outbox drain wiring (#6403 Part 3c-1)', () => {
     expect(
       Reflect.getMetadata(OPTIONAL_DEPS_METADATA, QuestOutboxConsumerService),
     ).toEqual([5]);
+  });
+});
+
+describe('QuestTaskEngineModule reconciliation wiring (#6403 Part 3c-2)', () => {
+  it('provides the Mongo reconciliation adapter', () => {
+    const providers: unknown[] = Reflect.getMetadata(
+      MODULE_METADATA.PROVIDERS,
+      QuestTaskEngineModule,
+    );
+    expect(providers).toContainEqual({
+      provide: QuestReconciliationPort,
+      useClass: MongoQuestReconciliationAdapter,
+    });
+  });
+
+  it('injects the connection and each registered model into its own reconciliation adapter slot', () => {
+    const models = [
+      QuestAccountTransition,
+      QuestConversionTransition,
+      QuestConversionQuarantine,
+      Conversion,
+      FeeRate,
+    ].map(({ name }) => getModelToken(name));
+    expect(declaredDependencies(MongoQuestReconciliationAdapter)).toEqual(
+      [getConnectionToken(), ...models].map((param, index) => ({
+        index,
+        param,
+      })),
+    );
+    const imports: Array<{ providers?: Array<{ provide?: unknown }> }> =
+      Reflect.getMetadata(MODULE_METADATA.IMPORTS, QuestTaskEngineModule);
+    const registered = imports.flatMap((entry) =>
+      (entry?.providers ?? []).map((provider) => provider?.provide),
+    );
+    expect(registered).toEqual(expect.arrayContaining(models));
+  });
+
+  it('requires the reconciliation port in the service, and no model or connection', () => {
+    const params: unknown[] = Reflect.getMetadata(
+      'design:paramtypes',
+      QuestReconciliationService,
+    );
+    expect(params).toEqual([
+      QuestReconciliationPort,
+      QuestOutboxPort,
+      QuestConversionLifecycleService,
+      QuestTaskTransactionService,
+    ]);
+    expect(declaredDependencies(QuestReconciliationService)).toEqual([
+      { index: 1, param: QuestOutboxPort },
+    ]);
   });
 });
 
