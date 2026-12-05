@@ -63,6 +63,9 @@ describeLocalMongo(
       ) as never;
       for (const model of [commands, quests, tombstones]) {
         await model.createCollection();
+        // The unique fences the API builds at boot (autoIndex is off), so the
+        // duplicate refusals under test are the server's own.
+        await model.createIndexes();
       }
       await connection.collection('refused_source').insertOne({ seeded: true });
       for (const name of [
@@ -136,6 +139,45 @@ describeLocalMongo(
       expect(commands.collection.name).toBe(COMMANDS);
       expect(quests.collection.name).toBe(QUESTS);
       expect(tombstones.collection.name).toBe(TOMBSTONES);
+    });
+
+    it('builds the unique request key and clean-up fences the server enforces', async () => {
+      const uniqueIndexes = async (model: Model<never>) =>
+        (await model.collection.indexes())
+          .filter((index) => index.unique)
+          .map((index) => [index.name, index.key, Boolean(index.sparse)]);
+
+      await expect(uniqueIndexes(commands as never)).resolves.toEqual([
+        ['request_key_1', { request_key: 1 }, false],
+      ]);
+      await expect(uniqueIndexes(tombstones as never)).resolves.toEqual([
+        [
+          'cleanup_key_1_asset_object_key_1',
+          { cleanup_key: 1, 'asset.object_key': 1 },
+          false,
+        ],
+      ]);
+      await expect(uniqueIndexes(quests as never)).resolves.toEqual(
+        expect.arrayContaining([
+          ['revision_request_key_1', { revision_request_key: 1 }, true],
+          ['publish_request_key_1', { publish_request_key: 1 }, true],
+        ]),
+      );
+    });
+
+    it('refuses a second command of one request key', async () => {
+      await connection
+        .collection(COMMANDS)
+        .insertOne({ request_key: 'quest-media:qa-unique-fence' });
+
+      await expect(
+        connection
+          .collection(COMMANDS)
+          .insertOne({ request_key: 'quest-media:qa-unique-fence' }),
+      ).rejects.toMatchObject({ code: 11000 });
+      await connection
+        .collection(COMMANDS)
+        .deleteMany({ request_key: 'quest-media:qa-unique-fence' });
     });
 
     /**

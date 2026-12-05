@@ -19,10 +19,14 @@ import type {
  * predicate, stored before the row that meets them all, so a dropped
  * predicate reads, changes or counts the decoy. Every `$or` branch has a row
  * that matches only through it. A filter on `_id` cannot hold two rows of
- * one id, so its decoys are seeded one at a time. Rows are seeded with fixed
- * ids. A store failure rejects with the store's own error, which is not the
- * unbuilt-port sentinel, so the red run, which points the port at a stub
- * that throws it, fails on the assertion. Data is synthetic.
+ * one id, so its decoys are seeded one at a time. A command is unique by its
+ * request key in the real store, so a seed never holds two commands of one
+ * request key: a decoy that meets the request-key predicate is seeded alone,
+ * and a filter without that predicate gives each decoy a key of its own. Rows
+ * are seeded with fixed ids. A store failure rejects with the store's own
+ * error, which is not the unbuilt-port sentinel, so the red run, which
+ * points the port at a stub that throws it, fails on the assertion. Data is
+ * synthetic.
  */
 const UNBUILT_QUEST_MEDIA_QA_PORT = 'quest media QA port is not built';
 
@@ -299,33 +303,38 @@ export function describeQuestMediaQaPortContract(
       ).resolves.toEqual([]);
     });
 
-    it('reads the committed QA command of the key, quest and marker, beside a decoy per predicate', async () => {
+    it('reads the committed QA command of the key, quest and marker, beside another key’s command', async () => {
       await h.seed({
-        commands: [
-          command(1, { request_key: OTHER_KEY }),
-          command(2, { quest_id: OTHER_QUEST }),
-          command(3, { status: 'committing' }),
-          command(4, { qa_marker: 'quest-media-qa:other-marker' }),
-          command(5, { qa_marker: undefined }),
-          command(6),
-        ],
+        commands: [command(1, { request_key: OTHER_KEY }), command(2)],
       });
 
       const found = await h.port().committedQaCommand(KEY, QUEST, MARKER);
 
       expectPlainRow(found);
-      expect(found).toEqual(command(6));
+      expect(found).toEqual(command(2));
     });
 
-    it('answers no committed QA command when only decoys are stored', async () => {
-      await h.seed({
-        commands: [
-          command(1, { request_key: OTHER_KEY }),
-          command(2, { quest_id: OTHER_QUEST }),
-          command(3, { status: 'failed' }),
-          command(4, { qa_marker: 'quest-media-qa:other-marker' }),
-        ],
-      });
+    // A command of KEY is unique by its request key, so a decoy that meets
+    // the key predicate is stored alone, never beside another of KEY.
+    it.each([
+      ['another quest', { quest_id: OTHER_QUEST }],
+      ['another status', { status: 'committing' }],
+      ['a failed status', { status: 'failed' }],
+      ['another QA marker', { qa_marker: 'quest-media-qa:other-marker' }],
+      ['no QA marker', { qa_marker: undefined }],
+    ])(
+      'answers no committed QA command for a command of the key with %s',
+      async (_label, over) => {
+        await h.seed({ commands: [command(1, over)] });
+
+        await expect(
+          h.port().committedQaCommand(KEY, QUEST, MARKER),
+        ).resolves.toBeNull();
+      },
+    );
+
+    it('answers no committed QA command for another key’s command', async () => {
+      await h.seed({ commands: [command(1, { request_key: OTHER_KEY })] });
 
       await expect(
         h.port().committedQaCommand(KEY, QUEST, MARKER),
@@ -415,24 +424,24 @@ export function describeQuestMediaQaPortContract(
       ['another nonce hash', { qa_cleanup_nonce_hash: 'e'.repeat(64) }],
     ];
 
-    it('stamps the clean-up time on the fenced command only, beside a decoy per predicate', async () => {
-      const decoys = fenceDecoys.map(([, over], index) =>
-        command(index + 1, over),
-      );
-      await h.seed({ commands: [...decoys, command(9)] });
+    it('stamps the clean-up time on the fenced command only, beside another key’s command', async () => {
+      // A decoy that meets the request-key predicate is stored alone (below):
+      // a command of KEY is unique by its request key.
+      const decoy = command(1, { request_key: OTHER_KEY });
+      await h.seed({ commands: [decoy, command(9)] });
 
       await expect(h.port().markQaObjectsDeleted(fence, AT)).resolves.toBe(
         'marked',
       );
 
       const { commands } = await h.stored();
-      expect(commands.slice(0, decoys.length)).toEqual(decoys);
+      expect(commands.slice(0, 1)).toEqual([decoy]);
       // The model's own clock stamps `updatedAt` on the write, as before
       // the move; every other field is the fence's.
-      expect(commands.map(withoutTimes).slice(decoys.length)).toEqual([
+      expect(commands.map(withoutTimes).slice(1)).toEqual([
         { ...command(9), qa_cleanup_objects_deleted_at: AT },
       ]);
-      expect(commands[decoys.length].updatedAt).toBeInstanceOf(Date);
+      expect(commands[1].updatedAt).toBeInstanceOf(Date);
     });
 
     it.each(fenceDecoys)(
@@ -492,11 +501,19 @@ export function describeQuestMediaQaPortContract(
       await expect(h.port().tombstonesOfQuest(OTHER_QUEST)).resolves.toBe(1);
     });
 
+    // The filter has no request key, so each decoy keeps a request key of
+    // its own: a command is unique by its request key in the real store.
     const intentDecoys = () => [
-      command(3, { quest_id: OTHER_QUEST }),
-      command(4, { status: 'failed' }),
-      command(5, { qa_marker: 'quest-media-qa:other-marker' }),
-      command(6, { qa_cleanup_nonce_hash: 'e'.repeat(64) }),
+      command(3, { request_key: `${KEY}:decoy-3`, quest_id: OTHER_QUEST }),
+      command(4, { request_key: `${KEY}:decoy-4`, status: 'failed' }),
+      command(5, {
+        request_key: `${KEY}:decoy-5`,
+        qa_marker: 'quest-media-qa:other-marker',
+      }),
+      command(6, {
+        request_key: `${KEY}:decoy-6`,
+        qa_cleanup_nonce_hash: 'e'.repeat(64),
+      }),
     ];
 
     it('deletes every committed QA command the marker and nonce own for the quest, and answers how many', async () => {
