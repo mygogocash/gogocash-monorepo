@@ -63,8 +63,15 @@ export type WithdrawableConversionRow = {
   [key: string]: unknown;
 };
 
-/** A withdrawal row, plain and as stored. */
-export type WithdrawLeanRow = Withdraw & { _id: Types.ObjectId };
+/**
+ * A withdrawal row, plain and as stored. A lean read returns a stored value
+ * unchanged, so `amount_total` may be stored as text (`'7.5'`) and not as the
+ * number the schema declares: a consumer reads it as stored.
+ */
+export type WithdrawLeanRow = Omit<Withdraw, 'amount_total'> & {
+  _id: Types.ObjectId;
+  amount_total: number | string;
+};
 
 /** A wallet adjustment row, plain and as stored. */
 export type WalletAdjustmentLeanRow = WalletAdjustment & {
@@ -80,7 +87,10 @@ export abstract class WithdrawReadPort {
   /** The member whose `_id` is this id, whole, or null when no row has it. */
   abstract findMember(memberId: string): Promise<WithdrawMemberRow | null>;
 
-  /** The fee row (the first one stored), whole, or null when there is none. */
+  /**
+   * One fee row, whole, in the store's natural order (no sort is sent, as on
+   * main), or null when there is none.
+   */
   abstract findFeeRate(): Promise<WithdrawFeeRateRow | null>;
 
   /**

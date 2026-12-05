@@ -1,4 +1,4 @@
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
 
 import { buildMyCashbackLinkOwnerFilter } from 'src/user/mycashback-link';
 
@@ -22,6 +22,50 @@ import { reservedWithdrawStatusMongoMatch } from './withdraw-status';
  * with the real schemas. The same contract runs on a real replica set in
  * `withdraw-read.port.contract.mongo.spec.ts`.
  */
+const { EJSON } = mongoose.mongo.BSON;
+
+/**
+ * The pipeline `WithdrawService.checkWithdraw` sends for the member's
+ * withdrawable conversions (`withdraw.service.ts`, the `aggregate` in
+ * `checkWithdraw`), key for key, built by the helpers main calls. The adapter
+ * is compared with it in key order. (Written out in the fake spec too: a spec
+ * file exports nothing, and a shared non-spec file would join the inventory.)
+ */
+const mainWithdrawableConversionsPipeline = (
+  memberId: Types.ObjectId,
+  paidOnlyFrom: Date | null,
+  feeMaxCap: number,
+): Array<Record<string, unknown>> => [
+  { $match: buildWithdrawableUserConversionsFilter(memberId, paidOnlyFrom) },
+  {
+    $lookup: {
+      from: 'offers',
+      let: buildConversionOfferLookupVariables(),
+      pipeline: [
+        {
+          $match: {
+            $expr: {
+              $and: [
+                { $eq: [{ $ifNull: ['$source', 'involve'] }, '$$src'] },
+                { $eq: ['$offer_id', '$$oid'] },
+              ],
+            },
+          },
+        },
+        { $limit: 1 },
+      ],
+      as: 'offer',
+    },
+  },
+  { $unwind: { path: '$offer', preserveNullAndEmptyArrays: true } },
+  {
+    $addFields: {
+      max_cap: buildConversionMaxCapExpression(feeMaxCap),
+      catalog_policy_resolved: buildConversionPolicyResolvedExpression(),
+    },
+  },
+];
+
 const adapterOn = (models: FakeWithdrawReadModels) =>
   new MongoWithdrawReadAdapter(
     models.users as never,
@@ -63,8 +107,10 @@ describeWithdrawReadPortContract('in-memory models', () => {
 /**
  * What the shared contract cannot see: each method sends main's call shape
  * (`withdraw.service.ts` at #6405 Part 24's base), the same model, method,
- * filter or pipeline and chain. The pipeline and the status sets are built
- * here by the helpers main calls, so a copy that drifts from them fails.
+ * filter or pipeline, chain and arguments after the first (main sends none:
+ * no projection, no option, no sort). The pipeline and the status sets are
+ * built by the helpers main calls, so a copy that drifts from them fails, and
+ * the pipeline is compared as serialized text so a reordered key fails too.
  */
 describe('MongoWithdrawReadAdapter: the calls main sends', () => {
   const MEMBER_HEX = '64052401000000000000abc1';
@@ -75,31 +121,38 @@ describe('MongoWithdrawReadAdapter: the calls main sends', () => {
   const run = async (call: (adapter: MongoWithdrawReadAdapter) => unknown) => {
     const models = fakeWithdrawReadModels();
     await call(adapterOn(models));
-    return models.calls.map(({ model, method, chain, filter, pipeline }) => ({
-      model,
-      method,
-      chain,
-      ...(pipeline === undefined ? { filter } : { pipeline }),
-    }));
+    return models.calls.map(
+      ({ model, method, chain, args, filter, pipeline }) => ({
+        model,
+        method,
+        chain,
+        args,
+        ...(pipeline === undefined
+          ? { filter }
+          : { pipeline: EJSON.stringify(pipeline) }),
+      }),
+    );
   };
 
-  it('findMember reads one hydrated member by its ObjectId', async () => {
+  it('findMember reads one hydrated member by its ObjectId, awaiting the query as main does', async () => {
     expect(await run((adapter) => adapter.findMember(MEMBER_HEX))).toEqual([
       {
         model: 'User',
         method: 'findOne',
-        chain: ['exec'],
+        chain: [],
+        args: [],
         filter: { _id: MEMBER_ID },
       },
     ]);
   });
 
-  it('findFeeRate reads the first fee row, hydrated, with no filter', async () => {
+  it('findFeeRate reads one fee row, hydrated, with no filter and no sort', async () => {
     expect(await run((adapter) => adapter.findFeeRate())).toEqual([
       {
         model: 'FeeRate',
         method: 'findOne',
         chain: ['exec'],
+        args: [],
         filter: undefined,
       },
     ]);
@@ -115,39 +168,10 @@ describe('MongoWithdrawReadAdapter: the calls main sends', () => {
         model: 'Conversion',
         method: 'aggregate',
         chain: [],
-        pipeline: [
-          {
-            $match: buildWithdrawableUserConversionsFilter(MEMBER_ID, CUTOVER),
-          },
-          {
-            $lookup: {
-              from: 'offers',
-              let: buildConversionOfferLookupVariables(),
-              pipeline: [
-                {
-                  $match: {
-                    $expr: {
-                      $and: [
-                        { $eq: [{ $ifNull: ['$source', 'involve'] }, '$$src'] },
-                        { $eq: ['$offer_id', '$$oid'] },
-                      ],
-                    },
-                  },
-                },
-                { $limit: 1 },
-              ],
-              as: 'offer',
-            },
-          },
-          { $unwind: { path: '$offer', preserveNullAndEmptyArrays: true } },
-          {
-            $addFields: {
-              max_cap: buildConversionMaxCapExpression(1000),
-              catalog_policy_resolved:
-                buildConversionPolicyResolvedExpression(),
-            },
-          },
-        ],
+        args: [],
+        pipeline: EJSON.stringify(
+          mainWithdrawableConversionsPipeline(MEMBER_ID, CUTOVER, 1000),
+        ),
       },
     ]);
   });
@@ -173,6 +197,7 @@ describe('MongoWithdrawReadAdapter: the calls main sends', () => {
         model: 'Withdraw',
         method: 'find',
         chain: ['lean'],
+        args: [],
         filter: {
           user_id: MEMBER_ID,
           mycashback_id: [],
@@ -190,6 +215,7 @@ describe('MongoWithdrawReadAdapter: the calls main sends', () => {
         model: 'WalletAdjustment',
         method: 'find',
         chain: ['lean'],
+        args: [],
         filter: { user_id: MEMBER_ID },
       },
     ]);
@@ -205,6 +231,7 @@ describe('MongoWithdrawReadAdapter: the calls main sends', () => {
         model: 'UserMyCashback',
         method: 'findById',
         chain: ['lean'],
+        args: [],
         filter: ACCOUNT.toHexString(),
       },
     ]);
@@ -218,6 +245,7 @@ describe('MongoWithdrawReadAdapter: the calls main sends', () => {
         model: 'User',
         method: 'findOne',
         chain: ['exec'],
+        args: [],
         filter: buildMyCashbackLinkOwnerFilter(ACCOUNT),
       },
     ]);
@@ -234,6 +262,7 @@ describe('MongoWithdrawReadAdapter: the calls main sends', () => {
         model: 'UserMyCashback',
         method: 'find',
         chain: ['lean'],
+        args: [],
         filter: { _id: { $in: [ACCOUNT] } },
       },
     ]);
@@ -247,6 +276,7 @@ describe('MongoWithdrawReadAdapter: the calls main sends', () => {
         model: 'Withdraw',
         method: 'find',
         chain: ['lean'],
+        args: [],
         filter: {
           mycashback_id: { $in: [ACCOUNT] },
           status: reservedWithdrawStatusMongoMatch(),

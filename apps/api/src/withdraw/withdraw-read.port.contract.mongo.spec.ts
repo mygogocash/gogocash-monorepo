@@ -1,4 +1,9 @@
-import mongoose, { type Connection, type Model, type Schema } from 'mongoose';
+import mongoose, {
+  type Connection,
+  type Model,
+  type Schema,
+  type Types,
+} from 'mongoose';
 
 import {
   WalletAdjustment,
@@ -16,6 +21,12 @@ import {
 } from 'src/user/schemas/user-my-cashback.schema';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 
+import {
+  buildConversionMaxCapExpression,
+  buildConversionOfferLookupVariables,
+  buildConversionPolicyResolvedExpression,
+} from './conversion-offer-identity.util';
+import { buildWithdrawableUserConversionsFilter } from './conversion-user-id.util';
 import { Conversion, ConversionSchema } from './schemas/conversion.schema';
 import { FeeRate, FeeRateSchema } from './schemas/feeRate.schema';
 import { Withdraw, WithdrawSchema } from './schemas/withdraw.schema';
@@ -36,12 +47,64 @@ import {
  * The broken port runs on a second database in which each collection is a
  * view under its real name that fails every read, so the adapter meets a
  * real store failure and not a stub. The collection names, and each command
- * as it goes on the wire (main's key order, no time limit), are pinned here
+ * as it goes on the wire (main's filter and pipeline in main's key order,
+ * and every option it carries besides what the driver adds), are pinned here
  * too.
  */
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 const describeLocalMongo = baseMongoUri ? describe : describe.skip;
 const { EJSON } = mongoose.mongo.BSON;
+
+/**
+ * The pipeline `WithdrawService.checkWithdraw` sends for the member's
+ * withdrawable conversions (`withdraw.service.ts`, the `aggregate` in
+ * `checkWithdraw`), key for key, built by the helpers main calls. The adapter
+ * is compared with it in key order. (Written out in the fake spec too: a spec
+ * file exports nothing, and a shared non-spec file would join the inventory.)
+ */
+const mainWithdrawableConversionsPipeline = (
+  memberId: Types.ObjectId,
+  paidOnlyFrom: Date | null,
+  feeMaxCap: number,
+): Array<Record<string, unknown>> => [
+  { $match: buildWithdrawableUserConversionsFilter(memberId, paidOnlyFrom) },
+  {
+    $lookup: {
+      from: 'offers',
+      let: buildConversionOfferLookupVariables(),
+      pipeline: [
+        {
+          $match: {
+            $expr: {
+              $and: [
+                { $eq: [{ $ifNull: ['$source', 'involve'] }, '$$src'] },
+                { $eq: ['$offer_id', '$$oid'] },
+              ],
+            },
+          },
+        },
+        { $limit: 1 },
+      ],
+      as: 'offer',
+    },
+  },
+  { $unwind: { path: '$offer', preserveNullAndEmptyArrays: true } },
+  {
+    $addFields: {
+      max_cap: buildConversionMaxCapExpression(feeMaxCap),
+      catalog_policy_resolved: buildConversionPolicyResolvedExpression(),
+    },
+  },
+];
+
+/** What the driver adds to every command; not an option the adapter sent. */
+const DRIVER_METADATA = new Set([
+  'lsid',
+  '$clusterTime',
+  '$db',
+  '$readPreference',
+  'readConcern',
+]);
 
 const SCHEMAS: Record<WithdrawReadStoreKind, [string, Schema]> = {
   users: [User.name, UserSchema],
@@ -161,7 +224,34 @@ describeLocalMongo(
         });
       });
 
-      it('sends each read on the wire as main sends it: same keys in the same order, no time limit', async () => {
+      it('awaits the member query itself and calls exec on the fee row and the MyCashback owner, as main does', async () => {
+        const port = adapterOn(models);
+        const query = mongoose.Query.prototype as unknown as {
+          then: (...args: unknown[]) => unknown;
+        };
+        const original = query.then;
+        const awaited: string[] = [];
+        query.then = function (
+          this: { model: { modelName: string } },
+          ...args
+        ) {
+          awaited.push(this.model.modelName);
+          return original.apply(this, args);
+        };
+        try {
+          await port.findMember('64052401000000000000abc1');
+          await port.findFeeRate();
+          await port.findMyCashbackOwner('640524030000000000000001');
+        } finally {
+          query.then = original;
+        }
+
+        // Only the member read is awaited as a query; `exec` does not call
+        // `then` on it.
+        expect(awaited).toEqual(['User']);
+      });
+
+      it('sends each read on the wire as main sends it: same keys in the same order, with its options and no time limit', async () => {
         const port = adapterOn(models);
         const member = new mongoose.Types.ObjectId('64052401000000000000abc1');
         const account = new mongoose.Types.ObjectId('640524030000000000000001');
@@ -179,19 +269,29 @@ describeLocalMongo(
 
         const wire = commands.map((command) => {
           const name = command.find ? 'find' : 'aggregate';
+          const body = name === 'find' ? 'filter' : 'pipeline';
           return {
             command: `${name} ${String(command[name])}`,
-            maxTimeMS: command.maxTimeMS,
-            limit: command.limit,
-            query: EJSON.stringify(
-              name === 'find'
-                ? command.filter
-                : (command.pipeline as unknown[]).map(
-                    (stage) => Object.keys(stage as object)[0],
-                  ),
+            // Every option the command carries: a sort, a projection, a time
+            // limit, `allowDiskUse` and the rest all show here.
+            options: Object.fromEntries(
+              Object.entries(command).filter(
+                ([key]) =>
+                  key !== name && key !== body && !DRIVER_METADATA.has(key),
+              ),
             ),
+            query: EJSON.stringify(command[body]),
           };
         });
+        // The options each command carries on main: `findOne` and `findById`
+        // ask for one row; the withdrawal schema hides two fields, which
+        // Mongoose sends as a projection; an aggregate asks for a cursor.
+        const one = { limit: 1, singleBatch: true };
+        const none = {};
+        const hidesReturnFields = {
+          projection: { return_evidence_file: 0, return_reason: 0 },
+        };
+        const cursor = { cursor: {} };
         const oid = (id: mongoose.Types.ObjectId) =>
           `{"$oid":"${id.toHexString()}"}`;
         const reserved =
@@ -199,56 +299,49 @@ describeLocalMongo(
         expect(wire).toEqual([
           {
             command: 'find users',
-            maxTimeMS: undefined,
-            limit: 1,
+            options: one,
             query: `{"_id":${oid(member)}}`,
           },
           {
             command: 'find feerates',
-            maxTimeMS: undefined,
-            limit: 1,
+            options: one,
             query: '{}',
           },
           {
             command: 'aggregate conversions',
-            maxTimeMS: undefined,
-            limit: undefined,
-            query: '["$match","$lookup","$unwind","$addFields"]',
+            options: cursor,
+            query: EJSON.stringify(
+              mainWithdrawableConversionsPipeline(member, null, 1000),
+            ),
           },
           {
             command: 'find withdraws',
-            maxTimeMS: undefined,
-            limit: undefined,
+            options: hidesReturnFields,
             query: `{"user_id":${oid(member)},"mycashback_id":[],"status":${reserved}}`,
           },
           {
             command: 'find walletadjustments',
-            maxTimeMS: undefined,
-            limit: undefined,
+            options: none,
             query: `{"user_id":${oid(member)}}`,
           },
           {
             command: 'find usermycashbacks',
-            maxTimeMS: undefined,
-            limit: 1,
+            options: one,
             query: `{"_id":${oid(account)}}`,
           },
           {
             command: 'find users',
-            maxTimeMS: undefined,
-            limit: 1,
+            options: one,
             query: `{"mycashback_linked_ids":${oid(account)}}`,
           },
           {
             command: 'find usermycashbacks',
-            maxTimeMS: undefined,
-            limit: undefined,
+            options: none,
             query: `{"_id":{"$in":[${oid(account)}]}}`,
           },
           {
             command: 'find withdraws',
-            maxTimeMS: undefined,
-            limit: undefined,
+            options: hidesReturnFields,
             query: `{"mycashback_id":{"$in":[${oid(account)}]},"status":${reserved},"mycashback_voided_at":null}`,
           },
         ]);

@@ -181,6 +181,17 @@ function moneyVectors(): Array<Vector & { scale: number; group: string }> {
 const minorOf = (amount: number, scale: number): number =>
   (scale === 2 ? cutMoneyToMinor(amount) : cutMoneyToMicro(amount)) + 0;
 
+/**
+ * The switches these reads depend on, left unset for each test and put back
+ * after it: the upsize cap date turns the cap expression into a `$switch` the
+ * fake's evaluator does not run, and the held-order switch changes which
+ * conversions count. A test that needs one sets it itself.
+ */
+const PINNED_SWITCHES = [
+  'UPSIZE_MAX_CAP_ENFORCE_FROM',
+  'HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED',
+] as const;
+
 export function describeWithdrawReadPortContract(
   label: string,
   makeHarness: () => WithdrawReadContractHarness,
@@ -189,9 +200,22 @@ export function describeWithdrawReadPortContract(
     const harness = makeHarness();
     let port: WithdrawReadPort;
 
+    let savedSwitches: Array<readonly [string, string | undefined]> = [];
+
     beforeEach(async () => {
+      savedSwitches = PINNED_SWITCHES.map(
+        (name) => [name, process.env[name]] as const,
+      );
+      for (const name of PINNED_SWITCHES) delete process.env[name];
       await harness.reset();
       port = harness.port();
+    });
+
+    afterEach(() => {
+      for (const [name, value] of savedSwitches) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
     });
 
     describe('findMember', () => {
@@ -252,8 +276,9 @@ export function describeWithdrawReadPortContract(
         await expect(port.findFeeRate()).resolves.toBeNull();
       });
 
-      it('answers the first fee row stored, whole, with defaults filled and values cast', async () => {
+      it('answers one stored fee row, whole, with defaults filled and values cast, whichever row the store reads first', async () => {
         const first = idOf(ROW, 1);
+        const second = idOf(ROW, 2);
         await harness.store(
           'feeRates',
           {
@@ -264,22 +289,31 @@ export function describeWithdrawReadPortContract(
             fee_withdraw_usd: 0.6,
             legacy_note: 'kept',
           },
-          { _id: idOf(ROW, 2), system: 99, max_cap: 1 },
+          { _id: second, system: '99', max_cap: 1 },
         );
+        const expectedById: Record<string, Row> = {
+          [first.toHexString()]: {
+            system: 30,
+            max_cap: GLOBAL_MAX_CAP,
+            fee_withdraw_thb: 20,
+            fee_withdraw_usd: 0.6,
+            withdraw_regions: [],
+            global_max_cap_mode: 'percent',
+            legacy_note: 'kept',
+          },
+          [second.toHexString()]: {
+            system: 99,
+            max_cap: 1,
+            withdraw_regions: [],
+            global_max_cap_mode: 'percent',
+          },
+        };
 
         const fee = (await port.findFeeRate()) as unknown as Row;
 
         expectPlainRow(fee);
-        expect(String(fee._id)).toBe(first.toHexString());
-        expect(fee).toMatchObject({
-          system: 30,
-          max_cap: GLOBAL_MAX_CAP,
-          fee_withdraw_thb: 20,
-          fee_withdraw_usd: 0.6,
-          withdraw_regions: [],
-          global_max_cap_mode: 'percent',
-          legacy_note: 'kept',
-        });
+        expect(Object.keys(expectedById)).toContain(String(fee._id));
+        expect(fee).toMatchObject(expectedById[String(fee._id)]);
       });
 
       it('rejects on a failing store instead of answering null', async () => {
@@ -329,6 +363,57 @@ export function describeWithdrawReadPortContract(
         expectPlainRow(rows);
         expect(idsOf(rows)).toEqual(
           hexIds(idOf(ROW, 0x101), idOf(ROW, 0x102), idOf(ROW, 0x103)),
+        );
+      });
+
+      it('answers a purchase whose status is stored as a list holding an approved status, as MongoDB reads an $in of patterns over a list', async () => {
+        await harness.store(
+          'conversions',
+          conversion(1, { conversion_status: ['paid'] }),
+          conversion(2, { conversion_status: [' Approved ', 'pending'] }),
+          // Decoy: a list with no approved status.
+          conversion(3, { conversion_status: ['pending', 'rejected'] }),
+        );
+
+        expect(idsOf(await read())).toEqual(
+          hexIds(idOf(ROW, 0x101), idOf(ROW, 0x102)),
+        );
+      });
+
+      it('leaves out a held approved purchase (flagged, no open take-back) while the held-order switch is on, and counts it while it is off', async () => {
+        await harness.store(
+          'conversions',
+          // The unflagged twin of the held row: eligible money still counts.
+          conversion(1),
+          conversion(2, { flagged: true }),
+          // Flagged with an open take-back line: kept, as the rule keeps it.
+          conversion(3, {
+            flagged: true,
+            partner_reversal_open_at: new Date('2026-10-20T00:00:00.000Z'),
+          }),
+          conversion(4, { flagged: false }),
+          // The legacy aff_sub1 branch holds a flagged row out too.
+          conversion(5, {
+            user_id: undefined,
+            aff_sub1: `user_id:${MEMBER_HEX}`,
+            flagged: true,
+          }),
+        );
+
+        process.env.HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED = '1';
+        expect(idsOf(await read())).toEqual(
+          hexIds(idOf(ROW, 0x101), idOf(ROW, 0x103), idOf(ROW, 0x104)),
+        );
+
+        delete process.env.HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED;
+        expect(idsOf(await read())).toEqual(
+          hexIds(
+            idOf(ROW, 0x101),
+            idOf(ROW, 0x102),
+            idOf(ROW, 0x103),
+            idOf(ROW, 0x104),
+            idOf(ROW, 0x105),
+          ),
         );
       });
 
@@ -544,7 +629,9 @@ export function describeWithdrawReadPortContract(
           amount_total: '7.5',
         });
 
-        await expect(port.reservedWithdrawals(MEMBER_ID)).resolves.toEqual([
+        const rows = await port.reservedWithdrawals(MEMBER_ID);
+
+        expect(rows).toEqual([
           {
             _id: idOf(ROW, 0x301),
             user_id: MEMBER_ID,
@@ -554,6 +641,12 @@ export function describeWithdrawReadPortContract(
             amount_total: '7.5',
           },
         ]);
+        // The stored text comes back as text, and the row type says so: it
+        // reads `number | string`, which has no `toFixed` (type-checked by
+        // `tsc`, not by Jest).
+        expect(typeof rows[0].amount_total).toBe('string');
+        // @ts-expect-error `amount_total` is `number | string`: a string has no `toFixed`
+        expect(rows[0].amount_total.toFixed).toBeUndefined();
       });
 
       it('answers an empty list when the member has none', async () => {

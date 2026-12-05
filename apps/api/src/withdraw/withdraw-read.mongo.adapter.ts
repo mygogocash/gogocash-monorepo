@@ -33,6 +33,8 @@ import {
  * `checkWithdrawMyCashback`): the same filter in the same key order, the same
  * pipeline, built by the same helpers, and `.lean()` exactly where main reads
  * lean. Where main reads hydrated, the document is answered as `toObject()`.
+ * A read awaits its query where main does (the member) and calls `.exec()`
+ * where main does (the fee row and the MyCashback owner).
  * No read carries a time limit or a session, as on main. The service moves
  * onto it in Part 25.
  *
@@ -58,9 +60,9 @@ export class MongoWithdrawReadAdapter extends WithdrawReadPort {
 
   /** Main: `checkWithdraw` `:2012` and `checkWithdrawMyCashback` `:3546`. */
   async findMember(memberId: string): Promise<WithdrawMemberRow | null> {
-    const member = await this.userModel
-      .findOne({ _id: new Types.ObjectId(memberId) })
-      .exec();
+    const member = await this.userModel.findOne({
+      _id: new Types.ObjectId(memberId),
+    });
     return member ? (member.toObject() as WithdrawMemberRow) : null;
   }
 

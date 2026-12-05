@@ -41,10 +41,12 @@ import type { WithdrawReadStoreKind } from '../withdraw-read.port.contract';
  *   schema's defaults, as a real hydrated read does. A lean read answers a
  *   copy of the row as stored.
  * - Each model answers only the calls the adapter sends: `find` then `lean`;
- *   `findOne` then `exec`; `findById` then `lean`; `aggregate`, awaited.
- *   Any other method is missing, so an adapter that adds one fails instead
- *   of being ignored. Every call is kept in `calls`, in the order it was
- *   made, with its chain.
+ *   `findOne`, awaited or then `exec`; `findById` then `lean`; `aggregate`,
+ *   awaited. Any other method is missing, so an adapter that adds one fails
+ *   instead of being ignored. Every call is kept in `calls`, in the order it
+ *   was made, with its chain and every argument after the first (the
+ *   projection and options of a read, the options of an aggregate), so an
+ *   option the adapter adds is seen.
  * - Rows come back in the order they were stored.
  * - `failWith` makes every read of that model fail with that value when it
  *   runs.
@@ -56,6 +58,8 @@ export type FakeWithdrawReadCall = {
   method: 'find' | 'findOne' | 'findById' | 'aggregate';
   /** The query method calls after the model call, in order. */
   chain: string[];
+  /** Every argument after the first: projection and options, as sent. */
+  args: unknown[];
   filter?: unknown;
   pipeline?: Row[];
 };
@@ -74,44 +78,10 @@ function copy<T>(value: T): T {
 }
 
 /**
- * The filter `mongoFilterMatches` reads: an `$in` of regular expressions
- * (the user-scoped approved statuses) becomes one `$regex` that matches
- * where any of them does, as MongoDB's `$in` does with patterns.
- */
-function readable(filter: Row): Row {
-  return Object.fromEntries(
-    Object.entries(filter).map(([key, condition]) => {
-      if (key === '$or' || key === '$and' || key === '$nor') {
-        return [key, (condition as Row[]).map(readable)];
-      }
-      const $in =
-        condition && typeof condition === 'object'
-          ? (condition as Row).$in
-          : undefined;
-      if (
-        Array.isArray($in) &&
-        $in.length > 0 &&
-        $in.every((option) => option instanceof RegExp) &&
-        Object.keys(condition as Row).length === 1
-      ) {
-        const patterns = $in as RegExp[];
-        const flags = patterns[0].flags;
-        if (!patterns.every((pattern) => pattern.flags === flags)) {
-          throw new Error(
-            'the fake reads an $in of patterns with one flag set',
-          );
-        }
-        const either = patterns.map((pattern) => `(?:${pattern.source})`);
-        return [key, { $regex: new RegExp(either.join('|'), flags) }];
-      }
-      return [key, condition];
-    }),
-  );
-}
-
-/**
  * `mongoFilterMatches`, with whole-array equality for an empty list (a
- * top-level clause only) and patterns in `$in`.
+ * top-level clause only). Every other clause goes to the shared matcher
+ * unchanged, an `$in` of patterns included: it tests each pattern against
+ * each element of an array field, as MongoDB does.
  */
 function matches(doc: Row, filter: Row): boolean {
   const rest: Row = {};
@@ -123,7 +93,7 @@ function matches(doc: Row, filter: Row): boolean {
       rest[key] = condition;
     }
   }
-  return mongoFilterMatches(doc, readable(rest));
+  return mongoFilterMatches(doc, rest);
 }
 
 function only(stage: Row, name: string): unknown {
@@ -164,16 +134,17 @@ export class FakeWithdrawReadModel {
 
   private newCall(
     method: FakeWithdrawReadCall['method'],
+    args: unknown[],
     extra: Partial<FakeWithdrawReadCall>,
   ): FakeWithdrawReadCall {
-    const call = { model: this.name, method, chain: [], ...extra };
+    const call = { model: this.name, method, chain: [], args, ...extra };
     this.calls.push(call);
     return call;
   }
 
   /** `find(filter).lean()`, awaited. */
-  find(filter: Row) {
-    const call = this.newCall('find', { filter });
+  find(filter: Row, ...args: unknown[]) {
+    const call = this.newCall('find', args, { filter });
     return {
       lean: () => {
         call.chain.push('lean');
@@ -190,21 +161,29 @@ export class FakeWithdrawReadModel {
     };
   }
 
-  /** `findOne(filter).exec()`: a hydrated document, or null. */
-  findOne(filter?: Row) {
-    const call = this.newCall('findOne', { filter });
+  /**
+   * `findOne(filter)`, awaited or then `exec()`: a hydrated document, or
+   * null. Which of the two the adapter used is in the call's `chain`.
+   */
+  findOne(filter?: Row, ...args: unknown[]) {
+    const call = this.newCall('findOne', args, { filter });
+    const read = async (): Promise<Row | null> => {
+      const cast = this.caster.find(filter).cast(this.caster) as Row;
+      return this.answer(this.matched(cast).slice(0, 1), false)[0] ?? null;
+    };
     return {
-      exec: async (): Promise<Row | null> => {
+      exec: () => {
         call.chain.push('exec');
-        const cast = this.caster.find(filter).cast(this.caster) as Row;
-        return this.answer(this.matched(cast).slice(0, 1), false)[0] ?? null;
+        return read();
       },
+      then: <A, B>(ok: (row: Row | null) => A, fail?: (error: unknown) => B) =>
+        read().then(ok, fail),
     };
   }
 
   /** `findById(id).lean()`, awaited: a plain row, or null. */
-  findById(id: unknown) {
-    const call = this.newCall('findById', { filter: id });
+  findById(id: unknown, ...args: unknown[]) {
+    const call = this.newCall('findById', args, { filter: id });
     return {
       lean: () => {
         call.chain.push('lean');
@@ -227,8 +206,8 @@ export class FakeWithdrawReadModel {
   }
 
   /** `aggregate(pipeline)`, awaited: the four stages the gate sends. */
-  aggregate(pipeline: Row[]) {
-    this.newCall('aggregate', { pipeline });
+  aggregate(pipeline: Row[], ...args: unknown[]) {
+    this.newCall('aggregate', args, { pipeline });
     return {
       then: <A, B>(ok: (rows: Row[]) => A, fail?: (error: unknown) => B) =>
         Promise.resolve()
