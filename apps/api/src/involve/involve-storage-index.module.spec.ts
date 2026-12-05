@@ -25,6 +25,7 @@ import { InvolveService } from './involve.service';
 import { Deeplink } from './schemas/deeplink.schema';
 import { AFFILIATE_CATALOGUE_PORT_PROVIDER } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
 import { INVOLVE_MINT_RESERVATION_PORT_PROVIDER } from './involve-mint-reservation.mongo.adapter';
+import { INVOLVE_CATALOGUE_SYNC_PORT_PROVIDER } from './involve-catalogue-sync.mongo.adapter';
 import { PartnerFeedBaseline } from 'src/affiliate/schemas/partner-feed-baseline.schema';
 
 /**
@@ -92,6 +93,7 @@ describe('InvolveStorageIndexPort wiring (#6465 Part 3)', () => {
           AFFILIATE_CATALOGUE_PORT_PROVIDER,
           // #6465 Part 8: InvolveService takes the mint reservation port.
           INVOLVE_MINT_RESERVATION_PORT_PROVIDER,
+          INVOLVE_CATALOGUE_SYNC_PORT_PROVIDER,
           INVOLVE_STORAGE_INDEX_PORT_PROVIDER,
           INVOLVE_READ_PORT_PROVIDER,
           INVOLVE_CLICK_WRITE_PORT_PROVIDER,

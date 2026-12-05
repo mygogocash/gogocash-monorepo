@@ -1,0 +1,269 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/notification-campaigns/preview",
+    "body": {
+      "audience": {
+        "countries": [
+          "TH"
+        ]
+      },
+      "category": "promotional"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "93",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"5d-6eKCTw4VRUyTppPoiDI6H39Vl9Q\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "recipient_count": 9,
+      "reachable_count": 2,
+      "email_reachable_count": 4,
+      "inbox_reachable_count": 3
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "users",
+        "pipeline": [
+          {
+            "$match": {
+              "market": "TH",
+              "disabled": {
+                "$ne": true
+              },
+              "anonymized_at": null,
+              "country": {
+                "$in": [
+                  "TH"
+                ]
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "op": "aggregate",
+        "collection": "users",
+        "pipeline": [
+          {
+            "$match": {
+              "market": "TH",
+              "disabled": {
+                "$ne": true
+              },
+              "anonymized_at": null,
+              "country": {
+                "$in": [
+                  "TH"
+                ]
+              }
+            }
+          },
+          {
+            "$facet": {
+              "push": [
+                {
+                  "$lookup": {
+                    "from": "notificationpreferences",
+                    "let": {
+                      "userId": "$_id"
+                    },
+                    "pipeline": [
+                      {
+                        "$match": {
+                          "$expr": {
+                            "$and": [
+                              {
+                                "$eq": [
+                                  "$user_id",
+                                  "$$userId"
+                                ]
+                              },
+                              {
+                                "$eq": [
+                                  "$push_enabled",
+                                  true
+                                ]
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "$limit": 1
+                      }
+                    ],
+                    "as": "pref"
+                  }
+                },
+                {
+                  "$match": {
+                    "pref.0": {
+                      "$exists": true
+                    }
+                  }
+                },
+                {
+                  "$lookup": {
+                    "from": "pushdevices",
+                    "let": {
+                      "userId": "$_id"
+                    },
+                    "pipeline": [
+                      {
+                        "$match": {
+                          "$expr": {
+                            "$eq": [
+                              "$user_id",
+                              "$$userId"
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "$limit": 1
+                      }
+                    ],
+                    "as": "pushDevice"
+                  }
+                },
+                {
+                  "$match": {
+                    "pushDevice.0": {
+                      "$exists": true
+                    }
+                  }
+                },
+                {
+                  "$count": "count"
+                }
+              ],
+              "email": [
+                {
+                  "$match": {
+                    "email": {
+                      "$type": "string",
+                      "$nin": [
+                        ""
+                      ]
+                    },
+                    "email_verified": true
+                  }
+                },
+                {
+                  "$lookup": {
+                    "from": "notificationpreferences",
+                    "let": {
+                      "userId": "$_id"
+                    },
+                    "pipeline": [
+                      {
+                        "$match": {
+                          "$expr": {
+                            "$and": [
+                              {
+                                "$eq": [
+                                  "$user_id",
+                                  "$$userId"
+                                ]
+                              },
+                              {
+                                "$eq": [
+                                  "$email_enabled",
+                                  true
+                                ]
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "$limit": 1
+                      }
+                    ],
+                    "as": "pref"
+                  }
+                },
+                {
+                  "$match": {
+                    "pref.0": {
+                      "$exists": true
+                    }
+                  }
+                },
+                {
+                  "$count": "count"
+                }
+              ],
+              "inbox_promo": [
+                {
+                  "$lookup": {
+                    "from": "notificationpreferences",
+                    "let": {
+                      "userId": "$_id"
+                    },
+                    "pipeline": [
+                      {
+                        "$match": {
+                          "$expr": {
+                            "$and": [
+                              {
+                                "$eq": [
+                                  "$user_id",
+                                  "$$userId"
+                                ]
+                              },
+                              {
+                                "$eq": [
+                                  "$marketing_in_app_enabled",
+                                  true
+                                ]
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "$limit": 1
+                      }
+                    ],
+                    "as": "promoPref"
+                  }
+                },
+                {
+                  "$match": {
+                    "promoPref.0": {
+                      "$exists": true
+                    }
+                  }
+                },
+                {
+                  "$count": "count"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "exact": [
+      "{\"aggregate\":\"users\",\"pipeline\":[{\"$match\":{\"market\":\"TH\",\"disabled\":{\"$ne\":true},\"anonymized_at\":null,\"country\":{\"$in\":[\"TH\"]}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "{\"aggregate\":\"users\",\"pipeline\":[{\"$match\":{\"market\":\"TH\",\"disabled\":{\"$ne\":true},\"anonymized_at\":null,\"country\":{\"$in\":[\"TH\"]}}},{\"$facet\":{\"push\":[{\"$lookup\":{\"from\":\"notificationpreferences\",\"let\":{\"userId\":\"$_id\"},\"pipeline\":[{\"$match\":{\"$expr\":{\"$and\":[{\"$eq\":[\"$user_id\",\"$$userId\"]},{\"$eq\":[\"$push_enabled\",true]}]}}},{\"$limit\":1}],\"as\":\"pref\"}},{\"$match\":{\"pref.0\":{\"$exists\":true}}},{\"$lookup\":{\"from\":\"pushdevices\",\"let\":{\"userId\":\"$_id\"},\"pipeline\":[{\"$match\":{\"$expr\":{\"$eq\":[\"$user_id\",\"$$userId\"]}}},{\"$limit\":1}],\"as\":\"pushDevice\"}},{\"$match\":{\"pushDevice.0\":{\"$exists\":true}}},{\"$count\":\"count\"}],\"email\":[{\"$match\":{\"email\":{\"$type\":\"string\",\"$nin\":[\"\"]},\"email_verified\":true}},{\"$lookup\":{\"from\":\"notificationpreferences\",\"let\":{\"userId\":\"$_id\"},\"pipeline\":[{\"$match\":{\"$expr\":{\"$and\":[{\"$eq\":[\"$user_id\",\"$$userId\"]},{\"$eq\":[\"$email_enabled\",true]}]}}},{\"$limit\":1}],\"as\":\"pref\"}},{\"$match\":{\"pref.0\":{\"$exists\":true}}},{\"$count\":\"count\"}],\"inbox_promo\":[{\"$lookup\":{\"from\":\"notificationpreferences\",\"let\":{\"userId\":\"$_id\"},\"pipeline\":[{\"$match\":{\"$expr\":{\"$and\":[{\"$eq\":[\"$user_id\",\"$$userId\"]},{\"$eq\":[\"$marketing_in_app_enabled\",true]}]}}},{\"$limit\":1}],\"as\":\"promoPref\"}},{\"$match\":{\"promoPref.0\":{\"$exists\":true}}},{\"$count\":\"count\"}]}}],\"cursor\":{}}"
+    ]
+  }
+}
