@@ -568,6 +568,11 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // injected only inside the adapter. The funnel writes it hands on stay in
   // referral-member-step.ts until #6467 Parts 6 and 7. No named exception.
   'user/referral-step-advance.ts',
+  // #6467 Part 7: one file. The visitor's summary reads, and the forget
+  // deletes, a view's anonymous rows only through ReferralPort; the helper
+  // builds the adapter over the visit model only when no port is passed.
+  // No named exception.
+  'user/referral-view-forget.ts',
   // #6405 Part 6a: one file. The member-merge compare sheet reads its eight
   // models only through MemberMergePort. The merge write, the record movers
   // and the late sweep stay out until their own Parts. No named exception.
