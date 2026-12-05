@@ -16,10 +16,64 @@ export type ReferralProgrammeHoldRow = Record<string, unknown> & {
   referral_bonus_paused?: unknown;
 };
 
+/** What a beacon's write answers: the record's steps before this write. */
+export type ReferralVisitStepsBefore = { steps_reached?: unknown };
+
 /**
- * The referral funnel's store (#6467). Part 4 moves the funnel and repair
- * reads and the programme hold read; the funnel writes, the claims and the
- * inviter credit join it in their own Parts.
+ * One step of a beacon, written to its (view id x invite code) visit record.
+ * The caller decides every value; the store only shapes the write by whose
+ * record it is (see `writeVisitStep`).
+ */
+export type ReferralVisitStepWrite = {
+  key: { referral_code: string; view_id: string };
+  step: string;
+  consent_granted: boolean;
+  device: string;
+  /** The beacon's time, as `last_seen_at` and as the trail entry's `at`. */
+  at: Date;
+  /**
+   * Append `{ step, at }` to the timed trail and keep its last `trailCap`
+   * entries; null appends nothing.
+   */
+  trailCap: number | null;
+  /** Written to a visitor record only, never to one linked to a member. */
+  visitor: {
+    expires_at: Date;
+    /** Set only when this write creates the record. */
+    first_seen_at: Date;
+    /** Set only when this write creates the record. */
+    link_shape: string | null;
+  };
+};
+
+/** One cell of the day tally: its whole identity. */
+export type ReferralFunnelCell = {
+  consent_granted: boolean;
+  day: string;
+  device: string;
+  step: string;
+};
+
+/** One link open, stored as given. */
+export type ReferralLinkOpenRow = {
+  referral_code: string;
+  link_shape: string;
+  resolved: boolean;
+  expires_at: Date;
+};
+
+/** One typed invite code. A null inviter is stored as no field at all. */
+export type ReferralCodeEntryRow = {
+  resolved_inviter_id: Types.ObjectId | null;
+  source: string;
+  typed: string;
+  user_id: Types.ObjectId;
+};
+
+/**
+ * The referral funnel's store (#6467). Part 4 moved the funnel and repair
+ * reads and the programme hold read, and Part 6 the funnel writes; the
+ * claims and the inviter credit join it in their own Parts.
  *
  * Every method answers plain rows and rejects with the store's own error when
  * the read fails: none answers empty because the store failed. The helpers
@@ -55,4 +109,51 @@ export abstract class ReferralPort {
    * there is none. The hold is answered as stored, never cast.
    */
   abstract readProgrammePayoutHold(): Promise<ReferralProgrammeHoldRow | null>;
+
+  /**
+   * Writes one beacon step to its (view id x code) record and answers the
+   * record's steps as they were before, or null when this write created it.
+   *
+   * A VISITOR record (no `converted_user_id` field) is upserted: its expiry
+   * is set to `visitor.expires_at`, and a new one takes `first_seen_at` and
+   * `link_shape`. A record LINKED to a member gets the same step, device,
+   * consent, sight and trail, but never an expiry. When two first beacons
+   * race, one creates the record and the other lands on it, so exactly one
+   * answers null. Store errors reject.
+   */
+  abstract writeVisitStep(
+    write: ReferralVisitStepWrite,
+  ): Promise<ReferralVisitStepsBefore | null>;
+
+  /**
+   * Adds `step` once to every row the member converted (an ObjectId match,
+   * never text) and sets their `last_seen_at` to `at`.
+   */
+  abstract markMemberStepReached(
+    userId: Types.ObjectId,
+    step: string,
+    at: Date,
+  ): Promise<void>;
+
+  /**
+   * Appends `entry` to the trail of every row the member converted whose
+   * `consent_granted` is true, keeping the last `trailCap` entries.
+   */
+  abstract appendMemberStepTrail(
+    userId: Types.ObjectId,
+    entry: { at: Date; step: string },
+    trailCap: number,
+  ): Promise<void>;
+
+  /**
+   * Counts one more in the day tally's cell, creating it at one. Two counts
+   * of a new cell at once count two.
+   */
+  abstract countFunnelStep(cell: ReferralFunnelCell): Promise<void>;
+
+  /** Stores one link open; every call is a new row. */
+  abstract recordLinkOpen(open: ReferralLinkOpenRow): Promise<void>;
+
+  /** Stores one typed code; every call is a new row. */
+  abstract recordCodeEntry(entry: ReferralCodeEntryRow): Promise<void>;
 }

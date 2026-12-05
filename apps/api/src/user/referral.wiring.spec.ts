@@ -174,6 +174,16 @@ describe('UserService referral port wiring (#6467 Part 4)', () => {
         calls.push(['listConvertedMemberIds']);
         return [MEMBER, null];
       },
+      // #6467 Part 6: the member-step writes are on the port too.
+      markMemberStepReached: async () => {
+        calls.push(['markMemberStepReached']);
+      },
+      appendMemberStepTrail: async () => {
+        calls.push(['appendMemberStepTrail']);
+      },
+      countFunnelStep: async () => {
+        calls.push(['countFunnelStep']);
+      },
     };
     const summary = await advanceReferralMemberSteps(
       {

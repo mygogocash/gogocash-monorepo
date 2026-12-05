@@ -547,6 +547,15 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // injected only inside the adapter. The funnel writes it hands on stay in
   // referral-member-step.ts until #6467 Parts 6 and 7. No named exception.
   'user/referral-step-advance.ts',
+  // #6467 Part 6: the funnel writes. The visit steps, the member steps, the
+  // day tally, the link opens and the typed codes are written only through
+  // ReferralPort; their models are injected only inside the adapter. The
+  // share create and the conversion and erasure writes stay until #6467
+  // Part 7. No named exception.
+  'user/referral-visit.ts',
+  'user/referral-member-step.ts',
+  'user/referral-link-open.ts',
+  'user/referral-code-entry.ts',
 ]);
 
 /**
