@@ -1,0 +1,22 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/withdraw/methods/64050c000000000000000003"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "0",
+      "x-powered-by": "Express"
+    },
+    "body": ""
+  },
+  "effects": {
+    "commands": [
+      "findAndModify withdrawmethods {\"findAndModify\":\"withdrawmethods\",\"query\":{\"_id\":{\"$oid\":\"64050c000000000000000003\"},\"user_id\":{\"$oid\":\"64052b000000000000000001\"}},\"remove\":true,\"new\":false,\"upsert\":false}"
+    ],
+    "rows": {},
+    "logs": [],
+    "balanceGate": []
+  }
+}

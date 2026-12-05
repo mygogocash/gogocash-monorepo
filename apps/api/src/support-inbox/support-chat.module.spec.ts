@@ -1,5 +1,7 @@
 import {
   MODULE_METADATA,
+  OPTIONAL_DEPS_METADATA,
+  PARAMTYPES_METADATA,
   SELF_DECLARED_DEPS_METADATA,
 } from '@nestjs/common/constants';
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
@@ -25,6 +27,11 @@ import { SupportChatPort } from './support-chat.port';
 import { SupportChatService } from './support-chat.service';
 import { MongoSupportInboxListAdapter } from './support-inbox-list.mongo.adapter';
 import { SupportInboxListPort } from './support-inbox-list.port';
+import {
+  MongoSupportInboxMemberAdapter,
+  SUPPORT_INBOX_MEMBER_PORT_PROVIDER,
+} from './support-inbox-member.mongo.adapter';
+import { SupportInboxMemberPort } from './support-inbox-member.port';
 import { MongoSupportInboxNotesAdapter } from './support-inbox-notes.mongo.adapter';
 import { SupportInboxNotesPort } from './support-inbox-notes.port';
 import { SupportInboxNotesService } from './support-inbox-notes.service';
@@ -197,14 +204,11 @@ describe('SupportInboxModule wiring (S10)', () => {
   });
 
   // #6468 Part 5: every thread and message call of the chat service goes
-  // through the port, so the service injects one model only: the member's, a
-  // read that stays until #6399. A thread or message model coming back would
-  // be a call that bypasses the port, and the lint's named exception for it is
-  // gone.
-  it('injects the user model, and no thread or message model, into the chat service', () => {
-    expect(injectedTokensOf(SupportChatService)).toEqual([
-      getModelToken(User.name),
-    ]);
+  // through the port. #6468 Part 10a: so does its member read, so the service
+  // injects no model at all. A model coming back would be a call that
+  // bypasses a port, and the lint's named exceptions for them are gone.
+  it('injects no model into the chat service', () => {
+    expect(injectedTokensOf(SupportChatService)).toEqual([]);
   });
 
   // #6468 Part 6: the LINE auto-ack adapter has three model parameters, in
@@ -370,14 +374,14 @@ describe('SupportInboxModule wiring (S10)', () => {
         }
       ).chatPort,
     ).toBe(moduleRef.get(SupportChatPort));
-    // #6468 Part 5: the service holds the member model as `users` and no
-    // thread or message model at all.
+    // #6468 Part 5: the service holds no thread or message model at all.
+    // #6468 Part 10a: nor the member model.
     const serviceModels = moduleRef.get(SupportChatService) as unknown as {
       threads?: unknown;
       messages?: unknown;
       users?: unknown;
     };
-    expect(serviceModels.users).toEqual({ __model: User.name });
+    expect(serviceModels.users).toBeUndefined();
     expect(serviceModels.threads).toBeUndefined();
     expect(serviceModels.messages).toBeUndefined();
     // #6468 Part 6: the LINE auto-ack reaches the thread, the ack message and
@@ -492,17 +496,38 @@ describe('SupportInboxModule wiring (S10)', () => {
     expect(inbox9b.store).toBe(moduleRef.get(SupportInboxStorePort));
     expect(inbox9b.threads).toBeUndefined();
     expect(inbox9b.messages).toBeUndefined();
-    expect(inbox9b.users).toEqual({ __model: User.name });
+    expect(inbox9b.users).toBeUndefined();
     expect(inbox9b.conversions).toEqual({ __model: Conversion.name });
     expect(inbox9b.missingOrders).toEqual({ __model: MissionOrder.name });
+    // #6468 Part 10a: the four services read members through the member
+    // port, each holds that one adapter and no member model, and the adapter
+    // holds the member model as `users`.
+    const memberPort = moduleRef.get(SupportInboxMemberPort);
+    expect(memberPort).toBeInstanceOf(MongoSupportInboxMemberAdapter);
+    expect((memberPort as unknown as { users?: unknown }).users).toEqual({
+      __model: User.name,
+    });
+    for (const service of [
+      SupportInboxService,
+      SupportChatService,
+      SupportWakePushService,
+      SupportInboxNotesService,
+    ]) {
+      const held = moduleRef.get(service as never) as unknown as {
+        members?: unknown;
+        users?: unknown;
+      };
+      expect([service.name, held.members]).toEqual([service.name, memberPort]);
+      expect([service.name, held.users]).toEqual([service.name, undefined]);
+    }
     await moduleRef.close();
   });
 
   // #6468 Part 9b: the store adapter takes the thread model first and the
-  // message model second; the inbox service takes only the member,
-  // conversion and missing-order models (named exceptions until #6399,
-  // #6466 and #6403), no chat or message model.
-  it('injects the thread model first and the message model second into the store adapter, and only the three named-exception models into the inbox service', () => {
+  // message model second; the inbox service takes only the conversion and
+  // missing-order models (named exceptions until #6466 and #6403), no chat,
+  // message or (#6468 Part 10a) member model.
+  it('injects the thread model first and the message model second into the store adapter, and only the two named-exception models into the inbox service', () => {
     expect(injectedTokensOf(MongoSupportInboxStoreAdapter)).toEqual([
       getModelToken(SupportThread.name),
       getModelToken(SupportMessage.name),
@@ -511,12 +536,44 @@ describe('SupportInboxModule wiring (S10)', () => {
     expect(registered).toContain(getModelToken(SupportThread.name));
     expect(registered).toContain(getModelToken(SupportMessage.name));
     expect(injectedTokensOf(SupportInboxService)).toEqual([
-      getModelToken(User.name),
       getModelToken(Conversion.name),
       getModelToken(MissionOrder.name),
     ]);
     expect(providersOf(SupportInboxModule)).toContain(
       SUPPORT_INBOX_STORE_PORT_PROVIDER,
     );
+  });
+
+  // #6468 Part 10a: the member adapter injects the member model alone; the
+  // four services take the port as a required argument and no member model.
+  it('injects only the member model into the member adapter, and the port, never optional, into the four services', () => {
+    expect(injectedTokensOf(MongoSupportInboxMemberAdapter)).toEqual([
+      getModelToken(User.name),
+    ]);
+    expect(registeredModelTokens()).toContain(getModelToken(User.name));
+    expect(providersOf(SupportInboxModule)).toContain(
+      SUPPORT_INBOX_MEMBER_PORT_PROVIDER,
+    );
+    for (const service of [
+      SupportInboxService,
+      SupportChatService,
+      SupportWakePushService,
+      SupportInboxNotesService,
+    ]) {
+      const paramTypes = Reflect.getMetadata(
+        PARAMTYPES_METADATA,
+        service,
+      ) as unknown[];
+      const slot = paramTypes.indexOf(SupportInboxMemberPort);
+      expect([service.name, slot]).not.toEqual([service.name, -1]);
+      const optional =
+        (Reflect.getMetadata(OPTIONAL_DEPS_METADATA, service) as
+          number[] | undefined) ?? [];
+      expect([service.name, optional.includes(slot)]).toEqual([
+        service.name,
+        false,
+      ]);
+      expect(injectedTokensOf(service)).not.toContain(getModelToken(User.name));
+    }
   });
 });

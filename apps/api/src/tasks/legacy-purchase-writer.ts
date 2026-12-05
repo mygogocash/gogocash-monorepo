@@ -19,10 +19,17 @@ import {
   isAccountClosed,
   isAccountDisabled,
   isWalletFrozen,
-  MEMBER_CREDIT_STATE_PROJECTION,
 } from 'src/admin/wallets/frozen-wallet-refusal';
-
-const LEGACY_PURCHASE_RECONCILIATION_VERSION = 1;
+import {
+  type ConversionStateModel,
+  type MemberStateReader,
+  MongoLegacyPurchaseAdapter,
+} from './legacy-purchase.mongo.adapter';
+import {
+  LEGACY_PURCHASE_RECONCILIATION_VERSION,
+  type LegacyPurchasePort,
+  type PurchasePointsHoldReason,
+} from './legacy-purchase.port';
 
 /**
  * #5602 (founder answer A, 6 Nov 2026): every automatic payout scan ORs its
@@ -69,16 +76,6 @@ interface LegacyPurchaseConversion
   purchase_points_hold_reason?: string;
 }
 
-/** #5602: the member row the hold reads, as the admin credits read it. */
-interface MemberStateReader {
-  findById(
-    id: string,
-    projection: typeof MEMBER_CREDIT_STATE_PROJECTION,
-  ): { lean(): Promise<unknown> };
-}
-
-type PurchasePointsHoldReason = 'closed' | 'disabled' | 'frozen';
-
 /*
  * #5602: why this member's purchase is held, or null to pay it. The checks and
  * their order are the admin credits' own (#5376, #5559): closed, disabled,
@@ -91,27 +88,15 @@ type PurchasePointsHoldReason = 'closed' | 'disabled' | 'frozen';
  * and the credit is seen on the next purchase, not this one.
  */
 async function purchasePointsHoldReason(
-  userModel: MemberStateReader,
+  purchases: LegacyPurchasePort,
   userId: string,
 ): Promise<PurchasePointsHoldReason | null> {
-  const member = (await userModel
-    .findById(userId, MEMBER_CREDIT_STATE_PROJECTION)
-    .lean()) as Parameters<typeof isAccountClosed>[0] | null;
+  const member = await purchases.memberCreditState(userId);
   if (!member) return null;
   if (isAccountClosed(member)) return 'closed';
   if (isAccountDisabled(member)) return 'disabled';
   if (isWalletFrozen(member)) return 'frozen';
   return null;
-}
-
-interface ConversionStateModel {
-  updateOne(
-    filter: Record<string, unknown>,
-    update: Record<string, unknown>,
-  ): Promise<{ modifiedCount?: number; matchedCount?: number }>;
-  findOne(filter: Record<string, unknown>): {
-    lean(): Promise<LegacyPurchaseConversion | null>;
-  };
 }
 
 interface PointWriter {
@@ -259,6 +244,16 @@ export async function awardReconciledPurchaseConversion(
     notify?: PurchaseNotifyHook;
   },
 ) {
+  /*
+   * #6403 Part 15a: the purchase row and the member are read and written only
+   * through `LegacyPurchasePort`. Both callers still hand over the models they
+   * hold (the daily points adapter is founder-locked), so they are wrapped
+   * here; building the adapter reads nothing.
+   */
+  const purchases: LegacyPurchasePort = new MongoLegacyPurchaseAdapter(
+    dependencies.conversionModel,
+    dependencies.userModel,
+  );
   const payoutKey = assertReadyIdentity(conversion);
   const userId = resolveConversionUserId(conversion);
   const currency = String(conversion.currency || 'THB').toUpperCase();
@@ -303,10 +298,7 @@ export async function awardReconciledPurchaseConversion(
    * job already paid is never stamped, and before the first write, so a hold
    * writes nothing else.
    */
-  const holdReason = await purchasePointsHoldReason(
-    dependencies.userModel,
-    userId,
-  );
+  const holdReason = await purchasePointsHoldReason(purchases, userId);
   if (holdReason) {
     // Written only when it changes, so a long hold does not touch the row
     // (and its `updatedAt`) every night. `$min` keeps the first hold time.
@@ -317,18 +309,12 @@ export async function awardReconciledPurchaseConversion(
       conversion.purchase_points_held_at == null ||
       conversion.purchase_points_hold_reason !== holdReason;
     if (holdRecorded) {
-      await dependencies.conversionModel.updateOne(
-        {
-          _id: conversion._id,
-          add_point: { $ne: true },
-          legacy_point_reconciliation_status: 'ready',
-          legacy_point_payout_key: payoutKey,
-        },
-        {
-          $min: { purchase_points_held_at: dependencies.now ?? new Date() },
-          $set: { purchase_points_hold_reason: holdReason },
-        },
-      );
+      await purchases.recordPurchaseHold({
+        id: conversion._id,
+        payoutKey,
+        reason: holdReason,
+        heldAt: dependencies.now ?? new Date(),
+      });
     }
     return {
       payout_key: payoutKey,
@@ -349,23 +335,17 @@ export async function awardReconciledPurchaseConversion(
     if (!Number.isSafeInteger(computed) || computed < 0) {
       throw new Error('Purchase conversion Point amount is invalid');
     }
-    const freeze = await dependencies.conversionModel.updateOne(
-      {
-        _id: conversion._id,
-        legacy_point_reconciliation_status: 'ready',
-        legacy_point_reconciliation_version:
-          LEGACY_PURCHASE_RECONCILIATION_VERSION,
-        legacy_point_payout_key: payoutKey,
-        legacy_point_amount: { $exists: false },
-      },
-      { $set: { legacy_point_amount: computed } },
-    );
-    if (freeze.modifiedCount === 1) {
+    const freeze = await purchases.freezePurchaseAmount({
+      id: conversion._id,
+      payoutKey,
+      amount: computed,
+    });
+    if (freeze === 'frozen') {
       amount = computed;
     } else {
-      const winner = await dependencies.conversionModel
-        .findOne({ _id: conversion._id })
-        .lean();
+      const winner = (await purchases.purchaseRow(
+        conversion._id,
+      )) as unknown as LegacyPurchaseConversion | null;
       if (!winner) throw new Error('Purchase conversion disappeared');
       assertReadyIdentity(winner);
       amount = winner.legacy_point_amount;
@@ -404,56 +384,34 @@ export async function awardReconciledPurchaseConversion(
       pinnedPercent = undefined;
     }
   }
-  const completion = await dependencies.conversionModel.updateOne(
-    {
-      _id: conversion._id,
-      legacy_point_reconciliation_status: 'ready',
-      legacy_point_reconciliation_version:
-        LEGACY_PURCHASE_RECONCILIATION_VERSION,
-      legacy_point_payout_key: payoutKey,
-      legacy_point_amount: Number(amount),
-    },
-    {
-      $set: {
-        add_point: true,
-        legacy_point_reconciliation_status: 'completed',
-        legacy_point_completed_at: completedAt,
-        /*
-         * The inviter's bonus is owed from this moment, and saying so HERE —
-         * in the write that completes the purchase, before the bonus is even
-         * attempted — is the whole guarantee. Recording it from the failure
-         * handler below would only cover failures where that handler runs; a
-         * killed process, an evicted pod, or the handler throwing all leave
-         * nothing behind. This mark survives every one of them, and the sweep
-         * that settles it reads this field.
-         *
-         * Only when a bonus hook is wired: without one there is no referral
-         * side effect to owe, and #2346's backward-compatibility contract says
-         * this writer stays inert then.
-         */
-        ...(dependencies.referralBonus
-          ? {
-              referral_bonus_dispatch_status: 'pending',
-              /*
-               * Started here, not left absent. A range test never matches a
-               * field that is not there, so without this a purchase whose
-               * bonus died before the failure handler ran — the precise crash
-               * this record exists for — would sit owed and invisible to the
-               * nightly sweep forever.
-               */
-              referral_bonus_dispatch_attempts: 0,
-              ...(pinnedPercent === undefined
-                ? {}
-                : { referral_bonus_dispatch_percent: pinnedPercent }),
-            }
-          : {}),
-      },
-    },
-  );
-  if (completion.matchedCount === 0) {
-    const winner = await dependencies.conversionModel
-      .findOne({ _id: conversion._id })
-      .lean();
+  const completion = await purchases.completePurchase({
+    id: conversion._id,
+    payoutKey,
+    amount: Number(amount),
+    completedAt,
+    /*
+     * The inviter's bonus is owed from this moment, and saying so HERE —
+     * in the write that completes the purchase, before the bonus is even
+     * attempted — is the whole guarantee. Recording it from the failure
+     * handler below would only cover failures where that handler runs; a
+     * killed process, an evicted pod, or the handler throwing all leave
+     * nothing behind. This mark survives every one of them, and the sweep
+     * that settles it reads this field.
+     *
+     * Only when a bonus hook is wired: without one there is no referral
+     * side effect to owe, and #2346's backward-compatibility contract says
+     * this writer stays inert then.
+     */
+    referralBonus: dependencies.referralBonus
+      ? pinnedPercent === undefined
+        ? {}
+        : { pinnedPercent }
+      : null,
+  });
+  if (completion === 'lost') {
+    const winner = (await purchases.purchaseRow(
+      conversion._id,
+    )) as unknown as LegacyPurchaseConversion | null;
     if (
       winner?.legacy_point_reconciliation_status !== 'completed' ||
       winner.legacy_point_payout_key !== payoutKey ||
@@ -520,8 +478,8 @@ export async function awardReconciledPurchaseConversion(
        * 'awaiting_stamp' (a friend with no sign-up stamp yet) waits the same
        * way, until the backfill stamps the account.
        */
-      await dependencies.conversionModel.updateOne(
-        { _id: conversion._id },
+      await purchases.recordReferralBonusDispatch(
+        conversion._id,
         planReferralBonusSweep({
           outcome: String(
             (outcome as { status?: unknown } | undefined)?.status ?? 'unknown',
@@ -539,8 +497,8 @@ export async function awardReconciledPurchaseConversion(
       // it regardless — which is why this write is allowed to be best-effort.
       // Losing it costs a reason and a backoff, never the bonus itself.
       try {
-        await dependencies.conversionModel.updateOne(
-          { _id: conversion._id },
+        await purchases.recordReferralBonusDispatch(
+          conversion._id,
           planReferralBonusSweep({
             failed: true,
             errorKind: referralDispatchErrorKind(error),

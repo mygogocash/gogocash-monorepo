@@ -156,6 +156,7 @@ function serviceFor() {
   };
   const service = new CatalogService(
     {} as never,
+    {} as never,
     stored.model as never,
     brandModel as never,
     undefined,

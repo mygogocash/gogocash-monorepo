@@ -1,0 +1,78 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/rewards/give",
+    "headers": {
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "rows": [
+        {
+          "key": "conv-key-1",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "10.00",
+          "currency": "THB"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "177",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b1-NwdvCE/loxQIZVK877/GFkJiixE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "results": [
+        {
+          "key": "conv-key-1",
+          "user": "640514000000000000000001",
+          "outcome": "not_given",
+          "code": "key_conflict",
+          "replayed": false
+        }
+      ],
+      "counts": {
+        "paid": 0,
+        "scheduled": 0,
+        "not_given": 1
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2099-11-15T08:23:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "reward.list_given",
+        "entity_type": "reward_list",
+        "summary": "Gave a list of 1 rewards: 0 paid, 0 scheduled, 1 not given",
+        "metadata": {
+          "rows": 1,
+          "paid": 0,
+          "scheduled": 0,
+          "not_given": 1,
+          "replayed": 0,
+          "not_given_codes": {
+            "key_conflict": 1
+          }
+        }
+      }
+    ],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"reward_idempotency_key\":\"conv-key-1\"},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "find scheduled_rewards {\"find\":\"scheduled_rewards\",\"filter\":{\"user_id\":{\"$oid\":\"640514000000000000000001\"},\"idempotency_key\":\"conv-key-1\"},\"limit\":1,\"singleBatch\":true}",
+      "find walletadjustments {\"find\":\"walletadjustments\",\"filter\":{\"user_id\":{\"$oid\":\"640514000000000000000001\"},\"idempotency_key\":\"conv-key-1\"},\"limit\":1,\"singleBatch\":true}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T08:23:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"reward.list_given\",\"entity_type\":\"reward_list\",\"summary\":\"Gave a list of 1 rewards: 0 paid, 0 scheduled, 1 not given\",\"metadata\":{\"rows\":1,\"paid\":0,\"scheduled\":0,\"not_given\":1,\"replayed\":0,\"not_given_codes\":{\"key_conflict\":1}},\"_id\":{\"$oid\":\"f448d6640305060402000001\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false,\"startTransaction\":true}",
+      "commitTransaction"
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

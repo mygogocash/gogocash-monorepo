@@ -30,6 +30,10 @@ import {
 } from '../src/quest-task-engine/quest-fx-rate.provider';
 import { QuestOutboxConsumerService } from '../src/quest-task-engine/quest-outbox-consumer.service';
 import {
+  QUEST_OUTBOX_DRAIN_PORT_PROVIDER,
+  QUEST_OUTBOX_DRAIN_TRANSACTION_PORT_PROVIDER,
+} from '../src/quest-task-engine/quest-outbox-drain.mongo.adapter';
+import {
   QUEST_CONFIG_FENCE_PORT_PROVIDER,
   QUEST_CONFIG_TRANSACTION_PORT_PROVIDER,
 } from '../src/quest-task-engine/quest-config-fence.mongo.adapter';
@@ -645,6 +649,8 @@ suite('Quest task-v2 — real MongoDB 8 rs0', () => {
         AccountRegistrationService,
         CONVERSION_LIFECYCLE_PORT_PROVIDER,
         QuestConversionLifecycleService,
+        QUEST_OUTBOX_DRAIN_PORT_PROVIDER,
+        QUEST_OUTBOX_DRAIN_TRANSACTION_PORT_PROVIDER,
         QuestOutboxConsumerService,
         QuestTaskProgressService,
         QUEST_TASK_AWARDS_PORT_PROVIDER,

@@ -18,6 +18,7 @@ describe('CatalogService.checkShopSlug (#4255)', () => {
     const service = new CatalogService(
       {} as never,
       {} as never,
+      {} as never,
       brandModel as never,
     );
 
@@ -38,6 +39,7 @@ describe('CatalogService.checkShopSlug (#4255)', () => {
     const service = new CatalogService(
       {} as never,
       {} as never,
+      {} as never,
       brandModel as never,
     );
 
@@ -51,7 +53,12 @@ describe('CatalogService.checkShopSlug (#4255)', () => {
   });
 
   it('answers empty when the name normalizes away', async () => {
-    const service = new CatalogService({} as never, {} as never, {} as never);
+    const service = new CatalogService(
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
     await expect(service.checkShopSlug('---')).resolves.toEqual({
       slug: '',
       available: false,
@@ -60,7 +67,12 @@ describe('CatalogService.checkShopSlug (#4255)', () => {
   });
 
   it('refuses a slug longer than the save allows', async () => {
-    const service = new CatalogService({} as never, {} as never, {} as never);
+    const service = new CatalogService(
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
     await expect(service.checkShopSlug('a'.repeat(121))).rejects.toBeInstanceOf(
       BadRequestException,
     );

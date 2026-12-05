@@ -31,6 +31,8 @@ import {
 @Module({
   imports: [
     JwtModule.register({ secret: process.env.JWT_SECRET }),
+    // The users model is read only by MongoProductAccessAdapter, for the
+    // module's member reads (#6396 Part 10).
     MongooseModule.forFeature([
       { name: ProductAccess.name, schema: ProductAccessSchema },
       { name: ProductAccessGrant.name, schema: ProductAccessGrantSchema },
@@ -40,8 +42,8 @@ import {
     // Product access confirm shows (#4361).
     AdminScopeModule,
     AppChromeModule,
-    // The gate's member market read. The summary still counts users
-    // through the model registered above.
+    // The gate's member market read. The summary counts users through
+    // ProductAccessPort.
     UserDataModule,
     // #4703: the grants list writes an admin access-log entry per read.
     AdminActivityModule,

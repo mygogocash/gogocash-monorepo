@@ -1,0 +1,50 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/preview-fee",
+    "body": {
+      "amount": 10,
+      "currency": "THB",
+      "method": "bank_transfer"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "141",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8d-Nm42WNjDiXkftevWz+/JTty8UMs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Withdrawal amount is too low after fees.",
+      "timestamp": "2099-11-15T06:48:00.000Z",
+      "path": "/withdraw/preview-fee"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find feerates {\"find\":\"feerates\",\"filter\":{},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64052b000000000000000001\"}},\"projection\":{\"market\":1},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/preview-fee -> 400: Withdrawal amount is too low after fees.",
+          "HttpException: Withdrawal amount is too low after fees."
+        ]
+      }
+    ],
+    "balanceGate": [
+      [
+        "checkWithdraw",
+        "64052b000000000000000001",
+        null,
+        null
+      ]
+    ]
+  }
+}

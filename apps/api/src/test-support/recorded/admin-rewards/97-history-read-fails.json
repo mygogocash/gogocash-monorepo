@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/rewards"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "115",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"73-zApqvuG0FyAMNDurIb7JEl4SANU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-11-15T06:37:00.000Z",
+      "path": "/admin/rewards"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/rewards -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

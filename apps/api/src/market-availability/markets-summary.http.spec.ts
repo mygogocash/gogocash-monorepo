@@ -21,6 +21,7 @@ import { RolesGuard } from '../admin/roles.guard';
 import { HQ_ACCESS, type AdminGeoAccess } from '../admin/scope/admin-geo-scope';
 import { AdminRegion } from '../admin/scope/admin-region.schema';
 import { AdminScopeService } from '../admin/scope/admin-scope.service';
+import { ADMIN_SCOPE_PORT_PROVIDER } from '../admin/scope/admin-scope.mongo.adapter';
 import { UserAdmin } from '../admin/user-admin/schemas/user-admin.schema';
 import { SanitisedExceptionFilter } from '../common/sanitised-exception.filter';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from '../common/validation-pipe.options';
@@ -458,6 +459,7 @@ describe('The market counts for every kind of admin, through the real scope serv
       providers: [
         Reflector,
         AdminScopeService,
+        ADMIN_SCOPE_PORT_PROVIDER,
         { provide: getModelToken(AdminRegion.name), useValue: regionModel },
         { provide: getModelToken(UserAdmin.name), useValue: userAdminModel },
         { provide: MarketAvailabilityService, useValue: availability },

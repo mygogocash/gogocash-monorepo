@@ -1,0 +1,42 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/withdraw/64053b000000000000000020/approve"
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "216",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d8-PPJsQM+CV/++smuZofF/OH+OuNo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This withdrawal cannot be marked complete because the matching MyCashback half was not booked.",
+      "timestamp": "2099-11-15T11:42:00.000Z",
+      "path": "/withdraw/64053b000000000000000020/approve"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64053a000000000000000002\"}},\"projection\":{\"market\":1,\"email\":1},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$oid\":\"64053b000000000000000020\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"parent_withdraw_id\":{\"$oid\":\"64053b000000000000000020\"},\"mycashback_voided_at\":null},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0}}"
+    ],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /withdraw/64053b000000000000000020/approve -> 409: This withdrawal cannot be marked complete because the matching MyCashback half was not booked.",
+          "ConflictException: This withdrawal cannot be marked complete because the matching MyCashback half was not booked."
+        ]
+      }
+    ],
+    "balanceGate": [],
+    "receipts": [],
+    "outside": []
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/methods",
+    "body": {
+      "account_no": "8888888888",
+      "account_name": "Synthetic New Holder",
+      "bank_name": "Synthetic Bank",
+      "bank_code": "000",
+      "is_default": false
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "202",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ca-z0x0Ax4q3rX3tg4/GlOFREjcyoA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "This payout method is not available in your market (VN). Withdraw to a stablecoin wallet address instead.",
+      "timestamp": "2099-11-15T11:50:00.000Z",
+      "path": "/withdraw/methods"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64052b000000000000000003\"}},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64052b000000000000000003\"}},\"projection\":{\"_id\":1,\"merged_into_user_id\":1},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/methods -> 400: This payout method is not available in your market (VN). Withdraw to a stablecoin wallet address instead.",
+          "BadRequestException: This payout method is not available in your market (VN). Withdraw to a stablecoin wallet address instead."
+        ]
+      }
+    ],
+    "balanceGate": []
+  }
+}

@@ -1,0 +1,125 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/rewards/give",
+    "headers": {
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "rows": [
+        {
+          "key": "give-key-1",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "10.00",
+          "currency": "THB"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "188",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"bc-1CT1ZPSyUpkpi1w26hAF1wApk00\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "results": [
+        {
+          "key": "give-key-1",
+          "user": "640514000000000000000001",
+          "outcome": "paid",
+          "record_id": "64051500000000000000005b",
+          "replayed": true
+        }
+      ],
+      "counts": {
+        "paid": 1,
+        "scheduled": 0,
+        "not_given": 0
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2099-11-15T09:49:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "reward.list_given",
+        "entity_type": "reward_list",
+        "summary": "Gave a list of 1 rewards: 1 paid, 0 scheduled, 0 not given",
+        "metadata": {
+          "rows": 1,
+          "paid": 1,
+          "scheduled": 0,
+          "not_given": 0,
+          "replayed": 1
+        }
+      }
+    ],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"reward_idempotency_key\":\"give-key-1\"},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "find scheduled_rewards {\"find\":\"scheduled_rewards\",\"filter\":{\"user_id\":{\"$oid\":\"640514000000000000000001\"},\"idempotency_key\":\"give-key-1\"},\"limit\":1,\"singleBatch\":true}",
+      "find walletadjustments {\"find\":\"walletadjustments\",\"filter\":{\"user_id\":{\"$oid\":\"640514000000000000000001\"},\"idempotency_key\":\"give-key-1\"},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify users {\"findAndModify\":\"users\",\"query\":{\"_id\":{\"$oid\":\"640514000000000000000001\"},\"merged_into_user_id\":null},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T09:49:00.000Z\"}},\"$inc\":{\"withdraw_lock_seq\":1}},\"autocommit\":false,\"startTransaction\":true}",
+      "find walletadjustments {\"find\":\"walletadjustments\",\"filter\":{\"user_id\":{\"$oid\":\"640514000000000000000001\"},\"idempotency_key\":\"give-key-1\"},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "commitTransaction",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T09:49:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"reward.list_given\",\"entity_type\":\"reward_list\",\"summary\":\"Gave a list of 1 rewards: 1 paid, 0 scheduled, 0 not given\",\"metadata\":{\"rows\":1,\"paid\":1,\"scheduled\":0,\"not_given\":0,\"replayed\":1},\"_id\":{\"$oid\":\"f448ea8c0305060402000002\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false,\"startTransaction\":true}",
+      "commitTransaction"
+    ],
+    "rows": {
+      "users": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640514000000000000000001"
+            },
+            "email": "member.one@example.invalid",
+            "id_firebase": "recorded-member-1",
+            "market": "TH",
+            "updatedAt": {
+              "$date": "2099-11-15T09:49:00.000Z"
+            },
+            "username": "member.one",
+            "withdraw_lock_seq": 4
+          }
+        }
+      ],
+      "walletadjustments": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "64051500000000000000005b"
+            },
+            "admin_id": "640518000000000000000002",
+            "admin_name": "bob",
+            "amount": 10,
+            "createdAt": {
+              "$date": "2099-11-15T05:00:00.000Z"
+            },
+            "currency": "THB",
+            "idempotency_effect_hash": "81a2f358da4f6c2cb19135fc7673e028e2d5b94bb876be9282cdfe858fce12f4",
+            "idempotency_key": "give-key-1",
+            "reason": "Synthetic reward",
+            "reward_kind": "giveaway",
+            "type": "credit",
+            "updatedAt": {
+              "$date": "2099-11-15T05:00:00.000Z"
+            },
+            "user_id": {
+              "$oid": "640514000000000000000001"
+            }
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

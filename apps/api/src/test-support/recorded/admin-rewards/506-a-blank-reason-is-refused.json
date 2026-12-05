@@ -1,0 +1,43 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/rewards/key-release",
+    "headers": {
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "key": "refused-key-1",
+      "reason": "  "
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "231",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e7-OuASdxRzN19WGmk9L06Fvk0Lt8o\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Give a reason for dropping this reward: 1 to 200 characters. Nothing was changed.",
+      "code": "REWARD_KEY_RELEASE_REASON_REQUIRED",
+      "timestamp": "2099-11-15T13:26:00.000Z",
+      "path": "/admin/rewards/key-release"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/rewards/key-release -> 400: Give a reason for dropping this reward: 1 to 200 characters. Nothing was changed.",
+          "BadRequestException: Give a reason for dropping this reward: 1 to 200 characters. Nothing was changed."
+        ]
+      }
+    ]
+  }
+}

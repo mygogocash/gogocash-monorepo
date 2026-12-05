@@ -55,6 +55,9 @@ class ThrowingPartnerPort extends PartnerPort {
   stampIdentityQuarantineUserId(): Promise<void> {
     throw new Error(UNBUILT_PARTNER_PORT_SENTINEL);
   }
+  claimChainLog(): Promise<'claimed' | 'duplicate'> {
+    throw new Error(UNBUILT_PARTNER_PORT_SENTINEL);
+  }
   createPartnerCircuitBreakerEvent(): Promise<Record<string, unknown>> {
     throw new Error(UNBUILT_PARTNER_PORT_SENTINEL);
   }

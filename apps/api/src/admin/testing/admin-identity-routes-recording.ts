@@ -62,6 +62,7 @@ import {
 import { AdminToken, AdminTokenSchema } from '../schemas/admin-token.schema';
 import { AdminRegion, AdminRegionSchema } from '../scope/admin-region.schema';
 import { AdminScopeService } from '../scope/admin-scope.service';
+import { ADMIN_SCOPE_PORT_PROVIDER } from '../scope/admin-scope.mongo.adapter';
 import { ADMIN_SESSION_PORT_PROVIDER } from '../session/admin-session.mongo.adapter';
 import {
   ADMIN_ACCESS_TOKEN_TYPE,
@@ -294,6 +295,7 @@ const unusedDependencies = [
     AdminLoginLockout,
     AdminRoleService,
     AdminScopeService,
+    ADMIN_SCOPE_PORT_PROVIDER,
     AdminSessionService,
     BrandedEmailRenderer,
     MongoRateLimitHitStore,

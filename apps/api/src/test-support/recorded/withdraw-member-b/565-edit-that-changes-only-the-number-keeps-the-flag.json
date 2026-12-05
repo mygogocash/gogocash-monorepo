@@ -1,0 +1,141 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/withdraw/methods/64050c000000000000000004",
+    "body": {
+      "account_no": "7777777777",
+      "account_name": "Synthetic Holder 12",
+      "bank_name": "Synthetic Bank",
+      "bank_code": "000",
+      "is_default": true
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "436",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1b4-7A9WvK2NMmKSbnfwTQQvgu05N4w\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "message": "Withdraw method updated",
+      "data": {
+        "_id": "64050c000000000000000004",
+        "user_id": "64052b00000000000000000c",
+        "account_no": "7777777777",
+        "account_name": "Synthetic Holder 12",
+        "bank_name": "Synthetic Bank",
+        "bank_code": "000",
+        "is_default": true,
+        "createdAt": "2099-02-01T05:00:00.000Z",
+        "updatedAt": "2099-11-15T14:25:00.000Z",
+        "__v": 0,
+        "needs_update_at": "2099-11-01T05:00:00.000Z",
+        "needs_update_reason": "transfer_returned"
+      },
+      "status": "success"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find withdrawmethods {\"find\":\"withdrawmethods\",\"filter\":{\"_id\":{\"$oid\":\"64050c000000000000000004\"},\"user_id\":{\"$oid\":\"64052b00000000000000000c\"}},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64052b00000000000000000c\"},\"method\":\"bank_transfer\",\"status\":\"returned\",\"return_fixed_at\":null,\"parent_withdraw_id\":null},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0}}",
+      "findAndModify withdrawmethods {\"findAndModify\":\"withdrawmethods\",\"query\":{\"_id\":{\"$oid\":\"64050c000000000000000004\"},\"user_id\":{\"$oid\":\"64052b00000000000000000c\"}},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"account_no\":\"7777777777\",\"account_name\":\"Synthetic Holder 12\",\"bank_name\":\"Synthetic Bank\",\"bank_code\":\"000\",\"is_default\":true,\"updatedAt\":{\"$date\":\"2099-11-15T14:25:00.000Z\"}}}}",
+      "update withdraws {\"update\":\"withdraws\",\"updates\":[{\"q\":{\"$or\":[{\"_id\":{\"$in\":[{\"$oid\":\"64050b000000000000000001\"}]}},{\"parent_withdraw_id\":{\"$in\":[{\"$oid\":\"64050b000000000000000001\"}]}}],\"user_id\":{\"$oid\":\"64052b00000000000000000c\"},\"status\":\"returned\",\"return_fixed_at\":null},\"u\":{\"$set\":{\"return_fixed_at\":{\"$date\":\"2099-11-15T14:25:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T14:25:00.000Z\"}}},\"multi\":true}],\"ordered\":true}"
+    ],
+    "rows": {
+      "withdraws": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64050b000000000000000001"
+            },
+            "account_name": "Synthetic Holder 12",
+            "account_number": "123-456-7890",
+            "amount_net": 480,
+            "amount_total": 500,
+            "bank_name": "Synthetic Bank",
+            "createdAt": {
+              "$date": "2099-10-20T05:00:00.000Z"
+            },
+            "currency": "THB",
+            "method": "bank_transfer",
+            "return_fixed_at": {
+              "$date": "2099-11-15T14:25:00.000Z"
+            },
+            "status": "returned",
+            "updatedAt": {
+              "$date": "2099-11-15T14:25:00.000Z"
+            },
+            "user_id": {
+              "$oid": "64052b00000000000000000c"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64050b000000000000000002"
+            },
+            "account_name": "Synthetic Holder 12",
+            "account_number": "123-456-7890",
+            "amount_net": 480,
+            "amount_total": 500,
+            "bank_name": "Synthetic Bank",
+            "createdAt": {
+              "$date": "2099-10-20T05:00:00.000Z"
+            },
+            "currency": "THB",
+            "method": "bank_transfer",
+            "parent_withdraw_id": {
+              "$oid": "64050b000000000000000001"
+            },
+            "return_fixed_at": {
+              "$date": "2099-11-15T14:25:00.000Z"
+            },
+            "status": "returned",
+            "updatedAt": {
+              "$date": "2099-11-15T14:25:00.000Z"
+            },
+            "user_id": {
+              "$oid": "64052b00000000000000000c"
+            }
+          }
+        }
+      ],
+      "withdrawmethods": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64050c000000000000000004"
+            },
+            "account_name": "Synthetic Holder 12",
+            "account_no": "7777777777",
+            "bank_code": "000",
+            "bank_name": "Synthetic Bank",
+            "createdAt": {
+              "$date": "2099-02-01T05:00:00.000Z"
+            },
+            "is_default": true,
+            "needs_update_at": {
+              "$date": "2099-11-01T05:00:00.000Z"
+            },
+            "needs_update_reason": "transfer_returned",
+            "updatedAt": {
+              "$date": "2099-11-15T14:25:00.000Z"
+            },
+            "user_id": {
+              "$oid": "64052b00000000000000000c"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "balanceGate": []
+  }
+}

@@ -10,12 +10,14 @@ export function partnerPortFromModels(models: {
   credentials?: unknown;
   receipts?: unknown;
   breaker?: unknown;
+  chainClaims?: unknown;
 }): PartnerPort {
   return new MongoPartnerAdapter(
     (models.apps ?? stubModel()) as never,
     (models.credentials ?? stubModel()) as never,
     (models.receipts ?? stubModel()) as never,
     (models.breaker ?? stubModel()) as never,
+    (models.chainClaims ?? stubModel()) as never,
   );
 }
 
