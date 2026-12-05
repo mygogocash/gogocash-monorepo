@@ -1,0 +1,34 @@
+{
+  "file": "involve/conversion-ingest.port.contract.ts",
+  "wrappers": [],
+  "sites": [
+    {
+      "kind": "wrapper-caller",
+      "file": "involve/conversion-ingest.port.contract.ts",
+      "enclosing": "describeConversionIngestPortContract",
+      "via": "(session work) h.idleSession",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "expect",
+        "h.port().recordHoldKeep"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "involve/conversion-ingest.port.contract.ts",
+      "enclosing": "describeConversionIngestPortContract",
+      "via": "(session work) h.idleSession",
+      "ordinal": 2,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "expect",
+        "h.port().recordHoldKeepNote"
+      ],
+      "unresolved": true
+    }
+  ]
+}

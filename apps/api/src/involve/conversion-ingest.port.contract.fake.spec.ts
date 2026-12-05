@@ -1,5 +1,9 @@
 import { Types } from 'mongoose';
 
+import {
+  MongoTransactionAdapter,
+  mongoTokenFor,
+} from 'src/data-access/transaction.mongo.adapter';
 import { mongoFilterMatches } from 'src/test-support/mongo-filter-match';
 
 import { MongoConversionIngestAdapter } from './conversion-ingest.mongo.adapter';
@@ -49,6 +53,12 @@ import { describeConversionIngestPortContract } from './conversion-ingest.port.c
  * pointer); and `create` of one row, which refuses a second line under one
  * member's key with the store's duplicate-key code, as the collection's unique
  * index does.
+ *
+ * For the Keep writes (Part 10) `updateOne` also takes `{}` and exactly
+ * `{ session }`, a session of the fake: inside its open transaction, or at
+ * once when none is open (`FakeSession`); and its filter may hold
+ * `{ $type: 'object' }` (`fakeFilterMatches`). The real
+ * `MongoTransactionAdapter` runs over the fake's connection.
  */
 
 const STORE_DOWN = 'database unavailable';
@@ -327,6 +337,114 @@ function applyUnset(row: Row, unset: Row): void {
 }
 
 /**
+ * #6466 Part 10: a session of the fake, for the Keep writes. Its transaction
+ * keeps its writes apart until it commits: a write on it lands on a copy of
+ * the stored rows, made at the transaction's first write to them, so a read
+ * outside it does not see them, and an abort, or a callback that throws,
+ * leaves the stores as they were. A commit puts each copy in place of its
+ * rows, in the same list, which the models hold. With no open transaction a
+ * write on the session lands at once. `transaction` is the driver's open
+ * transaction, replaced on every start, which `mongoTokenFor` and
+ * `hasOpenMongoTransaction` read.
+ */
+class FakeSession {
+  private staged = new Map<Row[], Row[]>();
+  transaction: { isActive: boolean } | undefined;
+
+  /** The rows a write on this session lands on: the transaction's copy, or `rows` when none is open. */
+  target(rows: Row[]): Row[] {
+    if (this.transaction?.isActive !== true) return rows;
+    let copy = this.staged.get(rows);
+    if (!copy) {
+      copy = rows.map(copyRow);
+      this.staged.set(rows, copy);
+    }
+    return copy;
+  }
+
+  startTransaction(): void {
+    if (this.transaction?.isActive) {
+      throw new Error('the fake opens one transaction at a time');
+    }
+    this.transaction = { isActive: true };
+    this.staged = new Map();
+  }
+
+  async commitTransaction(): Promise<void> {
+    for (const [rows, copy] of this.staged)
+      rows.splice(0, rows.length, ...copy);
+    this.close();
+  }
+
+  async abortTransaction(): Promise<void> {
+    this.close();
+  }
+
+  async withTransaction(fn: () => Promise<unknown>): Promise<unknown> {
+    this.startTransaction();
+    try {
+      const result = await fn();
+      await this.commitTransaction();
+      return result;
+    } finally {
+      this.close();
+    }
+  }
+
+  async endSession(): Promise<void> {
+    this.close();
+  }
+
+  private close(): void {
+    if (this.transaction) this.transaction.isActive = false;
+    this.transaction = undefined;
+    this.staged = new Map();
+  }
+}
+
+/** The session of each `updateOne` sent with options, in order (`undefined`: none). */
+const updateSessions: unknown[] = [];
+
+/** The connection `MongoTransactionAdapter` opens its sessions on. */
+const fakeConnection = {
+  startSession: async (): Promise<FakeSession> => new FakeSession(),
+};
+
+/**
+ * Whether `filter` keeps `row`, as MongoDB reads it. `mongoFilterMatches`
+ * reads every condition but `{ $type: 'object' }`, which the note change
+ * sends (Part 10); the fake reads that one here: a value that is a plain
+ * object (not a list, a date or an id). A list is refused, as no test stores
+ * one there and MongoDB reads it element by element.
+ */
+function fakeFilterMatches(row: Row, filter: Row): boolean {
+  const rest: Row = {};
+  for (const [path, condition] of Object.entries(filter)) {
+    if (!sameRow({ v: condition }, { v: { $type: 'object' } })) {
+      rest[path] = condition;
+      continue;
+    }
+    let value: unknown = row;
+    for (const key of path.split('.')) {
+      value =
+        value !== null && typeof value === 'object'
+          ? (value as Row)[key]
+          : undefined;
+    }
+    if (Array.isArray(value)) {
+      throw new Error('the fake reads $type object on no list');
+    }
+    const isObject =
+      value !== null &&
+      typeof value === 'object' &&
+      !(value instanceof Date) &&
+      !(value instanceof Types.ObjectId);
+    if (!isObject) return false;
+  }
+  return mongoFilterMatches(row, rest);
+}
+
+/**
  * One model over one list of rows: `findOne`, `find`, `countDocuments`,
  * `exists`, `updateOne`, `findOneAndUpdate`, `findById` and `create`, and
  * nothing else. `uniqueKey` names the fields a unique index covers, for the
@@ -363,11 +481,20 @@ function fakeModel(rows: Row[], uniqueKey: readonly string[] = []) {
     // The match and the write run together when the query is awaited, with no
     // await between them, so two stamps at once land one after the other.
     updateOne: (filter: Row, update: Row, options?: unknown): FakeQuery => {
+      const given = Object.keys((options ?? {}) as Row).join();
       const keepTime =
-        options !== undefined && sameRow(options as Row, { timestamps: false });
-      if (options !== undefined && !keepTime) {
-        throw new Error('the fake reads no update options but timestamps off');
+        given === 'timestamps' &&
+        sameRow(options as Row, { timestamps: false });
+      const session = (options as { session?: unknown } | undefined)?.session;
+      if (given === 'session' && !(session instanceof FakeSession)) {
+        throw new Error('the fake writes on no session but its own');
       }
+      if (given !== '' && given !== 'session' && !keepTime) {
+        throw new Error(
+          'the fake reads no update options but timestamps off or a session',
+        );
+      }
+      if (options !== undefined) updateSessions.push(session);
       const operators = Object.keys(update);
       if (
         operators.length === 0 ||
@@ -376,7 +503,9 @@ function fakeModel(rows: Row[], uniqueKey: readonly string[] = []) {
         throw new Error('the fake writes only a $set and an $unset');
       }
       return modelQuery(() => {
-        const row = rows.find((stored) => mongoFilterMatches(stored, filter));
+        const target =
+          session instanceof FakeSession ? session.target(rows) : rows;
+        const row = target.find((stored) => fakeFilterMatches(stored, filter));
         if (!row) {
           return { acknowledged: true, matchedCount: 0, modifiedCount: 0 };
         }
@@ -607,7 +736,62 @@ describe('MongoConversionIngestAdapter on the fake store (CI)', () => {
     brokenPort: () => brokenAdapter(new Error(STORE_DOWN)),
     portWithFailingTermsHistory: () =>
       fakeAdapter(stores, brokenModel(new Error(STORE_DOWN))),
+    transactions: () => new MongoTransactionAdapter(fakeConnection as never),
+    callerTransaction: async (fn) => {
+      const session = await fakeConnection.startSession();
+      try {
+        session.startTransaction();
+        try {
+          await fn(mongoTokenFor(session as never));
+        } catch (error) {
+          await session.abortTransaction();
+          throw error;
+        }
+        await session.commitTransaction();
+      } finally {
+        await session.endSession();
+      }
+    },
+    idleSession: async (fn) => {
+      const session = await fakeConnection.startSession();
+      try {
+        await fn(session as never);
+      } finally {
+        await session.endSession();
+      }
+    },
   }));
+
+  it("sends each Keep write on the caller's idle session, and on none without one (#6466 Part 10)", async () => {
+    for (const rows of Object.values(stores)) rows.length = 0;
+    updateSessions.length = 0;
+    const port = fakeAdapter(stores);
+    const session = await fakeConnection.startSession();
+    const keep = {
+      keptBy: 'Synthetic Keeper',
+      note: 'A note',
+      now: new Date(),
+    };
+    const change = {
+      by: 'Synthetic Editor',
+      note: 'Another note',
+      now: new Date(),
+      version: 0,
+      legacy: null,
+    };
+
+    await port.recordHoldKeep(7001, keep, null, session as never);
+    await port.recordHoldKeepNote(7001, change, null, session as never);
+    await port.recordHoldKeep(7001, keep, null);
+    await port.recordHoldKeepNote(7001, change, null);
+
+    expect(updateSessions).toHaveLength(4);
+    expect(updateSessions[0]).toBe(session);
+    expect(updateSessions[1]).toBe(session);
+    expect(updateSessions[2]).toBeUndefined();
+    expect(updateSessions[3]).toBeUndefined();
+    await session.endSession();
+  });
 
   describe('a store error', () => {
     const MEMBER = '6466a0000000000000000901';

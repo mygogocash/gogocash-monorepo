@@ -1,4 +1,11 @@
+import type { ClientSession } from 'mongoose';
+
 import { ORDER_NUMBER_KEY_FIELDS } from 'src/admin/rewards/compensation-order';
+import { RELEASABLE_QUARANTINE_REASONS } from 'src/common/conversion-status';
+import type {
+  TransactionPort,
+  TransactionToken,
+} from 'src/data-access/transaction.port';
 import {
   expectExactPortRow,
   expectPlainRow,
@@ -9,11 +16,13 @@ import {
   RELEASE_RECORD_FIELDS,
   type CashbackLockLogger,
   type ConversionIngestPort,
+  type HoldKeepNoteWrite,
+  type HoldKeepWrite,
   type MintIdentity,
   type MintNetwork,
   type PartnerReversalNotice,
 } from './conversion-ingest.port';
-import { HOLD_KEEP_FIELD } from './hold-keep-record';
+import { HOLD_KEEP_FIELD, type LegacyHoldKeep } from './hold-keep-record';
 import { HOLD_RELEASE_FIELD } from './hold-release-receipt';
 import {
   CAP_CURRENCY_HOLD_FIELD,
@@ -130,6 +139,19 @@ export interface ConversionIngestContractHarness {
    * brand-terms history fails (#6466 Part 9).
    */
   portWithFailingTermsHistory(): ConversionIngestPort;
+  /** The transaction port of the same store (#6466 Part 10). */
+  transactions(): TransactionPort;
+  /**
+   * Runs `fn` in a transaction the caller opens on a session of its own, with
+   * the token `mongoTokenFor` gives for it; commits when `fn` answers, aborts
+   * and rethrows when it throws (#6466 Part 10).
+   */
+  callerTransaction(fn: (tx: TransactionToken) => Promise<void>): Promise<void>;
+  /**
+   * Runs `fn` with a session the caller holds and opens no transaction on,
+   * and ends the session after `fn` (#6466 Part 10).
+   */
+  idleSession(fn: (session: ClientSession) => Promise<void>): Promise<void>;
 }
 
 /** A 24-digit hex id, the text of a row id or a member id. */
@@ -983,6 +1005,245 @@ const takeBackLine = (
   updatedAt: day(9),
   ...over,
 });
+
+// ---- the Keep writes (Part 10) -------------------------------------------------
+
+/** The members of `raw` a Keep stamps, the forensic copy of its record (#5218). */
+const KEEP_STAMP_MEMBERS = ['hold_kept_at', 'hold_kept_by', 'hold_kept_note'];
+
+/**
+ * #6466 Part 10: an open hold. `conv(n)` with no release receipt, no Keep
+ * record and no Keep stamp in `raw`, and `over` and `omit` on top. Every other
+ * field and every other member of `raw` stays, so a write that moves one shows.
+ */
+const openHold = (n: number, over: Row = {}, omit: string[] = []): Row => {
+  const held = conv(n, {}, [HOLD_RELEASE_FIELD, HOLD_KEEP_FIELD]);
+  const raw = { ...(held.raw as Row) };
+  for (const member of KEEP_STAMP_MEMBERS) delete raw[member];
+  return row({ ...held, raw }, over, omit);
+};
+
+/** The `raw` of `openHold(n)` with `members` on top. */
+const holdRaw = (n: number, members: Row): Row => ({
+  ...(openHold(n).raw as Row),
+  ...members,
+});
+
+/**
+ * `openHold(2)` under the wanted row's conversion id (7001), with `over` and
+ * `omit` on top: the wanted hold with one condition broken.
+ */
+const holdDecoy = (over: Row = {}, omit: string[] = []): Row =>
+  openHold(2, { conversion_id: 7001, ...over }, omit);
+
+const KEEP: HoldKeepWrite = {
+  keptBy: 'Synthetic Keeper',
+  note: 'Asked the partner for the order export',
+  now: day(20),
+};
+
+const OTHER_KEEP: HoldKeepWrite = {
+  keptBy: 'Other Keeper',
+  note: 'Waiting on the partner',
+  now: day(21),
+};
+
+/** `stored` as a Keep leaves it: the record and the stamp in `raw`, and nothing else moved. */
+function keptBy(stored: Row, keep: HoldKeepWrite = KEEP): Row {
+  return {
+    ...stored,
+    [HOLD_KEEP_FIELD]: { at: keep.now, by: keep.keptBy, note: keep.note },
+    raw: {
+      ...(stored.raw as Row),
+      hold_kept_at: keep.now.toISOString(),
+      hold_kept_by: keep.keptBy,
+      hold_kept_note: keep.note,
+    },
+  };
+}
+
+/** A hold that is not open, or not a hold: each differs from the wanted hold in one condition alone. */
+const NOT_OPEN_HOLD_DECOYS: Decoy[] = [
+  ['a row of another conversion id', { conversion_id: 7002 }, []],
+  ['a row that is not held', { conversion_status: 'pending' }, []],
+  ['a row with no status', {}, ['conversion_status']],
+  [
+    'a hold whose reason the reviewed release does not accept',
+    { flag_reason: 'synthetic_other_reason' },
+    [],
+  ],
+  ['a hold with no reason', {}, ['flag_reason']],
+  ['a hold whose reason is null', { flag_reason: null }, []],
+  [
+    'a released hold',
+    {
+      [HOLD_RELEASE_FIELD]: {
+        at: day(3),
+        by: 'Synthetic Reviewer',
+        reason: 'unmatched_attribution',
+      },
+    },
+    [],
+  ],
+  [
+    'a hold whose release receipt is stored as null',
+    { [HOLD_RELEASE_FIELD]: null },
+    [],
+  ],
+];
+
+/** An open hold already kept, each way a Keep can show. */
+const ALREADY_KEPT_DECOYS: Decoy[] = [
+  [
+    'a hold with the Keep record',
+    {
+      [HOLD_KEEP_FIELD]: {
+        at: day(4),
+        by: 'Synthetic Keeper',
+        note: 'synthetic keep note',
+      },
+    },
+    [],
+  ],
+  [
+    'a hold whose Keep record is stored as null',
+    { [HOLD_KEEP_FIELD]: null },
+    [],
+  ],
+  [
+    'a hold kept before the record existed (the stamp in raw alone)',
+    {
+      raw: holdRaw(2, {
+        hold_kept_at: '2026-11-04T05:00:00.000Z',
+        hold_kept_by: 'Synthetic Keeper',
+        hold_kept_note: 'synthetic keep note',
+      }),
+    },
+    [],
+  ],
+  [
+    'a hold whose stamp in raw is stored as null',
+    { raw: holdRaw(2, { hold_kept_at: null }) },
+    [],
+  ],
+];
+
+/** The first Keep of a kept hold with the record. */
+const FIRST_KEEP: Row = {
+  at: day(18),
+  by: 'Synthetic Keeper',
+  note: 'First keep note',
+};
+
+/**
+ * A kept hold with the record: `openHold(n)` kept as `FIRST_KEEP` (record and
+ * stamp), with `record` merged into its record, and `over` and `omit` on top.
+ */
+const keptHold = (
+  n: number,
+  record: Row = {},
+  over: Row = {},
+  omit: string[] = [],
+): Row =>
+  row(
+    {
+      ...openHold(n),
+      [HOLD_KEEP_FIELD]: { ...FIRST_KEEP, ...record },
+      raw: holdRaw(n, {
+        hold_kept_at: (FIRST_KEEP.at as Date).toISOString(),
+        hold_kept_by: FIRST_KEEP.by,
+        hold_kept_note: FIRST_KEEP.note,
+      }),
+    },
+    over,
+    omit,
+  );
+
+/** The first Keep of a hold kept before the record existed, as its stamp in `raw` holds it. */
+const LEGACY_KEEP: LegacyHoldKeep = {
+  at: '2026-10-01T03:00:00.000Z',
+  by: 'Legacy Keeper',
+  note: 'Kept before the record existed',
+};
+
+/** A hold kept before the record existed: `openHold(n)` with the stamp in `raw` alone. */
+const legacyHold = (n: number, over: Row = {}, omit: string[] = []): Row =>
+  row(
+    {
+      ...openHold(n),
+      raw: holdRaw(n, {
+        hold_kept_at: LEGACY_KEEP.at,
+        hold_kept_by: LEGACY_KEEP.by,
+        hold_kept_note: LEGACY_KEEP.note,
+      }),
+    },
+    over,
+    omit,
+  );
+
+const NOTE_CHANGE = {
+  by: 'Synthetic Editor',
+  note: 'Partner confirmed the order, still waiting on the export',
+  now: day(22),
+};
+
+const OTHER_NOTE_CHANGE = {
+  by: 'Other Editor',
+  note: 'Partner asked for one more week',
+  now: day(23),
+};
+
+/** The change of a note on the record at `version`, or from the stamp with `legacy`. */
+const noteWrite = (
+  version: number,
+  legacy: LegacyHoldKeep | null = null,
+  change = NOTE_CHANGE,
+): HoldKeepNoteWrite => ({ ...change, version, legacy });
+
+/** `stored`, a kept hold with the record, after a change of its note on `version`. */
+function noteChangedOn(
+  stored: Row,
+  version: number,
+  change = NOTE_CHANGE,
+): Row {
+  return {
+    ...stored,
+    [HOLD_KEEP_FIELD]: {
+      ...(stored[HOLD_KEEP_FIELD] as Row),
+      note_change: { note: change.note, by: change.by, at: change.now },
+      version: version + 1,
+    },
+  };
+}
+
+/** `stored`, a hold kept before the record existed, after a change of its note: the record made from the stamp. */
+function noteChangedFromStamp(stored: Row): Row {
+  return {
+    ...stored,
+    [HOLD_KEEP_FIELD]: {
+      ...LEGACY_KEEP,
+      note_change: {
+        note: NOTE_CHANGE.note,
+        by: NOTE_CHANGE.by,
+        at: NOTE_CHANGE.now,
+      },
+      version: 1,
+    },
+  };
+}
+
+/** The error a run's work throws after its write, so the run aborts with it. */
+const AFTER_THE_WRITE = new Error('the work failed after the write');
+
+/** What `run` rejected with. */
+async function rejectionOf(run: () => Promise<unknown>): Promise<unknown> {
+  try {
+    await run();
+  } catch (error) {
+    return error;
+  }
+  throw new Error('expected a rejection');
+}
 
 export function describeConversionIngestPortContract(
   name: string,
@@ -5580,6 +5841,442 @@ export function describeConversionIngestPortContract(
       });
     });
 
+    describe('the Keep writes (Part 10)', () => {
+      describe('recordHoldKeep', () => {
+        it('keeps an open hold: sets the Keep record and the stamp in raw, answers true, and moves nothing else', async () => {
+          const wanted = openHold(1);
+          const other = openHold(3);
+          await h.storeConversions([wanted, other]);
+
+          await expect(h.port().recordHoldKeep(7001, KEEP, null)).resolves.toBe(
+            true,
+          );
+
+          await expectStored([keptBy(wanted), other], [idOf(wanted)]);
+        });
+
+        it.each(RELEASABLE_QUARANTINE_REASONS.map((reason) => [reason]))(
+          'keeps a hold flagged %s, a reason the reviewed release accepts',
+          async (reason) => {
+            const wanted = openHold(1, { flag_reason: reason });
+            await h.storeConversions([wanted]);
+
+            await expect(
+              h.port().recordHoldKeep(7001, KEEP, null),
+            ).resolves.toBe(true);
+
+            await expectStored([keptBy(wanted)], [idOf(wanted)]);
+          },
+        );
+
+        it.each([...NOT_OPEN_HOLD_DECOYS, ...ALREADY_KEPT_DECOYS])(
+          'does not keep %s, which meets every other condition: answers false and the row stays as stored',
+          async (_label, over, omit) => {
+            const decoy = holdDecoy(over, omit);
+            await h.storeConversions([decoy]);
+
+            await expect(
+              h.port().recordHoldKeep(7001, KEEP, null),
+            ).resolves.toBe(false);
+
+            await expectStored([decoy]);
+          },
+        );
+
+        it.each([...NOT_OPEN_HOLD_DECOYS, ...ALREADY_KEPT_DECOYS])(
+          'keeps the open hold and leaves %s stored before it as stored',
+          async (_label, over, omit) => {
+            const decoy = holdDecoy(over, omit);
+            const wanted = openHold(1);
+            await h.storeConversions([decoy, wanted]);
+
+            await expect(
+              h.port().recordHoldKeep(7001, KEEP, null),
+            ).resolves.toBe(true);
+
+            await expectStored([decoy, keptBy(wanted)], [idOf(wanted)]);
+          },
+        );
+
+        it('inside a run, the Keep is not seen outside before the commit, and is kept after it', async () => {
+          const wanted = openHold(1);
+          await h.storeConversions([wanted]);
+          let answered: boolean | undefined;
+          let seenInside: Row[] | undefined;
+
+          await h.transactions().run(async (tx) => {
+            answered = await h.port().recordHoldKeep(7001, KEEP, tx);
+            seenInside = await h.storedConversions();
+          });
+
+          expect(answered).toBe(true);
+          expect(seenInside?.map(withIdText)).toEqual([withIdText(wanted)]);
+          await expectStored([keptBy(wanted)], [idOf(wanted)]);
+        });
+
+        it('inside a run that fails after the Keep, nothing is kept and the run rejects with its own error', async () => {
+          const wanted = openHold(1);
+          await h.storeConversions([wanted]);
+
+          const error = await rejectionOf(() =>
+            h.transactions().run(async (tx) => {
+              await h.port().recordHoldKeep(7001, KEEP, tx);
+              throw AFTER_THE_WRITE;
+            }),
+          );
+
+          expect(error).toBe(AFTER_THE_WRITE);
+          await expectStored([wanted]);
+        });
+
+        it('inside a transaction its caller opened (the session bridge), the Keep commits and aborts with the caller', async () => {
+          const committed = openHold(1);
+          const aborted = openHold(3);
+          await h.storeConversions([committed, aborted]);
+
+          await h.callerTransaction(async (tx) => {
+            await expect(h.port().recordHoldKeep(7001, KEEP, tx)).resolves.toBe(
+              true,
+            );
+            await expectStored([committed, aborted]);
+          });
+          await expectStored([keptBy(committed), aborted], [idOf(committed)]);
+
+          const error = await rejectionOf(() =>
+            h.callerTransaction(async (tx) => {
+              await expect(
+                h.port().recordHoldKeep(7003, KEEP, tx),
+              ).resolves.toBe(true);
+              throw AFTER_THE_WRITE;
+            }),
+          );
+          expect(error).toBe(AFTER_THE_WRITE);
+          await expectStored([keptBy(committed), aborted], [idOf(committed)]);
+        });
+
+        it("on a caller's session with no open transaction, the Keep is stored before the session ends", async () => {
+          const wanted = openHold(1);
+          await h.storeConversions([wanted]);
+
+          await h.idleSession(async (session) => {
+            await expect(
+              h.port().recordHoldKeep(7001, KEEP, null, session),
+            ).resolves.toBe(true);
+            await expectStored([keptBy(wanted)], [idOf(wanted)]);
+          });
+          await expectStored([keptBy(wanted)], [idOf(wanted)]);
+        });
+
+        it('rejects with the store failure, outside a run and inside one, and the run with it, and keeps nothing', async () => {
+          const wanted = openHold(1);
+          await h.storeConversions([wanted]);
+
+          await expectRejection(() =>
+            h.brokenPort().recordHoldKeep(7001, KEEP, null),
+          );
+          await expectRejection(() =>
+            h
+              .transactions()
+              .run((tx) => h.brokenPort().recordHoldKeep(7001, KEEP, tx)),
+          );
+          await expectStored([wanted]);
+        });
+
+        it('two Keeps of one hold at once: one matches, and the hold holds that one Keep whole, over fresh rounds', async () => {
+          for (let round = 0; round < 8; round += 1) {
+            await h.reset();
+            const wanted = openHold(1);
+            await h.storeConversions([wanted]);
+
+            const answers = await Promise.all([
+              h.port().recordHoldKeep(7001, KEEP, null),
+              h.port().recordHoldKeep(7001, OTHER_KEEP, null),
+            ]);
+
+            expect(answers.filter(Boolean)).toHaveLength(1);
+            const winner = answers[0] ? KEEP : OTHER_KEEP;
+            await expectStored([keptBy(wanted, winner)], [idOf(wanted)]);
+          }
+        });
+      });
+
+      describe('recordHoldKeepNote', () => {
+        it('on a kept hold with no change yet (version 0), sets the note change and version 1; the first Keep and everything else stay', async () => {
+          const wanted = keptHold(1);
+          const other = keptHold(3);
+          await h.storeConversions([wanted, other]);
+
+          await expect(
+            h.port().recordHoldKeepNote(7001, noteWrite(0), null),
+          ).resolves.toBe(true);
+
+          await expectStored([noteChangedOn(wanted, 0), other], [idOf(wanted)]);
+        });
+
+        it('on version 2, replaces the earlier note change and sets version 3', async () => {
+          const wanted = keptHold(1, {
+            note_change: {
+              note: 'An earlier note',
+              by: 'Earlier Editor',
+              at: day(19),
+            },
+            version: 2,
+          });
+          await h.storeConversions([wanted]);
+
+          await expect(
+            h.port().recordHoldKeepNote(7001, noteWrite(2), null),
+          ).resolves.toBe(true);
+
+          await expectStored([noteChangedOn(wanted, 2)], [idOf(wanted)]);
+        });
+
+        it('on a hold kept before the record existed, makes the record: the first Keep from the stamp, copied unchanged, the note change and version 1', async () => {
+          const wanted = legacyHold(1);
+          await h.storeConversions([wanted]);
+
+          await expect(
+            h.port().recordHoldKeepNote(7001, noteWrite(0, LEGACY_KEEP), null),
+          ).resolves.toBe(true);
+
+          await expectStored([noteChangedFromStamp(wanted)], [idOf(wanted)]);
+        });
+
+        const RECORD_DECOYS: [string, Row, string[], number][] = [
+          ...NOT_OPEN_HOLD_DECOYS.map(
+            ([label, over, omit]): [string, Row, string[], number] => [
+              label,
+              over,
+              omit,
+              0,
+            ],
+          ),
+          [
+            'a kept hold whose version moved on (1, read as 0)',
+            { version: 1 },
+            [],
+            0,
+          ],
+          [
+            'a kept hold whose version moved on (3, read as 2)',
+            { version: 3 },
+            [],
+            2,
+          ],
+          ['a kept hold with no version, read as 2', {}, [], 2],
+        ];
+
+        it.each(RECORD_DECOYS)(
+          'does not change the note of %s: answers false and the row stays as stored',
+          async (label, over, omit, version) => {
+            const decoy = label.startsWith('a kept hold')
+              ? keptHold(2, over, { conversion_id: 7001 })
+              : keptHold(2, {}, { conversion_id: 7001, ...over }, omit);
+            await h.storeConversions([decoy]);
+
+            await expect(
+              h.port().recordHoldKeepNote(7001, noteWrite(version), null),
+            ).resolves.toBe(false);
+
+            await expectStored([decoy]);
+          },
+        );
+
+        it.each(RECORD_DECOYS)(
+          'changes the note of the kept hold and leaves %s stored before it as stored',
+          async (label, over, omit, version) => {
+            const decoy = label.startsWith('a kept hold')
+              ? keptHold(2, over, { conversion_id: 7001 })
+              : keptHold(2, {}, { conversion_id: 7001, ...over }, omit);
+            const wanted = keptHold(1, version === 0 ? {} : { version });
+            await h.storeConversions([decoy, wanted]);
+
+            await expect(
+              h.port().recordHoldKeepNote(7001, noteWrite(version), null),
+            ).resolves.toBe(true);
+
+            await expectStored(
+              [decoy, noteChangedOn(wanted, version)],
+              [idOf(wanted)],
+            );
+          },
+        );
+
+        it.each<Decoy>([
+          [
+            'a hold whose Keep record is not an object',
+            { [HOLD_KEEP_FIELD]: 'kept' },
+            [],
+          ],
+          [
+            'a hold whose Keep record is stored as null',
+            { [HOLD_KEEP_FIELD]: null },
+            [],
+          ],
+          ['a hold kept before the record existed', {}, [HOLD_KEEP_FIELD]],
+        ])(
+          'does not change the note on the record of %s: answers false and the row stays as stored',
+          async (_label, over, omit) => {
+            const decoy = keptHold(
+              2,
+              {},
+              { conversion_id: 7001, ...over },
+              omit,
+            );
+            await h.storeConversions([decoy]);
+
+            await expect(
+              h.port().recordHoldKeepNote(7001, noteWrite(0), null),
+            ).resolves.toBe(false);
+
+            await expectStored([decoy]);
+          },
+        );
+
+        it.each<Decoy>([
+          ...NOT_OPEN_HOLD_DECOYS,
+          [
+            'a hold that has the record as well as the stamp',
+            { [HOLD_KEEP_FIELD]: { ...FIRST_KEEP } },
+            [],
+          ],
+          [
+            'a hold whose record is stored as null',
+            { [HOLD_KEEP_FIELD]: null },
+            [],
+          ],
+          ['a hold with no stamp in raw', { raw: holdRaw(2, {}) }, []],
+        ])(
+          'does not make the record from the stamp of %s: answers false, and leaves it stored before a hold that takes it',
+          async (_label, over, omit) => {
+            const decoy = legacyHold(2, { conversion_id: 7001, ...over }, omit);
+            await h.storeConversions([decoy]);
+
+            await expect(
+              h
+                .port()
+                .recordHoldKeepNote(7001, noteWrite(0, LEGACY_KEEP), null),
+            ).resolves.toBe(false);
+            await expectStored([decoy]);
+
+            const wanted = legacyHold(1);
+            await h.storeConversions([wanted]);
+            await expect(
+              h
+                .port()
+                .recordHoldKeepNote(7001, noteWrite(0, LEGACY_KEEP), null),
+            ).resolves.toBe(true);
+            await expectStored(
+              [decoy, noteChangedFromStamp(wanted)],
+              [idOf(wanted)],
+            );
+          },
+        );
+
+        it('inside a transaction its caller opened (the session bridge), the note change commits and aborts with the caller', async () => {
+          const committed = keptHold(1);
+          const aborted = keptHold(3);
+          await h.storeConversions([committed, aborted]);
+
+          await h.callerTransaction(async (tx) => {
+            await expect(
+              h.port().recordHoldKeepNote(7001, noteWrite(0), tx),
+            ).resolves.toBe(true);
+            await expectStored([committed, aborted]);
+          });
+          await expectStored(
+            [noteChangedOn(committed, 0), aborted],
+            [idOf(committed)],
+          );
+
+          const error = await rejectionOf(() =>
+            h.callerTransaction(async (tx) => {
+              await expect(
+                h.port().recordHoldKeepNote(7003, noteWrite(0), tx),
+              ).resolves.toBe(true);
+              throw AFTER_THE_WRITE;
+            }),
+          );
+          expect(error).toBe(AFTER_THE_WRITE);
+          await expectStored(
+            [noteChangedOn(committed, 0), aborted],
+            [idOf(committed)],
+          );
+        });
+
+        it('inside a run that fails after the note change, the note is not changed and the run rejects with its own error', async () => {
+          const wanted = keptHold(1);
+          await h.storeConversions([wanted]);
+
+          const error = await rejectionOf(() =>
+            h.transactions().run(async (tx) => {
+              await h.port().recordHoldKeepNote(7001, noteWrite(0), tx);
+              throw AFTER_THE_WRITE;
+            }),
+          );
+
+          expect(error).toBe(AFTER_THE_WRITE);
+          await expectStored([wanted]);
+        });
+
+        it("on a caller's session with no open transaction, the note change is stored before the session ends", async () => {
+          const wanted = keptHold(1);
+          await h.storeConversions([wanted]);
+
+          await h.idleSession(async (session) => {
+            await expect(
+              h.port().recordHoldKeepNote(7001, noteWrite(0), null, session),
+            ).resolves.toBe(true);
+            await expectStored([noteChangedOn(wanted, 0)], [idOf(wanted)]);
+          });
+          await expectStored([noteChangedOn(wanted, 0)], [idOf(wanted)]);
+        });
+
+        it('rejects with the store failure, outside a run and inside one, and the run with it, and changes nothing', async () => {
+          const wanted = keptHold(1);
+          await h.storeConversions([wanted]);
+
+          await expectRejection(() =>
+            h.brokenPort().recordHoldKeepNote(7001, noteWrite(0), null),
+          );
+          await expectRejection(() =>
+            h
+              .transactions()
+              .run((tx) =>
+                h.brokenPort().recordHoldKeepNote(7001, noteWrite(0), tx),
+              ),
+          );
+          await expectStored([wanted]);
+        });
+
+        it('two note changes at once on the version read: one matches, and the record holds that one change whole, over fresh rounds', async () => {
+          for (let round = 0; round < 8; round += 1) {
+            await h.reset();
+            const wanted = keptHold(1);
+            await h.storeConversions([wanted]);
+
+            const answers = await Promise.all([
+              h.port().recordHoldKeepNote(7001, noteWrite(0), null),
+              h
+                .port()
+                .recordHoldKeepNote(
+                  7001,
+                  noteWrite(0, null, OTHER_NOTE_CHANGE),
+                  null,
+                ),
+            ]);
+
+            expect(answers.filter(Boolean)).toHaveLength(1);
+            const winner = answers[0] ? NOTE_CHANGE : OTHER_NOTE_CHANGE;
+            await expectStored(
+              [noteChangedOn(wanted, 0, winner)],
+              [idOf(wanted)],
+            );
+          }
+        });
+      });
+    });
+
     describe('a store failure', () => {
       it.each<[string, (port: ConversionIngestPort) => Promise<unknown>]>([
         ['involveOfferMerchant', (p) => p.involveOfferMerchant(10)],
@@ -5663,6 +6360,11 @@ export function describeConversionIngestPortContract(
             ),
         ],
         ['activationEvent', (p) => p.activationEvent(hex(1201))],
+        ['recordHoldKeep', (p) => p.recordHoldKeep(7001, KEEP, null)],
+        [
+          'recordHoldKeepNote',
+          (p) => p.recordHoldKeepNote(7001, noteWrite(0), null),
+        ],
       ])(
         'rejects from %s and never answers null, false, zero or empty',
         async (_name, call) => {
