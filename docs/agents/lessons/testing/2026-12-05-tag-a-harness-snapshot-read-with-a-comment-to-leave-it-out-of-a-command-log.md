@@ -1,0 +1,5 @@
+# Tag a harness snapshot read with a comment to leave it out of a command log
+
+- Lesson: When a recorded spec's row-change effect reads every collection before and after a step, send that read with a driver `comment` (for example `find({}, { comment: 'p9c-row-snapshot' })`) and have the command log skip exactly the commands that carry it. Do not match the snapshot by its shape (empty filter, `_id` sort, no projection).
+- Why: The driver hands `find` its sort as a `Map`, and `summarizeMongoCommand` turns a `Map` into `{}`, so a filter that looked for the sort `{"_id":1}` matched nothing: the first recording of #6403 Part 9c logged eight snapshot reads per step around the service's four. Widening the shape filter to accept `{}` would also hide a service read with an empty filter and no sort. A comment is never sent by the service, so the log keeps every service read, an unprojected one included.
+- Source: #6403 Part 9c, PR A (`apps/api/src/quest-task-engine/quest-referral-earnings-p9c.recorded.mongo.spec.ts`)
