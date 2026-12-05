@@ -18,11 +18,14 @@ import { resolveReferralViewId } from './referral-view-id';
 
 export interface ReferralViewForgetDeps {
   /**
-   * #6467 Part 4: the summary reads a view's anonymous rows through this
-   * port. Without one, it reads through the MongoDB adapter over
-   * `visitModel`, which sends the same command.
+   * #6467 Parts 4 and 7: the summary reads, and the forget deletes, a
+   * view's anonymous rows through this port. Without one, each goes through
+   * the MongoDB adapter over `visitModel`, which sends the same command.
    */
-  referrals?: Pick<ReferralPort, 'findAnonymousVisitsOfView'> | null;
+  referrals?: Pick<
+    ReferralPort,
+    'findAnonymousVisitsOfView' | 'deleteAnonymousVisitsOfView'
+  > | null;
   visitModel: {
     deleteMany(filter: Record<string, unknown>): Promise<unknown>;
     find(filter: Record<string, unknown>): {
@@ -49,10 +52,6 @@ function viewIdFor(consentId?: string | null): string {
   return (
     resolveReferralViewId({ headers: { 'x-pdpa-consent-id': consentId } }) ?? ''
   );
-}
-
-function anonymousRowsOf(viewId: string): Record<string, unknown> {
-  return { converted_user_id: { $exists: false }, view_id: viewId };
 }
 
 /**
@@ -108,11 +107,11 @@ export async function forgetReferralView(
   const viewId = viewIdFor(input.consentId);
   if (!viewId) return { deleted: 0 };
 
+  const referrals =
+    deps.referrals ?? new MongoReferralAdapter(deps.visitModel as never);
+
   try {
-    const result = (await deps.visitModel.deleteMany(
-      anonymousRowsOf(viewId),
-    )) as { deletedCount?: number } | null;
-    return { deleted: Number(result?.deletedCount ?? 0) };
+    return { deleted: await referrals.deleteAnonymousVisitsOfView(viewId) };
   } catch {
     return { deleted: 0 };
   }

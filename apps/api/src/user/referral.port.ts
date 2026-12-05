@@ -1,5 +1,7 @@
 import type { Types } from 'mongoose';
 
+import type { ReferralMemberStep } from './referral-member-step';
+
 /**
  * A referral funnel row as the store holds it: lean, so a field the row was
  * stored without stays absent (no schema default is filled in) and ids stay
@@ -70,14 +72,29 @@ export type ReferralCodeEntryRow = {
   user_id: Types.ObjectId;
 };
 
+/** One timed step on a funnel row's trail, stored in this key order. */
+export type ReferralTrailEntry = { at: Date; step: ReferralMemberStep };
+
+/** A visitor's anonymous rows becoming one member's rows at sign-in. */
+export type ReferralVisitConversion = {
+  viewId: string;
+  memberId: Types.ObjectId;
+  /** The member's account creation time: later rows are not converted. */
+  joinedAt: Date;
+  /** The conversion time stamped on each converted row. */
+  at: Date;
+};
+
 /**
  * The referral funnel's store (#6467). Part 4 moved the funnel and repair
- * reads and the programme hold read, and Part 6 the funnel writes; the
- * claims and the inviter credit join it in their own Parts.
+ * reads and the programme hold read, Part 6 the funnel writes, and Part 7
+ * the conversion and privacy writes; the claims and the inviter credit join
+ * it in their own Parts.
  *
- * Every method answers plain rows and rejects with the store's own error when
- * the read fails: none answers empty because the store failed. The helpers
- * that call these keep their own "never throws" contracts by catching.
+ * Every read answers plain rows, and every method rejects with the store's
+ * own error when the read or write fails: none answers empty, or zero rows,
+ * because the store failed. The helpers that call these keep their own
+ * "never throws" contracts by catching.
  */
 export abstract class ReferralPort {
   /**
@@ -126,24 +143,50 @@ export abstract class ReferralPort {
   ): Promise<ReferralVisitStepsBefore | null>;
 
   /**
-   * Adds `step` once to every row the member converted (an ObjectId match,
-   * never text) and sets their `last_seen_at` to `at`.
+   * Adds `step` once to `steps_reached` on every row converted by this
+   * member, and sets their `last_seen_at` to `at`. A row without
+   * `steps_reached` gains it; a row holding the id as text is not touched.
    */
-  abstract markMemberStepReached(
+  abstract addConvertedVisitStep(
     userId: Types.ObjectId,
-    step: string,
+    step: ReferralMemberStep,
     at: Date,
   ): Promise<void>;
 
   /**
-   * Appends `entry` to the trail of every row the member converted whose
-   * `consent_granted` is true, keeping the last `trailCap` entries.
+   * Appends `entry` to the `trail` of each row converted by this member
+   * whose `consent_granted` is exactly true, then keeps only the last `keep`
+   * entries. A row without consent (false or absent) is never touched; a
+   * consented row without a trail gains one.
    */
-  abstract appendMemberStepTrail(
+  abstract appendConsentedConvertedTrail(
     userId: Types.ObjectId,
-    entry: { at: Date; step: string },
-    trailCap: number,
+    entry: ReferralTrailEntry,
+    keep: number,
   ): Promise<void>;
+
+  /**
+   * Converts the view's rows that have no `converted_user_id` field and were
+   * first seen at or before `joinedAt`: each gains the member, the
+   * conversion time and `signup_completed`, and loses its expiry. A row
+   * without a first-seen time, or with the field present (a member, or a
+   * stored null), is not touched. Answers how many rows changed.
+   */
+  abstract convertAnonymousVisitsOfView(
+    conversion: ReferralVisitConversion,
+  ): Promise<number>;
+
+  /**
+   * Deletes the view's rows that have no `converted_user_id` field, and
+   * answers how many went. A row with the field present stays.
+   */
+  abstract deleteAnonymousVisitsOfView(viewId: string): Promise<number>;
+
+  /**
+   * Deletes every row converted by this member, and answers how many went.
+   * A row holding the id as text is not this member's row and stays.
+   */
+  abstract deleteVisitsConvertedBy(userId: Types.ObjectId): Promise<number>;
 
   /**
    * Counts one more in the day tally's cell, creating it at one. Two counts

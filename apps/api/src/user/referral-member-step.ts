@@ -57,17 +57,17 @@ export function isReferralMemberStep(
 export type ReferralMemberStepPort = Pick<
   ReferralPort,
   | 'findVisitsConvertedBy'
-  | 'markMemberStepReached'
-  | 'appendMemberStepTrail'
+  | 'addConvertedVisitStep'
+  | 'appendConsentedConvertedTrail'
   | 'countFunnelStep'
 >;
 
 export interface ReferralMemberStepDeps {
   /**
-   * #6467 Parts 4 and 6: the member's converted rows are read, and the steps,
-   * the trail and the day tally written, through this port. Without one, the
-   * helper goes through the MongoDB adapter over `visitModel` and
-   * `funnelModel`, which sends the same commands.
+   * #6467 Parts 4, 6 and 7: the member's converted rows are read, and their
+   * step and trail (Part 7) and the day tally (Part 6) written, through this
+   * port. Without one, the helper goes through the MongoDB adapter over
+   * `visitModel` and `funnelModel`, which sends the same commands.
    */
   referrals?: ReferralMemberStepPort | null;
   visitModel: {
@@ -129,14 +129,14 @@ export async function recordReferralMemberStep(
       return Array.isArray(reached) && reached.includes(input.step);
     });
 
-    await referrals.markMemberStepReached(input.userId, input.step, now);
+    await referrals.addConvertedVisitStep(input.userId, input.step, now);
 
     /*
      * The timed trail is the one field that needs the friend's agreement, and
      * agreement is recorded per row. Pushing it in a second, narrower write is
      * what keeps that true — a single update cannot push conditionally.
      */
-    await referrals.appendMemberStepTrail(
+    await referrals.appendConsentedConvertedTrail(
       input.userId,
       { at: now, step: input.step },
       REFERRAL_VISIT_TRAIL_CAP,

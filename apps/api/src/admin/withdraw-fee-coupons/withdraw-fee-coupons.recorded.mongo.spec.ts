@@ -43,6 +43,8 @@ import {
 } from '../user-admin/schemas/user-admin.schema';
 import { WithdrawFeeCouponsController } from './withdraw-fee-coupons.controller';
 import { WithdrawFeeCouponsService } from './withdraw-fee-coupons.service';
+import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
+import { WITHDRAW_FEE_COUPONS_PORT_PROVIDER } from './withdraw-fee-coupons.mongo.adapter';
 
 /**
  * #6405 Part Q1a, PR A: the four withdrawal fee coupon routes, recorded on
@@ -124,6 +126,9 @@ const NEXT_MONTH_START = at('2099-11-30T17:00:00.000Z');
   controllers: [WithdrawFeeCouponsController],
   providers: [
     WithdrawFeeCouponsService,
+    // #6405 Part Q1a, PR B: the service reads and writes through these.
+    WITHDRAW_FEE_COUPONS_PORT_PROVIDER,
+    TRANSACTION_PORT_PROVIDER,
     AdminActivityService,
     // #7389: AdminActivityService writes through this port.
     ADMIN_ACTIVITY_PORT_PROVIDER,

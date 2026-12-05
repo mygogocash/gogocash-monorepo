@@ -1,5 +1,15 @@
 import mongoose, { type Schema, Types } from 'mongoose';
 
+import {
+  MISSION_ORDER_COLLECTION,
+  MissionOrder,
+  MissionOrderSchema,
+} from 'src/offer/schemas/missing-order.schema';
+import {
+  Conversion,
+  ConversionSchema,
+} from 'src/withdraw/schemas/conversion.schema';
+
 import type { IndexShape } from '../admin-money-operations.port.contract';
 import {
   AdminMoneyOperation,
@@ -7,6 +17,7 @@ import {
   AdminMoneyOperationPreviewSchema,
   AdminMoneyOperationSchema,
 } from '../schemas/admin-money-operation.schema';
+import { FakeReadModel } from './fake-money-operations-read-models';
 
 /**
  * #6405 Part 3: in-memory stand-ins for the run journal and preview models,
@@ -277,6 +288,9 @@ class FakeModel {
 export class FakeAdminMoneyOperationsStore {
   readonly operationModel: FakeModel;
   readonly previewModel: FakeModel;
+  /** #6405 Part 4b: the conversion and missing-order claim reads. */
+  readonly conversionModel: FakeReadModel;
+  readonly claimModel: FakeReadModel;
 
   private constructor(broken: boolean) {
     this.operationModel = new FakeModel(
@@ -291,6 +305,18 @@ export class FakeAdminMoneyOperationsStore {
       AdminMoneyOperationPreview.name,
       broken,
     );
+    this.conversionModel = new FakeReadModel(
+      'conversions',
+      Conversion.name,
+      ConversionSchema,
+      broken,
+    );
+    this.claimModel = new FakeReadModel(
+      MISSION_ORDER_COLLECTION,
+      MissionOrder.name,
+      MissionOrderSchema,
+      broken,
+    );
   }
 
   static working(): FakeAdminMoneyOperationsStore {
@@ -301,10 +327,12 @@ export class FakeAdminMoneyOperationsStore {
     return new FakeAdminMoneyOperationsStore(true);
   }
 
-  /** Empties both collections and keeps their indexes built. */
+  /** Empties every collection and keeps the journal's indexes built. */
   async reset(): Promise<void> {
     this.operationModel.clear();
     this.previewModel.clear();
+    this.conversionModel.clear();
+    this.claimModel.clear();
     await this.operationModel.createIndexes();
     await this.previewModel.createIndexes();
   }

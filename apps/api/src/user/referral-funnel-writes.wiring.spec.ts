@@ -68,8 +68,8 @@ describe('UserService referral port wiring, funnel writes (#6467 Part 6)', () =>
       ]),
       writeVisitStep: record('writeVisitStep', null),
       countFunnelStep: record('countFunnelStep'),
-      markMemberStepReached: record('markMemberStepReached'),
-      appendMemberStepTrail: record('appendMemberStepTrail'),
+      addConvertedVisitStep: record('addConvertedVisitStep'),
+      appendConsentedConvertedTrail: record('appendConsentedConvertedTrail'),
       recordLinkOpen: record('recordLinkOpen'),
       recordCodeEntry: record('recordCodeEntry'),
     };
@@ -136,8 +136,8 @@ describe('UserService referral port wiring, funnel writes (#6467 Part 6)', () =>
         'writeVisitStep',
         'countFunnelStep',
         'findVisitsConvertedBy',
-        'markMemberStepReached',
-        'appendMemberStepTrail',
+        'addConvertedVisitStep',
+        'appendConsentedConvertedTrail',
         'countFunnelStep',
         'recordCodeEntry',
       ]);

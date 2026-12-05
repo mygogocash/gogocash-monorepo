@@ -9,10 +9,11 @@ import type {
 /**
  * #6405 Part 3 (first slice): the run journal and the previews behind the
  * admin money operations (`admin_money_operations` and
- * `admin_money_operation_previews`). `AdminMoneyOperationsService` still
- * sends its own calls; it moves onto this port in Part 4.
- * `MongoAdminMoneyOperationsAdapter` is the only file that holds the two
- * models.
+ * `admin_money_operation_previews`). `AdminMoneyOperationsService` moved
+ * onto it in Part 4a. Part 4b adds the service's conversion and
+ * missing-order claim reads (`conversions`, `missingorders`), all but the
+ * cohort aggregation. `MongoAdminMoneyOperationsAdapter` is the only file
+ * that holds these models.
  *
  * - **Fences.** A run's `idempotency_key` is unique, and so is its
  *   `lock_key` while its status is `running`. A preview's `token` is unique.
@@ -27,6 +28,17 @@ import type {
  * - **Failures.** A store failure rejects. No method answers null,
  *   `'duplicate'` or `'not_running'` because the store failed.
  */
+
+/**
+ * #6405 Part 4b: a conversion or a missing-order claim as read: a plain
+ * object holding the fields the read names (and `_id`, unless it says
+ * otherwise), each as stored. A field the row does not hold is absent.
+ */
+export type MoneyOperationConversionRow = Record<string, unknown>;
+export type MoneyOperationClaimRow = Record<string, unknown>;
+
+/** One page of a list: `skip` rows passed over, at most `limit` answered. */
+export type MoneyOperationPage = { skip: number; limit: number };
 
 /** A stored run, as read. */
 export type MoneyOperationRunRow = AdminMoneyOperation & { _id: unknown };
@@ -147,4 +159,81 @@ export abstract class AdminMoneyOperationsPort {
     startedBefore: Date,
     now: Date,
   ): Promise<void>;
+
+  // ---------------------------------------------------------------------------
+  // #6405 Part 4b: the conversion and missing-order claim reads. Each reads
+  // outside any transaction and answers plain rows; a store failure rejects,
+  // never an empty list, a zero count or null.
+  // ---------------------------------------------------------------------------
+
+  /**
+   * The held conversions (status `quarantined`) whose `flag_reason` is one
+   * of `reasons`, oldest `createdAt` first, at most `limit`. Each row holds
+   * the held list's fields: the ids, offer, member, amounts, status, reason,
+   * dates, release and keep records, `raw`, `merchant_id` and `source`.
+   */
+  abstract findHeldConversions(
+    reasons: readonly string[],
+    limit: number,
+  ): Promise<MoneyOperationConversionRow[]>;
+
+  /**
+   * One page of the held conversions (status `quarantined`) with this exact
+   * `flag_reason`, by `createdAt` then `_id`, and how many there are in all.
+   * Each row holds the Unclaimed list's fields (ids, source, offer, market,
+   * amounts, dates, `raw.original_conversion_status` and every order-number
+   * key).
+   */
+  abstract findHeldConversionPage(
+    flagReason: string,
+    page: MoneyOperationPage,
+  ): Promise<{ rows: MoneyOperationConversionRow[]; total: number }>;
+
+  /**
+   * The missing-order claims whose status is not `rejected` (a claim with no
+   * status included), at most `limit`, with their ids, member, order ids,
+   * status, offer snapshot and `createdAt`. The read gives up and rejects
+   * once it has run for `maxTimeMs`.
+   */
+  abstract findOpenClaims(
+    limit: number,
+    maxTimeMs: number,
+  ): Promise<MoneyOperationClaimRow[]>;
+
+  /**
+   * The order-number keys of the Involve conversion (`source` `involve`, or
+   * none) with this `conversion_id`, or null. `conversionId` is cast as the
+   * schema casts it; text that is not a number rejects.
+   */
+  abstract findInvolveConversionOrderKeys(
+    conversionId: string,
+  ): Promise<MoneyOperationConversionRow | null>;
+
+  /**
+   * The status of the Involve conversion (`source` `involve`, or none) with
+   * this `conversion_id`, as `{ conversion_status }` with no `_id`, or null.
+   */
+  abstract findInvolveConversionStatus(
+    conversionId: number,
+  ): Promise<{ conversion_status?: unknown } | null>;
+
+  /**
+   * How many conversions of this `source` were made from `from` to `to`,
+   * both included, and of this `offerId` when one is given.
+   */
+  abstract countConversionsMadeBetween(filter: {
+    source: string;
+    from: Date;
+    to: Date;
+    offerId?: number;
+  }): Promise<number>;
+
+  /**
+   * The conversion with this `conversion_id`, every stored field, or null.
+   * `conversionId` is cast as the schema casts it; text that is not a number
+   * rejects.
+   */
+  abstract findConversion(
+    conversionId: string,
+  ): Promise<MoneyOperationConversionRow | null>;
 }

@@ -1,0 +1,45 @@
+{
+  "call": {
+    "method": "loginUser",
+    "identifier": "nobody@example.com",
+    "isEmail": true
+  },
+  "output": {
+    "error": {
+      "class": "Error",
+      "message": "User not found. Please register first."
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "find",
+          "body": {
+            "find": "users",
+            "filter": {
+              "email": "nobody@example.com"
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        }
+      ],
+      "rows": [],
+      "logs": [
+        {
+          "level": "error",
+          "message": "Error logging in user:",
+          "rest": [
+            {
+              "class": "Error",
+              "message": "User not found. Please register first."
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

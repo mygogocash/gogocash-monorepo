@@ -605,11 +605,12 @@ export class UserService {
     @Inject(UserErasurePort)
     userErasurePort?: UserErasurePort | null,
     /**
-     * #6467 Part 4: the funnel reads and the programme hold read; Part 6: the
-     * funnel writes. UserModule provides it; a build without it (the many
-     * specs that construct this service by hand) gets the MongoDB adapter
-     * over the referral models above, which sends the same commands. The
-     * model guards stay in each method.
+     * #6467 Parts 4, 6 and 7: the funnel reads, the programme hold read,
+     * the funnel writes (Part 6) and the conversion and privacy writes
+     * (Part 7). UserModule provides it; a build without it (the many specs
+     * that construct this service by hand) gets the MongoDB adapter over the
+     * referral models above, which sends the same commands. The model guards
+     * stay in each method.
      */
     @Optional()
     @Inject(ReferralPort)
@@ -642,7 +643,7 @@ export class UserService {
   /** The member identity paths' store (#6399 Part 7a). */
   private readonly userAccountPort: UserAccountPort;
   private readonly userErasurePort: UserErasurePort;
-  /** The referral funnel's store (#6467 Part 4). */
+  /** The referral funnel's store (#6467 Parts 4 and 7). */
   private readonly referralPort: ReferralPort;
 
   /*
@@ -876,6 +877,7 @@ export class UserService {
     await convertReferralVisitToMember(
       {
         funnelModel: this.referralFunnelDayModel,
+        referrals: this.referralPort,
         // Required in practice: without the member's creation time nothing
         // converts, because a link tapped by an existing member must not be
         // stamped with their id (#2819).
@@ -1461,7 +1463,7 @@ export class UserService {
     if (!this.referralVisitModel) return { deleted: 0 };
 
     return forgetReferralView(
-      { visitModel: this.referralVisitModel },
+      { referrals: this.referralPort, visitModel: this.referralVisitModel },
       { consentId: input.consentId },
     );
   }
@@ -3746,13 +3748,15 @@ export class UserService {
       // only step that removes them; without it they outlived the account for
       // good. They are found by the real user id conversion stamped on them.
       // Unconverted rows are left to the forget screen and their own expiry.
+      // #6467 Part 7: through the port; skipped, as before, when no visit
+      // model is wired.
       try {
-        const wipedVisits = await this.referralVisitModel?.deleteMany({
-          converted_user_id: user._id,
-        });
-        if ((wipedVisits?.deletedCount ?? 0) > 0) {
+        const wipedVisits = this.referralVisitModel
+          ? await this.referralPort.deleteVisitsConvertedBy(user._id)
+          : 0;
+        if (wipedVisits > 0) {
           this.deletionLogger.log(
-            `Purged ${wipedVisits?.deletedCount} converted referral visit(s) for anonymized user ${userIdHex}`,
+            `Purged ${wipedVisits} converted referral visit(s) for anonymized user ${userIdHex}`,
           );
         }
       } catch (error) {

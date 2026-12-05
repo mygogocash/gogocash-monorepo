@@ -236,17 +236,19 @@ describeLocalMongo('held conversion Keep, repeated (real Mongo, #5218)', () => {
     }
     lifecycle = new QuestConversionLifecycleService(
       connection,
-      conversionModel as never,
-      new MongoConversionLifecycleAdapter(conversionModel as never),
-      connection.model(
-        QuestConversionTransition.name,
-        QuestConversionTransitionSchema,
-      ) as never,
-      connection.model(
-        QuestConversionQuarantine.name,
-        QuestConversionQuarantineSchema,
-      ) as never,
-      connection.model(QuestOutbox.name, QuestOutboxSchema) as never,
+      new MongoConversionLifecycleAdapter(
+        conversionModel as never,
+        connection.model(
+          QuestConversionTransition.name,
+          QuestConversionTransitionSchema,
+        ) as never,
+        connection.model(
+          QuestConversionQuarantine.name,
+          QuestConversionQuarantineSchema,
+        ) as never,
+        connection.model(QuestOutbox.name, QuestOutboxSchema) as never,
+        connection,
+      ),
       // Production today: no task-v2 fence, so the legacy writer runs.
       { durableJournalRequired: async () => false } as never,
       {} as never,
@@ -273,6 +275,8 @@ describeLocalMongo('held conversion Keep, repeated (real Mongo, #5218)', () => {
       new MongoAdminMoneyOperationsAdapter(
         operationModel as never,
         previewModel as never,
+        conversionModel as never,
+        unused as never,
       ),
       conversionModel as never,
       deeplinkModel as never,
@@ -294,7 +298,6 @@ describeLocalMongo('held conversion Keep, repeated (real Mongo, #5218)', () => {
       new AdminActivityService(
         new MongoAdminActivityAdapter(activityModel as never),
       ),
-      unused as never,
     );
   });
 

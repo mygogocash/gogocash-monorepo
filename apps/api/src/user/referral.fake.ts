@@ -1,11 +1,14 @@
 import { Types } from 'mongoose';
 
+import type { ReferralMemberStep } from './referral-member-step';
 import {
   type ReferralCodeEntryRow,
   type ReferralFunnelCell,
   type ReferralLinkOpenRow,
   ReferralPort,
   type ReferralProgrammeHoldRow,
+  type ReferralTrailEntry,
+  type ReferralVisitConversion,
   type ReferralVisitRow,
   type ReferralVisitStepsBefore,
   type ReferralVisitStepWrite,
@@ -17,6 +20,9 @@ type Row = Record<string, unknown> & { _id: Types.ObjectId };
  * The referral store in memory. It compares as MongoDB does and never casts:
  * an ObjectId matches only an equal ObjectId, so a row holding the id as text
  * is not the member's row, and a present null field is not a missing one.
+ * The conversion, privacy and member-step writes replace each changed row
+ * with a changed copy, so a seeded fixture object is never edited in place
+ * by them; the beacon write and the day tally update the stored row.
  */
 export class FakeReferral extends ReferralPort {
   fail: Error | null = null;
@@ -107,30 +113,81 @@ export class FakeReferral extends ReferralPort {
     return before;
   }
 
-  async markMemberStepReached(
+  async addConvertedVisitStep(
     userId: Types.ObjectId,
-    step: string,
+    step: ReferralMemberStep,
     at: Date,
   ): Promise<void> {
     this.check();
-    for (const row of this.visits) {
-      if (!sameObjectId(row.converted_user_id, userId)) continue;
-      addToSet(row, step);
-      row.last_seen_at = at;
-    }
+    this.rewrite(
+      (row) => sameObjectId(row.converted_user_id, userId),
+      (row) => {
+        const reached = Array.isArray(row.steps_reached)
+          ? [...(row.steps_reached as unknown[])]
+          : [];
+        if (!reached.includes(step)) reached.push(step);
+        return { ...row, steps_reached: reached, last_seen_at: at };
+      },
+    );
   }
 
-  async appendMemberStepTrail(
+  async appendConsentedConvertedTrail(
     userId: Types.ObjectId,
-    entry: { at: Date; step: string },
-    trailCap: number,
+    entry: ReferralTrailEntry,
+    keep: number,
   ): Promise<void> {
     this.check();
-    for (const row of this.visits) {
-      if (row.consent_granted !== true) continue;
-      if (!sameObjectId(row.converted_user_id, userId)) continue;
-      pushTrail(row, { step: entry.step, at: entry.at }, trailCap);
-    }
+    this.rewrite(
+      (row) =>
+        row.consent_granted === true &&
+        sameObjectId(row.converted_user_id, userId),
+      (row) => {
+        const trail = [
+          ...(Array.isArray(row.trail) ? (row.trail as unknown[]) : []),
+          { at: entry.at, step: entry.step },
+        ];
+        return { ...row, trail: keep > 0 ? trail.slice(-keep) : [] };
+      },
+    );
+  }
+
+  async convertAnonymousVisitsOfView(
+    conversion: ReferralVisitConversion,
+  ): Promise<number> {
+    this.check();
+    return this.rewrite(
+      (row) =>
+        !('converted_user_id' in row) &&
+        row.view_id === conversion.viewId &&
+        row.first_seen_at instanceof Date &&
+        row.first_seen_at.getTime() <= conversion.joinedAt.getTime(),
+      ({ expires_at: _expiry, ...row }) => {
+        const reached = Array.isArray(row.steps_reached)
+          ? [...(row.steps_reached as unknown[])]
+          : [];
+        if (!reached.includes('signup_completed')) {
+          reached.push('signup_completed');
+        }
+        return {
+          ...row,
+          steps_reached: reached,
+          converted_at: conversion.at,
+          converted_user_id: conversion.memberId,
+        };
+      },
+    );
+  }
+
+  async deleteAnonymousVisitsOfView(viewId: string): Promise<number> {
+    this.check();
+    return this.remove(
+      (row) => row.view_id === viewId && !('converted_user_id' in row),
+    );
+  }
+
+  async deleteVisitsConvertedBy(userId: Types.ObjectId): Promise<number> {
+    this.check();
+    return this.remove((row) => sameObjectId(row.converted_user_id, userId));
   }
 
   async countFunnelStep(cell: ReferralFunnelCell): Promise<void> {
@@ -171,6 +228,28 @@ export class FakeReferral extends ReferralPort {
       typed: entry.typed,
       user_id: entry.user_id,
     });
+  }
+
+  /** Replaces each matching row with a changed copy; answers the count. */
+  private rewrite(
+    matches: (row: Row) => boolean,
+    change: (row: Row) => Row,
+  ): number {
+    let changed = 0;
+    this.visits.forEach((row, index) => {
+      if (!matches(row)) return;
+      this.visits[index] = change(row);
+      changed += 1;
+    });
+    return changed;
+  }
+
+  /** Removes each matching row from the store; answers the count. */
+  private remove(matches: (row: Row) => boolean): number {
+    const before = this.visits.length;
+    const keptRows = this.visits.filter((row) => !matches(row));
+    this.visits.splice(0, this.visits.length, ...keptRows);
+    return before - keptRows.length;
   }
 
   private check(): void {

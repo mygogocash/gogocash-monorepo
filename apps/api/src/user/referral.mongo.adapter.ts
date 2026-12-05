@@ -4,12 +4,15 @@ import type { Model, Types } from 'mongoose';
 
 import { ReferralProgramme } from 'src/point/schemas/referral-programme.schema';
 
+import type { ReferralMemberStep } from './referral-member-step';
 import {
   type ReferralCodeEntryRow,
   type ReferralFunnelCell,
   type ReferralLinkOpenRow,
   ReferralPort,
   type ReferralProgrammeHoldRow,
+  type ReferralTrailEntry,
+  type ReferralVisitConversion,
   type ReferralVisitRow,
   type ReferralVisitStepsBefore,
   type ReferralVisitStepWrite,
@@ -20,11 +23,12 @@ import { ReferralLinkOpen } from './schemas/referral-link-open.schema';
 import { ReferralVisit } from './schemas/referral-visit.schema';
 
 /**
- * The referral funnel's MongoDB store (#6467 Parts 4 and 6). Each method
+ * The referral funnel's MongoDB store (#6467 Parts 4, 6 and 7). Each method
  * sends the command its caller sent before the move: the same filter and
- * update, the same lean or hydrated read and the same use of `.exec()`.
- * Store errors are never caught here, except the one duplicate key that
- * `writeVisitStep` reads as "this record is linked".
+ * update, the same lean or hydrated read and the same use of `.exec()` (none
+ * of the Part 6 or Part 7 writes used it). Store errors are never caught
+ * here, except the one duplicate key that `writeVisitStep` reads as "this
+ * record is linked".
  */
 @Injectable()
 export class MongoReferralAdapter extends ReferralPort {
@@ -187,9 +191,9 @@ export class MongoReferralAdapter extends ReferralPort {
   }
 
   /** Was `referral-member-step.ts` `recordReferralMemberStep`, first write. */
-  async markMemberStepReached(
+  async addConvertedVisitStep(
     userId: Types.ObjectId,
-    step: string,
+    step: ReferralMemberStep,
     at: Date,
   ): Promise<void> {
     await this.visitModel.updateMany(
@@ -199,10 +203,10 @@ export class MongoReferralAdapter extends ReferralPort {
   }
 
   /** Was `referral-member-step.ts` `recordReferralMemberStep`, second write. */
-  async appendMemberStepTrail(
+  async appendConsentedConvertedTrail(
     userId: Types.ObjectId,
-    entry: { at: Date; step: string },
-    trailCap: number,
+    entry: ReferralTrailEntry,
+    keep: number,
   ): Promise<void> {
     await this.visitModel.updateMany(
       { consent_granted: true, converted_user_id: userId },
@@ -210,11 +214,50 @@ export class MongoReferralAdapter extends ReferralPort {
         $push: {
           trail: {
             $each: [{ at: entry.at, step: entry.step }],
-            $slice: -trailCap,
+            $slice: -keep,
           },
         },
       },
     );
+  }
+
+  /** Was `referral-visit-conversion.ts` `convertReferralVisitToMember`. */
+  async convertAnonymousVisitsOfView(
+    conversion: ReferralVisitConversion,
+  ): Promise<number> {
+    const converted = (await this.visitModel.updateMany(
+      {
+        converted_user_id: { $exists: false },
+        first_seen_at: { $lte: conversion.joinedAt },
+        view_id: conversion.viewId,
+      },
+      {
+        $addToSet: { steps_reached: 'signup_completed' },
+        $set: {
+          converted_at: conversion.at,
+          converted_user_id: conversion.memberId,
+        },
+        $unset: { expires_at: '' },
+      },
+    )) as { modifiedCount?: number } | null;
+    return Number(converted?.modifiedCount ?? 0);
+  }
+
+  /** Was `referral-view-forget.ts` `forgetReferralView`. */
+  async deleteAnonymousVisitsOfView(viewId: string): Promise<number> {
+    const result = (await this.visitModel.deleteMany({
+      converted_user_id: { $exists: false },
+      view_id: viewId,
+    })) as { deletedCount?: number } | null;
+    return Number(result?.deletedCount ?? 0);
+  }
+
+  /** Was `user.service.ts` `purgeDueAccountDeletions`. */
+  async deleteVisitsConvertedBy(userId: Types.ObjectId): Promise<number> {
+    const result = (await this.visitModel.deleteMany({
+      converted_user_id: userId,
+    })) as { deletedCount?: number } | null;
+    return Number(result?.deletedCount ?? 0);
   }
 
   /**

@@ -174,13 +174,13 @@ describe('UserService referral port wiring (#6467 Part 4)', () => {
         calls.push(['listConvertedMemberIds']);
         return [MEMBER, null];
       },
-      // #6467 Part 6: the member-step writes are on the port too.
-      markMemberStepReached: async () => {
-        calls.push(['markMemberStepReached']);
+      addConvertedVisitStep: async (...args: unknown[]) => {
+        calls.push(['addConvertedVisitStep', ...args]);
       },
-      appendMemberStepTrail: async () => {
-        calls.push(['appendMemberStepTrail']);
+      appendConsentedConvertedTrail: async (...args: unknown[]) => {
+        calls.push(['appendConsentedConvertedTrail', ...args]);
       },
+      // #6467 Part 6: the day tally is on the port too.
       countFunnelStep: async () => {
         calls.push(['countFunnelStep']);
       },
@@ -213,5 +213,185 @@ describe('UserService referral port wiring (#6467 Part 4)', () => {
         { index: 1, param: getModelToken(ReferralProgramme.name) },
       ]),
     );
+  });
+});
+
+describe('UserService referral write wiring (#6467 Part 7)', () => {
+  const JOINED = new Date('2099-01-05T00:00:00.000Z');
+  const TRAIL_CAP = 50;
+
+  /** A model stand-in whose every call is recorded; writes answer counts. */
+  function writeModel(name: string, calls: unknown[][]) {
+    const record =
+      (method: string, answer: unknown) =>
+      async (...args: unknown[]) => {
+        calls.push([`${name}.${method}`, ...args]);
+        return answer;
+      };
+    return {
+      deleteMany: record('deleteMany', { deletedCount: 2 }),
+      find: (...args: unknown[]) => {
+        calls.push([`${name}.find`, ...args]);
+        const rows = [{ _id: MEMBER, consent_granted: true, device: 'ios' }];
+        return { lean: () => ({ exec: async () => rows }) };
+      },
+      updateMany: record('updateMany', { modifiedCount: 1 }),
+      updateOne: record('updateOne', {}),
+    };
+  }
+
+  async function buildWrites(inject: boolean, calls: unknown[][]) {
+    const port = {
+      addConvertedVisitStep: async (...args: unknown[]) => {
+        calls.push(['port.addConvertedVisitStep', ...args]);
+      },
+      appendConsentedConvertedTrail: async (...args: unknown[]) => {
+        calls.push(['port.appendConsentedConvertedTrail', ...args]);
+      },
+      // #6467 Part 6: the member step's day tally is on the port too.
+      countFunnelStep: async (...args: unknown[]) => {
+        calls.push(['port.countFunnelStep', ...args]);
+      },
+      convertAnonymousVisitsOfView: async (...args: unknown[]) => {
+        calls.push(['port.convertAnonymousVisitsOfView', ...args]);
+        return 1;
+      },
+      deleteAnonymousVisitsOfView: async (...args: unknown[]) => {
+        calls.push(['port.deleteAnonymousVisitsOfView', ...args]);
+        return 2;
+      },
+      findVisitsConvertedBy: async (userId: Types.ObjectId) => {
+        calls.push(['port.findVisitsConvertedBy', userId]);
+        return [{ _id: MEMBER, consent_granted: true, device: 'ios' }];
+      },
+    };
+    const visits = inject
+      ? readModel('visits', calls)
+      : writeModel('visits', calls);
+    return Test.createTestingModule({
+      providers: [
+        UserService,
+        {
+          provide: getModelToken(User.name),
+          useValue: {
+            findById: () => ({
+              select: () => ({
+                lean: () => ({ exec: async () => ({ createdAt: JOINED }) }),
+              }),
+            }),
+          },
+        },
+        { provide: getModelToken(UserMyCashback.name), useValue: {} },
+        { provide: getModelToken(QuestTaskActivity.name), useValue: {} },
+        { provide: getModelToken(WithdrawMethod.name), useValue: {} },
+        { provide: StoredMediaService, useValue: {} },
+        { provide: GoGoPassAccountLifecycleService, useValue: {} },
+        { provide: getModelToken(ReferralVisit.name), useValue: visits },
+        {
+          provide: getModelToken(ReferralFunnelDay.name),
+          useValue: writeModel('funnel', calls),
+        },
+        ...(inject ? [{ provide: ReferralPort, useValue: port }] : []),
+      ],
+    }).compile();
+  }
+
+  async function drive(service: UserService) {
+    await service.recordReferralMemberStepFor(MEMBER, 'phone_verified');
+    await service.convertReferralVisitOnSignIn({
+      consentId: 'c_fixture_consent',
+      userId: MEMBER.toHexString(),
+      userAgent: null,
+    });
+    return service.forgetReferralView({ consentId: 'c_fixture_consent' });
+  }
+
+  it('writes the step, the trail, the conversion and the forget through the injected port, never the visit model', async () => {
+    const calls: unknown[][] = [];
+    const module = await buildWrites(true, calls);
+    try {
+      await expect(drive(module.get(UserService))).resolves.toEqual({
+        deleted: 2,
+      });
+      expect(
+        calls.filter(([name]) => !String(name).startsWith('funnel.')),
+      ).toEqual([
+        ['port.findVisitsConvertedBy', MEMBER],
+        [
+          'port.addConvertedVisitStep',
+          MEMBER,
+          'phone_verified',
+          expect.any(Date),
+        ],
+        [
+          'port.appendConsentedConvertedTrail',
+          MEMBER,
+          { at: expect.any(Date), step: 'phone_verified' },
+          TRAIL_CAP,
+        ],
+        [
+          'port.countFunnelStep',
+          {
+            consent_granted: true,
+            day: expect.any(String),
+            device: 'ios',
+            step: 'phone_verified',
+          },
+        ],
+        [
+          'port.convertAnonymousVisitsOfView',
+          {
+            at: expect.any(Date),
+            joinedAt: JOINED,
+            memberId: MEMBER,
+            viewId: VIEW_ID,
+          },
+        ],
+        ['port.deleteAnonymousVisitsOfView', VIEW_ID],
+      ]);
+      // #6467 Part 6 moved the member step's counter to the port; the
+      // conversion's counter stays on the funnel model.
+      expect(
+        calls.filter(([name]) => name === 'funnel.updateOne'),
+      ).toHaveLength(1);
+    } finally {
+      await module.close();
+    }
+  });
+
+  it('falls back to the MongoDB adapter over the visit model, with the same filters', async () => {
+    const calls: unknown[][] = [];
+    const module = await buildWrites(false, calls);
+    try {
+      await expect(drive(module.get(UserService))).resolves.toEqual({
+        deleted: 2,
+      });
+      expect(
+        calls
+          .filter(([name]) => String(name).startsWith('visits.'))
+          .map(([name, filter]) => [name, filter]),
+      ).toEqual([
+        ['visits.find', { converted_user_id: MEMBER }],
+        ['visits.updateMany', { converted_user_id: MEMBER }],
+        [
+          'visits.updateMany',
+          { consent_granted: true, converted_user_id: MEMBER },
+        ],
+        [
+          'visits.updateMany',
+          {
+            converted_user_id: { $exists: false },
+            first_seen_at: { $lte: JOINED },
+            view_id: VIEW_ID,
+          },
+        ],
+        [
+          'visits.deleteMany',
+          { converted_user_id: { $exists: false }, view_id: VIEW_ID },
+        ],
+      ]);
+    } finally {
+      await module.close();
+    }
   });
 });
