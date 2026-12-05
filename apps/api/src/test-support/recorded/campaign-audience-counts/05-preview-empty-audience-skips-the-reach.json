@@ -1,0 +1,63 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/notification-campaigns/preview",
+    "body": {
+      "audience": {
+        "countries": [
+          "BN"
+        ]
+      }
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "93",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"5d-mYq639r5P85HB0cjDuD55g9fCzg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "recipient_count": 0,
+      "reachable_count": 0,
+      "email_reachable_count": 0,
+      "inbox_reachable_count": 0
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "users",
+        "pipeline": [
+          {
+            "$match": {
+              "market": "TH",
+              "disabled": {
+                "$ne": true
+              },
+              "anonymized_at": null,
+              "country": {
+                "$in": [
+                  "BN"
+                ]
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "exact": [
+      "{\"aggregate\":\"users\",\"pipeline\":[{\"$match\":{\"market\":\"TH\",\"disabled\":{\"$ne\":true},\"anonymized_at\":null,\"country\":{\"$in\":[\"BN\"]}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}"
+    ]
+  }
+}

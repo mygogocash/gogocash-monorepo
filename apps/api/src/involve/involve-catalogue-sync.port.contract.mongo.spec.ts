@@ -20,6 +20,7 @@ import {
   type SeedRow,
   type StoredRow,
 } from './involve-catalogue-sync.port.contract';
+import { describeInvolveCatalogueSwitch } from './testing/involve-catalogue-switch.scenarios';
 
 /**
  * #6465 Part 9: the catalogue-sync port on a real MongoDB replica set.
@@ -140,6 +141,9 @@ describeLocalMongo(
     }
 
     describeInvolveCatalogueSyncPortContract('MongoDB', harness);
+
+    // #6465 Part 10: the service on the port, on the same replica set.
+    describeInvolveCatalogueSwitch('MongoDB', harness);
 
     describe('what only a real store shows', () => {
       beforeEach(async () => {

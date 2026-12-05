@@ -1,10 +1,13 @@
-import { Types } from 'mongoose';
+import mongoose, { Types, type Schema } from 'mongoose';
 import { mongoTokenFor } from 'src/data-access/transaction.mongo.adapter';
 import {
   TransactionPort,
   type TransactionToken,
 } from 'src/data-access/transaction.port';
 import { mongoFilterMatches } from 'src/test-support/mongo-filter-match';
+
+import { QuestConversionScoreEventSchema } from '../schemas/quest-conversion-score-event.schema';
+import { QuestConversionScoreStateSchema } from '../schemas/quest-conversion-score-state.schema';
 
 /**
  * An in-memory stand-in for the models the provisional-score board and
@@ -28,6 +31,12 @@ import { mongoFilterMatches } from 'src/test-support/mongo-filter-match';
  *   upsert seeds the new row with the filter's equalities; Mongoose's
  *   timestamps (`updatedAt` on every update of the jobs and the leases,
  *   `createdAt` and the version key `__v: 0` on an upsert's insert);
+ * - `create` (score events and states only): the real schema, on an offline
+ *   Mongoose, casts the row, drops fields it does not name and validates it
+ *   (a `ValidationError`); the row is stored with a new id, `createdAt` and
+ *   `updatedAt` at one instant and `__v: 0`, and a row that repeats one of
+ *   the schema's unique indexes is refused as MongoDB refuses it (code 11000,
+ *   with `keyPattern` and `keyValue`);
  * - hydrated reads: the schema defaults Mongoose fills (a job's status,
  *   attempts and `source_authoritative`, a lease's `backoff_attempts`), and
  *   `toObject()`; a lean read answers the row as stored;
@@ -48,7 +57,8 @@ export type FakeCollection =
   | 'projections'
   | 'jobs'
   | 'leases'
-  | 'states';
+  | 'states'
+  | 'events';
 
 export const FAKE_STORE_DOWN = 'provisional-score stand-in is down';
 
@@ -59,6 +69,19 @@ const TIMESTAMPED = new Set<FakeCollection>(['jobs', 'leases']);
 const HYDRATED_DEFAULTS: Partial<Record<FakeCollection, Row>> = {
   jobs: { source_authoritative: false, status: 'pending', attempts: 0 },
   leases: { backoff_attempts: 0 },
+};
+
+/** The schemas `create` runs, each on an offline Mongoose (no connection). */
+const OFFLINE_MONGOOSE = new mongoose.Mongoose();
+const CREATED: Partial<Record<FakeCollection, mongoose.Model<Row>>> = {
+  events: OFFLINE_MONGOOSE.model<Row>(
+    'FakeQuestConversionScoreEvent',
+    QuestConversionScoreEventSchema.clone() as Schema,
+  ),
+  states: OFFLINE_MONGOOSE.model<Row>(
+    'FakeQuestConversionScoreState',
+    QuestConversionScoreStateSchema.clone() as Schema,
+  ),
 };
 
 function refuse(what: string): never {
@@ -652,6 +675,35 @@ export class FakeModel {
     return rows;
   }
 
+  /** Mongoose's `create` of an array of rows, one new document each, in order. */
+  async create(
+    rows: Row[],
+    options: { session?: unknown },
+  ): Promise<FakeDocument[]> {
+    const model =
+      CREATED[this.collectionName] ??
+      refuse(`a create on ${this.collectionName}`);
+    if (!Array.isArray(rows)) refuse('a create of a row outside an array');
+    const created: FakeDocument[] = [];
+    for (const input of rows) {
+      const doc = new model(input);
+      await doc.validate();
+      const now = new Date();
+      const row: Row = {
+        ...(doc.toObject({ versionKey: false }) as Row),
+        createdAt: now,
+        updatedAt: now,
+        __v: 0,
+      };
+      const bucket = this.bucketFor(options.session);
+      assertUnique(model.schema, this.collectionName, bucket, row);
+      bucket.push(copy(row));
+      this.store.markWritten(this.collectionName, options.session);
+      created.push(this.hydrate(row));
+    }
+    return created;
+  }
+
   async updateOne(
     filter: Row,
     update: Row,
@@ -754,6 +806,38 @@ export class FakeModel {
       };
     }
     return next;
+  }
+}
+
+/** MongoDB's refusal of a row that repeats one of the schema's unique indexes. */
+function assertUnique(
+  schema: Schema,
+  collection: FakeCollection,
+  rows: Row[],
+  row: Row,
+): void {
+  for (const [fields, options] of schema.indexes()) {
+    if (!(options as { unique?: boolean } | undefined)?.unique) continue;
+    const keys = Object.keys(fields);
+    const taken = rows.some((other) =>
+      keys.every((key) =>
+        sameValue(valueAtPath(other, key), valueAtPath(row, key)),
+      ),
+    );
+    if (!taken) continue;
+    const name = (options as { name?: string }).name;
+    throw Object.assign(
+      new Error(
+        `E11000 duplicate key error collection: ${collection} index: ${name}`,
+      ),
+      {
+        code: 11000,
+        keyPattern: { ...fields },
+        keyValue: Object.fromEntries(
+          keys.map((key) => [key, valueAtPath(row, key)]),
+        ),
+      },
+    );
   }
 }
 

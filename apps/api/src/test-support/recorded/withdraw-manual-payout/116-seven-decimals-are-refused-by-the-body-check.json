@@ -1,0 +1,46 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/request-manual",
+    "headers": {
+      "idempotency-key": "k-116"
+    },
+    "body": {
+      "address": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+      "currency": "USDT",
+      "amount": 10.1234567
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "167",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a7-l3w8IIU0knMrcl8P4wUWjoqBEro\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "amount must be a number conforming to the specified constraints",
+      "timestamp": "2099-11-15T06:56:00.000Z",
+      "path": "/withdraw/request-manual"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/request-manual -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "balanceGate": [],
+    "receipts": [],
+    "outside": []
+  }
+}

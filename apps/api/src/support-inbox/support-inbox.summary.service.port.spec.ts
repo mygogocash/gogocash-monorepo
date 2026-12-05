@@ -18,6 +18,7 @@ import {
   type ThreadListFilters,
 } from './support-inbox.service';
 import { MongoSupportInboxStoreAdapter } from './support-inbox-store.mongo.adapter';
+import { MongoSupportInboxMemberAdapter } from './support-inbox-member.mongo.adapter';
 
 /**
  * #6468 Part 7b: `SupportInboxService`'s side-menu counts on a STUB port, so
@@ -137,7 +138,7 @@ function world(answers: Answers = {}) {
 
 function serviceOn(list: unknown): SupportInboxService {
   return new SupportInboxService(
-    refusingModel('users') as never,
+    new MongoSupportInboxMemberAdapter(refusingModel('users') as never),
     refusingModel('conversions') as never,
     refusingModel('missingOrders') as never,
     refusingModel('lineAck') as never,

@@ -1,0 +1,48 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/withdraw/64053b00000000000000002a/approve"
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "content-length": "411",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"19b-PvV6RCiTQicwOQvMziAe0qkyyEU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 503,
+      "message": "The payout receipt is successful and targets the configured contract, but this service cannot safely bind it to the expected recipient and amount because the deployed payout ABI or settlement event contract is not present in this repository. The balance remains reserved for manual review.",
+      "timestamp": "2099-11-15T11:52:00.000Z",
+      "path": "/withdraw/64053b00000000000000002a/approve"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64053a000000000000000002\"}},\"projection\":{\"market\":1,\"email\":1},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$oid\":\"64053b00000000000000002a\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /withdraw/64053b00000000000000002a/approve -> 503: The payout receipt is successful and targets the configured contract, but this service cannot safely bind it to the expected recipient and amount because the deployed payout ABI or settlement event contract is not present in this repository. The balance remains reserved for manual review.",
+          "HttpException: The payout receipt is successful and targets the configured contract, but this service cannot safely bind it to the expected recipient and amount because the deployed payout ABI or settlement event contract is not present in this repository. The balance remains reserved for manual review."
+        ]
+      }
+    ],
+    "balanceGate": [],
+    "receipts": [
+      [
+        "requireSuccessfulPayoutReceipt",
+        42220,
+        "0xdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd2a",
+        "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0"
+      ]
+    ],
+    "outside": []
+  }
+}

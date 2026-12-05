@@ -206,6 +206,7 @@ import {
 } from './member-merge/schemas/member-merge.schema';
 import { UntaggedOrdersAdminController } from './untagged-orders/untagged-orders-admin.controller';
 import { ShopOrdersWatchAdminController } from './shop-orders-watch/shop-orders-watch-admin.controller';
+import { ADMIN_MONEY_OPERATIONS_PORT_PROVIDER } from './money-operations/admin-money-operations.mongo.adapter';
 import { AdminMoneyOperationsService } from './money-operations/admin-money-operations.service';
 import {
   AdminMoneyOperation,
@@ -808,6 +809,10 @@ import {
     // an adoption and a clear run in TRANSACTION_PORT_PROVIDER, listed above.
     STUCK_RESERVATIONS_PORT_PROVIDER,
     AdminMoneyOperationsService,
+    // #6405 Part 3: the money-operation run journal and previews' port
+    // (AdminMoneyOperation and AdminMoneyOperationPreview models). Nothing
+    // injects it until Part 4 moves AdminMoneyOperationsService onto it.
+    ADMIN_MONEY_OPERATIONS_PORT_PROVIDER,
     UniversalSearchService,
     // #6402 Part 8: the universal search reads' port (Conversion, MissionOrder,
     // TrackingTap, Withdraw and WalletAdjustment models).

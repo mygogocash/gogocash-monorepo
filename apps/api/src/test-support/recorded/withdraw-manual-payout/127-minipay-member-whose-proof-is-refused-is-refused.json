@@ -1,0 +1,71 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/request-manual",
+    "headers": {
+      "idempotency-key": "k-127"
+    },
+    "body": {
+      "address": "0xb1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1",
+      "currency": "USDT",
+      "amount": 10,
+      "reauth_proof": "synthetic-proof"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "217",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d9-IL39cvZ7jUAUmEjb6sjkmzPgxw4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "To withdraw to a different wallet, first confirm it is you, then try again.",
+      "code": "PAYOUT_WALLET_PROOF_REQUIRED",
+      "timestamp": "2099-11-15T07:07:00.000Z",
+      "path": "/withdraw/request-manual"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64053a000000000000000003\"}},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64053a000000000000000003\"}},\"projection\":{\"_id\":1,\"merged_into_user_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"idempotency_key\":{\"$eq\":\"k-127\",\"$type\":\"string\"},\"user_id\":{\"$oid\":\"64053a000000000000000003\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64053a000000000000000003\"},\"method\":\"on_chain_signature\",\"status\":\"pending\",\"authorization_expires_at\":{\"$lte\":{\"$date\":\"2099-11-15T06:57:00.000Z\"}}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0}}"
+    ],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.warn",
+        "args": [
+          "Manual payout to another wallet refused for userRef=000003: PROOF_INVALID"
+        ]
+      },
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/request-manual -> 400: To withdraw to a different wallet, first confirm it is you, then try again.",
+          "BadRequestException: To withdraw to a different wallet, first confirm it is you, then try again."
+        ]
+      }
+    ],
+    "balanceGate": [],
+    "receipts": [],
+    "outside": [
+      [
+        "ReauthProofService.consume",
+        {
+          "proof": "synthetic-proof",
+          "userId": "64053a000000000000000003",
+          "purpose": "payout_wallet",
+          "subject": "64053a000000000000000003",
+          "issuedAfter": "2099-06-01T00:00:00.000Z",
+          "now": "2099-11-15T07:07:00.000Z"
+        }
+      ]
+    ]
+  }
+}

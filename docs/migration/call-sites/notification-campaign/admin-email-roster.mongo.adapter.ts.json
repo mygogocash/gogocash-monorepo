@@ -1,0 +1,15 @@
+{
+  "file": "notification-campaign/admin-email-roster.mongo.adapter.ts",
+  "module": "notification-campaign",
+  "calls": 1,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "UserAdmin",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

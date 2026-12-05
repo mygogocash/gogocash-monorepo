@@ -110,6 +110,15 @@ async function duplicateEndsRun(
   expect(thrown).toBeInstanceOf(DuplicateKeyError);
 }
 
+/** The answer of an insert a unique key refused outside a run. */
+function isDuplicateAnswer(answer: unknown): boolean {
+  return (
+    typeof answer === 'object' &&
+    answer !== null &&
+    (answer as { outcome?: unknown }).outcome === 'duplicate'
+  );
+}
+
 /** Outside a run, the write meets a unique key: the store's own error, not `DuplicateKeyError`. */
 async function rawDuplicate(
   harness: InvolveCatalogueSyncContractHarness,
@@ -384,13 +393,13 @@ export function describeInvolveCatalogueSyncPortContract(
           ]);
           expect(answers.filter((a) => a === 'inserted')).toHaveLength(1);
           expect(
-            answers.filter((a) => a === 'exists' || a === 'duplicate'),
+            answers.filter((a) => a === 'exists' || isDuplicateAnswer(a)),
           ).toHaveLength(1);
           expect(await harness.storedOffers()).toHaveLength(1);
         }
       });
 
-      it('answers duplicate outside a run when a unique key refuses the insert, and stores nothing', async () => {
+      it('answers duplicate outside a run when a unique key refuses the insert, with the store error as its cause, and stores nothing', async () => {
         await harness.seedOffers([
           {
             id: A,
@@ -402,13 +411,18 @@ export function describeInvolveCatalogueSyncPortContract(
           },
         ]);
         const before = await harness.storedOffers();
-        await expect(
-          port.insertImportedOffer(
-            901,
-            { ...fields, provider_external_id: 'ext-1' },
-            null,
-          ),
-        ).resolves.toBe('duplicate');
+        const answer = await port.insertImportedOffer(
+          901,
+          { ...fields, provider_external_id: 'ext-1' },
+          null,
+        );
+        expect(answer).toStrictEqual({
+          outcome: 'duplicate',
+          cause: expect.any(Error),
+        });
+        const cause = (answer as { cause: unknown }).cause;
+        expect(cause).not.toBeInstanceOf(DuplicateKeyError);
+        expect(harness.isStoreDuplicate(cause)).toBe(true);
         expect(await harness.storedOffers()).toStrictEqual(before);
       });
 
