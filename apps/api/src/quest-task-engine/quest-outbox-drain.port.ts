@@ -45,8 +45,10 @@ export type QuestEventIngestionState = {
 
 /**
  * `'applied'`: the insert-if-absent write ran (it stored the row, or the key
- * already held one, which it left as it was). `'duplicate'`: the store
- * refused the insert as a duplicate key, so another writer stored the row.
+ * already held one, whose status, error code and other business fields it
+ * left as they were; the schema's timestamps still write that row's
+ * `updatedAt`). `'duplicate'`: the store refused the insert as a duplicate
+ * key, so another writer stored the row.
  */
 export type IngestionRetryableInsert = 'applied' | 'duplicate';
 
@@ -146,9 +148,11 @@ export abstract class QuestOutboxDrainPort {
 
   /**
    * Stores a `retryable` ingestion row for `(sourceType, sourceEventId)` with
-   * `errorCode` only when the key holds no row. A row already there is left
-   * as it was. `'duplicate'` only when the store refused the insert as a
-   * duplicate key; any other refusal throws.
+   * `errorCode` only when the key holds no row. A row already there keeps its
+   * status, error code and other business fields, but the write still sets
+   * its `updatedAt` (`QuestEventIngestion` enables timestamps, so Mongoose
+   * adds `$set.updatedAt` to the upsert). `'duplicate'` only when the store
+   * refused the insert as a duplicate key; any other refusal throws.
    */
   abstract insertIngestionRetryableIfAbsent(
     sourceType: string,

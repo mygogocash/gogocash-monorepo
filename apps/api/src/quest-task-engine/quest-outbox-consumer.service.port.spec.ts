@@ -125,3 +125,106 @@ describe('QuestOutboxConsumerService duplicate keys in the drain run', () => {
     });
   });
 });
+
+/**
+ * #6403 Part 3c-1, fix round 1: on main `startSession` ran after the claim and
+ * outside the retry `try`, so a session that would not open left the lease to
+ * expire and `drainOne` rejected. `run` opens the session as its first step,
+ * so the drain tells that failure from a failure of the event itself.
+ */
+describe('QuestOutboxConsumerService when the transaction cannot open', () => {
+  const leased = {
+    _id: new Types.ObjectId('0000000000000000000000c2'),
+    source_type: 'account_registration',
+    source_event_id: 'account:user-2:created:v1',
+    attempts: 1,
+  };
+
+  function build(options: { startSession?: Error; commit?: Error }) {
+    const session = {
+      withTransaction: jest.fn(async (operation: () => Promise<void>) => {
+        await operation();
+        if (options.commit) throw options.commit;
+      }),
+      endSession: jest.fn().mockResolvedValue(undefined),
+    };
+    const connection = {
+      startSession: options.startSession
+        ? jest.fn().mockRejectedValue(options.startSession)
+        : jest.fn().mockResolvedValue(session),
+    };
+    const drain = {
+      claimNext: jest.fn().mockResolvedValue(leased),
+      findOwned: jest.fn().mockResolvedValue(leased),
+      complete: jest.fn().mockResolvedValue(true),
+      release: jest.fn().mockResolvedValue(undefined),
+      findIngestion: jest.fn().mockResolvedValue(null),
+      insertIngestionRetryableIfAbsent: jest.fn().mockResolvedValue('applied'),
+      markIngestionRetryableById: jest.fn(),
+      markIngestionRetryableByKey: jest.fn(),
+      reverseAdDoubleIfAwardReversed: jest.fn(),
+    };
+    const progress = {
+      prefetchOutboxFx: jest.fn().mockResolvedValue({}),
+      applyOutboxInSession: jest.fn().mockResolvedValue({ effect_count: 0 }),
+    };
+    const consumer = new QuestOutboxConsumerService(
+      new MongoTransactionAdapter(connection as never),
+      drain as unknown as QuestOutboxDrainPort,
+      progress as never,
+      { enabled: true, assertReady: jest.fn() } as never,
+      { capture: jest.fn() } as never,
+    );
+    return { consumer, drain, progress, connection };
+  }
+
+  it('rejects with the session error and writes no retry state', async () => {
+    const refusal = new Error('the session pool is closed');
+    const { consumer, drain, progress, connection } = build({
+      startSession: refusal,
+    });
+    await expect(consumer.drainOne()).rejects.toBe(refusal);
+    // The quote is still fetched before the session opens.
+    expect(progress.prefetchOutboxFx).toHaveBeenCalledTimes(1);
+    expect(connection.startSession).toHaveBeenCalledTimes(1);
+    expect(drain.findOwned).not.toHaveBeenCalled();
+    expect(progress.applyOutboxInSession).not.toHaveBeenCalled();
+    expect(drain.complete).not.toHaveBeenCalled();
+    expect(drain.release).not.toHaveBeenCalled();
+    expect(drain.findIngestion).not.toHaveBeenCalled();
+    expect(drain.insertIngestionRetryableIfAbsent).not.toHaveBeenCalled();
+    expect(drain.markIngestionRetryableById).not.toHaveBeenCalled();
+    expect(drain.markIngestionRetryableByKey).not.toHaveBeenCalled();
+  });
+
+  it('stops the drain loop instead of claiming more events', async () => {
+    const refusal = new Error('the session pool is closed');
+    const { consumer, drain } = build({ startSession: refusal });
+    await expect(consumer.scheduledDrain()).rejects.toBe(refusal);
+    expect(drain.claimNext).toHaveBeenCalledTimes(1);
+  });
+
+  it('still retries the event when the commit fails after the callback ran', async () => {
+    const refusal = new Error('the commit was refused');
+    const { consumer, drain } = build({ commit: refusal });
+    await expect(consumer.drainOne()).resolves.toBe(true);
+    expect(drain.complete).toHaveBeenCalledTimes(1);
+    expect(drain.release).toHaveBeenCalledTimes(1);
+    expect(drain.release.mock.calls[0]?.[3]).toBe(refusal.message);
+    expect(drain.insertIngestionRetryableIfAbsent).toHaveBeenCalledWith(
+      leased.source_type,
+      leased.source_event_id,
+      refusal.message,
+    );
+  });
+
+  it('still retries the event when its prefetch fails before the session opens', async () => {
+    const refusal = new Error('the quote service is down');
+    const { consumer, drain, progress, connection } = build({});
+    progress.prefetchOutboxFx.mockRejectedValueOnce(refusal);
+    await expect(consumer.drainOne()).resolves.toBe(true);
+    expect(connection.startSession).not.toHaveBeenCalled();
+    expect(drain.release).toHaveBeenCalledTimes(1);
+    expect(drain.release.mock.calls[0]?.[3]).toBe(refusal.message);
+  });
+});

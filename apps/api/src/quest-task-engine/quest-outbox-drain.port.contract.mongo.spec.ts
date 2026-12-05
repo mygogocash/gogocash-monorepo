@@ -114,6 +114,11 @@ describeMongo('QuestOutboxDrainPort on real MongoDB', () => {
       });
   }
 
+  function storedWithStamps(collection: Collection) {
+    return async (): Promise<Row[]> =>
+      (await collection.find({}).sort({ _id: 1 }).toArray()) as Row[];
+  }
+
   function insert(collection: Collection) {
     return async (rows: Row[], tx?: TransactionToken) => {
       if (!rows.length) return;
@@ -155,6 +160,7 @@ describeMongo('QuestOutboxDrainPort on real MongoDB', () => {
       insertPoints: insert(points),
       storedOutbox: stored(outbox),
       storedIngestions: stored(ingestions),
+      storedIngestionsWithStamps: storedWithStamps(ingestions),
       storedPoints: stored(points),
       refuseNextIngestionUpsert(kind) {
         const error =

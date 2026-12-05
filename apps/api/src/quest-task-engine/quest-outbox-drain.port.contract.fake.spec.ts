@@ -164,16 +164,30 @@ function applied(row: Row, update: Row, inserting: boolean): Row {
 }
 
 /**
+ * A unique key over BSON values, compared as a tuple. Each value keeps its
+ * BSON type (the number 7 and the string '7' are two values), and a missing
+ * field is null, as in a MongoDB unique index.
+ */
+function tupleKey(...values: unknown[]): string {
+  return mongo.BSON.EJSON.stringify(
+    values.map((value) => (value === undefined ? null : value)),
+    { relaxed: false },
+  );
+}
+
+/**
  * A collection whose rows live in memory. Mongoose still builds the queries,
  * casts them and hydrates the answers; the stand-in sees what the driver
- * would. A run's writes land in a copy that its commit makes current.
+ * would. A run's writes land in a copy, and its commit makes current only the
+ * rows the run wrote: a row another writer changed meanwhile keeps that
+ * change, as in MongoDB, where a transaction commits the documents it wrote.
  */
 function standIn(collection: Collection, unique: (row: Row) => string | null) {
   let committed: Row[] = [];
   let refusal: Error | null = null;
   const overlays = new WeakMap<
     StandInSession,
-    { rows: Row[]; commit: () => void }
+    { rows: Row[]; touched: Set<string>; commit: () => void }
   >();
 
   function rowsFor(session: unknown, write = false) {
@@ -184,16 +198,32 @@ function standIn(collection: Collection, unique: (row: Row) => string | null) {
     let working = overlays.get(session);
     if (!working) {
       const rows = committed.map(bsonCopy);
+      const touched = new Set<string>();
       working = {
         rows,
+        touched,
         commit: () => {
-          committed = rows;
+          const next = [...committed];
+          for (const id of touched) {
+            const row = rows.find((each) => String(each._id) === id);
+            const at = next.findIndex((each) => String(each._id) === id);
+            if (!row) continue;
+            if (at === -1) next.push(row);
+            else next[at] = row;
+          }
+          committed = next;
         },
       };
       overlays.set(session, working);
     }
     if (write) session.writes.add(working.commit);
     return working.rows;
+  }
+
+  /** Marks the row `id` as written by the run of `session`, for its commit. */
+  function touch(session: unknown, id: unknown) {
+    if (session == null) return;
+    overlays.get(session as StandInSession)?.touched.add(String(id));
   }
 
   function assertUnique(rows: Row[], candidate: Row, index: number) {
@@ -228,12 +258,14 @@ function standIn(collection: Collection, unique: (row: Row) => string | null) {
       );
       assertUnique(rows, inserted, -1);
       rows.push(bsonCopy(inserted));
+      touch(options.session, inserted._id);
       return { before: null, after: inserted, upserted: inserted._id };
     }
     const index = rows.indexOf(target);
     const next = applied(target, update, false);
     assertUnique(rows, next, index);
     rows[index] = bsonCopy(next);
+    touch(options.session, next._id);
     return { before: target, after: next };
   }
 
@@ -291,6 +323,7 @@ function standIn(collection: Collection, unique: (row: Row) => string | null) {
       for (const row of rows) {
         assertUnique(working, row, -1);
         working.push(bsonCopy(row));
+        touch(session, row._id);
       }
     },
     setLeaseToken(id: Types.ObjectId, token: string, session: unknown) {
@@ -300,6 +333,7 @@ function standIn(collection: Collection, unique: (row: Row) => string | null) {
       );
       if (!row) throw new Error('no such row');
       row.lease_token = token;
+      touch(session, row._id);
     },
     refuseNextUpsert(error: Error) {
       refusal = error;
@@ -324,13 +358,11 @@ const ingestionModel = connection.model(
   QuestEventIngestionSchema,
 );
 const pointModel = connection.model(Point.name, PointSchema);
-const outbox = standIn(
-  outboxModel.collection,
-  (row) => `${String(row.source_type)}\u0000${String(row.source_event_id)}`,
+const outbox = standIn(outboxModel.collection, (row) =>
+  tupleKey(row.source_type, row.source_event_id),
 );
-const ingestions = standIn(
-  ingestionModel.collection,
-  (row) => `${String(row.source_type)}\u0000${String(row.source_event_id)}`,
+const ingestions = standIn(ingestionModel.collection, (row) =>
+  tupleKey(row.source_type, row.source_event_id),
 );
 const points = standIn(pointModel.collection, (row) =>
   typeof row.idempotency_key === 'string' && row.idempotency_key !== ''
@@ -415,6 +447,10 @@ describeQuestOutboxDrainPortContract(
     },
     storedOutbox: async () => byId(outbox.rows()),
     storedIngestions: async () => byId(ingestions.rows()),
+    storedIngestionsWithStamps: async () =>
+      ingestions
+        .rows()
+        .sort((a, b) => String(a._id).localeCompare(String(b._id))),
     storedPoints: async () => byId(points.rows()),
     refuseNextIngestionUpsert(kind) {
       ingestions.refuseNextUpsert(

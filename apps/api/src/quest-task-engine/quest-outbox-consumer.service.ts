@@ -67,6 +67,10 @@ export class QuestOutboxConsumerService {
     // after it commits. withTransaction re-runs its callback on a transient
     // error, so this is overwritten (never appended to) per attempt.
     let outcome: Record<string, unknown> | undefined;
+    // True from the call to run until its callback first starts. run opens the
+    // session as its first step, so a rejection while this is true means the
+    // event never ran (#6403 Part 3c-1, fix round 1).
+    let openingTransaction = false;
     try {
       // #6458 Part 2: the THB quote this event can need is fetched here, after
       // the lease and before the transaction opens, so no network call holds
@@ -81,8 +85,10 @@ export class QuestOutboxConsumerService {
       // duplicate key (the completion's) reaches the retry below as the
       // store's error, as it did when the drain held the session itself.
       let applyError: unknown;
+      openingTransaction = true;
       try {
         await this.transaction.run(async (tx) => {
+          openingTransaction = false;
           applyError = undefined;
           const owned = await this.drain.findOwned(leased._id, leaseToken, tx);
           if (!owned) {
@@ -112,6 +118,11 @@ export class QuestOutboxConsumerService {
           : error;
       }
     } catch (error) {
+      // A session that would not open leaves the lease to expire and drainOne
+      // to reject, with no release and no ingestion write, as on main, where
+      // startSession ran after the claim and outside this try. Failures once
+      // the callback has started, commit failures included, are retried below.
+      if (openingTransaction) throw error;
       const message =
         error instanceof Error ? error.message.slice(0, 1_000) : String(error);
       const attempt = Math.max(1, Number(leased.attempts ?? 1));

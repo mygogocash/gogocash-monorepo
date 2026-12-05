@@ -1,4 +1,4 @@
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
 import {
   doubleRewardLedgerKey,
   questTaskGrantIdentity,
@@ -140,6 +140,8 @@ export interface QuestOutboxDrainHarness {
   /** Stored rows, sorted by `_id`, without `updatedAt` (the schema stamps it). */
   storedOutbox(): Promise<Row[]>;
   storedIngestions(): Promise<Row[]>;
+  /** Stored ingestion rows as `storedIngestions` reads them, `updatedAt` kept. */
+  storedIngestionsWithStamps(): Promise<Row[]>;
   storedPoints(): Promise<Row[]>;
   /**
    * The next ingestion insert-if-absent is refused by the store: with its
@@ -496,6 +498,55 @@ export function describeQuestOutboxDrainPortContract(
           ingestionRow(83),
         ]);
       });
+
+      it('a completion that matches nothing leaves a claim made outside the run', async () => {
+        const store = harness();
+        // Row 84 is held by another drain, so a completion with TOKEN is stale.
+        const held = leasedBy(outboxRow(84), OTHER_TOKEN, { attempts: 1 });
+        const due = outboxRow(85);
+        await store.insertOutbox([held, due]);
+        await store.run(async (tx) => {
+          await expect(
+            store.port().complete(oid(84), TOKEN, COMPLETED_AT, tx),
+          ).resolves.toBe(false);
+          // Another drain claims row 85 while this run is still open.
+          await expect(
+            store.port().claimNext(OTHER_TOKEN, NOW, EXPIRES),
+          ).resolves.toMatchObject({ _id: due._id, lease_token: OTHER_TOKEN });
+        });
+        expect(await store.storedOutbox()).toStrictEqual(
+          byId([held, claimed(due, OTHER_TOKEN)]),
+        );
+        // The claim still holds: nothing is due for a third drain.
+        await expect(
+          store.port().claimNext(TOKEN, NOW, EXPIRES),
+        ).resolves.toBeNull();
+      });
+
+      it('a completion that commits leaves a claim made outside the run', async () => {
+        const store = harness();
+        const owned = leasedBy(outboxRow(86), TOKEN, { attempts: 1 });
+        const due = outboxRow(87);
+        await store.insertOutbox([owned, due]);
+        await store.run(async (tx) => {
+          await expect(
+            store.port().complete(oid(86), TOKEN, COMPLETED_AT, tx),
+          ).resolves.toBe(true);
+          await expect(
+            store.port().claimNext(OTHER_TOKEN, NOW, EXPIRES),
+          ).resolves.toMatchObject({ _id: due._id, lease_token: OTHER_TOKEN });
+        });
+        const done: Row = {
+          ...owned,
+          status: 'completed',
+          completed_at: COMPLETED_AT,
+        };
+        delete done.lease_token;
+        delete done.lease_expires_at;
+        expect(await store.storedOutbox()).toStrictEqual(
+          byId([done, claimed(due, OTHER_TOKEN)]),
+        );
+      });
     });
 
     describe('release', () => {
@@ -661,6 +712,34 @@ export function describeQuestOutboxDrainPortContract(
         expect(await store.storedIngestions()).toStrictEqual([target]);
       });
 
+      it('insertIngestionRetryableIfAbsent sets updatedAt on a row already there and nothing else', async () => {
+        const store = harness();
+        const old = minutesAgo(10);
+        const target = ingestionRow(1, {
+          status: 'processing',
+          error_code: 'kept',
+          updatedAt: old,
+        });
+        await store.insertIngestions([target]);
+        const clock = jest.spyOn(mongoose, 'now').mockReturnValue(COMPLETED_AT);
+        try {
+          await expect(
+            store
+              .port()
+              .insertIngestionRetryableIfAbsent(
+                TYPE,
+                'account:1:created:v1',
+                'boom',
+              ),
+          ).resolves.toBe('applied');
+        } finally {
+          clock.mockRestore();
+        }
+        expect(await store.storedIngestionsWithStamps()).toStrictEqual([
+          { ...target, updatedAt: COMPLETED_AT },
+        ]);
+      });
+
       it('insertIngestionRetryableIfAbsent answers duplicate when the store refuses the insert as a duplicate key', async () => {
         const store = harness();
         store.refuseNextIngestionUpsert('duplicate');
@@ -690,6 +769,44 @@ export function describeQuestOutboxDrainPortContract(
         ).rejects.toMatchObject({ code: 50 });
         expect(await store.storedIngestions()).toStrictEqual([]);
       });
+    });
+
+    describe('unique source keys', () => {
+      // A unique index compares the two fields as BSON values: the number 7
+      // and the string '7' are different values, so both rows may exist.
+      it.each([
+        {
+          store: 'outbox',
+          row: (n: number, extra: Row) => outboxRow(n, extra),
+          insert: (s: QuestOutboxDrainHarness, rows: Row[]) =>
+            s.insertOutbox(rows),
+          stored: (s: QuestOutboxDrainHarness) => s.storedOutbox(),
+        },
+        {
+          store: 'ingestion',
+          row: (n: number, extra: Row) => ingestionRow(n, extra),
+          insert: (s: QuestOutboxDrainHarness, rows: Row[]) =>
+            s.insertIngestions(rows),
+          stored: (s: QuestOutboxDrainHarness) => s.storedIngestions(),
+        },
+      ])(
+        'the $store keeps rows whose source_type differs only in BSON type, and refuses an identical pair',
+        async ({ row, insert, stored }) => {
+          const store = harness();
+          const shared = { source_event_id: 'account:7:created:v1' };
+          const numeric = row(71, { ...shared, source_type: 7 });
+          const text = row(72, { ...shared, source_type: '7' });
+          await insert(store, [numeric]);
+          await insert(store, [text]);
+          expect(await stored(store)).toStrictEqual(byId([numeric, text]));
+
+          const again = row(73, { ...shared, source_type: 7 });
+          await expect(insert(store, [again])).rejects.toMatchObject({
+            code: 11000,
+          });
+          expect(await stored(store)).toStrictEqual(byId([numeric, text]));
+        },
+      );
     });
 
     describe('reverseAdDoubleIfAwardReversed', () => {
