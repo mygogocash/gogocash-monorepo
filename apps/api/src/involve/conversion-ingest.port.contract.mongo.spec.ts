@@ -1,9 +1,19 @@
-import mongoose, { type Connection, Types } from 'mongoose';
+import mongoose, {
+  type ClientSession,
+  type Connection,
+  mongo,
+  Types,
+} from 'mongoose';
 
 import {
   WalletAdjustment,
   WalletAdjustmentSchema,
 } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
+import { RELEASABLE_QUARANTINE_REASONS } from 'src/common/conversion-status';
+import {
+  MongoTransactionAdapter,
+  mongoTokenFor,
+} from 'src/data-access/transaction.mongo.adapter';
 import {
   GototrackActivationEvent,
   GototrackActivationEventSchema,
@@ -30,11 +40,23 @@ import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 import { stampUpsizeMaxCapSnapshot } from 'src/withdraw/upsize-max-cap-snapshot';
 
 import { MongoConversionIngestAdapter } from './conversion-ingest.mongo.adapter';
+import type {
+  HoldKeepNoteWrite,
+  HoldKeepWrite,
+} from './conversion-ingest.port';
 import {
   describeConversionIngestPortContract,
   type ConversionIngestContractHarness,
 } from './conversion-ingest.port.contract';
+import {
+  HOLD_KEEP_FIELD,
+  NOT_KEPT_FILTER,
+  type HoldKeepNoteChange,
+  type HoldKeepRecord,
+} from './hold-keep-record';
+import { HOLD_RELEASE_FIELD } from './hold-release-receipt';
 import { providerShopFieldsOf } from './involve-shopee-shop';
+import { QUARANTINE_STATUS } from './postback-attribution';
 import { Deeplink, DeeplinkSchema } from './schemas/deeplink.schema';
 
 /**
@@ -87,6 +109,102 @@ async function stampProviderShopAsOnMain(
     { timestamps: false },
   )) as { modifiedCount?: number } | null;
   return (result?.modifiedCount ?? 0) > 0 ? 'stamped' : 'already_set';
+}
+
+/** The model call both Keep writes made on main, as the session-less case sent it. */
+type KeepModel = {
+  updateOne: (filter: Row, update: Row, options: Row) => PromiseLike<unknown>;
+};
+
+/**
+ * `ConversionIngestService.recordQuarantineKeep` as it was on main at
+ * fc068fcfb, before #6466 Part 10 moved its write into the adapter, with no
+ * session: the old side of the same-commands cases below.
+ */
+async function recordQuarantineKeepAsOnMain(
+  conversionModel: KeepModel,
+  conversionId: string,
+  keep: HoldKeepWrite,
+): Promise<boolean> {
+  const result = (await conversionModel.updateOne(
+    {
+      conversion_id: conversionId,
+      conversion_status: QUARANTINE_STATUS,
+      flag_reason: { $in: [...RELEASABLE_QUARANTINE_REASONS] },
+      [HOLD_RELEASE_FIELD]: { $exists: false },
+      ...NOT_KEPT_FILTER,
+    },
+    {
+      $set: {
+        [HOLD_KEEP_FIELD]: {
+          at: keep.now,
+          by: keep.keptBy,
+          note: keep.note,
+        } satisfies HoldKeepRecord,
+        'raw.hold_kept_at': keep.now.toISOString(),
+        'raw.hold_kept_by': keep.keptBy,
+        'raw.hold_kept_note': keep.note,
+      },
+    },
+    {},
+  )) as { matchedCount: number };
+  return result.matchedCount === 1;
+}
+
+/** `ConversionIngestService.recordQuarantineKeepNote` as it was on main at fc068fcfb, with no session. */
+async function recordQuarantineKeepNoteAsOnMain(
+  conversionModel: KeepModel,
+  conversionId: string,
+  change: HoldKeepNoteWrite,
+): Promise<boolean> {
+  const noteChange: HoldKeepNoteChange = {
+    note: change.note,
+    by: change.by,
+    at: change.now,
+  };
+  const openHold = {
+    conversion_id: conversionId,
+    conversion_status: QUARANTINE_STATUS,
+    flag_reason: { $in: [...RELEASABLE_QUARANTINE_REASONS] },
+    [HOLD_RELEASE_FIELD]: { $exists: false },
+  };
+  const write = change.legacy
+    ? {
+        filter: {
+          ...openHold,
+          [HOLD_KEEP_FIELD]: { $exists: false },
+          'raw.hold_kept_at': { $exists: true },
+        },
+        update: {
+          $set: {
+            [HOLD_KEEP_FIELD]: {
+              ...change.legacy,
+              note_change: noteChange,
+              version: 1,
+            },
+          },
+        },
+      }
+    : {
+        filter: {
+          ...openHold,
+          [HOLD_KEEP_FIELD]: { $type: 'object' },
+          [`${HOLD_KEEP_FIELD}.version`]:
+            change.version === 0 ? { $exists: false } : change.version,
+        },
+        update: {
+          $set: {
+            [`${HOLD_KEEP_FIELD}.note_change`]: noteChange,
+            [`${HOLD_KEEP_FIELD}.version`]: change.version + 1,
+          },
+        },
+      };
+  const result = (await conversionModel.updateOne(
+    write.filter,
+    write.update,
+    {},
+  )) as { matchedCount: number };
+  return result.matchedCount === 1;
 }
 
 const FAILING_ROWS = 'conversion_ingest_failing_rows';
@@ -328,6 +446,30 @@ describeLocalMongo(
         insert(termsVersions, rows, TERMS_ID_FIELDS),
       brokenPort: () => brokenAdapter,
       portWithFailingTermsHistory: () => historyDownAdapter,
+      transactions: () => new MongoTransactionAdapter(connection),
+      callerTransaction: async (fn) => {
+        const session = await connection.startSession();
+        try {
+          session.startTransaction();
+          try {
+            await fn(mongoTokenFor(session));
+          } catch (error) {
+            await session.abortTransaction();
+            throw error;
+          }
+          await session.commitTransaction();
+        } finally {
+          await session.endSession();
+        }
+      },
+      idleSession: async (fn) => {
+        const session = await connection.startSession();
+        try {
+          await fn(session);
+        } finally {
+          await session.endSession();
+        }
+      },
     });
 
     describeConversionIngestPortContract('MongoDB', harness);
@@ -1976,6 +2118,294 @@ describeLocalMongo(
           }
         } finally {
           await compensations().dropIndexes();
+        }
+      });
+    });
+
+    describe('the Keep writes, on MongoDB (Part 10)', () => {
+      const oid = (n: number) =>
+        new Types.ObjectId(`6466a${String(n).padStart(19, '0')}`);
+      const STORED_AT = new Date('2026-11-02T05:00:00.000Z');
+      const KEEP = {
+        keptBy: 'Synthetic Keeper',
+        note: 'Asked the partner for the order export',
+        now: new Date('2026-11-20T05:00:00.000Z'),
+      };
+      const OTHER_KEEP = {
+        keptBy: 'Other Keeper',
+        note: 'Waiting on the partner',
+        now: new Date('2026-11-21T05:00:00.000Z'),
+      };
+      const NOTE = {
+        by: 'Synthetic Editor',
+        note: 'Partner confirmed the order',
+        now: new Date('2026-11-22T05:00:00.000Z'),
+      };
+      const LEGACY = {
+        at: '2026-10-01T03:00:00.000Z',
+        by: 'Legacy Keeper',
+        note: 'Kept before the record existed',
+      };
+
+      /** Open hold 7001: quarantined, a reason the reviewed release accepts, no release receipt, never kept. */
+      const hold = (over: Row = {}): Row => ({
+        _id: oid(1001),
+        conversion_id: 7001,
+        source: 'involve',
+        conversion_status: 'quarantined',
+        flag_reason: 'unmatched_attribution',
+        createdAt: STORED_AT,
+        updatedAt: STORED_AT,
+        raw: { partner_field: 'synthetic partner payload' },
+        ...over,
+      });
+      const kept = (version?: number): Row =>
+        hold({
+          hold_keep: {
+            at: new Date('2026-11-18T05:00:00.000Z'),
+            by: 'Synthetic Keeper',
+            note: 'First keep note',
+            ...(version === undefined ? {} : { version }),
+          },
+        });
+      const legacy = (): Row =>
+        hold({
+          raw: {
+            partner_field: 'synthetic partner payload',
+            hold_kept_at: LEGACY.at,
+            hold_kept_by: LEGACY.by,
+            hold_kept_note: LEGACY.note,
+          },
+        });
+
+      beforeEach(async () => {
+        await conversions().deleteMany({});
+      });
+
+      /** Each update statement `run` sent, as plain JSON, its `updatedAt` a placeholder. */
+      const updatesOf = async (run: () => Promise<unknown>) => {
+        sent.length = 0;
+        await run();
+        return sent
+          .filter((command) => command.name === 'update')
+          .flatMap((command) => command.command.updates as Row[])
+          .map((statement) =>
+            JSON.parse(
+              JSON.stringify(statement).replace(
+                /"updatedAt":"[^"]+"/g,
+                '"updatedAt":"<updatedAt>"',
+              ),
+            ),
+          );
+      };
+
+      const conversionModel = () => connection.model(Conversion.name);
+
+      it.each<[string, Row, () => Promise<unknown>, () => Promise<unknown>]>([
+        [
+          'the Keep',
+          hold(),
+          () => adapter.recordHoldKeep('7001', KEEP, null),
+          () => recordQuarantineKeepAsOnMain(conversionModel(), '7001', KEEP),
+        ],
+        [
+          'a note change on version 0',
+          kept(),
+          () =>
+            adapter.recordHoldKeepNote(
+              '7001',
+              { ...NOTE, version: 0, legacy: null },
+              null,
+            ),
+          () =>
+            recordQuarantineKeepNoteAsOnMain(conversionModel(), '7001', {
+              ...NOTE,
+              version: 0,
+              legacy: null,
+            }),
+        ],
+        [
+          'a note change on version 2',
+          kept(2),
+          () =>
+            adapter.recordHoldKeepNote(
+              '7001',
+              { ...NOTE, version: 2, legacy: null },
+              null,
+            ),
+          () =>
+            recordQuarantineKeepNoteAsOnMain(conversionModel(), '7001', {
+              ...NOTE,
+              version: 2,
+              legacy: null,
+            }),
+        ],
+        [
+          'a note change from the stamp',
+          legacy(),
+          () =>
+            adapter.recordHoldKeepNote(
+              '7001',
+              { ...NOTE, version: 0, legacy: LEGACY },
+              null,
+            ),
+          () =>
+            recordQuarantineKeepNoteAsOnMain(conversionModel(), '7001', {
+              ...NOTE,
+              version: 0,
+              legacy: LEGACY,
+            }),
+        ],
+      ])(
+        '%s sends the update statement the service sent on main, and stores the same row',
+        async (_name, stored, moved, onMain) => {
+          await conversions().insertOne(structuredClone(stored) as never);
+          const before = await updatesOf(onMain);
+          const wroteBefore = await conversions().findOne({ _id: oid(1001) });
+          await conversions().deleteMany({});
+          await conversions().insertOne(structuredClone(stored) as never);
+          const after = await updatesOf(moved);
+          const wroteAfter = await conversions().findOne({ _id: oid(1001) });
+
+          expect(before).toHaveLength(1);
+          expect(after).toEqual(before);
+          expect({ ...wroteAfter, updatedAt: null }).toEqual({
+            ...wroteBefore,
+            updatedAt: null,
+          });
+          expect(wroteAfter?.updatedAt).not.toEqual(STORED_AT);
+        },
+      );
+
+      it('reads a conversion id given as numeric text as the number, as the schema casts it, and rejects text that is no number with a cast error', async () => {
+        await conversions().insertOne(hold() as never);
+
+        await expect(
+          adapter.recordHoldKeep('not-a-number', KEEP, null),
+        ).rejects.toMatchObject({ name: 'CastError' });
+        await expect(
+          adapter.recordHoldKeepNote(
+            'not-a-number',
+            { ...NOTE, version: 0, legacy: null },
+            null,
+          ),
+        ).rejects.toMatchObject({ name: 'CastError' });
+        await expect(adapter.recordHoldKeep('7001', KEEP, null)).resolves.toBe(
+          true,
+        );
+        const stored = (await conversions().findOne({ _id: oid(1001) })) as Row;
+        expect(stored.hold_keep).toEqual({
+          at: KEEP.now,
+          by: KEEP.keptBy,
+          note: KEEP.note,
+        });
+      });
+
+      it("sends each write on the caller's idle session (its lsid) with no transaction, and on a session of the driver's own without one", async () => {
+        await conversions().insertMany([
+          hold(),
+          { ...kept(), _id: oid(1002), conversion_id: 7002 },
+        ] as never);
+        const session: ClientSession = await connection.startSession();
+        try {
+          sent.length = 0;
+          await expect(
+            adapter.recordHoldKeep(7001, KEEP, null, session),
+          ).resolves.toBe(true);
+          await expect(
+            adapter.recordHoldKeepNote(
+              7002,
+              { ...NOTE, version: 0, legacy: null },
+              null,
+              session,
+            ),
+          ).resolves.toBe(true);
+          await adapter.recordHoldKeep(7001, KEEP, null);
+          const updates = sent.filter((command) => command.name === 'update');
+          expect(updates).toHaveLength(3);
+          const lsid = (command: SentCommand) =>
+            mongo.BSON.EJSON.stringify(command.command.lsid);
+          expect(lsid(updates[0])).toBe(mongo.BSON.EJSON.stringify(session.id));
+          expect(lsid(updates[1])).toBe(mongo.BSON.EJSON.stringify(session.id));
+          expect(lsid(updates[2])).not.toBe(
+            mongo.BSON.EJSON.stringify(session.id),
+          );
+          // A retryable write carries a txnNumber outside a transaction too;
+          // only a write inside one is sent with `autocommit: false`.
+          for (const update of updates) {
+            expect(update.command.autocommit).toBeUndefined();
+          }
+        } finally {
+          await session.endSession();
+        }
+      });
+
+      it('two Keeps at once, each in its own run: one matches, the other answers false after the write conflict, and the hold holds the one Keep whole', async () => {
+        const transactions = new MongoTransactionAdapter(connection);
+        for (let round = 0; round < 5; round += 1) {
+          await conversions().deleteMany({});
+          await conversions().insertOne(hold() as never);
+
+          const answers = await Promise.all([
+            transactions.run((tx) => adapter.recordHoldKeep(7001, KEEP, tx)),
+            transactions.run((tx) =>
+              adapter.recordHoldKeep(7001, OTHER_KEEP, tx),
+            ),
+          ]);
+
+          expect(answers.filter(Boolean)).toHaveLength(1);
+          const winner = answers[0] ? KEEP : OTHER_KEEP;
+          const stored = (await conversions().findOne({
+            _id: oid(1001),
+          })) as Row;
+          expect(stored.hold_keep).toEqual({
+            at: winner.now,
+            by: winner.keptBy,
+            note: winner.note,
+          });
+          expect(stored.raw).toEqual({
+            partner_field: 'synthetic partner payload',
+            hold_kept_at: winner.now.toISOString(),
+            hold_kept_by: winner.keptBy,
+            hold_kept_note: winner.note,
+          });
+        }
+      });
+
+      it('two note changes at once on one version, each in its own run: one matches and the record holds that change whole', async () => {
+        const transactions = new MongoTransactionAdapter(connection);
+        const OTHER_NOTE = {
+          ...NOTE,
+          by: 'Other Editor',
+          note: 'One more week',
+        };
+        for (let round = 0; round < 5; round += 1) {
+          await conversions().deleteMany({});
+          await conversions().insertOne(kept() as never);
+
+          const answers = await Promise.all(
+            [NOTE, OTHER_NOTE].map((change) =>
+              transactions.run((tx) =>
+                adapter.recordHoldKeepNote(
+                  7001,
+                  { ...change, version: 0, legacy: null },
+                  tx,
+                ),
+              ),
+            ),
+          );
+
+          expect(answers.filter(Boolean)).toHaveLength(1);
+          const winner = answers[0] ? NOTE : OTHER_NOTE;
+          const stored = (await conversions().findOne({
+            _id: oid(1001),
+          })) as Row;
+          expect((stored.hold_keep as Row).note_change).toEqual({
+            note: winner.note,
+            by: winner.by,
+            at: winner.now,
+          });
+          expect((stored.hold_keep as Row).version).toBe(1);
         }
       });
     });
