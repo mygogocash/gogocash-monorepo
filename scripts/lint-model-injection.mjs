@@ -582,6 +582,15 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // builds the adapter over the visit model only when no port is passed.
   // No named exception.
   'user/referral-view-forget.ts',
+  // #6405 Part 8: three files. The payout shadow histogram counts and builds
+  // its indexes only through PayoutShadowHistogramStorePort (the connection
+  // is injected only inside its adapter), and the stablecoin withdraw fee
+  // seed reads and writes FeeRate only through StablecoinWithdrawFeeSeedPort
+  // (the model is injected only inside its adapter). The rest of withdraw/
+  // waits for its own Parts. No named exception.
+  'withdraw/mongo-payout-shadow-histogram.store.ts',
+  'withdraw/payout-shadow-histogram.module.ts',
+  'withdraw/stablecoin-withdraw-fee.seed.ts',
 ]);
 
 /**
