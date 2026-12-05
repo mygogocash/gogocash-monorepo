@@ -17,6 +17,7 @@ import {
   MONEY_OPERATIONS_HQ_ONLY,
   partnerRereadLockKey,
 } from './admin-money-operations.service';
+import { MongoAdminMoneyOperationsAdapter } from './admin-money-operations.mongo.adapter';
 
 /**
  * #5211: page 22's "Refresh these conversion IDs" as a money operation, and
@@ -312,8 +313,10 @@ function build(
   };
   const unused = {} as never;
   const service = new AdminMoneyOperationsService(
-    w.operations as never,
-    w.previews as never,
+    new MongoAdminMoneyOperationsAdapter(
+      w.operations as never,
+      w.previews as never,
+    ),
     conversionModel as never,
     unused,
     unused,
