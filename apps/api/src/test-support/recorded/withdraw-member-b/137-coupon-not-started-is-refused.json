@@ -1,0 +1,53 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/preview-fee",
+    "body": {
+      "amount": 500,
+      "currency": "THB",
+      "method": "bank_transfer",
+      "coupon_code": "LATER"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "131",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"83-CKf1865qJTOE1PIXjvm3fg0cGOs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "This coupon is not active yet.",
+      "timestamp": "2099-11-15T07:17:00.000Z",
+      "path": "/withdraw/preview-fee"
+    }
+  },
+  "effects": {
+    "commands": [
+      "aggregate withdraw_fee_coupon_redemptions {\"aggregate\":\"withdraw_fee_coupon_redemptions\",\"pipeline\":[{\"$match\":{\"coupon_id\":{\"$oid\":\"64050e000000000000000006\"},\"user_id\":{\"$oid\":\"64052b000000000000000001\"}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find feerates {\"find\":\"feerates\",\"filter\":{},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64052b000000000000000001\"}},\"projection\":{\"market\":1},\"limit\":1,\"singleBatch\":true}",
+      "find withdraw_fee_coupons {\"find\":\"withdraw_fee_coupons\",\"filter\":{\"code\":\"LATER\"},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/preview-fee -> 400: This coupon is not active yet.",
+          "HttpException: This coupon is not active yet."
+        ]
+      }
+    ],
+    "balanceGate": [
+      [
+        "checkWithdraw",
+        "64052b000000000000000001",
+        null,
+        null
+      ]
+    ]
+  }
+}

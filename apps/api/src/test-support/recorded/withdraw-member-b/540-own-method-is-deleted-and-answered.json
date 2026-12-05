@@ -1,0 +1,60 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/withdraw/methods/64050c000000000000000002"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "285",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"11d-rSHh11pWopmOczbyTi0qtyBN11w\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "64050c000000000000000002",
+      "user_id": "64052b000000000000000001",
+      "account_no": "2222222222",
+      "account_name": "Synthetic Holder 1",
+      "bank_name": "Synthetic Bank",
+      "bank_code": "000",
+      "is_default": false,
+      "createdAt": "2099-02-01T05:00:00.000Z",
+      "updatedAt": "2099-02-01T05:00:00.000Z",
+      "__v": 0
+    }
+  },
+  "effects": {
+    "commands": [
+      "findAndModify withdrawmethods {\"findAndModify\":\"withdrawmethods\",\"query\":{\"_id\":{\"$oid\":\"64050c000000000000000002\"},\"user_id\":{\"$oid\":\"64052b000000000000000001\"}},\"remove\":true,\"new\":false,\"upsert\":false}"
+    ],
+    "rows": {
+      "withdrawmethods": [
+        {
+          "op": "deleted",
+          "row": {
+            "_id": {
+              "$oid": "64050c000000000000000002"
+            },
+            "account_name": "Synthetic Holder 1",
+            "account_no": "2222222222",
+            "bank_code": "000",
+            "bank_name": "Synthetic Bank",
+            "createdAt": {
+              "$date": "2099-02-01T05:00:00.000Z"
+            },
+            "is_default": false,
+            "updatedAt": {
+              "$date": "2099-02-01T05:00:00.000Z"
+            },
+            "user_id": {
+              "$oid": "64052b000000000000000001"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "balanceGate": []
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/withdraw-fee-coupons/13a008000000000000000001",
+    "body": {
+      "disabled": true
+    }
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "196",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c4-duFUHIA0Jd0rm74/gzQt6fdrFwM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "Your admin session is missing an identity. Please sign in again.",
+      "timestamp": "2099-11-15T12:02:00.000Z",
+      "path": "/admin/withdraw-fee-coupons/13a008000000000000000001"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/withdraw-fee-coupons/13a008000000000000000001 -> 401: Your admin session is missing an identity. Please sign in again.",
+          "UnauthorizedException: Your admin session is missing an identity. Please sign in again."
+        ]
+      }
+    ],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": []
+  }
+}

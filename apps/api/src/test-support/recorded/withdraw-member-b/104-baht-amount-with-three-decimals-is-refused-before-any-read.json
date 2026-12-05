@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/preview-fee",
+    "body": {
+      "amount": 100.005,
+      "currency": "THB",
+      "method": "bank_transfer"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "158",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9e-2s2uP1/AEBknL6ba64TyAcTei2Q\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "THB withdrawal amounts must use at most 2 decimal places.",
+      "timestamp": "2099-11-15T06:44:00.000Z",
+      "path": "/withdraw/preview-fee"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/preview-fee -> 400: THB withdrawal amounts must use at most 2 decimal places.",
+          "BadRequestException: THB withdrawal amounts must use at most 2 decimal places."
+        ]
+      }
+    ],
+    "balanceGate": []
+  }
+}
