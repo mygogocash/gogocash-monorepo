@@ -12,9 +12,12 @@ export type ReferralContractHarness = {
   brokenPort(): ReferralPort;
   /** A port built without the programme store, as the helpers build one. */
   withoutProgramme(): ReferralPort;
+  /** #6467 Part 5: a port built without the claim store. */
+  withoutClaims(): ReferralPort;
   reset(): Promise<void>;
   seedVisits(rows: Row[]): Promise<void>;
   seedProgrammes(rows: Row[]): Promise<void>;
+  seedClaims(rows: Row[]): Promise<void>;
   /**
    * Every funnel row as stored, read outside the port, in `_id` order and
    * without the `updatedAt` stamp the MongoDB model adds to a write (its
@@ -659,6 +662,361 @@ export function describeReferralPortContract(
         ).rejects.toMatchObject({ name: 'MongoServerError' });
         expect(await harness.storedVisits()).toStrictEqual(byId(rows));
       });
+    });
+
+    describeClaimAndInvitationReads(harness);
+  });
+}
+
+/*
+ * #6467 Part 5: the claim reads and the nightly job's invitation scan.
+ * Each read is checked against decoys on both sides of its filter: the
+ * same member stored as text, a present null, a missing field, a status or
+ * method just outside the filter.
+ */
+const friend = id(400);
+const inviter = id(500);
+const otherInviter = id(600);
+const dec = (d: number) =>
+  new Date(`2098-12-${String(d).padStart(2, '0')}T03:00:00.000Z`);
+
+const pendingOnFriend: Row = {
+  _id: id(21),
+  claimant_id: friend,
+  inviter_id: inviter,
+  masked: 'f***@example.test',
+  named_by: 'email',
+  status: 'pending',
+  createdAt: dec(3),
+  updatedAt: dec(3),
+};
+const approvedAutoOnFriend: Row = {
+  _id: id(22),
+  claimant_id: friend,
+  inviter_id: otherInviter,
+  decided_by: 'auto',
+  decided_at: dec(4),
+  evidence: 'route',
+  referral_code: 'P5CODE22',
+  status: 'approved',
+  createdAt: dec(4),
+};
+const approvedByAdminOnFriend: Row = {
+  _id: id(23),
+  claimant_id: friend,
+  inviter_id: inviter,
+  decided_by: 'admin-p5',
+  masked: '+66*****12',
+  named_by: 'phone',
+  status: 'approved',
+  createdAt: dec(5),
+};
+const rejectedOnFriend: Row = {
+  _id: id(24),
+  claimant_id: friend,
+  inviter_id: inviter,
+  masked: 'r***@example.test',
+  named_by: 'email',
+  status: 'rejected',
+  createdAt: dec(6),
+};
+const friendAsTextPending: Row = {
+  _id: id(25),
+  claimant_id: String(friend),
+  inviter_id: String(inviter),
+  masked: 't***@example.test',
+  named_by: 'email',
+  status: 'pending',
+  createdAt: dec(7),
+};
+const unmatchedByInviter: Row = {
+  _id: id(26),
+  inviter_id: inviter,
+  masked: 'u***@example.test',
+  named_by: 'user_id',
+  status: 'unmatched',
+  createdAt: dec(8),
+};
+const autoByInviter: Row = {
+  _id: id(27),
+  claimant_id: other,
+  inviter_id: inviter,
+  decided_by: 'auto',
+  masked: '',
+  named_by: '',
+  status: 'approved',
+  createdAt: dec(9),
+};
+const undatedByInviter: Row = {
+  _id: id(28),
+  claimant_id: absent,
+  inviter_id: inviter,
+  masked: 'n***@example.test',
+  named_by: 'email',
+};
+const otherInviterReport: Row = {
+  _id: id(29),
+  claimant_id: other,
+  inviter_id: otherInviter,
+  masked: 'o***@example.test',
+  named_by: 'email',
+  status: 'pending',
+  createdAt: dec(10),
+};
+
+/* Decoys sit on both sides of the answers in store order. */
+const CLAIMS: Row[] = [
+  otherInviterReport,
+  undatedByInviter,
+  approvedAutoOnFriend,
+  friendAsTextPending,
+  pendingOnFriend,
+  autoByInviter,
+  approvedByAdminOnFriend,
+  rejectedOnFriend,
+  unmatchedByInviter,
+];
+
+const project = (row: Row, fields: string[]): Row => {
+  const picked: Row = { _id: row._id };
+  for (const field of fields) {
+    if (field in row) picked[field] = row[field];
+  }
+  return picked;
+};
+const REPORT_FIELDS = ['createdAt', 'masked', 'status'];
+const APPROVED_FIELDS = ['decided_by', 'evidence', 'inviter_id', 'status'];
+
+/* Funnel rows on both sides of the invitation scan's filter. */
+const invitation = (n: number, fields: Record<string, unknown>): Row => ({
+  _id: id(n),
+  view_id: `view-p5-${n}`,
+  ...fields,
+});
+const invited = invitation(31, {
+  referral_code: 'P5CODE31',
+  converted_user_id: member,
+  first_seen_at: day(1),
+});
+const invitedAsText = invitation(32, {
+  referral_code: 'P5CODE32',
+  converted_user_id: String(other),
+});
+const invitedSecond = invitation(33, {
+  referral_code: 'P5CODE33',
+  converted_user_id: other,
+});
+const notConverted = invitation(34, { referral_code: 'P5CODE34' });
+const convertedNull = invitation(35, {
+  referral_code: 'P5CODE35',
+  converted_user_id: null,
+});
+const emptyCode = invitation(36, {
+  referral_code: '',
+  converted_user_id: member,
+});
+const numberCode = invitation(37, {
+  referral_code: 37,
+  converted_user_id: member,
+});
+const noCode = invitation(38, { converted_user_id: member });
+const INVITATION_ROWS: Row[] = [
+  notConverted,
+  invited,
+  emptyCode,
+  invitedAsText,
+  convertedNull,
+  numberCode,
+  invitedSecond,
+  noCode,
+];
+const INVITED = [invited, invitedAsText, invitedSecond];
+
+function describeClaimAndInvitationReads(
+  harness: ReferralContractHarness,
+): void {
+  describe('findConvertedInvitationVisits', () => {
+    it('answers the rows that name a code and a convert, lean and plain', async () => {
+      await harness.seedVisits(INVITATION_ROWS);
+      const rows = await harness.port().findConvertedInvitationVisits(10_000);
+      expectPlainRow(rows);
+      expect(byId(rows)).toStrictEqual(byId(INVITED));
+    });
+
+    it('answers at most the limit, all from the matching rows', async () => {
+      await harness.seedVisits(INVITATION_ROWS);
+      const rows = await harness.port().findConvertedInvitationVisits(2);
+      expect(rows).toHaveLength(2);
+      const matching = INVITED.map((row) => String(row._id));
+      for (const row of rows) expect(matching).toContain(String(row._id));
+    });
+
+    it('answers no rows when no row names a code and a convert', async () => {
+      await harness.seedVisits([notConverted, convertedNull, emptyCode]);
+      expect(
+        await harness.port().findConvertedInvitationVisits(10_000),
+      ).toStrictEqual([]);
+    });
+
+    it('findConvertedInvitationVisits propagates the store error', async () => {
+      await harness.seedVisits(INVITATION_ROWS);
+      await expect(
+        harness.brokenPort().findConvertedInvitationVisits(10_000),
+      ).rejects.toMatchObject({ name: 'MongoServerError' });
+    });
+  });
+
+  describe('findClaimById', () => {
+    it('answers the whole claim, lean and plain', async () => {
+      await harness.seedClaims(CLAIMS);
+      const row = await harness.port().findClaimById(pendingOnFriend._id);
+      expectPlainRow(row);
+      expect(row).toStrictEqual(pendingOnFriend);
+    });
+
+    it('answers a claim stored without a status as stored, with no default', async () => {
+      await harness.seedClaims(CLAIMS);
+      const row = await harness.port().findClaimById(undatedByInviter._id);
+      expect(row).toStrictEqual(undatedByInviter);
+      expect(row).not.toHaveProperty('status');
+    });
+
+    it('answers null for an id no claim has', async () => {
+      await harness.seedClaims(CLAIMS);
+      expect(await harness.port().findClaimById(id(99))).toBeNull();
+    });
+
+    it('findClaimById propagates the store error', async () => {
+      await harness.seedClaims(CLAIMS);
+      await expect(
+        harness.brokenPort().findClaimById(pendingOnFriend._id),
+      ).rejects.toMatchObject({ name: 'MongoServerError' });
+    });
+
+    it('findClaimById rejects without a claim store', async () => {
+      await harness.seedClaims(CLAIMS);
+      await expect(
+        harness.withoutClaims().findClaimById(pendingOnFriend._id),
+      ).rejects.toBeInstanceOf(TypeError);
+    });
+  });
+
+  describe('hasPendingClaimOn', () => {
+    it('answers true while a claim on the friend waits as pending', async () => {
+      await harness.seedClaims(CLAIMS);
+      expect(await harness.port().hasPendingClaimOn(friend)).toBe(true);
+    });
+
+    it('answers false when the claims on the friend are decided', async () => {
+      await harness.seedClaims([
+        approvedAutoOnFriend,
+        approvedByAdminOnFriend,
+        rejectedOnFriend,
+        otherInviterReport,
+      ]);
+      expect(await harness.port().hasPendingClaimOn(friend)).toBe(false);
+    });
+
+    it('answers false when the pending claim holds the friend as text', async () => {
+      await harness.seedClaims([friendAsTextPending, otherInviterReport]);
+      expect(await harness.port().hasPendingClaimOn(friend)).toBe(false);
+    });
+
+    it('hasPendingClaimOn propagates the store error', async () => {
+      await harness.seedClaims(CLAIMS);
+      await expect(
+        harness.brokenPort().hasPendingClaimOn(friend),
+      ).rejects.toMatchObject({ name: 'MongoServerError' });
+    });
+
+    it('hasPendingClaimOn rejects without a claim store', async () => {
+      await expect(
+        harness.withoutClaims().hasPendingClaimOn(friend),
+      ).rejects.toBeInstanceOf(TypeError);
+    });
+  });
+
+  describe('listReportsFiledBy', () => {
+    /* Newest first; the claim stored without `createdAt` comes last. */
+    const reports = [
+      unmatchedByInviter,
+      rejectedOnFriend,
+      approvedByAdminOnFriend,
+      pendingOnFriend,
+      undatedByInviter,
+    ];
+
+    it("answers the inviter's form reports newest first, projected", async () => {
+      await harness.seedClaims(CLAIMS);
+      const rows = await harness.port().listReportsFiledBy(inviter, 50);
+      expectPlainRow(rows);
+      expect(rows).toStrictEqual(
+        reports.map((row) => project(row, REPORT_FIELDS)),
+      );
+    });
+
+    it('answers only the newest reports up to the limit', async () => {
+      await harness.seedClaims(CLAIMS);
+      expect(await harness.port().listReportsFiledBy(inviter, 2)).toStrictEqual(
+        reports.slice(0, 2).map((row) => project(row, REPORT_FIELDS)),
+      );
+    });
+
+    it('answers no rows for an inviter who filed none', async () => {
+      await harness.seedClaims(CLAIMS);
+      expect(await harness.port().listReportsFiledBy(absent, 50)).toStrictEqual(
+        [],
+      );
+    });
+
+    it('listReportsFiledBy propagates the store error', async () => {
+      await harness.seedClaims(CLAIMS);
+      await expect(
+        harness.brokenPort().listReportsFiledBy(inviter, 50),
+      ).rejects.toMatchObject({ name: 'MongoServerError' });
+    });
+
+    it('listReportsFiledBy rejects without a claim store', async () => {
+      await expect(
+        harness.withoutClaims().listReportsFiledBy(inviter, 50),
+      ).rejects.toBeInstanceOf(TypeError);
+    });
+  });
+
+  describe('listApprovedClaimsOn', () => {
+    it("answers the friend's approved claims, projected", async () => {
+      await harness.seedClaims(CLAIMS);
+      const rows = await harness.port().listApprovedClaimsOn(friend);
+      expectPlainRow(rows);
+      expect(byId(rows)).toStrictEqual(
+        [approvedAutoOnFriend, approvedByAdminOnFriend].map((row) =>
+          project(row, APPROVED_FIELDS),
+        ),
+      );
+    });
+
+    it('answers no rows for a friend with no approved claim', async () => {
+      await harness.seedClaims([
+        pendingOnFriend,
+        rejectedOnFriend,
+        friendAsTextPending,
+      ]);
+      expect(await harness.port().listApprovedClaimsOn(friend)).toStrictEqual(
+        [],
+      );
+    });
+
+    it('listApprovedClaimsOn propagates the store error', async () => {
+      await harness.seedClaims(CLAIMS);
+      await expect(
+        harness.brokenPort().listApprovedClaimsOn(friend),
+      ).rejects.toMatchObject({ name: 'MongoServerError' });
+    });
+
+    it('listApprovedClaimsOn rejects without a claim store', async () => {
+      await expect(
+        harness.withoutClaims().listApprovedClaimsOn(friend),
+      ).rejects.toBeInstanceOf(TypeError);
     });
   });
 }

@@ -1,7 +1,9 @@
 import { Types } from 'mongoose';
 
+import { REFERRAL_CLAIM_METHODS } from './referral-claim';
 import type { ReferralMemberStep } from './referral-member-step';
 import {
+  type ReferralClaimRow,
   ReferralPort,
   type ReferralProgrammeHoldRow,
   type ReferralTrailEntry,
@@ -20,6 +22,11 @@ type Row = Record<string, unknown> & { _id: Types.ObjectId };
  */
 export class FakeReferral extends ReferralPort {
   fail: Error | null = null;
+  /**
+   * #6467 Part 5: the claim store. Undefined is a port built without one,
+   * as the funnel helpers build theirs; each claim read then rejects.
+   */
+  claims?: Row[];
 
   constructor(
     private readonly visits: Row[],
@@ -144,6 +151,73 @@ export class FakeReferral extends ReferralPort {
     return this.remove((row) => sameObjectId(row.converted_user_id, userId));
   }
 
+  async findConvertedInvitationVisits(
+    limit: number,
+  ): Promise<ReferralVisitRow[]> {
+    this.check();
+    return this.visits
+      .filter(
+        (row) =>
+          'converted_user_id' in row &&
+          row.converted_user_id !== null &&
+          typeof row.referral_code === 'string' &&
+          row.referral_code > '',
+      )
+      .slice(0, limit)
+      .map((row) => ({ ...row }));
+  }
+
+  async findClaimById(
+    claimId: Types.ObjectId,
+  ): Promise<ReferralClaimRow | null> {
+    const claims = this.claimStore();
+    const found = claims.find((row) => sameObjectId(row._id, claimId));
+    return found ? { ...found } : null;
+  }
+
+  async hasPendingClaimOn(claimantId: Types.ObjectId): Promise<boolean> {
+    return this.claimStore().some(
+      (row) =>
+        row.status === 'pending' && sameObjectId(row.claimant_id, claimantId),
+    );
+  }
+
+  async listReportsFiledBy(
+    inviterId: Types.ObjectId,
+    limit: number,
+  ): Promise<ReferralClaimRow[]> {
+    const methods: readonly unknown[] = REFERRAL_CLAIM_METHODS;
+    return this.claimStore()
+      .filter(
+        (row) =>
+          sameObjectId(row.inviter_id, inviterId) &&
+          methods.includes(row.named_by),
+      )
+      .sort((a, b) => createdTime(b) - createdTime(a))
+      .slice(0, limit)
+      .map((row) => pick(row, ['createdAt', 'masked', 'status']));
+  }
+
+  async listApprovedClaimsOn(
+    claimantId: Types.ObjectId,
+  ): Promise<ReferralClaimRow[]> {
+    return this.claimStore()
+      .filter(
+        (row) =>
+          row.status === 'approved' &&
+          sameObjectId(row.claimant_id, claimantId),
+      )
+      .map((row) =>
+        pick(row, ['decided_by', 'evidence', 'inviter_id', 'status']),
+      );
+  }
+
+  private claimStore(): Row[] {
+    if (!this.claims) throw new TypeError('FakeReferral has no claim store');
+    this.check();
+    return this.claims;
+  }
+
   /** Replaces each matching row with a changed copy; answers the count. */
   private rewrite(
     matches: (row: Row) => boolean,
@@ -188,4 +262,20 @@ function keyOf(value: unknown): string {
   if (value === null) return 'null';
   if (isObjectId(value)) return `oid:${value.toHexString()}`;
   return `${typeof value}:${String(value)}`;
+}
+
+/** `_id` and each named field the row holds, as a projection answers. */
+function pick(row: Row, fields: string[]): Row {
+  const picked: Row = { _id: row._id };
+  for (const field of fields) {
+    if (field in row) picked[field] = row[field];
+  }
+  return picked;
+}
+
+/** A missing or non-date `createdAt` sorts below every date, as on MongoDB. */
+function createdTime(row: Row): number {
+  return row.createdAt instanceof Date
+    ? row.createdAt.getTime()
+    : Number.NEGATIVE_INFINITY;
 }

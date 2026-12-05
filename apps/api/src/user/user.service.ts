@@ -605,11 +605,12 @@ export class UserService {
     @Inject(UserErasurePort)
     userErasurePort?: UserErasurePort | null,
     /**
-     * #6467 Parts 4 and 7: the funnel reads, the programme hold read and
-     * the conversion and privacy writes. UserModule provides it; a build
-     * without it (the many specs that construct this service by hand) gets
-     * the MongoDB adapter over the two models above, which sends the same
-     * commands. The model guards stay in each method.
+     * #6467 Parts 4, 5 and 7: the funnel reads, the programme hold read,
+     * the claim reads and the conversion and privacy writes. UserModule
+     * provides it; a build without it (the many specs that construct this
+     * service by hand) gets the MongoDB adapter over the three models
+     * above, which sends the same commands. The model guards stay in each
+     * method.
      */
     @Optional()
     @Inject(ReferralPort)
@@ -633,13 +634,14 @@ export class UserService {
       new MongoReferralAdapter(
         referralVisitModel as Model<ReferralVisit>,
         referralProgrammeModel,
+        referralClaimModel,
       );
   }
 
   /** The member identity paths' store (#6399 Part 7a). */
   private readonly userAccountPort: UserAccountPort;
   private readonly userErasurePort: UserErasurePort;
-  /** The referral funnel's store (#6467 Parts 4 and 7). */
+  /** The referral funnel's store (#6467 Parts 4, 5 and 7). */
   private readonly referralPort: ReferralPort;
 
   /*
@@ -974,11 +976,8 @@ export class UserService {
      * both have an open claim on the same account.
      */
     const pending = friend
-      ? await this.referralClaimModel
-          .exists({
-            claimant_id: new Types.ObjectId(friend.id),
-            status: 'pending',
-          })
+      ? await this.referralPort
+          .hasPendingClaimOn(new Types.ObjectId(friend.id))
           .catch(() => null)
       : null;
 
@@ -1386,16 +1385,8 @@ export class UserService {
       return { reports: [] };
     }
 
-    const rows = await this.referralClaimModel
-      .find({
-        inviter_id: new Types.ObjectId(userId),
-        named_by: { $in: [...REFERRAL_CLAIM_METHODS] },
-      })
-      .sort({ createdAt: -1 })
-      .limit(50)
-      .select('createdAt masked status')
-      .lean()
-      .exec()
+    const rows = await this.referralPort
+      .listReportsFiledBy(new Types.ObjectId(userId), 50)
       .catch(() => []);
 
     return {
@@ -1907,15 +1898,8 @@ export class UserService {
   ): Promise<boolean> {
     if (!this.referralClaimModel) return false;
     try {
-      const claims = await this.referralClaimModel
-        .find({ claimant_id: userId, status: 'approved' })
-        .select('decided_by evidence inviter_id status')
-        .lean()
-        .exec();
-      return attributionRestsOnInviterWord(
-        claims as unknown as Record<string, unknown>[],
-        referrerId.toHexString(),
-      );
+      const claims = await this.referralPort.listApprovedClaimsOn(userId);
+      return attributionRestsOnInviterWord(claims, referrerId.toHexString());
     } catch (error) {
       this.logger.warn(
         `Referral phone-verified recovery held for userRef=${userId.toHexString().slice(-6)}: claim history unreadable: ${

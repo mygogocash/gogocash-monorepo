@@ -1,14 +1,14 @@
 {
   "file": "user/user.service.ts",
   "module": "user",
-  "calls": 8,
+  "calls": 5,
   "inTransaction": 0,
   "moved": false,
   "locked": false,
   "models": [
     {
       "model": "ReferralClaim",
-      "calls": 5,
+      "calls": 2,
       "passingSession": 0
     },
     {

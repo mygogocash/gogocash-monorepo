@@ -9,6 +9,8 @@ import {
   inviterChainReaches,
   referredByReader,
 } from './referral-chain';
+import { MongoReferralAdapter } from './referral.mongo.adapter';
+import type { ReferralPort } from './referral.port';
 
 /**
  * An operator settling one missing-inviter claim (A3).
@@ -78,6 +80,12 @@ export type ReferralClaimSettlement =
     };
 
 export interface ReferralClaimSettleDeps {
+  /**
+   * #6467 Part 5: the claim is read through this port. Without one, the
+   * read goes through the MongoDB adapter over `claimModel`, which sends the
+   * same command. The stamp and its put-back still write through the model.
+   */
+  referrals?: Pick<ReferralPort, 'findClaimById'> | null;
   claimModel: {
     findOne(filter: Record<string, unknown>): {
       lean(): { exec(): Promise<Record<string, unknown> | null> };
@@ -350,10 +358,12 @@ export async function settleReferralClaim(
     return { settled: false, status: 'not_found' };
   }
 
-  const claim = await deps.claimModel
-    .findOne({ _id: new Types.ObjectId(input.claimId) })
-    .lean()
-    .exec();
+  const referrals =
+    deps.referrals ??
+    MongoReferralAdapter.over({ claimModel: deps.claimModel });
+  const claim = await referrals.findClaimById(
+    new Types.ObjectId(input.claimId),
+  );
   if (!claim) return { settled: false, status: 'not_found' };
   const waitingAs = claim.status;
   if (waitingAs !== 'pending' && waitingAs !== 'unmatched') {

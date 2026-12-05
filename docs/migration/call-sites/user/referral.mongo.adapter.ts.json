@@ -1,14 +1,19 @@
 {
   "file": "user/referral.mongo.adapter.ts",
   "module": "user",
-  "calls": 9,
+  "calls": 14,
   "inTransaction": 0,
   "moved": true,
   "locked": true,
   "models": [
     {
       "model": "ReferralVisit",
-      "calls": 8,
+      "calls": 9,
+      "passingSession": 0
+    },
+    {
+      "model": "ReferralClaim",
+      "calls": 4,
       "passingSession": 0
     },
     {

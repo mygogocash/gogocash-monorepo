@@ -1,14 +1,14 @@
 {
   "file": "user/referral-claim-settle.ts",
   "module": "user",
-  "calls": 7,
+  "calls": 6,
   "inTransaction": 0,
   "moved": false,
   "locked": true,
   "models": [
     {
       "model": "claimModel",
-      "calls": 4,
+      "calls": 3,
       "passingSession": 0
     },
     {

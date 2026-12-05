@@ -7,6 +7,8 @@ import {
 } from './referral-attribution';
 import { inviterChainReaches, referredByReader } from './referral-chain';
 import { NO_INVITER_YET, recordInviterIfUnset } from './referral-claim-settle';
+import { MongoReferralAdapter } from './referral.mongo.adapter';
+import type { ReferralPort } from './referral.port';
 
 /**
  * Credit the inviters our own funnel already knows about (owner call
@@ -43,6 +45,15 @@ import { NO_INVITER_YET, recordInviterIfUnset } from './referral-claim-settle';
  */
 
 export interface ReferralReconcileDeps {
+  /**
+   * #6467 Part 5: the invitation scan and each friend's visits are read
+   * through this port. Without one, both go through the MongoDB adapter over
+   * `visitModel`, which sends the same commands.
+   */
+  referrals?: Pick<
+    ReferralPort,
+    'findConvertedInvitationVisits' | 'findVisitsConvertedBy'
+  > | null;
   userModel: {
     find(filter: Record<string, unknown>): {
       limit(count: number): {
@@ -179,14 +190,12 @@ export async function reconcileReferralAttribution(
    * and there is one per friend who arrived on a link, so the list is small and
    * bounded by real invitations rather than by how many members we have.
    */
-  const invitations = await deps.visitModel
-    .find({
-      converted_user_id: { $ne: null },
-      referral_code: { $type: 'string', $gt: '' },
-    })
-    .limit(INVITATION_SCAN_LIMIT)
-    .lean()
-    .exec();
+  const referrals =
+    deps.referrals ??
+    MongoReferralAdapter.over({ visitModel: deps.visitModel });
+  const invitations = await referrals.findConvertedInvitationVisits(
+    INVITATION_SCAN_LIMIT,
+  );
 
   // One entry per friend: a friend who opened the link twice is still one
   // person, and `$in` with duplicates would just make the query longer.
@@ -219,10 +228,7 @@ export async function reconcileReferralAttribution(
     const friendId = objectId((friend as { _id?: unknown })._id);
     if (!friendId) continue;
 
-    const visits = await deps.visitModel
-      .find({ converted_user_id: friendId })
-      .lean()
-      .exec();
+    const visits = await referrals.findVisitsConvertedBy(friendId);
 
     /*
      * Only a link opened before the account existed can have brought this

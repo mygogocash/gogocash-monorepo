@@ -13,6 +13,10 @@ import { createFailingView } from 'src/test-support/mongo-port-contract';
 import { MongoReferralAdapter } from './referral.mongo.adapter';
 import { describeReferralPortContract } from './referral.port.contract';
 import {
+  ReferralClaim,
+  ReferralClaimSchema,
+} from './schemas/referral-claim.schema';
+import {
   ReferralVisit,
   ReferralVisitSchema,
 } from './schemas/referral-visit.schema';
@@ -51,6 +55,8 @@ describeMongo('MongoReferralAdapter on a real replica set', () => {
   let programmes: Model<ReferralProgramme>;
   let refusedVisits: Model<ReferralVisit>;
   let refusedProgrammes: Model<ReferralProgramme>;
+  let claims: Model<ReferralClaim>;
+  let refusedClaims: Model<ReferralClaim>;
 
   beforeAll(async () => {
     jest.setTimeout(60_000);
@@ -68,7 +74,8 @@ describeMongo('MongoReferralAdapter on a real replica set', () => {
       ReferralProgramme.name,
       ReferralProgrammeSchema,
     );
-    for (const model of [visits, programmes] as Model<unknown>[]) {
+    claims = connection.model(ReferralClaim.name, ReferralClaimSchema);
+    for (const model of [visits, programmes, claims] as Model<unknown>[]) {
       await model.createCollection();
       await model.createIndexes();
     }
@@ -92,6 +99,16 @@ describeMongo('MongoReferralAdapter on a real replica set', () => {
       ReferralProgrammeSchema,
       'referralprogrammes_refused',
     );
+    await createFailingView(
+      connection,
+      'referralclaims',
+      'referralclaims_refused',
+    );
+    refusedClaims = connection.model(
+      'RefusedReferralClaim',
+      ReferralClaimSchema,
+      'referralclaims_refused',
+    );
   });
 
   afterAll(async () => {
@@ -100,19 +117,24 @@ describeMongo('MongoReferralAdapter on a real replica set', () => {
   });
 
   describeReferralPortContract('mongo', {
-    port: () => new MongoReferralAdapter(visits, programmes),
+    port: () => new MongoReferralAdapter(visits, programmes, claims),
     brokenPort: () =>
-      new MongoReferralAdapter(refusedVisits, refusedProgrammes),
+      new MongoReferralAdapter(refusedVisits, refusedProgrammes, refusedClaims),
     withoutProgramme: () => new MongoReferralAdapter(visits),
+    withoutClaims: () => new MongoReferralAdapter(visits, programmes),
     reset: async () => {
       await visits.collection.deleteMany({});
       await programmes.collection.deleteMany({});
+      await claims.collection.deleteMany({});
     },
     seedVisits: async (rows) => {
       await visits.collection.insertMany(rows);
     },
     seedProgrammes: async (rows) => {
       await programmes.collection.insertMany(rows);
+    },
+    seedClaims: async (rows) => {
+      await claims.collection.insertMany(rows);
     },
     storedVisits: async () =>
       (await visits.collection.find({}).sort({ _id: 1 }).toArray()).map(
@@ -300,6 +322,92 @@ describeMongo('MongoReferralAdapter on a real replica set', () => {
         limit: 0,
       },
     ]);
+  });
+
+  it('sends the claim and invitation reads the helpers and the service sent before the move (#6467 Part 5)', async () => {
+    const claimId = new Types.ObjectId('646704a00000000000000021');
+    const friend = new Types.ObjectId('646704a00000000000000400');
+    const inviter = new Types.ObjectId('646704a00000000000000500');
+    const seen: Record<string, unknown>[] = [];
+    const listen = (event: {
+      commandName: string;
+      command: Record<string, unknown>;
+    }) => {
+      if (event.commandName === 'find') {
+        const { find, filter, projection, sort, limit } = event.command;
+        seen.push(
+          Object.fromEntries(
+            Object.entries({
+              find,
+              filter: plain(filter),
+              projection,
+              // The driver sends a sort as a Map: kept as ordered pairs.
+              sort: sort instanceof Map ? [...sort] : sort,
+              limit,
+            }).filter(([, value]) => value !== undefined),
+          ),
+        );
+      }
+    };
+    const port = new MongoReferralAdapter(visits, programmes, claims);
+    connection.on('commandStarted', listen);
+    try {
+      await port.findConvertedInvitationVisits(10_000);
+      await port.findVisitsConvertedBy(friend);
+      await port.findClaimById(claimId);
+      await port.hasPendingClaimOn(friend);
+      await port.listReportsFiledBy(inviter, 50);
+      await port.listApprovedClaimsOn(friend);
+    } finally {
+      connection.off('commandStarted', listen);
+    }
+    expect(seen).toStrictEqual([
+      {
+        find: 'referralvisits',
+        filter: {
+          converted_user_id: { $ne: null },
+          referral_code: { $type: 'string', $gt: '' },
+        },
+        limit: 10_000,
+      },
+      { find: 'referralvisits', filter: { converted_user_id: friend } },
+      { find: 'referralclaims', filter: { _id: claimId }, limit: 1 },
+      {
+        find: 'referralclaims',
+        filter: { claimant_id: friend, status: 'pending' },
+        projection: { _id: 1 },
+        limit: 1,
+      },
+      {
+        find: 'referralclaims',
+        filter: {
+          inviter_id: inviter,
+          named_by: { $in: ['email', 'phone', 'user_id'] },
+        },
+        projection: { createdAt: 1, masked: 1, status: 1 },
+        sort: [['createdAt', -1]],
+        limit: 50,
+      },
+      {
+        find: 'referralclaims',
+        filter: { claimant_id: friend, status: 'approved' },
+        projection: { decided_by: 1, evidence: 1, inviter_id: 1, status: 1 },
+      },
+    ]);
+  });
+
+  it('reads claims from the collection the schema names, with the one-open-claim fence', async () => {
+    expect(claims.collection.name).toBe('referralclaims');
+    const indexes = await claims.collection.indexes();
+    expect(indexes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          key: { claimant_id: 1 },
+          unique: true,
+          partialFilterExpression: { status: 'pending' },
+        }),
+      ]),
+    );
   });
 
   it('stamps updatedAt on the rows a write changes and on no other', async () => {
