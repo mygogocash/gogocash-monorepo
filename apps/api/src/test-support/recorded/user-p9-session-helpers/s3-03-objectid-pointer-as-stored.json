@@ -1,0 +1,55 @@
+{
+  "call": {
+    "helper": "rawMergeLinkLoader",
+    "members": [
+      "CLOSED"
+    ],
+    "session": "none"
+  },
+  "output": {
+    "CLOSED": {
+      "answer": {
+        "_id": {
+          "$oid": "639909000000000000000003"
+        },
+        "merged_into_user_id": {
+          "$oid": "6399090000000000000000fa"
+        }
+      }
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "find",
+          "session": "implicit",
+          "body": {
+            "find": "users",
+            "filter": {
+              "_id": {
+                "$oid": "639909000000000000000003"
+              }
+            },
+            "projection": {
+              "_id": {
+                "$numberInt": "1"
+              },
+              "merged_into_user_id": {
+                "$numberInt": "1"
+              }
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        }
+      ],
+      "rows": {
+        "users": [],
+        "p9_rollback_markers": []
+      }
+    }
+  }
+}
