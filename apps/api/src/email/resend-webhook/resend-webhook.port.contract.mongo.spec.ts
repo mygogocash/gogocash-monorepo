@@ -8,6 +8,7 @@ import {
   OpsAlertDelivery,
   OpsAlertDeliverySchema,
 } from 'src/ops-alert/schemas/ops-alert-delivery.schema';
+import { User, UserSchema } from 'src/user/schemas/user.schema';
 import {
   localMongoDatabaseUri,
   optionalLocalMongoUri,
@@ -20,6 +21,7 @@ import {
 import { MongoResendWebhookAdapter } from './resend-webhook.mongo.adapter';
 import {
   describeResendWebhookLedgerContract,
+  describeResendWebhookMemberAddressContract,
   describeResendWebhookPortContract,
   type ContractIndex,
   type ContractLedger,
@@ -30,7 +32,8 @@ import {
 } from './schemas/resend-webhook-event.schema';
 
 /**
- * #6400 Part 3: the Resend webhook port on a REAL MongoDB replica set.
+ * #6400 Parts 3, 25a and 25b: the Resend webhook port on a REAL MongoDB
+ * replica set.
  * Skipped unless QA_LOCAL_MONGO_URI is a loopback URI (`npm run test:mongo`).
  * The models are built with `autoIndex: false, autoCreate: false`, as in the
  * app, so every index here is one the adapter's `ensureStorage` made.
@@ -47,9 +50,11 @@ describeLocalMongo(
     let inbox: Model<ResendWebhookEvent>;
     let notifications: Model<NotificationDelivery>;
     let opsAlerts: Model<OpsAlertDelivery>;
+    let users: Model<User>;
     let brokenInbox: Model<ResendWebhookEvent>;
     let brokenNotifications: Model<NotificationDelivery>;
     let brokenOpsAlerts: Model<OpsAlertDelivery>;
+    let brokenUsers: Model<User>;
 
     beforeAll(async () => {
       connection = await mongoose
@@ -70,8 +75,9 @@ describeLocalMongo(
         OpsAlertDelivery.name,
         OpsAlertDeliverySchema,
       ) as never;
-      for (const model of [inbox, notifications, opsAlerts]) {
-        await model.createCollection();
+      users = connection.model(User.name, UserSchema) as never;
+      for (const model of [inbox, notifications, opsAlerts, users]) {
+        await (model as Model<never>).createCollection();
       }
       const failing = async (model: Model<never>, suffix: string) => {
         await createFailingView(
@@ -96,6 +102,11 @@ describeLocalMongo(
         OpsAlertDeliverySchema,
         await failing(opsAlerts as never, 'failing'),
       ) as never;
+      brokenUsers = connection.model(
+        `${User.name}Failing`,
+        UserSchema,
+        await failing(users as never, 'failing'),
+      ) as never;
     });
 
     afterAll(async () => {
@@ -116,7 +127,7 @@ describeLocalMongo(
 
     describeResendWebhookPortContract('MongoDB', () => ({
       port: () =>
-        new MongoResendWebhookAdapter(inbox, notifications, opsAlerts),
+        new MongoResendWebhookAdapter(inbox, notifications, opsAlerts, users),
       reset: async () => {
         await inbox.deleteMany({});
         for (const model of [inbox, notifications, opsAlerts]) {
@@ -137,6 +148,7 @@ describeLocalMongo(
           brokenInbox,
           brokenNotifications,
           brokenOpsAlerts,
+          brokenUsers,
         ),
     }));
 
@@ -145,7 +157,7 @@ describeLocalMongo(
 
     describeResendWebhookLedgerContract('MongoDB', () => ({
       port: () =>
-        new MongoResendWebhookAdapter(inbox, notifications, opsAlerts),
+        new MongoResendWebhookAdapter(inbox, notifications, opsAlerts, users),
       reset: async () => {
         await notifications.collection.deleteMany({});
         await opsAlerts.collection.deleteMany({});
@@ -163,6 +175,29 @@ describeLocalMongo(
           brokenInbox,
           brokenNotifications,
           brokenOpsAlerts,
+          brokenUsers,
+        ),
+    }));
+
+    describeResendWebhookMemberAddressContract('MongoDB', () => ({
+      port: () =>
+        new MongoResendWebhookAdapter(inbox, notifications, opsAlerts, users),
+      reset: async () => {
+        await users.collection.deleteMany({});
+      },
+      storeMember: async (row) => {
+        await users.collection.insertOne({ ...row });
+      },
+      members: () =>
+        users.collection.find({}).sort({ _id: 1 }).toArray() as Promise<
+          Array<Record<string, unknown>>
+        >,
+      brokenPort: () =>
+        new MongoResendWebhookAdapter(
+          brokenInbox,
+          brokenNotifications,
+          brokenOpsAlerts,
+          brokenUsers,
         ),
     }));
 
@@ -170,6 +205,7 @@ describeLocalMongo(
       expect(inbox.collection.name).toBe('resend_webhook_events');
       expect(notifications.collection.name).toBe('notificationdeliveries');
       expect(opsAlerts.collection.name).toBe('opsalertdeliveries');
+      expect(users.collection.name).toBe('users');
     });
   },
 );

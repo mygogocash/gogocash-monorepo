@@ -1,0 +1,50 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw",
+    "headers": {
+      "idempotency-key": "k-230"
+    },
+    "body": {
+      "conversion_ids": [
+        1001,
+        1002
+      ],
+      "amount_net": 12.5,
+      "chain": 42220,
+      "currency": "USDT"
+    }
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "content-length": "159",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9f-Q0+CCxy/KI2wUoHUsP2NKQ1aMAE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 503,
+      "message": "Withdrawal settlement is temporarily paused. Please try again shortly.",
+      "timestamp": "2099-11-15T08:50:00.000Z",
+      "path": "/withdraw"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw -> 503: Withdrawal settlement is temporarily paused. Please try again shortly.",
+          "ServiceUnavailableException: Withdrawal settlement is temporarily paused. Please try again shortly."
+        ]
+      }
+    ],
+    "balanceGate": [],
+    "chain": [],
+    "outside": []
+  }
+}

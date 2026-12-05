@@ -6,17 +6,12 @@
     "unresolved": "A site where no model and no raw collection is visible in the transaction's work (the callback, a hook, or a function of the same file passed by name), nor, one step on, in a method or function of the same file that the work hands the session to. `sessionPassedTo` names real destinations only: a call that is given the session; a function passed as the work; `name (work passed in)` for work the enclosing function received as a parameter; and `callee (no session)` for a call the work makes when it never uses the session itself. In a `TransactionPort.run` callback a call on a port with the token is read through the same method of the port's MongoDB adapter (the one `*.mongo.adapter.ts` class that extends the port and imports it from the same file as the service); `Port.method (no adapter found)`, `Port.method (more than one adapter)` and `Port.method (no adapter method found)` say why one is not, and list no models. A receiver is read from its own class or function; one with no declaration there (a call result, an alias, a subclass type) is not followed."
   },
   "counts": {
-    "opening": 57,
-    "wrapper": 43,
+    "opening": 68,
+    "wrapper": 42,
     "wrapper-caller": 102,
-    "unresolved": 101
+    "unresolved": 116
   },
   "wrappers": [
-    {
-      "name": "withAdminRosterLock",
-      "file": "admin/admin.service.ts",
-      "reach": "private"
-    },
     {
       "name": "inOneUnit",
       "file": "admin/brand-grouping/brand-grouping.service.ts",
@@ -280,17 +275,23 @@
       "unresolved": true
     },
     {
-      "kind": "wrapper-caller",
+      "kind": "opening",
       "file": "admin/admin.service.ts",
       "enclosing": "AdminService.update",
-      "via": "withAdminRosterLock",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
-        "userAdminModel"
+        "userAdmin"
       ],
-      "collections": [],
+      "collections": [
+        "(dynamic)"
+      ],
       "sessionPassedTo": [
-        "this.adminActivity.appendRequired",
+        "AdminAccountsPort.countAdminsWithRole",
+        "AdminAccountsPort.findRosterAccount",
+        "AdminAccountsPort.takeRosterLock",
+        "AdminAccountsPort.updateRosterAccount",
+        "this.appendActivityInRun",
         "this.assertAnotherSuperadminExists"
       ],
       "unresolved": false
@@ -318,33 +319,24 @@
       "unresolved": false
     },
     {
-      "kind": "wrapper-caller",
+      "kind": "opening",
       "file": "admin/admin.service.ts",
       "enclosing": "AdminService.remove",
-      "via": "withAdminRosterLock",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
-        "userAdminModel"
+        "userAdmin"
       ],
-      "collections": [],
-      "sessionPassedTo": [
-        "this.adminActivity.appendRequired",
-        "this.assertAnotherSuperadminExists"
-      ],
-      "unresolved": false
-    },
-    {
-      "kind": "wrapper",
-      "file": "admin/admin.service.ts",
-      "enclosing": "AdminService.withAdminRosterLock",
-      "via": "withTransaction",
-      "ordinal": 1,
-      "models": [],
       "collections": [
         "(dynamic)"
       ],
       "sessionPassedTo": [
-        "work"
+        "AdminAccountsPort.countAdminsWithRole",
+        "AdminAccountsPort.deleteRosterAccount",
+        "AdminAccountsPort.findRosterAccount",
+        "AdminAccountsPort.takeRosterLock",
+        "this.appendActivityInRun",
+        "this.assertAnotherSuperadminExists"
       ],
       "unresolved": false
     },
@@ -1688,6 +1680,32 @@
       "unresolved": false
     },
     {
+      "kind": "wrapper-caller",
+      "file": "catalog/catalog-product-writes.port.contract.ts",
+      "enclosing": "describeCatalogProductWritesPortContract",
+      "via": "(session work) h.inTransaction",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "port().create"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "catalog/catalog-product-writes.port.contract.ts",
+      "enclosing": "describeCatalogProductWritesPortContract",
+      "via": "(session work) h.inTransaction",
+      "ordinal": 2,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "port().create"
+      ],
+      "unresolved": true
+    },
+    {
       "kind": "opening",
       "file": "catalog/commerce.service.ts",
       "enclosing": "CommerceService.commitAdminStatusChange",
@@ -1980,48 +1998,40 @@
       "kind": "wrapper-caller",
       "file": "involve/involve.service.ts",
       "enclosing": "InvolveService.findAll > enforced",
-      "via": "withIntegrityMutation",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 1,
-      "models": [
-        "feeRateModel",
-        "offerModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
         "this.persistInvolveCommercialData"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
       "file": "involve/involve.service.ts",
       "enclosing": "InvolveService.importOfferFromFeed > enforced",
-      "via": "withIntegrityMutation",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 1,
-      "models": [
-        "offerModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "insert"
+        "this.catalogueSync.insertImportedOffer"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
       "file": "involve/involve.service.ts",
       "enclosing": "InvolveService.syncRecentlyUpdatedOffers > enforced",
-      "via": "withIntegrityMutation",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 1,
-      "models": [
-        "feeRateModel",
-        "offerModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
         "this.persistInvolveCommercialData"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper",
@@ -2338,14 +2348,13 @@
       "enclosing": "QuestMediaWriteService.execute",
       "via": "(session work) input.commitFence",
       "ordinal": 1,
-      "models": [
-        "questModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
+        "mongoTokenFor",
         "this.commitQuest"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "opening",
@@ -3012,6 +3021,126 @@
     },
     {
       "kind": "opening",
+      "file": "quest-provisional-score/quest-provisional-score.operator.port.contract.ts",
+      "enclosing": "describeOperatorEvidenceContract",
+      "via": "store.transaction",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "port.insertLegacyCanarySeed"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "opening",
+      "file": "quest-provisional-score/quest-provisional-score.operator.port.contract.ts",
+      "enclosing": "describeOperatorEvidenceContract",
+      "via": "store.transaction",
+      "ordinal": 2,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "expect",
+        "port.insertLegacyCanarySeed",
+        "port.readScoreStateActivity",
+        "port.readScoreStateSourceHashes"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "opening",
+      "file": "quest-provisional-score/quest-provisional-score.operator.port.contract.ts",
+      "enclosing": "describeOperatorEvidenceContract",
+      "via": "store.transaction",
+      "ordinal": 3,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "port.insertLegacyCanarySeed"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "opening",
+      "file": "quest-provisional-score/quest-provisional-score.operator.port.contract.ts",
+      "enclosing": "describeOperatorEvidenceContract",
+      "via": "store.transaction",
+      "ordinal": 4,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "port.insertLegacyCanarySeed"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "opening",
+      "file": "quest-provisional-score/quest-provisional-score.operator.port.contract.ts",
+      "enclosing": "describeOperatorEvidenceContract",
+      "via": "store.transaction",
+      "ordinal": 5,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "port.insertLegacyCanarySeed"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "opening",
+      "file": "quest-provisional-score/quest-provisional-score.operator.port.contract.ts",
+      "enclosing": "describeOperatorEvidenceContract",
+      "via": "store.transaction",
+      "ordinal": 6,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "port.insertLegacyCanarySeed"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "opening",
+      "file": "quest-provisional-score/quest-provisional-score.operator.port.contract.ts",
+      "enclosing": "describeOperatorEvidenceContract",
+      "via": "store.transaction",
+      "ordinal": 7,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "port.insertLegacyCanarySeed"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "opening",
+      "file": "quest-provisional-score/quest-provisional-score.operator.port.contract.ts",
+      "enclosing": "describeOperatorEvidenceContract",
+      "via": "store.transaction",
+      "ordinal": 8,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "port.insertLegacyCanarySeed"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "opening",
+      "file": "quest-provisional-score/quest-provisional-score.operator.port.contract.ts",
+      "enclosing": "describeOperatorEvidenceContract",
+      "via": "store.transaction",
+      "ordinal": 9,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "broken.insertLegacyCanarySeed"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "opening",
       "file": "quest-provisional-score/quest-provisional-score.service.ts",
       "enclosing": "QuestProvisionalScoreService.refreshPointDerivedProjection",
       "via": "TransactionPort.run",
@@ -3108,13 +3237,15 @@
       "kind": "opening",
       "file": "quest-task-engine/quest-outbox-consumer.service.ts",
       "enclosing": "QuestOutboxConsumerService.drainOne",
-      "via": "withTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
-        "outboxModel"
+        "outbox"
       ],
       "collections": [],
       "sessionPassedTo": [
+        "QuestOutboxDrainPort.complete",
+        "QuestOutboxDrainPort.findOwned",
         "this.progress.applyOutboxInSession"
       ],
       "unresolved": false
