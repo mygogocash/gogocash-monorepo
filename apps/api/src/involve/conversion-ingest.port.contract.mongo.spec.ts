@@ -34,7 +34,7 @@ import {
   describeConversionIngestPortContract,
   type ConversionIngestContractHarness,
 } from './conversion-ingest.port.contract';
-import { stampProviderShop } from './involve-shopee-shop';
+import { providerShopFieldsOf } from './involve-shopee-shop';
 import { Deeplink, DeeplinkSchema } from './schemas/deeplink.schema';
 
 /**
@@ -56,6 +56,38 @@ const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 const describeLocalMongo = baseMongoUri ? describe : describe.skip;
 
 type Row = Record<string, unknown>;
+
+/**
+ * `stampProviderShop` from `involve-shopee-shop.ts` as it was on main at
+ * be812af79, before #6398 Part 10a moved its write into the adapter: the old
+ * side of the same-commands cases below.
+ */
+async function stampProviderShopAsOnMain(
+  conversionModel: {
+    updateOne: (
+      filter: Row,
+      update: Row,
+      options: { timestamps: false },
+    ) => PromiseLike<unknown>;
+  },
+  conversion: Row,
+): Promise<'skipped' | 'stamped' | 'already_set'> {
+  const fields = providerShopFieldsOf(conversion);
+  const conversionId = conversion.conversion_id;
+  if (!fields || conversionId === undefined || conversionId === null) {
+    return 'skipped';
+  }
+  const result = (await conversionModel.updateOne(
+    {
+      conversion_id: conversionId,
+      source: { $in: ['involve', null] },
+      provider_shop_id: null,
+    },
+    { $set: fields },
+    { timestamps: false },
+  )) as { modifiedCount?: number } | null;
+  return (result?.modifiedCount ?? 0) > 0 ? 'stamped' : 'already_set';
+}
 
 const FAILING_ROWS = 'conversion_ingest_failing_rows';
 const FAILING_OFFERS = 'conversion_ingest_failing_offers';
@@ -1196,7 +1228,9 @@ describeLocalMongo(
     // :3397, stampUpsizeSnapshot :3910, stampPurchaseTerms :3782,
     // stampProviderShopFields :3937, lockCashback :3844 with no session,
     // judgePartnerReversal :3469 with no session), on the same models and the
-    // same stored rows. The adapter must send the same commands, byte for
+    // same stored rows. The shop stamp's helper left `involve-shopee-shop.ts`
+    // in #6398 Part 10a; its old call is that helper's body as it was on main
+    // at be812af79 (`stampProviderShopAsOnMain` below). The adapter must send the same commands, byte for
     // byte, answer the same and leave the same rows, and none of them may run
     // in a transaction.
     describe('the helper-wrapped writes and the legacy upsert, on MongoDB (Part 9)', () => {
@@ -1583,7 +1617,7 @@ describeLocalMongo(
           name: 'stampProviderShop, a stamp',
           rows: [order()],
           old: () =>
-            stampProviderShop(models().conversionModel as never, { ...shop }),
+            stampProviderShopAsOnMain(models().conversionModel, { ...shop }),
           moved: () => adapter.stampProviderShop({ ...shop }),
           writes: ['update'],
         },
@@ -1591,7 +1625,7 @@ describeLocalMongo(
           name: 'stampProviderShop, a shop already stamped',
           rows: [order({ provider_shop_id: '555' })],
           old: () =>
-            stampProviderShop(models().conversionModel as never, { ...shop }),
+            stampProviderShopAsOnMain(models().conversionModel, { ...shop }),
           moved: () => adapter.stampProviderShop({ ...shop }),
           writes: ['update'],
         },

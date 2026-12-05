@@ -1,14 +1,14 @@
 {
-  "file": "tasks/legacy-purchase-writer.ts",
+  "file": "tasks/legacy-purchase.mongo.adapter.ts",
   "module": "tasks",
-  "calls": 8,
+  "calls": 6,
   "inTransaction": 0,
-  "moved": false,
+  "moved": true,
   "locked": false,
   "models": [
     {
       "model": "conversionModel",
-      "calls": 7,
+      "calls": 5,
       "passingSession": 0
     },
     {

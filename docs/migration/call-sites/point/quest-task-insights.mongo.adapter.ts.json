@@ -1,19 +1,19 @@
 {
-  "file": "point/quest-task-catalog.service.ts",
+  "file": "point/quest-task-insights.mongo.adapter.ts",
   "module": "point",
-  "calls": 5,
+  "calls": 2,
   "inTransaction": 0,
-  "moved": false,
+  "moved": true,
   "locked": true,
   "models": [
     {
       "model": "Quest",
-      "calls": 3,
+      "calls": 1,
       "passingSession": 0
     },
     {
-      "model": "Offer",
-      "calls": 2,
+      "model": "QuestTaskActivity",
+      "calls": 1,
       "passingSession": 0
     }
   ]

@@ -50,6 +50,7 @@ import {
   QuestMediaCleanup,
   QuestMediaCleanupSchema,
 } from './schemas/quest-media-cleanup.schema';
+import { QUEST_MEDIA_WRITE_PORT_PROVIDER } from './quest-media-write.mongo.adapter';
 import { QuestMediaWriteService } from './quest-media-write.service';
 import { QuestMediaCleanupService } from './quest-media-cleanup.service';
 import { QUEST_MEDIA_CLEANUP_PORT_PROVIDER } from './quest-media-cleanup.mongo.adapter';
@@ -59,6 +60,7 @@ import {
   MembershipTier,
   MembershipTierSchema,
 } from 'src/admin/membership/schemas/membership-tier.schema';
+import { QUEST_TASK_CATALOG_PORT_PROVIDER } from './quest-task-catalog.mongo.adapter';
 import { QuestTaskCatalogService } from './quest-task-catalog.service';
 import { QuestEconomicMutationPolicy } from './quest-economic-mutation-policy.service';
 import { QuestRevisionService } from './quest-revision.service';
@@ -71,6 +73,7 @@ import {
   QuestTaskActivity,
   QuestTaskActivitySchema,
 } from './schemas/quest-task-activity.schema';
+import { QUEST_TASK_INSIGHTS_PORT_PROVIDER } from './quest-task-insights.mongo.adapter';
 import { QuestTaskInsightsService } from './quest-task-insights.service';
 import { QUEST_BRAND_POPULARITY_PORT_PROVIDER } from './quest-brand-popularity.mongo.adapter';
 import { QUEST_TASK_ACTIVITY_PORT_PROVIDER } from './quest-task-activity.mongo.adapter';
@@ -159,16 +162,19 @@ import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
     AdminPointGrantScheduleCron,
     JwtService,
     QuestMediaWriteService,
+    QUEST_MEDIA_WRITE_PORT_PROVIDER,
     QuestMediaCleanupService,
     // #6403 Part 12a: the media clean-up journal reads and writes only
     // through this port. The service requires it; the wiring spec pins it.
     QUEST_MEDIA_CLEANUP_PORT_PROVIDER,
     QuestMediaQaService,
     QuestTaskCatalogService,
+    QUEST_TASK_CATALOG_PORT_PROVIDER,
     QuestEconomicMutationPolicy,
     QuestRevisionPreflightService,
     QuestRevisionService,
     QuestTaskInsightsService,
+    QUEST_TASK_INSIGHTS_PORT_PROVIDER,
     // #6403 Part 2a: the catalogue's brand ranking and the insights roll-up
     // read through these ports. The ranking port is injected @Optional(), so
     // quest-task-aggregations.wiring.spec pins that it is listed here.
