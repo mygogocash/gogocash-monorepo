@@ -426,21 +426,23 @@ export function describeAdminMoneyOperationsPortContract(
 
     describe('pushRunProgress', () => {
       it('appends entries to its own run in order, and changes nothing else', async () => {
+        // The target is the second stored run, so a write that loses its
+        // request-id filter lands on the first run and is seen.
         await harness.seedRuns([
-          storedRun(1, 'k1', 'involve-ids:1', 'running'),
-          storedRun(2, 'k2', 'involve-ids:2', 'running', {
+          storedRun(1, 'k1', 'involve-ids:1', 'running', {
             progress: [{ conversion_id: '9' }],
           }),
+          storedRun(2, 'k2', 'involve-ids:2', 'running'),
         ]);
-        await port.pushRunProgress('k1', { conversion_id: '1', after: 'a' });
-        await port.pushRunProgress('k1', { conversion_id: '2', after: 'b' });
+        await port.pushRunProgress('k2', { conversion_id: '1', after: 'a' });
+        await port.pushRunProgress('k2', { conversion_id: '2', after: 'b' });
         const [first, second] = await harness.storedRuns();
-        expect(first.progress).toEqual([
+        expect(second.progress).toEqual([
           { conversion_id: '1', after: 'a' },
           { conversion_id: '2', after: 'b' },
         ]);
-        expect(first.status).toBe('running');
-        expect(second.progress).toEqual([{ conversion_id: '9' }]);
+        expect(second.status).toBe('running');
+        expect(first.progress).toEqual([{ conversion_id: '9' }]);
       });
 
       it('writes nothing for a request id it does not hold', async () => {
