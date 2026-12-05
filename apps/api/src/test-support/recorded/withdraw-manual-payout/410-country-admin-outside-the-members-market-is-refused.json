@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/withdraw/64053b000000000000000028/approve"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "167",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a7-kTJWsuEcfnwRauM+4mN6Ni9jlqE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This record is outside your assigned markets.",
+      "timestamp": "2099-11-15T11:50:00.000Z",
+      "path": "/withdraw/64053b000000000000000028/approve"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64053a000000000000000078\"}},\"projection\":{\"market\":1,\"email\":1},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$oid\":\"64053b000000000000000028\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /withdraw/64053b000000000000000028/approve -> 403: This record is outside your assigned markets.",
+          "ForbiddenException: This record is outside your assigned markets."
+        ]
+      }
+    ],
+    "balanceGate": [],
+    "receipts": [],
+    "outside": []
+  }
+}

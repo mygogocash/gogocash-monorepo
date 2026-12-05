@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/withdraw/64053b00000000000000001e/approve"
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "content-length": "192",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c0-W5lzutx4KUeQVVkyjGYZPZ7lu1g\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 503,
+      "message": "Withdrawal settlement is temporarily paused. Please try again shortly.",
+      "timestamp": "2099-11-15T11:58:00.000Z",
+      "path": "/withdraw/64053b00000000000000001e/approve"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /withdraw/64053b00000000000000001e/approve -> 503: Withdrawal settlement is temporarily paused. Please try again shortly.",
+          "ServiceUnavailableException: Withdrawal settlement is temporarily paused. Please try again shortly."
+        ]
+      }
+    ],
+    "balanceGate": [],
+    "receipts": [],
+    "outside": []
+  }
+}
