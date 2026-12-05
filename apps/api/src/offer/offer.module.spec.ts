@@ -5,7 +5,8 @@ import { Test } from '@nestjs/testing';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
-import { Brand } from 'src/brand/schemas/brand.schema';
+import { BrandReadModule } from 'src/brand/brand-read.module';
+import { BrandReadPort } from 'src/brand/brand-read.port';
 import {
   BRAND_NAME_LOOKUP_PORT_PROVIDER,
   MongoBrandNameLookupAdapter,
@@ -60,13 +61,19 @@ describe('OfferModule data-access ports (#6463 Part 5)', () => {
     });
   });
 
-  it('resolves each port from the Offer and Brand models the module holds', async () => {
+  it('imports the module that exports BrandReadPort', () => {
+    expect(Reflect.getMetadata(MODULE_METADATA.IMPORTS, OfferModule)).toContain(
+      BrandReadModule,
+    );
+  });
+
+  it('resolves each port from the Offer model and the Brand read port', async () => {
     const moduleRef = await Test.createTestingModule({
       providers: [
         OFFER_CASHBACK_ALLOWED_PORT_PROVIDER,
         BRAND_NAME_LOOKUP_PORT_PROVIDER,
         { provide: getModelToken(Offer.name), useValue: {} },
-        { provide: getModelToken(Brand.name), useValue: {} },
+        { provide: BrandReadPort, useValue: {} },
       ],
     }).compile();
 

@@ -53,8 +53,7 @@ suite('Brand coupon save races (#3960)', () => {
     );
     await coupon.createCollection();
     await act.createCollection();
-    const positional = Array.from({ length: 23 }, () => ({}) as never);
-    positional[5] = coupon as never;
+    const positional = Array.from({ length: 6 }, () => ({}) as never);
     offers = new (
       OfferService as unknown as new (...args: never[]) => OfferService
     )(...positional);

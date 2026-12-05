@@ -1,13 +1,12 @@
-import { Injectable, type Provider } from '@nestjs/common';
+import { Inject, Injectable, type Provider } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { Model } from 'mongoose';
 
 import { FeaturedSearchTerm } from 'src/admin/search/schemas/featured-term.schema';
 import { SearchBlacklist } from 'src/admin/search/schemas/blacklist.schema';
 import { SearchBoostRule } from 'src/admin/search/schemas/boost-rule.schema';
-import { Brand } from 'src/brand/schemas/brand.schema';
+import { BrandReadPort } from 'src/brand/brand-read.port';
 
-import { MARKET_DEDUPE_BRAND_SELECT } from './offer-market-dedupe';
 import { plainRows } from './offer-plain-rows';
 import {
   OfferSearchCatalogueReadPort,
@@ -24,9 +23,8 @@ import {
  * and `lean` read, and no `.exec()` (the service awaited the query). A store
  * error is rethrown.
  *
- * The three search collections belong to the admin search module (#6402) and
- * Brand to #6464; this adapter is the offer module's named exception for
- * them.
+ * The three search collections belong to admin search (#6402). Brand reads
+ * delegate to BrandReadPort (#6464 Part 21).
  */
 @Injectable()
 export class MongoOfferSearchCatalogueReadAdapter extends OfferSearchCatalogueReadPort {
@@ -37,7 +35,8 @@ export class MongoOfferSearchCatalogueReadAdapter extends OfferSearchCatalogueRe
     private readonly searchBoostModel: Model<SearchBoostRule>,
     @InjectModel(FeaturedSearchTerm.name)
     private readonly featuredSearchModel: Model<FeaturedSearchTerm>,
-    @InjectModel(Brand.name) private readonly brandModel: Model<Brand>,
+    @Inject(BrandReadPort)
+    private readonly brandRead: Pick<BrandReadPort, 'findMarketDedupeBrands'>,
   ) {
     super();
   }
@@ -74,11 +73,9 @@ export class MongoOfferSearchCatalogueReadAdapter extends OfferSearchCatalogueRe
   async findMarketDedupeBrands(
     brandIds: readonly string[],
   ): Promise<MarketDedupeBrandRow[]> {
-    const rows = await this.brandModel
-      .find({ _id: { $in: [...brandIds] }, disabled: { $ne: true } } as never)
-      .select(MARKET_DEDUPE_BRAND_SELECT)
-      .lean();
-    return plainRows(rows) as MarketDedupeBrandRow[];
+    return (await this.brandRead.findMarketDedupeBrands(
+      brandIds,
+    )) as MarketDedupeBrandRow[];
   }
 }
 
