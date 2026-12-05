@@ -80,7 +80,7 @@ import {
     CATALOG_BANNERS_PORT_PROVIDER,
     CATALOG_PRODUCTS_PORT_PROVIDER,
     // #6464 Part K5: the shop save writes the brand through BrandWritePort,
-    // over the Brand model registered below.
+    // over the Brand model registered in the imports above.
     BRAND_WRITE_PORT_PROVIDER,
     CommerceService,
     CatalogMediaService,
