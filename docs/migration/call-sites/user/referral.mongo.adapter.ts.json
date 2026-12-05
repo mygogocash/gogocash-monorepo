@@ -1,0 +1,20 @@
+{
+  "file": "user/referral.mongo.adapter.ts",
+  "module": "user",
+  "calls": 4,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": true,
+  "models": [
+    {
+      "model": "ReferralVisit",
+      "calls": 3,
+      "passingSession": 0
+    },
+    {
+      "model": "ReferralProgramme",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

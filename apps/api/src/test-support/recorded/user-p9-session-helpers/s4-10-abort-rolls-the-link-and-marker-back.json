@@ -1,0 +1,89 @@
+{
+  "call": {
+    "helper": "writeAdjudicatedLink",
+    "member": "L_NONE",
+    "account": "ACCOUNT_B",
+    "transactionWrote": {
+      "marker": true
+    },
+    "calls": [
+      "transaction session",
+      "abort"
+    ]
+  },
+  "output": {
+    "answer": "linked"
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "update",
+          "session": "caller",
+          "body": {
+            "update": "users",
+            "updates": [
+              {
+                "q": {
+                  "$or": [
+                    {
+                      "mycashback_linked_ids": null
+                    },
+                    {
+                      "mycashback_linked_ids": {
+                        "$size": {
+                          "$numberInt": "0"
+                        }
+                      }
+                    }
+                  ],
+                  "_id": {
+                    "$oid": "639909000000000000000028"
+                  },
+                  "anonymized_at": null,
+                  "deletion_requested_at": null
+                },
+                "u": {
+                  "$set": {
+                    "mycashback_linked_ids": [
+                      {
+                        "$oid": "639909000000000000000033"
+                      }
+                    ],
+                    "mycashback_linked_at": {
+                      "$date": {
+                        "$numberLong": "1796446800000"
+                      }
+                    },
+                    "mycashback_linked_by": "admin:p9-recorder",
+                    "updatedAt": {
+                      "$date": {
+                        "$numberLong": "1796446800000"
+                      }
+                    }
+                  }
+                }
+              }
+            ],
+            "ordered": true,
+            "autocommit": false
+          }
+        },
+        {
+          "command": "abortTransaction",
+          "session": "caller",
+          "body": {
+            "abortTransaction": {
+              "$numberInt": "1"
+            },
+            "autocommit": false
+          }
+        }
+      ],
+      "rows": {
+        "users": [],
+        "p9_rollback_markers": []
+      }
+    }
+  }
+}

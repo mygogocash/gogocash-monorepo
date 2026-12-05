@@ -1,0 +1,55 @@
+{
+  "call": {
+    "method": "getQuestReferralEarnings",
+    "questId": "000000000000000000000001",
+    "access": "country TH"
+  },
+  "output": {
+    "threw": {
+      "name": "ForbiddenException",
+      "status": 403,
+      "response": {
+        "message": "This record is outside your assigned markets.",
+        "error": "Forbidden",
+        "statusCode": 403
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "000000000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "000000000000000000000031"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "countries_iso": 1,
+          "countries": 1
+        }
+      }
+    ],
+    "rows": {},
+    "startLineReads": 0
+  }
+}

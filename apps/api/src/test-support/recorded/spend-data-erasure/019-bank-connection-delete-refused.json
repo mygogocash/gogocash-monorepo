@@ -1,0 +1,532 @@
+{
+  "call": {
+    "method": "purgeForUser",
+    "userId": "6404a7000000000000000020"
+  },
+  "output": {
+    "rejected": {
+      "name": "MongoServerError",
+      "code": 166,
+      "message": "Namespace <db>.spend_bank_connections_read_only is a view, not a collection"
+    }
+  },
+  "effects": {
+    "spend_import_jobs": [
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "6404a700000000000000100a"
+          },
+          "user_id": {
+            "$oid": "6404a7000000000000000020"
+          },
+          "mapper": "spendee",
+          "import_hash": "fx-hash-10",
+          "status": "running",
+          "error_code": null,
+          "parsed_sum_minor": 12050,
+          "file_sum_minor": 12050,
+          "row_ok": 1,
+          "row_reject": 0,
+          "started_at": {
+            "$date": "2099-01-05T00:00:00.000Z"
+          },
+          "attempts": 1,
+          "finished_at": null,
+          "payload": "ZGF0ZSxhbW91bnQKMjA5OS0wMS0wNCwxMAo=",
+          "filename": "fx-10.csv",
+          "createdAt": {
+            "$date": "2099-01-05T00:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-01-05T00:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "6404a700000000000000100b"
+          },
+          "user_id": {
+            "$oid": "6404a7000000000000000020"
+          },
+          "mapper": "spendee",
+          "import_hash": "fx-hash-11",
+          "status": "succeeded",
+          "error_code": null,
+          "parsed_sum_minor": 12050,
+          "file_sum_minor": 12050,
+          "row_ok": 1,
+          "row_reject": 0,
+          "started_at": {
+            "$date": "2099-01-05T00:00:00.000Z"
+          },
+          "attempts": 1,
+          "finished_at": {
+            "$date": "2099-01-05T00:00:00.000Z"
+          },
+          "payload": null,
+          "filename": "fx-11.csv",
+          "createdAt": {
+            "$date": "2099-01-05T00:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-01-05T00:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "6404a700000000000000100c"
+          },
+          "user_id": {
+            "$oid": "6404a7000000000000000020"
+          },
+          "mapper": "spendee",
+          "import_hash": "fx-hash-12",
+          "status": "failed",
+          "error_code": "PARSE_ABORTED",
+          "parsed_sum_minor": 12050,
+          "file_sum_minor": 12050,
+          "row_ok": 1,
+          "row_reject": 0,
+          "started_at": {
+            "$date": "2099-01-05T00:00:00.000Z"
+          },
+          "attempts": 1,
+          "finished_at": {
+            "$date": "2099-01-05T00:00:00.000Z"
+          },
+          "payload": null,
+          "filename": "fx-12.csv",
+          "createdAt": {
+            "$date": "2099-01-05T00:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-01-05T00:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "spend_txs": [
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "6404a700000000000000200a"
+          },
+          "user_id": {
+            "$oid": "6404a7000000000000000020"
+          },
+          "wallet_id": {
+            "$oid": "6404a700000000000000300a"
+          },
+          "category_id": {
+            "$oid": "6404a700000000000000400a"
+          },
+          "type": "expense",
+          "amount_minor": 12060,
+          "occurred_on": "2099-01-04",
+          "note": "",
+          "merchant": "Fx merchant 10",
+          "external_ref": "",
+          "tags": [],
+          "source": "manual",
+          "import_id": null,
+          "fingerprint": "fx-fp-10",
+          "createdAt": {
+            "$date": "2099-01-05T00:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-01-05T00:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "6404a700000000000000200b"
+          },
+          "user_id": {
+            "$oid": "6404a7000000000000000020"
+          },
+          "wallet_id": {
+            "$oid": "6404a700000000000000300b"
+          },
+          "category_id": {
+            "$oid": "6404a700000000000000400b"
+          },
+          "type": "expense",
+          "amount_minor": 12061,
+          "occurred_on": "2099-01-04",
+          "note": "",
+          "merchant": "Fx merchant 11",
+          "external_ref": "",
+          "tags": [],
+          "source": "manual",
+          "import_id": null,
+          "fingerprint": "fx-fp-11",
+          "createdAt": {
+            "$date": "2099-01-05T00:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-01-05T00:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "spend_wallets": [
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "6404a700000000000000300a"
+          },
+          "user_id": {
+            "$oid": "6404a7000000000000000020"
+          },
+          "name": "Fx wallet 10",
+          "kind": "cash",
+          "currency": "THB",
+          "source": "manual",
+          "import_id": null,
+          "createdAt": {
+            "$date": "2099-01-05T00:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-01-05T00:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "spend_categories": [
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "6404a700000000000000400a"
+          },
+          "user_id": {
+            "$oid": "6404a7000000000000000020"
+          },
+          "name": "Fx category 10",
+          "type": "expense",
+          "source": "manual",
+          "createdAt": {
+            "$date": "2099-01-05T00:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-01-05T00:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "spend_bank_connections": [],
+    "calls": [
+      {
+        "method": "isConfigured",
+        "commandsStartedBefore": 0
+      },
+      {
+        "method": "deleteCustomer",
+        "customerId": "fx-cus-01",
+        "commandsStartedBefore": 1
+      },
+      {
+        "method": "deleteCustomer",
+        "customerId": "fx-cus-02",
+        "commandsStartedBefore": 1
+      }
+    ],
+    "logs": [],
+    "commands": [
+      {
+        "concurrent": [
+          {
+            "op": "find",
+            "collection": "spend_bank_connections_read_only",
+            "arguments": [
+              [
+                "filter",
+                [
+                  [
+                    "user_id",
+                    {
+                      "$oid": "6404a7000000000000000020"
+                    }
+                  ]
+                ]
+              ],
+              [
+                "projection",
+                [
+                  [
+                    "saltedge_customer_id",
+                    1
+                  ]
+                ]
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "concurrent": [
+          {
+            "op": "update",
+            "collection": "spend_import_jobs",
+            "arguments": [
+              [
+                "updates",
+                [
+                  [
+                    [
+                      "q",
+                      [
+                        [
+                          "user_id",
+                          {
+                            "$oid": "6404a7000000000000000020"
+                          }
+                        ],
+                        [
+                          "status",
+                          [
+                            [
+                              "$in",
+                              [
+                                "queued",
+                                "running"
+                              ]
+                            ]
+                          ]
+                        ]
+                      ]
+                    ],
+                    [
+                      "u",
+                      [
+                        [
+                          "$unset",
+                          [
+                            [
+                              "payload",
+                              1
+                            ]
+                          ]
+                        ],
+                        [
+                          "$set",
+                          [
+                            [
+                              "status",
+                              "failed"
+                            ],
+                            [
+                              "error_code",
+                              "ACCOUNT_DELETED"
+                            ],
+                            [
+                              "finished_at",
+                              {
+                                "$date": "2099-03-10T03:19:00.000Z"
+                              }
+                            ],
+                            [
+                              "updatedAt",
+                              {
+                                "$date": "2099-03-10T03:19:00.000Z"
+                              }
+                            ]
+                          ]
+                        ]
+                      ]
+                    ],
+                    [
+                      "multi",
+                      true
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "ordered",
+                true
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "concurrent": [
+          {
+            "op": "delete",
+            "collection": "spend_bank_connections_read_only",
+            "arguments": [
+              [
+                "deletes",
+                [
+                  [
+                    [
+                      "q",
+                      [
+                        [
+                          "user_id",
+                          {
+                            "$oid": "6404a7000000000000000020"
+                          }
+                        ]
+                      ]
+                    ],
+                    [
+                      "limit",
+                      0
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "ordered",
+                true
+              ]
+            ]
+          },
+          {
+            "op": "delete",
+            "collection": "spend_categories",
+            "arguments": [
+              [
+                "deletes",
+                [
+                  [
+                    [
+                      "q",
+                      [
+                        [
+                          "user_id",
+                          {
+                            "$oid": "6404a7000000000000000020"
+                          }
+                        ]
+                      ]
+                    ],
+                    [
+                      "limit",
+                      0
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "ordered",
+                true
+              ]
+            ]
+          },
+          {
+            "op": "delete",
+            "collection": "spend_import_jobs",
+            "arguments": [
+              [
+                "deletes",
+                [
+                  [
+                    [
+                      "q",
+                      [
+                        [
+                          "user_id",
+                          {
+                            "$oid": "6404a7000000000000000020"
+                          }
+                        ]
+                      ]
+                    ],
+                    [
+                      "limit",
+                      0
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "ordered",
+                true
+              ]
+            ]
+          },
+          {
+            "op": "delete",
+            "collection": "spend_txs",
+            "arguments": [
+              [
+                "deletes",
+                [
+                  [
+                    [
+                      "q",
+                      [
+                        [
+                          "user_id",
+                          {
+                            "$oid": "6404a7000000000000000020"
+                          }
+                        ]
+                      ]
+                    ],
+                    [
+                      "limit",
+                      0
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "ordered",
+                true
+              ]
+            ]
+          },
+          {
+            "op": "delete",
+            "collection": "spend_wallets",
+            "arguments": [
+              [
+                "deletes",
+                [
+                  [
+                    [
+                      "q",
+                      [
+                        [
+                          "user_id",
+                          {
+                            "$oid": "6404a7000000000000000020"
+                          }
+                        ]
+                      ]
+                    ],
+                    [
+                      "limit",
+                      0
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "ordered",
+                true
+              ]
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

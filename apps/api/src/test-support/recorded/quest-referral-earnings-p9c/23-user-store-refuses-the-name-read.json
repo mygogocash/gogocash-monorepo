@@ -1,0 +1,115 @@
+{
+  "call": {
+    "method": "getQuestReferralEarnings",
+    "questId": "000000000000000000000001",
+    "store": "users refuse reads"
+  },
+  "output": {
+    "threw": {
+      "name": "MongoServerError",
+      "code": 2,
+      "codeName": "BadValue",
+      "message": "Failed to optimize pipeline :: caused by :: can't $divide by zero"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "000000000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "000000000000000000000028"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "countries_iso": 1,
+          "countries": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "quest_task_progress",
+        "filter": {
+          "quest_id": {
+            "$oid": "000000000000000000000001"
+          },
+          "task_type": "friend_referral"
+        },
+        "limit": 5001,
+        "sort": null,
+        "projection": {
+          "beneficiary_user_id": 1,
+          "referee_user_id": 1,
+          "progress_scope_key": 1,
+          "active_award": 1,
+          "award_epoch": 1,
+          "cap_reason": 1,
+          "active_awarded_points": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "00000000000000000000000a"
+              },
+              {
+                "$oid": "000000000000000000000014"
+              },
+              {
+                "$oid": "000000000000000000000015"
+              },
+              {
+                "$oid": "00000000000000000000000b"
+              },
+              {
+                "$oid": "000000000000000000000016"
+              },
+              {
+                "$oid": "000000000000000000000017"
+              },
+              {
+                "$oid": "000000000000000000000018"
+              },
+              {
+                "$oid": "00000000000000000000000c"
+              },
+              {
+                "$oid": "000000000000000000000019"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "username": 1
+        }
+      }
+    ],
+    "rows": {},
+    "startLineReads": 0
+  }
+}
