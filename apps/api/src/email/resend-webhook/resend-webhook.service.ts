@@ -6,10 +6,7 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import type { Model } from 'mongoose';
 
-import { User } from '../../user/schemas/user.schema';
 import {
   markEmailUndeliverable,
   undeliverableReasonOf,
@@ -106,9 +103,8 @@ function errorCode(error: unknown): string {
  *    (`markEmailUndeliverable`). A failed mark write throws, so the event is
  *    not recorded and Resend sends it again.
  *
- * Every read and write of the inbox and the two ledgers goes through
- * `ResendWebhookPort` (#6400 Parts 3 and 25a); only the address mark still
- * takes the member model, until #6400 Part 25b.
+ * Every read and write of the inbox, the two ledgers and the member's address
+ * goes through `ResendWebhookPort` (#6400 Parts 3, 25a and 25b).
  *
  * The ledger write is a `$min` of the outcome's time, so applying it twice
  * changes nothing; a crash between the write and the record is safe, because
@@ -128,7 +124,6 @@ export class ResendWebhookService {
   constructor(
     private readonly store: ResendWebhookPort,
     @Inject(RESEND_CLIENT) private readonly resend: ResendLike,
-    @InjectModel(User.name) private readonly users: Model<User>,
   ) {}
 
   async handle(input: {
@@ -253,7 +248,7 @@ export class ResendWebhookService {
     if (!reason) return;
     const row = await this.store.findMemberSend(providerMessageId);
     if (!row?.user_id) return;
-    const outcome = await markEmailUndeliverable(this.users, {
+    const outcome = await markEmailUndeliverable(this.store, {
       userId: row.user_id,
       reason,
       at: event.occurredAt,

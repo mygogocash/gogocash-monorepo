@@ -1,7 +1,9 @@
+import { Types } from 'mongoose';
+
 import { MongoResendWebhookAdapter } from './resend-webhook.mongo.adapter';
 
 /**
- * #6400 Parts 3 and 25a: what the adapter sends, call for call, checked in CI with no
+ * #6400 Parts 3, 25a and 25b: what the adapter sends, call for call, checked in CI with no
  * database. The real-MongoDB contract is
  * `resend-webhook.port.contract.mongo.spec.ts` and stays the authority.
  */
@@ -24,6 +26,7 @@ describe('MongoResendWebhookAdapter queries', () => {
       inbox as never,
       notifications as never,
       opsAlerts as never,
+      {} as never,
     );
 
     await expect(port.ensureStorage()).resolves.toBeUndefined();
@@ -53,6 +56,7 @@ describe('MongoResendWebhookAdapter queries', () => {
         inbox as never,
         fine as never,
         failing as never,
+        {} as never,
       ).ensureStorage(),
     ).rejects.toThrow('down');
   });
@@ -63,6 +67,7 @@ describe('MongoResendWebhookAdapter queries', () => {
     const inbox = { findOne: jest.fn(() => ({ lean })) };
     const port = new MongoResendWebhookAdapter(
       inbox as never,
+      {} as never,
       {} as never,
       {} as never,
     );
@@ -77,6 +82,7 @@ describe('MongoResendWebhookAdapter queries', () => {
     const inbox = { create: jest.fn().mockResolvedValue({}) };
     const port = new MongoResendWebhookAdapter(
       inbox as never,
+      {} as never,
       {} as never,
       {} as never,
     );
@@ -97,6 +103,7 @@ describe('MongoResendWebhookAdapter queries', () => {
     };
     const port = new MongoResendWebhookAdapter(
       inbox as never,
+      {} as never,
       {} as never,
       {} as never,
     );
@@ -124,6 +131,7 @@ describe('MongoResendWebhookAdapter queries', () => {
           {} as never,
           notification as never,
           ops as never,
+          {} as never,
         );
 
         await expect(
@@ -175,6 +183,7 @@ describe('MongoResendWebhookAdapter queries', () => {
           {} as never,
           model as never,
           model as never,
+          {} as never,
         );
 
         await expect(
@@ -201,6 +210,7 @@ describe('MongoResendWebhookAdapter queries', () => {
           {} as never,
           model as never,
           model as never,
+          {} as never,
         );
         await expect(
           port[method]('em-1', { field: 'delivered_at', at: AT }),
@@ -218,6 +228,7 @@ describe('MongoResendWebhookAdapter queries', () => {
         {} as never,
         notification as never,
         {} as never,
+        {} as never,
       );
       await expect(port.findMemberSend('em-1')).rejects.toBe(down);
     });
@@ -232,6 +243,7 @@ describe('MongoResendWebhookAdapter queries', () => {
         {} as never,
         notification as never,
         ops as never,
+        {} as never,
       );
 
       await expect(port.findMemberSend('em-1')).resolves.toBe(row);
@@ -245,6 +257,131 @@ describe('MongoResendWebhookAdapter queries', () => {
       });
       expect(lean).toHaveBeenCalledWith();
       expect(ops.findOne).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('the member address (#6400 Part 25b)', () => {
+    const userId = new Types.ObjectId('6a00000000000000000000c1');
+    const sentAt = new Date('2026-11-07T01:01:30.000Z');
+    const at = new Date('2026-11-07T01:02:00.000Z');
+    const mark = {
+      userId,
+      email: 'member@example.com',
+      fingerprint: 'f'.repeat(64),
+      reason: 'hard_bounce' as const,
+      at,
+      sentAt,
+    };
+    const overUsers = (users: unknown) =>
+      new MongoResendWebhookAdapter(
+        {} as never,
+        {} as never,
+        {} as never,
+        users as never,
+      );
+
+    it('findMemberAddress: findById(id), select the address only, then lean, with no exec', async () => {
+      const row = { _id: userId, email: 'member@example.com' };
+      const lean = jest.fn().mockResolvedValue(row);
+      const select = jest.fn(() => ({ lean }));
+      const users = { findById: jest.fn(() => ({ select })) };
+
+      await expect(overUsers(users).findMemberAddress(userId)).resolves.toBe(
+        row,
+      );
+
+      expect(users.findById).toHaveBeenCalledWith(userId);
+      expect(users.findById.mock.calls[0]).toHaveLength(1);
+      expect(select).toHaveBeenCalledWith({ email: 1 });
+      expect(lean).toHaveBeenCalledWith();
+    });
+
+    it('findMemberAddress: a store failure is rethrown as it came', async () => {
+      const down = new Error('down');
+      const lean = jest.fn().mockRejectedValue(down);
+      const users = {
+        findById: jest.fn(() => ({ select: jest.fn(() => ({ lean })) })),
+      };
+      await expect(overUsers(users).findMemberAddress(userId)).rejects.toBe(
+        down,
+      );
+    });
+
+    it('markMemberAddressUndeliverable: one updateOne with the filter keys in order and the three-field $set, no options', async () => {
+      const users = {
+        updateOne: jest.fn().mockResolvedValue({ modifiedCount: 1 }),
+      };
+
+      await expect(
+        overUsers(users).markMemberAddressUndeliverable(mark),
+      ).resolves.toBe('marked');
+
+      expect(users.updateOne).toHaveBeenCalledTimes(1);
+      const call = users.updateOne.mock.calls[0] as unknown[];
+      expect(call).toHaveLength(2);
+      const [filter, update] = call as [
+        Record<string, unknown>,
+        { $set: Record<string, unknown> },
+      ];
+      expect(filter).toEqual({
+        _id: userId,
+        email: 'member@example.com',
+        email_undeliverable_fingerprint: { $ne: 'f'.repeat(64) },
+        $or: [
+          { email_undeliverable_cleared_at: null },
+          { email_undeliverable_cleared_at: { $lt: sentAt } },
+        ],
+      });
+      expect(Object.keys(filter)).toEqual([
+        '_id',
+        'email',
+        'email_undeliverable_fingerprint',
+        '$or',
+      ]);
+      expect(update).toEqual({
+        $set: {
+          email_undeliverable_at: at,
+          email_undeliverable_reason: 'hard_bounce',
+          email_undeliverable_fingerprint: 'f'.repeat(64),
+        },
+      });
+      expect(Object.keys(update.$set)).toEqual([
+        'email_undeliverable_at',
+        'email_undeliverable_reason',
+        'email_undeliverable_fingerprint',
+      ]);
+    });
+
+    it('markMemberAddressUndeliverable: with no send time, the clear time must be null and there is no $or', async () => {
+      const users = {
+        updateOne: jest.fn().mockResolvedValue({ modifiedCount: 0 }),
+      };
+
+      await expect(
+        overUsers(users).markMemberAddressUndeliverable({
+          ...mark,
+          sentAt: null,
+        }),
+      ).resolves.toBe('unchanged');
+
+      const [filter] = users.updateOne.mock.calls[0] as [
+        Record<string, unknown>,
+      ];
+      expect(Object.keys(filter)).toEqual([
+        '_id',
+        'email',
+        'email_undeliverable_fingerprint',
+        'email_undeliverable_cleared_at',
+      ]);
+      expect(filter.email_undeliverable_cleared_at).toBeNull();
+    });
+
+    it('markMemberAddressUndeliverable: a store failure is rethrown as it came', async () => {
+      const down = new Error('down');
+      const users = { updateOne: jest.fn().mockRejectedValue(down) };
+      await expect(
+        overUsers(users).markMemberAddressUndeliverable(mark),
+      ).rejects.toBe(down);
     });
   });
 });

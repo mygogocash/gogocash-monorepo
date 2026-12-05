@@ -79,6 +79,7 @@ describeLocalMongo(
     let deliveries: Model<NotificationDelivery>;
     let preferences: Model<NotificationPreference>;
     let webhook: ResendWebhookService;
+    let webhookPort: MongoResendWebhookAdapter;
     let notifications: NotificationService;
     let sendEmail: jest.Mock;
     let memberId: Types.ObjectId;
@@ -202,10 +203,15 @@ describeLocalMongo(
       );
       otps = connection.model(UserContactOtp.name, UserContactOtpSchema);
       await Promise.all([users.init(), deliveries.init(), otps.init()]);
-      webhook = new ResendWebhookService(
-        new MongoResendWebhookAdapter(inbox, deliveries, opsAlerts),
-        new Resend('re_test_local_key') as unknown as ResendLike,
+      webhookPort = new MongoResendWebhookAdapter(
+        inbox,
+        deliveries,
+        opsAlerts,
         users,
+      );
+      webhook = new ResendWebhookService(
+        webhookPort,
+        new Resend('re_test_local_key') as unknown as ResendLike,
       );
       sendEmail = jest.fn();
       notifications = new NotificationService(
@@ -688,7 +694,7 @@ describeLocalMongo(
       );
 
       await expect(
-        markEmailUndeliverable(users, {
+        markEmailUndeliverable(webhookPort, {
           userId: memberId,
           reason: 'hard_bounce',
           at: new Date('2026-11-07T01:02:00.000Z'),
