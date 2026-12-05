@@ -36,10 +36,9 @@ function fakeHarness(): SpendDataErasureContractHarness {
         code: 166,
         codeName: 'CommandNotSupportedOnView',
       });
-      observeStoreError(failure);
       return adapterOver((collection) =>
         collection === broken
-          ? failingSpendModel(failure)
+          ? failingSpendModel(failure, observeStoreError)
           : models.get(collection),
       );
     },

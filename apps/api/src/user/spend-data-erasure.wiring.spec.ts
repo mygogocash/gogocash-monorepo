@@ -139,6 +139,7 @@ describe('GoGoSpend data wiring after the module removal (#6834)', () => {
         },
       };
       const touched: string[] = [];
+      let revokedAt = Number.NaN;
       const throwingModel = (name: string) =>
         new Proxy(
           {},
@@ -158,6 +159,10 @@ describe('GoGoSpend data wiring after the module removal (#6834)', () => {
         isConfigured: () => true,
         deleteCustomer: async (customerId: string) => {
           calls.push(['deleteCustomer', customerId]);
+          // Let the clock move on, so a finish time read before the
+          // revokes is earlier than `revokedAt`.
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          revokedAt = Date.now();
           return true;
         },
       };
@@ -184,8 +189,11 @@ describe('GoGoSpend data wiring after the module removal (#6834)', () => {
         ['failInFlightImportJobs', member, expect.any(Date)],
         ['deleteAllForMember', member],
       ]);
+      // `finished_at` is read after the revokes and before the update, as
+      // main read it.
       const finishedAt = (calls[2][2] as Date).getTime();
-      expect(finishedAt).toBeGreaterThanOrEqual(before);
+      expect(before).toBeLessThan(revokedAt);
+      expect(finishedAt).toBeGreaterThanOrEqual(revokedAt);
       expect(finishedAt).toBeLessThanOrEqual(after);
     });
   });

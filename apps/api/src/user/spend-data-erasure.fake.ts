@@ -122,9 +122,16 @@ export class FakeSpendModel {
   }
 }
 
-/** A model whose store is down: every call rejects with `failure` itself. */
-export function failingSpendModel(failure: Error) {
+/**
+ * A model whose store is down: every call hands `failure` to `raised` as the
+ * store raises it, then rejects with that same object.
+ */
+export function failingSpendModel(
+  failure: Error,
+  raised: (error: Error) => void,
+) {
   const fail = async () => {
+    raised(failure);
     throw failure;
   };
   return {
