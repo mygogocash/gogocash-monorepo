@@ -263,6 +263,9 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // clean-up read and write the command, the quest and the tombstones only
   // through QuestMediaQaPort.
   'point/quest-media-qa.service.ts',
+  // #6403 Part 13b-1: the publish preflight reads quests and offers only
+  // through QuestRevisionPort. quest-revision.service.ts moves in Part 13b-2.
+  'point/quest-revision-preflight.service.ts',
   // #6403 Part 9a: one file. Quest-task awards read and write only through
   // QuestTaskAwardsPort. The rest of quest-task-engine/ has not moved, and
   // quest-referral-earnings.service.ts stays founder-locked.
@@ -598,6 +601,9 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // models only through MemberMergePort. The merge write, the record movers
   // and the late sweep stay out until their own Parts. No named exception.
   'admin/member-merge/member-merge-preview.service.ts',
+  // #6404 Part 7: the retained GoGoSpend erasure. The five Spend models are
+  // injected only inside its adapter. No named exception.
+  'user/spend-data-erasure.service.ts',
 ]);
 
 /**
