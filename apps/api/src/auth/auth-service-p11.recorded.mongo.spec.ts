@@ -388,7 +388,10 @@ async function outcome(run: () => Promise<unknown>): Promise<unknown> {
   }
 }
 
-function commandLog(connection: () => Connection): EffectSource {
+function commandLog(connection: () => Connection): {
+  begin(): void;
+  end(): unknown[];
+} {
   let seen: unknown[] = [];
   const started = ({ commandName, command }: CommandStartedEvent): void => {
     if (!WATCHED.has(command[commandName] as string)) return;
