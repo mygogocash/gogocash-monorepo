@@ -14,10 +14,20 @@ import {
   QuestProvisionalScoreOperatorPort,
   type QuestScoreConversionWindow,
   type QuestScoreFallbackOfferEvidenceRow,
+  type QuestScoreLegacyCanarySeedRows,
   type QuestScoreMoneyBoundarySnapshot,
   type QuestScoreOperatorQuestRow,
+  type QuestScoreStateRow,
   type QuestScoreWindowConversionRow,
 } from './quest-provisional-score.operator.port';
+import {
+  QuestConversionScoreEvent,
+  type QuestConversionScoreEventDocument,
+} from './schemas/quest-conversion-score-event.schema';
+import {
+  QuestConversionScoreState,
+  type QuestConversionScoreStateDocument,
+} from './schemas/quest-conversion-score-state.schema';
 import { QuestUserScoreProjection } from './schemas/quest-user-score-projection.schema';
 
 @Injectable()
@@ -30,6 +40,10 @@ export class MongoQuestProvisionalScoreOperatorAdapter extends QuestProvisionalS
     private readonly questModel: Model<QuestDocument>,
     @InjectModel(Conversion.name)
     private readonly conversionModel: Model<ConversionDocument>,
+    @InjectModel(QuestConversionScoreEvent.name)
+    private readonly eventModel: Model<QuestConversionScoreEventDocument>,
+    @InjectModel(QuestConversionScoreState.name)
+    private readonly stateModel: Model<QuestConversionScoreStateDocument>,
   ) {
     super();
   }
@@ -213,6 +227,47 @@ export class MongoQuestProvisionalScoreOperatorAdapter extends QuestProvisionalS
       .sort({ datetime_conversion: 1, _id: 1 });
     if (tx) query.session(mongoSessionOf(tx));
     return (await query.lean()) as unknown as QuestScoreWindowConversionRow[];
+  }
+
+  async readScoreStateSourceHashes(
+    questId: Types.ObjectId,
+    projectionVersion: number,
+    tx?: TransactionToken,
+  ): Promise<QuestScoreStateRow[]> {
+    const query = this.stateModel
+      .find({
+        quest_id: questId,
+        projection_version: projectionVersion,
+      })
+      .select('conversion_id source_payload_hash');
+    if (tx) query.session(mongoSessionOf(tx));
+    return (await query.lean()) as unknown as QuestScoreStateRow[];
+  }
+
+  async readScoreStateActivity(
+    questId: Types.ObjectId,
+    projectionVersion: number,
+    conversionIds: Types.ObjectId[],
+    tx?: TransactionToken,
+  ): Promise<QuestScoreStateRow[]> {
+    const query = this.stateModel
+      .find({
+        quest_id: questId,
+        projection_version: projectionVersion,
+        conversion_id: { $in: conversionIds },
+      })
+      .select('conversion_id score_active');
+    if (tx) query.session(mongoSessionOf(tx));
+    return (await query.lean()) as unknown as QuestScoreStateRow[];
+  }
+
+  async insertLegacyCanarySeed(
+    seed: QuestScoreLegacyCanarySeedRows,
+    tx: TransactionToken,
+  ): Promise<void> {
+    const session = mongoSessionOf(tx);
+    await this.eventModel.create([seed.event as never], { session });
+    await this.stateModel.create([seed.state as never], { session });
   }
 
   async readRankedProjections(

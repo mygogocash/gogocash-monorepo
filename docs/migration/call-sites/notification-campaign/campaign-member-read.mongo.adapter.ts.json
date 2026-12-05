@@ -1,14 +1,14 @@
 {
-  "file": "notification-campaign/campaign-updates.service.ts",
+  "file": "notification-campaign/campaign-member-read.mongo.adapter.ts",
   "module": "notification-campaign",
-  "calls": 1,
+  "calls": 4,
   "inTransaction": 0,
-  "moved": false,
+  "moved": true,
   "locked": false,
   "models": [
     {
       "model": "User",
-      "calls": 1,
+      "calls": 4,
       "passingSession": 0
     }
   ]
