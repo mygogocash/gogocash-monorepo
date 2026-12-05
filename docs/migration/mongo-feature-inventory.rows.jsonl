@@ -120,7 +120,7 @@
 
 {"file":"apps/api/src/admin/schemas/admin-token.schema.ts","expiryIndexes":[{"enclosing":"(module)","ordinal":1,"on":"AdminTokenSchema","fields":["expiresAt"],"time":"0","resolvedTime":"0","partialFilter":""}],"countedUses":[{"kind":"free-form-field","enclosing":"AdminToken","count":1}]}
 
-{"file":"apps/api/src/admin/scope/admin-scope.service.ts","countedUses":[{"kind":"upsert","enclosing":"AdminScopeService.seedDefaultRegion","count":2}]}
+{"file":"apps/api/src/admin/scope/admin-scope.mongo.adapter.ts","countedUses":[{"kind":"upsert","enclosing":"MongoAdminScopeAdapter.seedRegion","count":2}]}
 
 {"file":"apps/api/src/admin/search/search-rules.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoSearchRulesAdapter.deleteRule","count":1},{"kind":"find-and-update","enclosing":"MongoSearchRulesAdapter.updateRule","count":1}]}
 

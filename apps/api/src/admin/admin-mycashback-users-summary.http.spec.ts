@@ -27,6 +27,7 @@ import { AdminMyCashbackClaimService } from './mycashback-claim/admin-mycashback
 import { RolesGuard } from './roles.guard';
 import { AdminRegion } from './scope/admin-region.schema';
 import { AdminScopeService } from './scope/admin-scope.service';
+import { ADMIN_SCOPE_PORT_PROVIDER } from './scope/admin-scope.mongo.adapter';
 import { HQ_ACCESS, type AdminGeoAccess } from './scope/admin-geo-scope';
 import { AdminSessionService } from './session/admin-session.service';
 import { UserAdmin } from './user-admin/schemas/user-admin.schema';
@@ -503,6 +504,7 @@ describe('GET /admin/list-mycashback-users/summary with the real AdminScopeServi
       providers: [
         Reflector,
         AdminScopeService,
+        ADMIN_SCOPE_PORT_PROVIDER,
         {
           provide: getModelToken(AdminRegion.name),
           useValue: adminRegionModel,
