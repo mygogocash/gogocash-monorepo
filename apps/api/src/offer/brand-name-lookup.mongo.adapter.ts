@@ -1,30 +1,18 @@
-import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import type { Model } from 'mongoose';
+import { Inject, Injectable, type Provider } from '@nestjs/common';
 
-import { Brand } from 'src/brand/schemas/brand.schema';
+import { BrandReadPort } from 'src/brand/brand-read.port';
 
 import {
   BrandNameLookupPort,
   type BrandNameRow,
 } from './brand-name-lookup.port';
 
-/**
- * `BrandNameLookupPort` on MongoDB (#6463 Part 5). The query is the
- * `find().select('brand_name').lean()` the customer offer-name helper sent
- * before the move, with no `.exec()`. Brand stays owned by #6464. This
- * adapter is the named exception the offer module will declare when Part 18
- * lists the module. A store error is rethrown.
- *
- * The id is a string here, so an ObjectId does not cross the port.
- * `String(objectId)` is the hex the helper already used as the map key.
- * Callers outside this module keep passing a brand model until their own
- * part. `new MongoBrandNameLookupAdapter(model)` is that shim.
- */
+/** Offers resolve linked Brand names through the Brand module's read port. */
 @Injectable()
 export class MongoBrandNameLookupAdapter extends BrandNameLookupPort {
   constructor(
-    @InjectModel(Brand.name) private readonly brandModel: Model<Brand>,
+    @Inject(BrandReadPort)
+    private readonly brandRead: Pick<BrandReadPort, 'findEnabledBrandNames'>,
   ) {
     super();
   }
@@ -32,23 +20,11 @@ export class MongoBrandNameLookupAdapter extends BrandNameLookupPort {
   async findEnabledBrandNames(
     ids: readonly string[],
   ): Promise<readonly BrandNameRow[]> {
-    const rows: unknown = await this.brandModel
-      .find({ _id: { $in: [...ids] }, disabled: { $ne: true } })
-      .select('brand_name')
-      .lean();
-    const list = Array.isArray(rows) ? rows : [];
-    const names: BrandNameRow[] = [];
-    for (const row of list) {
-      const record = row as { _id?: unknown; brand_name?: unknown };
-      // The helper skipped a row with no truthy `_id` before the move.
-      if (!record._id) continue;
-      names.push({ id: String(record._id), brand_name: record.brand_name });
-    }
-    return names;
+    return this.brandRead.findEnabledBrandNames(ids);
   }
 }
 
-/** The brand-name port, on MongoDB, for OfferModule's providers. */
+/** The brand-name port for OfferModule's providers. */
 export const BRAND_NAME_LOOKUP_PORT_PROVIDER: Provider = {
   provide: BrandNameLookupPort,
   useClass: MongoBrandNameLookupAdapter,

@@ -2,7 +2,7 @@ import { Types, type Model } from 'mongoose';
 
 import type { Brand } from 'src/brand/schemas/brand.schema';
 
-import { MongoBrandNameLookupAdapter } from './brand-name-lookup.mongo.adapter';
+import { MongoBrandReadAdapter } from 'src/brand/brand-read.mongo.adapter';
 import type { BrandNameLookupPort } from './brand-name-lookup.port';
 import { resolveCustomerOfferName } from './offer-display-name';
 
@@ -56,7 +56,7 @@ export async function loadLinkedBrandNames(
 ): Promise<LinkedBrandNames> {
   if (!brandModel) return NO_BRAND_NAMES;
   return loadLinkedBrandNamesFrom(
-    new MongoBrandNameLookupAdapter(brandModel as unknown as Model<Brand>),
+    MongoBrandReadAdapter.forPublicReads(brandModel as unknown as Model<Brand>),
     offers,
   );
 }

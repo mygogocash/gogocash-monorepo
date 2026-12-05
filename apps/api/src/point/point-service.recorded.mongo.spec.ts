@@ -5,6 +5,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 import mongoose, { Types, type Connection } from 'mongoose';
 import request from 'supertest';
 
+import { ADMIN_ACTIVITY_PORT_PROVIDER } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -446,6 +447,8 @@ let projectionFails = false;
     PointService,
     // The grant's audit row, on its real model inside the grant transaction.
     AdminActivityService,
+    // #7389: AdminActivityService writes through this port.
+    ADMIN_ACTIVITY_PORT_PROVIDER,
     {
       provide: AnalyticsService,
       useValue: {
