@@ -1,20 +1,20 @@
 {
   "file": "brand/brand-read.mongo.adapter.ts",
   "module": "brand",
-  "calls": 20,
-  "inTransaction": 3,
+  "calls": 23,
+  "inTransaction": 5,
   "moved": true,
   "locked": false,
   "models": [
     {
       "model": "Brand",
-      "calls": 13,
-      "passingSession": 3
+      "calls": 15,
+      "passingSession": 4
     },
     {
       "model": "Offer",
-      "calls": 6,
-      "passingSession": 0
+      "calls": 7,
+      "passingSession": 1
     },
     {
       "model": "FeeRate",
