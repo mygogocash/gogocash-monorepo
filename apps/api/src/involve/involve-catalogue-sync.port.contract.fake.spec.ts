@@ -10,10 +10,12 @@ import { MongoInvolveCatalogueSyncAdapter } from './involve-catalogue-sync.mongo
 import {
   describeInvolveCatalogueSyncPortContract,
   idOf,
+  type InvolveCatalogueSyncContractHarness,
   type SeedRow,
   type StoredRow,
 } from './involve-catalogue-sync.port.contract';
 import { FakeCatalogueSyncStore } from './testing/fake-involve-catalogue-sync-models';
+import { describeInvolveCatalogueSwitch } from './testing/involve-catalogue-switch.scenarios';
 
 /**
  * #6465 Part 9: the catalogue-sync port's contract in CI. The REAL MongoDB
@@ -52,7 +54,7 @@ const asHex = (rows: Record<string, unknown>[]): StoredRow[] =>
     )
     .sort((a, b) => a._id.localeCompare(b._id));
 
-describeInvolveCatalogueSyncPortContract('in-memory models', () => ({
+const inMemory = (): InvolveCatalogueSyncContractHarness => ({
   port: () => adapterOn(store),
   brokenPort: () => adapterOn(broken),
   reset: async () => store.reset(),
@@ -62,7 +64,12 @@ describeInvolveCatalogueSyncPortContract('in-memory models', () => ({
   offerId: (id) => new Types.ObjectId(id),
   isStoreDuplicate: isMongoDuplicateKey,
   run: (fn) => new MongoTransactionAdapter(store.connection as never).run(fn),
-}));
+});
+
+describeInvolveCatalogueSyncPortContract('in-memory models', inMemory);
+
+// #6465 Part 10: the service on the port, over the same store.
+describeInvolveCatalogueSwitch('in-memory models', inMemory);
 
 /**
  * A write outside a run keeps the store's own error: the port rejects with the
@@ -112,10 +119,10 @@ describe('MongoInvolveCatalogueSyncAdapter outside a run: the store error is kep
     );
   });
 
-  it('insertImportedOffer answers duplicate for the duplicate code, as main does', async () => {
-    await expect(
-      over(duplicate).insertImportedOffer(1, {}, null),
-    ).resolves.toBe('duplicate');
+  it('insertImportedOffer answers duplicate for the duplicate code, as main does, with the same object as its cause', async () => {
+    const answer = await over(duplicate).insertImportedOffer(1, {}, null);
+    expect(answer).toStrictEqual({ outcome: 'duplicate', cause: duplicate });
+    expect((answer as { cause: unknown }).cause).toBe(duplicate);
   });
 });
 

@@ -1,0 +1,60 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/withdraw/64053b00000000000000000c/mark-paid",
+    "body": {
+      "tx_hash": "0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1",
+      "acknowledged_chain": "CELO",
+      "acknowledged_currency": "USDT",
+      "acknowledged_amount": 9.5,
+      "acknowledged_recipient": "0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "145",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"91-6Dm563MWNIYgkqz7bJa089tLen4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-11-15T10:35:00.000Z",
+      "path": "/withdraw/64053b00000000000000000c/mark-paid"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64053a000000000000000070\"}},\"projection\":{\"market\":1,\"email\":1},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$oid\":\"64053b00000000000000000c\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify users {\"findAndModify\":\"users\",\"query\":{\"_id\":{\"$oid\":\"64053a000000000000000070\"},\"wallet_frozen\":{\"$ne\":true},\"merged_into_user_id\":null},\"remove\":false,\"new\":false,\"upsert\":false,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T10:35:00.000Z\"}},\"$inc\":{\"withdraw_lock_seq\":1}},\"autocommit\":false,\"startTransaction\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$ne\":{\"$oid\":\"64053b00000000000000000c\"}},\"tx_hash\":{\"$regex\":\"^0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1$\",\"$options\":\"i\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"parent_withdraw_id\":{\"$oid\":\"64053b00000000000000000c\"},\"mycashback_voided_at\":null},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"autocommit\":false}",
+      "findAndModify withdraws {\"findAndModify\":\"withdraws\",\"query\":{\"_id\":{\"$oid\":\"64053b00000000000000000c\"},\"user_id\":{\"$oid\":\"64053a000000000000000070\"},\"status\":\"pending\",\"withdraw_mode\":\"manual\",\"chain\":\"CELO\",\"currency\":\"USDT\",\"amount_net\":9.5,\"address\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"mycashback_voided_at\":null},\"remove\":false,\"new\":true,\"upsert\":false,\"fields\":{\"return_reason\":0,\"return_evidence_file\":0},\"update\":{\"$set\":{\"status\":\"paid\",\"tx_hash\":\"0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1\",\"paid_by\":\"recorder-admin\",\"paid_at\":{\"$date\":\"2099-11-15T10:35:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T10:35:00.000Z\"}}},\"autocommit\":false}",
+      "abortTransaction"
+    ],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /withdraw/64053b00000000000000000c/mark-paid -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "balanceGate": [],
+    "receipts": [
+      [
+        "requireSuccessfulPayoutReceipt",
+        42220,
+        "0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1",
+        null
+      ]
+    ],
+    "outside": []
+  }
+}

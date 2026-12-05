@@ -1,5 +1,8 @@
 import 'reflect-metadata';
-import { MODULE_METADATA } from '@nestjs/common/constants';
+import {
+  MODULE_METADATA,
+  OPTIONAL_DEPS_METADATA,
+} from '@nestjs/common/constants';
 import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 
@@ -12,11 +15,12 @@ import {
 } from './involve-catalogue-sync.mongo.adapter';
 import { InvolveCatalogueSyncPort } from './involve-catalogue-sync.port';
 import { InvolveModule } from './involve.module';
+import { InvolveService } from './involve.service';
 
 /**
  * #6465 Part 9: InvolveModule provides the catalogue-sync port on MongoDB.
- * Nothing injects it until Part 10 moves InvolveService onto it, and CI boots
- * no Nest app against a database, so the wiring is pinned here.
+ * InvolveService injects it since Part 10, and CI boots no Nest app against a
+ * database, so the wiring is pinned here.
  */
 describe('InvolveCatalogueSyncPort wiring (#6465 Part 9)', () => {
   const metadata = (key: string): unknown[] =>
@@ -30,6 +34,25 @@ describe('InvolveCatalogueSyncPort wiring (#6465 Part 9)', () => {
       provide: InvolveCatalogueSyncPort,
       useClass: MongoInvolveCatalogueSyncAdapter,
     });
+  });
+
+  // #6465 Part 10: the service takes the port as a required argument, so a
+  // later edit cannot make it optional and let the service boot without one.
+  // Index 15 follows the mint reservation port (14).
+  it('is a required argument of InvolveService, at index 15', () => {
+    const paramtypes = Reflect.getMetadata(
+      'design:paramtypes',
+      InvolveService,
+    ) as unknown[];
+
+    expect(paramtypes[15]).toBe(InvolveCatalogueSyncPort);
+    expect(
+      paramtypes.filter((type) => type === InvolveCatalogueSyncPort),
+    ).toHaveLength(1);
+    expect(
+      (Reflect.getMetadata(OPTIONAL_DEPS_METADATA, InvolveService) ??
+        []) as number[],
+    ).not.toContain(15);
   });
 
   it('registers the Offer and FeeRate models the adapter injects', () => {

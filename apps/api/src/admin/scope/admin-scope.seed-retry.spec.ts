@@ -4,6 +4,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { UserAdmin } from '../user-admin/schemas/user-admin.schema';
 import { AdminRegion } from './admin-region.schema';
 import { AdminScopeService } from './admin-scope.service';
+import { ADMIN_SCOPE_PORT_PROVIDER } from './admin-scope.mongo.adapter';
 
 /**
  * #2453: a Mongo blip during a deploy window used to fail the whole boot on a
@@ -23,6 +24,7 @@ async function createService(updateOne: jest.Mock): Promise<AdminScopeService> {
   const moduleRef: TestingModule = await Test.createTestingModule({
     providers: [
       AdminScopeService,
+      ADMIN_SCOPE_PORT_PROVIDER,
       {
         provide: getModelToken(AdminRegion.name),
         useValue: createRegionModelStub(updateOne),

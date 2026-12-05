@@ -12,6 +12,7 @@ import { RolesGuard } from '../admin/roles.guard';
 import { ADMIN_GEO_OUT_OF_SCOPE } from '../admin/scope/admin-geo-scope';
 import { AdminRegion } from '../admin/scope/admin-region.schema';
 import { AdminScopeService } from '../admin/scope/admin-scope.service';
+import { ADMIN_SCOPE_PORT_PROVIDER } from '../admin/scope/admin-scope.mongo.adapter';
 import { UserAdmin } from '../admin/user-admin/schemas/user-admin.schema';
 import { SanitisedExceptionFilter } from '../common/sanitised-exception.filter';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from '../common/validation-pipe.options';
@@ -149,6 +150,7 @@ async function buildApp(
       ...(withScopeService
         ? [
             AdminScopeService,
+            ADMIN_SCOPE_PORT_PROVIDER,
             {
               provide: getModelToken(AdminRegion.name),
               useValue: db.regions,

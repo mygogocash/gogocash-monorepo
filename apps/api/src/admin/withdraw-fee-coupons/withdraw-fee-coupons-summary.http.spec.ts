@@ -22,6 +22,7 @@ import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.optio
 
 import { AdminRegion } from '../scope/admin-region.schema';
 import { AdminScopeService } from '../scope/admin-scope.service';
+import { ADMIN_SCOPE_PORT_PROVIDER } from '../scope/admin-scope.mongo.adapter';
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import { UserAdmin } from '../user-admin/schemas/user-admin.schema';
 import { WithdrawFeeCouponsController } from './withdraw-fee-coupons.controller';
@@ -351,6 +352,7 @@ describe('The fee coupon routes for every kind of admin, through the real scope 
       providers: [
         Reflector,
         AdminScopeService,
+        ADMIN_SCOPE_PORT_PROVIDER,
         { provide: getModelToken(AdminRegion.name), useValue: regionModel },
         { provide: getModelToken(UserAdmin.name), useValue: userAdminModel },
         {

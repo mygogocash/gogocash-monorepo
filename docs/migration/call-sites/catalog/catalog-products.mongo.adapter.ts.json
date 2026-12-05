@@ -1,0 +1,15 @@
+{
+  "file": "catalog/catalog-products.mongo.adapter.ts",
+  "module": "catalog",
+  "calls": 3,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": true,
+  "models": [
+    {
+      "model": "CatalogProduct",
+      "calls": 3,
+      "passingSession": 0
+    }
+  ]
+}

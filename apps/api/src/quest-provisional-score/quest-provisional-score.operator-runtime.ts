@@ -7,7 +7,6 @@ import {
 import { NestFactory } from '@nestjs/core';
 import {
   InjectConnection,
-  InjectModel,
   MongooseModule,
   getConnectionToken,
 } from '@nestjs/mongoose';
@@ -19,7 +18,6 @@ import type {
 import {
   ClientSession as MongooseClientSession,
   Connection,
-  Model,
   Types,
 } from 'mongoose';
 import { LEASE_PORT_PROVIDER } from 'src/data-access/lease.mongo.adapter';
@@ -80,12 +78,10 @@ import {
 } from './quest-provisional-score.service';
 import {
   QuestConversionScoreEvent,
-  QuestConversionScoreEventDocument,
   QuestConversionScoreEventSchema,
 } from './schemas/quest-conversion-score-event.schema';
 import {
   QuestConversionScoreState,
-  QuestConversionScoreStateDocument,
   QuestConversionScoreStateSchema,
 } from './schemas/quest-conversion-score-state.schema';
 import {
@@ -757,10 +753,6 @@ export class QuestProvisionalScoreOperatorRuntime {
 
   constructor(
     @InjectConnection() private readonly connection: Connection,
-    @InjectModel(QuestConversionScoreEvent.name)
-    private readonly eventModel: Model<QuestConversionScoreEventDocument>,
-    @InjectModel(QuestConversionScoreState.name)
-    private readonly stateModel: Model<QuestConversionScoreStateDocument>,
     private readonly evidence: QuestProvisionalScoreOperatorPort,
     private readonly scoreService: QuestProvisionalScoreService,
     private readonly coordinator: QuestProvisionalScoreCoordinator,
@@ -1573,16 +1565,13 @@ export class QuestProvisionalScoreOperatorRuntime {
       );
     }
     if (action === 'gap-scan') {
-      const query = this.stateModel
-        .find({
-          quest_id: new Types.ObjectId(String(quest._id)),
-          projection_version: QUEST_SCORE_POLICY_VERSION,
-        })
-        .select('conversion_id source_payload_hash');
-      if (session) {
-        query.session(session as unknown as MongooseClientSession);
-      }
-      const states = await query.lean();
+      const states = await this.evidence.readScoreStateSourceHashes(
+        new Types.ObjectId(String(quest._id)),
+        QUEST_SCORE_POLICY_VERSION,
+        session
+          ? mongoTokenFor(session as unknown as MongooseClientSession)
+          : undefined,
+      );
       const byConversion = new Map(
         states.map((state) => [
           String(state.conversion_id),
@@ -1667,16 +1656,11 @@ export class QuestProvisionalScoreOperatorRuntime {
     candidates: RuntimeCandidate[],
     quest: QuestScoreQuestSnapshot,
   ): Promise<void> {
-    const states = await this.stateModel
-      .find({
-        quest_id: new Types.ObjectId(String(quest._id)),
-        projection_version: QUEST_SCORE_POLICY_VERSION,
-        conversion_id: {
-          $in: candidates.map((candidate) => candidate.conversion._id),
-        },
-      })
-      .select('conversion_id score_active')
-      .lean();
+    const states = await this.evidence.readScoreStateActivity(
+      new Types.ObjectId(String(quest._id)),
+      QUEST_SCORE_POLICY_VERSION,
+      candidates.map((candidate) => candidate.conversion._id),
+    );
     const byConversion = new Map(
       states.map((state) => [String(state.conversion_id), state]),
     );
@@ -2088,12 +2072,10 @@ export class QuestProvisionalScoreOperatorRuntime {
       observedAt: candidate.observedAt,
       prepared,
     });
-    await this.eventModel.create([seed.event as never], {
-      session: session as unknown as MongooseClientSession,
-    });
-    await this.stateModel.create([seed.state as never], {
-      session: session as unknown as MongooseClientSession,
-    });
+    await this.evidence.insertLegacyCanarySeed(
+      { event: seed.event, state: seed.state },
+      mongoTokenFor(session as unknown as MongooseClientSession),
+    );
     await this.scoreService.rebuildUserProjectionInSession(
       quest as unknown as Quest & { _id?: unknown },
       prepared.user_id,

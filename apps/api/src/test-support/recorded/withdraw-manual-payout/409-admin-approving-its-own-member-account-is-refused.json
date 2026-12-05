@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/withdraw/64053b000000000000000027/approve"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "255",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ff-0I/MUn5RSKibVOQO2eI+tMb9L+M\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "You cannot approve, mark paid or return a withdrawal from your own member account. Another admin with the Accountant role must do it.",
+      "timestamp": "2099-11-15T11:49:00.000Z",
+      "path": "/withdraw/64053b000000000000000027/approve"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64053a00000000000000000c\"}},\"projection\":{\"market\":1,\"email\":1},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$oid\":\"64053b000000000000000027\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /withdraw/64053b000000000000000027/approve -> 403: You cannot approve, mark paid or return a withdrawal from your own member account. Another admin with the Accountant role must do it.",
+          "ForbiddenException: You cannot approve, mark paid or return a withdrawal from your own member account. Another admin with the Accountant role must do it."
+        ]
+      }
+    ],
+    "balanceGate": [],
+    "receipts": [],
+    "outside": []
+  }
+}

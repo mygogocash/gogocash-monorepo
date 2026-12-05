@@ -28,6 +28,7 @@ import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { RolesGuard } from '../roles.guard';
 import { AdminRegion } from '../scope/admin-region.schema';
 import { AdminScopeService } from '../scope/admin-scope.service';
+import { ADMIN_SCOPE_PORT_PROVIDER } from '../scope/admin-scope.mongo.adapter';
 import { UserAdmin } from '../user-admin/schemas/user-admin.schema';
 import { AdminLookupController } from './admin-lookup.controller';
 import { ADMIN_LOOKUP_PORT_PROVIDER } from './admin-lookup.mongo.adapter';
@@ -147,6 +148,7 @@ async function makeApp() {
       // #6402 Part 6: the real adapter, over the stand-in models below.
       ADMIN_LOOKUP_PORT_PROVIDER,
       AdminScopeService,
+      ADMIN_SCOPE_PORT_PROVIDER,
       { provide: getModelToken(User.name), useValue: userModel.model },
       {
         provide: UserReadPort,

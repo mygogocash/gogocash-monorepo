@@ -19,6 +19,7 @@ import {
   optionalLocalMongoUri,
 } from '../test-support/local-mongo-uri';
 import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
+import { MongoInvolveCatalogueSyncAdapter } from './involve-catalogue-sync.mongo.adapter';
 import { MongoInvolveMintReservationAdapter } from './involve-mint-reservation.mongo.adapter';
 import { storedMintReservation } from './testing/mint-reservation-rows';
 
@@ -131,6 +132,7 @@ describeLocalMongo('Involve distributed mint reservation (local Mongo)', () => {
       ),
       new MongoAffiliateCatalogueAdapter(offerModel as never, {} as never),
       mintReservations,
+      new MongoInvolveCatalogueSyncAdapter(offerModel as never, {} as never),
     );
   }
 

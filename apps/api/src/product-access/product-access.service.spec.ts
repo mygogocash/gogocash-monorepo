@@ -100,7 +100,10 @@ function makeService(seed: {
     exists: jest.fn(),
   };
   return new ProductAccessService(
-    new MongoProductAccessAdapter(accessModel as never, grantModel as never),
-    userModel as never,
+    new MongoProductAccessAdapter(
+      accessModel as never,
+      grantModel as never,
+      userModel as never,
+    ),
   );
 }

@@ -122,8 +122,11 @@ export function productAccessGateOver(seed: ProductAccessGateSeed) {
   };
 
   const access = new ProductAccessService(
-    new MongoProductAccessAdapter(accessModel as never, grantModel as never),
-    {} as never,
+    new MongoProductAccessAdapter(
+      accessModel as never,
+      grantModel as never,
+      {} as never,
+    ),
   );
   const appChrome = new AppChromeService(
     new MongoAppChromeAdapter(entryModel as never),
