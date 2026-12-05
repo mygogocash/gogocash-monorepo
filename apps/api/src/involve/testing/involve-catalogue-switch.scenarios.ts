@@ -718,6 +718,7 @@ export function describeInvolveCatalogueSwitch(
           hopWrites[0].filter.tracking_liveness_skip_auto_hide,
         ).toStrictEqual({ $ne: true });
         expect(hopWrites[0].update.$set).toMatchObject({
+          partner_availability: 'unavailable',
           tracking_liveness_applied_by_id: 'cron:offer-sync',
           tracking_liveness_applied_by_label: 'monthly-findAll',
         });
