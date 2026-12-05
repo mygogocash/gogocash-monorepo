@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/customer-inbox/64f10000000000000000001e"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "147",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"93-jUuiSXNqy0/L+gkI8eIHbXl+iNM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/customer-inbox/64f10000000000000000001e"
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "error",
+        "GET /admin/customer-inbox/64f10000000000000000001e → 500: made-up failure: the missing-order count is down"
+      ]
+    ],
+    "activity": [],
+    "threads": [],
+    "messages": [],
+    "commands": [
+      "{\"find\":\"support_threads\",\"filter\":{\"_id\":{\"$oid\":\"64f10000000000000000001e\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"support_messages\",\"filter\":{\"thread_id\":{\"$oid\":\"64f10000000000000000001e\"},\"delivery_state\":{\"$nin\":[\"pending\",\"failed\"]}},\"sort\":{\"createdAt\":1}}",
+      "{\"aggregate\":\"support_threads\",\"pipeline\":[{\"$match\":{\"_id\":{\"$in\":[{\"$oid\":\"64f10000000000000000001e\"}]}}},{\"$lookup\":{\"from\":\"support_messages\",\"localField\":\"_id\",\"foreignField\":\"thread_id\",\"pipeline\":[{\"$match\":{\"delivery_state\":{\"$nin\":[\"pending\",\"failed\"]}}},{\"$sort\":{\"createdAt\":-1,\"_id\":-1}},{\"$limit\":1},{\"$project\":{\"_id\":0,\"direction\":1,\"kind\":1,\"body\":1,\"topic\":1,\"attachment_ids\":1,\"createdAt\":1}}],\"as\":\"_latest\"}},{\"$project\":{\"_latest\":1}}],\"cursor\":{}}",
+      "{\"aggregate\":\"support_threads\",\"pipeline\":[{\"$match\":{\"_id\":{\"$in\":[{\"$oid\":\"64f10000000000000000001e\"}]}}},{\"$lookup\":{\"from\":\"support_messages\",\"localField\":\"_id\",\"foreignField\":\"thread_id\",\"pipeline\":[{\"$match\":{\"direction\":\"inbound\",\"kind\":\"topic\",\"topic\":{\"$ne\":null}}},{\"$sort\":{\"createdAt\":-1,\"_id\":-1}},{\"$limit\":1},{\"$project\":{\"_id\":0,\"direction\":1,\"kind\":1,\"body\":1,\"topic\":1,\"attachment_ids\":1,\"createdAt\":1}}],\"as\":\"_latest\"}},{\"$project\":{\"_latest\":1}}],\"cursor\":{}}",
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"64f00000000000000000001e\"}]}},\"projection\":{\"username\":1}}",
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64f00000000000000000001e\"}},\"projection\":{\"country\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"conversions\",\"filter\":{\"user_id\":{\"$oid\":\"64f00000000000000000001e\"}},\"sort\":{\"datetime_conversion\":-1,\"createdAt\":-1},\"projection\":{\"conversion_status\":1,\"datetime_conversion\":1},\"limit\":1,\"singleBatch\":true}"
+    ]
+  }
+}

@@ -265,9 +265,7 @@ export class CatalogService {
       created_by: actor?.email || actor?.userId,
       updated_by: actor?.email || actor?.userId,
     };
-    const created = session
-      ? (await this.productModel.create([document], { session }))[0]!
-      : await this.productModel.create(document);
+    const created = await this.products.create(document, session ?? null);
     if (!session) {
       await this.recordCatalogWriteActivity(
         actor,
@@ -290,10 +288,7 @@ export class CatalogService {
   ) {
     this.assertObjectId(id);
     const loadedVersion = this.loadedProductVersion(dto.expected_updated_at);
-    const existing = await this.productModel
-      .findById(requireObjectId(id))
-      .lean()
-      .exec();
+    const existing = await this.products.findById(requireObjectId(id));
     if (!existing) throw new NotFoundException('Product not found');
     await this.assertCatalogBrandMutable(String(existing.brand_id), access);
     if (dto.brand_id) {
@@ -323,20 +318,14 @@ export class CatalogService {
     // #4369: a save made against a version lands only while the product is
     // still at that version. The check rides in the update's own filter, so
     // no other write can land between the check and the save.
-    const updated = await this.productModel
-      .findOneAndUpdate(
-        mongoFilter({
-          _id: requireObjectId(id),
-          ...(loadedVersion ? { updatedAt: loadedVersion } : {}),
-        }),
-        mongoSetUpdate(fields),
-        { returnDocument: 'after' },
-      )
-      .lean()
-      .exec();
+    const updated = await this.products.updateAtVersion({
+      id: requireObjectId(id),
+      ...(loadedVersion ? { expectedUpdatedAt: loadedVersion } : {}),
+      set: fields,
+    });
     if (!updated) {
       const current = loadedVersion
-        ? await this.productModel.findById(requireObjectId(id)).lean().exec()
+        ? await this.products.findById(requireObjectId(id))
         : null;
       if (current) throw catalogProductChanged(current);
       throw new NotFoundException('Product not found');

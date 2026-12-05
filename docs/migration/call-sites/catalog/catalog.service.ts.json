@@ -1,8 +1,8 @@
 {
   "file": "catalog/catalog.service.ts",
   "module": "catalog",
-  "calls": 17,
-  "inTransaction": 1,
+  "calls": 12,
+  "inTransaction": 0,
   "moved": false,
   "locked": true,
   "models": [
@@ -12,13 +12,13 @@
       "passingSession": 0
     },
     {
-      "model": "CatalogProduct",
-      "calls": 6,
-      "passingSession": 1
-    },
-    {
       "model": "Offer",
       "calls": 3,
+      "passingSession": 0
+    },
+    {
+      "model": "CatalogProduct",
+      "calls": 1,
       "passingSession": 0
     }
   ]

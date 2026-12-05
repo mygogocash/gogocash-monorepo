@@ -1,0 +1,86 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw",
+    "headers": {
+      "idempotency-key": "k-247"
+    },
+    "body": {
+      "conversion_ids": [
+        1001,
+        1002
+      ],
+      "amount_net": 12.5,
+      "chain": 42220,
+      "currency": "USDT"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "147",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"93-Jea2ljd9rZeyWmrRk2iBZWGVs0Y\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "Your wallet is frozen. Contact support before withdrawing.",
+      "timestamp": "2099-11-15T09:07:00.000Z",
+      "path": "/withdraw"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64054a000000000000000003\"}},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64054a000000000000000003\"}},\"projection\":{\"_id\":1,\"merged_into_user_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"idempotency_key\":{\"$eq\":\"k-247\",\"$type\":\"string\"},\"user_id\":{\"$oid\":\"64054a000000000000000003\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64054a000000000000000003\"},\"authorization_slot_active\":true,\"authorization_state\":{\"$in\":[\"issued\",\"expired_unverified\",\"executed_unclaimed\"]},\"status\":\"pending\"},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify users {\"findAndModify\":\"users\",\"query\":{\"_id\":{\"$oid\":\"64054a000000000000000003\"},\"wallet_frozen\":{\"$ne\":true},\"merged_into_user_id\":null},\"remove\":false,\"new\":false,\"upsert\":false,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T09:07:00.000Z\"}},\"$inc\":{\"withdraw_lock_seq\":1}},\"autocommit\":false,\"startTransaction\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64054a000000000000000003\"}},\"projection\":{\"_id\":1,\"merged_into_user_id\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64054a000000000000000003\"}},\"projection\":{\"_id\":1,\"wallet_frozen\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "abortTransaction"
+    ],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw -> 403: Your wallet is frozen. Contact support before withdrawing.",
+          "WithdrawBlockedError: Your wallet is frozen. Contact support before withdrawing."
+        ]
+      }
+    ],
+    "balanceGate": [
+      [
+        "checkWithdraw",
+        "64054a000000000000000003",
+        {
+          "scope": {
+            "kind": "hq"
+          },
+          "countrySet": "all"
+        },
+        [
+          "warmInto"
+        ]
+      ]
+    ],
+    "chain": [],
+    "outside": [
+      [
+        "AnalyticsService.capture",
+        "withdraw_blocked",
+        {
+          "userId": "64054a000000000000000003",
+          "platform": "api"
+        },
+        {
+          "block_reason": "risk",
+          "amount_band": "unknown"
+        }
+      ]
+    ]
+  }
+}
