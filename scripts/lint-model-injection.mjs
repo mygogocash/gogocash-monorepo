@@ -626,18 +626,6 @@ export const EXCEPTIONS = Object.freeze([
     why: "The LINE auto-ack's record stays quiet on a duplicate key either of its writes throws (support-webhook step 81), as #6468 Part 6 left it. The inbound and echo stores read theirs in the store adapter since Part 9b; this last read moves when the auto-ack port answers that case by name.",
   },
   {
-    file: 'support-inbox/support-retention.service.ts',
-    call: '@InjectModel(CampaignInboxItem.name)',
-    ticket: '#6403',
-    why: 'Retention still deletes old campaign inbox items. CampaignInboxItem stays until #6403.',
-  },
-  {
-    file: 'support-inbox/support-retention.service.ts',
-    call: '@InjectModel(CampaignInboxCursor.name)',
-    ticket: '#6400',
-    why: 'Retention still deletes old campaign inbox cursors. CampaignInboxCursor stays until #6400.',
-  },
-  {
     file: 'tasks/legacy-reward-manifest-resolution.mongo.ts',
     call: '11000',
     ticket: '#6423',
