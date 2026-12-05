@@ -29,6 +29,11 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { CatalogueAutoReturnService } from './catalogue-auto-return.service';
 import { CatalogueDailyRunCron } from './catalogue-daily-run.cron';
 import { ProgrammeAutoLiveService } from './programme-auto-live.service';
+import { AFFILIATE_CATALOGUE_PORT_PROVIDER } from './affiliate-catalogue.mongo.adapter';
+import {
+  PartnerFeedBaseline,
+  PartnerFeedBaselineSchema,
+} from './schemas/partner-feed-baseline.schema';
 
 /**
  * The affiliate provider seam.
@@ -69,6 +74,8 @@ import { ProgrammeAutoLiveService } from './programme-auto-live.service';
       // by the multi-link rate refresh. The Impact provider reads it through
       // ImpactModule's adapter since #6398 Part 3.
       { name: FeeRate.name, schema: FeeRateSchema },
+      // #6398 Part 7b: the catalogue port's adapter injects it beside Offer.
+      { name: PartnerFeedBaseline.name, schema: PartnerFeedBaselineSchema },
     ]),
   ],
   controllers: [AffiliateController],
@@ -93,6 +100,8 @@ import { ProgrammeAutoLiveService } from './programme-auto-live.service';
       ],
     },
     AffiliateProviderRegistry,
+    // #6398 Part 7b: the mint target read and the catalogue auto-return.
+    AFFILIATE_CATALOGUE_PORT_PROVIDER,
     AffiliateTrackingService,
     BackupPartnerResolver,
     MultiLinkRateRefreshService,

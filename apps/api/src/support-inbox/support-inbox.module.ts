@@ -52,6 +52,7 @@ import { SupportChatController } from './support-chat.controller';
 import { SUPPORT_CHAT_PORT_PROVIDER } from './support-chat.mongo.adapter';
 import { SupportChatService } from './support-chat.service';
 import { SUPPORT_INBOX_LIST_PORT_PROVIDER } from './support-inbox-list.mongo.adapter';
+import { SUPPORT_INBOX_MEMBER_RECORDS_PORT_PROVIDER } from './support-inbox-member-records.mongo.adapter';
 import { SUPPORT_INBOX_MEMBER_PORT_PROVIDER } from './support-inbox-member.mongo.adapter';
 import { SUPPORT_INBOX_NOTES_PORT_PROVIDER } from './support-inbox-notes.mongo.adapter';
 import { SupportInboxNotesService } from './support-inbox-notes.service';
@@ -120,6 +121,8 @@ import { SupportWebhookController } from './support-webhook.controller';
     SUPPORT_INBOX_STORE_PORT_PROVIDER,
     // #6468 Part 10a: the services' member reads.
     SUPPORT_INBOX_MEMBER_PORT_PROVIDER,
+    // #6468 Part 10b: the members' claims, withdrawals and conversions.
+    SUPPORT_INBOX_MEMBER_RECORDS_PORT_PROVIDER,
     SupportInboxService,
     SupportInboxNotesService,
     SupportChatService,

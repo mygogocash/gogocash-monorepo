@@ -8,10 +8,12 @@ import { User } from 'src/user/schemas/user.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
+import { WithdrawService } from 'src/withdraw/withdraw.service';
 import { AdminModule } from '../admin.module';
 import { MembershipTier } from '../membership/schemas/membership-tier.schema';
 import { Membership } from '../membership/schemas/membership.schema';
 import { UserAdmin } from '../user-admin/schemas/user-admin.schema';
+import { MemberMergePreviewService } from './member-merge-preview.service';
 import {
   MEMBER_MERGE_PORT_PROVIDER,
   MongoMemberMergeAdapter,
@@ -20,8 +22,8 @@ import { MemberMergePort } from './member-merge.port';
 
 /**
  * #6405 Part 5: AdminModule provides the member-merge port on MongoDB.
- * Nothing injects it until Part 6 moves the preview service onto it, and CI
- * boots no Nest app against a database, so the wiring is pinned here.
+ * Part 6a moves the preview service onto it. CI boots no Nest app against a
+ * database, so the wiring is pinned here.
  */
 const MODEL_NAMES = [
   User.name,
@@ -95,5 +97,41 @@ describe('MemberMergePort wiring (#6405 Part 5)', () => {
     await expect(port.countPayoutMethods(hex)).resolves.toBe(2);
     await expect(port.countConversions(hex)).resolves.toBe(3);
     expect(users.countDocuments).toHaveBeenCalledWith({ referred_by: hex });
+  });
+});
+
+describe('MemberMergePreviewService on MemberMergePort (#6405 Part 6a)', () => {
+  it('takes the port and the balance gate, and no model', () => {
+    expect(
+      Reflect.getMetadata('design:paramtypes', MemberMergePreviewService),
+    ).toEqual([MemberMergePort, WithdrawService]);
+  });
+
+  it('lists the preview service beside the port provider in AdminModule', () => {
+    const providers =
+      (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, AdminModule) as
+        unknown[] | undefined) ?? [];
+    expect(providers).toContain(MemberMergePreviewService);
+    expect(providers).toContain(MEMBER_MERGE_PORT_PROVIDER);
+  });
+
+  it('holds the one port instance the module resolves', async () => {
+    const moduleRef = await Test.createTestingModule({
+      providers: [
+        MemberMergePreviewService,
+        MEMBER_MERGE_PORT_PROVIDER,
+        { provide: WithdrawService, useValue: {} },
+        ...MODEL_NAMES.map((name) => ({
+          provide: getModelToken(name),
+          useValue: {},
+        })),
+      ],
+    }).compile();
+
+    const service = moduleRef.get(MemberMergePreviewService);
+    const held = (service as unknown as { memberMergePort?: unknown })
+      .memberMergePort;
+    expect(held).toBeInstanceOf(MongoMemberMergeAdapter);
+    expect(held).toBe(moduleRef.get(MemberMergePort));
   });
 });

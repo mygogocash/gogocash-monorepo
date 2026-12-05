@@ -39,6 +39,7 @@ import {
   SupportThreadSchema,
   type SupportThreadDocument,
 } from './schemas/support-thread.schema';
+import { MongoSupportInboxMemberRecordsAdapter } from './support-inbox-member-records.mongo.adapter';
 import { MongoSupportRetentionAdapter } from './support-retention.mongo.adapter';
 import {
   SupportRetentionService,
@@ -262,7 +263,11 @@ type Stores = {
 function buildService(stores: Stores): SupportRetentionService {
   return new SupportRetentionService(
     new MongoSupportRetentionAdapter(stores.threads, stores.messages),
-    stores.missingOrders as never,
+    new MongoSupportInboxMemberRecordsAdapter(
+      stores.missingOrders as never,
+      undefined as never,
+      undefined as never,
+    ),
     stores.campaignItems as never,
     stores.campaignCursors as never,
   );

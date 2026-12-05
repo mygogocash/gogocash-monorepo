@@ -1,0 +1,127 @@
+{
+  "call": {
+    "method": "POST",
+    "path": "/auth/sign-out-everywhere"
+  },
+  "output": {
+    "status": 201,
+    "contentType": "application/json; charset=utf-8",
+    "sha256": "632007d2e7c9a310d1d2c4dad18e68fbb3ade38fa24a1a3ef2689acd3440c446",
+    "byteLength": 36
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "find",
+          "body": {
+            "find": "users",
+            "filter": {
+              "_id": {
+                "$oid": "639910000000000000000060"
+              }
+            },
+            "projection": {
+              "disabled": {
+                "$numberInt": "1"
+              },
+              "session_version": {
+                "$numberInt": "1"
+              },
+              "merged_into_user_id": {
+                "$numberInt": "1"
+              }
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        },
+        {
+          "command": "findAndModify",
+          "body": {
+            "findAndModify": "users",
+            "query": {
+              "_id": {
+                "$oid": "639910000000000000000060"
+              }
+            },
+            "remove": false,
+            "new": true,
+            "upsert": false,
+            "update": {
+              "$set": {
+                "sessions_revoked_at": {
+                  "$date": {
+                    "$numberLong": "1796446800000"
+                  }
+                },
+                "updatedAt": {
+                  "$date": {
+                    "$numberLong": "1796446800000"
+                  }
+                }
+              },
+              "$inc": {
+                "session_version": {
+                  "$numberInt": "1"
+                }
+              }
+            }
+          }
+        },
+        {
+          "command": "find",
+          "body": {
+            "find": "users",
+            "filter": {
+              "_id": {
+                "$oid": "639910000000000000000060"
+              }
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        }
+      ],
+      "rows": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "639910000000000000000060"
+            },
+            "country": "TH",
+            "createdAt": {
+              "$date": {
+                "$numberLong": "1796101200000"
+              }
+            },
+            "id_firebase": "fixture-login",
+            "market": "TH",
+            "session_version": {
+              "$numberInt": "5"
+            },
+            "sessions_revoked_at": {
+              "$date": {
+                "$numberLong": "1796446800000"
+              }
+            },
+            "updatedAt": {
+              "$date": {
+                "$numberLong": "1796446800000"
+              }
+            },
+            "username": "Fixture member"
+          }
+        }
+      ],
+      "logs": [
+        "warn: Firebase session revocation skipped for userRef=000060: no Firebase Admin credential on this process"
+      ]
+    }
+  }
+}

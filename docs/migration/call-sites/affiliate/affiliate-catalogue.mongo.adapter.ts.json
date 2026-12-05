@@ -1,14 +1,14 @@
 {
   "file": "affiliate/affiliate-catalogue.mongo.adapter.ts",
   "module": "affiliate",
-  "calls": 13,
+  "calls": 19,
   "inTransaction": 4,
   "moved": true,
   "locked": false,
   "models": [
     {
       "model": "Offer",
-      "calls": 11,
+      "calls": 17,
       "passingSession": 4
     },
     {

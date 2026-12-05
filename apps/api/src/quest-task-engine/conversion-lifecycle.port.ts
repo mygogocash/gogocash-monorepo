@@ -1,14 +1,23 @@
+import type { TransactionToken } from 'src/data-access/transaction.port';
+
+import type { MerchantOrderIdentity } from './merchant-order-claim';
+
 /**
  * #6403 Part 9b, PR B: the conversion lifecycle's legacy (pre-task-v2) path
- * reads and writes the conversion row only through this port. The journal
- * path, the merchant-order claim and the quarantine records it shares with
- * the legacy path stay on the service until their transactional callers move
- * with them.
+ * reads and writes the conversion row only through this port. Part 9b's
+ * remainder moves the rest: the durable journal path (its conversion reads,
+ * the projection write, the transition and outbox rows), the quarantine
+ * records and the merchant-order claim both paths share.
  *
  * A conversion row is addressed by its legacy key: `{ conversion_id }` for an
  * Involve row before the provider tuple, otherwise the canonical provider
  * address (`source`, `provider_account`, `provider_conversion_id`). The key is
  * matched by equality, exactly as given.
+ *
+ * The journal path runs inside the transaction its service opens; its
+ * methods take that transaction's token, and each write commits or rolls
+ * back with it. A store error, a unique-key refusal included, escapes as the
+ * store's own error, as it did on main: the service's retry reads it.
  */
 
 /** A conversion row as a plain object (ids may still be `ObjectId`). */
@@ -50,6 +59,45 @@ export type LegacyUpdateConditions = {
   onlyIfStoredMatches?: Record<string, unknown>;
   /** The guarded read (#6358 Part 2 A1); absent when the guard is off. */
   readState?: LegacyReadState;
+};
+
+/**
+ * Where the journal path's projection write lands (`projectJournalConversion`).
+ * `insert`: no row was read, so the write upserts at the canonical address.
+ * `adopt`: the row was read with no lifecycle yet, so it is written only while
+ * its `lifecycle_transition_version` is still 0 or missing. `advance`: the
+ * row was read at `highWater`, so it is written only while it is still there.
+ * `onlyIfStoredMatches` is the caller's guard (#5185), passed through
+ * unchanged.
+ */
+export type JournalProjectionTarget =
+  | { kind: 'insert'; address: LegacyConversionKey }
+  | {
+      kind: 'adopt';
+      id: unknown;
+      onlyIfStoredMatches?: Record<string, unknown>;
+    }
+  | {
+      kind: 'advance';
+      id: unknown;
+      highWater: number;
+      onlyIfStoredMatches?: Record<string, unknown>;
+    };
+
+/** A quarantine record, unique on its `ambiguity_key`. */
+export type ConversionQuarantineRow = {
+  ambiguity_key: string;
+} & Record<string, unknown>;
+
+/** A merchant-order claim, unique on its `_id` (the claim id). */
+export type MerchantOrderClaimRow = {
+  _id: string;
+  canonical_identity: string;
+  merchant_id: number;
+  source: string;
+  provider_account: string;
+  provider_conversion_id: string;
+  created_at: Date;
 };
 
 export abstract class ConversionLifecyclePort {
@@ -136,4 +184,107 @@ export abstract class ConversionLifecyclePort {
     set: LegacyConversionRow,
     conditions: LegacyUpdateConditions,
   ): Promise<boolean>;
+
+  /**
+   * The journal path's read of the row at this canonical address, in the
+   * run, cast as `findLegacyConversion` answers it. Null when none matches.
+   */
+  abstract findJournalConversion(
+    address: LegacyConversionKey,
+    tx: TransactionToken,
+  ): Promise<LegacyConversionRow | null>;
+
+  /**
+   * The Involve row stored before the provider tuple, in the run, cast as
+   * `findLegacyConversion` answers it: `conversion_id` equal to this number,
+   * no `provider_conversion_id` stored, and `source` either `involve` or not
+   * stored. Null when none matches.
+   */
+  abstract findUnmigratedInvolveConversion(
+    conversionId: number,
+    tx: TransactionToken,
+  ): Promise<LegacyConversionRow | null>;
+
+  /**
+   * Whether the row with this `_id` still matches the caller's guard
+   * (#5185), read in the run. Reads the id only.
+   */
+  abstract journalConversionMatchesGuard(
+    id: unknown,
+    onlyIfStoredMatches: Record<string, unknown>,
+    tx: TransactionToken,
+  ): Promise<boolean>;
+
+  /**
+   * The journal path's compare-and-set: sets `set` on the row `target`
+   * names while it still meets the target's conditions, in the run. Only an
+   * `insert` target inserts. True when a row was written; false when the
+   * conditions no longer hold, and then nothing changes.
+   */
+  abstract projectJournalConversion(
+    target: JournalProjectionTarget,
+    set: LegacyConversionRow,
+    tx: TransactionToken,
+  ): Promise<boolean>;
+
+  /**
+   * Inserts one transition row in the run. A row with the same transition
+   * id, or the same conversion and version, is refused with the store's
+   * unique-key error.
+   */
+  abstract insertJournalTransition(
+    row: LegacyConversionRow,
+    tx: TransactionToken,
+  ): Promise<void>;
+
+  /**
+   * Inserts one outbox event in the run. An event with the same source type
+   * and source event id is refused with the store's unique-key error.
+   */
+  abstract insertJournalOutbox(
+    row: LegacyConversionRow,
+    tx: TransactionToken,
+  ): Promise<void>;
+
+  /**
+   * Inserts the quarantine record unless one with its `ambiguity_key` is
+   * stored. A stored record keeps every field the caller writes, its `_id`
+   * and its `createdAt`; on MongoDB the schema's timestamps still move its
+   * `updatedAt`, as the service's write did on main. With `tx` the write
+   * commits or rolls back with the run; with `null` it lands at once.
+   */
+  abstract insertQuarantineIfAbsent(
+    row: ConversionQuarantineRow,
+    tx: TransactionToken | null,
+  ): Promise<void>;
+
+  /**
+   * A stored conversion that already holds this merchant order, cast as
+   * `findLegacyConversion` answers it (a line claim looks only for an
+   * operator's whole-order row). Null when none does, and null without a
+   * read when the identity has nothing to look for (a line of a line-item
+   * programme). With `tx` the read is in the run.
+   */
+  abstract findMerchantOrderOwner(
+    identity: MerchantOrderIdentity,
+    tx?: TransactionToken,
+  ): Promise<LegacyConversionRow | null>;
+
+  /**
+   * Claims the merchant order: inserts `row` unless a claim with its `_id`
+   * is stored (a stored claim is left as it is), then answers the stored
+   * claim, read back by `_id`; null when none can be read. With `null`, a
+   * rival that inserted the same claim first is not an error: its claim is
+   * answered. With `tx`, that refusal escapes as the store's error, so the
+   * run aborts.
+   */
+  abstract claimMerchantOrder(
+    row: MerchantOrderClaimRow,
+    tx: TransactionToken | null,
+  ): Promise<Record<string, unknown> | null>;
+
+  /** The stored merchant-order claim with this id, outside any run. */
+  abstract findMerchantOrderClaim(
+    claimId: string,
+  ): Promise<Record<string, unknown> | null>;
 }

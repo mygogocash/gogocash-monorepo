@@ -3,6 +3,7 @@ import { Types } from 'mongoose';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import { expectPlainRow } from 'src/test-support/mongo-port-contract';
 
+import { describeBrandListReads } from './brand-list-read.port.contract';
 import type { BrandReadPort } from './brand-read.port';
 
 /**
@@ -563,6 +564,8 @@ export function describeBrandReadPortContract(
         ).rejects.toThrow();
       });
     });
+
+    describeBrandListReads(h);
 
     describe('Catalog reads (#6464 Part K4)', () => {
       const at = (minute: number) =>

@@ -1,0 +1,5 @@
+# Type an adapter's models by the schema class
+
+- Lesson: Declare a new adapter's injected models as `Model<SchemaClass>` (`Model<Quest>`, `Model<QuestTaskProgress>`), not `Model<SchemaClassDocument>`, even when the service it replaces used the `Document` type. Specs build the adapter from `connection.model(Quest.name, QuestSchema)`, which is a `Model<Quest, ...>`, and `tsc` refuses that for a `Model<HydratedDocument<Quest>>` parameter. With the schema class type, the contract specs and a construction-only edit to a recorded spec pass the models uncast, with no `as never` to hide a crossed slot.
+- Why: in #6403 Part 9c, PR B, `MongoQuestReferralEarningsAdapter` first copied the service's `Model<QuestDocument>` and `Model<QuestTaskProgressDocument>` types. Jest passed (swc does not type-check), but `npm run typecheck` failed with TS2345 on all five constructions in the contract specs and the recorded spec.
+- Source: #6403 Part 9c, PR B (`apps/api/src/quest-task-engine/quest-referral-earnings.mongo.adapter.ts`)
