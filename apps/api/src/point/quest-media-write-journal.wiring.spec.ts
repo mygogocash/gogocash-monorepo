@@ -13,6 +13,7 @@ import {
 } from './quest-media-write.mongo.adapter';
 import { QuestMediaWritePort } from './quest-media-write.port';
 import { QuestMediaWriteService } from './quest-media-write.service';
+import { Quest } from './schemas/quest.schema';
 import { QuestMediaWriteCommand } from './schemas/quest-media-write-command.schema';
 
 describe('QuestMediaWritePort wiring', () => {
@@ -41,13 +42,14 @@ describe('QuestMediaWritePort wiring', () => {
     expect([at >= 0, optional.includes(at)]).toEqual([true, false]);
   });
 
-  it('injects the command model into the journal adapter', () => {
+  it('injects the command and quest models into the journal adapter', () => {
     expect(
       Reflect.getMetadata(
         SELF_DECLARED_DEPS_METADATA,
         MongoQuestMediaWriteAdapter,
       ),
     ).toEqual([
+      { index: 1, param: getModelToken(Quest.name) },
       { index: 0, param: getModelToken(QuestMediaWriteCommand.name) },
     ]);
   });
