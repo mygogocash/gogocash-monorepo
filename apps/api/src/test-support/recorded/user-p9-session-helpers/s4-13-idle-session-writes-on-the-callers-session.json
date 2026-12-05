@@ -1,0 +1,181 @@
+{
+  "call": {
+    "helper": "writeAdjudicatedLink",
+    "members": [
+      "L_NONE",
+      "L_HELD"
+    ],
+    "account": "ACCOUNT_B",
+    "session": "idle"
+  },
+  "output": {
+    "L_NONE": {
+      "answer": "linked"
+    },
+    "L_HELD": {
+      "answer": "user_gained_link"
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "update",
+          "session": "caller",
+          "body": {
+            "update": "users",
+            "updates": [
+              {
+                "q": {
+                  "$or": [
+                    {
+                      "mycashback_linked_ids": null
+                    },
+                    {
+                      "mycashback_linked_ids": {
+                        "$size": {
+                          "$numberInt": "0"
+                        }
+                      }
+                    }
+                  ],
+                  "_id": {
+                    "$oid": "639909000000000000000028"
+                  },
+                  "anonymized_at": null,
+                  "deletion_requested_at": null
+                },
+                "u": {
+                  "$set": {
+                    "mycashback_linked_ids": [
+                      {
+                        "$oid": "639909000000000000000033"
+                      }
+                    ],
+                    "mycashback_linked_at": {
+                      "$date": {
+                        "$numberLong": "1796446800000"
+                      }
+                    },
+                    "mycashback_linked_by": "admin:p9-recorder",
+                    "updatedAt": {
+                      "$date": {
+                        "$numberLong": "1796446800000"
+                      }
+                    }
+                  }
+                }
+              }
+            ],
+            "ordered": true
+          }
+        },
+        {
+          "command": "update",
+          "session": "caller",
+          "body": {
+            "update": "users",
+            "updates": [
+              {
+                "q": {
+                  "$or": [
+                    {
+                      "mycashback_linked_ids": null
+                    },
+                    {
+                      "mycashback_linked_ids": {
+                        "$size": {
+                          "$numberInt": "0"
+                        }
+                      }
+                    }
+                  ],
+                  "_id": {
+                    "$oid": "63990900000000000000002b"
+                  },
+                  "anonymized_at": null,
+                  "deletion_requested_at": null
+                },
+                "u": {
+                  "$set": {
+                    "mycashback_linked_ids": [
+                      {
+                        "$oid": "639909000000000000000033"
+                      }
+                    ],
+                    "mycashback_linked_at": {
+                      "$date": {
+                        "$numberLong": "1796446800000"
+                      }
+                    },
+                    "mycashback_linked_by": "admin:p9-recorder",
+                    "updatedAt": {
+                      "$date": {
+                        "$numberLong": "1796446800000"
+                      }
+                    }
+                  }
+                }
+              }
+            ],
+            "ordered": true,
+            "readConcern": {
+              "afterClusterTime": "session-time"
+            }
+          }
+        },
+        {
+          "command": "find",
+          "session": "caller",
+          "body": {
+            "find": "users",
+            "filter": {
+              "_id": {
+                "$oid": "63990900000000000000002b"
+              }
+            },
+            "projection": {
+              "anonymized_at": {
+                "$numberInt": "1"
+              },
+              "deletion_requested_at": {
+                "$numberInt": "1"
+              }
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true,
+            "readConcern": {
+              "afterClusterTime": "session-time"
+            }
+          }
+        }
+      ],
+      "rows": {
+        "users": [
+          {
+            "op": "updated",
+            "row": {
+              "_id": {
+                "$oid": "639909000000000000000028"
+              },
+              "mycashback_linked_at": {
+                "$date": {
+                  "$numberLong": "1796446800000"
+                }
+              },
+              "mycashback_linked_by": "admin:p9-recorder",
+              "mycashback_linked_ids": [
+                {
+                  "$oid": "639909000000000000000033"
+                }
+              ]
+            }
+          }
+        ],
+        "p9_rollback_markers": []
+      }
+    }
+  }
+}

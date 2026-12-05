@@ -1,0 +1,158 @@
+{
+  "call": {
+    "fn": "findBackup",
+    "primary": {
+      "source": "involve",
+      "offer_id": 7101,
+      "merchant_id": 71010,
+      "deeplink": ""
+    },
+    "maxTimeMs": 1234.7
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "source": "optimise",
+      "offer_id": 7102,
+      "merchant_id": 71020,
+      "deeplink": ""
+    }
+  },
+  "effects": {
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "$or": [
+            {
+              "source": "involve"
+            },
+            {
+              "source": {
+                "$exists": false
+              }
+            }
+          ],
+          "offer_id": 7101,
+          "merchant_id": 71010
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "brand_id": 1,
+          "source": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "is_global": 1,
+          "tracking_link": 1,
+          "provider_offer_id": 1
+        },
+        "sortKeys": null,
+        "maxTimeMS": 1234
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "$or": [
+            {
+              "offer_id": 7101
+            },
+            {
+              "provider_offer_id": 7101
+            }
+          ],
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "cashback_allowed": false
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        },
+        "sortKeys": null,
+        "maxTimeMS": 1234
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "brand_id": {
+            "$oid": "65e7000000000000000000b1"
+          },
+          "_id": {
+            "$ne": {
+              "$oid": "65e700000000000000000101"
+            }
+          },
+          "source": {
+            "$in": [
+              "optimise",
+              "accesstrade",
+              "impact"
+            ]
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "limit": 20,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "source": 1,
+          "offer_id": 1,
+          "merchant_id": 1,
+          "offer_name": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "is_global": 1
+        },
+        "sortKeys": null,
+        "maxTimeMS": 1234
+      },
+      {
+        "op": "find",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$oid": "65e7000000000000000000b1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "main_links": 1
+        },
+        "sortKeys": null,
+        "maxTimeMS": 1234
+      }
+    ],
+    "offerChanges": [],
+    "providerCalls": [],
+    "probeCalls": [],
+    "rulesCalls": [],
+    "activityCalls": [],
+    "alertCalls": []
+  }
+}

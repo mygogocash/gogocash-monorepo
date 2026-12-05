@@ -66,6 +66,7 @@ import { QuestRevisionFenceService } from './quest-revision-fence.service';
 import { QuestTaskProgressController } from './quest-task-progress.controller';
 import { QUEST_TASK_AWARDS_PORT_PROVIDER } from './quest-task-awards.mongo.adapter';
 import { QuestTaskProgressService } from './quest-task-progress.service';
+import { QUEST_REFERRAL_EARNINGS_PORT_PROVIDER } from './quest-referral-earnings.mongo.adapter';
 import { QuestReferralEarningsService } from './quest-referral-earnings.service';
 import { QuestTaskStateInspectorService } from './quest-task-state-inspector.service';
 import { QuestTaskTransactionService } from './quest-task-transaction.service';
@@ -203,6 +204,7 @@ import { QuestOutboxDataModule } from './quest-outbox-data.module';
     },
     QUEST_TASK_AWARDS_PORT_PROVIDER,
     QuestTaskProgressService,
+    QUEST_REFERRAL_EARNINGS_PORT_PROVIDER,
     QuestReferralEarningsService,
     QUEST_OUTBOX_DRAIN_PORT_PROVIDER,
     QUEST_OUTBOX_DRAIN_TRANSACTION_PORT_PROVIDER,

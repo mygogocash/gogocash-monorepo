@@ -1,0 +1,35 @@
+{
+  "call": {
+    "fn": "returnRelistedInvolve",
+    "feed": [
+      {
+        "offer_id": 0
+      },
+      {
+        "offer_id": -3
+      },
+      {}
+    ]
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "enabled": true,
+      "candidates": 0,
+      "returned": [],
+      "wouldReturn": [],
+      "kept": [],
+      "returnedUnreviewed": []
+    }
+  },
+  "effects": {
+    "logs": [],
+    "commands": [],
+    "offerChanges": [],
+    "providerCalls": [],
+    "probeCalls": [],
+    "rulesCalls": [],
+    "activityCalls": [],
+    "alertCalls": []
+  }
+}
