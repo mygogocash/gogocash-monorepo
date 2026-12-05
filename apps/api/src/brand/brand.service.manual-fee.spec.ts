@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 
 import { BrandService } from './brand.service';
 import { MongoBrandReadAdapter } from './brand-read.mongo.adapter';
+import { MongoBrandWriteAdapter } from './brand-write.mongo.adapter';
 
 /**
  * #4969 (BE-26 fee) on the brand writes that bring a partner's rate. Founder
@@ -101,6 +102,8 @@ function setup() {
       offerModel as never,
       feeRateModel as never,
     ),
+    // #6464 Part 5: the brand create and media writes, over the same model.
+    new MongoBrandWriteAdapter(brandModel as never),
   );
   return {
     service,

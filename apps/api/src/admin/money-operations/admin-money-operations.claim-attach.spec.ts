@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import { AdminMoneyOperationsService } from './admin-money-operations.service';
+import { MongoAdminMoneyOperationsAdapter } from './admin-money-operations.mongo.adapter';
 
 /**
  * #3103 — claim-attach as an admin money operation: attach the member who
@@ -268,8 +269,10 @@ function build(
   };
   const unused = {} as never;
   const service = new AdminMoneyOperationsService(
-    operations as never,
-    previews as never,
+    new MongoAdminMoneyOperationsAdapter(
+      operations as never,
+      previews as never,
+    ),
     conversionModel as never,
     unused,
     unused,
