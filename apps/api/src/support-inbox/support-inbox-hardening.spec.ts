@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common';
 import { createHmac, randomUUID } from 'node:crypto';
 import { Types } from 'mongoose';
 
+import { MongoSupportInboxMemberRecordsAdapter } from './support-inbox-member-records.mongo.adapter';
 import { SupportInboxService } from './support-inbox.service';
 import { MongoSupportInboxListAdapter } from './support-inbox-list.mongo.adapter';
 import { MongoSupportInboxSendAdapter } from './support-inbox-send.mongo.adapter';
@@ -2211,8 +2212,11 @@ function makeFakes(options?: {
 
   const service = new SupportInboxService(
     new MongoSupportInboxMemberAdapter(userModel as never),
-    conversionModel as never,
-    missingOrderModel as never,
+    new MongoSupportInboxMemberRecordsAdapter(
+      missingOrderModel as never,
+      undefined as never,
+      conversionModel as never,
+    ),
     new MongoSupportLineAutoAckAdapter(
       threadModel as never,
       messageModel as never,

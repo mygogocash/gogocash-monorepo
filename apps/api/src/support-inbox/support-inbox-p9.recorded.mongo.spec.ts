@@ -58,6 +58,7 @@ import {
   SupportThreadSchema,
 } from './schemas/support-thread.schema';
 import { SUPPORT_INBOX_LIST_PORT_PROVIDER } from './support-inbox-list.mongo.adapter';
+import { SUPPORT_INBOX_MEMBER_RECORDS_PORT_PROVIDER } from './support-inbox-member-records.mongo.adapter';
 import { SUPPORT_INBOX_MEMBER_PORT_PROVIDER } from './support-inbox-member.mongo.adapter';
 import { SUPPORT_INBOX_NOTES_PORT_PROVIDER } from './support-inbox-notes.mongo.adapter';
 import { SupportInboxNotesService } from './support-inbox-notes.service';
@@ -159,6 +160,7 @@ class WarmSupportIndexes implements OnApplicationBootstrap {
     SUPPORT_INBOX_STORE_PORT_PROVIDER,
     // #6468 Part 10a: the services read members through it.
     SUPPORT_INBOX_MEMBER_PORT_PROVIDER,
+    SUPPORT_INBOX_MEMBER_RECORDS_PORT_PROVIDER,
     SUPPORT_WAKE_PUSH_PORT_PROVIDER,
     SupportInboxNotesService,
     SupportInboxService,

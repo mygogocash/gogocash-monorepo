@@ -569,40 +569,10 @@ export const EXCEPTIONS = Object.freeze([
     why: 'The reversal writes the Point ledger itself and, outside a session, reads a concurrent writer’s duplicate key back as the row that won. The Point ledger moves behind the layer in #6403, and this read moves into its adapter.',
   },
   {
-    file: 'support-inbox/support-chat-context.service.ts',
-    call: '@InjectModel(MissionOrder.name)',
-    ticket: '#6403',
-    why: "Chat context reads a member's missing-order card. MissionOrder moves behind the layer in #6403.",
-  },
-  {
-    file: 'support-inbox/support-chat-context.service.ts',
-    call: '@InjectModel(Withdraw.name)',
-    ticket: '#6405',
-    why: "Chat context reads a member's withdrawal card. Withdraw moves behind the layer in #6405.",
-  },
-  {
-    file: 'support-inbox/support-inbox.service.ts',
-    call: '@InjectModel(Conversion.name)',
-    ticket: '#6466',
-    why: "The inbox reads a member's conversions for the chat context cards. Conversion moves behind the layer in #6466.",
-  },
-  {
-    file: 'support-inbox/support-inbox.service.ts',
-    call: '@InjectModel(MissionOrder.name)',
-    ticket: '#6403',
-    why: "The inbox reads a member's missing orders for the chat context cards. MissionOrder moves behind the layer in #6403.",
-  },
-  {
     file: 'support-inbox/support-inbox.service.ts',
     call: '11000',
     ticket: '#6468',
     why: "The LINE auto-ack's record stays quiet on a duplicate key either of its writes throws (support-webhook step 81), as #6468 Part 6 left it. The inbound and echo stores read theirs in the store adapter since Part 9b; this last read moves when the auto-ack port answers that case by name.",
-  },
-  {
-    file: 'support-inbox/support-retention.service.ts',
-    call: '@InjectModel(MissionOrder.name)',
-    ticket: '#6403',
-    why: 'Retention still deletes old missing-order rows. MissionOrder moves behind the layer in #6403.',
   },
   {
     file: 'support-inbox/support-retention.service.ts',
