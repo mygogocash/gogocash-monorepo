@@ -1,0 +1,195 @@
+{
+  "call": {
+    "service": "UserService",
+    "method": "claimVerifiedPhone",
+    "args": {
+      "id": "6399b8000000000000000001",
+      "referredBy": "6399b8000000000000000002",
+      "questOutboxPort": "absent",
+      "phone": "+66800000083",
+      "questOutboxModel": "present",
+      "outboxValidator": "refuses every insert"
+    }
+  },
+  "output": {
+    "result": {
+      "_id": {
+        "$oid": "6399b8000000000000000001"
+      },
+      "withdraw_lock_seq": 0,
+      "quest_task_award_lock_seq": 0,
+      "session_version": 0,
+      "address": "",
+      "id_crossmint": "",
+      "id_firebase": "firebase-p8b-member",
+      "email": "member.p8b@example.test",
+      "username": "member_p8b",
+      "country": "TH",
+      "market": "TH",
+      "locale": "en",
+      "disabled": false,
+      "wallet_frozen": false,
+      "referred_by": "6399b8000000000000000002",
+      "credit_score": 0,
+      "credit_tier": "none",
+      "email_verified": false,
+      "legal_address": "",
+      "state": "",
+      "city": "",
+      "zip": "",
+      "email_mcb": "",
+      "mycashback_linked_ids": [],
+      "avatar_url": "",
+      "deletion_requested_at": null,
+      "deletion_scheduled_for": null,
+      "anonymized_at": null,
+      "createdAt": {
+        "$date": "2026-12-05T05:00:00.000Z"
+      },
+      "updatedAt": {
+        "$date": "2026-12-05T05:00:00.000Z"
+      },
+      "__v": 0,
+      "mobile": "+66800000083",
+      "verified_phone_e164": "+66800000083"
+    }
+  },
+  "effects": {
+    "logs": [
+      {
+        "via": "Logger.prototype.warn",
+        "args": [
+          "Referral phone-verified recovery outbox failed for userRef=000001: Plan executor error during update :: caused by :: Document failed validation"
+        ]
+      }
+    ],
+    "users": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "6399b8000000000000000001"
+          },
+          "withdraw_lock_seq": 0,
+          "quest_task_award_lock_seq": 0,
+          "session_version": 0,
+          "address": "",
+          "id_crossmint": "",
+          "id_firebase": "firebase-p8b-member",
+          "email": "member.p8b@example.test",
+          "username": "member_p8b",
+          "country": "TH",
+          "market": "TH",
+          "locale": "en",
+          "disabled": false,
+          "wallet_frozen": false,
+          "referred_by": "6399b8000000000000000002",
+          "credit_score": 0,
+          "credit_tier": "none",
+          "email_verified": false,
+          "legal_address": "",
+          "state": "",
+          "city": "",
+          "zip": "",
+          "email_mcb": "",
+          "mycashback_linked_ids": [],
+          "avatar_url": "",
+          "deletion_requested_at": null,
+          "deletion_scheduled_for": null,
+          "anonymized_at": null,
+          "createdAt": {
+            "$date": "2026-12-05T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-12-05T05:00:00.000Z"
+          },
+          "mobile": "+66800000083",
+          "verified_phone_e164": "+66800000083"
+        }
+      }
+    ],
+    "outbox": [],
+    "claims": [],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "6399b8000000000000000001"
+          }
+        },
+        "update": {
+          "$set": {
+            "mobile": "+66800000083",
+            "verified_phone_e164": "+66800000083",
+            "updatedAt": {
+              "$date": "2026-12-05T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true
+      },
+      {
+        "op": "find",
+        "collection": "referralclaims",
+        "filter": {
+          "claimant_id": {
+            "$oid": "6399b8000000000000000001"
+          },
+          "status": "approved"
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "decided_by": 1,
+          "evidence": 1,
+          "inviter_id": 1,
+          "status": 1
+        }
+      },
+      {
+        "op": "update",
+        "collection": "quest_outbox",
+        "filter": {
+          "source_type": "account_registration",
+          "source_event_id": "account:6399b8000000000000000001:phone_verified:v1"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-12-05T05:00:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "source_type": "account_registration",
+            "source_event_id": "account:6399b8000000000000000001:phone_verified:v1",
+            "aggregate_id": "6399b8000000000000000001",
+            "event_type": "phone_verified",
+            "transition_version": 2,
+            "occurred_at": {
+              "$date": "2026-12-05T05:00:00.000Z"
+            },
+            "payload": {
+              "user_id": "6399b8000000000000000001",
+              "referrer_id": "6399b8000000000000000002",
+              "base_referral_reconciliation_required": true
+            },
+            "status": "pending",
+            "attempts": 0,
+            "available_at": {
+              "$date": "2026-12-05T05:00:00.000Z"
+            },
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-12-05T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false
+      }
+    ]
+  }
+}

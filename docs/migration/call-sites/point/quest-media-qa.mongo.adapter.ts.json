@@ -1,9 +1,9 @@
 {
-  "file": "point/quest-media-qa.service.ts",
+  "file": "point/quest-media-qa.mongo.adapter.ts",
   "module": "point",
   "calls": 14,
   "inTransaction": 0,
-  "moved": false,
+  "moved": true,
   "locked": true,
   "models": [
     {

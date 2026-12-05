@@ -45,6 +45,8 @@ const REASON = 'Involve fixed these approvals (ticket IA-88213)';
 const MINUTE = 60_000;
 /** The stale time of every run but a month re-read or partner refresh. */
 const OPERATION_STALE_MINUTES = 30;
+/** The stale time of a partner refresh's run (`REFRESH_LOCK_STALE_MS`). */
+const PARTNER_REFRESH_STALE_MINUTES = 90;
 const ROUNDS = 5;
 
 const PORT_METHODS = new Set<string>([
@@ -154,6 +156,10 @@ function deferred() {
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
+/** Index shapes as comparable strings, in any order. */
+const sorted = (shapes: unknown[]) =>
+  shapes.map((shape) => JSON.stringify(shape)).sort();
+
 /** The answer's `code`, from a ConflictException's body, or the error. */
 async function refusal(answer: Promise<unknown>): Promise<Row> {
   try {
@@ -203,9 +209,23 @@ export function describeAdminMoneyOperationsJournalSwitch(
     let keySeq = 0;
     const key = () => `idem-p4a-${String(++keySeq).padStart(6, '0')}`;
 
+    // A shell that exports INVOLVE_RECONCILIATION_ENABLED=false (the Mongo
+    // runner keeps it) would answer 403 before any call reaches the port.
+    let originalSwitch: string | undefined;
+
     beforeEach(async () => {
+      originalSwitch = process.env.INVOLVE_RECONCILIATION_ENABLED;
+      delete process.env.INVOLVE_RECONCILIATION_ENABLED;
       h = harness();
       await h.reset();
+    });
+
+    afterEach(() => {
+      if (originalSwitch === undefined) {
+        delete process.env.INVOLVE_RECONCILIATION_ENABLED;
+      } else {
+        process.env.INVOLVE_RECONCILIATION_ENABLED = originalSwitch;
+      }
     });
 
     /** One API process over the store under test. */
@@ -344,8 +364,6 @@ export function describeAdminMoneyOperationsJournalSwitch(
 
         const answer = await preview(ctx, ['101', '102']);
 
-        const sorted = (shapes: unknown[]) =>
-          shapes.map((shape) => JSON.stringify(shape)).sort();
         const now = await h.indexes();
         expect(sorted(now.runs)).toEqual(sorted(built.runs));
         expect(sorted(now.previews)).toEqual(sorted(built.previews));
@@ -374,6 +392,11 @@ export function describeAdminMoneyOperationsJournalSwitch(
       });
 
       it('answers 503 and saves nothing while the fences cannot be built, then builds them on the next request', async () => {
+        const built = await h.indexes();
+        expect(built.runs.length).toBeGreaterThan(0);
+        expect(built.previews.length).toBeGreaterThan(0);
+        await h.dropIndexes();
+        expect(await h.indexes()).toEqual({ runs: [], previews: [] });
         const ctx = build();
         ctx.port.beforeEnsureIndexes = async () => {
           throw new Error('index build refused');
@@ -383,11 +406,15 @@ export function describeAdminMoneyOperationsJournalSwitch(
           ServiceUnavailableException,
         );
         expect(await h.storedPreviews()).toEqual([]);
+        expect(await h.indexes()).toEqual({ runs: [], previews: [] });
 
         const answer = await preview(ctx, ['101']);
         expect((await h.storedPreviews()).map((row) => row.token)).toEqual([
           answer.preview_token,
         ]);
+        const now = await h.indexes();
+        expect(sorted(now.runs)).toEqual(sorted(built.runs));
+        expect(sorted(now.previews)).toEqual(sorted(built.previews));
       });
     });
 
@@ -675,6 +702,45 @@ export function describeAdminMoneyOperationsJournalSwitch(
           (await h.storedRuns()).map((run) => run.idempotency_key),
         ).toEqual(['refresh-run']);
         expect(ctx.syncCalls).toEqual([]);
+      });
+
+      it('still refuses while a partner refresh holding the lock is a minute inside its 90 minutes', async () => {
+        const ctx = build();
+        await seedRun(1, 'refresh-run', ['101'], {
+          operation: 'partner.refresh',
+          started_at: minutesAgo(PARTNER_REFRESH_STALE_MINUTES - 1),
+        });
+        const shown = await preview(ctx, ['101']);
+
+        const answer = await refusal(
+          apply(ctx, ['101'], key(), shown.preview_token),
+        );
+
+        expect(answer.code).toBe('OPERATION_IN_PROGRESS');
+        expect((await runOf('refresh-run')).status).toBe('running');
+        expect(ctx.syncCalls).toEqual([]);
+      });
+
+      it('ends a partner refresh holding the lock a minute past its 90 minutes, then runs the new request id', async () => {
+        const ctx = build();
+        await seedRun(1, 'refresh-run', ['101'], {
+          operation: 'partner.refresh',
+          started_at: minutesAgo(PARTNER_REFRESH_STALE_MINUTES + 1),
+        });
+        const shown = await preview(ctx, ['101']);
+        const k = key();
+
+        const answer = await apply(ctx, ['101'], k, shown.preview_token);
+
+        expect(answer.replayed).toBe(false);
+        const holder = await runOf('refresh-run');
+        expect(pick(holder, ['status', 'error'])).toEqual({
+          status: 'abandoned',
+          error: 'lock expired',
+        });
+        expect(holder.finished_at).toBeInstanceOf(Date);
+        expect((await runOf(k)).status).toBe('completed');
+        expect(ctx.syncCalls).toEqual(['101']);
       });
 
       it(`lets one of two request ids sent at once on one target run, and refuses the other (${ROUNDS} rounds)`, async () => {
