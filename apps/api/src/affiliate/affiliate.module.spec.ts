@@ -22,6 +22,7 @@ import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
+import { MemberGuardAccountsModule } from 'src/auth/member-guard-accounts.module';
 
 /** The Mongo connection the app's `MongooseModule.forRoot` makes global. */
 @Global()
@@ -150,6 +151,7 @@ describe('AffiliateModule', () => {
         FakeConnectionModule,
         FakeGlobalServicesModule,
         AdminGuardAccountsModule,
+        MemberGuardAccountsModule,
         AffiliateModule,
       ],
     });
@@ -183,6 +185,7 @@ describe('AffiliateModule', () => {
         FakeConnectionModule,
         FakeGlobalServicesModule,
         AdminGuardAccountsModule,
+        MemberGuardAccountsModule,
         AffiliateModule,
       ],
     });
@@ -231,6 +234,7 @@ describe('AffiliateModule', () => {
         FakeConnectionModule,
         FakeGlobalServicesModule,
         AdminGuardAccountsModule,
+        MemberGuardAccountsModule,
         AffiliateModule,
       ],
     });

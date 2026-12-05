@@ -62,6 +62,7 @@ import {
   recordedServiceCalls,
 } from 'src/test-support/recorded-service-call';
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
+import { MEMBER_GUARD_ACCOUNTS_PORT_PROVIDER } from 'src/auth/member-guard-accounts.mongo.adapter';
 
 import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.service';
 import { UserMyCashback } from './schemas/user-my-cashback.schema';
@@ -242,6 +243,7 @@ describeMongo(
           UserService,
           AuthService,
           { provide: getModelToken(User.name), useValue: users },
+          MEMBER_GUARD_ACCOUNTS_PORT_PROVIDER,
           ...CLEANUP.map(({ name, model }) => ({
             provide: getModelToken(model.name),
             useValue: models.get(name)!.live,

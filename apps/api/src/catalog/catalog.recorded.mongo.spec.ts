@@ -61,6 +61,7 @@ import {
   reseedCatalog,
 } from './testing/recorded-catalog-rows';
 import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
+import { MemberGuardAccountsModule } from 'src/auth/member-guard-accounts.module';
 
 // Keep order number formatting and vary the synthetic suffix across checkouts.
 jest.mock('node:crypto', () => {
@@ -577,6 +578,7 @@ describeMongo(
           }),
           LegalDocumentModule,
           AdminGuardAccountsModule,
+          MemberGuardAccountsModule,
           CatalogModule,
         ],
       });
