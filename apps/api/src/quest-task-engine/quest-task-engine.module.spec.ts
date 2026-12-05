@@ -285,8 +285,8 @@ describe('QuestTaskEngineModule reconciliation wiring (#6403 Part 3c-2)', () => 
   });
 });
 
-describe('QuestTaskEngineModule conversion lifecycle wiring (#6403 Part 9b, PR B)', () => {
-  it('provides the Mongo lifecycle adapter over the Conversion model', () => {
+describe('QuestTaskEngineModule conversion lifecycle wiring (#6403 Part 9b)', () => {
+  it('provides the Mongo lifecycle adapter over the conversion, journal and quarantine models and the connection', () => {
     const providers: unknown[] = Reflect.getMetadata(
       MODULE_METADATA.PROVIDERS,
       QuestTaskEngineModule,
@@ -297,26 +297,30 @@ describe('QuestTaskEngineModule conversion lifecycle wiring (#6403 Part 9b, PR B
     });
     expect(declaredDependencies(MongoConversionLifecycleAdapter)).toEqual([
       { index: 0, param: getModelToken(Conversion.name) },
+      { index: 1, param: getModelToken(QuestConversionTransition.name) },
+      { index: 2, param: getModelToken(QuestConversionQuarantine.name) },
+      { index: 3, param: getModelToken(QuestOutbox.name) },
+      { index: 4, param: getConnectionToken() },
     ]);
   });
 
-  it('requires the lifecycle port in the service, right after the Conversion model', () => {
+  it('requires the lifecycle port in the service, right after the connection, and no model', () => {
     const paramtypes: unknown[] = Reflect.getMetadata(
       'design:paramtypes',
       QuestConversionLifecycleService,
     );
-    expect(paramtypes[2]).toBe(ConversionLifecyclePort);
-    expect(
-      declaredDependencies(QuestConversionLifecycleService).map(
-        ({ index }) => index,
-      ),
-    ).not.toContain(2);
+    expect(paramtypes[1]).toBe(ConversionLifecyclePort);
+    // #6403 Part 9b, remainder: the connection is the service's only
+    // injected token; it still opens the lifecycle transaction.
+    expect(declaredDependencies(QuestConversionLifecycleService)).toEqual([
+      { index: 0, param: getConnectionToken() },
+    ]);
     expect(
       Reflect.getMetadata(
         OPTIONAL_DEPS_METADATA,
         QuestConversionLifecycleService,
       ) ?? [],
-    ).not.toContain(2);
+    ).not.toContain(1);
   });
 });
 

@@ -1,0 +1,99 @@
+{
+  "call": {
+    "site": "G3",
+    "calls": [
+      "unknown uid",
+      "unverifiable token"
+    ]
+  },
+  "output": {
+    "unknown": {
+      "refused": {
+        "class": "UnauthorizedException",
+        "status": 401,
+        "response": {
+          "message": "Your session has expired. Please sign in again.",
+          "error": "Unauthorized",
+          "statusCode": 401
+        }
+      }
+    },
+    "unverifiable": {
+      "refused": {
+        "class": "UnauthorizedException",
+        "status": 401,
+        "response": {
+          "message": "Your session has expired. Please sign in again.",
+          "error": "Unauthorized",
+          "statusCode": 401
+        }
+      }
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "find",
+          "body": {
+            "find": "users",
+            "filter": {
+              "$or": [
+                {
+                  "id_firebase": "fixture-uid-unknown"
+                },
+                {
+                  "id_google": "fixture-uid-unknown"
+                }
+              ]
+            },
+            "projection": {
+              "_id": {
+                "$numberInt": "1"
+              },
+              "id_firebase": {
+                "$numberInt": "1"
+              },
+              "id_google": {
+                "$numberInt": "1"
+              },
+              "id_facebook": {
+                "$numberInt": "1"
+              },
+              "id_password": {
+                "$numberInt": "1"
+              },
+              "retired_password_uids": {
+                "$numberInt": "1"
+              },
+              "disabled": {
+                "$numberInt": "1"
+              },
+              "sessions_revoked_at": {
+                "$numberInt": "1"
+              },
+              "verified_phone_e164": {
+                "$numberInt": "1"
+              },
+              "provider": {
+                "$numberInt": "1"
+              },
+              "merged_into_user_id": {
+                "$numberInt": "1"
+              }
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        }
+      ],
+      "rows": [],
+      "logs": [
+        "warn: Firebase token verification failed: User not found",
+        "warn: Firebase token verification failed: Decoding Firebase ID token failed"
+      ]
+    }
+  }
+}

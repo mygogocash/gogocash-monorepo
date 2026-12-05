@@ -37,6 +37,7 @@ import {
   Conversion,
   ConversionSchema,
 } from '../withdraw/schemas/conversion.schema';
+import { Withdraw, WithdrawSchema } from '../withdraw/schemas/withdraw.schema';
 
 import { AdminSupportInboxNotesController } from './admin-support-inbox-notes.controller';
 import { AdminSupportInboxController } from './admin-support-inbox.controller';
@@ -57,6 +58,7 @@ import {
   SupportThreadSchema,
 } from './schemas/support-thread.schema';
 import { SUPPORT_INBOX_LIST_PORT_PROVIDER } from './support-inbox-list.mongo.adapter';
+import { SUPPORT_INBOX_MEMBER_RECORDS_PORT_PROVIDER } from './support-inbox-member-records.mongo.adapter';
 import { SUPPORT_INBOX_MEMBER_PORT_PROVIDER } from './support-inbox-member.mongo.adapter';
 import { SUPPORT_INBOX_NOTES_PORT_PROVIDER } from './support-inbox-notes.mongo.adapter';
 import { SupportInboxNotesPort } from './support-inbox-notes.port';
@@ -163,6 +165,7 @@ class WarmSupportIndexes implements OnApplicationBootstrap {
       { name: User.name, schema: UserSchema },
       { name: Conversion.name, schema: ConversionSchema },
       { name: MissionOrder.name, schema: MissionOrderSchema },
+      { name: Withdraw.name, schema: WithdrawSchema },
       { name: AdminActivityEvent.name, schema: AdminActivityEventSchema },
     ]),
     AdminScopeModule,
@@ -177,6 +180,7 @@ class WarmSupportIndexes implements OnApplicationBootstrap {
     SUPPORT_INBOX_STORE_PORT_PROVIDER,
     // #6468 Part 10a: the services read members through it.
     SUPPORT_INBOX_MEMBER_PORT_PROVIDER,
+    SUPPORT_INBOX_MEMBER_RECORDS_PORT_PROVIDER,
     SUPPORT_WAKE_PUSH_PORT_PROVIDER,
     SupportInboxNotesService,
     SupportInboxService,

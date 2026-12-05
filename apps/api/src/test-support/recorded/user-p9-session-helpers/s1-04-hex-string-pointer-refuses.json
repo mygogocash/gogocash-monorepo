@@ -1,0 +1,56 @@
+{
+  "call": {
+    "helper": "refuseIfMerged",
+    "members": [
+      "UPPER"
+    ],
+    "session": "none"
+  },
+  "output": {
+    "UPPER": {
+      "error": {
+        "class": "ConflictException",
+        "status": 409,
+        "response": {
+          "code": "MEMBER_ACCOUNT_MERGED",
+          "message": "This account was merged into another account, so nothing was changed. Use the account it was merged into."
+        },
+        "message": "This account was merged into another account, so nothing was changed. Use the account it was merged into."
+      }
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "find",
+          "session": "implicit",
+          "body": {
+            "find": "users",
+            "filter": {
+              "_id": {
+                "$oid": "639909000000000000000005"
+              }
+            },
+            "projection": {
+              "_id": {
+                "$numberInt": "1"
+              },
+              "merged_into_user_id": {
+                "$numberInt": "1"
+              }
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        }
+      ],
+      "rows": {
+        "users": [],
+        "p9_rollback_markers": []
+      }
+    }
+  }
+}

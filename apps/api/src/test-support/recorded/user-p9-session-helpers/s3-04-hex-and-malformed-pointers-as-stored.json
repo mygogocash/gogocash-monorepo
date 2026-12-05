@@ -1,0 +1,191 @@
+{
+  "call": {
+    "helper": "rawMergeLinkLoader",
+    "members": [
+      "UPPER",
+      "TEXT",
+      "BLANK",
+      "NUMBER",
+      "OBJECT"
+    ],
+    "session": "none"
+  },
+  "output": {
+    "UPPER": {
+      "answer": {
+        "_id": {
+          "$oid": "639909000000000000000005"
+        },
+        "merged_into_user_id": "6399090000000000000000FA"
+      }
+    },
+    "TEXT": {
+      "answer": {
+        "_id": {
+          "$oid": "639909000000000000000006"
+        },
+        "merged_into_user_id": "not-an-id"
+      }
+    },
+    "BLANK": {
+      "answer": {
+        "_id": {
+          "$oid": "639909000000000000000007"
+        },
+        "merged_into_user_id": ""
+      }
+    },
+    "NUMBER": {
+      "answer": {
+        "_id": {
+          "$oid": "639909000000000000000008"
+        },
+        "merged_into_user_id": {
+          "$numberInt": "42"
+        }
+      }
+    },
+    "OBJECT": {
+      "answer": {
+        "_id": {
+          "$oid": "639909000000000000000009"
+        },
+        "merged_into_user_id": {
+          "x": {
+            "$numberInt": "1"
+          }
+        }
+      }
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "find",
+          "session": "implicit",
+          "body": {
+            "find": "users",
+            "filter": {
+              "_id": {
+                "$oid": "639909000000000000000005"
+              }
+            },
+            "projection": {
+              "_id": {
+                "$numberInt": "1"
+              },
+              "merged_into_user_id": {
+                "$numberInt": "1"
+              }
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        },
+        {
+          "command": "find",
+          "session": "implicit",
+          "body": {
+            "find": "users",
+            "filter": {
+              "_id": {
+                "$oid": "639909000000000000000006"
+              }
+            },
+            "projection": {
+              "_id": {
+                "$numberInt": "1"
+              },
+              "merged_into_user_id": {
+                "$numberInt": "1"
+              }
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        },
+        {
+          "command": "find",
+          "session": "implicit",
+          "body": {
+            "find": "users",
+            "filter": {
+              "_id": {
+                "$oid": "639909000000000000000007"
+              }
+            },
+            "projection": {
+              "_id": {
+                "$numberInt": "1"
+              },
+              "merged_into_user_id": {
+                "$numberInt": "1"
+              }
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        },
+        {
+          "command": "find",
+          "session": "implicit",
+          "body": {
+            "find": "users",
+            "filter": {
+              "_id": {
+                "$oid": "639909000000000000000008"
+              }
+            },
+            "projection": {
+              "_id": {
+                "$numberInt": "1"
+              },
+              "merged_into_user_id": {
+                "$numberInt": "1"
+              }
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        },
+        {
+          "command": "find",
+          "session": "implicit",
+          "body": {
+            "find": "users",
+            "filter": {
+              "_id": {
+                "$oid": "639909000000000000000009"
+              }
+            },
+            "projection": {
+              "_id": {
+                "$numberInt": "1"
+              },
+              "merged_into_user_id": {
+                "$numberInt": "1"
+              }
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        }
+      ],
+      "rows": {
+        "users": [],
+        "p9_rollback_markers": []
+      }
+    }
+  }
+}
