@@ -2,6 +2,7 @@ import { HttpException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import { InvolveService } from '../involve.service';
+import { MongoInvolveCatalogueSyncAdapter } from '../involve-catalogue-sync.mongo.adapter';
 import {
   InvolveMintReservationPort,
   MINT_RESERVATION_LEASE_MS,
@@ -209,6 +210,7 @@ export function describeInvolveMintSwitch(
         clickWrites as never,
         {} as never,
         port,
+        new MongoInvolveCatalogueSyncAdapter({} as never, {} as never),
       ) as unknown as Internals;
       jest.spyOn(service.logger, 'error').mockImplementation(() => undefined);
       jest.spyOn(service.logger, 'warn').mockImplementation(() => undefined);

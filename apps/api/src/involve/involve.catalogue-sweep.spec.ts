@@ -13,6 +13,7 @@ import { MongoInvolveReadAdapter } from './involve-read.mongo.adapter';
 import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
 import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
 import { MongoInvolveMintReservationAdapter } from './involve-mint-reservation.mongo.adapter';
+import { MongoInvolveCatalogueSyncAdapter } from './involve-catalogue-sync.mongo.adapter';
 
 /**
  * #3112 S1: the Involve catalogue sync's missing-from-feed sweep, behind the
@@ -82,7 +83,7 @@ function setup(input: {
     withNormalWrite: jest.fn(({ legacy }: { legacy: () => unknown }) =>
       legacy(),
     ),
-    withIntegrityMutation: jest.fn(),
+    withIntegrityMutationWithTx: jest.fn(),
   };
   const service = new InvolveService(
     { get: jest.fn(), set: jest.fn() } as never,
@@ -113,6 +114,7 @@ function setup(input: {
       feedBaselines as never,
     ),
     new MongoInvolveMintReservationAdapter({} as never),
+    new MongoInvolveCatalogueSyncAdapter(offerModel as never, {} as never),
     opsAlerts as never,
     undefined,
     adminActivity as never,

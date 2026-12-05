@@ -314,8 +314,6 @@
 
 {"file":"apps/api/src/involve/involve-tracking-liveness.service.ts","countedUses":[{"kind":"pattern-match","enclosing":"InvolveTrackingLivenessService.catalogFilter","count":2}]}
 
-{"file":"apps/api/src/involve/involve.service.ts","countedUses":[{"kind":"upsert","enclosing":"InvolveService.importOfferFromFeed","count":1},{"kind":"upsert","enclosing":"InvolveService.insert","count":1},{"kind":"upsert","enclosing":"InvolveService.persistInvolveCommercialData","count":1}]}
-
 {"file":"apps/api/src/involve/legacy-quarantine-census.ts","rawDriverCalls":[{"enclosing":"read","ordinal":1,"via":"collection()","target":"name"}]}
 
 {"file":"apps/api/src/involve/provider-shop-backfill.ts","countedUses":[{"kind":"bulk-write","enclosing":"flush","count":1}]}
