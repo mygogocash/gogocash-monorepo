@@ -1,0 +1,49 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/signature",
+    "body": {
+      "userid": "not-an-id",
+      "userAddress": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+      "totalCashbackAmount": "12.5",
+      "conversionIdHashes": [
+        "1001",
+        "1002"
+      ],
+      "expireAt": "4098408960",
+      "chain": 42220
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "167",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a7-0FBDsW+eMGq4q17EZyNFD+XMuLY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "Withdrawal authorizations can only be issued for the signed-in user.",
+      "timestamp": "2099-11-15T06:51:00.000Z",
+      "path": "/withdraw/signature"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/signature -> 403: Withdrawal authorizations can only be issued for the signed-in user.",
+          "ForbiddenException: Withdrawal authorizations can only be issued for the signed-in user."
+        ]
+      }
+    ],
+    "balanceGate": [],
+    "chain": [],
+    "outside": []
+  }
+}

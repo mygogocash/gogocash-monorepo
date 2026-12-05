@@ -1,15 +1,19 @@
 import { Injectable, type Provider } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import type { Model } from 'mongoose';
+import type { Model, Types } from 'mongoose';
 
 import { NotificationDelivery } from '../../notification/schemas/notification-delivery.schema';
 import { OpsAlertDelivery } from '../../ops-alert/schemas/ops-alert-delivery.schema';
+import { User } from '../../user/schemas/user.schema';
+import type { UndeliverableAddressMark } from '../email-undeliverable';
 import { PROVIDER_MESSAGE_ID_INDEX } from '../email-provider-outcome.schema';
 import {
   ResendWebhookPort,
   type NewResendWebhookEvent,
+  type ResendAddressMarkWrite,
   type ResendLedgerOutcome,
   type ResendLedgerWrite,
+  type ResendMemberAddress,
   type ResendMemberSend,
   type StoredResendWebhookEvent,
 } from './resend-webhook.port';
@@ -36,7 +40,16 @@ const DUPLICATE_KEY = 11000;
  *   no options and no `exec()`; `matchedCount > 0` is `'matched'`;
  * - `findMemberSend` (Part 25a): `findOne` with the same filter on the member
  *   ledger, `select({ user_id: 1, sent_at: 1, createdAt: 1 })`, `lean()`, no
- *   `exec()`.
+ *   `exec()`;
+ * - `findMemberAddress` and `markMemberAddressUndeliverable` (Part 25b): the
+ *   two `users` calls `markEmailUndeliverable` (`email/email-undeliverable.ts`)
+ *   sent before the move: `findById(userId).select({ email: 1 }).lean()`, and
+ *   the compare-and-set `updateOne(filter, { $set })` with the same filter
+ *   keys in the same order (`_id`, `email`, the fingerprint `$ne`, then the
+ *   `$or` of the two clear states with a send time, or the clear time `null`
+ *   without one), no options and no `exec()`; `modifiedCount > 0` is
+ *   `'marked'`. The user module owns `users`; by the founder decision of 18
+ *   Nov 2026 (#6402 question 2, option A) the webhook reaches it here.
  */
 @Injectable()
 export class MongoResendWebhookAdapter extends ResendWebhookPort {
@@ -47,6 +60,8 @@ export class MongoResendWebhookAdapter extends ResendWebhookPort {
     private readonly notificationDeliveries: Model<NotificationDelivery>,
     @InjectModel(OpsAlertDelivery.name)
     private readonly opsAlertDeliveries: Model<OpsAlertDelivery>,
+    @InjectModel(User.name)
+    private readonly users: Model<User>,
   ) {
     super();
   }
@@ -115,6 +130,43 @@ export class MongoResendWebhookAdapter extends ResendWebhookPort {
       .findOne(emailRowFilter(providerMessageId))
       .select({ user_id: 1, sent_at: 1, createdAt: 1 })
       .lean()) as ResendMemberSend | null;
+  }
+
+  async findMemberAddress(
+    userId: Types.ObjectId,
+  ): Promise<ResendMemberAddress | null> {
+    return (await this.users
+      .findById(userId)
+      .select({ email: 1 })
+      .lean()) as ResendMemberAddress | null;
+  }
+
+  async markMemberAddressUndeliverable(
+    mark: UndeliverableAddressMark,
+  ): Promise<ResendAddressMarkWrite> {
+    const result = await this.users.updateOne(
+      {
+        _id: mark.userId,
+        email: mark.email,
+        email_undeliverable_fingerprint: { $ne: mark.fingerprint },
+        ...(mark.sentAt
+          ? {
+              $or: [
+                { email_undeliverable_cleared_at: null },
+                { email_undeliverable_cleared_at: { $lt: mark.sentAt } },
+              ],
+            }
+          : { email_undeliverable_cleared_at: null }),
+      },
+      {
+        $set: {
+          email_undeliverable_at: mark.at,
+          email_undeliverable_reason: mark.reason,
+          email_undeliverable_fingerprint: mark.fingerprint,
+        },
+      },
+    );
+    return result.modifiedCount > 0 ? 'marked' : 'unchanged';
   }
 }
 

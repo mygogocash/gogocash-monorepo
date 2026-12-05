@@ -1,8 +1,10 @@
 import type { Types } from 'mongoose';
 
+import type { TransactionToken } from 'src/data-access/transaction.port';
 import type { CommandOwnedStoredMediaAsset } from 'src/media/stored-media.service';
 
 import type { QuestBannerKey } from './quest-media.validation';
+import type { Quest } from './schemas/quest.schema';
 
 export type QuestMediaWriteAttempt = {
   requestKey: string;
@@ -38,7 +40,28 @@ export type QuestMediaWriteJournalEntry = QuestMediaWriteCommandRow & {
   lease_expires_at: Date;
 };
 
-/** The command journal for a quest media write. Store failures propagate. */
+/**
+ * The quest write of one media attempt (#6403 Part 12b-2): its fences, the
+ * admin's patch and the uploaded assets, by banner role, in upload order.
+ */
+export type QuestMediaCommit = {
+  questId: Types.ObjectId;
+  expectedRevision: number;
+  expectedConfigRevision: number;
+  economicChange: boolean;
+  taskV2EconomicChange: boolean;
+  requireDraftPublication: boolean;
+  requestKey: string;
+  attemptToken: string;
+  qaMarker?: string;
+  questPatch: Record<string, unknown>;
+  assets: Array<{ role: QuestBannerKey; asset: CommandOwnedStoredMediaAsset }>;
+};
+
+/**
+ * The command journal and the quest commit of a quest media write. Store
+ * failures propagate.
+ */
 export abstract class QuestMediaWritePort {
   abstract ensureIndexes(): Promise<void>;
 
@@ -84,4 +107,53 @@ export abstract class QuestMediaWritePort {
     attempt: QuestMediaWriteAttempt,
     lastError: string,
   ): Promise<void>;
+
+  /** The quest as stored, read on the primary, or null (#6403 Part 12b-2). */
+  abstract currentQuest(questId: Types.ObjectId): Promise<Quest | null>;
+
+  /**
+   * Writes the admin's patch and the assets onto the quest when every fence
+   * of `commit` still holds. An expected revision of 0 creates a missing
+   * quest. Answers the saved quest as a plain row, or `'stale'` when a fence
+   * no longer holds. Outside a transaction a unique-key refusal is `'stale'`;
+   * inside one (`tx`) it throws `DuplicateKeyError`, which ends the run.
+   */
+  abstract commitQuestMedia(
+    commit: QuestMediaCommit,
+    tx: TransactionToken | null,
+  ): Promise<Quest | 'stale'>;
+
+  /** The quest this command's attempt wrote, read on the primary, or null. */
+  abstract acceptedQuest(
+    command: QuestMediaWriteCommandRow,
+  ): Promise<Quest | null>;
+
+  /** Marks the identified attempt committed at `revision` and drops its lease. */
+  abstract markCommitted(
+    attempt: QuestMediaWriteAttempt,
+    revision: number,
+  ): Promise<void>;
+
+  /** Stamps the replacement clean-up of a committed attempt as done. */
+  abstract recordReplacementCleanupDone(
+    attempt: QuestMediaWriteAttempt,
+    at: Date,
+  ): Promise<void>;
+
+  /**
+   * Unfinished attempts whose lease has passed at `now` or is absent, read on
+   * the primary in `_id` order, at most `limit`.
+   */
+  abstract expiredCommands(
+    now: Date,
+    limit: number,
+  ): Promise<QuestMediaWriteCommandRow[]>;
+
+  /**
+   * Committed attempts with superseded assets whose replacement clean-up is
+   * not stamped, read on the primary in `_id` order, at most `limit`.
+   */
+  abstract commandsAwaitingReplacementCleanup(
+    limit: number,
+  ): Promise<QuestMediaWriteCommandRow[]>;
 }
