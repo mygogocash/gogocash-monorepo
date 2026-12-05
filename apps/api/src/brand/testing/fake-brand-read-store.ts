@@ -5,7 +5,7 @@ import type { TransactionToken } from 'src/data-access/transaction.port';
 
 /**
  * The brands, offers and feerates collections in memory, for the brand read
- * port contract's plain-spec leg (#6464 Part 4). The real
+ * port contract's plain-spec leg (#6464 Parts 4 and K4). The real
  * `MongoBrandReadAdapter` runs over them, so CI checks the adapter's queries
  * as well as the contract.
  *
@@ -17,6 +17,13 @@ import type { TransactionToken } from 'src/data-access/transaction.port';
  * shape the fake does not know (an operator, a method, a second projection)
  * throws, so an adapter that changes its query fails here instead of passing
  * by accident.
+ *
+ * Part K4 adds what the catalog's reads send: `$eq`, `$gt` (strings only, as
+ * MongoDB compares only within a type), `$regex` with `$options: 'i'` (on
+ * strings only), `.sort()` (a missing or null field sorts below every value)
+ * and `.limit()` on a find, `exists(filter)` (answers `{ _id }` or null, and
+ * runs when awaited) and `distinct(field, filter)` (each stored value once;
+ * a row without the field adds none).
  */
 type Row = Record<string, unknown>;
 
@@ -100,6 +107,25 @@ function matches(row: Row, filter: Row): boolean {
     }
     if (!isOperatorClause(clause)) return fieldEquals(row, field, clause);
     return Object.entries(clause).every(([operator, operand]) => {
+      if (operator === '$eq') return fieldEquals(row, field, operand);
+      if (operator === '$gt') {
+        const stored = row[field];
+        if (typeof operand !== 'string') {
+          throw new Error('fake brand read store: $gt takes a string here');
+        }
+        return typeof stored === 'string' && stored > operand;
+      }
+      if (operator === '$regex') {
+        const options = (clause as Row).$options;
+        if (options !== 'i' || typeof operand !== 'string') {
+          throw new Error("fake brand read store: $regex with $options 'i'");
+        }
+        const stored = row[field];
+        return (
+          typeof stored === 'string' && new RegExp(operand, 'i').test(stored)
+        );
+      }
+      if (operator === '$options') return true;
       if (operator === '$in') {
         return (operand as unknown[]).some((item) =>
           fieldEquals(row, field, item),
@@ -132,19 +158,55 @@ function project(row: Row, fields: string[] | null): Row {
   return out;
 }
 
+/** MongoDB's order for the values sorted here; missing and null lowest. */
+function compareValues(a: unknown, b: unknown): number {
+  const rank = (value: unknown) =>
+    value === undefined || value === null ? 0 : 1;
+  if (rank(a) !== rank(b)) return rank(a) - rank(b);
+  if (rank(a) === 0) return 0;
+  if (a instanceof Date && b instanceof Date) {
+    return a.getTime() - b.getTime();
+  }
+  if (typeof a === 'string' && typeof b === 'string') {
+    return a < b ? -1 : a > b ? 1 : 0;
+  }
+  throw new Error('fake brand read store: sorts dates or strings only');
+}
+
 /** Mongoose's lazy query: nothing runs until it is awaited. */
 class FakeQuery<T> implements PromiseLike<T> {
   private fields: string[] | null = null;
   private lean_ = false;
   private session_: FakeSession | undefined;
+  private sort_: Array<[string, 1 | -1]> | null = null;
+  private limit_: number | null = null;
 
   constructor(
     private readonly execute: (query: {
       fields: string[] | null;
       lean: boolean;
       session: FakeSession | undefined;
+      sort: Array<[string, 1 | -1]> | null;
+      limit: number | null;
     }) => T,
+    private readonly many = false,
   ) {}
+
+  sort(spec: Record<string, 1 | -1>): this {
+    if (!this.many || this.sort_) {
+      throw new Error('fake brand read store: sort is for one find');
+    }
+    this.sort_ = Object.entries(spec);
+    return this;
+  }
+
+  limit(count: number): this {
+    if (!this.many || this.limit_ !== null) {
+      throw new Error('fake brand read store: limit is for one find');
+    }
+    this.limit_ = count;
+    return this;
+  }
 
   select(spec: string): this {
     if (this.fields) {
@@ -182,6 +244,8 @@ class FakeQuery<T> implements PromiseLike<T> {
           fields: this.fields,
           lean: this.lean_,
           session: this.session_,
+          sort: this.sort_,
+          limit: this.limit_,
         }),
       )
       .then(onFulfilled, onRejected);
@@ -270,11 +334,57 @@ class FakeCollection {
   find(filter: Row, ...rest: unknown[]): FakeQuery<Row[]> {
     if (rest.length > 0) throw new Error('fake brand read store: find args');
     const cast = this.cast(filter);
-    return new FakeQuery(({ fields, lean, session }) =>
-      this.visible(session)
-        .filter((row) => matches(row, cast))
-        .map((row) => this.shape(row, fields, lean)),
-    );
+    return new FakeQuery(({ fields, lean, session, sort, limit }) => {
+      let rows = this.visible(session).filter((row) => matches(row, cast));
+      if (sort) {
+        rows = [...rows].sort((a, b) => {
+          for (const [field, direction] of sort) {
+            const order = compareValues(a[field], b[field]) * direction;
+            if (order !== 0) return order;
+          }
+          return 0;
+        });
+      }
+      if (limit !== null && limit > 0) rows = rows.slice(0, limit);
+      return rows.map((row) => this.shape(row, fields, lean));
+    }, true);
+  }
+
+  /** `Model.exists`: `{ _id }` of the first match, or null. */
+  exists(filter: Row, ...rest: unknown[]): FakeQuery<Row | null> {
+    if (rest.length > 0) throw new Error('fake brand read store: exists args');
+    const cast = this.cast(filter);
+    return new FakeQuery(({ fields, session }) => {
+      if (fields) throw new Error('fake brand read store: exists projection');
+      const row = this.visible(session).find((candidate) =>
+        matches(candidate, cast),
+      );
+      return row ? { _id: clone(row._id) } : null;
+    });
+  }
+
+  /** `Model.distinct`: each stored value of `field` once, in store order. */
+  distinct(
+    field: string,
+    filter: Row,
+    ...rest: unknown[]
+  ): FakeQuery<unknown[]> {
+    if (rest.length > 0 || typeof field !== 'string') {
+      throw new Error('fake brand read store: distinct args');
+    }
+    const cast = this.cast(filter);
+    return new FakeQuery(({ fields, session }) => {
+      if (fields) throw new Error('fake brand read store: distinct projection');
+      const values: unknown[] = [];
+      for (const row of this.visible(session)) {
+        if (!matches(row, cast) || !has(row, field)) continue;
+        const value = row[field];
+        if (!values.some((seen) => valueEquals(seen, value))) {
+          values.push(clone(value));
+        }
+      }
+      return values;
+    });
   }
 
   findOne(filter: Row = {}, ...rest: unknown[]): FakeQuery<Row | null> {

@@ -563,5 +563,388 @@ export function describeBrandReadPortContract(
         ).rejects.toThrow();
       });
     });
+
+    describe('Catalog reads (#6464 Part K4)', () => {
+      const at = (minute: number) =>
+        new Date(`2099-04-05T04:${String(minute).padStart(2, '0')}:00.000Z`);
+      const names = (rows: ReadonlyArray<{ brand_name?: unknown }>) =>
+        rows.map((row) => row.brand_name);
+      const shop = (
+        n: number,
+        brandName: string,
+        fields: Record<string, unknown> = {},
+      ) => ({
+        _id: id(n),
+        brand_name: brandName,
+        brand_slug: `brand-${n}`,
+        disabled: false,
+        shop_visible: true,
+        shop_status: 'published',
+        ...fields,
+      });
+
+      describe('listPublishedShops', () => {
+        it('lists only brands stored enabled, visible and published, each exactly, as whole rows', async () => {
+          const target = shop(1, 'Target', {
+            shop_slug: 'target-shop',
+            description: 'kept',
+            main_links: [{ country: 'TH', set_by: 'ops' }],
+          });
+          await h.storeBrands(
+            shop(2, 'Disabled', { disabled: true }),
+            shop(3, 'Hidden', { shop_visible: false }),
+            shop(4, 'Draft', { shop_status: 'draft' }),
+            { _id: id(5), brand_name: 'No flags', shop_status: 'published' },
+            {
+              _id: id(6),
+              brand_name: 'No disabled field',
+              shop_visible: true,
+              shop_status: 'published',
+            },
+            target,
+          );
+
+          const rows = await port().listPublishedShops({ limit: 20 });
+
+          expect(rows).toEqual([target]);
+          expectPlainRow(rows);
+        });
+
+        it('orders by brand_name, A to Z, and keeps at most limit rows', async () => {
+          await h.storeBrands(
+            shop(1, 'Charlie'),
+            shop(2, 'Alpha'),
+            shop(3, 'Bravo'),
+          );
+
+          await expect(
+            port().listPublishedShops({ limit: 2 }).then(names),
+          ).resolves.toEqual(['Alpha', 'Bravo']);
+          await expect(
+            port().listPublishedShops({ limit: 20 }).then(names),
+          ).resolves.toEqual(['Alpha', 'Bravo', 'Charlie']);
+        });
+
+        it('searches brand_name for the trimmed text, without case, as literal text', async () => {
+          await h.storeBrands(
+            shop(1, 'Shopxee'),
+            shop(2, 'MY SHOP.EE TH'),
+            shop(3, 'Lazada'),
+          );
+
+          await expect(
+            port()
+              .listPublishedShops({ search: ' shop.ee ', limit: 20 })
+              .then(names),
+          ).resolves.toEqual(['MY SHOP.EE TH']);
+        });
+
+        it('throws when the store fails', async () => {
+          await h.storeBrands(shop(1, 'Target'));
+
+          await expect(
+            port().listPublishedShops({ limit: 20 }),
+          ).resolves.toHaveLength(1);
+          await expect(
+            h.brokenPort().listPublishedShops({ limit: 20 }),
+          ).rejects.toThrow();
+        });
+      });
+
+      describe('listCatalogBrands', () => {
+        it('lists only brands stored with disabled false, the most recently updated first, then A to Z, as whole rows', async () => {
+          const older = shop(1, 'Older', {
+            shop_visible: false,
+            shop_status: 'draft',
+            updatedAt: at(1),
+          });
+          const tieB = shop(2, 'Tie B', { updatedAt: at(5) });
+          const tieA = shop(3, 'Tie A', { updatedAt: at(5) });
+          await h.storeBrands(
+            older,
+            shop(4, 'Disabled', { disabled: true, updatedAt: at(9) }),
+            {
+              _id: id(5),
+              brand_name: 'No disabled field',
+              updatedAt: at(9),
+            },
+            tieB,
+            tieA,
+          );
+
+          const rows = await port().listCatalogBrands({
+            shopsOnly: false,
+            limit: 50,
+          });
+
+          expect(rows).toEqual([tieA, tieB, older]);
+          expectPlainRow(rows);
+          await expect(
+            port()
+              .listCatalogBrands({ shopsOnly: false, limit: 2 })
+              .then(names),
+          ).resolves.toEqual(['Tie A', 'Tie B']);
+        });
+
+        it('with shopsOnly, lists only brands whose shop_slug is a non-empty string', async () => {
+          await h.storeBrands(
+            shop(1, 'Has shop', { shop_slug: 'has-shop', updatedAt: at(4) }),
+            shop(2, 'Empty slug', { shop_slug: '', updatedAt: at(3) }),
+            shop(3, 'Null slug', { shop_slug: null, updatedAt: at(2) }),
+            shop(4, 'No slug', { updatedAt: at(1) }),
+          );
+
+          await expect(
+            port()
+              .listCatalogBrands({ shopsOnly: true, limit: 50 })
+              .then(names),
+          ).resolves.toEqual(['Has shop']);
+          await expect(
+            port()
+              .listCatalogBrands({ shopsOnly: false, limit: 50 })
+              .then(names),
+          ).resolves.toEqual([
+            'Has shop',
+            'Empty slug',
+            'Null slug',
+            'No slug',
+          ]);
+        });
+
+        it('with scopeBrandIds, lists the worldwide brands and those ids only; an empty list leaves the worldwide ones', async () => {
+          await h.storeBrands(
+            shop(1, 'Worldwide', { is_global: true, updatedAt: at(4) }),
+            shop(2, 'In scope', { is_global: false, updatedAt: at(3) }),
+            shop(3, 'Out of scope', { is_global: false, updatedAt: at(2) }),
+            shop(4, 'No global field', { updatedAt: at(1) }),
+          );
+
+          await expect(
+            port()
+              .listCatalogBrands({
+                shopsOnly: false,
+                scopeBrandIds: [id(2), id(9)],
+                limit: 50,
+              })
+              .then(names),
+          ).resolves.toEqual(['Worldwide', 'In scope']);
+          await expect(
+            port()
+              .listCatalogBrands({
+                shopsOnly: false,
+                scopeBrandIds: [],
+                limit: 50,
+              })
+              .then(names),
+          ).resolves.toEqual(['Worldwide']);
+        });
+
+        it('searches brand_name for the trimmed text, without case, as literal text, inside the scope', async () => {
+          await h.storeBrands(
+            shop(1, 'Shopxee', { is_global: true, updatedAt: at(4) }),
+            shop(2, 'SHOP.EE TH', { is_global: true, updatedAt: at(3) }),
+            shop(3, 'Shop.ee VN', { is_global: false, updatedAt: at(2) }),
+          );
+
+          await expect(
+            port()
+              .listCatalogBrands({
+                search: ' shop.ee ',
+                shopsOnly: false,
+                scopeBrandIds: [],
+                limit: 50,
+              })
+              .then(names),
+          ).resolves.toEqual(['SHOP.EE TH']);
+        });
+
+        it('throws when the store fails', async () => {
+          await h.storeBrands(shop(1, 'Target', { updatedAt: at(1) }));
+
+          await expect(
+            port().listCatalogBrands({ shopsOnly: false, limit: 50 }),
+          ).resolves.toHaveLength(1);
+          await expect(
+            h.brokenPort().listCatalogBrands({ shopsOnly: false, limit: 50 }),
+          ).rejects.toThrow();
+        });
+      });
+
+      describe('hasShopSlugHolder', () => {
+        it("answers true for a brand's shop slug, never for its brand slug", async () => {
+          await h.storeBrands(
+            { _id: id(1), brand_slug: 'decoy', shop_slug: 'decoy-shop' },
+            { _id: id(2), brand_slug: 'lazada', shop_slug: 'lazada-shop' },
+          );
+
+          await expect(port().hasShopSlugHolder('lazada-shop')).resolves.toBe(
+            true,
+          );
+          await expect(port().hasShopSlugHolder('lazada')).resolves.toBe(false);
+          await expect(port().hasShopSlugHolder('shopee-shop')).resolves.toBe(
+            false,
+          );
+        });
+
+        it('counts a disabled brand', async () => {
+          await h.storeBrands(
+            { _id: id(1), brand_slug: 'decoy', shop_slug: 'decoy-shop' },
+            {
+              _id: id(2),
+              brand_slug: 'gone',
+              shop_slug: 'gone-shop',
+              disabled: true,
+            },
+          );
+
+          await expect(port().hasShopSlugHolder('gone-shop')).resolves.toBe(
+            true,
+          );
+        });
+
+        it('leaves the brand being edited out, and only that brand', async () => {
+          await h.storeBrands(
+            { _id: id(1), brand_slug: 'decoy', shop_slug: 'decoy-shop' },
+            { _id: id(2), brand_slug: 'lazada', shop_slug: 'lazada-shop' },
+          );
+
+          await expect(
+            port().hasShopSlugHolder('lazada-shop', id(2)),
+          ).resolves.toBe(false);
+          await expect(
+            port().hasShopSlugHolder('lazada-shop', id(1)),
+          ).resolves.toBe(true);
+        });
+
+        it('throws when the store fails', async () => {
+          await h.storeBrands({
+            _id: id(2),
+            brand_slug: 'lazada',
+            shop_slug: 'lazada-shop',
+          });
+
+          await expect(port().hasShopSlugHolder('lazada-shop')).resolves.toBe(
+            true,
+          );
+          await expect(
+            h.brokenPort().hasShopSlugHolder('lazada-shop'),
+          ).rejects.toThrow();
+        });
+      });
+
+      describe('isEnabledBrand', () => {
+        it('answers true only for that brand stored with disabled false', async () => {
+          await h.storeBrands(
+            { _id: id(1), brand_slug: 'decoy', disabled: false },
+            { _id: id(2), brand_slug: 'target', disabled: false },
+            { _id: id(3), brand_slug: 'off', disabled: true },
+            { _id: id(4), brand_slug: 'legacy' },
+          );
+
+          await expect(port().isEnabledBrand(id(2))).resolves.toBe(true);
+          await expect(port().isEnabledBrand(id(3))).resolves.toBe(false);
+          await expect(port().isEnabledBrand(id(4))).resolves.toBe(false);
+          await expect(port().isEnabledBrand(id(5))).resolves.toBe(false);
+        });
+
+        it('joins the transaction it is given and sees its uncommitted brand; without it the brand is not there', async () => {
+          await h.storeBrands({
+            _id: id(1),
+            brand_slug: 'decoy',
+            disabled: false,
+          });
+
+          const answers = await h.inAbortedTransaction(
+            { _id: id(2), brand_slug: 'pending', disabled: false },
+            async (tx) => ({
+              inside: await port().isEnabledBrand(id(2), tx),
+              outside: await port().isEnabledBrand(id(2)),
+            }),
+          );
+
+          expect(answers).toEqual({ inside: true, outside: false });
+          await expect(port().isEnabledBrand(id(2))).resolves.toBe(false);
+        });
+
+        it('throws when the store fails, in a transaction and out of one', async () => {
+          await h.storeBrands({
+            _id: id(2),
+            brand_slug: 'target',
+            disabled: false,
+          });
+
+          await expect(port().isEnabledBrand(id(2))).resolves.toBe(true);
+          await expect(h.brokenPort().isEnabledBrand(id(2))).rejects.toThrow();
+          await expect(
+            h.inAbortedTransaction(undefined, (tx) =>
+              h.brokenPort().isEnabledBrand(id(2), tx),
+            ),
+          ).rejects.toThrow();
+        });
+      });
+
+      describe('listBrandIdsWithProgramsIn', () => {
+        const program = (n: number, fields: Record<string, unknown> = {}) => ({
+          _id: id(100 + n),
+          offer_id: 100 + n,
+          ...fields,
+        });
+        const sorted = (ids: readonly Types.ObjectId[]) =>
+          [...ids].map(String).sort();
+
+        it('answers each brand once whose program is worldwide or lists one of the countries, INTERNATIONAL or GLOBAL', async () => {
+          await h.storePrograms(
+            program(1, { brand_id: id(1), is_global: true, countries_iso: [] }),
+            program(2, { brand_id: id(2), countries_iso: ['VN', 'TH'] }),
+            program(3, { brand_id: id(2), countries_iso: ['TH'] }),
+            program(4, { brand_id: id(3), countries_iso: ['VN'] }),
+            program(5, { brand_id: id(4), countries_iso: ['INTERNATIONAL'] }),
+            program(6, { brand_id: id(5), countries_iso: ['GLOBAL'] }),
+            program(7, {
+              brand_id: id(6),
+              disabled: true,
+              countries_iso: ['TH'],
+            }),
+            program(8, { countries_iso: ['TH'] }),
+            program(9, { brand_id: id(7), countries: 'Thailand' }),
+            program(10, { brand_id: id(8), is_global: false }),
+          );
+
+          const ids = await port().listBrandIdsWithProgramsIn(['TH']);
+
+          expect(sorted(ids)).toEqual(
+            sorted([id(1), id(2), id(4), id(5), id(6)]),
+          );
+          expect(ids).toHaveLength(5);
+          for (const brandId of ids) {
+            expect(brandId).toBeInstanceOf(Types.ObjectId);
+          }
+        });
+
+        it('matches no program for an empty list of countries', async () => {
+          await h.storePrograms(
+            program(1, { brand_id: id(1), is_global: true }),
+            program(2, { brand_id: id(2), countries_iso: ['TH'] }),
+          );
+
+          await expect(port().listBrandIdsWithProgramsIn([])).resolves.toEqual(
+            [],
+          );
+        });
+
+        it('throws when the store fails', async () => {
+          await h.storePrograms(
+            program(1, { brand_id: id(1), countries_iso: ['TH'] }),
+          );
+
+          await expect(
+            port().listBrandIdsWithProgramsIn(['TH']),
+          ).resolves.toEqual([id(1)]);
+          await expect(
+            h.brokenPort().listBrandIdsWithProgramsIn(['TH']),
+          ).rejects.toThrow();
+        });
+      });
+    });
   });
 }
