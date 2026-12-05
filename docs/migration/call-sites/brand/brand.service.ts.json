@@ -1,19 +1,19 @@
 {
   "file": "brand/brand.service.ts",
   "module": "brand",
-  "calls": 77,
+  "calls": 71,
   "inTransaction": 17,
   "moved": false,
   "locked": true,
   "models": [
     {
       "model": "Offer",
-      "calls": 38,
+      "calls": 34,
       "passingSession": 7
     },
     {
       "model": "Brand",
-      "calls": 24,
+      "calls": 22,
       "passingSession": 5
     },
     {
