@@ -15,6 +15,7 @@ import {
   type SeedRow,
   type StoredRow,
 } from './admin-money-operations.port.contract';
+import { describeAdminMoneyOperationsJournalSwitch } from './testing/admin-money-operations-journal-switch.scenarios';
 import {
   AdminMoneyOperation,
   AdminMoneyOperationPreview,
@@ -182,6 +183,9 @@ describeLocalMongo(
     }
 
     describeAdminMoneyOperationsPortContract('MongoDB', harness);
+
+    // #6405 Part 4a: the service's own journal and preview calls, on the same store.
+    describeAdminMoneyOperationsJournalSwitch('MongoDB', harness);
 
     describe('what only a real store shows', () => {
       beforeEach(async () => {

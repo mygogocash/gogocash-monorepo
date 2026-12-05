@@ -6,6 +6,7 @@ import { TasksService } from './tasksService';
 import { AdminPointGrantController } from './admin-point-grant.controller';
 import { AdminPointGrantScheduleCron } from './admin-point-grant-schedule.cron';
 import { QuestAutoCloseCron } from './quest-auto-close.cron';
+import { QUEST_AUTO_CLOSE_PORT_PROVIDER } from './quest-auto-close.mongo.adapter';
 import { MongooseModule } from '@nestjs/mongoose';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { Point, PointSchema } from './schemas/point.schema';
@@ -159,6 +160,7 @@ import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
     PointService,
     TasksService,
     QuestAutoCloseCron,
+    QUEST_AUTO_CLOSE_PORT_PROVIDER,
     AdminPointGrantScheduleCron,
     JwtService,
     QuestMediaWriteService,
