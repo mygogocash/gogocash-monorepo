@@ -1,0 +1,131 @@
+{
+  "call": {
+    "method": "getQuestReferralEarnings",
+    "questId": "000000000000000000000001",
+    "access": "hq",
+    "rows": 5001
+  },
+  "output": {
+    "ok": {
+      "quest_id": "000000000000000000000001",
+      "has_referral_task": true,
+      "rules": {
+        "referral_v2_enabled": false,
+        "referral_v2_started_at": null,
+        "completion_rule": "first_earning_conversion",
+        "points": 101,
+        "joined_points": 50,
+        "purchased_points": 51,
+        "max_referrals_per_user": 10
+      },
+      "totals": {
+        "inviters": 1,
+        "friends_counted": 1,
+        "points_active": 7,
+        "friends_awaiting_phone": null
+      },
+      "inviters": [
+        {
+          "inviter_id": "00000000000000000000000a",
+          "inviter_name": "alice",
+          "friends_counted": 1,
+          "points_active": 7,
+          "friends": [
+            {
+              "friend_id": "000000000000000000000014",
+              "friend_name": "bob",
+              "joined": {
+                "state": "paid",
+                "points": 7
+              },
+              "purchased": {
+                "state": "none",
+                "points": 0
+              }
+            }
+          ]
+        }
+      ],
+      "truncated": true
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "000000000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "000000000000000000000028"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "countries_iso": 1,
+          "countries": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "quest_task_progress",
+        "filter": {
+          "quest_id": {
+            "$oid": "000000000000000000000001"
+          },
+          "task_type": "friend_referral"
+        },
+        "limit": 5001,
+        "sort": null,
+        "projection": {
+          "beneficiary_user_id": 1,
+          "referee_user_id": 1,
+          "progress_scope_key": 1,
+          "active_award": 1,
+          "award_epoch": 1,
+          "cap_reason": 1,
+          "active_awarded_points": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "00000000000000000000000a"
+              },
+              {
+                "$oid": "000000000000000000000014"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "username": 1
+        }
+      }
+    ],
+    "rows": {},
+    "startLineReads": 0
+  }
+}

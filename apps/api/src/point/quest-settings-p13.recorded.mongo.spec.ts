@@ -35,6 +35,7 @@ import {
 
 import { PointService } from './point.service';
 import { QuestAutoCloseCron } from './quest-auto-close.cron';
+import { QUEST_AUTO_CLOSE_PORT_PROVIDER } from './quest-auto-close.mongo.adapter';
 import { QUEST_BRAND_POPULARITY_PORT_PROVIDER } from './quest-brand-popularity.mongo.adapter';
 import { QuestEconomicMutationPolicy } from './quest-economic-mutation-policy.service';
 import { QuestRevisionPreflightService } from './quest-revision-preflight.service';
@@ -545,6 +546,7 @@ describeLocalMongo(
           QuestTaskInsightsService,
           QUEST_TASK_INSIGHTS_PORT_PROVIDER,
           QuestAutoCloseCron,
+          QUEST_AUTO_CLOSE_PORT_PROVIDER,
           QuestEconomicMutationPolicy,
           QUEST_BRAND_POPULARITY_PORT_PROVIDER,
           QUEST_TASK_ACTIVITY_PORT_PROVIDER,
