@@ -1,0 +1,69 @@
+{
+  "call": {
+    "site": "G1",
+    "member": "LIVE",
+    "before": "a v4 call at NOW cached 4, then the row was disabled",
+    "calls": [
+      "NOW + 60000 ms",
+      "NOW + 60001 ms"
+    ]
+  },
+  "output": {
+    "atTtl": {
+      "allowed": true,
+      "user": {
+        "userId": "639910000000000000000001",
+        "firebaseId": "fixture-login",
+        "session_version": 4,
+        "iat": 1796446860,
+        "exp": 1796450460,
+        "sub": "639910000000000000000001"
+      }
+    },
+    "pastTtl": {
+      "refused": {
+        "class": "UnauthorizedException",
+        "status": 401,
+        "response": {
+          "message": "Your session has expired. Please sign in again.",
+          "error": "Unauthorized",
+          "statusCode": 401
+        }
+      }
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "find",
+          "body": {
+            "find": "users",
+            "filter": {
+              "_id": {
+                "$oid": "639910000000000000000001"
+              }
+            },
+            "projection": {
+              "disabled": {
+                "$numberInt": "1"
+              },
+              "session_version": {
+                "$numberInt": "1"
+              },
+              "merged_into_user_id": {
+                "$numberInt": "1"
+              }
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        }
+      ],
+      "rows": [],
+      "logs": []
+    }
+  }
+}

@@ -4,7 +4,10 @@ import { HQ_ACCESS } from '../../scope/admin-geo-scope';
 import { AdminMoneyOperationsService } from '../admin-money-operations.service';
 import {
   AdminMoneyOperationsPort,
+  type MoneyOperationClaimRow,
+  type MoneyOperationConversionRow,
   type MoneyOperationOutcome,
+  type MoneyOperationPage,
   type MoneyOperationPreviewRow,
   type MoneyOperationRunRow,
   type NewMoneyOperationPreview,
@@ -34,7 +37,9 @@ import {
  * (`findOne`, `create`, `updateOne`, `updateMany`, `createIndexes`) fails
  * here. Every model and service it must not touch for these routes throws
  * the same way. Our stored Involve statuses and the per-ID re-read are
- * stand-ins: the Conversion reads move in a later PR.
+ * stand-ins: since #6405 Part 4b the status read is a port call, which the
+ * stepping port answers from those statuses (the conversion reads have their
+ * own suite, `admin-money-operations-conversion-reads-switch.scenarios.ts`).
  */
 
 type Row = Record<string, unknown>;
@@ -45,6 +50,8 @@ const REASON = 'Involve fixed these approvals (ticket IA-88213)';
 const MINUTE = 60_000;
 /** The stale time of every run but a month re-read or partner refresh. */
 const OPERATION_STALE_MINUTES = 30;
+/** The stale time of a partner refresh's run (`REFRESH_LOCK_STALE_MS`). */
+const PARTNER_REFRESH_STALE_MINUTES = 90;
 const ROUNDS = 5;
 
 const PORT_METHODS = new Set<string>([
@@ -58,6 +65,8 @@ const PORT_METHODS = new Set<string>([
   'finishRun',
   'recordLateOutcome',
   'abandonStaleRun',
+  // #6405 Part 4b: answered by the stepping port from our stored statuses.
+  'findInvolveConversionStatus',
 ]);
 
 /** The port, with every other member refused: a model call is not a port call. */
@@ -96,7 +105,11 @@ class SteppingPort extends AdminMoneyOperationsPort {
   beforeEnsureIndexes: (() => Promise<void>) | null = null;
   beforeStartRun: ((row: NewMoneyOperationRun) => Promise<void>) | null = null;
 
-  constructor(private readonly inner: AdminMoneyOperationsPort) {
+  constructor(
+    private readonly inner: AdminMoneyOperationsPort,
+    /** Our stored Involve status per conversion_id. */
+    private readonly statuses: Map<string, string>,
+  ) {
     super();
   }
 
@@ -142,6 +155,48 @@ class SteppingPort extends AdminMoneyOperationsPort {
   abandonStaleRun(key: string, startedBefore: Date, now: Date): Promise<void> {
     return this.inner.abandonStaleRun(key, startedBefore, now);
   }
+  async findInvolveConversionStatus(
+    conversionId: number,
+  ): Promise<{ conversion_status?: unknown } | null> {
+    const status = this.statuses.get(String(conversionId));
+    return status === undefined ? null : { conversion_status: status };
+  }
+  findHeldConversions(
+    reasons: readonly string[],
+    limit: number,
+  ): Promise<MoneyOperationConversionRow[]> {
+    return this.inner.findHeldConversions(reasons, limit);
+  }
+  findHeldConversionPage(
+    flagReason: string,
+    page: MoneyOperationPage,
+  ): Promise<{ rows: MoneyOperationConversionRow[]; total: number }> {
+    return this.inner.findHeldConversionPage(flagReason, page);
+  }
+  findOpenClaims(
+    limit: number,
+    maxTimeMs: number,
+  ): Promise<MoneyOperationClaimRow[]> {
+    return this.inner.findOpenClaims(limit, maxTimeMs);
+  }
+  findInvolveConversionOrderKeys(
+    conversionId: string,
+  ): Promise<MoneyOperationConversionRow | null> {
+    return this.inner.findInvolveConversionOrderKeys(conversionId);
+  }
+  countConversionsMadeBetween(filter: {
+    source: string;
+    from: Date;
+    to: Date;
+    offerId?: number;
+  }): Promise<number> {
+    return this.inner.countConversionsMadeBetween(filter);
+  }
+  findConversion(
+    conversionId: string,
+  ): Promise<MoneyOperationConversionRow | null> {
+    return this.inner.findConversion(conversionId);
+  }
 }
 
 function deferred() {
@@ -153,6 +208,10 @@ function deferred() {
 }
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+/** Index shapes as comparable strings, in any order. */
+const sorted = (shapes: unknown[]) =>
+  shapes.map((shape) => JSON.stringify(shape)).sort();
 
 /** The answer's `code`, from a ConflictException's body, or the error. */
 async function refusal(answer: Promise<unknown>): Promise<Row> {
@@ -203,32 +262,34 @@ export function describeAdminMoneyOperationsJournalSwitch(
     let keySeq = 0;
     const key = () => `idem-p4a-${String(++keySeq).padStart(6, '0')}`;
 
+    // A shell that exports INVOLVE_RECONCILIATION_ENABLED=false (the Mongo
+    // runner keeps it) would answer 403 before any call reaches the port.
+    let originalSwitch: string | undefined;
+
     beforeEach(async () => {
+      originalSwitch = process.env.INVOLVE_RECONCILIATION_ENABLED;
+      delete process.env.INVOLVE_RECONCILIATION_ENABLED;
       h = harness();
       await h.reset();
     });
 
+    afterEach(() => {
+      if (originalSwitch === undefined) {
+        delete process.env.INVOLVE_RECONCILIATION_ENABLED;
+      } else {
+        process.env.INVOLVE_RECONCILIATION_ENABLED = originalSwitch;
+      }
+    });
+
     /** One API process over the store under test. */
     function build() {
-      const port = new SteppingPort(h.port());
       /** Our stored Involve status per conversion_id. */
       const stored = new Map<string, string>();
+      const port = new SteppingPort(h.port(), stored);
       const syncCalls: string[] = [];
       const activity: Row[] = [];
       let onSync: (id: string) => Promise<void> = async () => undefined;
       let activityFails = false;
-      const conversionModel = {
-        findOne: (filter: { conversion_id: number }) => ({
-          lean: () => ({
-            exec: async () => {
-              const status = stored.get(String(filter.conversion_id));
-              return status === undefined
-                ? null
-                : { conversion_status: status };
-            },
-          }),
-        }),
-      };
       const jobService = {
         syncConversionByConversionId: async (id: string) => {
           syncCalls.push(id);
@@ -243,7 +304,7 @@ export function describeAdminMoneyOperationsJournalSwitch(
       };
       const service = new AdminMoneyOperationsService(
         guarded(port) as never,
-        conversionModel as never,
+        unreachable('the Conversion model') as never,
         unreachable('the Deeplink model') as never,
         unreachable('the Offer model') as never,
         unreachable('the User model') as never,
@@ -254,7 +315,6 @@ export function describeAdminMoneyOperationsJournalSwitch(
         unreachable('ConversionIngestService') as never,
         jobService as never,
         adminActivity as never,
-        unreachable('the MissionOrder model') as never,
       );
       return {
         service,
@@ -344,8 +404,6 @@ export function describeAdminMoneyOperationsJournalSwitch(
 
         const answer = await preview(ctx, ['101', '102']);
 
-        const sorted = (shapes: unknown[]) =>
-          shapes.map((shape) => JSON.stringify(shape)).sort();
         const now = await h.indexes();
         expect(sorted(now.runs)).toEqual(sorted(built.runs));
         expect(sorted(now.previews)).toEqual(sorted(built.previews));
@@ -374,6 +432,11 @@ export function describeAdminMoneyOperationsJournalSwitch(
       });
 
       it('answers 503 and saves nothing while the fences cannot be built, then builds them on the next request', async () => {
+        const built = await h.indexes();
+        expect(built.runs.length).toBeGreaterThan(0);
+        expect(built.previews.length).toBeGreaterThan(0);
+        await h.dropIndexes();
+        expect(await h.indexes()).toEqual({ runs: [], previews: [] });
         const ctx = build();
         ctx.port.beforeEnsureIndexes = async () => {
           throw new Error('index build refused');
@@ -383,11 +446,15 @@ export function describeAdminMoneyOperationsJournalSwitch(
           ServiceUnavailableException,
         );
         expect(await h.storedPreviews()).toEqual([]);
+        expect(await h.indexes()).toEqual({ runs: [], previews: [] });
 
         const answer = await preview(ctx, ['101']);
         expect((await h.storedPreviews()).map((row) => row.token)).toEqual([
           answer.preview_token,
         ]);
+        const now = await h.indexes();
+        expect(sorted(now.runs)).toEqual(sorted(built.runs));
+        expect(sorted(now.previews)).toEqual(sorted(built.previews));
       });
     });
 
@@ -675,6 +742,45 @@ export function describeAdminMoneyOperationsJournalSwitch(
           (await h.storedRuns()).map((run) => run.idempotency_key),
         ).toEqual(['refresh-run']);
         expect(ctx.syncCalls).toEqual([]);
+      });
+
+      it('still refuses while a partner refresh holding the lock is a minute inside its 90 minutes', async () => {
+        const ctx = build();
+        await seedRun(1, 'refresh-run', ['101'], {
+          operation: 'partner.refresh',
+          started_at: minutesAgo(PARTNER_REFRESH_STALE_MINUTES - 1),
+        });
+        const shown = await preview(ctx, ['101']);
+
+        const answer = await refusal(
+          apply(ctx, ['101'], key(), shown.preview_token),
+        );
+
+        expect(answer.code).toBe('OPERATION_IN_PROGRESS');
+        expect((await runOf('refresh-run')).status).toBe('running');
+        expect(ctx.syncCalls).toEqual([]);
+      });
+
+      it('ends a partner refresh holding the lock a minute past its 90 minutes, then runs the new request id', async () => {
+        const ctx = build();
+        await seedRun(1, 'refresh-run', ['101'], {
+          operation: 'partner.refresh',
+          started_at: minutesAgo(PARTNER_REFRESH_STALE_MINUTES + 1),
+        });
+        const shown = await preview(ctx, ['101']);
+        const k = key();
+
+        const answer = await apply(ctx, ['101'], k, shown.preview_token);
+
+        expect(answer.replayed).toBe(false);
+        const holder = await runOf('refresh-run');
+        expect(pick(holder, ['status', 'error'])).toEqual({
+          status: 'abandoned',
+          error: 'lock expired',
+        });
+        expect(holder.finished_at).toBeInstanceOf(Date);
+        expect((await runOf(k)).status).toBe('completed');
+        expect(ctx.syncCalls).toEqual(['101']);
       });
 
       it(`lets one of two request ids sent at once on one target run, and refuses the other (${ROUNDS} rounds)`, async () => {

@@ -8,8 +8,23 @@ import {
   ConversionSchema,
 } from 'src/withdraw/schemas/conversion.schema';
 
+import { mongoTokenFor } from 'src/data-access/transaction.mongo.adapter';
+
 import { MongoConversionLifecycleAdapter } from './conversion-lifecycle.mongo.adapter';
-import { describeConversionLifecyclePortContract } from './conversion-lifecycle.port.contract';
+import {
+  describeConversionLifecyclePortContract,
+  type JournalCollection,
+} from './conversion-lifecycle.port.contract';
+import { MERCHANT_ORDER_CLAIMS_COLLECTION } from './merchant-order-claim';
+import {
+  QuestConversionQuarantine,
+  QuestConversionQuarantineSchema,
+} from './schemas/quest-conversion-quarantine.schema';
+import {
+  QuestConversionTransition,
+  QuestConversionTransitionSchema,
+} from './schemas/quest-conversion-transition.schema';
+import { QuestOutbox, QuestOutboxSchema } from './schemas/quest-outbox.schema';
 
 type Row = Record<string, unknown>;
 
@@ -195,59 +210,171 @@ function assertUniqueKeys(rows: Row[]) {
   assertConversionIdUnique(rows);
 }
 
-type FindOneAndUpdateOptions = {
+/** A unique index over these fields, a missing value counting as null. */
+function uniqueOn(name: string, ...fields: string[]) {
+  return (rows: Row[]) => {
+    const seen = new Set<string>();
+    for (const row of rows) {
+      const key = JSON.stringify(fields.map((field) => row[field] ?? null));
+      if (seen.has(key)) {
+        throw storeError(11000, `E11000 duplicate key error index: ${name}`);
+      }
+      seen.add(key);
+    }
+  };
+}
+
+/** Each collection's unique indexes, as the schemas and production declare. */
+const UNIQUE_KEYS: Record<string, (rows: Row[]) => void> = {
+  conversions: assertUniqueKeys,
+  transitions: (rows) => {
+    uniqueOn(
+      'uniq_quest_conversion_transition',
+      'source',
+      'provider_account',
+      'provider_conversion_id',
+      'transition_version',
+    )(rows);
+    uniqueOn('uniq_quest_conversion_transition_id', 'transition_id')(rows);
+  },
+  outbox: uniqueOn(
+    'uniq_quest_outbox_source_event',
+    'source_type',
+    'source_event_id',
+  ),
+  quarantines: uniqueOn('uniq_quest_conversion_quarantine', 'ambiguity_key'),
+  claims: uniqueOn('_id_', '_id'),
+};
+
+type WriteOptions = {
   upsert?: boolean;
   returnDocument?: 'before' | 'after';
   includeResultMetadata?: boolean;
   projection?: Row;
+  session?: unknown;
 };
 
-// Keep Mongoose's query casting and hydration: the collection stand-in sees
-// the filters and updates as the server would and never casts stored values.
-function standIn(collection: Collection) {
-  let rows: Row[] = [];
+type Tables = Record<string, Row[]>;
 
+/**
+ * A run's session stand-in, with the field `mongoTokenFor` reads off a
+ * driver session. It is a class instance on purpose: Mongoose deep-copies a
+ * plain object in a query's options (`helpers/clone.js`), so a plain-object
+ * session would reach the collection as a copy and never match its run,
+ * and every write in a run would land as committed. An instance passes
+ * through as itself, as a driver `ClientSession` does.
+ */
+class RunSession {
+  readonly transaction = { isActive: true };
+}
+
+/**
+ * Every collection's rows, with one transaction at a time. A run reads and
+ * writes its own copy (taken when it starts, as a MongoDB snapshot is) only
+ * through the session it was given: an operation without that session reads
+ * and writes the committed rows, so a write that drops the session survives
+ * the run's rollback and a read that drops it misses the run's own writes,
+ * as on MongoDB. The commit replaces each collection the run wrote.
+ */
+function transactionalStore() {
+  let committed: Tables = {};
+  let run: { session: object; tables: Tables; written: Set<string> } | null =
+    null;
+
+  function inRun(options?: WriteOptions) {
+    return run !== null && options?.session === run.session;
+  }
+
+  return {
+    read(name: string, options?: WriteOptions): Row[] {
+      return (inRun(options) ? run!.tables : committed)[name] ?? [];
+    },
+    write(name: string, options: WriteOptions | undefined, next: Row[]) {
+      UNIQUE_KEYS[name](next);
+      if (inRun(options)) {
+        run!.tables[name] = next;
+        run!.written.add(name);
+      } else {
+        committed[name] = next;
+      }
+    },
+    begin(session: object) {
+      const tables: Tables = {};
+      for (const [name, rows] of Object.entries(committed)) {
+        tables[name] = rows.map(bsonCopy);
+      }
+      run = { session, tables, written: new Set() };
+    },
+    commit() {
+      for (const name of run!.written) committed[name] = run!.tables[name];
+      run = null;
+    },
+    abort() {
+      run = null;
+    },
+    reset() {
+      committed = {};
+      run = null;
+    },
+  };
+}
+
+type Store = ReturnType<typeof transactionalStore>;
+
+function upserted(filter: Row, update: Record<string, Row>): Row {
+  const { $set = {}, $setOnInsert = {} } = update;
+  const row = bsonCopy({
+    ...insertedFromFilter(filter),
+    ...$setOnInsert,
+    ...$set,
+  });
+  row._id ??= new Types.ObjectId();
+  return row;
+}
+
+function assertOnlySetOperators(update: Record<string, Row>) {
+  const { $set: _set, $setOnInsert: _insert, ...others } = update;
+  if (Object.keys(others).length > 0) {
+    throw new Error('the stand-in supports only $set and $setOnInsert');
+  }
+}
+
+// Keep Mongoose's query casting, hydration and timestamps: the collection
+// stand-in sees the filters and updates as the server would and never casts
+// stored values.
+function standIn(collection: Collection, name: string, store: Store) {
   jest
     .spyOn(collection, 'findOne')
-    .mockImplementation(async (filter, options) => {
-      const row = rows.find((each) => matches(each, filter));
+    .mockImplementation(async (filter, rawOptions) => {
+      const options = rawOptions as WriteOptions | undefined;
+      const row = store
+        .read(name, options)
+        .find((each) => matches(each, filter));
       if (!row) return null;
-      const projection = (options as { projection?: Row } | undefined)
-        ?.projection;
       return bsonCopy(
-        projection ? projectFields(row, projection)! : row,
+        options?.projection ? projectFields(row, options.projection)! : row,
       ) as never;
     });
 
   jest.spyOn(collection, 'findOneAndUpdate').mockImplementation((async (
     filter: Row,
     update: Record<string, Row>,
-    rawOptions?: FindOneAndUpdateOptions,
+    rawOptions?: WriteOptions,
   ) => {
     const options = rawOptions ?? {};
-    const { $set = {}, $setOnInsert = {}, ...others } = update;
-    if (Object.keys(others).length > 0) {
-      throw new Error('the stand-in supports only $set and $setOnInsert');
-    }
+    assertOnlySetOperators(update);
+    const rows = store.read(name, options);
     const index = rows.findIndex((each) => matches(each, filter));
     const before = rows[index];
     let after: Row | undefined;
     if (before) {
-      after = { ...before, ...$set };
+      after = { ...before, ...(update.$set ?? {}) };
       const next = [...rows];
       next[index] = after;
-      assertUniqueKeys(next);
-      rows = next;
+      store.write(name, options, next);
     } else if (options.upsert) {
-      after = bsonCopy({
-        ...insertedFromFilter(filter),
-        ...$setOnInsert,
-        ...$set,
-      });
-      after._id ??= new Types.ObjectId();
-      const next = [...rows, after];
-      assertUniqueKeys(next);
-      rows = next;
+      after = upserted(filter, update);
+      store.write(name, options, [...rows, after]);
     }
     const answered = options.returnDocument === 'after' ? after : before;
     const value = answered ? bsonCopy(answered) : null;
@@ -263,58 +390,182 @@ function standIn(collection: Collection) {
     };
   }) as never);
 
-  return {
-    reset() {
-      rows = [];
-    },
-    store(...stored: Row[]) {
-      rows.push(...stored.map(bsonCopy));
-    },
-    stored() {
-      return rows
-        .map(bsonCopy)
-        .sort((a, b) => String(a._id).localeCompare(String(b._id)));
-    },
-  };
+  jest.spyOn(collection, 'updateOne').mockImplementation((async (
+    filter: Row,
+    update: Record<string, Row>,
+    rawOptions?: WriteOptions,
+  ) => {
+    const options = rawOptions ?? {};
+    assertOnlySetOperators(update);
+    const rows = store.read(name, options);
+    const index = rows.findIndex((each) => matches(each, filter));
+    if (index >= 0) {
+      const next = [...rows];
+      next[index] = { ...rows[index], ...(update.$set ?? {}) };
+      store.write(name, options, next);
+      return {
+        acknowledged: true,
+        matchedCount: 1,
+        modifiedCount: 1,
+        upsertedCount: 0,
+        upsertedId: null,
+      };
+    }
+    if (!options.upsert) {
+      return {
+        acknowledged: true,
+        matchedCount: 0,
+        modifiedCount: 0,
+        upsertedCount: 0,
+        upsertedId: null,
+      };
+    }
+    const row = upserted(filter, update);
+    store.write(name, options, [...rows, row]);
+    return {
+      acknowledged: true,
+      matchedCount: 0,
+      modifiedCount: 0,
+      upsertedCount: 1,
+      upsertedId: row._id,
+    };
+  }) as never);
+
+  jest.spyOn(collection, 'insertOne').mockImplementation((async (
+    document: Row,
+    rawOptions?: WriteOptions,
+  ) => {
+    const row = bsonCopy(document);
+    row._id ??= new Types.ObjectId();
+    store.write(name, rawOptions, [...store.read(name, rawOptions), row]);
+    return { acknowledged: true, insertedId: row._id };
+  }) as never);
 }
 
 /** A database that fails every read and refuses every write. */
 function failing(collection: Collection) {
   const failure = () =>
     Promise.reject(storeError(166, 'the stand-in database is down'));
-  jest.spyOn(collection, 'findOne').mockImplementation(failure as never);
-  jest
-    .spyOn(collection, 'findOneAndUpdate')
-    .mockImplementation(failure as never);
+  for (const method of [
+    'findOne',
+    'findOneAndUpdate',
+    'updateOne',
+    'insertOne',
+  ] as const) {
+    jest.spyOn(collection, method).mockImplementation(failure as never);
+  }
 }
 
 const connection = createConnection();
-const conversionModel = connection.model(Conversion.name, ConversionSchema);
-const brokenModel = connection.model(
-  'broken_conversions',
-  ConversionSchema,
-  'broken_conversions',
-);
-const conversions = standIn(conversionModel.collection);
-failing(brokenModel.collection);
+const models = {
+  conversions: connection.model(Conversion.name, ConversionSchema),
+  transitions: connection.model(
+    QuestConversionTransition.name,
+    QuestConversionTransitionSchema,
+  ),
+  quarantines: connection.model(
+    QuestConversionQuarantine.name,
+    QuestConversionQuarantineSchema,
+  ),
+  outbox: connection.model(QuestOutbox.name, QuestOutboxSchema),
+};
+const brokenModels = {
+  conversions: connection.model(
+    'broken_conversions',
+    ConversionSchema,
+    'broken_conversions',
+  ),
+  transitions: connection.model(
+    'broken_transitions',
+    QuestConversionTransitionSchema,
+    'broken_transitions',
+  ),
+  quarantines: connection.model(
+    'broken_quarantines',
+    QuestConversionQuarantineSchema,
+    'broken_quarantines',
+  ),
+  outbox: connection.model('broken_outbox', QuestOutboxSchema, 'broken_outbox'),
+};
+const claims = connection.collection(MERCHANT_ORDER_CLAIMS_COLLECTION);
+const brokenClaims = connection.collection('broken_claims');
+const brokenConnection = { collection: () => brokenClaims } as never;
+
+const store = transactionalStore();
+for (const [name, model] of Object.entries(models)) {
+  standIn(model.collection, name, store);
+}
+standIn(claims, 'claims', store);
+for (const model of Object.values(brokenModels)) failing(model.collection);
+failing(brokenClaims);
 
 afterAll(async () => {
   await connection.close();
 });
 
+function byId(rows: Row[]): Row[] {
+  return rows
+    .map(bsonCopy)
+    .sort((a, b) => String(a._id).localeCompare(String(b._id)));
+}
+
 describeConversionLifecyclePortContract(
   'MongoConversionLifecycleAdapter over collection stand-ins (CI)',
   () => ({
-    port: () => new MongoConversionLifecycleAdapter(conversionModel as never),
-    brokenPort: () => new MongoConversionLifecycleAdapter(brokenModel as never),
+    port: () =>
+      new MongoConversionLifecycleAdapter(
+        models.conversions as never,
+        models.transitions as never,
+        models.quarantines as never,
+        models.outbox as never,
+        connection,
+      ),
+    brokenPort: () =>
+      new MongoConversionLifecycleAdapter(
+        brokenModels.conversions as never,
+        brokenModels.transitions as never,
+        brokenModels.quarantines as never,
+        brokenModels.outbox as never,
+        brokenConnection,
+      ),
     async reset() {
-      conversions.reset();
+      store.reset();
     },
     async store(...rows) {
-      conversions.store(...rows);
+      store.write('conversions', undefined, [
+        ...store.read('conversions'),
+        ...rows.map(bsonCopy),
+      ]);
     },
     async stored() {
-      return conversions.stored();
+      return byId(store.read('conversions'));
+    },
+    async run(fn) {
+      const session = new RunSession();
+      store.begin(session);
+      try {
+        const result = await fn(mongoTokenFor(session as never));
+        store.commit();
+        return result;
+      } catch (error) {
+        store.abort();
+        throw error;
+      } finally {
+        session.transaction.isActive = false;
+      }
+    },
+    async storeIn(name: JournalCollection, ...rows) {
+      store.write(name, undefined, [
+        ...store.read(name),
+        ...rows.map((row) => {
+          const copy = bsonCopy(row);
+          copy._id ??= new Types.ObjectId();
+          return copy;
+        }),
+      ]);
+    },
+    async storedIn(name: JournalCollection) {
+      return byId(store.read(name));
     },
   }),
 );

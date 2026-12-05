@@ -17,6 +17,7 @@ import {
   SupportThread,
   SupportThreadSchema,
 } from './schemas/support-thread.schema';
+import { MongoSupportInboxMemberRecordsAdapter } from './support-inbox-member-records.mongo.adapter';
 import {
   SupportInboxService,
   type SupportThreadListQuery,
@@ -183,8 +184,11 @@ describeLocalMongo(
       ]);
       service = new SupportInboxService(
         new MongoSupportInboxMemberAdapter(userModel as never),
-        {} as never,
-        {} as never,
+        new MongoSupportInboxMemberRecordsAdapter(
+          {} as never,
+          undefined as never,
+          {} as never,
+        ),
         new MongoSupportLineAutoAckAdapter(
           threadModel as never,
           messageModel as never,

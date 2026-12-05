@@ -5,7 +5,7 @@ import type { TransactionToken } from 'src/data-access/transaction.port';
 
 /**
  * The brands, offers and feerates collections in memory, for the brand read
- * port contract's plain-spec leg (#6464 Part 4). The real
+ * port contract's plain-spec leg (#6464 Parts 4 and 6). The real
  * `MongoBrandReadAdapter` runs over them, so CI checks the adapter's queries
  * as well as the contract.
  *
@@ -90,10 +90,39 @@ function isOperatorClause(value: unknown): value is Row {
   );
 }
 
+/**
+ * `{ field: { $ne: null } }`: MongoDB's `{ field: null }` matches a missing
+ * field and a stored null, so its negation needs a stored value that is not
+ * null (a list holding a null is not modelled).
+ */
+function holdsNonNull(row: Row, field: string): boolean {
+  if (!has(row, field)) return false;
+  const stored = row[field];
+  if (Array.isArray(stored)) {
+    throw new Error('fake brand read store: no $ne null on a list');
+  }
+  return stored !== null;
+}
+
+/** `$regex` with its `$options`: a stored string, or a list holding one. */
+function regexMatches(row: Row, field: string, clause: Row): boolean {
+  if (!has(row, field)) return false;
+  const pattern = new RegExp(
+    clause.$regex as string,
+    (clause.$options as string | undefined) ?? '',
+  );
+  const stored = row[field];
+  const values = Array.isArray(stored) ? stored : [stored];
+  return values.some((item) => typeof item === 'string' && pattern.test(item));
+}
+
 function matches(row: Row, filter: Row): boolean {
   return Object.entries(filter).every(([field, clause]) => {
     if (field === '$or') {
       return (clause as Row[]).some((branch) => matches(row, branch));
+    }
+    if (field === '$and') {
+      return (clause as Row[]).every((branch) => matches(row, branch));
     }
     if (field.startsWith('$')) {
       throw new Error(`fake brand read store: no ${field} operator`);
@@ -105,9 +134,76 @@ function matches(row: Row, filter: Row): boolean {
           fieldEquals(row, field, item),
         );
       }
-      if (operator === '$ne') return !fieldEquals(row, field, operand);
+      if (operator === '$nin') {
+        return !(operand as unknown[]).some((item) =>
+          fieldEquals(row, field, item),
+        );
+      }
+      if (operator === '$ne') {
+        return operand === null
+          ? holdsNonNull(row, field)
+          : !fieldEquals(row, field, operand);
+      }
+      if (operator === '$exists') {
+        if (typeof operand !== 'boolean') {
+          throw new Error('fake brand read store: $exists takes a boolean');
+        }
+        return has(row, field) === operand;
+      }
+      if (operator === '$regex') return regexMatches(row, field, clause);
+      if (operator === '$options') {
+        if (!('$regex' in clause)) {
+          throw new Error('fake brand read store: $options without $regex');
+        }
+        return true;
+      }
       throw new Error(`fake brand read store: no ${operator} operator`);
     });
+  });
+}
+
+/** BSON's sort order for the types here: missing and null, numbers, strings. */
+function sortRank(value: unknown): number {
+  if (value === undefined || value === null) return 0;
+  if (typeof value === 'number') return 1;
+  if (typeof value === 'string') return 2;
+  throw new Error('fake brand read store: no sort on this type');
+}
+
+/** MongoDB's default (binary) collation: strings compare by UTF-8 bytes. */
+function compareForSort(a: unknown, b: unknown): number {
+  const rank = sortRank(a) - sortRank(b);
+  if (rank !== 0) return rank;
+  if (typeof a === 'number') return a - (b as number);
+  if (typeof a === 'string') {
+    return Buffer.compare(Buffer.from(a), Buffer.from(b as string));
+  }
+  return 0;
+}
+
+type SortSpec = Array<[string, 1 | -1]>;
+
+function parseSort(spec: unknown): SortSpec {
+  if (!isPlainObject(spec)) {
+    throw new Error('fake brand read store: a sort is an object here');
+  }
+  return Object.entries(spec).map(([field, direction]) => {
+    if (direction !== 1 && direction !== -1) {
+      throw new Error('fake brand read store: a sort direction is 1 or -1');
+    }
+    return [field, direction];
+  });
+}
+
+/** A stable sort, so rows that tie keep their natural order. */
+function sortRows(rows: Row[], spec: SortSpec | null): Row[] {
+  if (!spec) return rows;
+  return [...rows].sort((a, b) => {
+    for (const [field, direction] of spec) {
+      const order = compareForSort(a[field], b[field]) * direction;
+      if (order !== 0) return order;
+    }
+    return 0;
   });
 }
 
@@ -132,19 +228,49 @@ function project(row: Row, fields: string[] | null): Row {
   return out;
 }
 
+/** What a query asked for, read when it runs. */
+type QueryOptions = {
+  fields: string[] | null;
+  lean: boolean;
+  session: FakeSession | undefined;
+  sort: SortSpec | null;
+  skip: number;
+  limit: number | null;
+};
+
 /** Mongoose's lazy query: nothing runs until it is awaited. */
 class FakeQuery<T> implements PromiseLike<T> {
   private fields: string[] | null = null;
   private lean_ = false;
   private session_: FakeSession | undefined;
+  private sort_: SortSpec | null = null;
+  private skip_ = 0;
+  private limit_: number | null = null;
 
-  constructor(
-    private readonly execute: (query: {
-      fields: string[] | null;
-      lean: boolean;
-      session: FakeSession | undefined;
-    }) => T,
-  ) {}
+  constructor(private readonly execute: (query: QueryOptions) => T) {}
+
+  sort(spec: Record<string, unknown>): this {
+    if (this.sort_) throw new Error('fake brand read store: a second sort');
+    this.sort_ = parseSort(spec);
+    return this;
+  }
+
+  skip(count: number): this {
+    if (!Number.isInteger(count) || count < 0) {
+      throw new Error('fake brand read store: skip takes a count');
+    }
+    this.skip_ = count;
+    return this;
+  }
+
+  limit(count: number): this {
+    // MongoDB reads a limit of 0 as no limit; the fake does not model it.
+    if (!Number.isInteger(count) || count < 1) {
+      throw new Error('fake brand read store: limit takes a positive count');
+    }
+    this.limit_ = count;
+    return this;
+  }
 
   select(spec: string): this {
     if (this.fields) {
@@ -182,6 +308,9 @@ class FakeQuery<T> implements PromiseLike<T> {
           fields: this.fields,
           lean: this.lean_,
           session: this.session_,
+          sort: this.sort_,
+          skip: this.skip_,
+          limit: this.limit_,
         }),
       )
       .then(onFulfilled, onRejected);
@@ -206,8 +335,8 @@ class FakeCollection {
   private cast(filter: Row): Row {
     const out: Row = {};
     for (const [field, clause] of Object.entries(filter)) {
-      if (field === '$or') {
-        out.$or = (clause as Row[]).map((branch) => this.cast(branch));
+      if (field === '$or' || field === '$and') {
+        out[field] = (clause as Row[]).map((branch) => this.cast(branch));
         continue;
       }
       const set = this.querySetters[field];
@@ -218,9 +347,11 @@ class FakeCollection {
         : Object.fromEntries(
             Object.entries(clause).map(([operator, operand]) => [
               operator,
-              operator === '$in'
+              operator === '$in' || operator === '$nin'
                 ? (operand as unknown[]).map(value)
-                : value(operand),
+                : operator === '$regex' || operator === '$options'
+                  ? operand
+                  : value(operand),
             ]),
           );
     }
@@ -270,11 +401,54 @@ class FakeCollection {
   find(filter: Row, ...rest: unknown[]): FakeQuery<Row[]> {
     if (rest.length > 0) throw new Error('fake brand read store: find args');
     const cast = this.cast(filter);
-    return new FakeQuery(({ fields, lean, session }) =>
-      this.visible(session)
-        .filter((row) => matches(row, cast))
-        .map((row) => this.shape(row, fields, lean)),
+    return new FakeQuery(({ fields, lean, session, sort, skip, limit }) => {
+      const sorted = sortRows(
+        this.visible(session).filter((row) => matches(row, cast)),
+        sort,
+      );
+      return sorted
+        .slice(skip, limit === null ? undefined : skip + limit)
+        .map((row) => this.shape(row, fields, lean));
+    });
+  }
+
+  countDocuments(filter: Row, ...rest: unknown[]): FakeQuery<number> {
+    if (rest.length > 0) {
+      throw new Error('fake brand read store: countDocuments args');
+    }
+    const cast = this.cast(filter);
+    return new FakeQuery(
+      ({ session }) =>
+        this.visible(session).filter((row) => matches(row, cast)).length,
     );
+  }
+
+  /**
+   * MongoDB's `distinct`: each value of `field` once, from the matching rows;
+   * a row without the field gives nothing and a stored null gives null.
+   */
+  distinct(
+    field: string,
+    filter: Row,
+    ...rest: unknown[]
+  ): FakeQuery<unknown[]> {
+    if (rest.length > 0)
+      throw new Error('fake brand read store: distinct args');
+    const cast = this.cast(filter);
+    return new FakeQuery(({ session }) => {
+      const values: unknown[] = [];
+      for (const row of this.visible(session)) {
+        if (!matches(row, cast) || !has(row, field)) continue;
+        const stored = row[field];
+        if (Array.isArray(stored)) {
+          throw new Error('fake brand read store: no distinct over a list');
+        }
+        if (!values.some((seen) => valueEquals(seen, stored))) {
+          values.push(clone(stored));
+        }
+      }
+      return values;
+    });
   }
 
   findOne(filter: Row = {}, ...rest: unknown[]): FakeQuery<Row | null> {
@@ -302,12 +476,13 @@ const slugSetter: QuerySetter = (value) => value.trim().toLowerCase();
 
 /** The three collections and the transactions the contract runs on. */
 export class FakeBrandReadStore {
-  // `brand_slug` and `shop_slug` are `trim` and `lowercase` paths;
-  // `former_slugs` has no setter.
+  // `brand_slug` and `shop_slug` are `trim` and `lowercase` paths and
+  // `default_country` is a `trim` path; `former_slugs` has no setter.
   readonly brands = new FakeCollection({
     _id: (value) => new Types.ObjectId(value),
     brand_slug: slugSetter,
     shop_slug: slugSetter,
+    default_country: (value) => value.trim(),
   });
   readonly offers = new FakeCollection();
   readonly feeRates = new FakeCollection();
