@@ -536,6 +536,10 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'notification-campaign/campaign-outbox-consumer.service.ts',
   'notification-campaign/campaign-updates.service.ts',
   'notification-campaign/admin-emails.service.ts',
+  // #6405 Part 6a: one file. The member-merge compare sheet reads its eight
+  // models only through MemberMergePort. The merge write, the record movers
+  // and the late sweep stay out until their own Parts. No named exception.
+  'admin/member-merge/member-merge-preview.service.ts',
 ]);
 
 /**
