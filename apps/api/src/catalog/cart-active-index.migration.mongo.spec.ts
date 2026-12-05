@@ -148,4 +148,36 @@ describeMongo('active cart index migration (#6464)', () => {
       migrateActiveCartIndex(asDatabase(), { apply: true }),
     ).rejects.toThrow(/does not enforce one active cart per member/);
   });
+
+  // Each index below differs from the right one in one clause only.
+  it.each([
+    ['unique without the partial filter', { unique: true }],
+    [
+      'the partial filter without unique',
+      { partialFilterExpression: ACTIVE_CART_INDEX.partialFilterExpression },
+    ],
+    [
+      'the right index, hidden',
+      {
+        unique: true,
+        partialFilterExpression: ACTIVE_CART_INDEX.partialFilterExpression,
+        hidden: true,
+      },
+    ],
+  ])('refuses a same-named index with %s', async (_label, options) => {
+    await carts().createIndex(ACTIVE_CART_INDEX.key, {
+      name: ACTIVE_CART_INDEX.name,
+      ...options,
+    });
+    const dryRun = await migrateActiveCartIndex(asDatabase(), {
+      apply: false,
+    });
+    expect(dryRun).toMatchObject({
+      ready: false,
+      index: { action: 'conflict' },
+    });
+    await expect(
+      migrateActiveCartIndex(asDatabase(), { apply: true }),
+    ).rejects.toThrow(/does not enforce one active cart per member/);
+  });
 });
