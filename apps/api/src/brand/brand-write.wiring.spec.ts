@@ -1,0 +1,262 @@
+import { NotFoundException } from '@nestjs/common';
+import {
+  MODULE_METADATA,
+  OPTIONAL_DEPS_METADATA,
+  PARAMTYPES_METADATA,
+} from '@nestjs/common/constants';
+import { Types } from 'mongoose';
+
+import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import type { TransactionToken } from 'src/data-access/transaction.port';
+import { storedMediaAsset } from 'src/test-support/stored-media-asset';
+
+import { BRAND_WRITE_PORT_PROVIDER } from './brand-write.mongo.adapter';
+import { BrandWritePort } from './brand-write.port';
+import { BrandModule } from './brand.module';
+import { BrandService } from './brand.service';
+import { openTransactionSession } from './testing/open-transaction-session';
+
+/**
+ * #6464 Part 5: BrandService's brand create (legacy and fenced), the media
+ * create's and media update's owner commits and their committed-owner reads
+ * go through `BrandWritePort`, and no longer touch the Brand model. The
+ * service here has only the ports: any model access throws. Each write that
+ * runs inside a caller's session-form transaction must join it through a
+ * token for that very session.
+ */
+const PORT_INDEX = 17;
+
+function noModel(name: string): unknown {
+  return new Proxy(
+    {},
+    {
+      get(_target, key) {
+        throw new Error(`${name} model touched: ${String(key)}`);
+      },
+    },
+  );
+}
+
+type Row = Record<string, unknown>;
+
+const LOGO = storedMediaAsset('https://media.gogocash.co/brands/wire.webp');
+const COVER = storedMediaAsset(
+  'https://media.gogocash.co/brand-banners/wire.webp',
+);
+const FILE = {
+  originalname: 'wire.png',
+  mimetype: 'image/png',
+  size: 3,
+  buffer: Buffer.from('png'),
+} as Express.Multer.File;
+
+function serviceWith(write: Partial<BrandWritePort>) {
+  const session = openTransactionSession({ id: 'caller-session' });
+  const deps = {
+    categoryIntegrity: {
+      withNormalWrite: jest.fn(
+        (branches: {
+          legacy: () => Promise<unknown>;
+          enforced: () => Promise<unknown>;
+        }) => branches.enforced(),
+      ),
+      withIntegrityMutation: jest.fn(
+        (writer: (session: unknown) => Promise<unknown>) => writer(session),
+      ),
+    },
+    policyMediaWrite: {
+      execute: jest.fn(
+        async (input: {
+          commit: (assets: Row, session: unknown) => Promise<unknown>;
+          readCommittedOwner: () => Promise<unknown>;
+        }) => {
+          committed.push(
+            await input.commit({ logo: LOGO, banner: COVER }, session),
+          );
+          committedReads.push(await input.readCommittedOwner());
+          return committed[committed.length - 1];
+        },
+      ),
+    },
+  };
+  const committed: unknown[] = [];
+  const committedReads: unknown[] = [];
+  const service = Object.create(BrandService.prototype) as Record<
+    string,
+    unknown
+  >;
+  service.brandModel = noModel('Brand');
+  service.offerModel = noModel('Offer');
+  service.feeRateModel = noModel('FeeRate');
+  service.categoryIntegrity = deps.categoryIntegrity;
+  service.policyMediaWrite = deps.policyMediaWrite;
+  service.mediaRegistry = { touchAttachInSession: jest.fn() };
+  service.adminActivity = { append: jest.fn() };
+  service.categoryResolver = {
+    resolveForWrite: jest.fn(async () => undefined),
+  };
+  service.brandRead = {
+    isBrandSlugTaken: jest.fn(async () => false),
+    isShopSlugTaken: jest.fn(async () => false),
+  };
+  service.brandWrite = write;
+  return {
+    service: service as unknown as BrandService,
+    session,
+    deps,
+    committed,
+    committedReads,
+  };
+}
+
+describe('BrandService writes brands through BrandWritePort (#6464 Part 5)', () => {
+  it('provides the MongoDB write port in BrandModule', () => {
+    expect(
+      Reflect.getMetadata(MODULE_METADATA.PROVIDERS, BrandModule),
+    ).toContain(BRAND_WRITE_PORT_PROVIDER);
+  });
+
+  it('takes the port as a required constructor argument', () => {
+    const params = Reflect.getMetadata(
+      PARAMTYPES_METADATA,
+      BrandService,
+    ) as unknown[];
+    expect(params[PORT_INDEX]).toBe(BrandWritePort);
+    const optional =
+      (Reflect.getMetadata(OPTIONAL_DEPS_METADATA, BrandService) as
+        number[] | undefined) ?? [];
+    expect(optional).not.toContain(PORT_INDEX);
+  });
+
+  it('creates a brand on the legacy path through the port, outside any run, and answers the row', async () => {
+    const row = { _id: new Types.ObjectId(), brand_name: 'Klook' };
+    const createBrand = jest.fn(async () => row);
+    const { service, deps } = serviceWith({ createBrand });
+    deps.categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+      legacy(),
+    );
+
+    await expect(
+      service.create({ brand_name: 'Klook', brand_slug: 'klook' } as never),
+    ).resolves.toBe(row);
+
+    expect(createBrand).toHaveBeenCalledTimes(1);
+    expect(createBrand).toHaveBeenCalledWith(
+      { brand_name: 'Klook', brand_slug: 'klook' },
+      null,
+    );
+    expect(deps.categoryIntegrity.withIntegrityMutation).not.toHaveBeenCalled();
+  });
+
+  it("creates a brand on the fenced path through the port, in the integrity mutation's own transaction", async () => {
+    const row = { _id: new Types.ObjectId(), brand_name: 'Klook' };
+    const seen: Array<TransactionToken | null> = [];
+    const createBrand = jest.fn(async (_fields: Row, tx) => {
+      seen.push(tx);
+      return row;
+    });
+    const { service, session } = serviceWith({ createBrand });
+
+    await expect(
+      service.create({ brand_name: 'Klook', brand_slug: 'klook' } as never),
+    ).resolves.toBe(row);
+
+    expect(createBrand).toHaveBeenCalledWith(
+      { brand_name: 'Klook', brand_slug: 'klook' },
+      expect.anything(),
+    );
+    expect(seen).toHaveLength(1);
+    expect(mongoSessionOf(seen[0]!)).toBe(session);
+  });
+
+  it("commits a media create's brand through the port in the media write's transaction, and reads the committed owner by the same id", async () => {
+    const tokens: Array<TransactionToken | null> = [];
+    const createBrand = jest.fn(async (fields: Row, tx) => {
+      tokens.push(tx);
+      return { ...fields } as never;
+    });
+    const committedBrand = jest.fn(async (id: Types.ObjectId) => ({
+      _id: id,
+      brand_name: 'read back',
+    }));
+    const { service, session, committedReads } = serviceWith({
+      createBrand,
+      committedBrand,
+    });
+
+    await service.createWithMedia(
+      { brand_name: 'Klook', brand_slug: 'klook' } as never,
+      { logo: [FILE], banner: [FILE] },
+    );
+
+    expect(createBrand).toHaveBeenCalledTimes(1);
+    const [fields] = createBrand.mock.calls[0] as unknown as [Row];
+    expect(fields).toStrictEqual({
+      brand_name: 'Klook',
+      brand_slug: 'klook',
+      _id: expect.any(Types.ObjectId),
+      logo: LOGO.url,
+      logo_asset: LOGO,
+      banner: COVER.url,
+      banner_asset: COVER,
+    });
+    expect(mongoSessionOf(tokens[0]!)).toBe(session);
+    expect(committedBrand).toHaveBeenCalledTimes(1);
+    const [readId] = committedBrand.mock.calls[0] as unknown as [
+      Types.ObjectId,
+    ];
+    expect(String(readId)).toBe(String(fields._id));
+    expect(committedReads).toEqual([{ _id: readId, brand_name: 'read back' }]);
+  });
+
+  it("commits a media update through the port in the media write's transaction, and reads the committed owner by the brand's id", async () => {
+    const brandId = new Types.ObjectId();
+    const tokens: TransactionToken[] = [];
+    const setBrandMedia = jest.fn(
+      async (id: Types.ObjectId, fields: Row, tx) => {
+        tokens.push(tx);
+        return { _id: id, brand_name: 'Klook', ...fields } as never;
+      },
+    );
+    const committedBrand = jest.fn(async (id: Types.ObjectId) => ({
+      _id: id,
+      brand_name: 'read back',
+    }));
+    const { service, session } = serviceWith({ setBrandMedia, committedBrand });
+
+    const answer = await service.updateMedia(String(brandId), {
+      logo: [FILE],
+      banner: [FILE],
+    });
+
+    expect(setBrandMedia).toHaveBeenCalledTimes(1);
+    const [id, fields] = setBrandMedia.mock.calls[0] as unknown as [
+      Types.ObjectId,
+      Row,
+    ];
+    expect(String(id)).toBe(String(brandId));
+    expect(fields).toStrictEqual({
+      logo: LOGO.url,
+      logo_asset: LOGO,
+      banner: COVER.url,
+      banner_asset: COVER,
+    });
+    expect(mongoSessionOf(tokens[0]!)).toBe(session);
+    expect(committedBrand).toHaveBeenCalledTimes(1);
+    expect(String(committedBrand.mock.calls[0]![0])).toBe(String(brandId));
+    expect(answer).toEqual(
+      expect.objectContaining({ brand_name: 'Klook', logo: LOGO.url }),
+    );
+  });
+
+  it('answers 404 inside the commit when the port finds no brand to update', async () => {
+    const setBrandMedia = jest.fn(async () => null);
+    const committedBrand = jest.fn();
+    const { service } = serviceWith({ setBrandMedia, committedBrand });
+
+    await expect(
+      service.updateMedia(String(new Types.ObjectId()), { logo: [FILE] }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(committedBrand).not.toHaveBeenCalled();
+  });
+});
