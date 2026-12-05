@@ -1,0 +1,180 @@
+{
+  "call": {
+    "method": "processDueSchedules",
+    "campaign": "64c305000000000000000013"
+  },
+  "output": 1,
+  "effects": {
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "users",
+        "pipeline": [
+          {
+            "$match": {
+              "market": "MY",
+              "disabled": {
+                "$ne": true
+              },
+              "anonymized_at": null,
+              "country": {
+                "$in": [
+                  "BN"
+                ]
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "op": "aggregate",
+        "collection": "users",
+        "pipeline": [
+          {
+            "$match": {
+              "market": "MY",
+              "disabled": {
+                "$ne": true
+              },
+              "anonymized_at": null,
+              "country": {
+                "$in": [
+                  "BN"
+                ]
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "op": "aggregate",
+        "collection": "users",
+        "pipeline": [
+          {
+            "$match": {
+              "market": "MY",
+              "disabled": {
+                "$ne": true
+              },
+              "anonymized_at": null,
+              "country": {
+                "$in": [
+                  "BN"
+                ]
+              }
+            }
+          },
+          {
+            "$facet": {
+              "by_market": [
+                {
+                  "$group": {
+                    "_id": {
+                      "$ifNull": [
+                        "$market",
+                        "(unset)"
+                      ]
+                    },
+                    "count": {
+                      "$sum": 1
+                    }
+                  }
+                },
+                {
+                  "$sort": {
+                    "_id": 1
+                  }
+                }
+              ],
+              "by_country": [
+                {
+                  "$group": {
+                    "_id": {
+                      "$ifNull": [
+                        "$country",
+                        "(unset)"
+                      ]
+                    },
+                    "count": {
+                      "$sum": 1
+                    }
+                  }
+                },
+                {
+                  "$sort": {
+                    "_id": 1
+                  }
+                }
+              ],
+              "by_tier": [
+                {
+                  "$group": {
+                    "_id": {
+                      "$ifNull": [
+                        "$membership_tier",
+                        "(unset)"
+                      ]
+                    },
+                    "count": {
+                      "$sum": 1
+                    }
+                  }
+                },
+                {
+                  "$sort": {
+                    "_id": 1
+                  }
+                }
+              ],
+              "cross_check": [
+                {
+                  "$count": "count"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "exact": [
+      "{\"aggregate\":\"users\",\"pipeline\":[{\"$match\":{\"market\":\"MY\",\"disabled\":{\"$ne\":true},\"anonymized_at\":null,\"country\":{\"$in\":[\"BN\"]}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "{\"aggregate\":\"users\",\"pipeline\":[{\"$match\":{\"market\":\"MY\",\"disabled\":{\"$ne\":true},\"anonymized_at\":null,\"country\":{\"$in\":[\"BN\"]}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "{\"aggregate\":\"users\",\"pipeline\":[{\"$match\":{\"market\":\"MY\",\"disabled\":{\"$ne\":true},\"anonymized_at\":null,\"country\":{\"$in\":[\"BN\"]}}},{\"$facet\":{\"by_market\":[{\"$group\":{\"_id\":{\"$ifNull\":[\"$market\",\"(unset)\"]},\"count\":{\"$sum\":1}}},{\"$sort\":{\"_id\":1}}],\"by_country\":[{\"$group\":{\"_id\":{\"$ifNull\":[\"$country\",\"(unset)\"]},\"count\":{\"$sum\":1}}},{\"$sort\":{\"_id\":1}}],\"by_tier\":[{\"$group\":{\"_id\":{\"$ifNull\":[\"$membership_tier\",\"(unset)\"]},\"count\":{\"$sum\":1}}},{\"$sort\":{\"_id\":1}}],\"cross_check\":[{\"$count\":\"count\"}]}}],\"cursor\":{}}"
+    ],
+    "campaign": {
+      "row": {
+        "status": "sent",
+        "schedule_attempts": 1,
+        "audience_audit": {
+          "audience_count": 0,
+          "cross_check_count": 0,
+          "counts_match": true,
+          "by_market": [],
+          "by_country": [],
+          "by_membership_tier": [],
+          "audited_at": "2026-11-15T05:00:00.000Z"
+        },
+        "recipient_count": 0,
+        "send_started_at": "2026-11-15T05:00:00.000Z",
+        "sent_at": "2026-11-15T05:00:00.000Z"
+      },
+      "batches": 0
+    }
+  }
+}

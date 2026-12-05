@@ -9,6 +9,7 @@ import {
   undeliverableReasonOf,
   undeliverableSkipEnabled,
 } from './email-undeliverable';
+import { MongoResendWebhookAdapter } from './resend-webhook/resend-webhook.mongo.adapter';
 
 /**
  * #5724 slice 3.2: the suppression mark's rules, on fakes. The real-Mongo
@@ -141,6 +142,16 @@ describe('markEmailUndeliverable', () => {
   const sentAt = new Date('2026-11-07T01:01:30.000Z');
   const at = new Date('2026-11-07T01:02:00.000Z');
 
+  // #6400 Part 25b: the mark reads and writes through the webhook's port; the
+  // model stand-in is wrapped in the real adapter.
+  const overUsers = (users: unknown) =>
+    new MongoResendWebhookAdapter(
+      {} as never,
+      {} as never,
+      {} as never,
+      users as never,
+    );
+
   function fakeUsers(user: Record<string, unknown> | null, modified = 1) {
     return {
       findById: jest.fn(() => ({
@@ -154,7 +165,7 @@ describe('markEmailUndeliverable', () => {
     const users = fakeUsers({ _id: userId, email: ADDRESS });
 
     await expect(
-      markEmailUndeliverable(users as never, {
+      markEmailUndeliverable(overUsers(users), {
         userId,
         reason: 'hard_bounce',
         at,
@@ -187,7 +198,7 @@ describe('markEmailUndeliverable', () => {
     const users = fakeUsers({ _id: userId, email: 'new.address@example.com' });
 
     await expect(
-      markEmailUndeliverable(users as never, {
+      markEmailUndeliverable(overUsers(users), {
         userId,
         reason: 'complaint',
         at,
@@ -207,7 +218,7 @@ describe('markEmailUndeliverable', () => {
     ]) {
       const users = fakeUsers({ _id: userId, email });
       await expect(
-        markEmailUndeliverable(users as never, {
+        markEmailUndeliverable(overUsers(users), {
           userId,
           reason: 'hard_bounce',
           at,
@@ -227,7 +238,7 @@ describe('markEmailUndeliverable', () => {
     ] as const) {
       const users = fakeUsers(user);
       await expect(
-        markEmailUndeliverable(users as never, {
+        markEmailUndeliverable(overUsers(users), {
           userId,
           reason: 'hard_bounce',
           at,
@@ -243,7 +254,7 @@ describe('markEmailUndeliverable', () => {
     const users = fakeUsers({ _id: userId, email: ADDRESS }, 0);
 
     await expect(
-      markEmailUndeliverable(users as never, {
+      markEmailUndeliverable(overUsers(users), {
         userId,
         reason: 'hard_bounce',
         at,
@@ -256,7 +267,7 @@ describe('markEmailUndeliverable', () => {
   it('a row with no send time can mark only an address never cleared', async () => {
     const users = fakeUsers({ _id: userId, email: ADDRESS });
 
-    await markEmailUndeliverable(users as never, {
+    await markEmailUndeliverable(overUsers(users), {
       userId,
       reason: 'hard_bounce',
       at,

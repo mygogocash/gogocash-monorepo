@@ -9,7 +9,7 @@
     "opening": 68,
     "wrapper": 42,
     "wrapper-caller": 100,
-    "unresolved": 113
+    "unresolved": 114
   },
   "wrappers": [
     {
@@ -2322,14 +2322,13 @@
       "enclosing": "QuestMediaWriteService.execute",
       "via": "(session work) input.commitFence",
       "ordinal": 1,
-      "models": [
-        "questModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
+        "mongoTokenFor",
         "this.commitQuest"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "opening",
