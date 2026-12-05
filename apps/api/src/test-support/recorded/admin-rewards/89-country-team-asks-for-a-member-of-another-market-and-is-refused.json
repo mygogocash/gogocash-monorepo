@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/rewards?user=640514000000000000000002"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "155",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9b-S+l5/qDOQJoh0ECj2GJ8ddpNeqU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This record is outside your assigned markets.",
+      "timestamp": "2099-11-15T06:29:00.000Z",
+      "path": "/admin/rewards?user=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640514000000000000000002\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/rewards?user=[redacted] -> 403: This record is outside your assigned markets.",
+          "ForbiddenException: This record is outside your assigned markets."
+        ]
+      }
+    ]
+  }
+}

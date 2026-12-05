@@ -1,4 +1,5 @@
 import { AdminService } from './admin.service';
+import { MongoAdminAccountsAdapter } from './user-admin/admin-accounts.mongo.adapter';
 import type { AdminGeoAccess } from './scope/admin-geo-scope';
 
 const TH_ACCESS: AdminGeoAccess = {
@@ -31,7 +32,8 @@ function makeService(userAdminModel: {
   find?: jest.Mock;
 }) {
   return new AdminService(
-    userAdminModel as never,
+    // #6402 Part 19: the roster reads go through the accounts port.
+    new MongoAdminAccountsAdapter(userAdminModel as never),
     {} as never,
     {} as never,
     {} as never,

@@ -1,0 +1,50 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/rewards?status=not_given"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "476",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1dc-tfsvVrRd50XLszt7Z7NyGaHNFRE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "given_at": null,
+          "user_id": "640514000000000000000003",
+          "username": "member.three",
+          "reward_kind": "giveaway",
+          "amount": 15,
+          "currency": "THB",
+          "reason": "Later payout 4",
+          "reference": null,
+          "given_by": "alice@example.invalid",
+          "source": "scheduled_reward",
+          "source_id": "640517000000000000000004",
+          "status": "not_given",
+          "scheduled_id": "640517000000000000000004",
+          "pay_at": "2099-11-13T03:00:00.000Z",
+          "not_given_code": "wallet_frozen"
+        }
+      ],
+      "meta": {
+        "total": 1,
+        "page": 1,
+        "limit": 20,
+        "totalPages": 1
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "aggregate walletadjustments {\"aggregate\":\"walletadjustments\",\"pipeline\":[{\"$match\":{\"_id\":{\"$in\":[]}}},{\"$project\":{\"_id\":1,\"user_id\":1,\"amount\":1,\"currency\":{\"$ifNull\":[\"$currency\",\"USD\"]},\"reason\":1,\"reference\":{\"$ifNull\":[\"$reference\",null]},\"given_by\":\"$admin_name\",\"scheduled_id\":1,\"pay_at\":1,\"late\":1,\"given_at\":\"$createdAt\",\"source\":{\"$literal\":\"wallet_adjustment\"},\"reward_kind\":{\"$switch\":{\"branches\":[{\"case\":{\"$in\":[\"$reward_kind\",[\"giveaway\",\"prize\",\"compensation\"]]},\"then\":\"$reward_kind\"},{\"case\":{\"$eq\":[{\"$toLower\":{\"$trim\":{\"input\":{\"$ifNull\":[\"$reason\",\"\"]}}}},\"giveaway\"]},\"then\":\"giveaway\"},{\"case\":{\"$eq\":[{\"$toLower\":{\"$trim\":{\"input\":{\"$ifNull\":[\"$reason\",\"\"]}}}},\"reward\"]},\"then\":\"prize\"}],\"default\":null}}}},{\"$unionWith\":{\"coll\":\"conversions\",\"pipeline\":[{\"$match\":{\"_id\":{\"$in\":[]}}},{\"$project\":{\"_id\":1,\"user_id\":1,\"amount\":\"$payout\",\"currency\":{\"$ifNull\":[\"$currency\",\"THB\"]},\"reason\":\"$adv_sub1\",\"reference\":{\"$literal\":null},\"given_by\":{\"$literal\":null},\"given_at\":\"$datetime_conversion\",\"source\":{\"$literal\":\"reward_conversion\"},\"reward_kind\":{\"$cond\":[{\"$gt\":[{\"$strLenCP\":{\"$ifNull\":[\"$adv_sub3\",\"\"]}},0]},\"prize\",null]}}}]}},{\"$unionWith\":{\"coll\":\"scheduled_rewards\",\"pipeline\":[{\"$match\":{\"status\":\"not_given\"}},{\"$project\":{\"_id\":1,\"user_id\":1,\"amount_minor\":1,\"currency\":1,\"reason\":1,\"reference\":{\"$ifNull\":[\"$reference\",null]},\"admin_name\":1,\"given_at\":{\"$literal\":null},\"source\":{\"$literal\":\"scheduled_reward\"},\"reward_kind\":1,\"status\":1,\"pay_at\":1,\"not_given_code\":1,\"cancelled_at\":1,\"cancelled_by\":1,\"cancel_reason\":1}}]}},{\"$lookup\":{\"from\":\"users\",\"localField\":\"user_id\",\"foreignField\":\"_id\",\"as\":\"member\"}},{\"$unwind\":{\"path\":\"$member\",\"preserveNullAndEmptyArrays\":true}},{\"$addFields\":{\"row_time\":{\"$ifNull\":[\"$given_at\",\"$pay_at\"]}}},{\"$sort\":{\"row_time\":-1,\"_id\":-1}},{\"$facet\":{\"rows\":[{\"$skip\":0},{\"$limit\":20}],\"total\":[{\"$count\":\"n\"}]}}],\"cursor\":{},\"maxTimeMS\":5000}"
+    ],
+    "rows": {},
+    "logs": []
+  }
+}
