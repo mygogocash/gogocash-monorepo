@@ -206,6 +206,20 @@ export function describeStablecoinWithdrawFeeSeedPortContract(
         expect(await h.stored()).toEqual(rows);
       });
 
+      it('answers false and stores nothing when the only row has the same hex as a string _id', async () => {
+        const rows = [
+          {
+            ...feeRateRow(FEE_RATE, [region('TH', 'THB')]),
+            _id: FEE_RATE.toHexString(),
+          },
+        ];
+        await h.store(rows);
+        await expect(
+          port.pushUsdRegion(FEE_RATE, 'SG', rule('SG')),
+        ).resolves.toBe(false);
+        expect(await h.stored()).toEqual(rows);
+      });
+
       it('appends one rule when two calls for the same row and country run at once', async () => {
         await h.store([feeRateRow(FEE_RATE, [region('TH', 'THB')])]);
         const answers = await Promise.all([

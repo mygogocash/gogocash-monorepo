@@ -16,9 +16,14 @@ function refused(): Error {
   });
 }
 
+/**
+ * MongoDB equality by BSON type: an ObjectId matches only an equal ObjectId,
+ * and anything else matches only a strictly equal value (a string never
+ * matches an ObjectId with the same hex).
+ */
 function sameValue(a: unknown, b: unknown): boolean {
-  if (a instanceof Types.ObjectId || b instanceof Types.ObjectId) {
-    return String(a) === String(b);
+  if (a instanceof Types.ObjectId && b instanceof Types.ObjectId) {
+    return a.equals(b);
   }
   return a === b;
 }
