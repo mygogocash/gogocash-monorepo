@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 
 import { expectPlainRow } from 'src/test-support/mongo-port-contract';
 
+import type { UndeliverableAddressMark } from '../email-undeliverable';
 import type {
   NewResendWebhookEvent,
   ResendLedgerOutcome,
@@ -682,6 +683,343 @@ export function describeResendWebhookLedgerContract(
       it('throws on a store failure, never answering null', async () => {
         await expect(
           h.brokenPort().findMemberSend('em-ledger-1'),
+        ).rejects.toThrow();
+      });
+    });
+  });
+}
+
+/**
+ * The member side of the contract (#6400 Part 25b): the address read and the
+ * undeliverable mark on `users`. The MongoDB adapter and the in-memory fake
+ * both run it. Data is synthetic.
+ */
+export interface ResendWebhookMemberAddressHarness {
+  /** A port over the members the suite empties before each test. */
+  port(): ResendWebhookPort;
+  /** Empties the members. */
+  reset(): Promise<void>;
+  /** Writes a member exactly as given, outside the port. */
+  storeMember(row: Record<string, unknown>): Promise<void>;
+  /** Every member, read outside the port, in `_id` order. */
+  members(): Promise<Array<Record<string, unknown>>>;
+  /** A port whose database fails every read and refuses every write. */
+  brokenPort(): ResendWebhookPort;
+}
+
+const ADDRESS = 'contract.member@example.com';
+const OTHER_ADDRESS = 'contract.other@example.com';
+/** Synthetic fingerprints: the store compares them as plain strings. */
+const FINGERPRINT = 'a'.repeat(64);
+const OTHER_FINGERPRINT = 'b'.repeat(64);
+const SENT = new Date('2026-11-07T01:01:30.000Z');
+const MARKED_AT = new Date('2026-11-07T01:02:00.000Z');
+const FIRST_MARK = new Date('2026-11-06T10:00:00.000Z');
+const MEMBER_ID = new Types.ObjectId('6a00000000000000000000b1');
+const OTHER_MEMBER_ID = new Types.ObjectId('6a00000000000000000000b2');
+const UNKNOWN_MEMBER_ID = new Types.ObjectId('6a00000000000000000000b0');
+
+function member(overrides: Record<string, unknown> = {}) {
+  return {
+    _id: MEMBER_ID,
+    email: ADDRESS,
+    name: 'Contract Member',
+    phone: '+66000000000',
+    createdAt: OLD_STAMP,
+    updatedAt: OLD_STAMP,
+    ...overrides,
+  };
+}
+
+function mark(
+  overrides: Partial<UndeliverableAddressMark> = {},
+): UndeliverableAddressMark {
+  return {
+    userId: MEMBER_ID,
+    email: ADDRESS,
+    fingerprint: FINGERPRINT,
+    reason: 'hard_bounce',
+    at: MARKED_AT,
+    sentAt: SENT,
+    ...overrides,
+  };
+}
+
+const WRITTEN_MARK = {
+  email_undeliverable_at: MARKED_AT,
+  email_undeliverable_reason: 'hard_bounce',
+  email_undeliverable_fingerprint: FINGERPRINT,
+};
+
+/** The stored clear states a mark with a send time may still write over. */
+const CLEARED_BEFORE_THE_SEND: Array<[string, Record<string, unknown>]> = [
+  ['never cleared (absent)', {}],
+  ['never cleared (null)', { email_undeliverable_cleared_at: null }],
+  [
+    'cleared before the send',
+    { email_undeliverable_cleared_at: new Date(SENT.getTime() - 1) },
+  ],
+];
+
+/** The stored clear states a mark with a send time must leave alone. */
+const CLEARED_AT_OR_AFTER_THE_SEND: Array<[string, Record<string, unknown>]> = [
+  ['cleared at the send', { email_undeliverable_cleared_at: SENT }],
+  [
+    'cleared after the send',
+    { email_undeliverable_cleared_at: new Date(SENT.getTime() + 1) },
+  ],
+];
+
+export function describeResendWebhookMemberAddressContract(
+  name: string,
+  harness: () => ResendWebhookMemberAddressHarness,
+): void {
+  describe(`ResendWebhookPort member address contract: ${name}`, () => {
+    let h: ResendWebhookMemberAddressHarness;
+    beforeEach(async () => {
+      h = harness();
+      await h.reset();
+    });
+
+    describe('findMemberAddress', () => {
+      it("answers the member's id and address only, as a plain row", async () => {
+        await h.storeMember(
+          member({
+            email_undeliverable_at: FIRST_MARK,
+            email_undeliverable_fingerprint: FINGERPRINT,
+          }),
+        );
+        const found = await h.port().findMemberAddress(MEMBER_ID);
+        expectPlainRow(found);
+        expect(found).toStrictEqual({ _id: MEMBER_ID, email: ADDRESS });
+      });
+
+      it('leaves out an address the member lacks', async () => {
+        const row: Record<string, unknown> = member();
+        delete row.email;
+        await h.storeMember(row);
+        await expect(
+          h.port().findMemberAddress(MEMBER_ID),
+        ).resolves.toStrictEqual({ _id: MEMBER_ID });
+      });
+
+      it('answers the address as stored, without trimming or lower-casing it', async () => {
+        await h.storeMember(member({ email: ' Contract.Member@Example.com' }));
+        await expect(
+          h.port().findMemberAddress(MEMBER_ID),
+        ).resolves.toStrictEqual({
+          _id: MEMBER_ID,
+          email: ' Contract.Member@Example.com',
+        });
+      });
+
+      it('answers null for an id no member has, and reads only its own member', async () => {
+        await h.storeMember(member({ _id: OTHER_MEMBER_ID }));
+        await expect(
+          h.port().findMemberAddress(UNKNOWN_MEMBER_ID),
+        ).resolves.toBeNull();
+        await expect(
+          h.port().findMemberAddress(OTHER_MEMBER_ID),
+        ).resolves.toStrictEqual({ _id: OTHER_MEMBER_ID, email: ADDRESS });
+      });
+
+      it('throws on a store failure, never answering null', async () => {
+        await expect(
+          h.brokenPort().findMemberAddress(MEMBER_ID),
+        ).rejects.toThrow();
+      });
+    });
+
+    describe('markMemberAddressUndeliverable', () => {
+      it("writes the time, reason and fingerprint, stamps updatedAt, keeps the member's other fields, and answers marked", async () => {
+        const row = member();
+        await h.storeMember(row);
+
+        await expect(
+          h.port().markMemberAddressUndeliverable(mark()),
+        ).resolves.toBe('marked');
+
+        const [stored, ...rest] = await h.members();
+        expect(rest).toEqual([]);
+        expect(stored).toEqual({
+          ...row,
+          ...WRITTEN_MARK,
+          updatedAt: expect.any(Date),
+        });
+        expect((stored.updatedAt as Date).getTime()).toBeGreaterThan(
+          OLD_STAMP.getTime(),
+        );
+      });
+
+      it('writes the complaint reason it is given', async () => {
+        await h.storeMember(member());
+        await h
+          .port()
+          .markMemberAddressUndeliverable(mark({ reason: 'complaint' }));
+        expect((await h.members())[0]).toMatchObject({
+          email_undeliverable_reason: 'complaint',
+        });
+      });
+
+      it('keeps the first mark: an address already marked with that fingerprint answers unchanged and keeps its time and reason', async () => {
+        const row = member({
+          email_undeliverable_at: FIRST_MARK,
+          email_undeliverable_reason: 'complaint',
+          email_undeliverable_fingerprint: FINGERPRINT,
+        });
+        await h.storeMember(row);
+        await expect(
+          h.port().markMemberAddressUndeliverable(mark()),
+        ).resolves.toBe('unchanged');
+        expect(await h.members()).toEqual([row]);
+      });
+
+      it.each([
+        [
+          'another address',
+          { email_undeliverable_fingerprint: OTHER_FINGERPRINT },
+        ],
+        ['no address (null)', { email_undeliverable_fingerprint: null }],
+      ])('replaces a stored mark that names %s', async (_label, stored) => {
+        await h.storeMember(
+          member({
+            email_undeliverable_at: FIRST_MARK,
+            email_undeliverable_reason: 'complaint',
+            ...stored,
+          }),
+        );
+        await expect(
+          h.port().markMemberAddressUndeliverable(mark()),
+        ).resolves.toBe('marked');
+        expect((await h.members())[0]).toMatchObject(WRITTEN_MARK);
+      });
+
+      it.each([
+        ['another address', OTHER_ADDRESS],
+        ['the same address in other case', 'Contract.Member@example.com'],
+      ])(
+        "answers unchanged and writes nothing when the member's address is %s, not the one read",
+        async (_label, stored) => {
+          const row = member({ email: stored });
+          await h.storeMember(row);
+          await expect(
+            h.port().markMemberAddressUndeliverable(mark()),
+          ).resolves.toBe('unchanged');
+          expect(await h.members()).toEqual([row]);
+        },
+      );
+
+      it('answers unchanged and writes nothing for a member with no address', async () => {
+        const row: Record<string, unknown> = member();
+        delete row.email;
+        await h.storeMember(row);
+        await expect(
+          h.port().markMemberAddressUndeliverable(mark()),
+        ).resolves.toBe('unchanged');
+        expect(await h.members()).toEqual([row]);
+      });
+
+      it.each(CLEARED_BEFORE_THE_SEND)(
+        'with a send time, marks an address %s',
+        async (_label, cleared) => {
+          await h.storeMember(member(cleared));
+          await expect(
+            h.port().markMemberAddressUndeliverable(mark()),
+          ).resolves.toBe('marked');
+          expect((await h.members())[0]).toMatchObject({
+            ...WRITTEN_MARK,
+            ...cleared,
+          });
+        },
+      );
+
+      it.each(CLEARED_AT_OR_AFTER_THE_SEND)(
+        'with a send time, answers unchanged and writes nothing for an address %s',
+        async (_label, cleared) => {
+          const row = member(cleared);
+          await h.storeMember(row);
+          await expect(
+            h.port().markMemberAddressUndeliverable(mark()),
+          ).resolves.toBe('unchanged');
+          expect(await h.members()).toEqual([row]);
+        },
+      );
+
+      it.each(CLEARED_BEFORE_THE_SEND.slice(0, 2))(
+        'with no send time, marks an address %s',
+        async (_label, cleared) => {
+          await h.storeMember(member(cleared));
+          await expect(
+            h.port().markMemberAddressUndeliverable(mark({ sentAt: null })),
+          ).resolves.toBe('marked');
+          expect((await h.members())[0]).toMatchObject(WRITTEN_MARK);
+        },
+      );
+
+      it.each([CLEARED_BEFORE_THE_SEND[2], ...CLEARED_AT_OR_AFTER_THE_SEND])(
+        'with no send time, answers unchanged and writes nothing for an address %s',
+        async (_label, cleared) => {
+          const row = member(cleared);
+          await h.storeMember(row);
+          await expect(
+            h.port().markMemberAddressUndeliverable(mark({ sentAt: null })),
+          ).resolves.toBe('unchanged');
+          expect(await h.members()).toEqual([row]);
+        },
+      );
+
+      it('writes only the member with that id, even when another member with the same address was stored first', async () => {
+        const other = member({ _id: OTHER_MEMBER_ID });
+        await h.storeMember(other);
+        await h.storeMember(member());
+        await expect(
+          h.port().markMemberAddressUndeliverable(mark()),
+        ).resolves.toBe('marked');
+        const [mine, theirs] = await h.members();
+        expect(mine).toMatchObject(WRITTEN_MARK);
+        expect(theirs).toEqual(other);
+      });
+
+      it('answers unchanged, creates no member and leaves another member with the same address as it was, for an id no member has', async () => {
+        const other = member({ _id: OTHER_MEMBER_ID });
+        await h.storeMember(other);
+        await expect(
+          h
+            .port()
+            .markMemberAddressUndeliverable(
+              mark({ userId: UNKNOWN_MEMBER_ID }),
+            ),
+        ).resolves.toBe('unchanged');
+        expect(await h.members()).toEqual([other]);
+      });
+
+      it('with two marks at once, one writes and the other answers unchanged, and the first stays', async () => {
+        await h.storeMember(member());
+        const answers = await Promise.all([
+          h.port().markMemberAddressUndeliverable(mark()),
+          h
+            .port()
+            .markMemberAddressUndeliverable(
+              mark({ reason: 'complaint', at: LATER }),
+            ),
+        ]);
+        expect([...answers].sort()).toEqual(['marked', 'unchanged']);
+        const [stored] = await h.members();
+        const winner = answers[0] === 'marked' ? 0 : 1;
+        expect(stored).toMatchObject(
+          winner === 0
+            ? WRITTEN_MARK
+            : {
+                ...WRITTEN_MARK,
+                email_undeliverable_at: LATER,
+                email_undeliverable_reason: 'complaint',
+              },
+        );
+      });
+
+      it('throws on a store failure, never answering unchanged', async () => {
+        await expect(
+          h.brokenPort().markMemberAddressUndeliverable(mark()),
         ).rejects.toThrow();
       });
     });

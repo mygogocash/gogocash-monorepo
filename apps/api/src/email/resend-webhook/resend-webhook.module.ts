@@ -32,7 +32,8 @@ import {
       { name: NotificationDelivery.name, schema: NotificationDeliverySchema },
       { name: OpsAlertDelivery.name, schema: OpsAlertDeliverySchema },
       { name: ResendWebhookEvent.name, schema: ResendWebhookEventSchema },
-      // #5724 slice 3.2: a hard bounce or complaint marks the member's address.
+      // #5724 slice 3.2: a hard bounce or complaint marks the member's
+      // address, through the adapter since #6400 Part 25b.
       { name: User.name, schema: UserSchema },
     ]),
   ],
