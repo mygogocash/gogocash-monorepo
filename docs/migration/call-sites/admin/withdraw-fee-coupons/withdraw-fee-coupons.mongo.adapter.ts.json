@@ -1,9 +1,9 @@
 {
-  "file": "admin/withdraw-fee-coupons/withdraw-fee-coupons.service.ts",
+  "file": "admin/withdraw-fee-coupons/withdraw-fee-coupons.mongo.adapter.ts",
   "module": "admin/withdraw-fee-coupons",
   "calls": 7,
   "inTransaction": 2,
-  "moved": false,
+  "moved": true,
   "locked": false,
   "models": [
     {

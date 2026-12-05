@@ -5,22 +5,25 @@ import {
   Injectable,
   Logger,
   NotFoundException,
-  Optional,
 } from '@nestjs/common';
-import { InjectConnection, InjectModel } from '@nestjs/mongoose';
-import { ClientSession, Connection, Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
+import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
+import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import {
-  WithdrawFeeCoupon,
-  WithdrawFeeDiscountMode,
-} from 'src/withdraw/schemas/withdraw-fee-coupon.schema';
+  TransactionPort,
+  type TransactionToken,
+} from 'src/data-access/transaction.port';
+import type { WithdrawFeeDiscountMode } from 'src/withdraw/schemas/withdraw-fee-coupon.schema';
 import { normalizeWithdrawFeeCouponCode } from 'src/withdraw/resolve-withdraw-fee';
 import {
   CreateWithdrawFeeCouponDto,
   UpdateWithdrawFeeCouponDto,
 } from './dto/withdraw-fee-coupon.dto';
-import { AdminActivityService } from '../activity/admin-activity.service';
+import {
+  AdminActivityService,
+  type AppendActivityInput,
+} from '../activity/admin-activity.service';
 import { AdminActor } from '../activity/admin-activity.actor';
-import { escapeRegexLiteral } from 'src/common/escape-regex';
 import { roleHasAccess } from '../user-admin/schemas/user-admin.schema';
 import type {
   AdminV2FeeCouponSummaryItem,
@@ -29,8 +32,6 @@ import type {
   AdminV2SummaryResponse,
 } from '@gogocash/contracts';
 import { cutMoneyToMinor } from 'src/withdraw/cut-money';
-import { WithdrawFeeCouponRedemption } from 'src/withdraw/schemas/withdraw-fee-coupon-redemption.schema';
-import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 import { bangkokRewardPeriods } from '../rewards/rewards-summary';
 import {
   assertCanMutateGlobal,
@@ -38,10 +39,14 @@ import {
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
 import {
-  ADMIN_V2_SUMMARY_MAX_TIME_MS,
   adminV2SummaryBlock,
   thbSummaryTotal,
 } from '../summary/admin-v2-summary';
+import {
+  type WithdrawFeeCouponEdit,
+  type WithdrawFeeCouponRecord,
+  WithdrawFeeCouponsPort,
+} from './withdraw-fee-coupons.port';
 
 type CouponPrivilegeShape = {
   discount_mode: WithdrawFeeDiscountMode;
@@ -59,13 +64,6 @@ type FeeCouponStatusRow = {
   quantity?: number;
   quantity_used: number;
   unlimited_quantity: boolean;
-};
-
-type FeeCouponUseRow = {
-  coupon_id: Types.ObjectId;
-  withdraw_id: Types.ObjectId;
-  discount_amount?: unknown;
-  createdAt: Date;
 };
 
 /**
@@ -100,45 +98,21 @@ export function feeCouponListStatus(
  */
 const FEE_COUPON_MARKET = 'TH';
 
-/**
- * #4361: the coupon list's filter for its search, shared by the rows
- * (`list`) and the frames (`summary`) so the two cannot drift: trimmed, cut
- * at 100 characters, escaped, any case, in the code or the name.
- */
-function couponListFilter(search?: string): Record<string, unknown> {
-  const filter: Record<string, unknown> = {};
-  if (search?.trim()) {
-    const q = escapeRegexLiteral(search.trim().slice(0, 100));
-    filter.$or = [
-      { code: { $regex: q, $options: 'i' } },
-      { name: { $regex: q, $options: 'i' } },
-    ];
-  }
-  return filter;
-}
-
 @Injectable()
 export class WithdrawFeeCouponsService {
   private readonly logger = new Logger(WithdrawFeeCouponsService.name);
 
+  /*
+   * #6405 Part Q1a, PR B: the coupons, their standing uses and their
+   * withdrawals' currency are read and written through
+   * WithdrawFeeCouponsPort (the search filter, the paging and the summary's
+   * 5 s read limit are the adapter's); create and update run on
+   * TransactionPort. The service keeps every rule.
+   */
   constructor(
-    @InjectModel(WithdrawFeeCoupon.name)
-    private readonly couponModel: Model<WithdrawFeeCoupon>,
+    private readonly coupons: WithdrawFeeCouponsPort,
     private readonly adminActivity: AdminActivityService,
-    @InjectConnection()
-    private readonly connection: Connection,
-    /*
-     * #4361: the page 49 frames read the coupons' standing uses and their
-     * withdrawals' currency. Optional so the existing specs build the
-     * service as before; AdminModule registers both, and the summary
-     * refuses to answer without them.
-     */
-    @Optional()
-    @InjectModel(WithdrawFeeCouponRedemption.name)
-    private readonly redemptionModel?: Model<WithdrawFeeCouponRedemption>,
-    @Optional()
-    @InjectModel(Withdraw.name)
-    private readonly withdrawModel?: Model<Withdraw>,
+    private readonly transactions: TransactionPort,
   ) {}
 
   async list(
@@ -149,15 +123,9 @@ export class WithdrawFeeCouponsService {
     const page = Math.max(1, Number(params.page) || 1);
     const limit = Math.min(100, Math.max(1, Number(params.limit) || 20));
     const skip = (page - 1) * limit;
-    const filter = couponListFilter(params.search);
     const [data, total] = await Promise.all([
-      this.couponModel
-        .find(filter)
-        .sort({ createdAt: -1 })
-        .skip(skip)
-        .limit(limit)
-        .lean(),
-      this.couponModel.countDocuments(filter),
+      this.coupons.listNewestFirst(params.search, skip, limit),
+      this.coupons.count(params.search),
     ]);
     return { data, total, page, limit };
   }
@@ -184,23 +152,8 @@ export class WithdrawFeeCouponsService {
     access: AdminGeoAccess,
   ): Promise<AdminV2SummaryResponse<AdminV2FeeCouponsSummary>> {
     assertInScope([FEE_COUPON_MARKET], access.countrySet);
-    const redemptionModel = this.redemptionModel;
-    const withdrawModel = this.withdrawModel;
-    if (!redemptionModel || !withdrawModel) {
-      throw new Error(
-        'The fee coupon uses cannot be read: a model is not injected.',
-      );
-    }
-    const coupons = (await this.couponModel
-      .find(
-        couponListFilter(search),
-        'disabled start_at end_at quantity quantity_used unlimited_quantity',
-      )
-      .lean()
-      .maxTimeMS(ADMIN_V2_SUMMARY_MAX_TIME_MS)
-      .exec()) as unknown as Array<
-      FeeCouponStatusRow & { _id: Types.ObjectId }
-    >;
+    // Refuses before any read when the uses or withdrawals cannot be read.
+    const coupons = await this.coupons.findStatusRows(search);
     const counts: AdminV2FeeCouponsCounts = {
       live: 0,
       ended: 0,
@@ -218,25 +171,13 @@ export class WithdrawFeeCouponsService {
     const uses =
       coupons.length === 0
         ? []
-        : ((await redemptionModel
-            .find(
-              { coupon_id: { $in: coupons.map((coupon) => coupon._id) } },
-              'coupon_id withdraw_id discount_amount createdAt',
-            )
-            .lean()
-            .maxTimeMS(ADMIN_V2_SUMMARY_MAX_TIME_MS)
-            .exec()) as unknown as FeeCouponUseRow[]);
+        : await this.coupons.findUses(coupons.map((coupon) => coupon._id));
     const withdrawals =
       uses.length === 0
         ? []
-        : ((await withdrawModel
-            .find(
-              { _id: { $in: uses.map((use) => use.withdraw_id) } },
-              'currency',
-            )
-            .lean()
-            .maxTimeMS(ADMIN_V2_SUMMARY_MAX_TIME_MS)
-            .exec()) as unknown as Array<{ _id: unknown; currency?: unknown }>);
+        : await this.coupons.findWithdrawalCurrencies(
+            uses.map((use) => use.withdraw_id),
+          );
     const currencyOf = new Map(
       withdrawals.map((row): [string, unknown] => [
         String(row._id),
@@ -342,45 +283,34 @@ export class WithdrawFeeCouponsService {
       min_withdraw_amount: dto.min_withdraw_amount,
     };
 
-    let session: ClientSession | undefined;
     try {
-      session = await this.connection.startSession();
-      let createdObj: Record<string, unknown> | undefined;
-      await session.withTransaction(async () => {
-        const created = await this.couponModel.create([payload], { session });
-        const doc = Array.isArray(created) ? created[0] : created;
-        createdObj = doc.toObject() as unknown as Record<string, unknown>;
-        await this.adminActivity.appendRequired(
+      return await this.transactions.run(async (tx) => {
+        const created = await this.coupons.insertCoupon(payload, tx);
+        await this.appendActivity(
           {
             actor_type: 'admin',
             actor_id: actor.id,
             actor_label: actor.label,
             action: 'fee_coupon.created',
             entity_type: 'withdraw_fee_coupon',
-            entity_id: String(createdObj._id),
+            entity_id: String(created._id),
             summary: `Created fee coupon ${code}`,
             metadata: {
               code,
               discount_mode: dto.discount_mode,
-              currency: createdObj.currency,
+              currency: created.currency,
             },
           },
-          session!,
+          tx,
         );
+        return created as unknown as Record<string, unknown>;
       });
-      return createdObj!;
     } catch (error: unknown) {
-      if (
-        typeof error === 'object' &&
-        error !== null &&
-        'code' in error &&
-        (error as { code?: number }).code === 11000
-      ) {
+      // A taken code ends the run with DuplicateKeyError, nothing committed.
+      if (error instanceof DuplicateKeyError) {
         throw new ConflictException(`Coupon code ${code} already exists`);
       }
       throw error;
-    } finally {
-      await session?.endSession();
     }
   }
 
@@ -397,111 +327,138 @@ export class WithdrawFeeCouponsService {
     if (!Types.ObjectId.isValid(id)) {
       throw new BadRequestException('Invalid coupon id');
     }
+    // Raised below, inside the run, when the read finds no coupon (gone since
+    // the list was read). Written here so the refusals read in the order the
+    // admin app's parity test pins: the id, then gone, then the values.
+    const refuseGone: () => never = () => {
+      throw new NotFoundException('Coupon not found');
+    };
 
-    let session: ClientSession | undefined;
-    try {
-      session = await this.connection.startSession();
-      let updated: Record<string, unknown> | undefined;
-      await session.withTransaction(async () => {
-        const existing = await this.couponModel.findById(id, null, {
-          session,
-        });
-        if (!existing) {
-          throw new NotFoundException('Coupon not found');
-        }
+    return this.transactions.run(async (tx) => {
+      // The coupon as read and the fields set on it, for the activity event.
+      const decided: {
+        read?: Readonly<WithdrawFeeCouponRecord>;
+        edit: WithdrawFeeCouponEdit;
+      } = { edit: {} };
+      const updated = await this.coupons.editCoupon(
+        id,
+        (existing) => {
+          decided.read = existing;
+          // The fields are set in the order the service always set them.
+          const edit: WithdrawFeeCouponEdit = {};
+          const discountMode = dto.discount_mode ?? existing.discount_mode;
+          const discountValue =
+            dto.discount_value !== undefined
+              ? dto.discount_value
+              : dto.discount_mode === 'waive'
+                ? 0
+                : existing.discount_value;
+          this.assertDiscountValue(discountMode, discountValue);
 
-        const discountMode = dto.discount_mode ?? existing.discount_mode;
-        const discountValue =
-          dto.discount_value !== undefined
-            ? dto.discount_value
-            : dto.discount_mode === 'waive'
-              ? 0
-              : existing.discount_value;
-        this.assertDiscountValue(discountMode, discountValue);
-
-        const nextUnlimited =
-          dto.unlimited_quantity !== undefined
-            ? dto.unlimited_quantity
-            : existing.unlimited_quantity;
-        const nextQuantity =
-          dto.quantity !== undefined ? dto.quantity : existing.quantity;
-        this.assertQuantity(nextUnlimited, nextQuantity);
-        // #5216: an Admin may switch off any coupon. A write that only
-        // switches it off skips the Super Admin rule; switching on, and a
-        // write that sends any other key, keep it.
-        if (!this.isSwitchOffOnly(dto)) {
-          this.assertActorMayManagePrivilege(actor, {
-            discount_mode: discountMode,
-            discount_value:
-              discountMode === 'waive' ? 0 : Number(discountValue ?? 0),
-            unlimited_quantity: nextUnlimited,
-          });
-        }
-
-        if (dto.start_at || dto.end_at) {
-          const startAt = new Date(dto.start_at ?? existing.start_at);
-          const endAt = new Date(dto.end_at ?? existing.end_at);
-          if (!(startAt < endAt)) {
-            throw new BadRequestException('start_at must be before end_at');
+          const nextUnlimited =
+            dto.unlimited_quantity !== undefined
+              ? dto.unlimited_quantity
+              : existing.unlimited_quantity;
+          const nextQuantity =
+            dto.quantity !== undefined ? dto.quantity : existing.quantity;
+          this.assertQuantity(nextUnlimited, nextQuantity);
+          // #5216: an Admin may switch off any coupon. A write that only
+          // switches it off skips the Super Admin rule; switching on, and a
+          // write that sends any other key, keep it.
+          if (!this.isSwitchOffOnly(dto)) {
+            this.assertActorMayManagePrivilege(actor, {
+              discount_mode: discountMode,
+              discount_value:
+                discountMode === 'waive' ? 0 : Number(discountValue ?? 0),
+              unlimited_quantity: nextUnlimited,
+            });
           }
-          existing.start_at = startAt;
-          existing.end_at = endAt;
-        }
 
-        if (dto.name !== undefined) existing.name = dto.name.trim();
-        if (dto.description !== undefined) {
-          existing.description = dto.description.trim() || undefined;
-        }
-        if (dto.discount_mode !== undefined) {
-          existing.discount_mode = dto.discount_mode;
-        }
-        if (dto.discount_value !== undefined) {
-          existing.discount_value =
-            discountMode === 'waive' ? 0 : Number(dto.discount_value);
-        } else if (dto.discount_mode === 'waive') {
-          existing.discount_value = 0;
-        }
-        if (dto.currency !== undefined) {
-          existing.currency = dto.currency.toUpperCase();
-        }
-        if (dto.disabled !== undefined) existing.disabled = dto.disabled;
-        if (dto.unlimited_quantity !== undefined) {
-          existing.unlimited_quantity = dto.unlimited_quantity;
-        }
-        if (dto.quantity !== undefined) existing.quantity = dto.quantity;
-        if (dto.usage_per_user !== undefined) {
-          this.assertUsagePerUser(dto.usage_per_user);
-          existing.usage_per_user = dto.usage_per_user;
-        }
-        if (dto.applies_to !== undefined) existing.applies_to = dto.applies_to;
-        if (dto.min_withdraw_amount !== undefined) {
-          existing.min_withdraw_amount = dto.min_withdraw_amount;
-        }
+          if (dto.start_at || dto.end_at) {
+            const startAt = new Date(dto.start_at ?? existing.start_at);
+            const endAt = new Date(dto.end_at ?? existing.end_at);
+            if (!(startAt < endAt)) {
+              throw new BadRequestException('start_at must be before end_at');
+            }
+            edit.start_at = startAt;
+            edit.end_at = endAt;
+          }
 
-        await existing.save({ session });
-        updated = existing.toObject() as unknown as Record<string, unknown>;
-        await this.adminActivity.appendRequired(
-          {
-            actor_type: 'admin',
-            actor_id: actor.id,
-            actor_label: actor.label,
-            action: 'fee_coupon.updated',
-            entity_type: 'withdraw_fee_coupon',
-            entity_id: String(existing._id),
-            summary: `Updated fee coupon ${existing.code}`,
-            metadata: {
-              code: existing.code,
-              disabled: existing.disabled,
-              discount_mode: existing.discount_mode,
-            },
+          if (dto.name !== undefined) edit.name = dto.name.trim();
+          if (dto.description !== undefined) {
+            edit.description = dto.description.trim() || undefined;
+          }
+          if (dto.discount_mode !== undefined) {
+            edit.discount_mode = dto.discount_mode;
+          }
+          if (dto.discount_value !== undefined) {
+            edit.discount_value =
+              discountMode === 'waive' ? 0 : Number(dto.discount_value);
+          } else if (dto.discount_mode === 'waive') {
+            edit.discount_value = 0;
+          }
+          if (dto.currency !== undefined) {
+            edit.currency = dto.currency.toUpperCase();
+          }
+          if (dto.disabled !== undefined) edit.disabled = dto.disabled;
+          if (dto.unlimited_quantity !== undefined) {
+            edit.unlimited_quantity = dto.unlimited_quantity;
+          }
+          if (dto.quantity !== undefined) edit.quantity = dto.quantity;
+          if (dto.usage_per_user !== undefined) {
+            this.assertUsagePerUser(dto.usage_per_user);
+            edit.usage_per_user = dto.usage_per_user;
+          }
+          if (dto.applies_to !== undefined) edit.applies_to = dto.applies_to;
+          if (dto.min_withdraw_amount !== undefined) {
+            edit.min_withdraw_amount = dto.min_withdraw_amount;
+          }
+          decided.edit = edit;
+          return edit;
+        },
+        tx,
+      );
+      // Thrown inside the run, so the transaction aborts as it did.
+      const { read, edit } = decided;
+      if (!updated || !read) {
+        refuseGone();
+      }
+      // The event names the coupon as saved, as before the move: its id and
+      // code (never edited), and its switch and mode after this edit.
+      const disabled = 'disabled' in edit ? edit.disabled : read.disabled;
+      const discountMode =
+        'discount_mode' in edit ? edit.discount_mode : read.discount_mode;
+      await this.appendActivity(
+        {
+          actor_type: 'admin',
+          actor_id: actor.id,
+          actor_label: actor.label,
+          action: 'fee_coupon.updated',
+          entity_type: 'withdraw_fee_coupon',
+          entity_id: String(read._id),
+          summary: `Updated fee coupon ${read.code}`,
+          metadata: {
+            code: read.code,
+            disabled,
+            discount_mode: discountMode,
           },
-          session!,
-        );
-      });
-      return updated!;
-    } finally {
-      await session?.endSession();
-    }
+        },
+        tx,
+      );
+      return updated as unknown as Record<string, unknown>;
+    });
+  }
+
+  /**
+   * The coupon's activity event, in the coupon write's transaction:
+   * AdminActivityService.appendRequired still takes a MongoDB session (the
+   * one named lint exception of this file; #6402 moves the activity module).
+   */
+  private async appendActivity(
+    input: AppendActivityInput,
+    tx: TransactionToken,
+  ): Promise<void> {
+    await this.adminActivity.appendRequired(input, mongoSessionOf(tx));
   }
 
   private assertCanMutateCoupons(actor: AdminActor): void {

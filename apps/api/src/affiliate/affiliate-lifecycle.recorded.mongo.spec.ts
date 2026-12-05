@@ -24,6 +24,7 @@ import {
   summarizeMongoCommand,
 } from 'src/test-support/recorded-service-call';
 
+import { MongoAffiliateCatalogueAdapter } from './affiliate-catalogue.mongo.adapter';
 import type { AffiliateNetworkProvider } from './affiliate-provider.interface';
 import { AffiliateProviderRegistry } from './affiliate-provider.registry';
 import { AffiliateTrackingService } from './affiliate-tracking.service';
@@ -424,11 +425,15 @@ describeLocalMongo(
 
     const resolver = (model: Model<Offer> = offers) =>
       new BackupPartnerResolver(model, brands, registry());
+    // #6398 Part 7b: the two moved services read and write through the
+    // catalogue adapter, built over the same model.
+    const catalogue = (model: Model<Offer>) =>
+      new MongoAffiliateCatalogueAdapter(model, {} as never);
     const tracking = (model: Model<Offer> = offers) =>
-      new AffiliateTrackingService(model, registry());
+      new AffiliateTrackingService(catalogue(model), registry());
     const autoReturn = (model: Model<Offer> = offers) =>
       new CatalogueAutoReturnService(
-        model,
+        catalogue(model),
         programmeRules,
         adminActivity,
         opsAlerts,

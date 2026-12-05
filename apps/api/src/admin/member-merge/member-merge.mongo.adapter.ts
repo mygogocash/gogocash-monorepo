@@ -31,9 +31,9 @@ const READ_MAX_TIME_MS = 5_000;
 /** Main's `MEMBERSHIP_ROWS_MAX`: a bound, not a page. */
 const MEMBERSHIP_ROWS_MAX = 10;
 /**
- * What naming a kept account reads: its name, erasure and market. A copy of
- * the preview service's `MEMBER_MERGE_KEPT_NAME_PROJECTION`, which leaves the
- * service when Part 6 moves it onto this port.
+ * What naming a kept account reads: its name, erasure and market. Main's
+ * `MEMBER_MERGE_KEPT_NAME_PROJECTION`, which left the preview service when
+ * #6405 Part 6a moved it onto this port.
  */
 const KEPT_NAME_PROJECTION = {
   _id: 1,
@@ -54,7 +54,7 @@ const USER_PROJECTION: Record<MemberMergeUserFields, Record<string, 1>> = {
  * with the same filter in the same key order, the same projection, limit and
  * 5-second `maxTimeMS`, in the same chain order, `.lean()` and `.exec()`. The
  * hex ids the port takes become ObjectIds here exactly where main built
- * ObjectIds. The service moves onto it in Part 6.
+ * ObjectIds. The service reads only through it since Part 6a.
  *
  * The three counts are not `async`: each returns its read's promise, as main
  * put the count itself into the preview's `Promise.all` array.
