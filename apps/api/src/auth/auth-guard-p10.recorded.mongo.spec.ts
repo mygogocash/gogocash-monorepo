@@ -54,6 +54,10 @@ import {
   FirebaseAuthGuard,
   resetSessionVersionCacheForTests,
 } from './firebase-auth.guard';
+import {
+  MEMBER_GUARD_ACCOUNTS_PORT_PROVIDER,
+  MongoMemberGuardAccountsAdapter,
+} from './member-guard-accounts.mongo.adapter';
 import { OptionalFirebaseAuthGuard } from './optional-firebase-auth.guard';
 import { OtpService } from './otp.service';
 import { RateLimitGuard } from './rate-limit.guard';
@@ -620,8 +624,14 @@ describeMongo('FirebaseAuthGuard before the Part 10 move', () => {
       UserSchema,
       REFUSING_READS,
     );
-    guard = new FirebaseAuthGuard(users, jwt);
-    refusingGuard = new FirebaseAuthGuard(refusingReads, jwt);
+    guard = new FirebaseAuthGuard(
+      new MongoMemberGuardAccountsAdapter(users),
+      jwt,
+    );
+    refusingGuard = new FirebaseAuthGuard(
+      new MongoMemberGuardAccountsAdapter(refusingReads),
+      jwt,
+    );
   });
 
   beforeEach(async () => {
@@ -1440,6 +1450,7 @@ describeMongo('FirebaseAuthGuard before the Part 10 move', () => {
           UserService,
           AuthService,
           { provide: getModelToken(User.name), useValue: users },
+          MEMBER_GUARD_ACCOUNTS_PORT_PROVIDER,
           ...[
             DataExportClaim,
             NotificationDelivery,

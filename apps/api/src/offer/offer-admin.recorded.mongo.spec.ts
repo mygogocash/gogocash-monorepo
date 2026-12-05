@@ -23,6 +23,7 @@ import { OfferModule } from './offer.module';
 import { OfferService } from './offer.service';
 import { SpecificPageBannerMarketIndexReporter } from './specific-page-banner-market-index.reporter';
 import { withAdminGuardAccounts } from 'src/admin/user-admin/testing/with-admin-guard-accounts';
+import { MemberGuardAccountsModule } from 'src/auth/member-guard-accounts.module';
 
 /**
  * #6463 Part 3: admin offer routes and coupon insights, recorded on today's
@@ -69,7 +70,7 @@ const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 const describeLocalMongo = baseMongoUri ? describe : describe.skip;
 
 @Module({
-  imports: [LegalDocumentModule, OfferModule],
+  imports: [LegalDocumentModule, OfferModule, MemberGuardAccountsModule],
 })
 class OfferAdminRecordedModule {}
 

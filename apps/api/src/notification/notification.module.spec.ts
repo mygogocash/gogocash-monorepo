@@ -6,6 +6,7 @@ import { AdminModule } from 'src/admin/admin.module';
 import { AppModule } from 'src/app.module';
 import { AuthController } from 'src/auth/auth.controller';
 import { AuthModule } from 'src/auth/auth.module';
+import { MemberGuardAccountsModule } from 'src/auth/member-guard-accounts.module';
 import { EmailService } from 'src/email/email.service';
 import { InvolveModule } from 'src/involve/involve.module';
 import { TelegramBotModule } from 'src/telegram-bot/telegram-bot.module';
@@ -140,7 +141,7 @@ describe('NotificationModule wiring', () => {
       create: jest.fn(),
     };
     const moduleRef: TestingModule = await Test.createTestingModule({
-      imports: [NotificationModule],
+      imports: [MemberGuardAccountsModule, NotificationModule],
     })
       .overrideGuard(TermsAcceptanceGuard)
       .useValue({ canActivate: () => true })

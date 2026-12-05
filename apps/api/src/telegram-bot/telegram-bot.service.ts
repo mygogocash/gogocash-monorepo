@@ -3,11 +3,9 @@ import { InjectBot } from 'nestjs-telegraf';
 import { Telegraf, Markup } from 'telegraf';
 import { JwtService } from '@nestjs/jwt';
 import * as crypto from 'crypto';
-import { InjectModel } from '@nestjs/mongoose';
-import { User } from 'src/user/schemas/user.schema';
-import { Model } from 'mongoose';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import type { Cache } from 'cache-manager';
+import { TelegramMemberPort } from './telegram-member.port';
 
 export type LoginType = 'email' | 'mobile' | 'password' | null;
 interface LoginSession {
@@ -28,7 +26,7 @@ export class TelegramBotService {
 
   constructor(
     @InjectBot() private readonly bot: Telegraf,
-    @InjectModel(User.name) private userModel: Model<User>,
+    private readonly members: TelegramMemberPort,
     private readonly jwtService: JwtService,
     @Inject(CACHE_MANAGER) private cacheManager: Cache,
   ) {}
@@ -435,7 +433,7 @@ export class TelegramBotService {
   async loginUser(identifier: string, isEmail: boolean): Promise<any> {
     try {
       const query = isEmail ? { email: identifier } : { mobile: identifier };
-      const user = await this.userModel.findOne(query);
+      const user = await this.members.findMemberForLogin(query);
 
       if (!user) {
         throw new Error('User not found. Please register first.');

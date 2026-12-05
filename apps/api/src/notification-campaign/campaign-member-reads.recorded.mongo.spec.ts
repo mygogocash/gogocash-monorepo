@@ -7,6 +7,7 @@ import { Types } from 'mongoose';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
+import { MemberGuardAccountsModule } from 'src/auth/member-guard-accounts.module';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import envConfig from 'src/config/env.config';
@@ -288,7 +289,11 @@ describeLocalMongo('campaign member reads, recorded (#6400 Part 24b)', () => {
     'campaign-member-reads',
     baseMongoUri!,
     {
-      modules: [AdminGuardAccountsModule, CampaignMemberReadsRecordedModule],
+      modules: [
+        AdminGuardAccountsModule,
+        MemberGuardAccountsModule,
+        CampaignMemberReadsRecordedModule,
+      ],
       guards: [
         AuthAdminGuard,
         RolesGuard,
