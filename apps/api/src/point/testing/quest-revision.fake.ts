@@ -228,7 +228,12 @@ export function fakeQuestRevisionStore(broken = false) {
       offers.length = 0;
     },
     async seed(seed: CatalogSeed) {
-      quests.push(...(seed.quests ?? []).map(copy));
+      // As an ordered `insertMany`: the rows before a clash stay, then it rejects.
+      for (const row of (seed.quests ?? []).map(copy)) {
+        const clash = duplicateOf(quests, row);
+        if (clash) throw clash;
+        quests.push(row);
+      }
       offers.push(...(seed.offers ?? []).map(copy));
     },
     async storedQuests() {

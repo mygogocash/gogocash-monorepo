@@ -410,11 +410,16 @@ export function describeQuestRevisionPortContract(
         unschemaed_field: 'kept',
         rewards: [{ rank: 1, reward: 10 }],
       };
-      await seed({ quests: [stored, { _id: fixtureId(101) }] });
+      const draft = revisionDraft();
+      await seed({ quests: [stored, { _id: fixtureId(101) }, draft] });
 
       const row = await port().questById(fixtureId(100));
       expectPlainRow(row);
       expect(row).toStrictEqual(stored);
+      // A draft is read as any other quest: the publish step reads one.
+      const draftRow = await port().questById(draftId);
+      expectPlainRow(draftRow);
+      expect(draftRow).toStrictEqual(draft);
       await expect(port().questById(fixtureId(102))).resolves.toBeNull();
     });
 
@@ -770,6 +775,52 @@ export function describeQuestRevisionPortContract(
       await expect(port().latestRevisionOf(sourceId)).resolves.toStrictEqual({
         _id: fixtureId(147),
       });
+    });
+
+    it.each([
+      ['_id', { _id: fixtureId(150) }],
+      [
+        'revision_request_key',
+        { revision_request_key: 'quest-revision:clash' },
+      ],
+      ['publish_request_key', { publish_request_key: 'quest-publish:clash' }],
+      [
+        'revision_of and revision_number',
+        { revision_of: sourceId, revision_number: 7 },
+      ],
+    ])(
+      'seed refuses a second quest with the same %s and keeps the rows stored before it',
+      async (_index, clash) => {
+        const { seed, storedQuests } = harness();
+        await expect(
+          seed({
+            quests: [
+              { _id: fixtureId(150), ...clash },
+              { _id: fixtureId(151) },
+              {
+                ...clash,
+                _id: _index === '_id' ? fixtureId(150) : fixtureId(152),
+              },
+              { _id: fixtureId(153) },
+            ],
+          }),
+        ).rejects.toMatchObject({ code: 11000 });
+        const stored = await storedQuests();
+        expect(
+          stored.map(({ _id }) => (_id as Types.ObjectId).toHexString()),
+        ).toStrictEqual([
+          fixtureId(150).toHexString(),
+          fixtureId(151).toHexString(),
+        ]);
+      },
+    );
+
+    it('seed accepts quests that carry none of the sparse index fields', async () => {
+      const { seed, storedQuests } = harness();
+      await seed({
+        quests: [{ _id: fixtureId(154) }, { _id: fixtureId(155) }],
+      });
+      await expect(storedQuests()).resolves.toHaveLength(2);
     });
 
     it('questById propagates a failed quest read', async () => {
