@@ -1,0 +1,51 @@
+{
+  "call": {
+    "reject": "64052b010000000000000001"
+  },
+  "output": {
+    "returned": {
+      "kind": "left",
+      "status": "paid"
+    }
+  },
+  "effects": {
+    "withdraws": [],
+    "users": [],
+    "activity": [],
+    "gogopass": [],
+    "couponRedemptions": [],
+    "coupons": [],
+    "locks": [],
+    "logs": [],
+    "commands": [
+      {
+        "collection": "withdraws",
+        "command": {
+          "find": "withdraws",
+          "filter": {
+            "user_id": {
+              "$oid": "64052b010000000000000001"
+            },
+            "idempotency_key": "account-closure:v1"
+          },
+          "projection": {
+            "_id": 1,
+            "status": 1,
+            "coupon_id": 1
+          },
+          "limit": 1,
+          "singleBatch": true,
+          "autocommit": false,
+          "startTransaction": true
+        }
+      },
+      {
+        "collection": "$transaction",
+        "command": {
+          "commitTransaction": 1,
+          "autocommit": false
+        }
+      }
+    ]
+  }
+}

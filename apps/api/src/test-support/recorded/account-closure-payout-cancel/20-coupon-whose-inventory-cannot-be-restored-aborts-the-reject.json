@@ -1,0 +1,214 @@
+{
+  "call": {
+    "reject": "64052b010000000000000001"
+  },
+  "output": {
+    "threw": "ConflictException",
+    "code": null,
+    "message": "Coupon inventory could not be restored safely."
+  },
+  "effects": {
+    "withdraws": [],
+    "users": [],
+    "activity": [],
+    "gogopass": [],
+    "couponRedemptions": [],
+    "coupons": [],
+    "locks": [],
+    "logs": [],
+    "commands": [
+      {
+        "collection": "withdraws",
+        "command": {
+          "find": "withdraws",
+          "filter": {
+            "user_id": {
+              "$oid": "64052b010000000000000001"
+            },
+            "idempotency_key": "account-closure:v1"
+          },
+          "projection": {
+            "_id": 1,
+            "status": 1,
+            "coupon_id": 1
+          },
+          "limit": 1,
+          "singleBatch": true,
+          "autocommit": false,
+          "startTransaction": true
+        }
+      },
+      {
+        "collection": "users",
+        "command": {
+          "findAndModify": "users",
+          "query": {
+            "_id": {
+              "$oid": "64052b010000000000000001"
+            },
+            "deletion_requested_at": null,
+            "anonymized_at": null
+          },
+          "remove": false,
+          "new": false,
+          "upsert": false,
+          "fields": {
+            "_id": 1
+          },
+          "update": {
+            "$set": {
+              "updatedAt": {
+                "$date": "2026-12-06T05:00:00.000Z"
+              }
+            },
+            "$inc": {
+              "withdraw_lock_seq": 1
+            }
+          },
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "withdraws",
+        "command": {
+          "findAndModify": "withdraws",
+          "query": {
+            "_id": {
+              "$oid": "64052b020000000000000001"
+            },
+            "status": "pending"
+          },
+          "remove": false,
+          "new": true,
+          "upsert": false,
+          "fields": {
+            "return_reason": 0,
+            "return_evidence_file": 0
+          },
+          "update": {
+            "$set": {
+              "status": "rejected",
+              "rejection_reason": "You cancelled your account deletion, so this closure payout was cancelled. The money is back in your balance.",
+              "updatedAt": {
+                "$date": "2026-12-06T05:00:00.000Z"
+              }
+            }
+          },
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "withdraws",
+        "command": {
+          "find": "withdraws",
+          "filter": {
+            "parent_withdraw_id": {
+              "$oid": "64052b020000000000000001"
+            },
+            "mycashback_voided_at": null
+          },
+          "projection": {
+            "_id": 1,
+            "status": 1
+          },
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "withdraws",
+        "command": {
+          "update": "withdraws",
+          "updates": [
+            {
+              "q": {
+                "parent_withdraw_id": {
+                  "$oid": "64052b020000000000000001"
+                },
+                "mycashback_voided_at": null,
+                "status": "pending"
+              },
+              "u": {
+                "$set": {
+                  "status": "rejected",
+                  "updatedAt": {
+                    "$date": "2026-12-06T05:00:00.000Z"
+                  }
+                }
+              },
+              "multi": true
+            }
+          ],
+          "ordered": true,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "gogopass_benefit_redemptions",
+        "command": {
+          "findAndModify": "gogopass_benefit_redemptions",
+          "query": {
+            "withdraw_id": {
+              "$oid": "64052b020000000000000001"
+            }
+          },
+          "remove": true,
+          "new": false,
+          "upsert": false,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "withdraw_fee_coupon_redemptions",
+        "command": {
+          "findAndModify": "withdraw_fee_coupon_redemptions",
+          "query": {
+            "withdraw_id": {
+              "$oid": "64052b020000000000000001"
+            }
+          },
+          "remove": true,
+          "new": false,
+          "upsert": false,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "withdraw_fee_coupons",
+        "command": {
+          "update": "withdraw_fee_coupons",
+          "updates": [
+            {
+              "q": {
+                "_id": {
+                  "$oid": "64052b040000000000000001"
+                },
+                "quantity_used": {
+                  "$gt": 0
+                }
+              },
+              "u": {
+                "$set": {
+                  "updatedAt": {
+                    "$date": "2026-12-06T05:00:00.000Z"
+                  }
+                },
+                "$inc": {
+                  "quantity_used": -1
+                }
+              }
+            }
+          ],
+          "ordered": true,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "$transaction",
+        "command": {
+          "abortTransaction": 1,
+          "autocommit": false
+        }
+      }
+    ]
+  }
+}

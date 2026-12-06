@@ -6,17 +6,23 @@
       "kind": "opening",
       "file": "admin/rewards/reward-key-release.service.ts",
       "enclosing": "RewardKeyReleaseService.release",
-      "via": "withTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
+        "Model",
         "conversionModel",
-        "releaseModel",
         "scheduledRewardModel",
         "userModel",
         "walletAdjustmentModel"
       ],
       "collections": [],
       "sessionPassedTo": [
+        "RewardKeyReleasePort.hasReleaseIn",
+        "RewardKeyReleasePort.hasRewardConversion",
+        "RewardKeyReleasePort.hasRewardRecord",
+        "RewardKeyReleasePort.hasScheduledReward",
+        "RewardKeyReleasePort.insertRelease",
+        "RewardKeyReleasePort.lockMember",
         "this.adminActivity.appendRequired"
       ],
       "unresolved": false
