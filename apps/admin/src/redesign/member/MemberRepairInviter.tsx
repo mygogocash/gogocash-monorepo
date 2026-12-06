@@ -81,7 +81,7 @@ function historyColumns(
     },
     {
       key: "by",
-      header: "By",
+      header: "Changed by",
       width: "110px",
       cell: (row) => <TextCell>{row.by}</TextCell>,
     },
