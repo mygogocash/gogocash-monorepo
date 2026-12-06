@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { Types, type ClientSession } from 'mongoose';
 
 import { unavailableAffiliateSyncPatch } from './affiliate-commercial-sync';
@@ -25,7 +26,10 @@ import type { CatalogueActor, FeedVerdict } from './catalogue-visibility';
 export interface AffiliateCatalogueContractHarness {
   /** The port on the store as it is now. */
   port(): AffiliateCataloguePort;
-  /** A port whose every store call fails. A read fails only on a stored row. */
+  /**
+   * A port whose every store call fails, the Fee Structure read included. A
+   * read fails only on a stored row.
+   */
   broken(): AffiliateCataloguePort;
   reset(): Promise<void>;
   /** Stores a row exactly as given: no schema default, no cast. */
@@ -33,6 +37,13 @@ export interface AffiliateCatalogueContractHarness {
   seedBaseline(doc: Record<string, unknown>): Promise<void>;
   /** #6398 Part 7c: stores a brand exactly as given. */
   seedBrand(doc: Record<string, unknown>): Promise<void>;
+  /** #6398 Part 8: stores a Fee Structure row exactly as given. */
+  seedFee(doc: Record<string, unknown>): Promise<void>;
+  /**
+   * #6398 Part 8: the port on a store wired without the Fee Structure, as
+   * Nest leaves the adapter when a module does not register FeeRate.
+   */
+  noFeeStructure(): AffiliateCataloguePort;
   /** Changes an offer on the caller's transaction before a port call. */
   patchOffer(
     id: Types.ObjectId,
@@ -242,6 +253,27 @@ const AUTO_LIVE_FIELDS = [
   'commission_store',
   'product_type',
 ] as const;
+
+/** #6398 Part 8: the brand the rate refresh cases read. */
+const REFRESH_BRAND = oid(0x8b00);
+
+/** The fields the Manual fee flag's before read takes from the row. */
+const FEE_BEFORE_FIELDS = [
+  '_id',
+  'brand_id',
+  'source',
+  'offer_id',
+  'fee_mode',
+  'commission_store',
+  'commissions',
+  'product_type',
+  'upsize_special_commission',
+  'upsize_product_types',
+  'countries_iso',
+  'countries',
+] as const;
+
+const FEE_SWITCH = 'PROGRAM_MANUAL_FEE_ENABLED';
 
 /** The brand fields the auto-live reads. */
 const BRAND_LOGO_FIELDS = [
@@ -2370,6 +2402,251 @@ export function describeAffiliateCataloguePortContract(
         await expect(
           h.broken().findBrandLogos([String(on._id)]),
         ).rejects.toThrow();
+      });
+    });
+
+    describe('findRateRefreshCandidates (#6398 Part 8)', () => {
+      const live = (n: number, extra: Record<string, unknown> = {}) => ({
+        _id: oid(n),
+        source: 'optimise',
+        offer_id: 8000 + n,
+        merchant_id: 3,
+        brand_id: REFRESH_BRAND,
+        offer_name: `Link ${n}`,
+        countries_iso: ['TH'],
+        disabled: false,
+        status: 'approved',
+        partner_availability: 'available',
+        cashback_allowed: true,
+        commissions: [{ Commission: '5%' }],
+        partner_last_synced_at: OLD,
+        ...extra,
+      });
+
+      it('reads every live row of the named sources that has a brand, whole as stored, past a decoy for each predicate stored first', async () => {
+        const { source: _s, ...noSource } = live(0x8b0a);
+        const { brand_id: _b, ...noBrand } = live(0x8b0b);
+        await h.seedOffer(live(0x8b01, { disabled: true }));
+        await h.seedOffer(live(0x8b02, { status: 'pending_review' }));
+        await h.seedOffer(live(0x8b03, { status: 'rejected' }));
+        await h.seedOffer(
+          live(0x8b04, { partner_availability: 'unavailable' }),
+        );
+        await h.seedOffer(live(0x8b05, { cashback_allowed: false }));
+        await h.seedOffer(live(0x8b06, { source: 'impact' }));
+        await h.seedOffer(live(0x8b07, { source: 'involve' }));
+        await h.seedOffer(live(0x8b08, { source: null }));
+        await h.seedOffer(live(0x8b09, { brand_id: null }));
+        await h.seedOffer(noSource);
+        await h.seedOffer(noBrand);
+        const first = live(0x8b11);
+        const second = live(0x8b12, { source: 'accesstrade', countries: 'SG' });
+        await h.seedOffer(second);
+        await h.seedOffer(first);
+
+        const rows = await h
+          .port()
+          .findRateRefreshCandidates(['optimise', 'accesstrade']);
+
+        expect(
+          byId(rows as unknown as Record<string, unknown>[]),
+        ).toStrictEqual([first, second]);
+        expect(rows[0]._id).toBeInstanceOf(Types.ObjectId);
+      });
+
+      it('takes a row stored without the live fields, and answers no rows when no source is named', async () => {
+        const legacy = {
+          _id: oid(0x8b21),
+          source: 'involve',
+          offer_id: 8021,
+          brand_id: REFRESH_BRAND,
+        };
+        await h.seedOffer(legacy);
+        await expect(
+          h.port().findRateRefreshCandidates(['involve']),
+        ).resolves.toStrictEqual([legacy]);
+        await expect(
+          h.port().findRateRefreshCandidates([]),
+        ).resolves.toStrictEqual([]);
+      });
+
+      it('rate-refresh-candidates-read: rethrows a broken read', async () => {
+        await h.seedOffer(live(0x8b31));
+        await expect(
+          h.broken().findRateRefreshCandidates(['optimise']),
+        ).rejects.toThrow();
+      });
+    });
+
+    describe('saveRateRefresh (#6398 Part 8)', () => {
+      const row = {
+        _id: oid(0x8b41),
+        source: 'optimise',
+        offer_id: 8041,
+        brand_id: REFRESH_BRAND,
+        commissions: [{ Commission: '5%' }],
+        commission_store: 3.5,
+        partner_last_sync_state: 'failed',
+        partner_last_sync_error: 'provider_request_failed',
+        partner_last_synced_at: OLD,
+      };
+      const patch = {
+        commissions: [{ Commission: '4%' }],
+        commission_store: 2.8,
+        partner_last_sync_state: 'ok',
+        partner_last_sync_error: null,
+        partner_last_synced_at: NOW,
+      };
+
+      it("sets each field of the patch on that row only, keeping the row's other fields, past another row stored first", async () => {
+        const other = { ...row, _id: oid(0x8b40), offer_id: 8040 };
+        await h.seedOffer(other);
+        await h.seedOffer({ ...row, offer_name: 'Kept' });
+
+        await expect(
+          h.port().saveRateRefresh(row._id, patch),
+        ).resolves.toBeUndefined();
+
+        expect(await storedOffer(h, row._id)).toStrictEqual({
+          ...row,
+          offer_name: 'Kept',
+          ...patch,
+        });
+        expect(await storedOffer(h, other._id)).toStrictEqual(other);
+      });
+
+      it('rate-refresh-save: writes nothing for an unknown id, and creates no row', async () => {
+        await h.seedOffer(row);
+        await expect(
+          h.port().saveRateRefresh(oid(0x8b4f), patch),
+        ).resolves.toBeUndefined();
+        expect((await h.offers()).map(portFields)).toStrictEqual([row]);
+      });
+
+      it('rate-refresh-save: rethrows a broken write', async () => {
+        await h.seedOffer(row);
+        await expect(
+          h.broken().saveRateRefresh(row._id, patch),
+        ).rejects.toThrow();
+      });
+    });
+
+    describe('the Manual fee flag reads (#6398 Part 8)', () => {
+      const feeEnv = process.env[FEE_SWITCH];
+      let errorSpy: jest.SpyInstance;
+      const logged = (): string[] =>
+        errorSpy.mock.calls.map((call) => String(call[0]));
+
+      const link = {
+        _id: oid(0x8b61),
+        brand_id: REFRESH_BRAND,
+        source: 'involve',
+        offer_id: 8061,
+        fee_mode: 'manual',
+        commission_store: 3,
+        commissions: [{ Commission: '5%' }],
+        product_type: 'percent',
+        upsize_special_commission: 1.5,
+        upsize_product_types: ['app'],
+        countries_iso: ['TH'],
+        countries: 'TH',
+        // Not read by the flag.
+        offer_name: 'Shopee',
+        tracking_link: 'https://track.example/8061',
+        status: 'approved',
+        partner_last_synced_at: OLD,
+      };
+
+      beforeEach(() => {
+        delete process.env[FEE_SWITCH];
+        errorSpy = jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+      });
+
+      afterEach(() => {
+        errorSpy.mockRestore();
+        if (feeEnv === undefined) delete process.env[FEE_SWITCH];
+        else process.env[FEE_SWITCH] = feeEnv;
+      });
+
+      it('rateRefreshFeePercent: answers undefined while the switch is not exactly 1, and reads nothing', async () => {
+        await h.seedFee({ _id: oid(0x8b51), system: 12 });
+        await expect(h.port().rateRefreshFeePercent()).resolves.toBeUndefined();
+        await expect(
+          h.broken().rateRefreshFeePercent(),
+        ).resolves.toBeUndefined();
+        process.env[FEE_SWITCH] = 'true';
+        await expect(h.port().rateRefreshFeePercent()).resolves.toBeUndefined();
+        expect(logged()).toEqual([]);
+      });
+
+      it("rateRefreshFeePercent: answers the stored system percent while the switch is on, and the rule's 30 when no row is stored", async () => {
+        process.env[FEE_SWITCH] = '1';
+        await h.seedFee({ _id: oid(0x8b51), system: 12 });
+        await expect(h.port().rateRefreshFeePercent()).resolves.toBe(12);
+        await h.reset();
+        await expect(h.port().rateRefreshFeePercent()).resolves.toBe(30);
+        expect(logged()).toEqual([]);
+      });
+
+      it('fee-percent-read: answers undefined and logs when the read fails', async () => {
+        process.env[FEE_SWITCH] = '1';
+        await h.seedFee({ _id: oid(0x8b51), system: 12 });
+        await expect(
+          h.broken().rateRefreshFeePercent(),
+        ).resolves.toBeUndefined();
+        expect(logged()).toEqual([
+          expect.stringContaining(
+            'manual_fee_flag_skipped reason=fee_read_failed',
+          ),
+        ]);
+      });
+
+      it('fee-percent-read: answers undefined and logs when the store has no Fee Structure', async () => {
+        process.env[FEE_SWITCH] = '1';
+        await h.seedFee({ _id: oid(0x8b51), system: 12 });
+        await expect(
+          h.noFeeStructure().rateRefreshFeePercent(),
+        ).resolves.toBeUndefined();
+        expect(logged()).toEqual([
+          'manual_fee_flag_skipped reason=no_fee_structure_model',
+        ]);
+      });
+
+      it("readRateRefreshFeeBefore: reads the row's id, brand, source, offer id and the flag fields only, past another row stored first", async () => {
+        await h.seedOffer({ ...link, _id: oid(0x8b60), offer_id: 8060 });
+        await h.seedOffer(link);
+        const before = await h.port().readRateRefreshFeeBefore(link._id, 30);
+        expect(before).toStrictEqual(only(link, FEE_BEFORE_FIELDS));
+        expect(before?._id).toBeInstanceOf(Types.ObjectId);
+        expect(logged()).toEqual([]);
+      });
+
+      it('readRateRefreshFeeBefore: answers null with no fee percent, reading nothing, and null for an unknown id', async () => {
+        await h.seedOffer(link);
+        await expect(
+          h.port().readRateRefreshFeeBefore(link._id, undefined),
+        ).resolves.toBeNull();
+        await expect(
+          h.broken().readRateRefreshFeeBefore(link._id, undefined),
+        ).resolves.toBeNull();
+        await expect(
+          h.port().readRateRefreshFeeBefore(oid(0x8b6f), 30),
+        ).resolves.toBeNull();
+        expect(logged()).toEqual([]);
+      });
+
+      it('fee-before-read: answers null and logs when the read fails', async () => {
+        await h.seedOffer(link);
+        await expect(
+          h.broken().readRateRefreshFeeBefore(link._id, 30),
+        ).resolves.toBeNull();
+        expect(logged()).toEqual([
+          expect.stringContaining(
+            'manual_fee_flag_skipped reason=before_read_failed',
+          ),
+        ]);
       });
     });
 
