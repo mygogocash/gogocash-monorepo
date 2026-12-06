@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { QueryClientProvider } from "@tanstack/react-query";
+import { StrictMode } from "react";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -84,6 +85,30 @@ describe("CountUp", () => {
     rerender(<CountUp value={12} />);
     expect(container.innerHTML).toBe("12");
     expect(frames).toHaveLength(0);
+  });
+
+  it("a count cut short by a reload through a dash is not counted again", () => {
+    const { container, rerender } = render(<CountUp value={10} />);
+    tick(0);
+    tick(100);
+    expect(container.querySelector('[aria-hidden="true"]')).not.toBeNull();
+    rerender(<CountUp value="—" />);
+    rerender(<CountUp value={10} />);
+    expect(container.innerHTML).toBe("10");
+    tick(200);
+    expect(container.innerHTML).toBe("10");
+  });
+
+  it("still counts under Strict Mode, which runs the effect twice on mount", () => {
+    const { container } = render(
+      <StrictMode>
+        <CountUp value={500} />
+      </StrictMode>,
+    );
+    tick(0);
+    tick(100);
+    expect(container.querySelector('[aria-hidden="true"]')).not.toBeNull();
+    expect(container.querySelector(".sr-only")?.textContent).toBe("500");
   });
 
   it("a frame that loads through a dash still counts its first figure", () => {
