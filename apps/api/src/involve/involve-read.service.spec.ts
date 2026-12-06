@@ -10,6 +10,7 @@ import { InvolveService } from './involve.service';
 import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
 import { MongoInvolveCatalogueSyncAdapter } from './involve-catalogue-sync.mongo.adapter';
 import { MongoInvolveMintReservationAdapter } from './involve-mint-reservation.mongo.adapter';
+import { offerHopPersistPort } from './involve-tracking-liveness.mongo.adapter';
 
 jest.mock('axios', () => {
   const post = jest.fn();
@@ -103,13 +104,6 @@ function build(
   );
   const service = new InvolveService(
     cache as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
     integrity as never,
     {} as unknown as InvolveStorageIndexPort,
     involveRead as unknown as InvolveReadPort,
@@ -118,6 +112,7 @@ function build(
     new MongoAffiliateCatalogueAdapter({} as never, {} as never),
     new MongoInvolveMintReservationAdapter({} as never),
     new MongoInvolveCatalogueSyncAdapter({} as never, {} as never),
+    offerHopPersistPort({} as never),
   );
   return { service, involveRead, userRead, cache, calls, touched };
 }
