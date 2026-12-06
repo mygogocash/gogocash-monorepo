@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { HttpException, Module } from '@nestjs/common';
 import { MongooseModule, getModelToken } from '@nestjs/mongoose';
 import mongoose, { type Connection } from 'mongoose';
+import request from 'supertest';
 
 import { ADMIN_ACTIVITY_PORT_PROVIDER } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
@@ -106,6 +107,10 @@ import {
   WithdrawMethod,
   WithdrawMethodSchema,
 } from './schemas/withdrawMethod.schema';
+import {
+  ownRequestLogs,
+  type OwnRequest,
+} from './testing/own-request-log-effect';
 import { UserContactOtpService } from './user-contact-otp.service';
 import { WithdrawController } from './withdraw.controller';
 import { WithdrawService } from './withdraw.service';
@@ -141,7 +146,11 @@ import { WithdrawService } from './withdraw.service';
  * - `checkWithdraw` (the balance) and `checkWithdrawMyCashback` (the
  *   MyCashback half): Part 22a's subject, and they read live rates. Each step
  *   answers its own (`gate`, `myCashback`); `balanceGate` keeps each call with
- *   the keys of its rate options.
+ *   the keys of its rate options. A step that names `rates` also lets the
+ *   warm-up fill the table it hands the lock (`warmed`) or leaves it empty
+ *   (`none`), keeps the table each call saw, and makes the call inside the lock
+ *   refuse with the 503 the real read answers when its table is missing, so a
+ *   handoff that drops the table changes the recording (steps 161 to 163).
  * - `getConversionIdsWithdrawedByUserId` (the contract's recorded ids, read by
  *   the expired-signature reconcile): the chain's RPC. Each step answers it
  *   (`onChain`); `chain` keeps each call.
@@ -157,7 +166,9 @@ import { WithdrawService } from './withdraw.service';
  * byte); every driver command on the nine collections, whole, with every
  * commit and abort; every row change of the nine seeded collections (read
  * through a second connection); the new `admin_activity_events` rows; every
- * log line; and the stand-ins' calls.
+ * log line of the step's own request and of the code it ran (the error line
+ * of another request the app answered meanwhile is dropped, see
+ * `ownRequestLogs`); and the stand-ins' calls.
  *
  * MONEY. Amounts are binary floats on today's code. The D11 steps record the
  * two-decimal THB edge: a request equal to a balance of 400 is reserved and
@@ -224,9 +235,25 @@ type MyCashback = {
   conversionIdMyCashback: string[];
 };
 
+/** What a step makes of the rate table the warm-up hands the lock. */
+type Rates = 'warmed' | 'none';
+
+/** The table one base reads, as `warmWithdrawRates` carries it. */
+type SeenTable = {
+  rates: Record<string, number>;
+  fetchedAt: number;
+  mode: string;
+};
+type Warmup = { tables: Map<string, SeenTable> };
+
+/** The USD table a fresh warm-up records: one table prices every target. */
+const WARMED_BASE = 'USD';
+const WARMED_RATES = { THB: 36.5, USD: 1 };
+
 const balanceGate = (() => {
   const calls = callLog();
   let script: Gate = {};
+  let rates: Rates | undefined;
   let half: MyCashback = {
     availableTHB: 0,
     availableUSD: 0,
@@ -234,10 +261,35 @@ const balanceGate = (() => {
   };
   const keysOf = (fx: unknown) =>
     fx && typeof fx === 'object' ? Object.keys(fx).sort() : null;
+  const warmupOf = (fx: unknown, key: 'warmInto' | 'cacheOnly') =>
+    (fx as Partial<Record<typeof key, Warmup>> | undefined)?.[key];
+  /**
+   * The tables of the warm-up the call was handed, kept only for a step that
+   * names `rates` (the other steps keep what they always kept). The time is
+   * the step clock, so the file is the same on every run.
+   */
+  const seenBy = (fx: unknown): unknown[] => {
+    if (!rates) return [];
+    const warmup = warmupOf(fx, 'warmInto') ?? warmupOf(fx, 'cacheOnly');
+    return [
+      Object.fromEntries(
+        [...(warmup?.tables ?? [])].map(([base, table]) => [
+          base,
+          { ...table, fetchedAt: new Date(table.fetchedAt).toISOString() },
+        ]),
+      ),
+    ];
+  };
   return {
     calls: calls.source,
-    install(service: WithdrawService, next: Gate = {}, mcb?: MyCashback) {
+    install(
+      service: WithdrawService,
+      next: Gate = {},
+      mcb?: MyCashback,
+      table?: Rates,
+    ) {
       script = next;
+      rates = table;
       half = mcb ?? {
         availableTHB: 0,
         availableUSD: 0,
@@ -250,7 +302,35 @@ const balanceGate = (() => {
           access?: unknown,
           fx?: unknown,
         ) => {
-          calls.record('checkWithdraw', id ?? null, access ?? null, keysOf(fx));
+          // The read before the lock records what it answered with into the
+          // warm-up it was handed.
+          const warmInto = warmupOf(fx, 'warmInto');
+          if (rates === 'warmed' && warmInto) {
+            warmInto.tables.set(WARMED_BASE, {
+              rates: { ...WARMED_RATES },
+              fetchedAt: Date.now(),
+              mode: 'fresh',
+            });
+          }
+          calls.record(
+            'checkWithdraw',
+            id ?? null,
+            access ?? null,
+            keysOf(fx),
+            ...seenBy(fx),
+          );
+          // The read inside the lock answers only from the table it was
+          // handed, and without one it refuses, as the real read does
+          // (`fetchRate`: the retryable 503).
+          const locked = warmupOf(fx, 'cacheOnly');
+          if (rates && locked && !locked.tables.has(WARMED_BASE)) {
+            throw new HttpException(
+              {
+                message: `Currency conversion temporarily unavailable (${WARMED_BASE})`,
+              },
+              503,
+            );
+          }
           if (typeof script === 'function') script();
           const answer = script as Balance;
           return {
@@ -273,6 +353,7 @@ const balanceGate = (() => {
             existingUser ?? null,
             access ?? null,
             keysOf(fx),
+            ...seenBy(fx),
           );
           return { ...half };
         }) as never);
@@ -811,6 +892,16 @@ const WITHDRAWALS: Row[] = [
     createdAt: RECENT_STAMP,
     updatedAt: RECENT_STAMP,
   }),
+  // 84: member 1's keyed command, kept on the account a merged one points to.
+  bankRow(84, 1, {
+    idempotency_key: 'bank-key-kept',
+    idempotency_effect_hash: bankEffect(BANK),
+  }),
+  // 85: member 3's keyed command, filed before the wallet was frozen.
+  bankRow(85, 3, {
+    idempotency_key: 'bank-key-frozen',
+    idempotency_effect_hash: bankEffect(BANK),
+  }),
   expiredSignatureRow(120, 12, 56),
   expiredSignatureRow(140, 14, CELO_CHAIN_ID),
   // 200 to 320: the payout-detail corrections, owner = row / 10.
@@ -872,13 +963,23 @@ type Fail = {
   nth?: number;
   how?: 'exec' | 'call' | 'reject';
 };
-type Handles = { side: () => Connection; connection: () => Connection };
+type Handles = {
+  side: () => Connection;
+  connection: () => Connection;
+  server: () => Parameters<typeof request>[0];
+};
 type Opts = {
   /** The caller: a member number, the `sub` the session carries, or none. */
   as?: number | string | null;
   env?: Record<string, string | undefined>;
   gate?: Gate;
   myCashback?: MyCashback;
+  /**
+   * What the warm-up hands the lock: a USD table (`warmed`) or none. The
+   * balance stand-in keeps the table each call saw and refuses inside the lock
+   * without one. Left out, it keeps what it always kept.
+   */
+  rates?: Rates;
   onChain?: string[];
   /** The fee document, `null` for none. */
   fee?: Row | null;
@@ -1002,6 +1103,29 @@ const holdLifted = ({ side, connection }: Handles): Around => {
             { _id: withdrawalId(320) },
             { $set: { status: 'pending' } },
           ),
+    );
+    try {
+      await go();
+    } finally {
+      spy.mockRestore();
+    }
+  };
+};
+
+/**
+ * A request nobody in the spec sent reaches the app while the step runs (the
+ * app listens on a local port any program can reach): it lands right before
+ * the member lock opens, and the app answers it with a 404 that it logs.
+ */
+const strayRequest = ({ server, connection }: Handles): Around => {
+  return async (go) => {
+    const spy = beforeExec(
+      connection().model(User.name),
+      'findOneAndUpdate',
+      1,
+      async () => {
+        await request(server()).post('/claude/agent-view').send({});
+      },
     );
     try {
       await go();
@@ -1256,6 +1380,41 @@ const TRANSFER_STEPS: Step[] = [
     transfer('k-160'),
     { as: 2, availability: [opened('VN')] },
   ],
+  // The rate table the balance read before the lock hands to the lock (the
+  // balance stand-in refuses inside the lock without it; #7895 CR1).
+  [
+    '161-the-rate-table-the-warm-up-read-is-the-table-the-lock-reads',
+    transfer('k-161'),
+    { rates: 'warmed' },
+  ],
+  [
+    '162-a-lock-with-no-rate-table-is-the-retryable-503',
+    transfer('k-162'),
+    { rates: 'none' },
+  ],
+  [
+    '163-the-mycashback-half-reads-the-same-warmed-table',
+    transfer('k-163', { include_mycashback: true }),
+    { rates: 'warmed', myCashback: HALF },
+  ],
+  // A spent key answers before a frozen wallet or a merged account is refused
+  // (140 and 141 are the refusals for a key nobody spent; #7895 CR2).
+  [
+    '164-a-spent-key-answers-the-first-row-for-a-frozen-wallet',
+    transfer('bank-key-frozen'),
+    { as: 3 },
+  ],
+  [
+    '165-a-spent-key-on-the-kept-account-answers-for-the-merged-one',
+    transfer('bank-key-kept'),
+    { as: 4 },
+  ],
+  // A request from outside the spec is not part of the step (#7895 CR3).
+  [
+    '166-a-stray-request-to-the-app-is-not-in-the-steps-log',
+    transfer('k-166', { amount_net: 400.01 }),
+    { around: strayRequest },
+  ],
 ];
 
 const CORRECTION_STEPS: Step[] = [
@@ -1383,7 +1542,8 @@ describeLocalMongo(
       () => [...seeded(), activity()],
     );
 
-    const { replay, connection, nestApp } = useRecordedApp(
+    let current: OwnRequest = { method: 'GET', path: '/' };
+    const { replay, connection, nestApp, server } = useRecordedApp(
       'withdraw-bank-transfer',
       baseMongoUri!,
       {
@@ -1432,7 +1592,7 @@ describeLocalMongo(
           commands,
           rows: rowChanges(sideConnection, seeded),
           admin_activity_events: newRowsVia(sideConnection, activity),
-          logs: everyLogEffect(),
+          logs: ownRequestLogs(everyLogEffect(), () => current),
           balanceGate: balanceGate.calls,
           chain: chainRead.calls,
           outside: OUTSIDE.source,
@@ -1496,6 +1656,7 @@ describeLocalMongo(
 
     it.each(STEPS)('%s', async (name, req, opts = {}) => {
       setStepClock(name, STEP_CLOCK);
+      current = req;
       const seeds: Array<[string, Row[]]> = [
         [User.name, USERS],
         [Withdraw.name, WITHDRAWALS],
@@ -1523,7 +1684,12 @@ describeLocalMongo(
           ? {}
           : { sub: typeof opts.as === 'string' ? opts.as : hex(opts.as ?? 1) };
       const service = nestApp().get(WithdrawService);
-      const gate = balanceGate.install(service, opts.gate, opts.myCashback);
+      const gate = balanceGate.install(
+        service,
+        opts.gate,
+        opts.myCashback,
+        opts.rates,
+      );
       const chain = chainRead.install(service, opts.onChain);
       const fail = opts.fail;
       const spy = fail
@@ -1540,7 +1706,7 @@ describeLocalMongo(
               ])
         : undefined;
       const around: Around = opts.around
-        ? opts.around({ side: sideConnection, connection })
+        ? opts.around({ side: sideConnection, connection, server })
         : (go) => go();
       try {
         await withEnv(opts.env ?? {}, () =>
