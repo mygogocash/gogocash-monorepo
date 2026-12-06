@@ -15,6 +15,8 @@ import { frameSectionsByAnyPath } from "../frame/frameNav";
 export const HEADING_OVERRIDES: Readonly<Record<string, string>> = {
   "/reward": "Rewards and compensation",
   "/catalog/orders": "Store orders",
+  // No board: the classic page and its route metadata already say "Unclaimed orders".
+  "/conversion/unclaimed": "Unclaimed orders",
 };
 
 /** The menu item whose address is exactly this one, if any. */

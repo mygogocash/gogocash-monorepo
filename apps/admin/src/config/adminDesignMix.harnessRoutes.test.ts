@@ -366,6 +366,7 @@ describe("width harness routes", () => {
 const S12_MONEY_FOLDERS = [
   "withdraw",
   "held",
+  "unclaimed",
   "missing",
   "untagged",
   "created-conversions",
@@ -416,7 +417,7 @@ function stackedTableCounts(
 describe("S12 Money queues opt into stacked cards", () => {
   const found = stackedTableCounts(S12_MONEY_FOLDERS);
 
-  it("finds every table of the sixteen pages (the scan itself works)", () => {
+  it("finds every table of the seventeen pages (the scan itself works)", () => {
     expect(found.map((f) => f.file).sort()).toEqual(
       [
         "bulk-attach/BulkAttachPage.tsx",
@@ -435,6 +436,7 @@ describe("S12 Money queues opt into stacked cards", () => {
         "rewards/GivenRewards.tsx",
         "stuck-links/StuckLinksPage.tsx",
         "transactions/TransactionsPage.tsx",
+        "unclaimed/UnclaimedPage.tsx",
         "untagged/UntaggedOrdersPage.tsx",
         "withdraw/WithdrawPage.tsx",
       ].sort(),

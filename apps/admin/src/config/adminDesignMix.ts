@@ -47,6 +47,9 @@ export const ADMIN_DESIGN_MIX_PIECES = [
   "created-conversions",
   "refresh",
   "linked-records",
+  // Conversions pages with no canvas board (#3108 slice 3), built from the
+  // guide so the Conversions section can switch on whole (Dec 2026).
+  "unclaimed",
   "mycashback-users",
   "credit-score",
   "membership",
