@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from "react";
 
 import {
@@ -33,22 +34,37 @@ const REDUCED = "(prefers-reduced-motion: reduce)";
  * from it, and once the count lands the frame holds just the page's text.
  */
 export default function CountUp({ value }: { value: ReactNode }) {
+  // The figure this frame counts, once. It lives here, above the numeric
+  // branch, so a figure that passes through "—" (a reload) does not count
+  // again. React's development double run of an effect replays the same
+  // figure, which still counts; a different figure after it is drawn at once.
+  const once = useRef<Once | null>(null);
   const text =
     typeof value === "number" || typeof value === "string"
       ? String(value)
       : null;
   const figure = text === null ? null : parseFigure(text);
   if (text === null || figure === null) return <>{value}</>;
-  return <CountingFigure text={text} figure={figure} />;
+  return <CountingFigure text={text} figure={figure} once={once} />;
 }
 
-function CountingFigure({ text, figure }: { text: string; figure: Figure }) {
+type Once = { text: string; landed: boolean };
+
+function CountingFigure({
+  text,
+  figure,
+  once,
+}: {
+  text: string;
+  figure: Figure;
+  once: RefObject<Once | null>;
+}) {
   const client = useContext(QueryClientContext);
-  const [shown, setShown] = useState<string | null>(null);
-  // The figure this part counts, once. React's development double run of an
-  // effect replays the same figure, which still counts; a different figure
-  // after it is drawn at once.
-  const once = useRef<{ text: string; landed: boolean } | null>(null);
+  // The moving digits, tagged with the figure they count to; digits for any
+  // other figure are stale and never drawn.
+  const [shown, setShown] = useState<{ text: string; digits: string } | null>(
+    null,
+  );
   const { minor, decimals, commas } = figure;
 
   // Before paint, so the first frame is already the starting figure.
@@ -66,10 +82,10 @@ function CountingFigure({ text, figure }: { text: string; figure: Figure }) {
     const writing = () => (client?.isMutating() ?? 0) > 0;
     if (!first || durationMs === 0 || media?.matches || writing()) {
       mine.landed = true;
-      setShown(null);
       return;
     }
-    setShown(formatFigure(0, like));
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the starting digits must be on screen before paint, or the final figure flashes first
+    setShown({ text, digits: formatFigure(0, like) });
     let frame = 0;
     let started: number | null = null;
     let done = false;
@@ -88,7 +104,10 @@ function CountingFigure({ text, figure }: { text: string; figure: Figure }) {
         land();
         return;
       }
-      setShown(formatFigure(minorAt(0, minor, elapsed, durationMs), like));
+      setShown({
+        text,
+        digits: formatFigure(minorAt(0, minor, elapsed, durationMs), like),
+      });
       frame = requestAnimationFrame(step);
     };
     frame = requestAnimationFrame(step);
@@ -105,12 +124,12 @@ function CountingFigure({ text, figure }: { text: string; figure: Figure }) {
       media?.removeEventListener?.("change", onMotion);
       unsubscribe?.();
     };
-  }, [client, text, minor, decimals, commas]);
+  }, [client, once, text, minor, decimals, commas]);
 
-  if (shown === null) return <>{text}</>;
+  if (shown === null || shown.text !== text) return <>{text}</>;
   return (
     <>
-      <span aria-hidden="true">{shown}</span>
+      <span aria-hidden="true">{shown.digits}</span>
       <span className="sr-only">{text}</span>
     </>
   );
