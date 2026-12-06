@@ -39,6 +39,21 @@ export const DROP_IN = "ggc-drop-in";
 /** A box unfolding from its top edge (the `ggc-fold-in` keyframes). */
 export const FOLD_IN = "ggc-fold-in";
 
+/**
+ * The done tick (L's review, 6 Dec 2026, item C, `motion-extras` piece): the
+ * green tick of an "it worked" message pops in once as the message settles.
+ * The customer app keeps its one bouncy move for good news the server
+ * confirmed, never for a tap; an "it worked" message is drawn only after the
+ * server answered, so the tick follows that answer. The `ggc-tick-pop`
+ * keyframes in globals.css: no pop under reduced motion.
+ */
+export const TICK_POP = "ggc-tick-pop";
+
+/** The done tick's class while the `motion-extras` piece is on, else nothing. */
+export function doneTickClass(on: boolean): string {
+  return on ? ` ${TICK_POP}` : "";
+}
+
 /** A row's fill: colour only, on the micro duration. A row does not scale. */
 export const ROW_COLOR = "transition-ggc duration-ggc-micro";
 
