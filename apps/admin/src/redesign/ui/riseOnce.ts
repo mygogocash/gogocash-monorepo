@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { isAdminDesignMixOn } from "@/config/adminDesignMix";
 
@@ -32,26 +32,31 @@ export function riseDelayMs(index: number): number {
   return Math.min(Math.max(0, index), RISE_MAX_ITEMS - 1) * RISE_STEP_MS;
 }
 
+const subscribeNoop = () => () => {};
+const serverSnapshot = () => false;
+
 /**
  * Whether this mount plays the rise: the piece is on and this page (by its
- * path) has not played it in this session. Decided once, after the first
- * render and before paint, so the server's markup and the first client render
- * agree, a re-render never starts it again, and nothing flashes in place
- * before it rises. It reads the path from `window.location` rather than the
- * router, so a frame needs no router around it.
+ * path) has not played it in this session. Decided once per mount, so a
+ * re-render never starts it again. The server draws the frames still and the
+ * client decides as it hydrates (`useSyncExternalStore`'s server snapshot), so
+ * the two never disagree. It reads the path from `window.location` rather than
+ * the router, so a frame needs no router around it.
  */
 export function useRiseOnce(): boolean {
-  const [rise, setRise] = useState(false);
-  const decided = useRef(false);
-  useLayoutEffect(() => {
-    if (decided.current) return;
-    decided.current = true;
-    if (!isAdminDesignMixOn("motion-extras")) return;
-    const key = window.location.pathname;
-    if (played.has(key)) return;
-    played.add(key);
-    setRise(true);
-  }, []);
+  const [decide] = useState(() => {
+    let decided: boolean | null = null;
+    return () => {
+      decided ??=
+        isAdminDesignMixOn("motion-extras") &&
+        !played.has(window.location.pathname);
+      return decided;
+    };
+  });
+  const rise = useSyncExternalStore(subscribeNoop, decide, serverSnapshot);
+  useEffect(() => {
+    if (rise) played.add(window.location.pathname);
+  }, [rise]);
   return rise;
 }
 
