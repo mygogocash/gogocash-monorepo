@@ -10,10 +10,12 @@ import SummaryFrames from "./SummaryFrames";
 
 let frames: FrameRequestCallback[] = [];
 let reduced = false;
+let motionListeners: ((event: { matches: boolean }) => void)[] = [];
 
 beforeEach(() => {
   frames = [];
   reduced = false;
+  motionListeners = [];
   vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
     frames.push(cb);
     return frames.length;
@@ -22,8 +24,14 @@ beforeEach(() => {
   vi.stubGlobal("matchMedia", (query: string) => ({
     matches: reduced && query.includes("reduce"),
     media: query,
-    addEventListener: () => {},
-    removeEventListener: () => {},
+    addEventListener: (_: string, cb: (event: { matches: boolean }) => void) =>
+      motionListeners.push(cb),
+    removeEventListener: (
+      _: string,
+      cb: (event: { matches: boolean }) => void,
+    ) => {
+      motionListeners = motionListeners.filter((l) => l !== cb);
+    },
   }));
 });
 
@@ -59,15 +67,34 @@ describe("CountUp", () => {
     expect(container.innerHTML).toBe("1,290.00");
   });
 
-  it("counts from the last value when the figure changes", () => {
+  it("counts once: a later figure, such as the answer to a save, is drawn at once", () => {
     const { container, rerender } = render(<CountUp value={10} />);
     tick(0);
     tick(5000);
-    rerender(<CountUp value={250} />);
-    expect(shownDigits(container)).toBe("10");
+    rerender(<CountUp value="12.50" />);
+    expect(container.innerHTML).toBe("12.50");
+    expect(frames).toHaveLength(0);
+  });
+
+  it("a figure that changes mid-count lands on the new figure at once", () => {
+    const { container, rerender } = render(<CountUp value={500} />);
     tick(0);
-    tick(5000);
-    expect(container.textContent).toBe("250");
+    tick(100);
+    rerender(<CountUp value={250} />);
+    expect(container.innerHTML).toBe("250");
+    tick(200);
+    expect(container.innerHTML).toBe("250");
+  });
+
+  it("stops and lands when reduced motion turns on mid-count", () => {
+    const { container } = render(<CountUp value="1,290.00" />);
+    tick(0);
+    tick(100);
+    expect(shownDigits(container)).not.toBeNull();
+    act(() => motionListeners.forEach((cb) => cb({ matches: true })));
+    expect(container.innerHTML).toBe("1,290.00");
+    tick(200);
+    expect(container.innerHTML).toBe("1,290.00");
   });
 
   it("does not count under reduced motion", () => {
@@ -85,13 +112,32 @@ describe("CountUp", () => {
         <CountUp value={value} />
       </QueryClientProvider>
     );
-    const { container, rerender } = render(view(32));
-    tick(0);
-    tick(5000);
     mutating.mockReturnValue(1);
-    rerender(view(31));
-    expect(container.innerHTML).toBe("31");
+    const { container } = render(view(32));
+    expect(container.innerHTML).toBe("32");
     expect(frames).toHaveLength(0);
+  });
+
+  it("stops and lands when a write starts mid-count", () => {
+    const client = makeQueryClient();
+    const mutating = vi.spyOn(client, "isMutating").mockReturnValue(0);
+    const { container } = render(
+      <QueryClientProvider client={client}>
+        <CountUp value={320} />
+      </QueryClientProvider>,
+    );
+    tick(0);
+    tick(100);
+    expect(shownDigits(container)).not.toBeNull();
+    mutating.mockReturnValue(1);
+    act(() => {
+      client
+        .getMutationCache()
+        .build(client, {})
+        .execute(undefined)
+        .catch(() => {});
+    });
+    expect(container.innerHTML).toBe("320");
   });
 
   it("draws anything that is not a plain number as it is", () => {
