@@ -12,6 +12,7 @@ import {
 } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
 import { AffiliateCataloguePort } from 'src/affiliate/affiliate-catalogue.port';
 import { PartnerFeedBaseline } from 'src/affiliate/schemas/partner-feed-baseline.schema';
+import { Brand } from 'src/brand/schemas/brand.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { BrandTermsVersion } from 'src/withdraw/schemas/brand-terms-version.schema';
 
@@ -130,6 +131,7 @@ describe("FlaggedProgrammeHoldService's catalogue port wiring (#6398 Part 7a)", 
         FlaggedProgrammeHoldService,
         AFFILIATE_CATALOGUE_PORT_PROVIDER,
         { provide: getModelToken(Offer.name), useValue: offers },
+        { provide: getModelToken(Brand.name), useValue: {} },
         {
           provide: getModelToken(PartnerFeedBaseline.name),
           useValue: baselines,

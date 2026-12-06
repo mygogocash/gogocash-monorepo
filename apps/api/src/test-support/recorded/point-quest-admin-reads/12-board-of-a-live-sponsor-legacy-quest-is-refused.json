@@ -1,0 +1,94 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/point/quest-leaderboard/64030c000000000000000103"
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "291",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"123-pg9XAAgSay1mzvcS1CKC6W+ZvCE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This quest scores on legacy_v1, which counts points by date and cannot separate quests that overlap. Set reward_model=task_v2 to give it a leaderboard of its own.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/point/quest-leaderboard/64030c000000000000000103"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "start_date": {
+                    "$exists": false
+                  }
+                },
+                {
+                  "start_date": null
+                },
+                {
+                  "start_date": {
+                    "$lte": {
+                      "$date": "2026-11-15T05:00:00.000Z"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "$or": [
+                {
+                  "end_date": {
+                    "$exists": false
+                  }
+                },
+                {
+                  "end_date": null
+                },
+                {
+                  "end_date": {
+                    "$gte": {
+                      "$date": "2026-11-15T05:00:00.000Z"
+                    }
+                  }
+                }
+              ]
+            }
+          ],
+          "publication_status": {
+            "$ne": "draft"
+          },
+          "status": {
+            "$ne": "close"
+          },
+          "_id": {
+            "$oid": "64030c000000000000000103"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "rows": {},
+    "QuestProvisionalScoreReadService": [
+      [
+        "shouldServeProjection",
+        "64030c000000000000000103"
+      ]
+    ],
+    "warnings": [],
+    "errors": [
+      "GET /point/quest-leaderboard/64030c000000000000000103 -> 409: This quest scores on legacy_v1, which counts points by date and cannot separate quests that overlap. Set reward_model=task_v2 to give it a leaderboard of its own."
+    ]
+  }
+}

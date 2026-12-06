@@ -1,0 +1,31 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/point/check-points/2026-11-30/2026-11-01"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "158",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9e-uuu4QHCu+54OXEczYZMl4zpFvf0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The end date is before the start date",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/point/check-points/2026-11-30/2026-11-01"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "QuestProvisionalScoreReadService": [],
+    "convertToTHB": [],
+    "warnings": [],
+    "errors": [
+      "GET /point/check-points/2026-11-30/2026-11-01 -> 400: The end date is before the start date"
+    ]
+  }
+}

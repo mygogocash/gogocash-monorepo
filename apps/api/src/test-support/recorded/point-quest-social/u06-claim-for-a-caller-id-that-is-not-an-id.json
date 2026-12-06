@@ -1,0 +1,32 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/point/update-quest-social/64035e000000000000000301"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "152",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"98-pXgnRFiuavSxdTFY+TPX2iLI8Ag\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/point/update-quest-social/64035e000000000000000301"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "socialrewards": [],
+    "points": [],
+    "AnalyticsService.capture": [],
+    "QuestProvisionalScoreService.refreshPointDerivedProjection": [],
+    "warnings": [],
+    "errors": [
+      "PATCH /point/update-quest-social/64035e000000000000000301 -> 500: input must be a 24 character hex string, 12 byte Uint8Array, or an integer"
+    ]
+  }
+}

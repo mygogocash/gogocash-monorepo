@@ -1,0 +1,122 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/point/quest-social/facebook/follow"
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "177",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b1-jJ3NErwVIDEmISou8L2ET1yklws\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "Legacy quest reward configuration changed after reconciliation",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/point/quest-social/facebook/follow"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "$and": [
+            {
+              "quest_type": {
+                "$in": [
+                  "ggq",
+                  null
+                ]
+              },
+              "publication_status": {
+                "$ne": "draft"
+              },
+              "status": {
+                "$ne": "close"
+              },
+              "$and": [
+                {
+                  "$or": [
+                    {
+                      "start_date": {
+                        "$exists": false
+                      }
+                    },
+                    {
+                      "start_date": null
+                    },
+                    {
+                      "start_date": {
+                        "$lte": {
+                          "$date": "2026-11-15T05:00:00.000Z"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "$or": [
+                    {
+                      "end_date": {
+                        "$exists": false
+                      }
+                    },
+                    {
+                      "end_date": null
+                    },
+                    {
+                      "end_date": {
+                        "$gte": {
+                          "$date": "2026-11-15T05:00:00.000Z"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "$or": [
+                {
+                  "reward_model": {
+                    "$exists": false
+                  }
+                },
+                {
+                  "reward_model": "legacy_v1"
+                }
+              ]
+            }
+          ],
+          "legacy_payout_reconciliation_status": "ready",
+          "legacy_payout_reconciliation_version": 1
+        },
+        "limit": 1,
+        "sort": [
+          [
+            "start_date",
+            -1
+          ],
+          [
+            "_id",
+            -1
+          ]
+        ],
+        "projection": null,
+        "inTransaction": false
+      }
+    ],
+    "socialrewards": [],
+    "points": [],
+    "AnalyticsService.capture": [],
+    "QuestProvisionalScoreService.refreshPointDerivedProjection": [],
+    "warnings": [],
+    "errors": [
+      "PATCH /point/quest-social/facebook/follow -> 409: Legacy quest reward configuration changed after reconciliation"
+    ]
+  }
+}
