@@ -432,6 +432,13 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     panel: { name: /^View /, folder: "coupons" },
   },
   {
+    route: "/coupon/[couponId]/insight",
+    url: "/coupon/cp1/insight",
+    heading: "Coupon insight",
+    pieces: ["coupon-insight"],
+    stacked: "Confirmed redemptions",
+  },
+  {
     route: "/coupon/withdraw-fee",
     url: "/coupon/withdraw-fee",
     heading: "Withdraw fee coupons",
