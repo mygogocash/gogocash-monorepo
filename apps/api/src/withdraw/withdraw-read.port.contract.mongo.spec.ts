@@ -30,6 +30,7 @@ import { buildWithdrawableUserConversionsFilter } from './conversion-user-id.uti
 import { Conversion, ConversionSchema } from './schemas/conversion.schema';
 import { FeeRate, FeeRateSchema } from './schemas/feeRate.schema';
 import { Withdraw, WithdrawSchema } from './schemas/withdraw.schema';
+import { describeWithdrawReadSwitch } from './testing/withdraw-read-switch.scenarios';
 import { upsizeMaxCapEnforceFromEnv } from './upsize-max-cap';
 import { MongoWithdrawReadAdapter } from './withdraw-read.mongo.adapter';
 import {
@@ -213,7 +214,7 @@ describeLocalMongo(
       await connection?.close();
     });
 
-    describeWithdrawReadPortContract('MongoDB', () => ({
+    const mongoHarness = () => ({
       port: () => adapterOn(models),
       reset: async () => {
         for (const kind of KINDS) {
@@ -228,7 +229,12 @@ describeLocalMongo(
       },
       brokenPort: () => adapterOn(brokenModels),
       runsUpsizeCap: true,
-    }));
+    });
+
+    describeWithdrawReadPortContract('MongoDB', mongoHarness);
+
+    // #6405 Part 25a: the balance gate run on this leg's port.
+    describeWithdrawReadSwitch('MongoDB', mongoHarness);
 
     describe('what only a real store shows', () => {
       it('reads the collections the balance gate always read', () => {

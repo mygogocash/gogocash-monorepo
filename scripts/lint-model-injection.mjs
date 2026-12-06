@@ -646,6 +646,13 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // AccountClosurePayoutPort. Two named exceptions keep the User and
   // Withdraw models for the daily sweep's read until Part 20b.
   'withdraw/account-closure-payout.service.ts',
+  // #6405 Part 18: two files. The withdraw cronjob reads Conversion and
+  // MissionOrder only through WithdrawCronjobPort, and the partner re-read
+  // health reads and writes its rows only through PartnerRereadHealthPort
+  // (each model is injected only inside its adapter). The archive upload
+  // waits for its own PR. No named exception.
+  'withdraw/cronjob/job.service.ts',
+  'withdraw/cronjob/partner-reread-health.service.ts',
 ]);
 
 /**

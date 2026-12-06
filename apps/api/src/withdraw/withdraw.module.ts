@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common';
 import { StablecoinWithdrawFeeSeed } from './stablecoin-withdraw-fee.seed';
 import { STABLECOIN_WITHDRAW_FEE_SEED_PORT_PROVIDER } from './stablecoin-withdraw-fee-seed.mongo.adapter';
 import { WithdrawService } from './withdraw.service';
+import { MongoWithdrawReadAdapter } from './withdraw-read.mongo.adapter';
+import { WithdrawReadPort } from './withdraw-read.port';
 import { WithdrawController } from './withdraw.controller';
 import { JwtService } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
@@ -59,6 +61,8 @@ import { PartnerRereadHealthService } from './cronjob/partner-reread-health.serv
 import { PartnerArchiveUploadService } from './cronjob/partner-archive-upload.service';
 import { TasksService } from './tasksService';
 import { JobService } from './cronjob/job.service';
+import { WITHDRAW_CRONJOB_PORT_PROVIDER } from './cronjob/withdraw-cronjob.mongo.adapter';
+import { PARTNER_REREAD_HEALTH_PORT_PROVIDER } from './cronjob/partner-reread-health.mongo.adapter';
 import { Quest, QuestSchema } from 'src/point/schemas/quest.schema';
 import { Point, PointSchema } from 'src/point/schemas/point.schema';
 import {
@@ -191,6 +195,8 @@ import { QuestProvisionalScoreModule } from 'src/quest-provisional-score/quest-p
   controllers: [WithdrawController, AccountClosurePayoutController],
   providers: [
     WithdrawService,
+    // #6405 Part 25a: WithdrawService's balance gate reads through it.
+    { provide: WithdrawReadPort, useClass: MongoWithdrawReadAdapter },
     StablecoinWithdrawFeeSeed,
     STABLECOIN_WITHDRAW_FEE_SEED_PORT_PROVIDER,
     UserContactOtpService,
@@ -201,7 +207,11 @@ import { QuestProvisionalScoreModule } from 'src/quest-provisional-score/quest-p
     JwtService,
     TasksService,
     JobService,
+    // #6405 Part 18: JobService's Conversion and MissionOrder reads.
+    WITHDRAW_CRONJOB_PORT_PROVIDER,
     PartnerRereadHealthService,
+    // #6405 Part 18: PartnerRereadHealthService's health rows.
+    PARTNER_REREAD_HEALTH_PORT_PROVIDER,
     PartnerArchiveUploadService,
     GoogleDriveService,
     QuestProvisionalScoreReconciliationService,
