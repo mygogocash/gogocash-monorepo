@@ -3,12 +3,18 @@ import type { Types } from 'mongoose';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 
 import type { BrandRoute } from './schemas/brand-route.schema';
+import type { Brand } from './schemas/brand.schema';
 
 /**
  * The brand route write path's port (Neon move, #6464 Part 8): the admin's
  * route save (`BrandService.upsertRoute`, its legacy and its fenced branch)
  * and the route writes of an integration attach
- * (`writeRoutesInSession`, `upsertRouteInSession`).
+ * (`writeRoutesInSession`, `upsertRouteInSession`). #6464 Part 9 adds the
+ * route coverage helpers both of them call: the legacy-coverage backfill
+ * (`backfillLegacyRouteCoverageInSession`: the brand's route mode, its live
+ * programs' countries and a route for each that has none) and the offer's
+ * country mirror (`syncIntegrationRouteCountries`: the enabled routes'
+ * countries, written onto the program).
  * `MongoBrandRoutesAdapter` is the MongoDB side; every adapter runs
  * `brand-routes.port.contract.ts`.
  *
@@ -26,9 +32,11 @@ import type { BrandRoute } from './schemas/brand-route.schema';
  * A write takes `tx: TransactionToken | null`: in the run when a token is
  * given (the integrity mutation's transaction, through
  * `CategoryIntegrityService.withIntegrityMutation`), outside any run when
- * null (the legacy branch). Neither write raises a duplicate of its own:
- * the route write is an upsert on exactly the route's unique key, and the
- * brand's route mode is set by id. A store error is not caught, so the
+ * null (the legacy branch). So does each Part 9 read: in a run it sees the
+ * run's own writes, as the model reads did with `.session(session)`. No
+ * write raises a duplicate of its own: both route writes are upserts on
+ * exactly the route's unique key, and the brand's route mode and the
+ * program's countries are set by id. A store error is not caught, so the
  * session-form caller hands on the store's own error, as before the move.
  */
 
@@ -49,6 +57,29 @@ export type StoredBrandRouteRow = BrandRoute & {
   createdAt?: Date;
   updatedAt?: Date;
   __v?: number;
+};
+
+/** A brand's route mode as stored: its id, and `route_mode` when it has one. */
+export type BrandRouteModeRow = {
+  _id: Types.ObjectId;
+  route_mode?: Brand['route_mode'];
+};
+
+/** A live program's id and its legacy comma-separated countries, as stored. */
+export type LiveProgramCountriesRow = {
+  _id: Types.ObjectId;
+  countries?: string;
+};
+
+/** An enabled route's id and its country, as stored. */
+export type EnabledRouteCountryRow = { _id: Types.ObjectId; country?: string };
+
+/** What the offer's country mirror writes on the program. */
+export type ProgramCountriesMirror = {
+  /** The countries joined with ", " (empty when no route is enabled). */
+  countries: string;
+  /** Their ISO-2 tokens, as `countriesToIso2Tokens` gives them. */
+  countries_iso: string[];
 };
 
 export abstract class BrandRoutesPort {
@@ -85,6 +116,71 @@ export abstract class BrandRoutesPort {
    */
   abstract setRoutePriorityMode(
     brandId: Types.ObjectId,
+    tx: TransactionToken | null,
+  ): Promise<void>;
+
+  /**
+   * The brand with this id, with its route mode only (`_id` and
+   * `route_mode`; no other field). Null when no brand has the id. In the
+   * run when a token is given (it sees a mode the run wrote); outside any
+   * run when null.
+   */
+  abstract findRouteModeOfBrand(
+    brandId: Types.ObjectId,
+    tx: TransactionToken | null,
+  ): Promise<BrandRouteModeRow | null>;
+
+  /**
+   * The brand's live programs, each with `_id` and `countries` only, in no
+   * promised order. Live: `disabled` stored as false, a `status` that is
+   * neither `pending_review` nor `rejected` (or none), and a
+   * `partner_availability` other than `unavailable` (or none). Programs of
+   * other brands are never listed. In the run when a token is given;
+   * outside any run when null.
+   */
+  abstract listLiveProgramCountries(
+    brandId: Types.ObjectId,
+    tx: TransactionToken | null,
+  ): Promise<LiveProgramCountriesRow[]>;
+
+  /**
+   * Stores a route with this key and these settings, stamped with the write
+   * time, when no route has the key. A route that has the key keeps its
+   * settings and its other fields; only its `updatedAt` becomes the write
+   * time. Other routes are not touched. Concurrent calls for one new key
+   * store one route. In the run when a token is given; outside any run when
+   * null.
+   */
+  abstract addRouteIfMissing(
+    key: BrandRouteKey,
+    settings: BrandRouteSettings,
+    tx: TransactionToken | null,
+  ): Promise<void>;
+
+  /**
+   * The enabled routes of this brand and program (any country), each with
+   * `_id` and `country` only, in no promised order. A disabled route, and a
+   * route of another brand or program, is never listed. In the run when a
+   * token is given (it sees routes the run wrote); outside any run when
+   * null.
+   */
+  abstract listEnabledRouteCountries(
+    brandId: Types.ObjectId,
+    programId: Types.ObjectId,
+    tx: TransactionToken | null,
+  ): Promise<EnabledRouteCountryRow[]>;
+
+  /**
+   * Sets `countries` and `countries_iso` (and a new `updatedAt`) on the
+   * program with this id when it belongs to this brand; its other fields
+   * are kept. Nothing is written, and nothing is stored, for a program of
+   * another brand or an id no program has. In the run when a token is
+   * given; outside any run when null.
+   */
+  abstract mirrorProgramCountries(
+    brandId: Types.ObjectId,
+    programId: Types.ObjectId,
+    mirror: ProgramCountriesMirror,
     tx: TransactionToken | null,
   ): Promise<void>;
 }

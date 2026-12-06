@@ -7,16 +7,23 @@ import { BrandSchema } from '../schemas/brand.schema';
 /**
  * In-memory stand-ins for the three models the brand routes adapter holds
  * (BrandRoute, Brand and Offer), and a connection whose sessions run
- * transactions (#6464 Part 8). CI runs the real `MongoBrandRoutesAdapter`
+ * transactions (#6464 Parts 8 and 9). CI runs the real `MongoBrandRoutesAdapter`
  * and the real `MongoTransactionAdapter` over them
  * (`brand-routes.port.contract.fake.spec.ts`); the real-MongoDB contract
  * spec skips in CI.
  *
  * - **Only the calls the adapter sends:** on offers, `findOne(filter)
- *   .lean()`, awaited; on brand_routes, `findOneAndUpdate(filter, { $set,
- *   $setOnInsert }, { upsert, returnDocument, session? }).exec()`; on
- *   brands, `findByIdAndUpdate(id, { $set }, { returnDocument, session? })
- *   .exec()`. Any other option or update operator is refused.
+ *   .lean()`, awaited, and (Part 9) `find(filter).select(fields)
+ *   [.session(s)].lean()` and `findOneAndUpdate(filter, { $set },
+ *   { returnDocument, session? })`, awaited without `.exec()`; on
+ *   brand_routes, `findOneAndUpdate(filter, { $set?, $setOnInsert },
+ *   { upsert, returnDocument, session? }).exec()` and (Part 9)
+ *   `find(filter).select(fields)[.session(s)].lean()`; on brands,
+ *   `findByIdAndUpdate(id, { $set }, { returnDocument, session? }).exec()`
+ *   and (Part 9) `findById(id).select(fields)[.session(s)].lean()`. Any
+ *   other option, filter operator or update operator is refused.
+ * - **Projections:** `select('a b')` keeps `_id` and the named fields a row
+ *   has, as MongoDB's inclusion projection does.
  * - **Documents as Mongoose builds them:** each `$set` and `$setOnInsert`
  *   value is cast through a document of the row with the model's schema on
  *   a Mongoose that has no connection, then stamped as the schemas'
@@ -28,8 +35,8 @@ import { BrandSchema } from '../schemas/brand.schema';
  *   Concurrent upserts of one key store one route, as the server's retry of
  *   a duplicate upsert does.
  * - **Sessions:** a transaction keeps its writes apart until it commits; a
- *   read outside it does not see them, and a callback that throws leaves
- *   nothing.
+ *   read outside it does not see them, a read given its session does, and
+ *   a callback that throws leaves nothing.
  *
  * Values are compared within one type, as MongoDB does: an ObjectId equals
  * only an equal ObjectId, a string only an equal string.
@@ -45,7 +52,7 @@ type Rows = Record<Collection, Row[]>;
 const unconnected = new mongoose.Mongoose();
 const LocalBrandRoute = unconnected.model('BrandRoute', BrandRouteSchema);
 const LocalBrand = unconnected.model('Brand', BrandSchema);
-unconnected.model('Offer', OfferSchema);
+const LocalOffer = unconnected.model('Offer', OfferSchema);
 
 function clone(value: unknown): unknown {
   if (value instanceof Date) return new Date(value.getTime());
@@ -85,9 +92,54 @@ function same(a: unknown, b: unknown): boolean {
   return a === b;
 }
 
-/** Whether `row` has every field of `filter` (equality only, as the adapter sends). */
+const OPERATORS = new Set(['$nin', '$ne']);
+
+/**
+ * Whether `row` has every field of `filter`: equality, or (Part 9's live
+ * program read) `$nin` and `$ne`, which a missing field passes, as on
+ * MongoDB. Any other operator is refused.
+ */
 function matches(row: Row, filter: Row): boolean {
-  return Object.entries(filter).every(([key, value]) => same(row[key], value));
+  return Object.entries(filter).every(([key, value]) => {
+    const isOperator =
+      value !== null &&
+      typeof value === 'object' &&
+      !(value instanceof Types.ObjectId) &&
+      !Array.isArray(value);
+    if (!isOperator) return same(row[key], value);
+    return Object.entries(value as Row).every(([operator, operand]) => {
+      if (!OPERATORS.has(operator)) {
+        throw new Error(
+          `the fake brand routes store does not take the operator ${operator}`,
+        );
+      }
+      if (operator === '$ne') return !same(row[key], operand);
+      return !(operand as unknown[]).some((each) => same(row[key], each));
+    });
+  });
+}
+
+/** `row` through an inclusion projection of `fields` ("a b"): `_id` and those fields it has. */
+function project(row: Row, fields: string): Row {
+  const out: Row = {};
+  for (const field of ['_id', ...fields.split(/\s+/).filter(Boolean)]) {
+    if (Object.prototype.hasOwnProperty.call(row, field)) {
+      out[field] = clone(row[field]);
+    }
+  }
+  return out;
+}
+
+/** A thenable that runs `run` when awaited, as a Mongoose query does. */
+function thenable(run: () => Promise<unknown>) {
+  return {
+    then<A, B>(
+      onFulfilled?: (value: unknown) => A | PromiseLike<A>,
+      onRejected?: (reason: unknown) => B | PromiseLike<B>,
+    ) {
+      return run().then(onFulfilled, onRejected);
+    },
+  };
 }
 
 type Store = { rows: Rows };
@@ -133,6 +185,16 @@ const ROUTE_UPDATE = new Set(['$set', '$setOnInsert']);
 const ROUTE_OPTIONS = new Set(['upsert', 'returnDocument', 'session']);
 const BRAND_UPDATE = new Set(['$set']);
 const BRAND_OPTIONS = new Set(['returnDocument', 'session']);
+const OFFER_FILTER = new Set([
+  '_id',
+  'brand_id',
+  'disabled',
+  'status',
+  'partner_availability',
+]);
+const OFFER_UPDATE = new Set(['$set']);
+const OFFER_OPTIONS = new Set(['returnDocument', 'session']);
+const ROUTE_READ_FILTER = new Set(['brand_id', 'integration_id', 'enabled']);
 
 /** `value` cast as the schema of `model` casts a set path. */
 type Hydrating = {
@@ -160,6 +222,42 @@ function execQuery(run: () => Promise<unknown>) {
   return { exec: run };
 }
 
+/**
+ * A lean read chain: `.select(fields)`, then `.session(s)` or not, then
+ * `.lean()`, awaited. `read(session, fields)` answers the rows.
+ */
+function leanRead(
+  log: (method: string, args: unknown[]) => void,
+  read: (session: unknown, fields: string) => unknown,
+) {
+  let fields: string | undefined;
+  let session: unknown;
+  const query = {
+    select(projection: string) {
+      log('select', [projection]);
+      fields = projection;
+      return query;
+    },
+    session(value: unknown) {
+      log('session', [value]);
+      session = value;
+      return query;
+    },
+    lean() {
+      log('lean', []);
+      return thenable(async () => {
+        if (fields === undefined) {
+          throw new Error(
+            'the fake brand routes store reads with a select only',
+          );
+        }
+        return read(session, fields);
+      });
+    },
+  };
+  return query;
+}
+
 export type FakeBrandRoutesStores = {
   brandRouteModel: unknown;
   brandModel: unknown;
@@ -181,6 +279,46 @@ export function fakeBrandRoutesStores(): FakeBrandRoutesStores {
       : store.rows;
 
   const offerModel = {
+    find(filter: Row) {
+      calls.push({ model: 'Offer', method: 'find', args: [filter] });
+      refuseUnknown('filter', Object.keys(filter), OFFER_FILTER);
+      return leanRead(
+        (method, args) => calls.push({ model: 'Offer', method, args }),
+        (session, fields) =>
+          view(session)
+            .offers.filter((each) => matches(each, filter))
+            .map((each) => project(each, fields)),
+      );
+    },
+    findOneAndUpdate(filter: Row, update: Row, options: Row = {}) {
+      calls.push({
+        model: 'Offer',
+        method: 'findOneAndUpdate',
+        args: [filter, update, options],
+      });
+      return thenable(async () => {
+        refuseUnknown('filter', Object.keys(filter), OFFER_FILTER);
+        refuseUnknown('update', Object.keys(update), OFFER_UPDATE);
+        refuseUnknown('option', Object.keys(options), OFFER_OPTIONS);
+        const rows = view(options.session).offers;
+        const index = rows.findIndex((each) => matches(each, filter));
+        if (index < 0) return null;
+        const before = rows[index];
+        const after = {
+          ...cloneRow(before),
+          ...castSet(
+            LocalOffer as unknown as Hydrating,
+            before,
+            (update.$set ?? {}) as Row,
+          ),
+          updatedAt: new Date(),
+        };
+        rows[index] = after;
+        return LocalOffer.hydrate(
+          cloneRow(options.returnDocument === 'after' ? after : before),
+        );
+      });
+    },
     findOne(filter: Row) {
       calls.push({ model: 'Offer', method: 'findOne', args: [filter] });
       return {
@@ -204,6 +342,17 @@ export function fakeBrandRoutesStores(): FakeBrandRoutesStores {
   };
 
   const brandRouteModel = {
+    find(filter: Row) {
+      calls.push({ model: 'BrandRoute', method: 'find', args: [filter] });
+      refuseUnknown('filter', Object.keys(filter), ROUTE_READ_FILTER);
+      return leanRead(
+        (method, args) => calls.push({ model: 'BrandRoute', method, args }),
+        (session, fields) =>
+          view(session)
+            .routes.filter((each) => matches(each, filter))
+            .map((each) => project(each, fields)),
+      );
+    },
     findOneAndUpdate(filter: Row, update: Row, options: Row = {}) {
       calls.push({
         model: 'BrandRoute',
@@ -250,6 +399,19 @@ export function fakeBrandRoutesStores(): FakeBrandRoutesStores {
   };
 
   const brandModel = {
+    findById(id: unknown) {
+      calls.push({ model: 'Brand', method: 'findById', args: [id] });
+      return leanRead(
+        (method, args) => calls.push({ model: 'Brand', method, args }),
+        (session, fields) => {
+          if (!(id instanceof Types.ObjectId)) {
+            throw new Error('the fake brand routes store takes an ObjectId id');
+          }
+          const row = view(session).brands.find((each) => same(each._id, id));
+          return row ? project(row, fields) : null;
+        },
+      );
+    },
     findByIdAndUpdate(id: unknown, update: Row, options: Row = {}) {
       calls.push({
         model: 'Brand',
@@ -319,10 +481,24 @@ export function brokenBrandRoutesStores(): {
     execQuery(async () => {
       throw down();
     });
+  const failingThenable = () =>
+    thenable(async () => {
+      throw down();
+    });
+  const failingRead = () => {
+    const query = {
+      select: () => query,
+      session: () => query,
+      lean: failingThenable,
+    };
+    return query;
+  };
   return {
-    brandRouteModel: { findOneAndUpdate: failingExec },
-    brandModel: { findByIdAndUpdate: failingExec },
+    brandRouteModel: { findOneAndUpdate: failingExec, find: failingRead },
+    brandModel: { findByIdAndUpdate: failingExec, findById: failingRead },
     offerModel: {
+      find: failingRead,
+      findOneAndUpdate: failingThenable,
       findOne: () => ({
         lean: () => ({
           then<A, B>(
