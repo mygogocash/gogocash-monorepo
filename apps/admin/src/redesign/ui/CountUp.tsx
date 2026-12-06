@@ -48,7 +48,9 @@ export default function CountUp({ value }: { value: ReactNode }) {
   return <CountingFigure text={text} figure={figure} once={once} />;
 }
 
-type Once = { text: string; landed: boolean };
+// `replay`: a count was just cut short in this same task, which only React's
+// development double run of an effect does; it may start that count again.
+type Once = { text: string; landed: boolean; replay: boolean };
 
 function CountingFigure({
   text,
@@ -69,9 +71,10 @@ function CountingFigure({
 
   // Before paint, so the first frame is already the starting figure.
   useLayoutEffect(() => {
-    once.current ??= { text, landed: false };
+    once.current ??= { text, landed: false, replay: false };
     const mine = once.current;
-    const first = mine.text === text && !mine.landed;
+    const first = mine.text === text && (!mine.landed || mine.replay);
+    mine.replay = false;
     const like = { minor, decimals, commas };
     const unit = 10 ** decimals;
     const durationMs = countUpDurationMs(0, minor / unit);
@@ -92,6 +95,7 @@ function CountingFigure({
     const land = () => {
       if (done) return;
       done = true;
+      mine.landed = true;
       cancelAnimationFrame(frame);
       setShown(null);
     };
@@ -120,11 +124,17 @@ function CountingFigure({
     return () => {
       // A count left unfinished is over: its digits must never come back if
       // the figure returns to the one it was counting to.
-      if (!done) setShown(null);
-      // Once a frame has drawn, the count was seen: cut short, it still
-      // counts as the one count. Strict Mode's mount replay runs this before
-      // any frame, so it leaves the count to the second run.
-      if (started !== null) mine.landed = true;
+      // A count that started is the one count, even cut short before its
+      // first frame: the starting digits were already drawn. Only a re-run in
+      // this same task (Strict Mode's mount replay) may start it again.
+      if (!done) {
+        setShown(null);
+        mine.landed = true;
+        mine.replay = true;
+        queueMicrotask(() => {
+          mine.replay = false;
+        });
+      }
       done = true;
       cancelAnimationFrame(frame);
       media?.removeEventListener?.("change", onMotion);
