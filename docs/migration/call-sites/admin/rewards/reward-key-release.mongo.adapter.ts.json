@@ -1,15 +1,15 @@
 {
   "file": "admin/rewards/reward-key-release.mongo.adapter.ts",
   "module": "admin/rewards",
-  "calls": 3,
-  "inTransaction": 2,
+  "calls": 11,
+  "inTransaction": 8,
   "moved": true,
   "locked": true,
   "models": [
     {
       "model": "RewardKeyRefusal",
-      "calls": 3,
-      "passingSession": 2
+      "calls": 11,
+      "passingSession": 8
     }
   ]
 }

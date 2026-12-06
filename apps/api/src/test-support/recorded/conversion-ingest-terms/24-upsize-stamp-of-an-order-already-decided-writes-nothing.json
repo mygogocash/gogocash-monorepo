@@ -1,0 +1,139 @@
+{
+  "call": {
+    "method": "ConversionIngestPort.stampUpsizeSnapshot",
+    "note": "the stored row carries upsize_window_matched false: already_decided, one read, no offer read, no write",
+    "enforceFrom": "2026-10-31T17:00:00.000Z",
+    "payload": {
+      "conversion_id": 7001,
+      "offer_id": 12,
+      "merchant_id": 79,
+      "offer_name": "Synthetic Shop",
+      "datetime_conversion": "2026-11-15T05:00:00.000Z",
+      "conversion_status": "pending",
+      "currency": "THB",
+      "sale_amount": 1250.5,
+      "payout": 37.55,
+      "aff_sub1": "user_id:0fa100000000000000000001"
+    },
+    "kind": "legacy",
+    "env": {}
+  },
+  "output": {
+    "ok": true,
+    "value": "already_decided"
+  },
+  "effects": {
+    "logs": [],
+    "collaboratorCalls": {
+      "adminActivity": [],
+      "analytics": [],
+      "assertReady": [],
+      "durableJournalRequired": [],
+      "enabledForIngestion": [],
+      "fx": [],
+      "notifications": [],
+      "partnerNotices": [],
+      "provisionalScore": [],
+      "rejectionReasons": [],
+      "revisionFence": [],
+      "sponsorAttribution": [],
+      "trackingTaps": [],
+      "writeFence": []
+    },
+    "commands": [
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "conversion_id": 7001
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "offer_id": 1,
+          "source": 1,
+          "catalog_offer_id": 1,
+          "catalog_offer_source": 1,
+          "attribution_source": 1,
+          "catalog_max_cap": 1,
+          "datetime_conversion": 1,
+          "upsize_window_matched": 1,
+          "upsize_max_cap_snapshot": 1,
+          "upsize_snapshot_at": 1
+        }
+      }
+    ],
+    "rows": {
+      "conversions": [
+        {
+          "_id": "fixed:0ff100000000000000000001",
+          "aff_sub1": "user_id:0fa100000000000000000001",
+          "conversion_id": 7001,
+          "conversion_status": "pending",
+          "createdAt": "2026-11-17T04:30:00.000Z",
+          "currency": "THB",
+          "datetime_conversion": "2026-11-15T05:00:00.000Z",
+          "merchant_id": 79,
+          "offer_id": 12,
+          "offer_name": "Synthetic Shop",
+          "payout": 37.55,
+          "sale_amount": 1250.5,
+          "source": "involve",
+          "updatedAt": "2026-11-17T04:30:00.000Z",
+          "upsize_snapshot_at": "2026-11-17T04:30:00.000Z",
+          "upsize_window_matched": false,
+          "user_id": "fixed:0fa100000000000000000001"
+        },
+        {
+          "_id": "fixed:0ff100000000000000000090",
+          "aff_sub1": "user_id:0fa100000000000000000001",
+          "conversion_id": 6990,
+          "conversion_status": "pending",
+          "createdAt": "2026-11-17T04:30:00.000Z",
+          "currency": "THB",
+          "datetime_conversion": "2026-11-15T05:00:00.000Z",
+          "merchant_id": 77,
+          "offer_id": 10,
+          "offer_name": "Synthetic Shop",
+          "payout": 37.55,
+          "provider_account": "default",
+          "provider_conversion_id": "AT-6990",
+          "sale_amount": 1250.5,
+          "source": "accesstrade",
+          "updatedAt": "2026-11-17T04:30:00.000Z",
+          "user_id": "fixed:0fa100000000000000000001"
+        },
+        {
+          "_id": "fixed:0ff100000000000000000091",
+          "aff_sub1": "user_id:0fa100000000000000000001",
+          "conversion_id": 6991,
+          "conversion_status": "approved",
+          "createdAt": "2026-11-17T04:30:00.000Z",
+          "currency": "THB",
+          "datetime_conversion": "2026-11-15T05:00:00.000Z",
+          "locked_at": "2026-11-17T04:30:00.000Z",
+          "locked_cashback": 26.28,
+          "locked_payout": 37.55,
+          "merchant_id": 77,
+          "offer_id": 10,
+          "offer_name": "Synthetic Shop",
+          "payout": 37.55,
+          "sale_amount": 1250.5,
+          "source": "involve",
+          "terms_fee_percent": 30,
+          "terms_max_cap": 500,
+          "terms_snapshot_at": "2026-11-17T04:30:00.000Z",
+          "updatedAt": "2026-11-17T04:30:00.000Z",
+          "upsize_snapshot_at": "2026-11-17T04:30:00.000Z",
+          "upsize_window_matched": false,
+          "user_id": "fixed:0fa100000000000000000001"
+        }
+      ],
+      "walletadjustments": [],
+      "transitions": [],
+      "quarantines": [],
+      "outbox": []
+    }
+  }
+}

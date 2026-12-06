@@ -2,6 +2,7 @@ import mongoose, { type Connection, type Model, Types } from 'mongoose';
 
 import type { TransactionToken } from 'src/data-access/transaction.port';
 
+import { involveDuplicateFilter } from 'src/admin/brand-grouping/involve-duplicate';
 import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import {
@@ -20,7 +21,7 @@ import { BrandRoute, BrandRouteSchema } from './schemas/brand-route.schema';
 import { Brand, BrandSchema } from './schemas/brand.schema';
 
 /**
- * #6464 Parts 8 and 9: the brand routes port on a real MongoDB replica set, with
+ * #6464 Parts 8 to 11: the brand routes port on a real MongoDB replica set, with
  * the real `MongoTransactionAdapter`. Skipped unless QA_LOCAL_MONGO_URI is a
  * loopback URI (`npm run test:mongo`).
  *
@@ -157,6 +158,25 @@ describeLocalMongo(
           )
           .exec(),
       );
+      // #6464 Part 10: an insert and an update on a view, outside a run.
+      await sample(() =>
+        brokenOffers.create([
+          {
+            _id: new Types.ObjectId(),
+            offer_id: 1,
+            merchant_id: 1,
+            offer_name: 'Down',
+          } as never,
+        ]),
+      );
+      await sample(() =>
+        Promise.resolve(
+          brokenOffers.updateOne(
+            { _id: new Types.ObjectId() },
+            { $set: { updatedAt: new Date() } },
+          ),
+        ),
+      );
       const session = await connection.startSession();
       try {
         await sample(() =>
@@ -182,6 +202,21 @@ describeLocalMongo(
                 { returnDocument: 'after', session },
               )
               .exec(),
+          ),
+        );
+        await sample(() =>
+          session.withTransaction(() =>
+            brokenOffers.create(
+              [
+                {
+                  _id: new Types.ObjectId(),
+                  offer_id: 2,
+                  merchant_id: 2,
+                  offer_name: 'Down',
+                } as never,
+              ],
+              { session },
+            ),
           ),
         );
       } finally {
@@ -628,6 +663,435 @@ describeLocalMongo(
               ),
             (tx) => port().mirrorProgramCountries(BRAND, PROGRAM, set, tx),
           );
+        });
+
+        // #6464 Part 10: the attach's calls, each as `attachIntegrationInSession`
+        // (and the Involve helpers of `involve-duplicate.ts`) sent it.
+        const CANDIDATE = new Types.ObjectId('646408c0ffee0000000000ac');
+        const DUPLICATE = new Types.ObjectId('646408c0ffee0000000000ad');
+        const CAMPAIGN_ID = 640811;
+        const candidateRow = () => ({
+          _id: CANDIDATE,
+          offer_id: CAMPAIGN_ID,
+          merchant_id: CAMPAIGN_ID,
+          offer_name: 'Wire candidate',
+          source: 'involve',
+          sync_mode: 'managed',
+          status: 'pending_review',
+          disabled: true,
+          updatedAt: FROZEN,
+        });
+        const duplicateRow = () => ({
+          _id: DUPLICATE,
+          offer_id: CAMPAIGN_ID,
+          merchant_id: CAMPAIGN_ID,
+          offer_name: 'Wire duplicate',
+        });
+        const shapeOf = (rows: LoggedCommand[]) =>
+          rows.map((row) =>
+            'collection' in row
+              ? `${row.op} ${row.collection} ${row.transaction}`
+              : row.op,
+          );
+
+        it('findLiveBrand: the lean findOne on brands by _id and disabled false, chained to the run when given one', async () => {
+          await connection.collection('brands').insertOne({
+            _id: BRAND,
+            brand_name: 'Wire',
+            brand_slug: 'wire',
+            disabled: false,
+          });
+
+          await pinBothWays(
+            'find',
+            'brands',
+            (session) => {
+              let brandQuery = brands.findOne({ _id: BRAND, disabled: false });
+              if (session) brandQuery = brandQuery.session(session);
+              return brandQuery.lean();
+            },
+            (tx) => port().findLiveBrand(BRAND, tx),
+          );
+        });
+
+        it('createProgram: the create of one offer, with the session in its options only in a run', async () => {
+          const program = () => ({
+            _id: PROGRAM,
+            offer_id: 640812,
+            merchant_id: 640812,
+            offer_name: 'Wire - manual',
+            source: 'manual',
+            sync_mode: 'manual',
+            status: 'pending_review',
+            disabled: true,
+            countries: 'Thailand',
+            countries_iso: ['TH'],
+            commissions: [],
+            brand_id: BRAND,
+          });
+
+          const plainBefore = await sent(() =>
+            offers.create([program() as never], {}),
+          );
+          await reset();
+          const plainAfter = await sent(() =>
+            port().createProgram(program() as never, null),
+          );
+          expect(plainAfter).toEqual(plainBefore);
+          expect(shapeOf(plainAfter)).toEqual(['insert offers none']);
+
+          await reset();
+          const runBefore = await sent(() =>
+            inAbortedRun((session) =>
+              offers.create([program() as never], { session }),
+            ),
+          );
+          const runAfter = await sent(() =>
+            transactions().run((tx) =>
+              port().createProgram(program() as never, tx),
+            ),
+          );
+          expect(withoutTxRows(runAfter)).toEqual(withoutTxRows(runBefore));
+          expect(shapeOf(runAfter)).toEqual([
+            'insert offers starts',
+            'commitTransaction',
+          ]);
+        });
+
+        it('findProgramOfSource: the lean findOne on offers by _id and source, chained to the run when given one', async () => {
+          await connection.collection('offers').insertOne(candidateRow());
+
+          await pinBothWays(
+            'find',
+            'offers',
+            (session) => {
+              let candidateQuery = offers.findOne({
+                _id: CANDIDATE,
+                source: 'involve',
+              });
+              if (session) candidateQuery = candidateQuery.session(session);
+              return candidateQuery.lean();
+            },
+            (tx) => port().findProgramOfSource(CANDIDATE, 'involve', tx),
+          );
+        });
+
+        it("claimProgram: the findOneAndUpdate on offers with the claimable filter, run validators, and the session only in a run, with and without the cashback answer's guard", async () => {
+          const set = {
+            brand_id: BRAND,
+            sync_mode: 'managed',
+            status: 'approved',
+            disabled: false,
+            countries: 'Thailand',
+            countries_iso: ['TH'],
+          };
+          const reseed = async () => {
+            await reset();
+            await connection.collection('offers').insertOne(candidateRow());
+          };
+          for (const onlyWithoutCashbackAnswer of [false, true]) {
+            await reseed();
+            await pinBothWays(
+              'findAndModify',
+              'offers',
+              (session) =>
+                Promise.resolve(
+                  offers.findOneAndUpdate(
+                    {
+                      _id: CANDIDATE,
+                      source: 'involve',
+                      sync_mode: { $ne: 'manual' },
+                      partner_availability: { $ne: 'unavailable' },
+                      $or: [
+                        { brand_id: { $exists: false } },
+                        { brand_id: null },
+                        { brand_id: BRAND },
+                      ],
+                      ...(onlyWithoutCashbackAnswer
+                        ? { cashback_allowed: null }
+                        : {}),
+                    },
+                    { $set: set },
+                    {
+                      returnDocument: 'after',
+                      runValidators: true,
+                      ...(session ? { session } : {}),
+                    },
+                  ),
+                ),
+              (tx) =>
+                port().claimProgram(
+                  {
+                    programId: CANDIDATE,
+                    source: 'involve',
+                    brandId: BRAND,
+                    onlyWithoutCashbackAnswer,
+                  },
+                  set,
+                  tx,
+                ),
+              reseed,
+            );
+          }
+        });
+
+        it('restoreClaimedProgram: the updateOne on offers by _id, brand, approved, enabled and updatedAt, with $set and $unset and no options, outside any transaction', async () => {
+          await connection.collection('offers').insertOne({
+            ...candidateRow(),
+            brand_id: BRAND,
+            status: 'approved',
+            disabled: false,
+          });
+          const set = { status: 'pending_review', disabled: true };
+
+          const before = await sent(() =>
+            Promise.resolve(
+              offers.updateOne(
+                {
+                  _id: CANDIDATE,
+                  brand_id: BRAND,
+                  status: 'approved',
+                  disabled: false,
+                  updatedAt: FROZEN,
+                },
+                { $set: set, $unset: { brand_id: 1 } },
+              ),
+            ),
+          );
+          const after = await sent(() =>
+            port().restoreClaimedProgram(CANDIDATE, BRAND, FROZEN, {
+              set,
+              unset: ['brand_id'],
+            }),
+          );
+          expect(after).toEqual(before);
+          expect(shapeOf(after)).toEqual(['update offers none']);
+
+          // With nothing to remove, no $unset goes out (and no $set with nothing to set).
+          const setOnlyBefore = await sent(() =>
+            Promise.resolve(
+              offers.updateOne(
+                {
+                  _id: CANDIDATE,
+                  brand_id: BRAND,
+                  status: 'approved',
+                  disabled: false,
+                  updatedAt: FROZEN,
+                },
+                { $set: set },
+              ),
+            ),
+          );
+          const setOnlyAfter = await sent(() =>
+            port().restoreClaimedProgram(CANDIDATE, BRAND, FROZEN, {
+              set,
+              unset: [],
+            }),
+          );
+          expect(setOnlyAfter).toEqual(setOnlyBefore);
+          const unsetOnlyBefore = await sent(() =>
+            Promise.resolve(
+              offers.updateOne(
+                {
+                  _id: CANDIDATE,
+                  brand_id: BRAND,
+                  status: 'approved',
+                  disabled: false,
+                  updatedAt: FROZEN,
+                },
+                { $unset: { brand_id: 1 } },
+              ),
+            ),
+          );
+          const unsetOnlyAfter = await sent(() =>
+            port().restoreClaimedProgram(CANDIDATE, BRAND, FROZEN, {
+              set: {},
+              unset: ['brand_id'],
+            }),
+          );
+          expect(unsetOnlyAfter).toEqual(unsetOnlyBefore);
+        });
+
+        it('programsSplitFromInvolveDuplicate: the lean find on offers by the Involve duplicate filter, with offer_id and brand_id only, outside any transaction', async () => {
+          await connection
+            .collection('offers')
+            .insertMany([candidateRow(), duplicateRow()]);
+
+          const before = await sent(() =>
+            offers
+              .find(involveDuplicateFilter([candidateRow()]) as never)
+              .select('offer_id brand_id')
+              .lean()
+              .exec(),
+          );
+          const after = await sent(() =>
+            port().programsSplitFromInvolveDuplicate([candidateRow()], BRAND),
+          );
+          expect(after).toEqual(before);
+          expect(shapeOf(after)).toEqual(['find offers none']);
+        });
+
+        it('holdInvolveDuplicates: the lean find of the duplicates with _id only, chained to the session or to null, then an updateOne of each by its id and brand, with the session only in a run', async () => {
+          const reseed = async () => {
+            await reset();
+            await connection
+              .collection('offers')
+              .insertMany([candidateRow(), duplicateRow()]);
+          };
+          const legacyHold = async (session?: mongoose.ClientSession) => {
+            const duplicates = (await offers
+              .find(involveDuplicateFilter([candidateRow()]) as never)
+              .select('_id')
+              .session(session ?? null)
+              .lean()
+              .exec()) as unknown as Array<{ _id: Types.ObjectId }>;
+            for (const duplicate of duplicates) {
+              const res = await offers.updateOne(
+                { _id: duplicate._id, brand_id: { $in: [null, BRAND] } },
+                { $set: { updatedAt: new Date() } },
+                session ? { session } : undefined,
+              );
+              if (res.matchedCount !== 1) return false;
+            }
+            return true;
+          };
+
+          await reseed();
+          const plainBefore = await sent(() => legacyHold());
+          await reseed();
+          const plainAfter = await sent(() =>
+            port().holdInvolveDuplicates([candidateRow()], BRAND, null),
+          );
+          expect(plainAfter).toEqual(plainBefore);
+          expect(shapeOf(plainAfter)).toEqual([
+            'find offers none',
+            'update offers none',
+          ]);
+
+          await reseed();
+          const runBefore = await sent(() =>
+            inAbortedRun((session) => legacyHold(session)),
+          );
+          const runAfter = await sent(() =>
+            transactions().run((tx) =>
+              port().holdInvolveDuplicates([candidateRow()], BRAND, tx),
+            ),
+          );
+          expect(withoutTxRows(runAfter)).toEqual(withoutTxRows(runBefore));
+          expect(shapeOf(runAfter)).toEqual([
+            'find offers starts',
+            'update offers in',
+            'commitTransaction',
+          ]);
+        });
+
+        // #6464 Part 11: the Attach helpers' reads.
+        const helperRow = () => ({
+          _id: PROGRAM,
+          brand_id: BRAND,
+          offer_id: 640921,
+          merchant_id: 640921,
+          offer_name: 'Wire helper',
+          source: 'impact',
+          status: 'pending_review',
+          disabled: true,
+          commission_store: 3,
+          tracking_link: 'https://example.sjv.io/c/111/222/640921',
+        });
+
+        it('findProgramGoLiveState: the lean findOne on offers by _id and brand_id, with the go-live fields only, outside any transaction', async () => {
+          await connection.collection('offers').insertOne(helperRow());
+
+          const before = await sent(() =>
+            offers
+              .findOne({ _id: PROGRAM, brand_id: BRAND })
+              .select(
+                'status disabled cashback_allowed commission_store product_type partner_availability source tracking_link',
+              )
+              .lean(),
+          );
+          const after = await sent(() =>
+            port().findProgramGoLiveState(BRAND, PROGRAM),
+          );
+
+          expect(after).toEqual(before);
+          expect(shapeOf(after)).toEqual(['find offers none']);
+        });
+
+        it('findProgramMemberRates: the lean findOne on offers by _id, brand_id and the source when given, with the member-rate fields only, outside any transaction', async () => {
+          await connection.collection('offers').insertOne(helperRow());
+          const select =
+            'source offer_id commission_store commissions product_type upsize_special_commission upsize_product_types';
+
+          const beforePatch = await sent(() =>
+            offers
+              .findOne({ _id: PROGRAM, brand_id: BRAND })
+              .select(select)
+              .lean(),
+          );
+          const afterPatch = await sent(() =>
+            port().findProgramMemberRates({
+              programId: PROGRAM,
+              brandId: BRAND,
+            }),
+          );
+          expect(afterPatch).toEqual(beforePatch);
+          expect(shapeOf(afterPatch)).toEqual(['find offers none']);
+
+          const beforeBulk = await sent(() =>
+            offers
+              .findOne({ _id: PROGRAM, brand_id: BRAND, source: 'impact' })
+              .select(select)
+              .lean(),
+          );
+          const afterBulk = await sent(() =>
+            port().findProgramMemberRates({
+              programId: PROGRAM,
+              brandId: BRAND,
+              source: 'impact',
+            }),
+          );
+          expect(afterBulk).toEqual(beforeBulk);
+          expect(shapeOf(afterBulk)).toEqual(['find offers none']);
+        });
+
+        it('findImpactProgramForLink: the hydrated findOne on offers by brand, impact and the link, provider id or offer id, chained to the run when given one, answered as its toObject()', async () => {
+          await connection.collection('offers').insertOne(helperRow());
+          const trackingLink = 'https://example.sjv.io/c/111/222/640921';
+          const filter = {
+            brand_id: BRAND,
+            source: 'impact' as const,
+            $or: [
+              { tracking_link: trackingLink },
+              { provider_external_id: '640921' },
+              { offer_id: 640921 },
+            ],
+          };
+
+          await pinBothWays(
+            'find',
+            'offers',
+            async (session) => {
+              let existingQuery = offers.findOne(filter);
+              if (session) existingQuery = existingQuery.session(session);
+              return existingQuery;
+            },
+            (tx) =>
+              port().findImpactProgramForLink(
+                BRAND,
+                { trackingLink, campaignId: 640921 },
+                tx,
+              ),
+          );
+
+          const hydrated = await offers.findOne(filter);
+          await expect(
+            port().findImpactProgramForLink(
+              BRAND,
+              { trackingLink, campaignId: 640921 },
+              null,
+            ),
+          ).resolves.toStrictEqual(hydrated!.toObject());
         });
       });
     });

@@ -1,0 +1,62 @@
+{
+  "call": {
+    "reject": "64052b010000000000000001",
+    "source": "daily_sweep",
+    "fence": {
+      "lockKey": "recorded-closure-sweep",
+      "ownerToken": "owner-20b-a",
+      "counter": 3,
+      "incarnation": "incarnation-20b-a",
+      "callTimeoutMs": 5000
+    }
+  },
+  "output": {
+    "threw": "WriteFenceLostError",
+    "code": null,
+    "message": "The scheduler lock changed hands since this run started, so its write was refused."
+  },
+  "effects": {
+    "withdraws": [],
+    "users": [],
+    "activity": [],
+    "gogopass": [],
+    "couponRedemptions": [],
+    "coupons": [],
+    "locks": [],
+    "logs": [],
+    "commands": [
+      {
+        "collection": "scheduler_locks",
+        "command": {
+          "update": "scheduler_locks",
+          "updates": [
+            {
+              "q": {
+                "_id": "recorded-closure-sweep",
+                "owner_token": "owner-20b-a",
+                "counter": 3,
+                "incarnation": "incarnation-20b-a"
+              },
+              "u": {
+                "$inc": {
+                  "fenced_writes": 1
+                }
+              }
+            }
+          ],
+          "ordered": true,
+          "maxTimeMS": 5000,
+          "autocommit": false,
+          "startTransaction": true
+        }
+      },
+      {
+        "collection": "$transaction",
+        "command": {
+          "abortTransaction": 1,
+          "autocommit": false
+        }
+      }
+    ]
+  }
+}
