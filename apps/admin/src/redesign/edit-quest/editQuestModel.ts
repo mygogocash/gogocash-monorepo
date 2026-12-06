@@ -1,0 +1,232 @@
+import {
+  clearedQuestBanners,
+  hasPendingQuestBanner,
+  sanitizeQuestCampaignText,
+  type QuestCampaignBannerDraft,
+  type QuestCampaignFormInput,
+} from "@/components/quest/questCampaignFormData";
+import { QUEST_BANNER_FIELDS } from "@/components/quest/questBannerFields";
+import {
+  bangkokDateTimeInputToISOString,
+  toBangkokDateTimeInput,
+} from "@/components/quest/questDateTime";
+import type {
+  QuestMutationCapabilities,
+  ResponseQuestDate,
+} from "@/types/quest";
+
+/** The API's limits (`UpdateQuestCampaignDto`): name 120, each card line 160. */
+export const QUEST_NAME_MAX = 120;
+export const CARD_LINE_MAX = 160;
+
+/**
+ * The General step of Edit quest: what `PATCH /point/admin-quest/:id/campaign`
+ * saves. Dates are Bangkok `datetime-local` values. A banner is a newly picked
+ * file, or null to keep the stored picture.
+ */
+export type EditQuestGeneral = {
+  name: string;
+  cardTh: string;
+  cardEn: string;
+  startDate: string;
+  endDate: string;
+  facebookPage: string;
+  facebookPost: string;
+  line: string;
+  banners: QuestCampaignBannerDraft;
+};
+
+/** The quest as stored, read into the step's fields (as the classic editor's `makeCampaignDraft`). */
+export function generalFromQuest(quest: ResponseQuestDate): EditQuestGeneral {
+  return {
+    name: quest.name ?? "",
+    cardTh: quest.description_th ?? "",
+    cardEn: quest.description_en ?? "",
+    startDate: toBangkokDateTimeInput(quest.start_date),
+    endDate: toBangkokDateTimeInput(quest.end_date),
+    facebookPage: sanitizeQuestCampaignText(quest.facebook_page),
+    facebookPost: sanitizeQuestCampaignText(quest.facebook_post),
+    line: sanitizeQuestCampaignText(quest.line),
+    banners: clearedQuestBanners(),
+  };
+}
+
+const TEXT_KEYS = [
+  "name",
+  "cardTh",
+  "cardEn",
+  "startDate",
+  "endDate",
+  "facebookPage",
+  "facebookPost",
+  "line",
+] as const satisfies readonly (keyof EditQuestGeneral)[];
+
+/** True when the draft's words and dates differ from the stored quest. */
+function generalTextChanged(
+  draft: EditQuestGeneral,
+  quest: ResponseQuestDate,
+): boolean {
+  const base = generalFromQuest(quest);
+  return TEXT_KEYS.some((key) => draft[key] !== base[key]);
+}
+
+/** True when the draft differs from the quest it was opened from. */
+export function generalChanged(
+  draft: EditQuestGeneral,
+  quest: ResponseQuestDate,
+): boolean {
+  return (
+    generalTextChanged(draft, quest) || hasPendingQuestBanner(draft.banners)
+  );
+}
+
+/**
+ * True when a save stored the quest after `base` was read: a revision went
+ * up. An older copy (a list read that began before the save) never counts,
+ * so it cannot pull the fields back to what was there before.
+ */
+export function questMoved(
+  base: ResponseQuestDate,
+  latest: ResponseQuestDate,
+): boolean {
+  return (
+    (latest.campaign_revision ?? 0) > (base.campaign_revision ?? 0) ||
+    (latest.config_revision ?? 0) > (base.config_revision ?? 0)
+  );
+}
+
+/** True when any stored picture differs between the two copies. */
+function picturesMoved(
+  base: ResponseQuestDate,
+  latest: ResponseQuestDate,
+): boolean {
+  return QUEST_BANNER_FIELDS.some(
+    (field) => (base[field.slotKey] ?? "") !== (latest[field.slotKey] ?? ""),
+  );
+}
+
+/**
+ * What a read made after an unclear save says about it: `notSaved` when this
+ * step's fields (words, dates and stored pictures) have not moved since the
+ * save's base; `saved` when they moved, hold exactly the words and dates
+ * sent and the save carried no picture; `unsure` when it also carried
+ * pictures and each slot now holds a new address, which cannot say whose;
+ * `other` when they moved to something else, so someone else saved (perhaps
+ * as well).
+ */
+export function generalOutcome(
+  sent: { base: ResponseQuestDate; draft: EditQuestGeneral },
+  latest: ResponseQuestDate,
+): "notSaved" | "saved" | "unsure" | "other" {
+  const ownMoved =
+    generalTextChanged(generalFromQuest(sent.base), latest) ||
+    picturesMoved(sent.base, latest);
+  if (!questMoved(sent.base, latest) || !ownMoved) return "notSaved";
+  if (generalTextChanged(sent.draft, latest)) return "other";
+  // A picture is stored under a new address, so a picked file that left its
+  // slot as it was did not go through, whatever else moved.
+  const picked = QUEST_BANNER_FIELDS.filter(
+    (field) => sent.draft.banners[field.draftKey] instanceof File,
+  );
+  const pictureKept = picked.some(
+    (field) =>
+      (sent.base[field.slotKey] ?? "") === (latest[field.slotKey] ?? ""),
+  );
+  if (pictureKept) return "other";
+  // A new address proves a picture landed, not whose it is: another admin
+  // may have saved that slot first (#7484 review).
+  return picked.length > 0 ? "unsure" : "saved";
+}
+
+export type GeneralField = "name" | "startDate" | "endDate";
+
+/** Problems the page can see before sending; the API still checks everything. */
+export function generalProblems(
+  draft: EditQuestGeneral,
+  base: ResponseQuestDate,
+): { field: GeneralField; message: string }[] {
+  const problems: { field: GeneralField; message: string }[] = [];
+  if (!draft.name.trim() && base.name?.trim()) {
+    // A blank name is sent as no name, which the API reads as "leave it":
+    // clearing it would save nothing and still look saved.
+    problems.push({
+      field: "name",
+      message: "Enter a name. A quest's name can be changed, not removed.",
+    });
+  } else if (draft.name.trim().length > QUEST_NAME_MAX) {
+    problems.push({
+      field: "name",
+      message: `The name is ${QUEST_NAME_MAX} characters at most.`,
+    });
+  }
+  const start = Date.parse(bangkokDateTimeInputToISOString(draft.startDate));
+  const end = Date.parse(bangkokDateTimeInputToISOString(draft.endDate));
+  if (!Number.isFinite(start)) {
+    problems.push({ field: "startDate", message: "Choose a start time." });
+  } else if (!Number.isFinite(end)) {
+    problems.push({ field: "endDate", message: "Choose an end time." });
+  } else if (end <= start) {
+    problems.push({
+      field: "endDate",
+      message: "The end time must be after the start time.",
+    });
+  }
+  return problems;
+}
+
+/**
+ * The campaign save, built on the revisions of the quest the edit started
+ * from, so the API refuses it (409) when someone saved in between rather
+ * than writing over their change.
+ */
+export function generalCampaignInput(
+  base: ResponseQuestDate,
+  draft: EditQuestGeneral,
+): Omit<QuestCampaignFormInput, "requestKey"> {
+  return {
+    questId: base._id,
+    campaignRevision: base.campaign_revision ?? 0,
+    configRevision: base.config_revision ?? 0,
+    name: draft.name.trim(),
+    startDate: bangkokDateTimeInputToISOString(draft.startDate),
+    endDate: bangkokDateTimeInputToISOString(draft.endDate),
+    questType: base.quest_type === "sponsor" ? "sponsor" : "ggq",
+    descriptionEn: draft.cardEn,
+    descriptionTh: draft.cardTh,
+    facebookPage: draft.facebookPage,
+    facebookPost: draft.facebookPost,
+    line: draft.line,
+    ...draft.banners,
+  };
+}
+
+/**
+ * What the quest's own capabilities let this step change. With no answer
+ * (an older server, or the read failed) nothing is editable: the API would
+ * refuse what the page cannot vouch for.
+ */
+export type GeneralLocks = {
+  /** Dates and share links (`can_edit_campaign_economics`). */
+  schedule: boolean;
+  /** Pictures (`can_edit_presentation`). */
+  pictures: boolean;
+};
+
+export function generalLocks(
+  capabilities: QuestMutationCapabilities | null | undefined,
+): GeneralLocks {
+  return {
+    schedule: capabilities?.can_edit_campaign_economics !== true,
+    pictures: capabilities?.can_edit_presentation !== true,
+  };
+}
+
+export function kindWords(quest: ResponseQuestDate): string {
+  return quest.quest_type === "sponsor" ? "Sponsor quest" : "GoGoQuest monthly";
+}
+
+export function savedWords(quest: ResponseQuestDate): string {
+  const name = quest.name?.trim() || "The quest";
+  return `${name} is saved. The card, dates and pictures show in the app as saved.`;
+}
