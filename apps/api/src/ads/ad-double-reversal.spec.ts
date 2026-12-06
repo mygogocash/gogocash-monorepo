@@ -1,7 +1,10 @@
 import { ConflictException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import { mongoTokenFor } from 'src/data-access/transaction.mongo.adapter';
 import { pointLedgerKeyFilter } from 'src/point/point-ledger-idempotency';
+
+import { MongoAdDoubleLedgerAdapter } from './ad-double-ledger.mongo.adapter';
 import {
   adDoubleReversalLedgerKey,
   reverseQuestTaskAdDouble,
@@ -76,7 +79,7 @@ describe('reverseQuestTaskAdDouble (#4012)', () => {
 
     await expect(
       reverseQuestTaskAdDouble({
-        pointModel: fake.model,
+        ledger: new MongoAdDoubleLedgerAdapter(fake.model),
         awardIdentity: AWARD,
       }),
     ).resolves.toEqual({ reversed: true, points: 30, created: true });
@@ -93,7 +96,10 @@ describe('reverseQuestTaskAdDouble (#4012)', () => {
 
   it('writes no second row when called again, and returns the same result', async () => {
     const fake = fakePointModel([doubleRow()]);
-    const input = { pointModel: fake.model, awardIdentity: AWARD };
+    const input = {
+      ledger: new MongoAdDoubleLedgerAdapter(fake.model),
+      awardIdentity: AWARD,
+    };
 
     await reverseQuestTaskAdDouble(input);
     await expect(reverseQuestTaskAdDouble(input)).resolves.toEqual({
@@ -109,7 +115,7 @@ describe('reverseQuestTaskAdDouble (#4012)', () => {
 
     await expect(
       reverseQuestTaskAdDouble({
-        pointModel: fake.model,
+        ledger: new MongoAdDoubleLedgerAdapter(fake.model),
         awardIdentity: AWARD,
       }),
     ).resolves.toEqual({ reversed: false, points: 0, created: false });
@@ -129,7 +135,7 @@ describe('reverseQuestTaskAdDouble (#4012)', () => {
 
       await expect(
         reverseQuestTaskAdDouble({
-          pointModel: fake.model,
+          ledger: new MongoAdDoubleLedgerAdapter(fake.model),
           awardIdentity: AWARD,
         }),
       ).resolves.toEqual({ reversed: false, points: 0, created: false });
@@ -146,7 +152,7 @@ describe('reverseQuestTaskAdDouble (#4012)', () => {
 
     await expect(
       reverseQuestTaskAdDouble({
-        pointModel: fake.model,
+        ledger: new MongoAdDoubleLedgerAdapter(fake.model),
         awardIdentity: AWARD,
       }),
     ).rejects.toBeInstanceOf(ConflictException);
@@ -163,7 +169,7 @@ describe('reverseQuestTaskAdDouble (#4012)', () => {
 
     await expect(
       reverseQuestTaskAdDouble({
-        pointModel: fake.model,
+        ledger: new MongoAdDoubleLedgerAdapter(fake.model),
         awardIdentity: AWARD,
       }),
     ).resolves.toEqual({ reversed: true, points: 30, created: false });
@@ -172,14 +178,17 @@ describe('reverseQuestTaskAdDouble (#4012)', () => {
 
   it('with a session, a duplicate-key upsert rethrows and does not read back', async () => {
     const fake = fakePointModel([doubleRow()]);
-    const session = { id: 'session-4012' } as never;
+    const session = {
+      id: 'session-4012',
+      transaction: { isActive: true },
+    } as never;
     fake.updateOne.mockRejectedValueOnce({ code: 11000 });
 
     await expect(
       reverseQuestTaskAdDouble({
-        pointModel: fake.model,
+        ledger: new MongoAdDoubleLedgerAdapter(fake.model),
         awardIdentity: AWARD,
-        session,
+        tx: mongoTokenFor(session),
       }),
     ).rejects.toEqual({ code: 11000 });
     expect(fake.findOne).toHaveBeenCalledTimes(1);
@@ -193,7 +202,7 @@ describe('reverseQuestTaskAdDouble (#4012)', () => {
 
     await expect(
       reverseQuestTaskAdDouble({
-        pointModel: fake.model,
+        ledger: new MongoAdDoubleLedgerAdapter(fake.model),
         awardIdentity: AWARD,
       }),
     ).rejects.toThrow('write concern timeout');
@@ -201,12 +210,15 @@ describe('reverseQuestTaskAdDouble (#4012)', () => {
 
   it('passes the session to every call when one is given', async () => {
     const fake = fakePointModel([doubleRow()]);
-    const session = { id: 'session-4012' } as never;
+    const session = {
+      id: 'session-4012',
+      transaction: { isActive: true },
+    } as never;
 
     await reverseQuestTaskAdDouble({
-      pointModel: fake.model,
+      ledger: new MongoAdDoubleLedgerAdapter(fake.model),
       awardIdentity: AWARD,
-      session,
+      tx: mongoTokenFor(session),
     });
 
     expect(fake.findOne).toHaveBeenNthCalledWith(
@@ -232,7 +244,7 @@ describe('reverseQuestTaskAdDouble (#4012)', () => {
     const fake = fakePointModel([doubleRow()]);
 
     await reverseQuestTaskAdDouble({
-      pointModel: fake.model,
+      ledger: new MongoAdDoubleLedgerAdapter(fake.model),
       awardIdentity: AWARD,
     });
 

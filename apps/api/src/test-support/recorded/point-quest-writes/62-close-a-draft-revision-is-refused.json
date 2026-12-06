@@ -1,0 +1,86 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/point/close-quest",
+    "body": {
+      "quest_id": "6403b4000000000000000001",
+      "expected_campaign_revision": 2,
+      "status": "close"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "215",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d7-MSWD3JOnmFYsh89/oeo2apDe8/Y\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "Quest status changed or this revision is still a draft. Reload and try again.",
+      "code": "QUEST_CONFIG_REVISION_CONFLICT",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/point/close-quest"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "6403b4000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "transaction": null
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "6403b4000000000000000001"
+          },
+          "campaign_revision": 2,
+          "publication_status": {
+            "$ne": "draft"
+          },
+          "status": {
+            "$ne": "close"
+          }
+        },
+        "update": {
+          "$inc": {
+            "campaign_revision": 1
+          },
+          "$set": {
+            "status": "close",
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "fields": null,
+        "sort": null,
+        "transaction": null
+      }
+    ],
+    "transactions": [],
+    "quests": [],
+    "offers": [],
+    "admin_activity_events": [],
+    "QuestTaskStateInspector.withTaskConfigEditFence": [],
+    "QuestMediaWriteService.execute": [],
+    "AnalyticsService.capture": [],
+    "errors": [
+      "PATCH /point/close-quest -> 409: Quest status changed or this revision is still a draft. Reload and try again."
+    ]
+  }
+}

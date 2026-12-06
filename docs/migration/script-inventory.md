@@ -12,8 +12,8 @@ the founder confirms the retire list first.
 
 | What | Count |
 | --- | --- |
-| Files that name MongoDB | 185 (150 in `apps/api/scripts`, 35 in `scripts`) |
-| Keep and port | 185 (56 read only, 129 that write) |
+| Files that name MongoDB | 186 (151 in `apps/api/scripts`, 35 in `scripts`) |
+| Keep and port | 186 (56 read only, 130 that write) |
 | Retire (proposed) | 0 |
 | Ask | 0 |
 
@@ -42,7 +42,7 @@ ask rows are not in this estimate.
   A script marked "no" has none of the four as far as the scan reads,
   which is the script, the
   scripts it loads, and one step into the API source. So "no" is the
-  scan's reading, not a proof. For 57 of the 129 kept scripts that write, the
+  scan's reading, not a proof. For 58 of the 130 kept scripts that write, the
   reason is only in imported code or in booting the API.
 - A script is listed when its code, comments left out, uses the driver or
   its tools or boots the API. Code it loads counts, read from the syntax
@@ -133,6 +133,7 @@ ask rows are not in this estimate.
 | `apps/api/scripts/migrate-auth-provider-availability-market-index.ts` | keep-and-port | yes (write method) | Named by: API source or test, package script. |
 | `apps/api/scripts/migrate-brand-affiliate-indexes.ts` | keep-and-port | yes (write method) | Named by: API source or test, package script. |
 | `apps/api/scripts/migrate-brands.ts` | keep-and-port | yes (write method) | Named by: API source or test, list. |
+| `apps/api/scripts/migrate-commerce-cart-active-index.ts` | keep-and-port | yes (write method) | Named by: document. |
 | `apps/api/scripts/migrate-conversion-aff-sub1-status-index.ts` | keep-and-port | yes (write method) | Named by: API source or test, document, package script. |
 | `apps/api/scripts/migrate-conversion-order-number-keys-index.ts` | keep-and-port | yes (write method) | Named by: API source or test, package script. |
 | `apps/api/scripts/migrate-conversion-paid-status.ts` | keep-and-port | yes (write method) | Named by: another script, package script. |
@@ -183,7 +184,7 @@ ask rows are not in this estimate.
 | `apps/api/scripts/reconcile-involve-pending-cohorts.ts` | keep-and-port | yes (boots the API) | Named by: API source or test, package script. |
 | `apps/api/scripts/reconcile-legacy-mycashback-companions.ts` | keep-and-port | yes (write method) | Named by: package script. |
 | `apps/api/scripts/reconcile-legacy-quest-rewards.ts` | keep-and-port | yes (write method) | Named by: API source or test, another script, document, knowledge page. |
-| `apps/api/scripts/reconcile-quest-task-events.ts` | keep-and-port | yes (write method, boots the API) | Named by: API source or test, document, package script. |
+| `apps/api/scripts/reconcile-quest-task-events.ts` | keep-and-port | yes (boots the API) | Named by: API source or test, document, package script. |
 | `apps/api/scripts/reconcile-referral-attribution.ts` | keep-and-port | yes (write method) | Named by: package script. |
 | `apps/api/scripts/repair-merchant-order-quarantine.ts` | keep-and-port | yes (write method) | Named by: package script. |
 | `apps/api/scripts/repair-poisoned-affiliate-adoptions.cjs` | keep-and-port | yes (write method) | Named by: API source or test, package script. |
@@ -204,10 +205,10 @@ ask rows are not in this estimate.
 | `apps/api/scripts/seed-quest-history.ts` | keep-and-port | yes (write method) | Named by: document, package script. |
 | `apps/api/scripts/seed-quest-tasks-from-offers.ts` | keep-and-port | yes (write method) | Named by: package script. |
 | `apps/api/scripts/seed-top-brands.ts` | keep-and-port | yes (write method) | Named by: another script, package script. |
-| `apps/api/scripts/support-retention-sweep.ts` | keep-and-port | yes (write method) | Named by: API source or test, knowledge page. |
+| `apps/api/scripts/support-retention-sweep.ts` | keep-and-port | yes (write method) | Named by: API source or test, document, knowledge page. |
 | `apps/api/scripts/sync-payout-records.ts` | keep-and-port | yes (write method) | Named by: API source or test, document, package script. |
 | `scripts/backup/Dockerfile` | keep-and-port | no | Named by: API source or test, Dockerfile, another script, document, knowledge page, list, package script, skill, workflow. |
-| `scripts/backup/local-restore-proof.sh` | keep-and-port | yes (write method) | Named by: another script, package script. |
+| `scripts/backup/local-restore-proof.sh` | keep-and-port | yes (write method) | Named by: another script, document, package script. |
 | `scripts/backup/mongo-r2-backup.sh` | keep-and-port | no | Named by: Dockerfile, another script, document. |
 | `scripts/backup/mongo-r2-backup.test.mjs` | keep-and-port | no | A test: it follows mongo-r2-backup.sh. |
 | `scripts/ci/mongo-specs.mjs` | keep-and-port | no | Named by: another script, document, workflow. |
@@ -216,7 +217,7 @@ ask rows are not in this estimate.
 | `scripts/e2e-stack.sh` | keep-and-port | no | Named by: another script, document, knowledge page, package script. |
 | `scripts/figma-brand-logos/sync-offer-media-from-manifest.mjs` | keep-and-port | yes (write method) | Named by: API source or test, list, package script. |
 | `scripts/figma-brand-logos/sync-offer-media-from-manifest.test.mjs` | keep-and-port | no | A test: it follows sync-offer-media-from-manifest.mjs. |
-| `scripts/involve-partner-row-contamination-audit.cjs` | keep-and-port | no | Named by: API source or test. |
+| `scripts/involve-partner-row-contamination-audit.cjs` | keep-and-port | no | Named by: API source or test, document. |
 | `scripts/involve-partner-row-contamination-audit.test.mjs` | keep-and-port | no | A test: it follows involve-partner-row-contamination-audit.cjs. |
 | `scripts/migration/freeze-runner.mjs` | keep-and-port | yes (write method) | Named by: document. |
 | `scripts/migration/freeze-runner.test.mjs` | keep-and-port | no | A test: it follows freeze-runner.mjs. |

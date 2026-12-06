@@ -1,6 +1,8 @@
 import {
   MODULE_METADATA,
   OPTIONAL_DEPS_METADATA,
+  OPTIONAL_PROPERTY_DEPS_METADATA,
+  PROPERTY_DEPS_METADATA,
   SELF_DECLARED_DEPS_METADATA,
 } from '@nestjs/common/constants';
 import { getModelToken } from '@nestjs/mongoose';
@@ -14,6 +16,7 @@ import {
 import { AffiliateCataloguePort } from 'src/affiliate/affiliate-catalogue.port';
 import type { HeldCapCurrency } from 'src/affiliate/cap-currency-guard';
 import { PartnerFeedBaseline } from 'src/affiliate/schemas/partner-feed-baseline.schema';
+import { Brand } from 'src/brand/schemas/brand.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 
@@ -31,7 +34,7 @@ import { InvolveService } from './involve.service';
  * `@InjectModel`, a dropped provider or a model fallback fails here, in PR CI.
  */
 const NOW = new Date('2026-11-28T05:00:00.000Z');
-const PORT_INDEX = 13;
+const PORT_INDEX = 6;
 
 function standIns(calls: string[]) {
   const offers = {
@@ -148,6 +151,22 @@ describe("InvolveService's catalogue port wiring (#6398 Part 7a)", () => {
       [0, getModelToken(Offer.name)],
       [1, getModelToken(PartnerFeedBaseline.name)],
     ]);
+  });
+
+  it('#6398 Part 7c > registers Brand, which the adapter takes as a required property', () => {
+    expect(registeredModelTokens()).toContain(getModelToken(Brand.name));
+    expect(
+      Reflect.getMetadata(
+        PROPERTY_DEPS_METADATA,
+        MongoAffiliateCatalogueAdapter,
+      ),
+    ).toEqual([{ key: 'brands', type: getModelToken(Brand.name) }]);
+    expect(
+      Reflect.getMetadata(
+        OPTIONAL_PROPERTY_DEPS_METADATA,
+        MongoAffiliateCatalogueAdapter,
+      ) ?? [],
+    ).toEqual([]);
   });
 
   it('records the verdict on the PartnerFeedBaseline model and claims held marks on the Offer model, through the injected adapter', async () => {

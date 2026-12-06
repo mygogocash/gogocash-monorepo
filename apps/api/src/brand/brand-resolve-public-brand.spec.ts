@@ -48,7 +48,12 @@ function serviceWith(brand: unknown, offers: unknown[], routes: unknown[]) {
     undefined, // BrandTermsVersion
     undefined, // BrandCategoryResolver
     // #6464 Part 4: the guards read through the port, over the same models.
-    new MongoBrandReadAdapter(brandModel as never, offerModel as never, unused),
+    new MongoBrandReadAdapter(
+      brandModel as never,
+      offerModel as never,
+      unused,
+      brandRouteModel as never,
+    ),
     // #6464 Part 5: the brand create and media writes, over the same model.
     new MongoBrandWriteAdapter(brandModel as never),
   );

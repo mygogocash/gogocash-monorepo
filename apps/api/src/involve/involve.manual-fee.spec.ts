@@ -8,6 +8,7 @@ import { MongoInvolveMintReservationAdapter } from './involve-mint-reservation.m
 import { MongoInvolveCatalogueSyncAdapter } from './involve-catalogue-sync.mongo.adapter';
 import { runOnSession } from './testing/run-on-session';
 import type { TransactionToken } from 'src/data-access/transaction.port';
+import { offerHopPersistPort } from './involve-tracking-liveness.mongo.adapter';
 
 /**
  * #4969 (BE-26 fee) on the Involve catalogue sync, the partner resync most
@@ -93,13 +94,6 @@ function setup(
   };
   const service = new InvolveService(
     { get: jest.fn(), set: jest.fn() } as never,
-    offerModel as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    feeRateModel as never,
-    {} as never,
     categoryIntegrity as never,
     new MongoInvolveStorageIndexAdapter(offerModel as never, {} as never),
     new MongoInvolveReadAdapter(
@@ -121,6 +115,7 @@ function setup(
       offerModel as never,
       feeRateModel as never,
     ),
+    offerHopPersistPort(offerModel as never),
     undefined,
     undefined,
     adminActivity as never,

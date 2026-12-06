@@ -1,6 +1,5 @@
 import { HttpException, Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
@@ -8,12 +7,16 @@ import {
   goLiveLinkCanCarryMemberTag,
 } from 'src/affiliate/member-tag';
 import { projectBrandPresentation } from 'src/brand/brand-presentation';
-import { Brand } from 'src/brand/schemas/brand.schema';
+import type { Brand } from 'src/brand/schemas/brand.schema';
 import { hasMemberRate, MEMBER_RATE_MISSING } from 'src/offer/member-rate-rule';
 import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
-import { Offer } from 'src/offer/schemas/offer.schema';
 import { ProgrammeRulesService } from 'src/programme-rules/programme-rules.service';
 
+import {
+  AffiliateCataloguePort,
+  type AutoLiveCandidateRow,
+  type BrandLogoRow,
+} from './affiliate-catalogue.port';
 import { involveTermsAllowCashback } from './programme-intake-rules';
 
 const PROGRAMME_AUTO_LIVE_ENV = 'PROGRAMME_AUTO_LIVE_ENABLED';
@@ -39,15 +42,6 @@ const AUTO_LIVE_ACTOR = {
   label: 'Programme auto-live',
 };
 
-/** As the sync made it, never reviewed by a person. `null` matches a missing field. */
-const WAITING_ROW = {
-  source: 'involve',
-  sync_mode: 'managed',
-  status: 'pending_review',
-  disabled: true,
-  reviewed_at: null,
-} as const;
-
 /** Brand-integration writes that approve or un-approve without stamping reviewed_at. */
 const PERSON_DECISION_ACTIONS = [
   'brand.integration.attached',
@@ -55,10 +49,6 @@ const PERSON_DECISION_ACTIONS = [
 ];
 /** The entity type BrandService.integrationActivity files them under (brand.service.ts:572). */
 const PERSON_DECISION_ENTITY_TYPE = 'affiliate_integration';
-const CANDIDATE_FIELDS =
-  '_id source offer_id brand_id cashback_allowed partner_availability tracking_link commission_store product_type';
-const BRAND_LOGO_FIELDS =
-  '_id disabled logo logo_asset logo_circle logo_circle_asset banner banner_asset';
 
 export type ProgrammeAutoLiveReport = {
   mode: ProgrammeAutoLiveMode;
@@ -78,23 +68,6 @@ export type ProgrammeAutoLiveReport = {
   kept: { offerId: number; why: string }[];
 };
 
-type Candidate = {
-  _id: Types.ObjectId;
-  source?: unknown;
-  offer_id?: unknown;
-  brand_id?: Types.ObjectId | null;
-  cashback_allowed?: unknown;
-  partner_availability?: unknown;
-  tracking_link?: unknown;
-  commission_store?: unknown;
-  product_type?: unknown;
-};
-
-type BrandLogoRow = { _id: Types.ObjectId; disabled?: boolean } & Record<
-  string,
-  unknown
->;
-
 /**
  * #3884 slice 2: a waiting Involve programme goes live by itself once the
  * partner approved it, the partner's terms allow cashback, it is attached to a
@@ -106,7 +79,9 @@ type BrandLogoRow = { _id: Types.ObjectId; disabled?: boolean } & Record<
  * a brand that has a logo, so members never see an unbranded shop card.
  *
  * Modes: off (default) reads nothing; `dry-run` logs only; `1` compare-and-sets
- * waiting rows to approved + on. A person's own approve path is unchanged. The
+ * waiting rows to approved + on. A waiting row is a managed Involve row that
+ * is pending review, off, and never reviewed by a person (the port's
+ * `findWaitingInvolveProgrammes`). A person's own approve path is unchanged. The
  * write never stamps `reviewed_at` and never files `brand.integration.*`, so a
  * later person decision still wins.
  */
@@ -115,8 +90,9 @@ export class ProgrammeAutoLiveService {
   private readonly logger = new Logger(ProgrammeAutoLiveService.name);
 
   constructor(
-    @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
-    @InjectModel(Brand.name) private readonly brandModel: Model<Brand>,
+    // #6398 Part 7c: the waiting-row read, the go-live write and the brand
+    // read go through the catalogue port.
+    private readonly catalogue: AffiliateCataloguePort,
     private readonly programmeRules: ProgrammeRulesService,
     private readonly adminActivity: AdminActivityService,
   ) {}
@@ -154,12 +130,9 @@ export class ProgrammeAutoLiveService {
   ): Promise<void> {
     const feed = feedById(feedRows);
     if (feed.size === 0) return;
-    const rows = (await this.offerModel
-      .find({ ...WAITING_ROW, offer_id: { $in: [...feed.keys()] } } as never)
-      .select(CANDIDATE_FIELDS)
-      .sort({ _id: 1 })
-      .lean()
-      .exec()) as unknown as Candidate[];
+    const rows = await this.catalogue.findWaitingInvolveProgrammes([
+      ...feed.keys(),
+    ]);
     report.candidates = rows.length;
     if (rows.length === 0) return;
     const brands = await this.loadBrands(rows);
@@ -200,17 +173,13 @@ export class ProgrammeAutoLiveService {
    * reason when the write did not land; null when it did. Never throws.
    */
   private async applyLive(
-    row: Candidate,
+    row: AutoLiveCandidateRow,
     offerId: number,
     gate: { viaPartnerTerms: boolean; statusCarried: boolean },
   ): Promise<string | null> {
     let matched = false;
     try {
-      const result = await this.offerModel.updateOne(
-        { _id: row._id, ...WAITING_ROW } as never,
-        { $set: { status: 'approved', disabled: false } },
-      );
-      matched = (result?.matchedCount ?? 0) > 0;
+      matched = await this.catalogue.takeWaitingProgrammeLive(row._id);
     } catch (error) {
       this.logger.warn(
         `Programme auto-live could not take ${offerId} live: ${errorMessage(error)}`,
@@ -244,7 +213,7 @@ export class ProgrammeAutoLiveService {
 
   /** The first failing check's reason, or null when the row passes every check. */
   private async check(
-    row: Candidate,
+    row: AutoLiveCandidateRow,
     feedRow: Record<string, unknown> | undefined,
     brands: ReadonlyMap<string, BrandLogoRow>,
   ): Promise<{
@@ -308,7 +277,7 @@ export class ProgrammeAutoLiveService {
 
   /** One batched read of the candidates' brands, with no query when none has an id. */
   private async loadBrands(
-    rows: readonly Candidate[],
+    rows: readonly AutoLiveCandidateRow[],
   ): Promise<ReadonlyMap<string, BrandLogoRow>> {
     const brands = new Map<string, BrandLogoRow>();
     const ids = [
@@ -319,11 +288,7 @@ export class ProgrammeAutoLiveService {
       ),
     ];
     if (ids.length === 0) return brands;
-    const found = (await this.brandModel
-      .find({ _id: { $in: ids } } as never)
-      .select(BRAND_LOGO_FIELDS)
-      .lean()
-      .exec()) as unknown as BrandLogoRow[];
+    const found = await this.catalogue.findBrandLogos(ids);
     for (const brand of found) brands.set(String(brand._id), brand);
     return brands;
   }

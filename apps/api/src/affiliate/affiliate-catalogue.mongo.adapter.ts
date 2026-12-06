@@ -3,6 +3,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import type { ClientSession, Model, QueryFilter, Types } from 'mongoose';
 
 import type { AdminV2MaxCapCurrency } from '@gogocash/contracts';
+import { Brand, type BrandMainLink } from 'src/brand/schemas/brand.schema';
 import {
   BRAND_MINT_CIRCUIT_COOLDOWN_MS,
   BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD,
@@ -21,8 +22,11 @@ import {
 
 import {
   AffiliateCataloguePort,
+  type AutoLiveCandidateRow,
   type AutoReturnCandidateRow,
   type AutoReturnStampRow,
+  type BackupLinkRow,
+  type BrandLogoRow,
   type CapCurrencyProgramRow,
   type CatalogueSweepRow,
   type HeldCurrencyMark,
@@ -84,6 +88,34 @@ const MINT_TARGET_PROJECTION =
 const AUTO_RETURN_CANDIDATE_PROJECTION =
   '_id source offer_id offer_name offer_name_display tracking_link cashback_allowed commission_store product_type partner_hidden_reason partner_hidden_was_live consecutive_mint_failures mint_circuit_last_failure_at';
 
+/** #6398 Part 7c: the fields the backup partner reads from the primary row. */
+const BACKUP_PRIMARY_PROJECTION =
+  '_id brand_id source countries countries_iso is_global tracking_link provider_offer_id';
+
+/** The fields the backup partner reads from each candidate. */
+const BACKUP_CANDIDATE_PROJECTION =
+  '_id source offer_id merchant_id offer_name countries countries_iso is_global';
+
+/**
+ * A waiting Involve programme, as the sync made it and never reviewed by a
+ * person. `null` matches a missing `reviewed_at`.
+ */
+const WAITING_ROW = {
+  source: 'involve',
+  sync_mode: 'managed',
+  status: 'pending_review',
+  disabled: true,
+  reviewed_at: null,
+} as const;
+
+/** The fields the auto-live reads from each waiting programme. */
+const AUTO_LIVE_CANDIDATE_PROJECTION =
+  '_id source offer_id brand_id cashback_allowed partner_availability tracking_link commission_store product_type';
+
+/** The brand fields the auto-live reads: the on switch, the logos, the banner. */
+const BRAND_LOGO_PROJECTION =
+  '_id disabled logo logo_asset logo_circle logo_circle_asset banner banner_asset';
+
 /** The rows of `network` that are on, approved and allow cashback. */
 function liveRowFilter(network: AutoReturnNetwork) {
   return {
@@ -137,13 +169,29 @@ function matched(
  * ones `catalogue-visibility.ts` and `cap-currency-guard.ts` sent before the
  * move: the same filters, projections, updates, options and order. Part 7b
  * adds the six of `affiliate-tracking.service.ts` (the mint target) and
- * `catalogue-auto-return.service.ts`, sent as before, `.exec()` included. Each is
+ * `catalogue-auto-return.service.ts`, sent as before, `.exec()` included, and
+ * Part 7c the four of `backup-partner.ts` (their `maxTimeMS` as the caller
+ * gives it) and the three of `programme-auto-live.service.ts`. Each is
  * made on the injected model itself, looked up when it runs, so a spec's spy
  * on the model sees it and the call-sites scan counts it. A store error is
  * rethrown as the driver raised it.
  */
 @Injectable()
 export class MongoAffiliateCatalogueAdapter extends AffiliateCataloguePort {
+  /**
+   * #6398 Part 7c: the Brand model, for the backup partner's main-link read
+   * and the auto-live's logo read. Property-injected rather than added to
+   * the constructor because the constructor's two tokens are load-bearing:
+   * about seventy specs build the adapter positionally, and the DI specs of
+   * the four modules that list it (one founder-locked) pin Offer at index 0
+   * and PartnerFeedBaseline at index 1. Not @Optional(): every module that
+   * lists AFFILIATE_CATALOGUE_PORT_PROVIDER registers Brand, so a missing
+   * registration fails boot. A spec that builds the adapter itself and
+   * reads a brand sets it.
+   */
+  @InjectModel(Brand.name)
+  private readonly brands!: Model<Brand>;
+
   constructor(
     @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
     @InjectModel(PartnerFeedBaseline.name)
@@ -485,12 +533,119 @@ export class MongoAffiliateCatalogueAdapter extends AffiliateCataloguePort {
       .lean()
       .exec()) as unknown as AutoReturnStampRow | null;
   }
+
+  async findBackupPrimary(input: {
+    source: string;
+    offerId: number;
+    merchantId: number;
+    maxTimeMs: number;
+  }): Promise<BackupLinkRow | null> {
+    const sourceFilter: Record<string, unknown> =
+      input.source === 'involve'
+        ? { $or: [{ source: 'involve' }, { source: { $exists: false } }] }
+        : { source: input.source };
+    return (await this.offerModel
+      .findOne({
+        ...sourceFilter,
+        offer_id: input.offerId,
+        merchant_id: input.merchantId,
+      })
+      .select(BACKUP_PRIMARY_PROJECTION)
+      .maxTimeMS(input.maxTimeMs)
+      .lean()) as BackupLinkRow | null;
+  }
+
+  async anyRowRefusesCashback(input: {
+    source: string;
+    programmeIds: readonly number[];
+    maxTimeMs: number;
+  }): Promise<boolean> {
+    const flagged = await this.offerModel
+      .exists({
+        source: {
+          $in: input.source === 'involve' ? ['involve', null] : [input.source],
+        },
+        cashback_allowed: false,
+        $or: input.programmeIds.flatMap((id) => [
+          { offer_id: id },
+          { provider_offer_id: id },
+        ]),
+      } as QueryFilter<Offer>)
+      .maxTimeMS(input.maxTimeMs);
+    return flagged !== null;
+  }
+
+  async findBackupCandidates(input: {
+    brandId: Types.ObjectId;
+    excludeId: Types.ObjectId;
+    sources: readonly string[];
+    limit: number;
+    maxTimeMs: number;
+  }): Promise<BackupLinkRow[]> {
+    const sources = [...input.sources];
+    // A row stored without a source is Involve's: it is a candidate only
+    // when Involve is one of the sources asked for.
+    const candidateSource: Record<string, unknown> = sources.includes('involve')
+      ? {
+          $or: [{ source: { $in: sources } }, { source: { $exists: false } }],
+        }
+      : { source: { $in: sources } };
+    return (await this.offerModel
+      .find({
+        brand_id: input.brandId,
+        _id: { $ne: input.excludeId },
+        ...candidateSource,
+        ...ACTIVE_OFFER_FILTER,
+      })
+      .select(BACKUP_CANDIDATE_PROJECTION)
+      .limit(input.limit)
+      .maxTimeMS(input.maxTimeMs)
+      .lean()) as BackupLinkRow[];
+  }
+
+  async findBrandMainLinks(
+    brandId: Types.ObjectId,
+    maxTimeMs: number,
+  ): Promise<{ _id?: unknown; main_links?: BrandMainLink[] } | null> {
+    return (await this.brands
+      .findById(brandId)
+      .select('main_links')
+      .maxTimeMS(maxTimeMs)
+      .lean()) as { _id?: unknown; main_links?: BrandMainLink[] } | null;
+  }
+
+  async findWaitingInvolveProgrammes(
+    offerIds: readonly number[],
+  ): Promise<AutoLiveCandidateRow[]> {
+    return (await this.offerModel
+      .find({ ...WAITING_ROW, offer_id: { $in: [...offerIds] } } as never)
+      .select(AUTO_LIVE_CANDIDATE_PROJECTION)
+      .sort({ _id: 1 })
+      .lean()
+      .exec()) as unknown as AutoLiveCandidateRow[];
+  }
+
+  async takeWaitingProgrammeLive(id: Types.ObjectId): Promise<boolean> {
+    return matched(
+      await this.offerModel.updateOne({ _id: id, ...WAITING_ROW } as never, {
+        $set: { status: 'approved', disabled: false },
+      }),
+    );
+  }
+
+  async findBrandLogos(ids: readonly string[]): Promise<BrandLogoRow[]> {
+    return (await this.brands
+      .find({ _id: { $in: [...ids] } } as never)
+      .select(BRAND_LOGO_PROJECTION)
+      .lean()
+      .exec()) as unknown as BrandLogoRow[];
+  }
 }
 
 /**
  * The catalogue port on MongoDB. InvolveModule, OptimiseModule,
  * AccesstradeModule and AffiliateModule each list it; each registers the
- * Offer and PartnerFeedBaseline models it injects.
+ * Offer, PartnerFeedBaseline and Brand models it injects.
  */
 export const AFFILIATE_CATALOGUE_PORT_PROVIDER: Provider = {
   provide: AffiliateCataloguePort,

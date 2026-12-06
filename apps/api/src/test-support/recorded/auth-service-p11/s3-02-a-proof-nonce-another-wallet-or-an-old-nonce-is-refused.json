@@ -1,0 +1,204 @@
+{
+  "call": {
+    "site": "S3",
+    "member": "M_LINKER",
+    "calls": [
+      "a proof nonce for this member and wallet",
+      "a nonce for another wallet",
+      "a nonce stored 300001 ms ago",
+      "a nonce stored exactly 300000 ms ago"
+    ]
+  },
+  "output": {
+    "proofNonce": {
+      "refused": {
+        "class": "UnauthorizedException",
+        "status": 401,
+        "response": {
+          "message": "Your wallet sign-in request expired.",
+          "error": "Unauthorized",
+          "statusCode": 401
+        }
+      }
+    },
+    "otherWallet": {
+      "refused": {
+        "class": "UnauthorizedException",
+        "status": 401,
+        "response": {
+          "message": "Your wallet sign-in request expired.",
+          "error": "Unauthorized",
+          "statusCode": 401
+        }
+      }
+    },
+    "tooOld": {
+      "refused": {
+        "class": "UnauthorizedException",
+        "status": 401,
+        "response": {
+          "message": "Your wallet sign-in request expired.",
+          "error": "Unauthorized",
+          "statusCode": 401
+        }
+      }
+    },
+    "atTheBoundary": {
+      "answer": {
+        "already_linked": false,
+        "linked": true,
+        "is_primary_sign_in": false,
+        "can_unlink": true
+      }
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "findAndModify",
+          "body": {
+            "findAndModify": "siwenonces",
+            "query": {
+              "nonce": "p11nonceS302a",
+              "address": "0x9ff94f0c8ab9727cdf75b9781bb3c822dd51b4bd",
+              "createdAt": {
+                "$gte": {
+                  "$date": {
+                    "$numberLong": "1907643300000"
+                  }
+                }
+              },
+              "purpose": {
+                "$exists": false
+              }
+            },
+            "remove": true,
+            "new": false,
+            "upsert": false
+          }
+        },
+        {
+          "command": "findAndModify",
+          "body": {
+            "findAndModify": "siwenonces",
+            "query": {
+              "nonce": "p11nonceS302b",
+              "address": "0x9ff94f0c8ab9727cdf75b9781bb3c822dd51b4bd",
+              "createdAt": {
+                "$gte": {
+                  "$date": {
+                    "$numberLong": "1907643300000"
+                  }
+                }
+              },
+              "purpose": {
+                "$exists": false
+              }
+            },
+            "remove": true,
+            "new": false,
+            "upsert": false
+          }
+        },
+        {
+          "command": "findAndModify",
+          "body": {
+            "findAndModify": "siwenonces",
+            "query": {
+              "nonce": "p11nonceS302c",
+              "address": "0x9ff94f0c8ab9727cdf75b9781bb3c822dd51b4bd",
+              "createdAt": {
+                "$gte": {
+                  "$date": {
+                    "$numberLong": "1907643300000"
+                  }
+                }
+              },
+              "purpose": {
+                "$exists": false
+              }
+            },
+            "remove": true,
+            "new": false,
+            "upsert": false
+          }
+        },
+        {
+          "command": "findAndModify",
+          "body": {
+            "findAndModify": "siwenonces",
+            "query": {
+              "nonce": "p11nonceS302d",
+              "address": "0x9ff94f0c8ab9727cdf75b9781bb3c822dd51b4bd",
+              "createdAt": {
+                "$gte": {
+                  "$date": {
+                    "$numberLong": "1907643300000"
+                  }
+                }
+              },
+              "purpose": {
+                "$exists": false
+              }
+            },
+            "remove": true,
+            "new": false,
+            "upsert": false
+          }
+        }
+      ],
+      "rows": [
+        {
+          "collection": "users",
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "639911000000000000000003"
+            },
+            "address": "0x9ff94f0c8ab9727cdf75b9781bb3c822dd51b4bd",
+            "createdAt": {
+              "$date": {
+                "$numberLong": "1906520400000"
+              }
+            },
+            "email": "linker@example.com",
+            "email_verified": true,
+            "id_firebase": "fixture-uid-linker",
+            "provider": "google.com",
+            "updatedAt": {
+              "$date": {
+                "$numberLong": "1907643600000"
+              }
+            }
+          }
+        },
+        {
+          "collection": "siwenonces",
+          "op": "deleted",
+          "row": {
+            "__v": {
+              "$numberInt": "0"
+            },
+            "_id": {
+              "$oid": "63991100000000000000042d"
+            },
+            "address": "0x9ff94f0c8ab9727cdf75b9781bb3c822dd51b4bd",
+            "createdAt": {
+              "$date": {
+                "$numberLong": "1907643300000"
+              }
+            },
+            "nonce": "p11nonceS302d",
+            "updatedAt": {
+              "$date": {
+                "$numberLong": "1907643300000"
+              }
+            }
+          }
+        }
+      ],
+      "logs": []
+    }
+  }
+}

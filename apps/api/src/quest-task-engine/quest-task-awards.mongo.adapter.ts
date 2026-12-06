@@ -2,6 +2,7 @@ import { Injectable, Optional, type Provider } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { ClientSession, Model } from 'mongoose';
 
+import { MongoAdDoubleLedgerAdapter } from 'src/ads/ad-double-ledger.mongo.adapter';
 import { reverseQuestTaskAdDouble } from 'src/ads/ad-double-reversal';
 import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import { Brand } from 'src/brand/schemas/brand.schema';
@@ -285,9 +286,9 @@ export class MongoQuestTaskAwardsAdapter extends QuestTaskAwardsPort {
 
   async reverseAdDouble(awardIdentity: string, tx: AwardTx) {
     await reverseQuestTaskAdDouble({
-      pointModel: this.pointModel,
+      ledger: new MongoAdDoubleLedgerAdapter(this.pointModel as never),
       awardIdentity,
-      session: sessionOf(tx) as never,
+      tx,
     });
   }
 

@@ -1,0 +1,69 @@
+{
+  "call": {
+    "site": "H1",
+    "member": "M_HANDOFF_FULL",
+    "through": "mobileauthhandoffs_view",
+    "tag": "h104"
+  },
+  "output": {
+    "refused": {
+      "class": "MongoServerError",
+      "code": 166,
+      "message": "Namespace <db>.mobileauthhandoffs_view is a view, not a collection"
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "insert",
+          "body": {
+            "insert": "mobileauthhandoffs_view",
+            "documents": [
+              {
+                "code_hash": "<code-hash>",
+                "state_hash": "8cbbe0cd3ea9f01c444bd0e47788b2ff90ce9683028dc51917dd4b7597c553ed",
+                "code_challenge": "hJNg5se1ydrdcVMSCIDElMpg7upO9xWCg7dlhiM4Cp8",
+                "user_id": "639911000000000000000010",
+                "session": {
+                  "_id": "639911000000000000000010",
+                  "provider": "line",
+                  "email": "handoff@example.com",
+                  "username": "Fixture hand-off",
+                  "region": "TH",
+                  "market": "TH",
+                  "mobile": "0800000111",
+                  "wallet": "0x00000000000000000000000000000000000000f2",
+                  "birthdate": "1990-01-02",
+                  "gender": "other",
+                  "id_telegram": "100000111",
+                  "avatar_url": "https://example.com/avatar.png",
+                  "membership_tier": "gold"
+                },
+                "_id": {
+                  "$oid": "<new-id-1>"
+                },
+                "createdAt": {
+                  "$date": {
+                    "$numberLong": "1907643600000"
+                  }
+                },
+                "updatedAt": {
+                  "$date": {
+                    "$numberLong": "1907643600000"
+                  }
+                },
+                "__v": {
+                  "$numberInt": "0"
+                }
+              }
+            ],
+            "ordered": true
+          }
+        }
+      ],
+      "rows": [],
+      "logs": []
+    }
+  }
+}

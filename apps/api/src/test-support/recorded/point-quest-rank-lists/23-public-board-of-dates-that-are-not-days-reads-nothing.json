@@ -1,0 +1,31 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/point/check-points/2026-11-01/2026-11-31"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "162",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a2-0jeAscNP0dbxzDjhB+1y6pQT2WY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Dates must be calendar days as YYYY-MM-DD",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/point/check-points/2026-11-01/2026-11-31"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "QuestProvisionalScoreReadService": [],
+    "convertToTHB": [],
+    "warnings": [],
+    "errors": [
+      "GET /point/check-points/2026-11-01/2026-11-31 -> 400: Dates must be calendar days as YYYY-MM-DD"
+    ]
+  }
+}
