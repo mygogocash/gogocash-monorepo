@@ -87,12 +87,14 @@ describe("CountUp", () => {
     expect(frames).toHaveLength(0);
   });
 
-  it("a count cut short by a reload through a dash is not counted again", () => {
+  it("a count cut short by a reload through a dash is not counted again", async () => {
     const { container, rerender } = render(<CountUp value={10} />);
     tick(0);
     tick(100);
     expect(container.querySelector('[aria-hidden="true"]')).not.toBeNull();
     rerender(<CountUp value="—" />);
+    // A reload answers in a later task, never in the one that drew the dash.
+    await act(async () => {});
     rerender(<CountUp value={10} />);
     expect(container.innerHTML).toBe("10");
     tick(200);
@@ -191,6 +193,39 @@ describe("CountUp", () => {
         .catch(() => {});
     });
     expect(container.innerHTML).toBe("320");
+  });
+
+  it("a count cut short before its first frame is not counted again after a reload", async () => {
+    const { container, rerender } = render(<CountUp value={10} />);
+    expect(container.querySelector('[aria-hidden="true"]')).not.toBeNull();
+    rerender(<CountUp value="—" />);
+    await act(async () => {});
+    rerender(<CountUp value={10} />);
+    expect(container.innerHTML).toBe("10");
+  });
+
+  it("a write that stops the count before its first frame still uses up the one count", () => {
+    const client = makeQueryClient();
+    const mutating = vi.spyOn(client, "isMutating").mockReturnValue(0);
+    const view = (value: number | string) => (
+      <QueryClientProvider client={client}>
+        <CountUp value={value} />
+      </QueryClientProvider>
+    );
+    const { container, rerender } = render(view(500));
+    mutating.mockReturnValue(1);
+    act(() => {
+      client
+        .getMutationCache()
+        .build(client, {})
+        .execute(undefined)
+        .catch(() => {});
+    });
+    expect(container.innerHTML).toBe("500");
+    mutating.mockReturnValue(0);
+    rerender(view("—"));
+    rerender(view(500));
+    expect(container.innerHTML).toBe("500");
   });
 
   it("draws anything that is not a plain number as it is", () => {
