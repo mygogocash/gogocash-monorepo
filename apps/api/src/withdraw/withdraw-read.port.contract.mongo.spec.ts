@@ -110,6 +110,22 @@ const DRIVER_METADATA = new Set([
   'readConcern',
 ]);
 
+/**
+ * Every option a captured command carries besides its name, its body and the
+ * driver's own metadata: a sort, a projection, a time limit, `allowDiskUse`
+ * and the rest all show here.
+ */
+const optionsOf = (
+  command: Record<string, unknown>,
+  name: string,
+  body: string,
+): Record<string, unknown> =>
+  Object.fromEntries(
+    Object.entries(command).filter(
+      ([key]) => key !== name && key !== body && !DRIVER_METADATA.has(key),
+    ),
+  );
+
 const SCHEMAS: Record<WithdrawReadStoreKind, [string, Schema]> = {
   users: [User.name, UserSchema],
   feeRates: [FeeRate.name, FeeRateSchema],
@@ -275,12 +291,23 @@ describeLocalMongo(
           );
           expect(expected).toContain('"$switch"');
 
+          // The options too, as the base wire case reads them: an aggregate
+          // on main asks for a cursor and nothing else, so an option the
+          // adapter adds only while the cap date is set (`allowDiskUse`, a
+          // time limit, a collation) shows here.
           expect(
             commands.map((command) => ({
               command: `aggregate ${String(command.aggregate)}`,
+              options: optionsOf(command, 'aggregate', 'pipeline'),
               query: EJSON.stringify(command.pipeline),
             })),
-          ).toEqual([{ command: 'aggregate conversions', query: expected }]);
+          ).toEqual([
+            {
+              command: 'aggregate conversions',
+              options: { cursor: {} },
+              query: expected,
+            },
+          ]);
         } finally {
           if (saved === undefined)
             delete process.env.UPSIZE_MAX_CAP_ENFORCE_FROM;
@@ -309,14 +336,7 @@ describeLocalMongo(
           const body = name === 'find' ? 'filter' : 'pipeline';
           return {
             command: `${name} ${String(command[name])}`,
-            // Every option the command carries: a sort, a projection, a time
-            // limit, `allowDiskUse` and the rest all show here.
-            options: Object.fromEntries(
-              Object.entries(command).filter(
-                ([key]) =>
-                  key !== name && key !== body && !DRIVER_METADATA.has(key),
-              ),
-            ),
+            options: optionsOf(command, name, body),
             query: EJSON.stringify(command[body]),
           };
         });
