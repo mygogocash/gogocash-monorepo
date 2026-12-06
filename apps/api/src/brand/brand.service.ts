@@ -154,6 +154,7 @@ import { BrandWritePort, type StoredBrandRow } from './brand-write.port';
 import {
   BrandRoutesPort,
   type NewProgramRow,
+  type ProgramOfBrandRef,
   type StoredProgramRow,
 } from './brand-routes.port';
 import { mongoTokenFor } from 'src/data-access/transaction.mongo.adapter';
@@ -1691,12 +1692,11 @@ export class BrandService {
     integrationId: Types.ObjectId,
     dto: UpdateAffiliateIntegrationDto,
   ): Promise<void> {
-    const current = await this.offerModel
-      .findOne({ _id: integrationId, brand_id: brandId })
-      .select(
-        'status disabled cashback_allowed commission_store product_type partner_availability source tracking_link',
-      )
-      .lean();
+    // #6464 Part 11: the go-live state is read through the routes port.
+    const current = await this.brandRoutes.findProgramGoLiveState(
+      brandId,
+      integrationId,
+    );
     if (!current)
       throw new NotFoundException('Affiliate integration not found.');
     const approves =
@@ -1808,19 +1808,15 @@ export class BrandService {
    * answer.
    */
   private async checkMemberRateCeiling(input: {
-    filter: Record<string, unknown>;
+    /** #6464 Part 11: the program, read through the routes port. */
+    program: ProgramOfBrandRef;
     patch: Record<string, unknown>;
     feePercent: number;
     mode: MemberRateRefuseMode;
     offerId: string;
     path: MemberRateSavePath;
   }): Promise<boolean> {
-    const stored = await this.offerModel
-      .findOne(input.filter)
-      .select(
-        'source offer_id commission_store commissions product_type upsize_special_commission upsize_product_types',
-      )
-      .lean();
+    const stored = await this.brandRoutes.findProgramMemberRates(input.program);
     if (!stored) return false;
     return enforceMemberRateCeiling({
       mode: input.mode,
@@ -1843,7 +1839,7 @@ export class BrandService {
     dto: CreateAffiliateIntegrationDto,
     countries: string[],
     session?: ClientSession,
-  ): Promise<{ brand: BrandLean; integration: OfferDocument }> {
+  ): Promise<{ brand: BrandLean; integration: StoredProgramRow }> {
     if (!dto.tracking_link) {
       throw new BadRequestException(
         'Impact integrations require a tracking_link.',
@@ -1863,71 +1859,65 @@ export class BrandService {
       );
     }
 
-    let existingQuery = this.offerModel.findOne({
-      brand_id: brandId,
-      source: 'impact',
-      $or: [
-        { tracking_link: trackingLink },
-        { provider_external_id: String(campaignId) },
-        { offer_id: campaignId },
-      ],
-    });
-    if (session) existingQuery = existingQuery.session(session);
-    const existing = await existingQuery;
+    // #6464 Part 11: the read and the create go through the routes port, in
+    // the caller's run when it has a session.
+    const tx = this.routeWriteTx(session);
+    const existing = await this.brandRoutes.findImpactProgramForLink(
+      brandId,
+      { trackingLink, campaignId },
+      tx,
+    );
     if (existing) {
       return { brand, integration: existing };
     }
 
     const ownerId = new Types.ObjectId();
-    const created = await this.offerModel.create(
-      [
-        {
-          _id: ownerId,
-          offer_id: campaignId,
-          merchant_id: campaignId,
-          provider_external_id: String(campaignId),
-          offer_name: brand.brand_name,
-          offer_name_display: brand.brand_name,
-          partner_display_name: brand.brand_name,
-          description: brand.description ?? '',
-          ...(brand.logo ? { logo: brand.logo } : {}),
-          ...(brand.logo_circle ? { logo_circle: brand.logo_circle } : {}),
-          ...(brand.banner ? { banner: brand.banner } : {}),
-          preview_url: trackingLink,
-          currency: dto.currency?.trim().toUpperCase() || 'USD',
-          lookup_value: `${lookupStemFromBrand({ brandName: brand.brand_name, brandSlug: brand.brand_slug })}_impact_${campaignId}`,
-          validation_terms: 0,
-          payment_terms: 0,
-          datetime_updated: new Date(),
-          datetime_created: new Date(),
-          marketplace_store_offer: false,
-          categories: (brand.categories ?? []).join(', '),
-          countries: countries.join(', '),
-          countries_iso: countriesToIso2Tokens(countries.join(', ')),
-          commissions: [],
-          special_commissions: [],
-          tracking_link: trackingLink,
-          commission_tracking: 'impact',
-          tracking_type: 'link',
-          directory_page: trackingLink,
-          disabled: true,
-          commission_store: dto.commission_store ?? 0,
-          max_cap: dto.max_cap ?? 0,
-          product_type: [],
-          source: 'impact',
-          sync_mode: 'manual',
-          affiliate_network_id: 'impact',
-          status: 'pending_review',
-          partner_availability: 'available',
-          partner_last_sync_state: 'never',
-          brand_id: brandId,
-          is_global: Boolean(brand.is_global),
-          default_country: brand.default_country,
-        } as unknown as Offer,
-      ],
-      session ? { session } : {},
+    const integration = await this.brandRoutes.createProgram(
+      {
+        _id: ownerId,
+        offer_id: campaignId,
+        merchant_id: campaignId,
+        provider_external_id: String(campaignId),
+        offer_name: brand.brand_name,
+        offer_name_display: brand.brand_name,
+        partner_display_name: brand.brand_name,
+        description: brand.description ?? '',
+        ...(brand.logo ? { logo: brand.logo } : {}),
+        ...(brand.logo_circle ? { logo_circle: brand.logo_circle } : {}),
+        ...(brand.banner ? { banner: brand.banner } : {}),
+        preview_url: trackingLink,
+        currency: dto.currency?.trim().toUpperCase() || 'USD',
+        lookup_value: `${lookupStemFromBrand({ brandName: brand.brand_name, brandSlug: brand.brand_slug })}_impact_${campaignId}`,
+        validation_terms: 0,
+        payment_terms: 0,
+        datetime_updated: new Date(),
+        datetime_created: new Date(),
+        marketplace_store_offer: false,
+        categories: (brand.categories ?? []).join(', '),
+        countries: countries.join(', '),
+        countries_iso: countriesToIso2Tokens(countries.join(', ')),
+        commissions: [],
+        special_commissions: [],
+        tracking_link: trackingLink,
+        commission_tracking: 'impact',
+        tracking_type: 'link',
+        directory_page: trackingLink,
+        disabled: true,
+        commission_store: dto.commission_store ?? 0,
+        max_cap: dto.max_cap ?? 0,
+        product_type: [],
+        source: 'impact',
+        sync_mode: 'manual',
+        affiliate_network_id: 'impact',
+        status: 'pending_review',
+        partner_availability: 'available',
+        partner_last_sync_state: 'never',
+        brand_id: brandId,
+        is_global: Boolean(brand.is_global),
+        default_country: brand.default_country,
+      } as unknown as NewProgramRow,
+      tx,
     );
-    const integration = created[0]!;
     await this.writeRoutesInSession(
       brandId,
       integration._id,
@@ -2046,9 +2036,9 @@ export class BrandService {
           }
           if (memberRateFee !== undefined && 'commission_store' in patch) {
             await this.checkMemberRateCeiling({
-              filter: {
-                _id: requireObjectId(integrationId, 'integration id'),
-                brand_id: requireObjectId(row.brand_id, 'brand id'),
+              program: {
+                programId: requireObjectId(integrationId, 'integration id'),
+                brandId: requireObjectId(row.brand_id, 'brand id'),
                 source: 'impact',
               },
               patch,
@@ -2704,7 +2694,7 @@ export class BrandService {
     const memberRateWouldRefuse =
       memberRateFee !== undefined && memberRateRefuse !== 'off'
         ? await this.checkMemberRateCeiling({
-            filter: { _id: integrationId, brand_id: brandId },
+            program: { programId: integrationId, brandId },
             patch: { commission_store: dto.commission_store },
             feePercent: memberRateFee,
             mode: memberRateRefuse,

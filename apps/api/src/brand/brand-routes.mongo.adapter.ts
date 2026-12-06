@@ -18,10 +18,14 @@ import {
   type BrandRouteSettings,
   BrandRoutesPort,
   type EnabledRouteCountryRow,
+  type ImpactLinkRef,
   type LiveProgramCountriesRow,
   type NewProgramRow,
   type ProgramClaim,
   type ProgramCountriesMirror,
+  type ProgramGoLiveRow,
+  type ProgramMemberRatesRow,
+  type ProgramOfBrandRef,
   type ProgramRestore,
   type StoredBrandRouteRow,
   type LiveBrandRow,
@@ -64,7 +68,7 @@ function sessionOption(tx: TransactionToken | null) {
 }
 
 /**
- * `BrandRoutesPort` on MongoDB (#6464 Parts 8, 9 and 10). Each method sends the
+ * `BrandRoutesPort` on MongoDB (#6464 Parts 8 to 11). Each method sends the
  * Mongoose call `BrandService` made before the move, and nothing else:
  *
  * - the integration check of `upsertRoute` is `offerModel.findOne({ _id,
@@ -125,6 +129,23 @@ function sessionOption(tx: TransactionToken | null) {
  *   brandId] } }, { $set: { updatedAt } }, { session } or undefined)` for
  *   each duplicate. `involve-duplicate.ts` keeps the filter
  *   (`involveDuplicateFilter`) and the decision (`rowsSplitFromDuplicateOf`).
+ *
+ * #6464 Part 11 adds the Attach helpers' reads, each as the service sent it:
+ *
+ * - the go-live state is `offerModel.findOne({ _id, brand_id }).select('status
+ *   disabled cashback_allowed commission_store product_type
+ *   partner_availability source tracking_link').lean()`, outside any run;
+ * - the member rates are `offerModel.findOne({ _id, brand_id, source? })
+ *   .select('source offer_id commission_store commissions product_type
+ *   upsize_special_commission upsize_product_types').lean()`, outside any
+ *   run;
+ * - the Impact program a pasted link already has is `offerModel.findOne({
+ *   brand_id, source: 'impact', $or: [{ tracking_link }, {
+ *   provider_external_id }, { offer_id }] })[.session(session)]`, awaited
+ *   hydrated (not lean) and answered as its `toObject()`, which is what the
+ *   service projected before (`projectIntegrationMutationResponse`), schema
+ *   defaults included. The new Impact program is stored through
+ *   `createProgram`.
  *
  * `session` is in the options (or `.session()` is chained) only when a
  * token is given, as the service spread `...(session ? { session } : {})`
@@ -396,6 +417,52 @@ export class MongoBrandRoutesAdapter extends BrandRoutesPort {
       if (res.matchedCount !== 1) return false;
     }
     return true;
+  }
+
+  async findProgramGoLiveState(
+    brandId: Types.ObjectId,
+    programId: Types.ObjectId,
+  ): Promise<ProgramGoLiveRow | null> {
+    return (await this.offerModel
+      .findOne({ _id: programId, brand_id: brandId })
+      .select(
+        'status disabled cashback_allowed commission_store product_type partner_availability source tracking_link',
+      )
+      .lean()) as ProgramGoLiveRow | null;
+  }
+
+  async findProgramMemberRates(
+    ref: ProgramOfBrandRef,
+  ): Promise<ProgramMemberRatesRow | null> {
+    return (await this.offerModel
+      .findOne({
+        _id: ref.programId,
+        brand_id: ref.brandId,
+        ...(ref.source !== undefined ? { source: ref.source } : {}),
+      })
+      .select(
+        'source offer_id commission_store commissions product_type upsize_special_commission upsize_product_types',
+      )
+      .lean()) as ProgramMemberRatesRow | null;
+  }
+
+  async findImpactProgramForLink(
+    brandId: Types.ObjectId,
+    link: ImpactLinkRef,
+    tx: TransactionToken | null,
+  ): Promise<StoredProgramRow | null> {
+    let existingQuery = this.offerModel.findOne({
+      brand_id: brandId,
+      source: 'impact',
+      $or: [
+        { tracking_link: link.trackingLink },
+        { provider_external_id: String(link.campaignId) },
+        { offer_id: link.campaignId },
+      ],
+    });
+    if (tx) existingQuery = existingQuery.session(mongoSessionOf(tx));
+    const existing = await existingQuery;
+    return existing ? plainRow<StoredProgramRow>(existing) : null;
   }
 }
 

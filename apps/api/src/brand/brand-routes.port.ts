@@ -22,7 +22,11 @@ import type { Brand } from './schemas/brand.schema';
  * candidate for the brand, the put-back after a split Involve campaign, and
  * the Involve duplicate read and hold (#5549), which the helpers of
  * `admin/brand-grouping/involve-duplicate.ts` sent with the service's offer
- * model before.
+ * model before. #6464 Part 11 adds the Attach helpers' reads: the program's
+ * go-live state (`assertIntegrationGoLiveAnswered`), its stored member rates
+ * (`checkMemberRateCeiling`) and the Impact program a pasted click URL
+ * already has (`attachImpactTrackingLinkInSession`, whose new Impact program
+ * is stored through `createProgram`).
  * `MongoBrandRoutesAdapter` is the MongoDB side; every adapter runs
  * `brand-routes.port.contract.ts`.
  *
@@ -131,6 +135,62 @@ export type ProgramClaim = {
 export type ProgramRestore = {
   set: Record<string, unknown>;
   unset: readonly string[];
+};
+
+/**
+ * A program's go-live state as the go-live check reads it (#6464 Part 11):
+ * its id and those of these fields it has stored, each value as stored.
+ */
+export type ProgramGoLiveRow = {
+  _id: Types.ObjectId;
+} & Partial<
+  Pick<
+    Offer,
+    | 'status'
+    | 'disabled'
+    | 'cashback_allowed'
+    | 'commission_store'
+    | 'product_type'
+    | 'partner_availability'
+    | 'source'
+    | 'tracking_link'
+  >
+>;
+
+/**
+ * A program's stored member rates as the member-rate ceiling reads them
+ * (#6464 Part 11): its id and those of these fields it has stored, each
+ * value as stored.
+ */
+export type ProgramMemberRatesRow = {
+  _id: Types.ObjectId;
+} & Partial<
+  Pick<
+    Offer,
+    | 'source'
+    | 'offer_id'
+    | 'commission_store'
+    | 'commissions'
+    | 'product_type'
+    | 'upsize_special_commission'
+    | 'upsize_product_types'
+  >
+>;
+
+/** Which program the member-rate ceiling reads (#6464 Part 11). */
+export type ProgramOfBrandRef = {
+  programId: Types.ObjectId;
+  brandId: Types.ObjectId;
+  /** When given, the program must have this source as well (the bulk import's `impact`). */
+  source?: Offer['source'];
+};
+
+/** What an Impact click URL names (#6464 Part 11): the link as pasted and its campaign. */
+export type ImpactLinkRef = {
+  /** The tracking link as `assertSafeTrackingLink` gave it back. */
+  trackingLink: string;
+  /** The campaign (program) id parsed from the click path. */
+  campaignId: number;
 };
 
 export abstract class BrandRoutesPort {
@@ -329,4 +389,45 @@ export abstract class BrandRoutesPort {
     brandId: Types.ObjectId,
     tx: TransactionToken | null,
   ): Promise<boolean>;
+
+  /**
+   * #6464 Part 11: the program with this id when it belongs to this brand,
+   * with its go-live state only (`_id`, `status`, `disabled`,
+   * `cashback_allowed`, `commission_store`, `product_type`,
+   * `partner_availability`, `source` and `tracking_link`, those it has; no
+   * other field). Null for a program of another brand and an id no program
+   * has. Read outside any run.
+   */
+  abstract findProgramGoLiveState(
+    brandId: Types.ObjectId,
+    programId: Types.ObjectId,
+  ): Promise<ProgramGoLiveRow | null>;
+
+  /**
+   * #6464 Part 11: the program `ref` names (its id, in its brand, and with
+   * its source when `ref.source` is given), with its stored member rates
+   * only (`_id`, `source`, `offer_id`, `commission_store`, `commissions`,
+   * `product_type`, `upsize_special_commission` and `upsize_product_types`,
+   * those it has; no other field). Null when no program matches. Read
+   * outside any run.
+   */
+  abstract findProgramMemberRates(
+    ref: ProgramOfBrandRef,
+  ): Promise<ProgramMemberRatesRow | null>;
+
+  /**
+   * #6464 Part 11: an Impact program of this brand that a pasted click URL
+   * already has: `source` `impact` and the same `tracking_link`, or the
+   * campaign as its `provider_external_id` (as a string) or its `offer_id`
+   * (as a number). Answered as the offer schema reads it (a plain row of
+   * every stored field, with the schema's defaults for fields it lacks).
+   * Null when none has. When several have, which one is answered is not
+   * promised. In the run when a token is given (it sees a program the run
+   * created); outside any run when null.
+   */
+  abstract findImpactProgramForLink(
+    brandId: Types.ObjectId,
+    link: ImpactLinkRef,
+    tx: TransactionToken | null,
+  ): Promise<StoredProgramRow | null>;
 }

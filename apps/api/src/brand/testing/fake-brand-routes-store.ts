@@ -26,8 +26,11 @@ import { BrandSchema } from '../schemas/brand.schema';
  *   `create([row], { session? })`, `findOneAndUpdate(filter, { $set },
  *   { returnDocument, runValidators, session? })`, `updateOne(filter,
  *   { $set?, $unset? }, { session }?)` and `find(filter).select(fields)
- *   [.session(s)].lean().exec()`. Any other option, filter operator or
- *   update operator is refused.
+ *   [.session(s)].lean().exec()`. #6464 Part 11 adds, on offers,
+ *   `findOne(filter).select(fields).lean()` (the go-live and member-rate
+ *   reads) and `findOne(filter)[.session(s)]` awaited as a hydrated
+ *   document (the Impact attach's read). Any other option, filter operator
+ *   or update operator is refused.
  * - **Filters as MongoDB reads them:** equality (a null matches a missing
  *   field too), `$ne`, `$nin`, `$in` (a null in the list matches a missing
  *   field), `$exists`, and a top-level `$or`.
@@ -236,6 +239,9 @@ const OFFER_FILTER = new Set([
   'cashback_allowed',
   'offer_id',
   'updatedAt',
+  // Part 11: the Impact attach's read of a program the pasted link already has.
+  'tracking_link',
+  'provider_external_id',
   '$or',
 ]);
 const OFFER_UPDATE = new Set(['$set']);
@@ -392,19 +398,56 @@ export function fakeBrandRoutesStores(): FakeBrandRoutesStores {
         );
       });
     },
+    /**
+     * `findOne(filter)[.select(fields)][.session(s)]`, then `.lean()`; or
+     * (Part 11, the Impact attach's own read) awaited with no select and no
+     * `.lean()`, answering a document hydrated with the offer schema, as
+     * Mongoose answers one.
+     */
     findOne(filter: Row) {
       calls.push({ model: 'Offer', method: 'findOne', args: [filter] });
       refuseUnknown('filter', Object.keys(filter), OFFER_FILTER);
-      return leanRead(
-        (method, args) => calls.push({ model: 'Offer', method, args }),
-        (session) => {
-          const row = view(session).offers.find((each) =>
-            matches(each, filter),
-          );
-          return row ? cloneRow(row) : null;
+      const log = (method: string, args: unknown[]) =>
+        calls.push({ model: 'Offer', method, args });
+      let fields: string | undefined;
+      let session: unknown;
+      const read = () => {
+        const row = view(session).offers.find((each) => matches(each, filter));
+        if (!row) return null;
+        return fields === undefined ? cloneRow(row) : project(row, fields);
+      };
+      const query = {
+        select(projection: string) {
+          log('select', [projection]);
+          fields = projection;
+          return query;
         },
-        true,
-      );
+        session(value: unknown) {
+          log('session', [value]);
+          session = value;
+          return query;
+        },
+        lean() {
+          log('lean', []);
+          return leanAnswer(async () => read());
+        },
+        then<A, B>(
+          onFulfilled?: (value: unknown) => A | PromiseLike<A>,
+          onRejected?: (reason: unknown) => B | PromiseLike<B>,
+        ) {
+          const run = async () => {
+            if (fields !== undefined) {
+              throw new Error(
+                'the fake brand routes store hydrates a whole offer only',
+              );
+            }
+            const row = read();
+            return row ? LocalOffer.hydrate(row) : null;
+          };
+          return run().then(onFulfilled, onRejected);
+        },
+      };
+      return query;
     },
     // Part 10: the attach's manual program, as `Model.create([row], options)`.
     create(docs: Row[], options: Row = {}) {
@@ -637,6 +680,8 @@ export function brokenBrandRoutesStores(): {
         leanAnswer(async () => {
           throw down();
         }),
+      // Part 11: a hydrated read, awaited with no `.lean()`.
+      then: failingThenable().then,
     };
     return query;
   };
