@@ -1,9 +1,9 @@
 {
-  "file": "withdraw/account-closure-payout.service.ts",
+  "file": "withdraw/account-closure-payout.mongo.adapter.ts",
   "module": "withdraw",
   "calls": 3,
   "inTransaction": 0,
-  "moved": false,
+  "moved": true,
   "locked": true,
   "models": [
     {

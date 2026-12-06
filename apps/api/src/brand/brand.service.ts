@@ -532,9 +532,10 @@ export class BrandService {
     // older hand-built constructions typed.
     private readonly brandWrite?: BrandWritePort,
     // #6464 Part 8: the route write path (the integration check of the
-    // route save, the route upserts and the brand's route mode). Required
-    // like the other ports; the `?` keeps older hand-built constructions
-    // typed.
+    // route save, the route upserts and the brand's route mode); Part 9
+    // adds the route coverage helpers (the legacy-coverage backfill and the
+    // offer's country mirror). Required like the other ports; the `?` keeps
+    // older hand-built constructions typed.
     private readonly brandRoutes?: BrandRoutesPort,
   ) {}
 
@@ -719,7 +720,8 @@ export class BrandService {
    * #6464 Part 8: a route write joins the caller's session-form transaction
    * (the integrity mutation) through a token for that session, and goes out
    * outside any transaction when there is none (the legacy branch), as the
-   * model calls spread `...(session ? { session } : {})`.
+   * model calls spread `...(session ? { session } : {})`. Part 9's route
+   * coverage reads take the same token, as they chained `.session(session)`.
    */
   private routeWriteTx(session?: ClientSession): TransactionToken | null {
     return session ? mongoTokenFor(session) : null;
@@ -3117,50 +3119,29 @@ export class BrandService {
     knownRouteMode: Brand['route_mode'] | undefined,
     session?: ClientSession,
   ): Promise<void> {
+    // #6464 Part 9: the reads and the coverage writes go through the routes
+    // port, in the caller's run when it has a session.
+    const tx = this.routeWriteTx(session);
     let routeMode = knownRouteMode;
     if (!routeMode) {
-      let brandQuery = this.brandModel.findById(brandId).select('route_mode');
-      if (session) brandQuery = brandQuery.session(session);
-      const brand = await brandQuery.lean();
+      const brand = await this.brandRoutes.findRouteModeOfBrand(brandId, tx);
       if (!brand) throw new NotFoundException('Brand not found.');
       routeMode = brand.route_mode;
     }
     if (routeMode === 'route-priority') return;
 
-    let variantsQuery = this.offerModel
-      .find({
-        brand_id: brandId,
-        disabled: false,
-        status: { $nin: ['pending_review', 'rejected'] },
-        partner_availability: { $ne: 'unavailable' },
-      })
-      .select('_id countries');
-    if (session) variantsQuery = variantsQuery.session(session);
-    const variants = await variantsQuery.lean();
+    const variants = await this.brandRoutes.listLiveProgramCountries(
+      brandId,
+      tx,
+    );
     for (const variant of variants) {
-      const integrationId = (variant as VariantLean)._id;
-      for (const country of legacyRouteCountries(
-        (variant as VariantLean).countries,
-      )) {
-        await this.brandRouteModel
-          .findOneAndUpdate(
-            { brand_id: brandId, integration_id: integrationId, country },
-            {
-              $setOnInsert: {
-                brand_id: brandId,
-                integration_id: integrationId,
-                country,
-                priority: LEGACY_ROUTE_PRIORITY,
-                enabled: true,
-              },
-            },
-            {
-              upsert: true,
-              returnDocument: 'after',
-              ...(session ? { session } : {}),
-            },
-          )
-          .exec();
+      const integrationId = variant._id;
+      for (const country of legacyRouteCountries(variant.countries)) {
+        await this.brandRoutes.addRouteIfMissing(
+          { brandId, programId: integrationId, country },
+          { priority: LEGACY_ROUTE_PRIORITY, enabled: true },
+          tx,
+        );
       }
     }
   }
@@ -3176,11 +3157,14 @@ export class BrandService {
     integrationId: Types.ObjectId,
     session?: ClientSession,
   ): Promise<void> {
-    let routesQuery = this.brandRouteModel
-      .find({ brand_id: brandId, integration_id: integrationId, enabled: true })
-      .select('country');
-    if (session) routesQuery = routesQuery.session(session);
-    const routes = await routesQuery.lean();
+    // #6464 Part 9: the enabled-route read and the mirror write go through
+    // the routes port, in the caller's run when it has a session.
+    const tx = this.routeWriteTx(session);
+    const routes = await this.brandRoutes.listEnabledRouteCountries(
+      brandId,
+      integrationId,
+      tx,
+    );
     const countries = [
       ...new Set(
         routes
@@ -3188,15 +3172,14 @@ export class BrandService {
           .filter(Boolean),
       ),
     ];
-    await this.offerModel.findOneAndUpdate(
-      { _id: integrationId, brand_id: brandId },
+    await this.brandRoutes.mirrorProgramCountries(
+      brandId,
+      integrationId,
       {
-        $set: {
-          countries: countries.join(', '),
-          countries_iso: countriesToIso2Tokens(countries.join(', ')),
-        },
+        countries: countries.join(', '),
+        countries_iso: countriesToIso2Tokens(countries.join(', ')),
       },
-      { returnDocument: 'after', ...(session ? { session } : {}) },
+      tx,
     );
   }
 
