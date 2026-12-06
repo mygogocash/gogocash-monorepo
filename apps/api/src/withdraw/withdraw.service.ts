@@ -86,7 +86,6 @@ import {
 } from './manual-stablecoin-registry';
 import { canonicalConversionStatus } from 'src/common/conversion-status';
 import { resolvePaidOnlyWithdrawFrom } from 'src/common/confirmed-conversion';
-import { escapeRegexLiteral } from 'src/common/escape-regex';
 import { systemFlag } from 'src/common/transaction-flag-source';
 import { isBoundedAdminMoneyAmount } from 'src/common/admin-money-amount';
 import { resolveMemberRejectionFields } from 'src/common/conversion-rejection-reason';
@@ -106,7 +105,6 @@ import {
   isSettledWithdrawStatus,
   isUnsentReservedWithdrawStatus,
   reservedWithdrawStatusMongoMatch,
-  settledWithdrawStatusMongoMatch,
 } from './withdraw-status';
 import { withdrawSlaPauseFields } from './withdraw-sla-clock';
 import { MongoWithdrawReadAdapter } from './withdraw-read.mongo.adapter';
@@ -3273,15 +3271,10 @@ export class WithdrawService {
   }
 
   async detailWithdraw(id: string, requesterId?: string) {
-    return await this.withdrawModel
-      .findOne({
-        _id: new Types.ObjectId(id),
-        // When a requester id is supplied (customer route), constrain to their
-        // own withdrawals so the detail can't be enumerated by ObjectId.
-        ...(requesterId ? { user_id: new Types.ObjectId(requesterId) } : {}),
-      })
-      .populate('user_id', 'email mobile')
-      .lean();
+    // #6405 Part 25b: read through WithdrawReadPort. When a requester id is
+    // supplied (customer route), the read is constrained to their own
+    // withdrawals so the detail can't be enumerated by ObjectId.
+    return await this.withdrawReads.findWithdrawalDetail(id, requesterId);
   }
 
   /**
@@ -6625,7 +6618,10 @@ export class WithdrawService {
   }
 
   async findAll(params: GetWithdrawTransactionsDTO, id: string) {
-    const user = await this.userModel.findOne({ _id: new Types.ObjectId(id) });
+    // #6405 Part 25b: the member and the history read through
+    // WithdrawReadPort. The member comes back as a plain row; only its `_id`
+    // is read below.
+    const user = await this.withdrawReads.findMember(id);
     if (!user) {
       throw new UnauthorizedException({ message: 'User not found' });
     }
@@ -6636,28 +6632,14 @@ export class WithdrawService {
       Math.max(1, Math.trunc(Number(params.limit)) || 10),
     );
     const skip = (page - 1) * limit;
-
-    const query: any = { user_id: new Types.ObjectId(user._id) };
-
-    if (params.search) {
-      // Matched literally: the search box is text, not a regular expression.
-      const search = escapeRegexLiteral(params.search);
-      query.$or = [
-        { address: { $regex: search, $options: 'i' } },
-        { account_name: { $regex: search, $options: 'i' } },
-        { bank_name: { $regex: search, $options: 'i' } },
-        { account_number: { $regex: search, $options: 'i' } },
-      ];
-    }
+    const memberId = new Types.ObjectId(user._id);
+    // Matched literally by the port: the search box is text, not a regular
+    // expression.
+    const search = params.search;
 
     const [data, total] = await Promise.all([
-      this.withdrawModel
-        .find(query)
-        .skip(skip)
-        .limit(limit)
-        .sort({ createdAt: -1 })
-        .lean(),
-      this.withdrawModel.countDocuments(query),
+      this.withdrawReads.memberWithdrawals(memberId, { search, skip, limit }),
+      this.withdrawReads.countMemberWithdrawals(memberId, search),
     ]);
     const totalAmount = data.reduce((acc, item) => acc + item.amount_net, 0);
     // #1351: `approved` counted only the literal 'approved', so a member whose
@@ -6666,20 +6648,20 @@ export class WithdrawService {
     // listed. Counting the whole settled set keeps the summary and the list
     // describing the same withdrawals.
     const dataall = {
-      pending: await this.withdrawModel.countDocuments({
-        user_id: new Types.ObjectId(user._id),
-        status: 'pending',
-      }),
-      approved: await this.withdrawModel.countDocuments({
-        user_id: new Types.ObjectId(user._id),
-        status: settledWithdrawStatusMongoMatch(),
-      }),
+      pending: await this.withdrawReads.countMemberWithdrawalsIn(
+        memberId,
+        'pending',
+      ),
+      approved: await this.withdrawReads.countMemberWithdrawalsIn(
+        memberId,
+        'settled',
+      ),
       // Ended without the money arriving: rejected, or returned by the bank
       // (#3113, refunded in full like a rejection).
-      rejected: await this.withdrawModel.countDocuments({
-        user_id: new Types.ObjectId(user._id),
-        status: { $in: [...WITHDRAW_RELEASED_STATUSES] },
-      }),
+      rejected: await this.withdrawReads.countMemberWithdrawalsIn(
+        memberId,
+        'released',
+      ),
     };
 
     return {

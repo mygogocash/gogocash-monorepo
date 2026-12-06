@@ -3,6 +3,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 
 import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
+import { escapeRegexLiteral } from 'src/common/escape-regex';
 import { buildMyCashbackLinkOwnerFilter } from 'src/user/mycashback-link';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 import { User } from 'src/user/schemas/user.schema';
@@ -16,10 +17,17 @@ import { buildWithdrawableUserConversionsFilter } from './conversion-user-id.uti
 import { Conversion } from './schemas/conversion.schema';
 import { FeeRate } from './schemas/feeRate.schema';
 import { Withdraw } from './schemas/withdraw.schema';
-import { reservedWithdrawStatusMongoMatch } from './withdraw-status';
+import {
+  WITHDRAW_RELEASED_STATUSES,
+  reservedWithdrawStatusMongoMatch,
+  settledWithdrawStatusMongoMatch,
+} from './withdraw-status';
 import {
   WithdrawReadPort,
+  type MemberWithdrawalBucket,
+  type MemberWithdrawalPage,
   type MyCashbackAccountLeanRow,
+  type WithdrawalDetailRow,
   type WalletAdjustmentLeanRow,
   type WithdrawableConversionRow,
   type WithdrawFeeRateRow,
@@ -40,7 +48,9 @@ import {
  *
  * `withdrawableConversions` is not `async`: it returns the model's own
  * `Aggregate`, which starts when it is awaited, as main's bare
- * `aggregate([...])` did inside its `Promise.all`.
+ * `aggregate([...])` did inside its `Promise.all`. *
+ * #6405 Part 25b: the member's withdrawal history, as `findAll` and
+ * `detailWithdraw` read it on main.
  */
 @Injectable()
 export class MongoWithdrawReadAdapter extends WithdrawReadPort {
@@ -178,4 +188,93 @@ export class MongoWithdrawReadAdapter extends WithdrawReadPort {
       })
       .lean()) as unknown as WithdrawLeanRow[];
   }
+
+  /** Main: `findAll` `:6627-6669`, the page. */
+  async memberWithdrawals(
+    memberId: Types.ObjectId,
+    page: MemberWithdrawalPage,
+  ): Promise<WithdrawLeanRow[]> {
+    return (await this.withdrawModel
+      .find(memberWithdrawalsFilter(memberId, page.search))
+      .skip(page.skip)
+      .limit(page.limit)
+      .sort({ createdAt: -1 })
+      .lean()) as unknown as WithdrawLeanRow[];
+  }
+
+  /** Main: `findAll` `:6669`, the total. */
+  async countMemberWithdrawals(
+    memberId: Types.ObjectId,
+    search?: string,
+  ): Promise<number> {
+    return await this.withdrawModel.countDocuments(
+      memberWithdrawalsFilter(memberId, search),
+    );
+  }
+
+  /** Main: `findAll` `:6677-6694`, the three status counts. */
+  async countMemberWithdrawalsIn(
+    memberId: Types.ObjectId,
+    bucket: MemberWithdrawalBucket,
+  ): Promise<number> {
+    return await this.withdrawModel.countDocuments({
+      user_id: new Types.ObjectId(memberId),
+      status: MEMBER_WITHDRAWAL_BUCKETS[bucket](),
+    });
+  }
+
+  /** Main: `detailWithdraw` `:3275-3285`. */
+  async findWithdrawalDetail(
+    withdrawalId: string,
+    requesterId?: string,
+  ): Promise<WithdrawalDetailRow | null> {
+    return (await this.withdrawModel
+      .findOne({
+        _id: new Types.ObjectId(withdrawalId),
+        // When a requester id is supplied (customer route), constrain to their
+        // own withdrawals so the detail can't be enumerated by ObjectId.
+        ...(requesterId ? { user_id: new Types.ObjectId(requesterId) } : {}),
+      })
+      .populate('user_id', 'email mobile')
+      .lean()) as unknown as WithdrawalDetailRow | null;
+  }
+}
+
+/**
+ * The status clause of each history count, as main spells it: `pending`
+ * literally, the settled set (#1351: a withdrawal settled through mark-paid,
+ * or a legacy `completed` row, counts as approved), and the released set
+ * (#3113: a bank return is refunded in full, like a rejection).
+ */
+const MEMBER_WITHDRAWAL_BUCKETS: Record<
+  MemberWithdrawalBucket,
+  () => string | { $in: string[] }
+> = {
+  pending: () => 'pending',
+  settled: () => settledWithdrawStatusMongoMatch(),
+  released: () => ({ $in: [...WITHDRAW_RELEASED_STATUSES] }),
+};
+
+/**
+ * The member's withdrawals, narrowed by the search box when it holds text
+ * (`findAll`'s `query`, key for key). The search is matched literally: the
+ * box is text, not a regular expression.
+ */
+function memberWithdrawalsFilter(
+  memberId: Types.ObjectId,
+  search: string | undefined,
+): Record<string, unknown> {
+  const filter: Record<string, unknown> = {
+    user_id: new Types.ObjectId(memberId),
+  };
+  if (search) {
+    const pattern = escapeRegexLiteral(search);
+    filter.$or = [
+      { address: { $regex: pattern, $options: 'i' } },
+      { account_name: { $regex: pattern, $options: 'i' } },
+      { bank_name: { $regex: pattern, $options: 'i' } },
+      { account_number: { $regex: pattern, $options: 'i' } },
+    ];
+  }
+  return filter;
 }

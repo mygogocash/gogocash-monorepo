@@ -1,11 +1,16 @@
 {
   "file": "withdraw/withdraw-read.mongo.adapter.ts",
   "module": "withdraw",
-  "calls": 9,
+  "calls": 13,
   "inTransaction": 0,
   "moved": true,
   "locked": true,
   "models": [
+    {
+      "model": "Withdraw",
+      "calls": 6,
+      "passingSession": 0
+    },
     {
       "model": "User",
       "calls": 2,
@@ -13,11 +18,6 @@
     },
     {
       "model": "UserMyCashback",
-      "calls": 2,
-      "passingSession": 0
-    },
-    {
-      "model": "Withdraw",
       "calls": 2,
       "passingSession": 0
     },
