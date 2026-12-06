@@ -1,16 +1,8 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
-import { Offer, OfferDocument } from 'src/offer/schemas/offer.schema';
-import {
-  flagManualMemberRateAfterPartnerSync,
-  manualFeeFlagBefore,
-  manualFeeFlagPercent,
-} from 'src/offer/program-fee-mode';
-import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
-import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
+import { flagManualMemberRateAfterPartnerSync } from 'src/offer/program-fee-mode';
 import { liveInvolveGenerateIds } from 'src/involve/involve-tracking-identity-relink';
+import { AffiliateCataloguePort } from './affiliate-catalogue.port';
 import { buildManagedAffiliateRefreshPatch } from './affiliate-commercial-sync';
 import { AffiliateProviderRegistry } from './affiliate-provider.registry';
 import {
@@ -73,33 +65,29 @@ const MULTI_LINK_REFRESH_ACTOR = {
  * balance reads the offer's `max_cap` live for approved conversions, so a
  * refreshed cap would change what members can withdraw on purchases they
  * already made. Conversions themselves are never read or written.
+ *
+ * #6398 Part 8: every store call goes through `AffiliateCataloguePort`; the
+ * service holds no model.
  */
 @Injectable()
 export class MultiLinkRateRefreshService {
   private readonly logger = new Logger(MultiLinkRateRefreshService.name);
 
   constructor(
-    @InjectModel(Offer.name) private readonly offerModel: Model<OfferDocument>,
+    private readonly catalogue: AffiliateCataloguePort,
     private readonly providers: AffiliateProviderRegistry,
-    // #4969: the Manual fee flag's activity log and Fee Structure. Optional
-    // only for hand-built specs; affiliate.module.spec asserts both resolve.
+    // #4969: the Manual fee flag's activity log. Optional only for hand-built
+    // specs; affiliate.module.spec asserts it resolves, and that the port's
+    // adapter holds the Fee Structure model.
     @Optional() private readonly adminActivity?: AdminActivityService,
-    @Optional()
-    @InjectModel(FeeRate.name)
-    private readonly feeRateModel?: Model<FeeRate>,
   ) {}
 
   async refreshAll(now = new Date()): Promise<MultiLinkRefreshReport> {
-    const candidates = (await this.offerModel
-      .find({
-        // Live includes `cashback_allowed` (#2874): a link the partner does
-        // not allow cashback on is never loaded, refreshed or counted.
-        ...ACTIVE_OFFER_FILTER,
-        source: { $in: [...MULTI_LINK_PARTNER_SOURCES] },
-        brand_id: { $ne: null },
-      })
-      .lean()
-      .exec()) as unknown as MultiLinkCandidate[];
+    // Live includes `cashback_allowed` (#2874): a link the partner does not
+    // allow cashback on is never loaded, refreshed or counted.
+    const candidates = await this.catalogue.findRateRefreshCandidates(
+      MULTI_LINK_PARTNER_SOURCES,
+    );
     const pairs = multiLinkBrands(candidates);
     const links = [
       ...new Map(
@@ -110,7 +98,7 @@ export class MultiLinkRateRefreshService {
     // Per run: when this job last called each paced partner.
     const lastLookupAt = new Map<string, number>();
     // #4969: once per run, and only while PROGRAM_MANUAL_FEE_ENABLED=1.
-    const manualFeePercent = await manualFeeFlagPercent(this.feeRateModel);
+    const manualFeePercent = await this.catalogue.rateRefreshFeePercent();
     const failed: MultiLinkRefreshReport['failed'] = [];
     for (const link of links) {
       const code = await this.refreshLink(
@@ -168,16 +156,13 @@ export class MultiLinkRateRefreshService {
     // switch is on, and only for a write that brings a partner rate.
     const manualBefore =
       'patch' in outcome
-        ? await manualFeeFlagBefore(
-            this.offerModel,
-            { _id: link._id },
+        ? await this.catalogue.readRateRefreshFeeBefore(
+            link._id,
             manualFeePercent,
           )
         : null;
     try {
-      await this.offerModel
-        .updateOne({ _id: link._id }, { $set: patch })
-        .exec();
+      await this.catalogue.saveRateRefresh(link._id, patch);
     } catch (error) {
       this.logger.error(
         `Rate refresh ${String(link.source)}:${String(link._id)} not saved: ` +

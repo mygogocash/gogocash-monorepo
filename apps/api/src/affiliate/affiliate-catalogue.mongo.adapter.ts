@@ -1,4 +1,4 @@
-import { Injectable, type Provider } from '@nestjs/common';
+import { Injectable, Optional, type Provider } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { ClientSession, Model, QueryFilter, Types } from 'mongoose';
 
@@ -16,9 +16,14 @@ import { appliedByFields } from 'src/involve/involve-tracking-liveness-persist';
 import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
 import { CASHBACK_ALLOWED_CLAUSE } from 'src/offer/cashback-allowed';
 import {
+  manualFeeFlagBefore,
+  manualFeeFlagPercent,
+} from 'src/offer/program-fee-mode';
+import {
   Offer,
   type PartnerHiddenReason,
 } from 'src/offer/schemas/offer.schema';
+import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 
 import {
   AffiliateCataloguePort,
@@ -43,6 +48,7 @@ import {
   type CatalogueSweepSource,
   type FeedVerdict,
 } from './catalogue-visibility';
+import type { MultiLinkCandidate } from './multi-link-brands';
 import { PartnerFeedBaseline } from './schemas/partner-feed-baseline.schema';
 
 /** The hide sweep hands a session as a trailing argument, or none at all. */
@@ -171,10 +177,13 @@ function matched(
  * adds the six of `affiliate-tracking.service.ts` (the mint target) and
  * `catalogue-auto-return.service.ts`, sent as before, `.exec()` included, and
  * Part 7c the four of `backup-partner.ts` (their `maxTimeMS` as the caller
- * gives it) and the three of `programme-auto-live.service.ts`. Each is
- * made on the injected model itself, looked up when it runs, so a spec's spy
- * on the model sees it and the call-sites scan counts it. A store error is
- * rethrown as the driver raised it.
+ * gives it) and the three of `programme-auto-live.service.ts`, and Part 8
+ * the two of `multi-link-rate-refresh.service.ts` with the two Manual fee
+ * flag reads it made through `offer/program-fee-mode.ts`. Each is made on
+ * the injected model itself, looked up when it runs, so a spec's spy on the
+ * model sees it and the call-sites scan counts it. A store error is
+ * rethrown as the driver raised it, except in the two fee flag reads, whose
+ * shared helpers log it and answer nothing.
  */
 @Injectable()
 export class MongoAffiliateCatalogueAdapter extends AffiliateCataloguePort {
@@ -191,6 +200,18 @@ export class MongoAffiliateCatalogueAdapter extends AffiliateCataloguePort {
    */
   @InjectModel(Brand.name)
   private readonly brands!: Model<Brand>;
+
+  /**
+   * #6398 Part 8: Fee Structure, for the multi-link rate refresh's Manual fee
+   * flag (#4969). A property for the reason above. Optional, as it was on
+   * `MultiLinkRateRefreshService`: without it the fee read logs
+   * `no_fee_structure_model` and the flag is skipped, as before. Every
+   * module that lists AFFILIATE_CATALOGUE_PORT_PROVIDER registers FeeRate,
+   * and their DI specs pin it.
+   */
+  @Optional()
+  @InjectModel(FeeRate.name)
+  private readonly feeRates?: Model<FeeRate>;
 
   constructor(
     @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
@@ -640,12 +661,43 @@ export class MongoAffiliateCatalogueAdapter extends AffiliateCataloguePort {
       .lean()
       .exec()) as unknown as BrandLogoRow[];
   }
+
+  async findRateRefreshCandidates(
+    sources: readonly string[],
+  ): Promise<MultiLinkCandidate[]> {
+    return (await this.offerModel
+      .find({
+        ...ACTIVE_OFFER_FILTER,
+        source: { $in: [...sources] },
+        brand_id: { $ne: null },
+      } as QueryFilter<Offer>)
+      .lean()
+      .exec()) as unknown as MultiLinkCandidate[];
+  }
+
+  async saveRateRefresh(
+    id: unknown,
+    patch: Record<string, unknown>,
+  ): Promise<void> {
+    await this.offerModel.updateOne({ _id: id }, { $set: patch }).exec();
+  }
+
+  rateRefreshFeePercent(): Promise<number | undefined> {
+    return manualFeeFlagPercent(this.feeRates);
+  }
+
+  readRateRefreshFeeBefore(
+    id: unknown,
+    feePercent: number | undefined,
+  ): Promise<Record<string, unknown> | null> {
+    return manualFeeFlagBefore(this.offerModel, { _id: id }, feePercent);
+  }
 }
 
 /**
  * The catalogue port on MongoDB. InvolveModule, OptimiseModule,
  * AccesstradeModule and AffiliateModule each list it; each registers the
- * Offer, PartnerFeedBaseline and Brand models it injects.
+ * Offer, PartnerFeedBaseline, Brand and FeeRate models it injects.
  */
 export const AFFILIATE_CATALOGUE_PORT_PROVIDER: Provider = {
   provide: AffiliateCataloguePort,

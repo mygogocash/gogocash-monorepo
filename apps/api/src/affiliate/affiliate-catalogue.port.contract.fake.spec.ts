@@ -13,6 +13,10 @@ import {
 import { appliedByFields } from 'src/involve/involve-tracking-liveness-persist';
 import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
 import { CASHBACK_ALLOWED_CLAUSE } from 'src/offer/cashback-allowed';
+import {
+  manualFeeFlagBefore,
+  manualFeeFlagPercent,
+} from 'src/offer/program-fee-mode';
 import type { PartnerHiddenReason } from 'src/offer/schemas/offer.schema';
 import { mongoFilterMatches } from 'src/test-support/mongo-filter-match';
 
@@ -42,6 +46,7 @@ import {
   type CatalogueSweepSource,
   type FeedVerdict,
 } from './catalogue-visibility';
+import type { MultiLinkCandidate } from './multi-link-brands';
 
 type Doc = Record<string, unknown>;
 
@@ -105,10 +110,10 @@ function project(doc: Doc, fields: readonly string[]): Doc {
   );
 }
 
-type StoredKind = 'offers' | 'baselines' | 'brands';
+type StoredKind = 'offers' | 'baselines' | 'brands' | 'fees';
 
 /**
- * Three collections in memory, and the transactions open on them. A write
+ * Four collections in memory, and the transactions open on them. A write
  * made with a session lands in that session's copy and is dropped with it
  * on abort; a write made without one lands in the stored rows at once, as a
  * MongoDB write outside the transaction would.
@@ -117,15 +122,17 @@ class StandInStore {
   offers: Doc[] = [];
   baselines: Doc[] = [];
   brands: Doc[] = [];
+  fees: Doc[] = [];
   private readonly open = new Map<
     unknown,
-    { offers: Doc[]; baselines: Doc[]; brands: Doc[] }
+    { offers: Doc[]; baselines: Doc[]; brands: Doc[]; fees: Doc[] }
   >();
 
   reset(): void {
     this.offers = [];
     this.baselines = [];
     this.brands = [];
+    this.fees = [];
     this.open.clear();
   }
 
@@ -134,6 +141,7 @@ class StandInStore {
       offers: this.offers.map((row) => copy(row)),
       baselines: this.baselines.map((row) => copy(row)),
       brands: this.brands.map((row) => copy(row)),
+      fees: this.fees.map((row) => copy(row)),
     });
   }
 
@@ -332,6 +340,8 @@ class StandInAffiliateCataloguePort extends AffiliateCataloguePort {
   constructor(
     private readonly store: StandInStore,
     private readonly failing = false,
+    /** #6398 Part 8: false for a store wired without the Fee Structure. */
+    private readonly hasFeeStructure = true,
   ) {
     super();
   }
@@ -751,6 +761,62 @@ class StandInAffiliateCataloguePort extends AffiliateCataloguePort {
       .filter((each) => mongoFilterMatches(each, { _id: { $in: wanted } }))
       .map((each) => project(each, BRAND_LOGO_FIELDS) as BrandLogoRow);
   }
+
+  async findRateRefreshCandidates(
+    sources: readonly string[],
+  ): Promise<MultiLinkCandidate[]> {
+    return this.rows('offers')
+      .filter((each) =>
+        mongoFilterMatches(each, {
+          ...ACTIVE_OFFER_FILTER,
+          source: { $in: [...sources] },
+          brand_id: { $ne: null },
+        }),
+      )
+      .map((each) => copy(each) as unknown as MultiLinkCandidate);
+  }
+
+  async saveRateRefresh(
+    id: unknown,
+    patch: Record<string, unknown>,
+  ): Promise<void> {
+    updateOne(this.rows('offers'), { _id: id }, { $set: patch });
+  }
+
+  /**
+   * The adapter hands its FeeRate model to the shared helper; the stand-in
+   * hands it the same `findOne().lean()` over its fee rows, so the switch,
+   * the fallback and the logged failures are the helper's on both legs.
+   */
+  rateRefreshFeePercent(): Promise<number | undefined> {
+    const fees = this.hasFeeStructure
+      ? {
+          findOne: () => ({
+            lean: async () => copy(this.rows('fees')[0] ?? null),
+          }),
+        }
+      : undefined;
+    return manualFeeFlagPercent(fees);
+  }
+
+  readRateRefreshFeeBefore(
+    id: unknown,
+    feePercent: number | undefined,
+  ): Promise<Record<string, unknown> | null> {
+    const offers = {
+      findOne: (filter: Record<string, unknown>) => ({
+        select: (fields: string) => ({
+          lean: async () => {
+            const row = this.rows('offers').find((each) =>
+              mongoFilterMatches(each, filter),
+            );
+            return row ? project(row, fields.split(' ')) : null;
+          },
+        }),
+      }),
+    };
+    return manualFeeFlagBefore(offers, { _id: id }, feePercent);
+  }
 }
 
 describeAffiliateCataloguePortContract(
@@ -760,6 +826,8 @@ describeAffiliateCataloguePortContract(
     return {
       port: () => new StandInAffiliateCataloguePort(store),
       broken: () => new StandInAffiliateCataloguePort(store, true),
+      noFeeStructure: () =>
+        new StandInAffiliateCataloguePort(store, false, false),
       reset: async () => store.reset(),
       seedOffer: async (doc) => {
         store.offers.push(copy(doc));
@@ -769,6 +837,9 @@ describeAffiliateCataloguePortContract(
       },
       seedBrand: async (doc) => {
         store.brands.push(copy(doc));
+      },
+      seedFee: async (doc) => {
+        store.fees.push(copy(doc));
       },
       patchOffer: async (_id, patch, session) => {
         updateOne(store.rows('offers', session), { _id }, { $set: patch });

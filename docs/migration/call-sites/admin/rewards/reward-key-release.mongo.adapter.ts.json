@@ -1,9 +1,9 @@
 {
-  "file": "admin/rewards/reward-key-release.ts",
+  "file": "admin/rewards/reward-key-release.mongo.adapter.ts",
   "module": "admin/rewards",
   "calls": 3,
   "inTransaction": 2,
-  "moved": false,
+  "moved": true,
   "locked": true,
   "models": [
     {

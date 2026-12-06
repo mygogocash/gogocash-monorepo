@@ -39,6 +39,8 @@ import {
   CatalogProduct,
   CatalogProductSchema,
 } from './schemas/catalog-product.schema';
+import { MongoCommerceCartAdapter } from './commerce-cart.mongo.adapter';
+import { MongoCatalogProductsAdapter } from './catalog-products.mongo.adapter';
 
 const URI = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 const describeMongo = URI ? describe : describe.skip;
@@ -68,6 +70,8 @@ function workerOn(connection: Connection): CommerceService {
     unused,
     unused,
     unusedPaymentProvider,
+    new MongoCommerceCartAdapter(cartModel as never),
+    new MongoCatalogProductsAdapter(productModel as never),
   );
 }
 
