@@ -1,0 +1,40 @@
+{
+  "call": {
+    "site": "S4",
+    "calls": [
+      "malformed address",
+      "MiniPay off"
+    ]
+  },
+  "output": {
+    "malformed": {
+      "refused": {
+        "class": "BadRequestException",
+        "status": 400,
+        "response": {
+          "message": "address must be a 0x-prefixed 40-char hex string",
+          "error": "Bad Request",
+          "statusCode": 400
+        }
+      }
+    },
+    "off": {
+      "refused": {
+        "class": "ServiceUnavailableException",
+        "status": 503,
+        "response": {
+          "message": "MiniPay is not available on this environment.",
+          "error": "Service Unavailable",
+          "statusCode": 503
+        }
+      }
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [],
+      "rows": [],
+      "logs": []
+    }
+  }
+}

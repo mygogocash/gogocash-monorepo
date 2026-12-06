@@ -1,4 +1,5 @@
 import { MongoBrandReadAdapter } from '../brand/brand-read.mongo.adapter';
+import { MongoBrandWriteAdapter } from '../brand/brand-write.mongo.adapter';
 import { MongoCatalogBannersAdapter } from './catalog-banners.mongo.adapter';
 import { MongoCatalogProductsAdapter } from './catalog-products.mongo.adapter';
 import { CatalogService } from './catalog.service';
@@ -43,7 +44,7 @@ describe('CatalogService Brand presentation', () => {
         undefined as never,
         undefined as never,
       ),
-      brandModel as never,
+      new MongoBrandWriteAdapter(brandModel as never),
     );
 
     const shops = await service.listAdminShops();
@@ -90,7 +91,7 @@ describe('CatalogService Brand presentation', () => {
           undefined as never,
           undefined as never,
         ),
-        brandModel as never,
+        new MongoBrandWriteAdapter(brandModel as never),
       );
     }
 
@@ -140,7 +141,7 @@ describe('CatalogService Brand presentation', () => {
         undefined as never,
         undefined as never,
       ),
-      brandModel as never,
+      new MongoBrandWriteAdapter(brandModel as never),
     );
 
     const shop = await service.updateShop('507f1f77bcf86cd799439011', {
