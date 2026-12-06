@@ -187,6 +187,7 @@ describe('BrandService', () => {
         brandModel as never,
         offerModel as never,
         feeRateModel as never,
+        brandRouteModel as never,
       ),
       // #6464 Part 5: the brand create and media writes, over the same model.
       new MongoBrandWriteAdapter(brandModel as never),
@@ -1852,6 +1853,7 @@ describe('BrandService', () => {
           brandModel as never,
           offerModel as never,
           feeRateModel as never,
+          brandRouteModel as never,
         ),
         // #6464 Part 5: the brand create and media writes, over the same model.
         new MongoBrandWriteAdapter(brandModel as never),
@@ -4603,6 +4605,7 @@ describe('BrandService', () => {
           brandModel as never,
           offerModel as never,
           feeRateModel as never,
+          brandRouteModel as never,
         ),
         // #6464 Part 5: the brand create and media writes, over the same model.
         new MongoBrandWriteAdapter(brandModel as never),

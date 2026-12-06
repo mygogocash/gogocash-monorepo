@@ -1,0 +1,44 @@
+{
+  "call": {
+    "site": "H2",
+    "member": "M_EXCHANGE",
+    "through": "mobileauthhandoffs_view",
+    "before": "a hand-off stored a minute ago"
+  },
+  "output": {
+    "refused": {
+      "class": "MongoServerError",
+      "code": 166,
+      "message": "Namespace <db>.mobileauthhandoffs_view is a view, not a collection"
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "findAndModify",
+          "body": {
+            "findAndModify": "mobileauthhandoffs_view",
+            "query": {
+              "code_hash": "2c2c9dd3fae3b88f912ad64c4eb844a88172d2c68f306668b9437c6c33ee1134",
+              "code_challenge": "E741Zkmzwt_lex0sgf9iQiLUGGj-xHaqgJILevOIC5k",
+              "state_hash": "702bb61a82c7888fabad9c5929317850938209447b69ac8b210f37a4d322ee57",
+              "createdAt": {
+                "$gte": {
+                  "$date": {
+                    "$numberLong": "1907643480000"
+                  }
+                }
+              }
+            },
+            "remove": true,
+            "new": false,
+            "upsert": false
+          }
+        }
+      ],
+      "rows": [],
+      "logs": []
+    }
+  }
+}

@@ -1,0 +1,74 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/distribute-quest-rank",
+    "headers": {
+      "idempotency-key": "k-701",
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "quest_id": "64056b00000000000000000a",
+      "rank": 1,
+      "expected_amount": 500,
+      "expected_currency": "THB",
+      "user": "64056a000000000000000001",
+      "reason": "Synthetic rank prize, paid by hand"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "970",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"3ca-4RNMCcONW0kiURqQ4VBuEx6eP04\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "64056c000000000000000001",
+      "conversion_id": 9000001,
+      "provider_conversion_id": "admin-reward:fa23bc9ba4ae75247622867a8b9573500ff7ab280fea5c469f19ff1d3f9c3746",
+      "provider_account": "admin-reward",
+      "offer_id": 0,
+      "offer_name": "reward_conversion_quest",
+      "merchant_id": 0,
+      "adv_sub1": "GoGoQuest rank 1",
+      "adv_sub2": "GoGoQuest rank 1",
+      "adv_sub3": "64056b00000000000000000a",
+      "adv_sub4": "",
+      "adv_sub5": "1",
+      "conversion_status": "approved",
+      "aff_sub1": "user_id:64056a000000000000000001",
+      "user_id": "64056a000000000000000001",
+      "currency": "THB",
+      "payout": 500,
+      "sale_amount": 0,
+      "source": "involve",
+      "quest_synthetic_reward": true,
+      "reward_idempotency_key": "recorded-key-prize-1",
+      "reward_idempotency_effect_hash": "6c2cedce36b7dbb3d7ed9df29f2b3dab8d6c3aab0c6c84bf85d2c813bf1428ba",
+      "reward_idempotency_actor_id": "recorder-admin",
+      "createdAt": "2099-11-10T05:00:00.000Z",
+      "updatedAt": "2099-11-10T05:00:00.000Z",
+      "quest_payout_key": "legacy:quest:64056b00000000000000000a:rank:1:user:64056a000000000000000001"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"$or\":[{\"quest_payout_key\":\"legacy:quest:64056b00000000000000000a:rank:1:user:64056a000000000000000001\"},{\"offer_name\":\"reward_conversion_quest\",\"quest_synthetic_reward\":true,\"conversion_status\":\"approved\",\"adv_sub3\":\"64056b00000000000000000a\",\"adv_sub5\":\"1\"},{\"offer_name\":\"reward_conversion_quest\",\"quest_synthetic_reward\":true,\"conversion_status\":\"approved\",\"adv_sub3\":\"64056b00000000000000000a\",\"user_id\":{\"$oid\":\"64056a000000000000000001\"}}]},\"limit\":1,\"singleBatch\":true}",
+      "find quests {\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"64056b00000000000000000a\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [],
+    "board": [
+      [
+        "PointService.getQuestAdminLeaderboard",
+        "64056b00000000000000000a",
+        {
+          "kind": "hq"
+        }
+      ]
+    ],
+    "outside": []
+  }
+}

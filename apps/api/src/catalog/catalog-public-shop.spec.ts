@@ -41,6 +41,7 @@ function serviceWith(brands: unknown[]) {
       brandModel as never,
       undefined as never,
       undefined as never,
+      undefined as never,
     ),
     new MongoBrandWriteAdapter(brandModel as never),
   );

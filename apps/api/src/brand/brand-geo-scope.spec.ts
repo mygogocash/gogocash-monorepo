@@ -33,7 +33,12 @@ function makeBrandService() {
     undefined, // BrandTermsVersion
     undefined, // BrandCategoryResolver
     // #6464 Part 4: the guards read through the port.
-    new MongoBrandReadAdapter({} as never, {} as never, {} as never),
+    new MongoBrandReadAdapter(
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    ),
     // #6464 Part 5: the brand create and media writes, over the same model.
     new MongoBrandWriteAdapter({} as never),
   );

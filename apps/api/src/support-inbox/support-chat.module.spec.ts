@@ -12,6 +12,8 @@ import { TermsAcceptanceGuard } from '../legal-documents/terms-acceptance.guard'
 import { NotificationModule } from '../notification/notification.module';
 import { NotificationPreferenceService } from '../notification/notification-preference.service';
 import { PushDispatcherService } from '../notification/push-dispatcher.service';
+import { CampaignInboxCursor } from '../notification-campaign/schemas/campaign-inbox-cursor.schema';
+import { CampaignInboxItem } from '../notification-campaign/schemas/campaign-inbox-item.schema';
 import { MissionOrder } from '../offer/schemas/missing-order.schema';
 import { User } from '../user/schemas/user.schema';
 import { Conversion } from '../withdraw/schemas/conversion.schema';
@@ -21,6 +23,11 @@ import { AdminSupportInboxNotesController } from './admin-support-inbox-notes.co
 import { AdminSupportInboxController } from './admin-support-inbox.controller';
 import { SupportMessage } from './schemas/support-message.schema';
 import { SupportThread } from './schemas/support-thread.schema';
+import {
+  MongoSupportCampaignInboxPurgeAdapter,
+  SUPPORT_CAMPAIGN_INBOX_PURGE_PORT_PROVIDER,
+} from './support-campaign-inbox-purge.mongo.adapter';
+import { SupportCampaignInboxPurgePort } from './support-campaign-inbox-purge.port';
 import { SupportChatContextService } from './support-chat-context.service';
 import { SupportChatController } from './support-chat.controller';
 import { MongoSupportChatAdapter } from './support-chat.mongo.adapter';
@@ -565,6 +572,28 @@ describe('SupportInboxModule wiring (S10)', () => {
         held.conversions,
       ]).toEqual([service.name, undefined, undefined, undefined]);
     }
+    // #6468 Part 10c: the retention sweep purges the "GoGoCash updates" items
+    // and read cursors through the purge port; the adapter holds the item
+    // model as `items` and the cursor model as `cursors` (not exchanged, and
+    // not one model twice), and the service holds neither model.
+    const purgePort = moduleRef.get(SupportCampaignInboxPurgePort);
+    expect(purgePort).toBeInstanceOf(MongoSupportCampaignInboxPurgeAdapter);
+    const purgeModels = purgePort as unknown as {
+      items?: unknown;
+      cursors?: unknown;
+    };
+    expect(purgeModels.items).toEqual({ __model: CampaignInboxItem.name });
+    expect(purgeModels.cursors).toEqual({ __model: CampaignInboxCursor.name });
+    const retentionHeld = moduleRef.get(SupportRetentionService) as unknown as {
+      campaignInbox?: unknown;
+      campaignItems?: unknown;
+      campaignCursors?: unknown;
+    };
+    expect(retentionHeld.campaignInbox).toBe(purgePort);
+    expect([
+      retentionHeld.campaignItems,
+      retentionHeld.campaignCursors,
+    ]).toEqual([undefined, undefined]);
     await moduleRef.close();
   });
 
@@ -625,7 +654,7 @@ describe('SupportInboxModule wiring (S10)', () => {
   // the snapshot from the wrong collection, and every other test builds the
   // adapter by hand, so only this and the held-model check above can see it.
   // The three services take the port as a required argument and none of
-  // those models; the retention service keeps its two campaign models.
+  // those models.
   it('injects the claim, withdrawal and conversion models, in that order, into the member-records adapter, and the port, never optional, into the three services', () => {
     expect(injectedTokensOf(MongoSupportInboxMemberRecordsAdapter)).toEqual([
       getModelToken(MissionOrder.name),
@@ -664,5 +693,34 @@ describe('SupportInboxModule wiring (S10)', () => {
         ]);
       }
     }
+  });
+  // #6468 Part 10c: the purge adapter has two model parameters, in this
+  // order: the "GoGoCash updates" item and the read cursor. Exchanged, or one
+  // model twice, the sweep would purge cursors by the item rule (or the other
+  // way round), and every other test builds the adapter by hand, so only this
+  // and the held-model check above can see it. The retention service takes
+  // the port as a required argument and injects no model at all.
+  it('injects the item model first and the cursor model second into the purge adapter, and the port, never optional, into the retention service', () => {
+    expect(injectedTokensOf(MongoSupportCampaignInboxPurgeAdapter)).toEqual([
+      getModelToken(CampaignInboxItem.name),
+      getModelToken(CampaignInboxCursor.name),
+    ]);
+    const registered = registeredModelTokens();
+    expect(registered).toContain(getModelToken(CampaignInboxItem.name));
+    expect(registered).toContain(getModelToken(CampaignInboxCursor.name));
+    expect(providersOf(SupportInboxModule)).toContain(
+      SUPPORT_CAMPAIGN_INBOX_PURGE_PORT_PROVIDER,
+    );
+    const paramTypes = Reflect.getMetadata(
+      PARAMTYPES_METADATA,
+      SupportRetentionService,
+    ) as unknown[];
+    const slot = paramTypes.indexOf(SupportCampaignInboxPurgePort);
+    expect(slot).not.toBe(-1);
+    const optional =
+      (Reflect.getMetadata(OPTIONAL_DEPS_METADATA, SupportRetentionService) as
+        number[] | undefined) ?? [];
+    expect(optional).not.toContain(slot);
+    expect(injectedTokensOf(SupportRetentionService)).toEqual([]);
   });
 });

@@ -16,6 +16,7 @@ import { MongoMemberActivityAdapter } from 'src/admin/member-activity/member-act
 import { MemberActivityService } from 'src/admin/member-activity/member-activity.service';
 import { MongoMemberSummaryAdapter } from 'src/admin/member-summary/member-summary.mongo.adapter';
 import { MemberSummaryService } from 'src/admin/member-summary/member-summary.service';
+import { MongoAdminMyCashbackClaimAdapter } from 'src/admin/mycashback-claim/admin-mycashback-claim.mongo.adapter';
 import { AdminMyCashbackClaimService } from 'src/admin/mycashback-claim/admin-mycashback-claim.service';
 import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
 import { LegalDocumentService } from 'src/legal-documents/legal-document.service';
@@ -424,9 +425,9 @@ describeLocalMongo(
 
     function claims(users: Model<User>) {
       return new AdminMyCashbackClaimService(
-        {} as never,
-        users,
-        { find: () => chain([]) } as never,
+        new MongoAdminMyCashbackClaimAdapter({} as never, users, {
+          find: () => chain([]),
+        } as never),
         {} as never,
         {} as never,
         {} as never,

@@ -1,0 +1,72 @@
+{
+  "call": {
+    "site": "S1",
+    "calls": [
+      "switches off",
+      "unknown purpose",
+      "a member with no MiniPay main login",
+      "MiniPay off",
+      "a disabled member"
+    ]
+  },
+  "output": {
+    "switchesOff": {
+      "refused": {
+        "class": "BadRequestException",
+        "status": 400,
+        "response": {
+          "code": "PROOF_METHOD_NOT_AVAILABLE",
+          "message": "Confirm it is you with another sign-in method, then try again."
+        }
+      }
+    },
+    "unknownPurpose": {
+      "refused": {
+        "class": "BadRequestException",
+        "status": 400,
+        "response": {
+          "code": "PROOF_PURPOSE_INVALID",
+          "message": "Choose the sign-in method you are adding, then try again."
+        }
+      }
+    },
+    "noMiniPayLogin": {
+      "refused": {
+        "class": "BadRequestException",
+        "status": 400,
+        "response": {
+          "code": "PROOF_METHOD_NOT_AVAILABLE",
+          "message": "Confirm it is you with another sign-in method, then try again."
+        }
+      }
+    },
+    "miniPayOff": {
+      "refused": {
+        "class": "BadRequestException",
+        "status": 400,
+        "response": {
+          "code": "SUPPORT_REQUIRED",
+          "message": "To withdraw to a different wallet, contact GoGoCash support so we can confirm it is you."
+        }
+      }
+    },
+    "disabled": {
+      "refused": {
+        "class": "ForbiddenException",
+        "status": 403,
+        "response": {
+          "message": "This account is disabled. Contact support.",
+          "error": "Forbidden",
+          "statusCode": 403
+        }
+      }
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [],
+      "rows": [],
+      "logs": []
+    }
+  }
+}
