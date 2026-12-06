@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { usePermissions } from "@/hooks/usePermissions";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
@@ -31,11 +31,20 @@ import {
   questListName,
   questListStatusWord,
   winnersWords,
-  type QuestListKindUi,
-  type QuestListStatusUi,
 } from "./questListModel";
-import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
+import {
+  parseQuestListKind,
+  parseQuestListPageSize,
+  parseQuestListStatus,
+  questListClearPatch,
+  questListKindPatch,
+  questListPagePatch,
+  questListSizePatch,
+  questListStatusPatch,
+  questListViewCorrection,
+} from "./questListAddress";
 import PageContainer from "../ui/PageContainer";
+import { useAddressView } from "../ui/useAddressView";
 
 /**
  * Page 58, Quest list (#4248): find any quest, see if it is running, and open
@@ -48,15 +57,32 @@ export default function QuestListPage() {
   const { can } = usePermissions();
   const mayManage = can("quest:manage");
 
+  // A typed search (a quest name or ID) stays in this component. Status,
+  // Kind, the page and Show are in the address (#5707 S13).
+  const address = useAddressView();
+  const { replace } = address;
+  const status = parseQuestListStatus(address.params);
+  const kind = parseQuestListKind(address.params);
+  const pageSize = parseQuestListPageSize(address.params);
   const [search, setSearch] = useState("");
-  const [status, setStatus] = useState<QuestListStatusUi>("");
-  const [kind, setKind] = useState<QuestListKindUi>("");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
+  // Keep reading page 1 for a new search until the address reset lands.
+  const [pageSearch, setPageSearch] = useState(search);
+  const [seenPage, setSeenPage] = useState(address.page);
+  if (address.page !== seenPage) {
+    setSeenPage(address.page);
+    setPageSearch(search);
+  }
+  const page = pageSearch === search ? address.page : 1;
+
+  useEffect(() => {
+    const patch = questListViewCorrection(address.params);
+    if (Object.keys(patch).length > 0) replace(patch);
+  }, [address.params, replace]);
 
   const listQ = useQuery({
     queryKey: questListQueryKey,
     queryFn: fetchAdminQuests,
+    refetchOnMount: "always",
   });
 
   const capsQ = useQuery({
@@ -82,6 +108,14 @@ export default function QuestListPage() {
     () => paginateQuestList(filtered, page, pageSize),
     [filtered, page, pageSize],
   );
+
+  // Confirm the last page with this visit's read before correcting a deep link.
+  const listCurrent = listQ.isSuccess && listQ.isFetchedAfterMount;
+  useEffect(() => {
+    if (listCurrent && paged.page !== page) {
+      replace(questListPagePatch(paged.page));
+    }
+  }, [listCurrent, page, paged.page, replace]);
 
   const filtersActive = Boolean(search.trim() || status || kind);
 
@@ -183,7 +217,10 @@ export default function QuestListPage() {
   );
 
   let body;
-  if (listQ.isPending) {
+  if (
+    listQ.isPending ||
+    (listQ.isSuccess && !listCurrent && paged.page !== page)
+  ) {
     body = (
       <StateBlock
         variant="loading"
@@ -210,7 +247,7 @@ export default function QuestListPage() {
           searchValue={search}
           onSearchChange={(value) => {
             setSearch(value);
-            setPage(1);
+            replace(questListPagePatch(1));
           }}
           filters={[
             {
@@ -220,10 +257,7 @@ export default function QuestListPage() {
                 value: option.value,
                 label: option.label,
               })),
-              onChange: (value) => {
-                setStatus(value as QuestListStatusUi);
-                setPage(1);
-              },
+              onChange: (value) => replace(questListStatusPatch(value)),
             },
             {
               label: "Kind",
@@ -232,10 +266,7 @@ export default function QuestListPage() {
                 value: option.value,
                 label: option.label,
               })),
-              onChange: (value) => {
-                setKind(value as QuestListKindUi);
-                setPage(1);
-              },
+              onChange: (value) => replace(questListKindPatch(value)),
             },
           ]}
         />
@@ -249,9 +280,7 @@ export default function QuestListPage() {
               filtersActive
                 ? () => {
                     setSearch("");
-                    setStatus("");
-                    setKind("");
-                    setPage(1);
+                    replace(questListClearPatch());
                   }
                 : undefined
             }
@@ -281,11 +310,8 @@ export default function QuestListPage() {
               page: paged.page,
               pageSize: pageSize,
               total: paged.total,
-              onPageChange: setPage,
-              onPageSizeChange: (size: number) => {
-                setPageSize(size);
-                setPage(1);
-              },
+              onPageChange: (next) => replace(questListPagePatch(next)),
+              onPageSizeChange: (size) => replace(questListSizePatch(size)),
             }}
           />
         )}

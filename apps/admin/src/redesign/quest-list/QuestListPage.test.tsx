@@ -5,6 +5,7 @@
 import React from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -14,6 +15,8 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { questListQueryKey } from "@/lib/query/questQueries";
 
 const api = vi.hoisted(() => ({
   fetchAdminQuests: vi.fn(),
@@ -46,6 +49,11 @@ vi.mock("@/hooks/usePermissions", () => ({
   }),
 }));
 
+vi.mock(
+  "next/navigation",
+  async () => (await import("../testing/addressHistory")).addressNavigationMock,
+);
+
 vi.mock("next/link", () => ({
   default: ({ children, href, ...props }: React.ComponentProps<"a">) => (
     <a href={String(href)} {...props}>
@@ -54,6 +62,7 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+import { address, lagAddress, startAt } from "../testing/addressHistory";
 import QuestListPage from "./QuestListPage";
 import {
   FIXTURE_ENDED,
@@ -76,8 +85,7 @@ import {
 } from "@/redesign/testing/pagerControls";
 import { expectTableFit } from "@/redesign/testing/tableFit";
 
-function renderPage() {
-  const client = makeTestQueryClient();
+function renderPage(client = makeTestQueryClient()) {
   return render(
     <QueryClientProvider client={client}>
       <QuestListPage />
@@ -86,6 +94,7 @@ function renderPage() {
 }
 
 beforeEach(() => {
+  startAt("/quest");
   perms.manage = true;
   vi.spyOn(Date, "now").mockReturnValue(FIXTURE_NOW_MS);
   api.fetchAdminQuests.mockResolvedValue([
@@ -240,5 +249,180 @@ describe("the table fits its frame (#5707 UX review, P1-1 and P2-9)", () => {
       pinEnd: "Actions",
       fitsAt1280: true,
     });
+  });
+});
+
+describe("Quest list keeps its view in the address (#5707 S13)", () => {
+  const sixtyRunning = () =>
+    Array.from({ length: 60 }, (_, i) => ({
+      ...FIXTURE_OCTOBER,
+      _id: `q${String(i).padStart(4, "0")}`,
+      name: `Quest number ${String(i).padStart(2, "0")}`,
+    }));
+  const statusSelect = () => screen.getByRole("combobox", { name: "Status" });
+  const kindSelect = () => screen.getByRole("combobox", { name: "Kind" });
+  const search = () => screen.getByRole("searchbox", { name: "Search quests" });
+
+  it("a deep link restores Status, Kind, the page and Show", async () => {
+    api.fetchAdminQuests.mockResolvedValue(sixtyRunning());
+    startAt("/quest?status=running&kind=monthly&page=2&size=10");
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Quests" });
+    await within(table).findByText("Quest number 10");
+    expect(statusSelect()).toHaveValue("running");
+    expect(kindSelect()).toHaveValue("monthly");
+    expect(screen.getByRole("combobox", { name: "Show" })).toHaveValue("10");
+    expect(pagerRange(pagerNav())).toBe("Showing 11 to 20 of 60 results");
+    expect(address()).toBe("/quest?status=running&kind=monthly&page=2&size=10");
+  });
+
+  it("the choices rewrite this entry: Status, Kind, Next and Show, and Show 25 is never written", async () => {
+    api.fetchAdminQuests.mockResolvedValue(sixtyRunning());
+    renderPage();
+    await screen.findByRole("table", { name: "Quests" });
+    const before = window.history.length;
+
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    await waitFor(() => expect(address()).toBe("/quest?page=2"));
+    fireEvent.change(statusSelect(), { target: { value: "running" } });
+    await waitFor(() => expect(address()).toBe("/quest?status=running"));
+    fireEvent.change(kindSelect(), { target: { value: "sponsor" } });
+    await waitFor(() =>
+      expect(address()).toBe("/quest?status=running&kind=sponsor"),
+    );
+    fireEvent.change(kindSelect(), { target: { value: "" } });
+    await waitFor(() => expect(address()).toBe("/quest?status=running"));
+    chooseShow(pagerNav(), 50);
+    await waitFor(() =>
+      expect(address()).toBe("/quest?status=running&size=50"),
+    );
+    chooseShow(pagerNav(), 25);
+    await waitFor(() => expect(address()).toBe("/quest?status=running"));
+    fireEvent.change(statusSelect(), { target: { value: "" } });
+    await waitFor(() => expect(address()).toBe("/quest"));
+    expect(window.history.length).toBe(before);
+  });
+
+  it("shows page 1 of a search before and after the address catches up", async () => {
+    api.fetchAdminQuests.mockResolvedValue(
+      sixtyRunning().map((quest, index) =>
+        index < 35 ? quest : { ...quest, name: `Other quest ${index}` },
+      ),
+    );
+    startAt("/quest?page=6&size=10");
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Quests" });
+    expect(within(table).getByText("Other quest 50")).toBeInTheDocument();
+    expect(pagerRange(pagerNav())).toBe("Showing 51 to 60 of 60 results");
+
+    lagAddress();
+    fireEvent.change(search(), { target: { value: "Quest number" } });
+    // Still verify the settled address if the interim page is wrong.
+    expect.soft(pagerRange(pagerNav())).toBe("Showing 1 to 10 of 35 results");
+    expect
+      .soft(within(table).queryByText("Quest number 00"))
+      .toBeInTheDocument();
+
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(address()).toBe("/quest?size=10");
+    expect(pagerRange(pagerNav())).toBe("Showing 1 to 10 of 35 results");
+    expect(within(table).getByText("Quest number 00")).toBeInTheDocument();
+  });
+
+  it("keeps a deep-linked page through a revisit with too few cached rows", async () => {
+    const client = makeTestQueryClient();
+    const rows = sixtyRunning();
+    client.setQueryData(questListQueryKey, rows.slice(0, 30), {
+      updatedAt: FIXTURE_NOW_MS - 1000,
+    });
+    const freshRead = Promise.withResolvers<typeof rows>();
+    api.fetchAdminQuests.mockReturnValue(freshRead.promise);
+    startAt("/quest?page=3");
+    renderPage(client);
+
+    expect(address()).toBe("/quest?page=3");
+    expect(screen.queryByText("Quest number 25")).not.toBeInTheDocument();
+
+    await act(async () => freshRead.resolve(rows));
+    const row = await screen.findByText("Quest number 50");
+    expect(row).toBeInTheDocument();
+    expect(pagerRange(pagerNav())).toBe("Showing 51 to 60 of 60 results");
+    expect(address()).toBe("/quest?page=3");
+  });
+
+  it("restores the table and filter controls on Back and Forward", async () => {
+    api.fetchAdminQuests.mockResolvedValue([
+      ...sixtyRunning(),
+      FIXTURE_SPONSOR,
+      FIXTURE_ENDED,
+      {
+        ...FIXTURE_ENDED,
+        _id: "q_ended_sponsor",
+        name: "September Sponsor",
+        quest_type: "sponsor",
+      },
+    ]);
+    startAt("/quest?status=running&kind=monthly&page=2&size=10");
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Quests" });
+    expect(within(table).getByText("Quest number 10")).toBeInTheDocument();
+    act(() =>
+      window.history.pushState(
+        null,
+        "",
+        "/quest?status=ended&kind=sponsor&size=50",
+      ),
+    );
+
+    act(() => window.history.back());
+    expect(statusSelect()).toHaveValue("running");
+    expect(kindSelect()).toHaveValue("monthly");
+    expect(screen.getByRole("combobox", { name: "Show" })).toHaveValue("10");
+    expect(pagerRange(pagerNav())).toBe("Showing 11 to 20 of 60 results");
+    expect(within(table).getByText("Quest number 10")).toBeInTheDocument();
+
+    act(() => window.history.forward());
+    expect(statusSelect()).toHaveValue("ended");
+    expect(kindSelect()).toHaveValue("sponsor");
+    expect(screen.getByRole("combobox", { name: "Show" })).toHaveValue("50");
+    expect(pagerRange(pagerNav())).toBe("Showing 1 to 1 of 1 results");
+    expect(within(table).getByText("September Sponsor")).toBeInTheDocument();
+  });
+
+  it("drops words this page would not write and leaves other keys alone", async () => {
+    startAt("/quest?status=Running&kind=all&size=25&kept=1");
+    renderPage();
+    await screen.findByRole("table", { name: "Quests" });
+    await waitFor(() => expect(address()).toBe("/quest?kept=1"));
+    expect(statusSelect()).toHaveValue("");
+    expect(kindSelect()).toHaveValue("");
+  });
+
+  it("a page past the end shows the last page and names it in the address", async () => {
+    api.fetchAdminQuests.mockResolvedValue(sixtyRunning());
+    startAt("/quest?page=9");
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Quests" });
+    await within(table).findByText("Quest number 50");
+    await waitFor(() => expect(address()).toBe("/quest?page=3"));
+    expect(pagerRange(pagerNav())).toBe("Showing 51 to 60 of 60 results");
+  });
+
+  it("keeps a deep link's page while the list loads", async () => {
+    api.fetchAdminQuests.mockReturnValue(new Promise(() => {}));
+    startAt("/quest?page=2");
+    renderPage();
+    await screen.findByText(/Loading quest list/i);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(address()).toBe("/quest?page=2");
+  });
+
+  it("Clear filters drops Status and Kind and keeps Show", async () => {
+    startAt("/quest?status=ended&kind=sponsor&size=10");
+    renderPage();
+    await screen.findByText("No quest matches");
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    await waitFor(() => expect(address()).toBe("/quest?size=10"));
+    expect(await screen.findByText("GGC October 2026")).toBeInTheDocument();
   });
 });
