@@ -57,6 +57,8 @@ import {
 } from './auth.service';
 import { verifyTelegramInitData } from './telegram-initdata';
 import { assertRegistrationSourceEnabled } from 'src/quest-task-engine/registration-source.manifest';
+import { MongoMobileAuthHandoffAdapter } from './mobile-auth-handoff.mongo.adapter';
+import { MongoTelegramAuthReplayAdapter } from './telegram-auth-replay.mongo.adapter';
 
 type Row = Record<string, unknown> & { _id: Types.ObjectId };
 
@@ -143,9 +145,8 @@ function makeHarness(
     } as never,
     jwtService as never,
     unused,
-    unused,
-    replayModel as never,
-    handoffModel as never,
+    new MongoTelegramAuthReplayAdapter(replayModel as never),
+    new MongoMobileAuthHandoffAdapter(handoffModel as never),
     {
       registerVerified: jest.fn(async () => {
         if (options.raced) {

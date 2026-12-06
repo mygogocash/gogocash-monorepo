@@ -545,6 +545,14 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // Part 11. No named exception.
   'auth/firebase-auth.guard.ts',
   'telegram-bot',
+  // #6399 Part 11: the sign-in service. AuthService reaches its three
+  // single-use stores only through SiweNoncePort, TelegramAuthReplayPort and
+  // MobileAuthHandoffPort; SiweNonce, TelegramAuthReplay and
+  // MobileAuthHandoff are injected only inside their three adapters, and the
+  // duplicate-key read moved into the replay adapter. The unused Point
+  // injection is gone. The rate-limit store waits for its own Part. No named
+  // exception.
+  'auth/auth.service.ts',
   // #6400 Part 24a: the notification folder. Its last member reads (User,
   // owned by the user module) moved into its own adapter,
   // NotificationMemberReadPort (#6402 question 2, option A). Every model is
