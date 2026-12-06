@@ -39,6 +39,7 @@ import { involveGeneralDestinationHash } from './involve-general-destination';
 import { InvolveModule } from './involve.module';
 import { InvolveService } from './involve.service';
 import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
+import { MemberGuardAccountsModule } from 'src/auth/member-guard-accounts.module';
 
 /**
  * randomUUID names the mint reservation's owner and attempt (two draws per
@@ -2059,6 +2060,7 @@ describeLocalMongo(
     const started = useRecordedApp('involve-mint', baseMongoUri!, {
       modules: [
         AdminGuardAccountsModule,
+        MemberGuardAccountsModule,
         InvolveModule,
         AnalyticsStandInModule,
       ],
