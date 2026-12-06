@@ -4,7 +4,7 @@ import { expectPlainRow } from 'src/test-support/mongo-port-contract';
 import type { BrandRoutesPort } from './brand-routes.port';
 
 /**
- * The brand routes port's contract (#6464 Parts 8 and 9): what every adapter of
+ * The brand routes port's contract (#6464 Parts 8 to 11): what every adapter of
  * `BrandRoutesPort` keeps, written against the port only. It runs on a real
  * replica set (`brand-routes.port.contract.mongo.spec.ts`) and on the
  * in-memory stand-in (`brand-routes.port.contract.fake.spec.ts`, which CI
@@ -81,6 +81,21 @@ import type { BrandRoutesPort } from './brand-routes.port';
  *   Involve row writes nothing and answers true; in a run the hold is unseen
  *   before the commit and gone when the run fails, and a duplicate the run
  *   created in another brand is seen.
+ * - **`findProgramGoLiveState` (Part 11):** that program of that brand,
+ *   with its id and go-live fields only, each as stored, and only those it
+ *   has; null for a program of another brand and an id between two stored
+ *   ones; read outside any run, so a program a run has not committed is
+ *   not seen.
+ * - **`findProgramMemberRates` (Part 11):** that program of that brand,
+ *   with its id and member-rate fields only, each as stored; with a source,
+ *   only when the program has it; null for another brand, another source
+ *   and an id between two stored ones; read outside any run.
+ * - **`findImpactProgramForLink` (Part 11):** the brand's Impact program
+ *   with the same tracking link, or the campaign as its provider id (a
+ *   string) or its offer id (a number), as the offer schema reads it (its
+ *   defaults for fields the row lacks); null for another brand, another
+ *   source, an id stored as the other type and a program that shares none
+ *   of the three; in a run it sees an Impact program the run created.
  * - **A store failure throws:** every method rejects with the store's error
  *   against the broken store; none answers false, null or an empty list.
  *
@@ -142,7 +157,22 @@ const ID = {
   candidateAbove: '646408c0ffee0000000000e3',
   duplicate: '646408c0ffee0000000000e5',
   created: '646408c0ffee0000000000e7',
+  // Part 11: the Attach helpers' programs and decoys.
+  helper: '646408c0ffee0000000000f2',
+  helperBelow: '646408c0ffee0000000000f1',
+  helperAbove: '646408c0ffee0000000000f3',
+  helperBetween: '646408c0ffee0000000000f4',
+  impactByProvider: '646408c0ffee0000000000f5',
+  impactByOffer: '646408c0ffee0000000000f6',
+  impactOtherBrand: '646408c0ffee0000000000f7',
+  impactManual: '646408c0ffee0000000000f8',
+  impactNumberProvider: '646408c0ffee0000000000f9',
+  impactStringOffer: '646408c0ffee0000000000fa',
 };
+
+/** Part 11: the Impact click URL and its campaign. */
+const IMPACT_LINK = 'https://example.sjv.io/c/111/222/640911';
+const IMPACT_CAMPAIGN = 640911;
 
 /** An Involve campaign id the Part 10 candidate and its duplicate share. */
 const CAMPAIGN = 640810;
@@ -253,6 +283,65 @@ function attachSetFor(brandId: unknown): Row {
     disabled: false,
     countries: 'Thailand, Vietnam',
     countries_iso: ['TH', 'VN'],
+  };
+}
+
+/** Part 11: a stored program with every go-live and member-rate field, and more. */
+function storedHelperProgram(
+  id: unknown,
+  brandId: unknown,
+  extra: Row = {},
+): Row {
+  return {
+    _id: id,
+    brand_id: brandId,
+    offer_id: 640900,
+    merchant_id: 640900,
+    offer_name: 'Helper program',
+    source: 'impact',
+    sync_mode: 'managed',
+    status: 'pending_review',
+    disabled: true,
+    cashback_allowed: true,
+    commission_store: 4.5,
+    commissions: [{ Commission: '7%', type: 'percent' }],
+    product_type: [{ name: 'Shoes', commission_store: '3' }],
+    upsize_special_commission: 6,
+    upsize_product_types: [{ name: 'Bags', commission: '5' }],
+    partner_availability: 'available',
+    tracking_link: 'https://track.example/helper',
+    countries: 'Thailand',
+    max_cap: 100,
+    createdAt: STAMPED_AT,
+    updatedAt: STAMPED_AT,
+    __v: 0,
+    ...extra,
+  };
+}
+
+/** Part 11: a stored Impact program of `brandId`, every field the schema defaults stored. */
+function storedImpactProgram(
+  id: unknown,
+  brandId: unknown,
+  extra: Row = {},
+): Row {
+  return {
+    _id: id,
+    brand_id: brandId,
+    offer_id: 640990,
+    merchant_id: 640990,
+    offer_name: 'Impact program',
+    source: 'impact',
+    sync_mode: 'manual',
+    status: 'pending_review',
+    disabled: true,
+    tracking_link: 'https://example.sjv.io/c/111/222/640990',
+    provider_external_id: '640990',
+    countries: 'Thailand',
+    createdAt: STAMPED_AT,
+    updatedAt: STAMPED_AT,
+    __v: 0,
+    ...extra,
   };
 }
 
@@ -1999,6 +2088,394 @@ export function describeBrandRoutesPortContract(
       });
     });
 
+    describe('findProgramGoLiveState', () => {
+      const GO_LIVE_FIELDS = [
+        '_id',
+        'status',
+        'disabled',
+        'cashback_allowed',
+        'commission_store',
+        'product_type',
+        'partner_availability',
+        'source',
+        'tracking_link',
+      ];
+      const seed = async () => {
+        await h.insert({
+          offers: [
+            storedHelperProgram(h.idOf(ID.helperBelow), h.idOf(ID.brand), {
+              offer_id: 640901,
+              status: 'approved',
+            }),
+            storedHelperProgram(h.idOf(ID.helper), h.idOf(ID.brand)),
+            storedHelperProgram(h.idOf(ID.helperAbove), h.idOf(ID.brandAbove), {
+              offer_id: 640903,
+            }),
+          ],
+        });
+      };
+
+      it('answers that program of that brand with its id and go-live fields only, each as stored', async () => {
+        await seed();
+
+        const answer = await h
+          .port()
+          .findProgramGoLiveState(id('brand'), id('helper'));
+
+        expectPlainRow(answer);
+        const stored = (await h.stored('offers')).find(
+          (row) => String(row._id) === ID.helper,
+        )!;
+        expect(answer).toStrictEqual(
+          Object.fromEntries(GO_LIVE_FIELDS.map((key) => [key, stored[key]])),
+        );
+      });
+
+      it('answers only the go-live fields the program has stored', async () => {
+        await h.insert({
+          offers: [
+            {
+              _id: h.idOf(ID.helper),
+              brand_id: h.idOf(ID.brand),
+              offer_id: 640904,
+              offer_name: 'Bare program',
+              status: 'rejected',
+            },
+          ],
+        });
+
+        await expect(
+          h.port().findProgramGoLiveState(id('brand'), id('helper')),
+        ).resolves.toStrictEqual({
+          _id: h.idOf(ID.helper),
+          status: 'rejected',
+        });
+      });
+
+      it('answers null for a program of another brand, and for an id no program has, between two stored ones', async () => {
+        await seed();
+
+        await expect(
+          h.port().findProgramGoLiveState(id('brand'), id('helperAbove')),
+        ).resolves.toBeNull();
+        await expect(
+          h.port().findProgramGoLiveState(id('brandAbove'), id('helper')),
+        ).resolves.toBeNull();
+        await expect(
+          h.port().findProgramGoLiveState(id('brand'), id('helperBetween')),
+        ).resolves.toBeNull();
+      });
+
+      it('reads outside any run: a program a run created and has not committed is not seen', async () => {
+        let during: unknown = 'not read';
+
+        await h.transactions().run(async (tx) => {
+          await h
+            .port()
+            .createProgram(
+              newManualProgram(
+                h.idOf(ID.created),
+                h.idOf(ID.brand),
+                640905,
+              ) as never,
+              tx,
+            );
+          during = await h
+            .port()
+            .findProgramGoLiveState(id('brand'), id('created'));
+        });
+
+        expect(during).toBeNull();
+        await expect(
+          h.port().findProgramGoLiveState(id('brand'), id('created')),
+        ).resolves.toMatchObject({ _id: h.idOf(ID.created), source: 'manual' });
+      });
+    });
+
+    describe('findProgramMemberRates', () => {
+      const RATE_FIELDS = [
+        '_id',
+        'source',
+        'offer_id',
+        'commission_store',
+        'commissions',
+        'product_type',
+        'upsize_special_commission',
+        'upsize_product_types',
+      ];
+      const seed = async () => {
+        await h.insert({
+          offers: [
+            storedHelperProgram(h.idOf(ID.helperBelow), h.idOf(ID.brand), {
+              offer_id: 640911,
+              commission_store: 1,
+            }),
+            storedHelperProgram(h.idOf(ID.helper), h.idOf(ID.brand)),
+            storedHelperProgram(h.idOf(ID.helperAbove), h.idOf(ID.brandAbove), {
+              offer_id: 640913,
+              commission_store: 2,
+            }),
+          ],
+        });
+      };
+      const ref = (
+        brand: 'brand' | 'brandAbove',
+        program: 'helper' | 'helperAbove' | 'helperBetween',
+        source?: string,
+      ) => ({
+        brandId: id(brand),
+        programId: id(program),
+        ...(source === undefined ? {} : { source: source as never }),
+      });
+
+      it('answers that program of that brand with its id and member-rate fields only, each as stored', async () => {
+        await seed();
+
+        const answer = await h
+          .port()
+          .findProgramMemberRates(ref('brand', 'helper'));
+
+        expectPlainRow(answer);
+        const stored = (await h.stored('offers')).find(
+          (row) => String(row._id) === ID.helper,
+        )!;
+        expect(answer).toStrictEqual(
+          Object.fromEntries(RATE_FIELDS.map((key) => [key, stored[key]])),
+        );
+      });
+
+      it('with a source, answers the program only when it has that source', async () => {
+        await seed();
+
+        await expect(
+          h.port().findProgramMemberRates(ref('brand', 'helper', 'impact')),
+        ).resolves.toMatchObject({
+          _id: h.idOf(ID.helper),
+          commission_store: 4.5,
+        });
+        await expect(
+          h.port().findProgramMemberRates(ref('brand', 'helper', 'involve')),
+        ).resolves.toBeNull();
+      });
+
+      it('answers null for a program of another brand, and for an id no program has, between two stored ones', async () => {
+        await seed();
+
+        await expect(
+          h.port().findProgramMemberRates(ref('brand', 'helperAbove')),
+        ).resolves.toBeNull();
+        await expect(
+          h.port().findProgramMemberRates(ref('brandAbove', 'helper')),
+        ).resolves.toBeNull();
+        await expect(
+          h.port().findProgramMemberRates(ref('brand', 'helperBetween')),
+        ).resolves.toBeNull();
+      });
+
+      it('reads outside any run: a program a run created and has not committed is not seen', async () => {
+        let during: unknown = 'not read';
+
+        await h.transactions().run(async (tx) => {
+          await h
+            .port()
+            .createProgram(
+              newManualProgram(
+                h.idOf(ID.created),
+                h.idOf(ID.brand),
+                640915,
+              ) as never,
+              tx,
+            );
+          during = await h.port().findProgramMemberRates({
+            brandId: id('brand'),
+            programId: id('created'),
+          });
+        });
+
+        expect(during).toBeNull();
+      });
+    });
+
+    describe('findImpactProgramForLink', () => {
+      const LINK = { trackingLink: IMPACT_LINK, campaignId: IMPACT_CAMPAIGN };
+      /**
+       * Programs that share one of the three with the link, but must not
+       * match. An Impact campaign is unique across brands (the offers'
+       * unique keys on source with offer_id and with provider_external_id),
+       * so the other brand's Impact program shares only the link.
+       */
+      const seedDecoys = async () => {
+        await h.insert({
+          offers: [
+            storedImpactProgram(
+              h.idOf(ID.impactOtherBrand),
+              h.idOf(ID.brandAbove),
+              {
+                offer_id: 640997,
+                tracking_link: IMPACT_LINK,
+                provider_external_id: '640997',
+              },
+            ),
+            storedImpactProgram(h.idOf(ID.impactManual), h.idOf(ID.brand), {
+              source: 'manual',
+              offer_id: IMPACT_CAMPAIGN,
+              tracking_link: IMPACT_LINK,
+              provider_external_id: String(IMPACT_CAMPAIGN),
+            }),
+            storedImpactProgram(
+              h.idOf(ID.impactNumberProvider),
+              h.idOf(ID.brand),
+              { offer_id: 640991, provider_external_id: IMPACT_CAMPAIGN },
+            ),
+            storedImpactProgram(
+              h.idOf(ID.impactStringOffer),
+              h.idOf(ID.brand),
+              {
+                offer_id: String(IMPACT_CAMPAIGN),
+                provider_external_id: '640992',
+              },
+            ),
+            storedImpactProgram(h.idOf(ID.helperBelow), h.idOf(ID.brand), {
+              offer_id: 640993,
+              provider_external_id: '640993',
+            }),
+          ],
+        });
+      };
+
+      it('answers null when only decoys are stored: another brand, another source, the campaign stored as the other type, and none of the three', async () => {
+        await seedDecoys();
+
+        await expect(
+          h.port().findImpactProgramForLink(id('brand'), LINK, null),
+        ).resolves.toBeNull();
+      });
+
+      it('answers the Impact program of the brand with the same tracking link, every stored field, as a plain row', async () => {
+        await seedDecoys();
+        await h.insert({
+          offers: [
+            storedImpactProgram(h.idOf(ID.helper), h.idOf(ID.brand), {
+              offer_id: 640994,
+              provider_external_id: '640994',
+              tracking_link: IMPACT_LINK,
+            }),
+          ],
+        });
+
+        const answer = await h
+          .port()
+          .findImpactProgramForLink(id('brand'), LINK, null);
+
+        expectPlainRow(answer);
+        const stored = (await h.stored('offers')).find(
+          (row) => String(row._id) === ID.helper,
+        );
+        expect(answer).toMatchObject(stored!);
+      });
+
+      it('answers the Impact program of the brand whose provider id is the campaign as a string', async () => {
+        await seedDecoys();
+        await h.insert({
+          offers: [
+            storedImpactProgram(h.idOf(ID.impactByProvider), h.idOf(ID.brand), {
+              offer_id: 640995,
+              provider_external_id: String(IMPACT_CAMPAIGN),
+            }),
+          ],
+        });
+
+        await expect(
+          h.port().findImpactProgramForLink(id('brand'), LINK, null),
+        ).resolves.toMatchObject({
+          _id: h.idOf(ID.impactByProvider),
+          offer_id: 640995,
+        });
+      });
+
+      it('answers the Impact program of the brand whose offer id is the campaign', async () => {
+        await seedDecoys();
+        await h.insert({
+          offers: [
+            storedImpactProgram(h.idOf(ID.impactByOffer), h.idOf(ID.brand), {
+              offer_id: IMPACT_CAMPAIGN,
+              provider_external_id: '640996',
+            }),
+          ],
+        });
+
+        await expect(
+          h.port().findImpactProgramForLink(id('brand'), LINK, null),
+        ).resolves.toMatchObject({
+          _id: h.idOf(ID.impactByOffer),
+          offer_id: IMPACT_CAMPAIGN,
+        });
+      });
+
+      it("answers the row as the offer schema reads it: the schema's defaults for fields the row lacks", async () => {
+        await h.insert({
+          offers: [
+            {
+              _id: h.idOf(ID.helper),
+              brand_id: h.idOf(ID.brand),
+              offer_id: IMPACT_CAMPAIGN,
+              offer_name: 'Bare Impact program',
+              source: 'impact',
+            },
+          ],
+        });
+
+        const answer = await h
+          .port()
+          .findImpactProgramForLink(id('brand'), LINK, null);
+
+        expectPlainRow(answer);
+        expect(answer).toMatchObject({
+          _id: h.idOf(ID.helper),
+          offer_id: IMPACT_CAMPAIGN,
+          source: 'impact',
+          status: 'approved',
+          extra_point: 1,
+          competitor_rates: [],
+          partner_last_sync_state: 'never',
+        });
+      });
+
+      it('in a run, sees an Impact program the run created; outside the run, nothing', async () => {
+        let inRun: unknown;
+        let outside: unknown = 'not read';
+
+        await h.transactions().run(async (tx) => {
+          await h.port().createProgram(
+            {
+              ...newManualProgram(
+                h.idOf(ID.created),
+                h.idOf(ID.brand),
+                IMPACT_CAMPAIGN,
+              ),
+              source: 'impact',
+              provider_external_id: String(IMPACT_CAMPAIGN),
+              tracking_link: IMPACT_LINK,
+            } as never,
+            tx,
+          );
+          inRun = await h
+            .port()
+            .findImpactProgramForLink(id('brand'), LINK, tx);
+          outside = await h
+            .port()
+            .findImpactProgramForLink(id('brand'), LINK, null);
+        });
+
+        expect(inRun).toMatchObject({
+          _id: h.idOf(ID.created),
+          source: 'impact',
+          offer_id: IMPACT_CAMPAIGN,
+        });
+        expect(outside).toBeNull();
+      });
+    });
+
     describe('a store failure throws', () => {
       it("isProgramOfBrand rejects with the store's error, never false", async () => {
         const error = await rejectionOf(
@@ -2187,6 +2664,43 @@ export function describeBrandRoutesPortContract(
           port.holdInvolveDuplicates(
             [storedCandidate(h.idOf(ID.candidate), CAMPAIGN) as never],
             id('brand'),
+            tx,
+          ),
+        );
+      });
+
+      it("findProgramGoLiveState rejects with the store's error, never null", async () => {
+        const error = await rejectionOf(
+          h.brokenPort().findProgramGoLiveState(id('brand'), id('helper')),
+        );
+
+        expect(h.isStoreDownError(error)).toBe(true);
+      });
+
+      it("findProgramMemberRates rejects with the store's error, never null, with and without a source", async () => {
+        const without = await rejectionOf(
+          h.brokenPort().findProgramMemberRates({
+            brandId: id('brand'),
+            programId: id('helper'),
+          }),
+        );
+        expect(h.isStoreDownError(without)).toBe(true);
+
+        const withSource = await rejectionOf(
+          h.brokenPort().findProgramMemberRates({
+            brandId: id('brand'),
+            programId: id('helper'),
+            source: 'impact',
+          }),
+        );
+        expect(h.isStoreDownError(withSource)).toBe(true);
+      });
+
+      it("findImpactProgramForLink rejects with the store's error, never null, outside a run and in one", async () => {
+        await rejectsBothWays((port, tx) =>
+          port.findImpactProgramForLink(
+            id('brand'),
+            { trackingLink: IMPACT_LINK, campaignId: IMPACT_CAMPAIGN },
             tx,
           ),
         );

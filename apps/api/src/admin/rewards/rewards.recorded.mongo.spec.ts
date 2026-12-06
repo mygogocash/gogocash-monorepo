@@ -55,6 +55,8 @@ import {
 } from '../wallets/schemas/wallet-adjustment.schema';
 import { RewardGiveController } from './reward-give.controller';
 import { RewardKeyReleaseService } from './reward-key-release.service';
+import { REWARD_KEY_RELEASE_PORT_PROVIDER } from './reward-key-release.mongo.adapter';
+import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 import { RewardListService } from './reward-list.service';
 import { RewardsController } from './rewards.controller';
 import { REWARDS_READ_PORT_PROVIDER } from './rewards-read.mongo.adapter';
@@ -146,6 +148,10 @@ import {
     RewardListService,
     ScheduledRewardCancelService,
     RewardKeyReleaseService,
+    // #6405 Part 15b: the release reads and writes through its port and runs
+    // in TransactionPort.
+    REWARD_KEY_RELEASE_PORT_PROVIDER,
+    TRANSACTION_PORT_PROVIDER,
     AdminActivityService,
     // #7389: AdminActivityService writes through this port.
     ADMIN_ACTIVITY_PORT_PROVIDER,

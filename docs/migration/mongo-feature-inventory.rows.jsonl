@@ -106,9 +106,7 @@
 
 {"file":"apps/api/src/admin/rewards/reward-history-filters.ts","countedUses":[{"kind":"expression-filter","enclosing":"rewardGiverStages","count":1},{"kind":"expression-filter","enclosing":"rewardSearchStage","count":1},{"kind":"pattern-match","enclosing":"rewardGiverStages","count":1},{"kind":"pattern-match","enclosing":"rewardSearchStage","count":2}]}
 
-{"file":"apps/api/src/admin/rewards/reward-key-release.mongo.adapter.ts","countedUses":[{"kind":"upsert","enclosing":"MongoRewardKeyReleaseAdapter.recordRefusal","count":2}]}
-
-{"file":"apps/api/src/admin/rewards/reward-key-release.service.ts","countedUses":[{"kind":"find-and-update","enclosing":"RewardKeyReleaseService.release","count":1},{"kind":"increment","enclosing":"RewardKeyReleaseService.release","count":1}]}
+{"file":"apps/api/src/admin/rewards/reward-key-release.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoRewardKeyReleaseAdapter.lockMember","count":1},{"kind":"increment","enclosing":"MongoRewardKeyReleaseAdapter.lockMember","count":1},{"kind":"upsert","enclosing":"MongoRewardKeyReleaseAdapter.recordRefusal","count":2}]}
 
 {"file":"apps/api/src/admin/rewards/reward-list.service.ts","countedUses":[{"kind":"find-and-update","enclosing":"RewardListService.keepPayout","count":1},{"kind":"increment","enclosing":"RewardListService.keepPayout","count":1}]}
 
@@ -194,9 +192,9 @@
 
 {"file":"apps/api/src/app-open-popup/app-open-popup.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoAppOpenPopupAdapter.replaceMarketSet","count":1},{"kind":"find-and-update","enclosing":"MongoAppOpenPopupAdapter.replaceThSet","count":2},{"kind":"upsert","enclosing":"MongoAppOpenPopupAdapter.replaceMarketSet","count":1},{"kind":"upsert","enclosing":"MongoAppOpenPopupAdapter.replaceThSet","count":1}]}
 
-{"file":"apps/api/src/auth/auth.service.ts","countedUses":[{"kind":"find-and-update","enclosing":"AuthService.consumeTelegramSignature","count":1},{"kind":"find-and-update","enclosing":"AuthService.exchangeMobileAuthHandoff","count":1},{"kind":"find-and-update","enclosing":"AuthService.linkMiniPayIdentity","count":1},{"kind":"find-and-update","enclosing":"AuthService.proveWithMiniPay","count":1},{"kind":"find-and-update","enclosing":"AuthService.signInMiniPaySiwe","count":1},{"kind":"upsert","enclosing":"AuthService.consumeTelegramSignature","count":2}]}
-
 {"file":"apps/api/src/auth/email-otp.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoEmailOtpAdapter.acceptCode","count":1},{"kind":"find-and-update","enclosing":"MongoEmailOtpAdapter.countFailure","count":1},{"kind":"find-and-update","enclosing":"MongoEmailOtpAdapter.lockAddress","count":1},{"kind":"find-and-update","enclosing":"MongoEmailOtpAdapter.replaceCode","count":1},{"kind":"find-and-update","enclosing":"MongoEmailOtpAdapter.reserveGuess","count":1},{"kind":"find-and-update","enclosing":"MongoEmailOtpAdapter.setAttempts","count":1},{"kind":"find-and-update","enclosing":"MongoEmailOtpAdapter.setVerified","count":1},{"kind":"increment","enclosing":"MongoEmailOtpAdapter.countFailure","count":1},{"kind":"increment","enclosing":"MongoEmailOtpAdapter.reserveGuess","count":1},{"kind":"upsert","enclosing":"MongoEmailOtpAdapter.replaceCode","count":2}]}
+
+{"file":"apps/api/src/auth/mobile-auth-handoff.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoMobileAuthHandoffAdapter.consume","count":1}]}
 
 {"file":"apps/api/src/auth/mongo-rate-limit.store.ts","rawDriverCalls":[{"enclosing":"MongoRateLimitHitStore.ensureIndexes","ordinal":1,"via":"collection()","target":"RATE_LIMIT_HITS_COLLECTION"},{"enclosing":"MongoRateLimitHitStore.col","ordinal":1,"via":"collection()","target":"RATE_LIMIT_HITS_COLLECTION"}],"expiryIndexes":[{"enclosing":"MongoRateLimitHitStore.ensureIndexes","ordinal":1,"on":"this.connection.collection(RATE_LIMIT_HITS_COLLECTION)","fields":["expiresAt"],"time":"0","resolvedTime":"0","partialFilter":""}],"countedUses":[{"kind":"expression-filter","enclosing":"MongoRateLimitHitStore.tryConsume","count":1},{"kind":"find-and-update","enclosing":"MongoRateLimitHitStore.tryConsume","count":1}]}
 
@@ -211,6 +209,10 @@
 {"file":"apps/api/src/auth/schemas/siwe-nonce.schema.ts","expiryIndexes":[{"enclosing":"(module)","ordinal":1,"on":"SiweNonceSchema","fields":["createdAt"],"time":"SIWE_NONCE_TTL_SECONDS","resolvedTime":"5 * 60","partialFilter":""}]}
 
 {"file":"apps/api/src/auth/schemas/telegram-auth-replay.schema.ts","expiryIndexes":[{"enclosing":"(module)","ordinal":1,"on":"TelegramAuthReplaySchema","fields":["expires_at"],"time":"0","resolvedTime":"0","partialFilter":""}]}
+
+{"file":"apps/api/src/auth/siwe-nonce.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoSiweNonceAdapter.spendProof","count":1},{"kind":"find-and-update","enclosing":"MongoSiweNonceAdapter.spendSignIn","count":1}]}
+
+{"file":"apps/api/src/auth/telegram-auth-replay.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoTelegramAuthReplayAdapter.redeemOnce","count":1},{"kind":"upsert","enclosing":"MongoTelegramAuthReplayAdapter.redeemOnce","count":2}]}
 
 {"file":"apps/api/src/auth-provider-availability/auth-provider-availability.mongo.adapter.ts","rawDriverCalls":[{"enclosing":"MongoAuthProviderAvailabilityAdapter.listIndexes","ordinal":1,"via":"indexes","target":""}],"countedUses":[{"kind":"bulk-write","enclosing":"MongoAuthProviderAvailabilityAdapter.writeCells","count":1},{"kind":"upsert","enclosing":"MongoAuthProviderAvailabilityAdapter.writeCells","count":1}]}
 
@@ -628,7 +630,7 @@
 
 {"file":"apps/api/src/user/mycashback-adjudication-observations.ts","aggregations":[{"enclosing":"observeMyCashbackAccount","ordinal":1,"stages":["$match","$match","$project","$unwind","$group","$project","$sort"],"nestedStages":[],"pipeline":"in call"}],"countedUses":[{"kind":"pattern-match","enclosing":"observeMyCashbackAccount","count":1}]}
 
-{"file":"apps/api/src/user/mycashback-claim.service.ts","countedUses":[{"kind":"find-and-update","enclosing":"MyCashbackClaimService.requestEmailClaim","count":1},{"kind":"upsert","enclosing":"MyCashbackClaimService.requestEmailClaim","count":1}]}
+{"file":"apps/api/src/user/mycashback-claim.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoMyCashbackClaimAdapter.storeEmailCode","count":1},{"kind":"upsert","enclosing":"MongoMyCashbackClaimAdapter.storeEmailCode","count":1}]}
 
 {"file":"apps/api/src/user/mycashback-link-index.migration.ts","aggregations":[{"enclosing":"findMyCashbackLinkConflicts","ordinal":1,"stages":["$match","$unwind","$group","$match","$sort"],"nestedStages":[],"pipeline":"in call"}],"rawDriverCalls":[{"enclosing":"findMyCashbackLinkConflicts","ordinal":1,"via":"collection()","target":"MYCASHBACK_LINK_INDEX.collection"},{"enclosing":"migrateMyCashbackLinkIndex","ordinal":1,"via":"collection()","target":"MYCASHBACK_LINK_INDEX.collection"}]}
 

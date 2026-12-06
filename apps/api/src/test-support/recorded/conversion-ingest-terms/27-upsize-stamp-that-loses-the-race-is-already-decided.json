@@ -1,0 +1,189 @@
+{
+  "call": {
+    "method": "ConversionIngestPort.stampUpsizeSnapshot",
+    "note": "a rival saves a decision between the stamp read and its write: the guarded write matches nothing (modifiedCount 0), already_decided, the rival decision stays",
+    "enforceFrom": "2026-10-31T17:00:00.000Z",
+    "payload": {
+      "conversion_id": 7001,
+      "offer_id": 12,
+      "merchant_id": 79,
+      "offer_name": "Synthetic Shop",
+      "datetime_conversion": "2026-11-15T05:00:00.000Z",
+      "conversion_status": "pending",
+      "currency": "THB",
+      "sale_amount": 1250.5,
+      "payout": 37.55,
+      "aff_sub1": "user_id:0fa100000000000000000001"
+    },
+    "kind": "legacy",
+    "env": {},
+    "injected": "a rival writes upsize_window_matched false on order 7001 just before the stamp write"
+  },
+  "output": {
+    "ok": true,
+    "value": "already_decided"
+  },
+  "effects": {
+    "logs": [],
+    "collaboratorCalls": {
+      "adminActivity": [],
+      "analytics": [],
+      "assertReady": [],
+      "durableJournalRequired": [],
+      "enabledForIngestion": [],
+      "fx": [],
+      "notifications": [],
+      "partnerNotices": [],
+      "provisionalScore": [],
+      "rejectionReasons": [],
+      "revisionFence": [],
+      "sponsorAttribution": [],
+      "trackingTaps": [],
+      "writeFence": []
+    },
+    "commands": [
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "conversion_id": 7001
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "offer_id": 1,
+          "source": 1,
+          "catalog_offer_id": 1,
+          "catalog_offer_source": 1,
+          "attribution_source": 1,
+          "catalog_max_cap": 1,
+          "datetime_conversion": 1,
+          "upsize_window_matched": 1,
+          "upsize_max_cap_snapshot": 1,
+          "upsize_snapshot_at": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "offer_id": {
+            "$in": [
+              12
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_id": 1,
+          "source": 1,
+          "max_cap": 1,
+          "upsize_max_cap": 1,
+          "upsize_start_date": 1,
+          "upsize_end_date": 1,
+          "upsize_start_time": 1,
+          "upsize_end_time": 1
+        }
+      },
+      {
+        "op": "update",
+        "collection": "conversions",
+        "filter": {
+          "_id": {
+            "$oid": "0ff100000000000000000001"
+          },
+          "upsize_window_matched": {
+            "$exists": false
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-17T05:27:00.000Z"
+            },
+            "upsize_max_cap_snapshot": 900,
+            "upsize_snapshot_at": {
+              "$date": "2026-11-17T05:27:00.000Z"
+            },
+            "upsize_window_matched": true
+          }
+        },
+        "upsert": false,
+        "multi": false
+      }
+    ],
+    "rows": {
+      "conversions": [
+        {
+          "_id": "fixed:0ff100000000000000000001",
+          "aff_sub1": "user_id:0fa100000000000000000001",
+          "conversion_id": 7001,
+          "conversion_status": "pending",
+          "createdAt": "2026-11-17T04:30:00.000Z",
+          "currency": "THB",
+          "datetime_conversion": "2026-11-15T05:00:00.000Z",
+          "merchant_id": 79,
+          "offer_id": 12,
+          "offer_name": "Synthetic Shop",
+          "payout": 37.55,
+          "sale_amount": 1250.5,
+          "source": "involve",
+          "updatedAt": "2026-11-17T04:30:00.000Z",
+          "upsize_snapshot_at": "2026-11-17T07:30:00.000Z",
+          "upsize_window_matched": false,
+          "user_id": "fixed:0fa100000000000000000001"
+        },
+        {
+          "_id": "fixed:0ff100000000000000000090",
+          "aff_sub1": "user_id:0fa100000000000000000001",
+          "conversion_id": 6990,
+          "conversion_status": "pending",
+          "createdAt": "2026-11-17T04:30:00.000Z",
+          "currency": "THB",
+          "datetime_conversion": "2026-11-15T05:00:00.000Z",
+          "merchant_id": 77,
+          "offer_id": 10,
+          "offer_name": "Synthetic Shop",
+          "payout": 37.55,
+          "provider_account": "default",
+          "provider_conversion_id": "AT-6990",
+          "sale_amount": 1250.5,
+          "source": "accesstrade",
+          "updatedAt": "2026-11-17T04:30:00.000Z",
+          "user_id": "fixed:0fa100000000000000000001"
+        },
+        {
+          "_id": "fixed:0ff100000000000000000091",
+          "aff_sub1": "user_id:0fa100000000000000000001",
+          "conversion_id": 6991,
+          "conversion_status": "approved",
+          "createdAt": "2026-11-17T04:30:00.000Z",
+          "currency": "THB",
+          "datetime_conversion": "2026-11-15T05:00:00.000Z",
+          "locked_at": "2026-11-17T04:30:00.000Z",
+          "locked_cashback": 26.28,
+          "locked_payout": 37.55,
+          "merchant_id": 77,
+          "offer_id": 10,
+          "offer_name": "Synthetic Shop",
+          "payout": 37.55,
+          "sale_amount": 1250.5,
+          "source": "involve",
+          "terms_fee_percent": 30,
+          "terms_max_cap": 500,
+          "terms_snapshot_at": "2026-11-17T04:30:00.000Z",
+          "updatedAt": "2026-11-17T04:30:00.000Z",
+          "upsize_snapshot_at": "2026-11-17T04:30:00.000Z",
+          "upsize_window_matched": false,
+          "user_id": "fixed:0fa100000000000000000001"
+        }
+      ],
+      "walletadjustments": [],
+      "transitions": [],
+      "quarantines": [],
+      "outbox": []
+    }
+  }
+}

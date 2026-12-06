@@ -74,6 +74,12 @@ RUN npm run build -w gogocash-api \
 # that runs in this stage needs it.
 RUN rm -rf /app/node_modules/braces /app/apps/api/node_modules/braces
 
+# tar 7.5.22 is dev only and carries 19 HIGH findings (CVE-2026-140230 to
+# CVE-2026-140252). Nothing at runtime loads it. Delete it in the build stage
+# before node_modules is copied, because Railway loses runtime-stage whiteouts
+# (#3872).
+RUN rm -rf /app/node_modules/tar /app/apps/api/node_modules/tar
+
 # Stryker (mutation testing, `npm run mutation:changed`, #6454) leaves the tree
 # here too, in the build stage for the same reason as braces. It is a root
 # devDependency that never runs in this image, but the --include=dev install
@@ -150,6 +156,12 @@ ENV NODE_ENV=production
 # CVE-2026-107891 in musl-utils; the fix is 1.2.6-r3. Both come from one source
 # package, so they are pinned together on this same line.
 #
+# busybox, busybox-binsh, ssl_client: the base image (Alpine 3.24.1) ships
+# 1.37.0-r31, which Trivy flags HIGH as CVE-2026-140044; the fix is 1.37.0-r32.
+# One source package: floor all three, quoted so the shell does not read `>` as
+# a redirect. Same floor as the app-web runtime (#7634). A floor, not an exact
+# pin, so it keeps resolving when Alpine supersedes r32.
+#
 # Every exact `pkg=x.y.z-rN` pin on this line must be bumped as soon as Alpine
 # supersedes that revision. A branch's APKINDEX keeps only the newest revision,
 # so a superseded pin stops resolving and every cold build fails with
@@ -157,7 +169,7 @@ ENV NODE_ENV=production
 # until someone edits this line (zlib 1.3.2-r1, #5783). Before changing a pin,
 # check https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/APKINDEX.tar.gz
 # and do a cold build of this stage (`docker build --no-cache`).
-RUN apk add --no-cache --upgrade libcrypto3 libssl3 libuuid=2.42.3-r1 musl=1.2.6-r3 musl-utils=1.2.6-r3 zlib=1.4-r0
+RUN apk add --no-cache --upgrade libcrypto3 libssl3 libuuid=2.42.3-r1 musl=1.2.6-r3 musl-utils=1.2.6-r3 zlib=1.4-r0 "busybox>=1.37.0-r32" "busybox-binsh>=1.37.0-r32" "ssl_client>=1.37.0-r32"
 
 # Drop npm/npx from the RUNTIME image. Nothing here runs them: the start command
 # is `node -r dist/analytics/tracing.bootstrap.js dist/main` (apps/api/railway.json),
@@ -182,8 +194,8 @@ RUN apk add --no-cache --upgrade libcrypto3 libssl3 libuuid=2.42.3-r1 musl=1.2.6
 # consume it. On a developer machine the npm form is unaffected.
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 
-# Carry over the build stage's fully-resolved workspace node_modules (hoisted
-# to the monorepo root). A production `npm ci --omit=dev` here with only
+# Carry over the build stage's workspace node_modules (hoisted to the monorepo
+# root), with tar already pruned. A production `npm ci --omit=dev` here with only
 # apps/api/package.json present — not the sibling workspaces (admin/app) the
 # root lockfile references — fails to install hoisted runtime deps like
 # @nestjs/config, crashing the container with MODULE_NOT_FOUND on boot.

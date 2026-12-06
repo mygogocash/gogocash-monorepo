@@ -20,6 +20,7 @@ import {
   recordedServiceCalls,
 } from 'src/test-support/recorded-service-call';
 
+import { MYCASHBACK_CLAIM_PORT_PROVIDER } from './mycashback-claim.mongo.adapter';
 import { MyCashbackClaimService } from './mycashback-claim.service';
 import {
   MyCashbackClaimOtp,
@@ -410,6 +411,7 @@ describeLocalMongo('#6399 Part 12 member MyCashback claim recordings', () => {
     const testing = await Test.createTestingModule({
       providers: [
         MyCashbackClaimService,
+        MYCASHBACK_CLAIM_PORT_PROVIDER,
         {
           provide: getModelToken(MyCashbackClaimOtp.name),
           useValue: models.otps ?? otpModel,
