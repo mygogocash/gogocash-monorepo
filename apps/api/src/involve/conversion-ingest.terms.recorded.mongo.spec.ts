@@ -10,6 +10,7 @@ import {
 import { MongoQuestReconciliationAdapter } from 'src/quest-task-engine/quest-reconciliation.mongo.adapter';
 import { optionalLocalMongoUri } from 'src/test-support/local-mongo-uri';
 import { lockConfirmedCashback } from 'src/withdraw/cashback-lock';
+import { MongoConversionTermsStoreAdapter } from 'src/withdraw/conversion-terms-store.mongo.adapter';
 import { stampPurchaseTermsSnapshot } from 'src/withdraw/purchase-terms-snapshot';
 import { stampUpsizeMaxCapSnapshot } from 'src/withdraw/upsize-max-cap-snapshot';
 
@@ -653,7 +654,10 @@ describeLocalMongo(
         () =>
           stampUpsizeMaxCapSnapshot(
             {
-              conversionModel: models.conversions as never,
+              store: new MongoConversionTermsStoreAdapter(
+                models.conversions as never,
+                models.offers as never,
+              ),
               offerModel: models.offers as never,
               enforceFrom: null,
             },
@@ -843,7 +847,10 @@ describeLocalMongo(
         () =>
           stampPurchaseTermsSnapshot(
             {
-              conversionModel: models.conversions as never,
+              store: new MongoConversionTermsStoreAdapter(
+                models.conversions as never,
+                models.offers as never,
+              ),
               offerModel: models.offers as never,
               termsVersionModel: models.brandtermsversions as never,
               warn,
