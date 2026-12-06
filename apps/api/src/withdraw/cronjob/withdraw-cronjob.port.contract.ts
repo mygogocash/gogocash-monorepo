@@ -367,6 +367,15 @@ export function describeWithdrawCronjobPortContract(
         await expect(h.port().openClaimCohorts()).resolves.toEqual(['2025-03']);
       });
 
+      it('reads a purchaseDate text with no zone as UTC, whatever the host time zone', async () => {
+        // Local midnight in Bangkok would be 28 February in UTC.
+        await h.storeClaims([
+          { status: 'pending', purchaseDate: '2026-03-01T00:00:00' },
+        ]);
+
+        await expect(h.port().openClaimCohorts()).resolves.toEqual(['2026-03']);
+      });
+
       it('leaves out a decided claim and a claim with no readable purchase date', async () => {
         await h.storeClaims([
           {

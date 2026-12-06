@@ -75,8 +75,14 @@ function dateFromString(spec: Row, row: Row): unknown {
     return evaluate(spec.onNull, row);
   }
   const iso = /^\d{4}-\d{2}-\d{2}(T[\d:.]+Z?)?$/;
+  // `Date.parse` reads a time with no offset in local time; MongoDB reads it
+  // in UTC, so a missing zone is given one.
   const time =
-    typeof text === 'string' && iso.test(text) ? Date.parse(text) : NaN;
+    typeof text === 'string' && iso.test(text)
+      ? Date.parse(
+          text.includes('T') && !text.endsWith('Z') ? `${text}Z` : text,
+        )
+      : NaN;
   if (Number.isNaN(time)) {
     if (!('onError' in spec)) {
       throw new Error(`$dateFromString cannot read ${String(text)}`);
