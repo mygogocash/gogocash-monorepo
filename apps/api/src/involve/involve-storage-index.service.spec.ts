@@ -12,6 +12,7 @@ import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
 import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
 import { MongoInvolveCatalogueSyncAdapter } from './involve-catalogue-sync.mongo.adapter';
 import { MongoInvolveMintReservationAdapter } from './involve-mint-reservation.mongo.adapter';
+import { offerHopPersistPort } from './involve-tracking-liveness.mongo.adapter';
 
 /**
  * #6465 Part 3: what `InvolveService` does with the answers of
@@ -51,13 +52,6 @@ function build(port: Stub): InvolveService {
   return new InvolveService(
     { get: jest.fn(), set: jest.fn() } as never,
     {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
     port as unknown as InvolveStorageIndexPort,
     new MongoInvolveReadAdapter(
       {} as never,
@@ -71,6 +65,7 @@ function build(port: Stub): InvolveService {
     new MongoAffiliateCatalogueAdapter({} as never, {} as never),
     new MongoInvolveMintReservationAdapter({} as never),
     new MongoInvolveCatalogueSyncAdapter({} as never, {} as never),
+    offerHopPersistPort({} as never),
   );
 }
 

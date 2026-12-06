@@ -5,6 +5,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { RolesGuard } from '../admin/roles.guard';
 import { BrandReadModule } from '../brand/brand-read.module';
+import { BRAND_WRITE_PORT_PROVIDER } from '../brand/brand-write.mongo.adapter';
 import { Brand, BrandSchema } from '../brand/schemas/brand.schema';
 import { Offer, OfferSchema } from '../offer/schemas/offer.schema';
 import { AdminScopeModule } from '../admin/scope/admin-scope.module';
@@ -78,6 +79,9 @@ import {
     CatalogService,
     CATALOG_BANNERS_PORT_PROVIDER,
     CATALOG_PRODUCTS_PORT_PROVIDER,
+    // #6464 Part K5: the shop save writes the brand through BrandWritePort,
+    // over the Brand model registered in the imports above.
+    BRAND_WRITE_PORT_PROVIDER,
     CommerceService,
     CatalogMediaService,
     AuthAdminGuard,

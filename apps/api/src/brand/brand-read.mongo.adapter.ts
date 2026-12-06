@@ -45,7 +45,7 @@ const BRAND_LIST_VARIANT_SELECT =
 /**
  * MongoDB reads for BrandService guards (#6464 Part 4), the admin brand list
  * (#6464 Part 6), public Offer surfaces (#6464 Part 21) and CatalogService's
- * shop and brand reads (#6464 Part K4). Each query keeps its original filter,
+ * shop and brand reads (#6464 Parts K4 and K5). Each query keeps its original filter,
  * projection, sort, limit,
  * lean result, and use of a session or explicit execution.
  */
@@ -337,6 +337,42 @@ export class MongoBrandReadAdapter extends BrandReadPort {
     const scopeClause = countrySetInClause(countries)!;
     const eligible = await this.offerModel.distinct('brand_id', scopeClause);
     return eligible.filter((id): id is Types.ObjectId => Boolean(id));
+  }
+
+  async findCatalogBrand(
+    brandId: Types.ObjectId,
+    tx?: TransactionToken,
+  ): Promise<CatalogBrandRow | null> {
+    let query = this.brandModel.findById(brandId);
+    if (tx) query = query.session(mongoSessionOf(tx));
+    return (await query.lean().exec()) as CatalogBrandRow | null;
+  }
+
+  async listCatalogProgramCountries(
+    brandId: Types.ObjectId,
+    tx?: TransactionToken,
+  ): Promise<ProgramCountriesRow[]> {
+    let query = this.offerModel
+      .find({ brand_id: brandId })
+      .select('countries_iso countries');
+    if (tx) query = query.session(mongoSessionOf(tx));
+    return (await query.lean().exec()) as ProgramCountriesRow[];
+  }
+
+  async isShopSlugHeldByOtherBrand(
+    slug: string,
+    brandId: Types.ObjectId,
+  ): Promise<boolean> {
+    const existing = await this.brandModel
+      .findOne(
+        mongoFilter({
+          shop_slug: mongoEq(slug),
+          _id: { $ne: brandId },
+        }),
+      )
+      .lean()
+      .exec();
+    return Boolean(existing);
   }
 }
 

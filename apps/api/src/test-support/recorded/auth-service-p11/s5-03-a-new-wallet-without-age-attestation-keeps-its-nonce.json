@@ -1,0 +1,24 @@
+{
+  "call": {
+    "site": "S5",
+    "wallet": "W_NEW (no account)",
+    "before": "a sign-in nonce for the wallet"
+  },
+  "output": {
+    "refused": {
+      "class": "BadRequestException",
+      "status": 400,
+      "response": {
+        "code": "AGE_ATTESTATION_REQUIRED",
+        "message": "You must confirm you are at least 20 years of age to create an account."
+      }
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [],
+      "rows": [],
+      "logs": []
+    }
+  }
+}

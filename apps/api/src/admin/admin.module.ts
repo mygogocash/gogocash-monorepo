@@ -38,6 +38,7 @@ import { ADMIN_CURATED_LISTS_PORT_PROVIDER } from './admin-curated-lists.mongo.a
 import { ADMIN_DEEP_LINK_LIST_PORT_PROVIDER } from './admin-deep-link-list.mongo.adapter';
 import { ADMIN_MYCASHBACK_USERS_PORT_PROVIDER } from './admin-mycashback-users.mongo.adapter';
 import { ADMIN_OFFER_REVIEW_PORT_PROVIDER } from './admin-offer-review.mongo.adapter';
+import { ADMIN_MONEY_PORT_PROVIDER } from './admin-money.mongo.adapter';
 import { ADMIN_OFFER_SAVE_PORT_PROVIDER } from './admin-offer-save.mongo.adapter';
 import { ADMIN_TOP_BRANDS_PORT_PROVIDER } from './admin-top-brands.mongo.adapter';
 import { UserAdminService } from './user-admin/user-admin-service';
@@ -276,6 +277,7 @@ import {
   MyCashbackClaimOtpSchema,
 } from 'src/user/schemas/mycashback-claim-otp.schema';
 import { AdminMyCashbackClaimService } from './mycashback-claim/admin-mycashback-claim.service';
+import { ADMIN_MYCASHBACK_CLAIM_PORT_PROVIDER } from './mycashback-claim/admin-mycashback-claim.mongo.adapter';
 import {
   ALL_BRAND_BANNER_COLLECTION,
   ALL_BRAND_BANNER_MODEL,
@@ -678,6 +680,10 @@ import {
     // #6402 Part 43: the offer save's port (the Offer and BrandTermsVersion
     // models).
     ADMIN_OFFER_SAVE_PORT_PROVIDER,
+    // #6405 Part 32: the money half's port, first slice (the FeeRate and
+    // BrandTermsVersion models). Nothing injects it until Part 33 moves
+    // AdminService's fee calls onto it.
+    ADMIN_MONEY_PORT_PROVIDER,
     // #6402 Part 28: the category update methods' port (the Category model).
     ADMIN_CATEGORY_PORT_PROVIDER,
     // #6402 Part 31: the deep-link list's port (the Deeplink model).
@@ -720,6 +726,10 @@ import {
     // #6402 Part 16: the sign-in lockout's streaks (its raw collection).
     ADMIN_LOGIN_LOCKOUT_PORT_PROVIDER,
     AdminMyCashbackClaimService,
+    // #6405 Part Q1b, PR B: the MyCashback claim's port (MyCashbackClaimOtp,
+    // User and UserMyCashback models); a verify runs in
+    // TRANSACTION_PORT_PROVIDER, listed below.
+    ADMIN_MYCASHBACK_CLAIM_PORT_PROVIDER,
     AdminSessionService,
     // #6402 Part 16: the session store (UserAdmin and AdminRefreshChain models).
     ADMIN_SESSION_PORT_PROVIDER,

@@ -6,11 +6,11 @@ import {
   Optional,
 } from '@nestjs/common';
 import { AdminActivityService } from '../admin/activity/admin-activity.service';
-import { InjectModel } from '@nestjs/mongoose';
-import { ClientSession, Model, Types } from 'mongoose';
+import { ClientSession, Types } from 'mongoose';
 
 import { BrandReadPort } from '../brand/brand-read.port';
-import { Brand } from '../brand/schemas/brand.schema';
+import { BrandWritePort } from '../brand/brand-write.port';
+import type { Brand } from '../brand/schemas/brand.schema';
 import { projectBrandPresentation } from '../brand/brand-presentation';
 import { toPublicBrand } from '../brand/public-brand';
 import {
@@ -23,9 +23,6 @@ import {
 } from './dto/catalog.dto';
 import { mongoTokenFor } from 'src/data-access/transaction.mongo.adapter';
 import {
-  mongoEq,
-  mongoFilter,
-  mongoSetUpdate,
   normalizeSlugSegment,
   requireObjectId,
   requireOneOf,
@@ -49,7 +46,6 @@ import {
   toPublicCatalogBanner,
   toPublicCatalogProduct,
 } from './public-catalog';
-import { Offer } from '../offer/schemas/offer.schema';
 import {
   HQ_ACCESS,
   activityGeoMetadata,
@@ -68,9 +64,7 @@ export class CatalogService {
     private readonly banners: CatalogBannersPort,
     private readonly products: CatalogProductsPort,
     private readonly brandRead: BrandReadPort,
-    @InjectModel(Brand.name) private readonly brandModel: Model<Brand>,
-    @InjectModel(Offer.name)
-    private readonly offerModel?: Model<Offer>,
+    private readonly brandWrite: BrandWritePort,
     @Optional() private readonly adminActivity?: AdminActivityService,
   ) {}
 
@@ -423,26 +417,17 @@ export class CatalogService {
     this.assertObjectId(brandId);
     await this.assertCatalogBrandMutable(brandId, access);
     if (dto.shop_slug) {
-      const existing = await this.brandModel
-        .findOne(
-          mongoFilter({
-            shop_slug: mongoEq(this.normalizeSlug(dto.shop_slug)),
-            _id: { $ne: requireObjectId(brandId) },
-          }),
-        )
-        .lean()
-        .exec();
-      if (existing) throw new ConflictException('Shop slug already exists');
+      const taken = await this.brandRead.isShopSlugHeldByOtherBrand(
+        this.normalizeSlug(dto.shop_slug),
+        requireObjectId(brandId),
+      );
+      if (taken) throw new ConflictException('Shop slug already exists');
     }
 
-    const updated = await this.brandModel
-      .findByIdAndUpdate(
-        requireObjectId(brandId),
-        mongoSetUpdate(this.buildShopSetFields(dto, actor)),
-        { returnDocument: 'after' },
-      )
-      .lean()
-      .exec();
+    const updated = await this.brandWrite.setShopFields(
+      requireObjectId(brandId),
+      this.buildShopSetFields(dto, actor),
+    );
 
     if (!updated) throw new NotFoundException('Brand not found');
     await this.recordCatalogWriteActivity(
@@ -461,8 +446,7 @@ export class CatalogService {
     access: AdminGeoAccess,
   ): Promise<'all' | 'empty' | Types.ObjectId[]> {
     if (isHqCountrySet(access.countrySet)) return 'all';
-    // The Offer model stays injected for the shop write checks (Part K5).
-    if (access.countrySet.length === 0 || !this.offerModel) return 'empty';
+    if (access.countrySet.length === 0) return 'empty';
     return this.brandRead.listBrandIdsWithProgramsIn(access.countrySet);
   }
 
@@ -473,19 +457,19 @@ export class CatalogService {
   ) {
     if (isHqCountrySet(access.countrySet)) return;
     this.assertObjectId(brandId);
-    let brandQuery = this.brandModel.findById(requireObjectId(brandId));
-    if (session) brandQuery = brandQuery.session(session);
-    const brand = await brandQuery.lean().exec();
+    // With a session, both reads join the transaction it runs (the Brand
+    // import approval's), as `assertBrandExists` does.
+    const tx = session ? mongoTokenFor(session) : undefined;
+    const brand = await this.brandRead.findCatalogBrand(
+      requireObjectId(brandId),
+      tx,
+    );
     if (!brand) throw new NotFoundException('Brand not found');
-    let variantTokens: string[] = [];
-    if (this.offerModel) {
-      let offersQuery = this.offerModel
-        .find({ brand_id: requireObjectId(brandId) })
-        .select('countries_iso countries');
-      if (session) offersQuery = offersQuery.session(session);
-      const variants = await offersQuery.lean().exec();
-      variantTokens = variants.flatMap((offer) => tokensFromOffer(offer));
-    }
+    const variants = await this.brandRead.listCatalogProgramCountries(
+      requireObjectId(brandId),
+      tx,
+    );
+    const variantTokens = variants.flatMap((offer) => tokensFromOffer(offer));
     assertBrandMutable({
       isGlobal: brand.is_global,
       defaultCountry: brand.default_country,
@@ -505,22 +489,17 @@ export class CatalogService {
   ) {
     const actorId = actor?.userId || actor?.email;
     if (!actorId || !this.adminActivity) return;
-    const brand = await this.brandModel
-      .findById(requireObjectId(brandId))
-      .lean()
-      .exec();
+    const brand = await this.brandRead.findCatalogBrand(
+      requireObjectId(brandId),
+    );
     const markets = brand?.is_global
       ? []
       : [
           ...(brand?.default_country ? [brand.default_country] : []),
           ...(
-            (this.offerModel
-              ? await this.offerModel
-                  .find({ brand_id: requireObjectId(brandId) })
-                  .select('countries_iso countries')
-                  .lean()
-                  .exec()
-              : []) ?? []
+            await this.brandRead.listCatalogProgramCountries(
+              requireObjectId(brandId),
+            )
           ).flatMap((offer) => tokensFromOffer(offer)),
         ];
     await this.adminActivity.append({

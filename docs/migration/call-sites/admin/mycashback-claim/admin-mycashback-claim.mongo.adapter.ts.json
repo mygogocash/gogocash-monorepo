@@ -1,9 +1,9 @@
 {
-  "file": "admin/mycashback-claim/admin-mycashback-claim.service.ts",
+  "file": "admin/mycashback-claim/admin-mycashback-claim.mongo.adapter.ts",
   "module": "admin/mycashback-claim",
   "calls": 9,
   "inTransaction": 2,
-  "moved": false,
+  "moved": true,
   "locked": false,
   "models": [
     {

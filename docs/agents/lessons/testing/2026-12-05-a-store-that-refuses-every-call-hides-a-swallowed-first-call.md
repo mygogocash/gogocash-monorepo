@@ -1,0 +1,5 @@
+# A store that refuses every call hides a swallowed first call
+
+- Lesson: When a port method sends two or more commands in a row (two `createIndex` calls, a read then a write), the broken store that refuses every command cannot show that the first refusal was swallowed: the next command is refused too, so the method still rejects. Add a contract case where only the first command fails on the clean store, and check both the error and that nothing after it ran. For an index build, store the same key with other options first (`{ expiresAt: 1 }` with `expireAfterSeconds: 60`): MongoDB refuses the build with IndexOptionsConflict (85), and the in-memory stand-in refuses it with the same code.
+- Why: In #6405 Part 8 the mutant that added `.catch(() => undefined)` to the first `createIndex` of `MongoPayoutShadowHistogramAdapter.ensureIndexes` survived on both legs, because the failing view also refused the second `createIndex`. The case "propagates a refused expiry index build and does not build the second index" kills it on both legs.
+- Source: #6405 Part 8 (`apps/api/src/withdraw/payout-shadow-histogram.port.contract.ts`)
