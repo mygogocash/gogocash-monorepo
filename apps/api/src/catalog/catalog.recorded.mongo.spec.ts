@@ -522,7 +522,38 @@ const STEPS: Step[] = [
     200,
   ],
   ['58-product-by-slug-with-separator', get('/catalog/products/Tea_Box'), 200],
+  // #6464 Part K11r: stock settles on a variant whose SKU is also the
+  // product's default SKU, so the default bucket must stay as it is.
+  [
+    '59-order-refund-restores-variant-stock',
+    send('PUT', orderPath, { status: 'refunded' }),
+    200,
+    'paid-variant',
+  ],
+  [
+    '60-webhook-completes-variant-payment',
+    send('POST', webhookPath, event, signed),
+    201,
+    'pending-variant',
+  ],
+  [
+    '61-webhook-expires-variant-payment',
+    send(
+      'POST',
+      webhookPath,
+      { ...event, id: 'recorded-expiry', type: 'checkout.session.expired' },
+      signed,
+    ),
+    201,
+    'pending-variant',
+  ],
 ];
+// Product stock after each variant step: the default bucket, then the variant.
+const VARIANT_STOCK: Record<string, [number, number, number, number]> = {
+  '59-order-refund-restores-variant-stock': [3, 0, 5, 0],
+  '60-webhook-completes-variant-payment': [3, 0, 1, 0],
+  '61-webhook-expires-variant-payment': [3, 0, 3, 0],
+};
 
 describeMongo(
   'catalog HTTP responses before their data access moves (#6464 Part K0)',
@@ -755,6 +786,25 @@ describeMongo(
           ).toMatchObject({ inventory_quantity: 3, reserved_quantity: 0 });
           expect(await rows('reservations').countDocuments()).toBe(0);
           expect(await rows('attempts').countDocuments()).toBe(0);
+        }
+        const variantStock = VARIANT_STOCK[name];
+        if (variantStock) {
+          const [inventory, reserved, variantInventory, variantReserved] =
+            variantStock;
+          expect(
+            await rows('products').findOne({ _id: IDS.product }),
+          ).toMatchObject({
+            default_sku: SKU,
+            inventory_quantity: inventory,
+            reserved_quantity: reserved,
+            variants: [
+              expect.objectContaining({
+                sku: SKU,
+                inventory_quantity: variantInventory,
+                reserved_quantity: variantReserved,
+              }),
+            ],
+          });
         }
       });
     }

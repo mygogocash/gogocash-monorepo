@@ -39,6 +39,7 @@ import {
   SupportThreadSchema,
   type SupportThreadDocument,
 } from './schemas/support-thread.schema';
+import { MongoSupportCampaignInboxPurgeAdapter } from './support-campaign-inbox-purge.mongo.adapter';
 import { MongoSupportInboxMemberRecordsAdapter } from './support-inbox-member-records.mongo.adapter';
 import { MongoSupportRetentionAdapter } from './support-retention.mongo.adapter';
 import {
@@ -268,8 +269,10 @@ function buildService(stores: Stores): SupportRetentionService {
       undefined as never,
       undefined as never,
     ),
-    stores.campaignItems as never,
-    stores.campaignCursors as never,
+    new MongoSupportCampaignInboxPurgeAdapter(
+      stores.campaignItems,
+      stores.campaignCursors,
+    ),
   );
 }
 

@@ -12,8 +12,9 @@
  * reaches the service. The rules of the sweep stay in the service: which
  * threads are kept for an open dispute (a `MissionOrder` read, through
  * `SupportInboxMemberRecordsPort` since #6468 Part 10b), the per-run caps, the report, and the "GoGoCash updates" purge
- * (`CampaignInboxItem` and `CampaignInboxCursor`, which move in #6403 and
- * #6400). No method opens a transaction, and no method logs.
+ * (`CampaignInboxItem` and `CampaignInboxCursor`, through
+ * `SupportCampaignInboxPurgePort` since #6468 Part 10c). No method opens a
+ * transaction, and no method logs.
  *
  * Every method that fails to reach the store throws. None answers an empty
  * list, zero or `false` for a failure. A thread id that is not 24 hex

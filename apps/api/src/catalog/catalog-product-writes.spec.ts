@@ -83,6 +83,7 @@ function serviceOver(store: FakeCatalogProductStore) {
       brandModel as never,
       undefined as never,
       undefined as never,
+      undefined as never,
     ),
     new MongoBrandWriteAdapter(brandModel as never),
     adminActivity as never,

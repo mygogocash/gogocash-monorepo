@@ -1,0 +1,118 @@
+{
+  "call": {
+    "site": "S2",
+    "member": "M_MINIPAY",
+    "purpose": "payout_wallet",
+    "before": "a proof nonce for the member, wallet and purpose",
+    "calls": [
+      "first",
+      "the same message again"
+    ]
+  },
+  "output": {
+    "first": {
+      "answer": {
+        "reauth_proof": "fixture-proof-minipay-payout_wallet",
+        "purpose": "payout_wallet",
+        "expires_at": "2030-06-14T05:10:00.000Z"
+      }
+    },
+    "again": {
+      "refused": {
+        "class": "BadRequestException",
+        "status": 400,
+        "response": {
+          "code": "FRESH_SIGN_IN_REQUIRED",
+          "message": "Sign in again with your usual method, then try again."
+        }
+      }
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "findAndModify",
+          "body": {
+            "findAndModify": "siwenonces",
+            "query": {
+              "nonce": "p11nonceS201",
+              "address": "0x5d5c99edf529335160ff180fa141dd4967fc00d2",
+              "user_id": {
+                "$oid": "639911000000000000000001"
+              },
+              "purpose": "payout_wallet",
+              "createdAt": {
+                "$gte": {
+                  "$date": {
+                    "$numberLong": "1907643300000"
+                  }
+                }
+              }
+            },
+            "remove": true,
+            "new": false,
+            "upsert": false
+          }
+        },
+        {
+          "command": "findAndModify",
+          "body": {
+            "findAndModify": "siwenonces",
+            "query": {
+              "nonce": "p11nonceS201",
+              "address": "0x5d5c99edf529335160ff180fa141dd4967fc00d2",
+              "user_id": {
+                "$oid": "639911000000000000000001"
+              },
+              "purpose": "payout_wallet",
+              "createdAt": {
+                "$gte": {
+                  "$date": {
+                    "$numberLong": "1907643300000"
+                  }
+                }
+              }
+            },
+            "remove": true,
+            "new": false,
+            "upsert": false
+          }
+        }
+      ],
+      "rows": [
+        {
+          "collection": "siwenonces",
+          "op": "deleted",
+          "row": {
+            "__v": {
+              "$numberInt": "0"
+            },
+            "_id": {
+              "$oid": "639911000000000000000121"
+            },
+            "address": "0x5d5c99edf529335160ff180fa141dd4967fc00d2",
+            "createdAt": {
+              "$date": {
+                "$numberLong": "1907643540000"
+              }
+            },
+            "nonce": "p11nonceS201",
+            "purpose": "payout_wallet",
+            "updatedAt": {
+              "$date": {
+                "$numberLong": "1907643540000"
+              }
+            },
+            "user_id": {
+              "$oid": "639911000000000000000001"
+            }
+          }
+        }
+      ],
+      "logs": [
+        "warn: Add sign-in (payout_wallet) MiniPay proof refused: nonce unknown, spent or expired"
+      ]
+    }
+  }
+}

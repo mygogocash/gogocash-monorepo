@@ -1,0 +1,5 @@
+# A paced loop under a frozen clock waits the whole interval in real time
+
+- Lesson: When a recorded step drives a service that paces its own calls (it computes `interval - (Date.now() - last)` and then waits on `setTimeout`), a spec that freezes `Date` but leaves `setTimeout` real (the usual `doNotFake` list in `*.recorded.mongo.spec.ts`) makes the service wait the whole interval in real time, because the frozen clock never moves between the two calls. Stand in for the wait itself: spy on the service's own wait method once for the suite, record the milliseconds it was asked to wait as a step effect, and return at once. The recording then pins the pacing (which partner waited, and for how long) instead of hiding it behind a timeout.
+- Why: On #6398 Part 8 PR A the multi-link rate refresh waits 60 seconds between two Optimise lookups (`PARTNER_LOOKUP_MIN_INTERVAL_MS`). With the frozen clock, the step with two Optimise links would have taken a full minute; with the wait stood in for, it records `waits: [60000]` and runs in milliseconds.
+- Source: #6398 Part 8, PR A

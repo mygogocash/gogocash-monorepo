@@ -3,6 +3,7 @@ import { Types } from 'mongoose';
 import { BrandService } from './brand.service';
 import { MongoBrandReadAdapter } from './brand-read.mongo.adapter';
 import { MongoBrandWriteAdapter } from './brand-write.mongo.adapter';
+import { MongoBrandRoutesAdapter } from './brand-routes.mongo.adapter';
 
 /**
  * #4969 (BE-26 fee) on the brand writes that bring a partner's rate. Founder
@@ -76,13 +77,15 @@ function setup() {
     withIntegrityMutation: jest.fn((writer) => writer({ id: 'session' })),
   };
   const brandTermsVersionModel = { create: jest.fn().mockResolvedValue([]) };
+  // #6464 Part 8: one BrandRoute stand-in, for the service and the routes port.
+  const brandRouteModel = {
+    find: jest.fn().mockReturnValue(makeLeanQuery([])),
+    findOneAndUpdate: jest.fn(),
+  };
   const service = new BrandService(
     brandModel as never,
     offerModel as never,
-    {
-      find: jest.fn().mockReturnValue(makeLeanQuery([])),
-      findOneAndUpdate: jest.fn(),
-    } as never,
+    brandRouteModel as never,
     { findOneAndUpdate: jest.fn() } as never,
     {} as never,
     feeRateModel as never,
@@ -101,9 +104,16 @@ function setup() {
       brandModel as never,
       offerModel as never,
       feeRateModel as never,
+      {} as never, // BrandRoute: no route read here
     ),
     // #6464 Part 5: the brand create and media writes, over the same model.
     new MongoBrandWriteAdapter(brandModel as never),
+    // #6464 Part 8: the route write path, over the same models.
+    new MongoBrandRoutesAdapter(
+      brandRouteModel as never,
+      brandModel as never,
+      offerModel as never,
+    ),
   );
   return {
     service,

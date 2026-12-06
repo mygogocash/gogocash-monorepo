@@ -15,6 +15,7 @@ import { FirebaseAuthGuard } from '../auth/firebase-auth.guard';
 import { RateLimitGuard } from '../auth/rate-limit.guard';
 import { MediaModule } from '../media/media.module';
 import { User, UserSchema } from '../user/schemas/user.schema';
+import { UserDataModule } from '../user/user-data.module';
 import {
   AdminCatalogController,
   AdminCommerceController,
@@ -24,6 +25,7 @@ import {
 } from './catalog.controller';
 import { CATALOG_BANNERS_PORT_PROVIDER } from './catalog-banners.mongo.adapter';
 import { CATALOG_PRODUCTS_PORT_PROVIDER } from './catalog-products.mongo.adapter';
+import { COMMERCE_CART_PORT_PROVIDER } from './commerce-cart.mongo.adapter';
 import { CatalogMediaService } from './media.service';
 import { CatalogService } from './catalog.service';
 import { CommerceService } from './commerce.service';
@@ -56,6 +58,8 @@ import {
     AdminActivityModule,
     BrandReadModule,
     MediaModule,
+    // #6464 Part K6: the order owner's market read goes through UserReadPort.
+    UserDataModule,
     MongooseModule.forFeature([
       { name: Brand.name, schema: BrandSchema },
       { name: Offer.name, schema: OfferSchema },
@@ -83,6 +87,7 @@ import {
     // over the Brand model registered in the imports above.
     BRAND_WRITE_PORT_PROVIDER,
     CommerceService,
+    COMMERCE_CART_PORT_PROVIDER,
     CatalogMediaService,
     AuthAdminGuard,
     RolesGuard,

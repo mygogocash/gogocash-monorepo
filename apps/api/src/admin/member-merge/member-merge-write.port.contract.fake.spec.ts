@@ -6,8 +6,13 @@ import {
 } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import { MEMBER_MERGE_MEMBERSHIP_PROJECTION } from './member-merge-facts';
+import { runMemberMerge } from './member-merge-write';
 import { MongoMemberMergeWriteAdapter } from './member-merge-write.mongo.adapter';
-import { describeMemberMergeWritePortContract } from './member-merge-write.port.contract';
+import {
+  describeMemberMergeWritePortContract,
+  type MemberMergeWriteContractHarness,
+} from './member-merge-write.port.contract';
+import { describeMemberMergeWriteSwitch } from './testing/member-merge-write-switch.scenarios';
 import {
   fakeMemberMergeWriteModels,
   type FakeMemberMergeWriteModels,
@@ -32,7 +37,7 @@ const transactionsOn = (models: FakeMemberMergeWriteModels) =>
 
 const KINDS = ['users', 'merges', 'withdraws', 'memberships'] as const;
 
-describeMemberMergeWritePortContract('in-memory models', () => {
+const harness = (): MemberMergeWriteContractHarness => {
   let models = fakeMemberMergeWriteModels();
   return {
     port: () => adapterOn(models),
@@ -53,7 +58,10 @@ describeMemberMergeWritePortContract('in-memory models', () => {
       return { port: adapterOn(broken), transactions: transactionsOn(broken) };
     },
   };
-});
+};
+
+describeMemberMergeWritePortContract('in-memory models', harness);
+describeMemberMergeWriteSwitch('in-memory models', harness, runMemberMerge);
 
 /**
  * What the shared contract cannot see: each method sends the call

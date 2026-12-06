@@ -1,0 +1,141 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/create-conversion-reward",
+    "headers": {
+      "idempotency-key": "k-642",
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "reward_type": "Synthetic giveaway",
+      "reward_amount": 125.5,
+      "reward_currency": "THB",
+      "user": "64056a000000000000000001",
+      "reward_kind": "compensation",
+      "reason": "Synthetic compensation, not for an order",
+      "reference": "TICKET-642",
+      "not_for_order": true
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "548",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"224-3BcsCDrsdX5CvHxSk6OR7OiZ6F0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "user_id": "64056a000000000000000001",
+      "type": "credit",
+      "amount": 125.5,
+      "currency": "THB",
+      "reason": "Synthetic compensation, not for an order",
+      "reward_kind": "compensation",
+      "reference": "TICKET-642",
+      "not_for_order": true,
+      "admin_id": "recorder-admin",
+      "admin_name": "recorder@example.invalid",
+      "idempotency_key": "k-642",
+      "idempotency_effect_hash": "f400d8c822851208adea8ddabe5376deeadfc3b4152290144a98bc0cc24fd3e8",
+      "_id": "f4493d480305060402000001",
+      "createdAt": "2099-11-15T15:42:00.000Z",
+      "updatedAt": "2099-11-15T15:42:00.000Z",
+      "__v": 0,
+      "record": "wallet_adjustment"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"reward_idempotency_key\":\"k-642\"},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64056a000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify users {\"findAndModify\":\"users\",\"query\":{\"_id\":{\"$oid\":\"64056a000000000000000001\"},\"merged_into_user_id\":null},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T15:42:00.000Z\"}},\"$inc\":{\"withdraw_lock_seq\":1}},\"autocommit\":false,\"startTransaction\":true}",
+      "find walletadjustments {\"find\":\"walletadjustments\",\"filter\":{\"user_id\":{\"$oid\":\"64056a000000000000000001\"},\"idempotency_key\":\"k-642\"},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"reward_idempotency_key\":\"k-642\"},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find reward_key_releases {\"find\":\"reward_key_releases\",\"filter\":{\"idempotency_key\":\"k-642\"},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find reward_key_refusals {\"find\":\"reward_key_refusals\",\"filter\":{\"idempotency_key\":\"k-642\"},\"projection\":{\"user_id\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "insert walletadjustments {\"insert\":\"walletadjustments\",\"documents\":[{\"user_id\":{\"$oid\":\"64056a000000000000000001\"},\"type\":\"credit\",\"amount\":125.5,\"currency\":\"THB\",\"reason\":\"Synthetic compensation, not for an order\",\"reward_kind\":\"compensation\",\"reference\":\"TICKET-642\",\"not_for_order\":true,\"admin_id\":\"recorder-admin\",\"admin_name\":\"recorder@example.invalid\",\"idempotency_key\":\"k-642\",\"idempotency_effect_hash\":\"f400d8c822851208adea8ddabe5376deeadfc3b4152290144a98bc0cc24fd3e8\",\"_id\":{\"$oid\":\"f4493d480305060402000001\"},\"createdAt\":{\"$date\":\"2099-11-15T15:42:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T15:42:00.000Z\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T15:42:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"conversion.reward_granted\",\"entity_type\":\"wallet_adjustment\",\"entity_id\":\"f4493d480305060402000001\",\"summary\":\"Granted 125.5 THB compensation\",\"metadata\":{\"record\":\"wallet_adjustment\",\"adjustment_id\":\"f4493d480305060402000001\",\"user_id\":\"64056a000000000000000001\",\"reward_kind\":\"compensation\",\"reason\":\"Synthetic compensation, not for an order\",\"reference\":\"TICKET-642\",\"not_for_order\":true,\"amount\":125.5,\"currency\":\"THB\"},\"_id\":{\"$oid\":\"f4493d480305060402000002\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}",
+      "commitTransaction"
+    ],
+    "rows": {
+      "users": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64056a000000000000000001"
+            },
+            "createdAt": {
+              "$date": "2099-01-01T05:00:00.000Z"
+            },
+            "email": "member.1@example.invalid",
+            "id_firebase": "synthetic-firebase-uid-1",
+            "market": "TH",
+            "updatedAt": {
+              "$date": "2099-11-15T15:42:00.000Z"
+            },
+            "username": "Synthetic Member 1",
+            "withdraw_lock_seq": 1
+          }
+        }
+      ],
+      "walletadjustments": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f4493d480305060402000001"
+            },
+            "admin_id": "recorder-admin",
+            "admin_name": "recorder@example.invalid",
+            "amount": 125.5,
+            "createdAt": {
+              "$date": "2099-11-15T15:42:00.000Z"
+            },
+            "currency": "THB",
+            "idempotency_effect_hash": "f400d8c822851208adea8ddabe5376deeadfc3b4152290144a98bc0cc24fd3e8",
+            "idempotency_key": "k-642",
+            "not_for_order": true,
+            "reason": "Synthetic compensation, not for an order",
+            "reference": "TICKET-642",
+            "reward_kind": "compensation",
+            "type": "credit",
+            "updatedAt": {
+              "$date": "2099-11-15T15:42:00.000Z"
+            },
+            "user_id": {
+              "$oid": "64056a000000000000000001"
+            }
+          }
+        }
+      ]
+    },
+    "admin_activity_events": [
+      {
+        "occurred_at": "2099-11-15T15:42:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "conversion.reward_granted",
+        "entity_type": "wallet_adjustment",
+        "entity_id": "f4493d480305060402000001",
+        "summary": "Granted 125.5 THB compensation",
+        "metadata": {
+          "record": "wallet_adjustment",
+          "adjustment_id": "f4493d480305060402000001",
+          "user_id": "64056a000000000000000001",
+          "reward_kind": "compensation",
+          "reason": "Synthetic compensation, not for an order",
+          "reference": "TICKET-642",
+          "not_for_order": true,
+          "amount": 125.5,
+          "currency": "THB"
+        }
+      }
+    ],
+    "logs": [],
+    "board": [],
+    "outside": []
+  }
+}

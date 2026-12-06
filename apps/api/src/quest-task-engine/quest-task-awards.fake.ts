@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 
+import { MongoAdDoubleLedgerAdapter } from 'src/ads/ad-double-ledger.mongo.adapter';
 import { reverseQuestTaskAdDouble } from 'src/ads/ad-double-reversal';
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
 import type { TransactionToken } from 'src/data-access/transaction.port';
@@ -700,7 +701,7 @@ export class FakeQuestTaskAwards extends QuestTaskAwardsPort {
         ),
     };
     await reverseQuestTaskAdDouble({
-      pointModel: points as never,
+      ledger: new MongoAdDoubleLedgerAdapter(points as never),
       awardIdentity,
     });
   }

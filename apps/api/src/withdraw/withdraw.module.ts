@@ -24,6 +24,7 @@ import {
 } from './schemas/user-contact-otp.schema';
 import { UserContactOtpService } from './user-contact-otp.service';
 import { AdminMemberErasureService } from './admin-member-erasure.service';
+import { ACCOUNT_CLOSURE_PAYOUT_PORT_PROVIDER } from './account-closure-payout.mongo.adapter';
 import { AccountClosurePayoutService } from './account-closure-payout.service';
 import { AccountClosurePayoutController } from './account-closure-payout.controller';
 import { UserModule } from 'src/user/user.module';
@@ -196,6 +197,8 @@ import { QuestProvisionalScoreModule } from 'src/quest-provisional-score/quest-p
     STABLECOIN_WITHDRAW_FEE_SEED_PORT_PROVIDER,
     UserContactOtpService,
     AdminMemberErasureService,
+    // #6405 Part 20a: the closure plan's reads (AccountClosurePayoutPort).
+    ACCOUNT_CLOSURE_PAYOUT_PORT_PROVIDER,
     AccountClosurePayoutService,
     JwtService,
     TasksService,

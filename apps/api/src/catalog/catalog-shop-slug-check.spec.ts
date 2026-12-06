@@ -24,6 +24,7 @@ describe('CatalogService.checkShopSlug (#4255)', () => {
         brandModel as never,
         undefined as never,
         undefined as never,
+        undefined as never,
       ),
       new MongoBrandWriteAdapter(brandModel as never),
     );
@@ -47,6 +48,7 @@ describe('CatalogService.checkShopSlug (#4255)', () => {
       {} as never,
       new MongoBrandReadAdapter(
         brandModel as never,
+        undefined as never,
         undefined as never,
         undefined as never,
       ),

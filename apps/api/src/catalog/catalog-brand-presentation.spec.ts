@@ -43,6 +43,7 @@ describe('CatalogService Brand presentation', () => {
         brandModel as never,
         undefined as never,
         undefined as never,
+        undefined as never,
       ),
       new MongoBrandWriteAdapter(brandModel as never),
     );
@@ -88,6 +89,7 @@ describe('CatalogService Brand presentation', () => {
         new MongoCatalogProductsAdapter(emptyModel as never),
         new MongoBrandReadAdapter(
           brandModel as never,
+          undefined as never,
           undefined as never,
           undefined as never,
         ),
@@ -138,6 +140,7 @@ describe('CatalogService Brand presentation', () => {
       {} as never,
       new MongoBrandReadAdapter(
         brandModel as never,
+        undefined as never,
         undefined as never,
         undefined as never,
       ),
