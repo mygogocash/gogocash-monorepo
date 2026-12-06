@@ -36,6 +36,8 @@ import { JobService } from 'src/withdraw/cronjob/job.service';
 import { CountriesModule } from 'src/countries/countries.module';
 import { MarketAvailabilityModule } from 'src/market-availability/market-availability.module';
 import { WithdrawService } from 'src/withdraw/withdraw.service';
+import { MongoWithdrawReadAdapter } from 'src/withdraw/withdraw-read.mongo.adapter';
+import { WithdrawReadPort } from 'src/withdraw/withdraw-read.port';
 import { Withdraw } from 'src/withdraw/entities/withdraw.entity';
 import { WithdrawSchema } from 'src/withdraw/schemas/withdraw.schema';
 import {
@@ -192,6 +194,8 @@ import { TASKS_PORT_PROVIDER } from './tasks.mongo.adapter';
     GoogleDriveService,
     JobService,
     WithdrawService,
+    // #6405 Part 25a: WithdrawService's balance gate reads through it.
+    { provide: WithdrawReadPort, useClass: MongoWithdrawReadAdapter },
   ],
 })
 export class TasksModule {}
