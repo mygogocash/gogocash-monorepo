@@ -17,6 +17,13 @@ function copy(row: Row): Row {
   return mongo.BSON.deserialize(mongo.BSON.serialize(row));
 }
 
+/** True when two rows serialize to the same bytes, as MongoDB judges a change. */
+function sameRow(a: Row, b: Row): boolean {
+  return Buffer.from(mongo.BSON.serialize(a)).equals(
+    Buffer.from(mongo.BSON.serialize(b)),
+  );
+}
+
 function serverError(code: number, message: string): Error {
   return Object.assign(new Error(message), { code });
 }
@@ -126,11 +133,13 @@ function standIn(collection: Collection, rows: Row[], broken: boolean): void {
     options?: { upsert?: boolean },
   ) => {
     if (Array.isArray(update)) throw new Error('no pipeline updates');
-    const { before } = write(filter, update, Boolean(options?.upsert));
+    const { before, after } = write(filter, update, Boolean(options?.upsert));
     return {
       acknowledged: true,
       matchedCount: before ? 1 : 0,
-      modifiedCount: before ? 1 : 0,
+      // As on the server, a row that matches but is left as it was (the same
+      // fields, the same `updatedAt`) counts as matched and not modified.
+      modifiedCount: before && after && !sameRow(before, after) ? 1 : 0,
       upsertedCount: 0,
       upsertedId: null,
     };

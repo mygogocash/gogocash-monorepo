@@ -27,6 +27,8 @@ const at = (iso: string) => new Date(iso);
 const plus = (date: Date, ms: number) => new Date(date.getTime() + ms);
 
 const NOW = at('2026-07-01T00:10:00.000Z');
+/** The time the store stamps on a write, in the cases that fix it. */
+const STORE_TIME = at('2026-07-01T00:11:00.000Z');
 const EXPIRES = at('2026-07-01T00:15:00.000Z');
 const CUTOFF = at('2026-06-30T23:55:00.000Z');
 const LEASE_ID = new Types.ObjectId('64b00000000000000000c001');
@@ -104,19 +106,39 @@ export function describeQuestProvisionalScoreReconciliationPortContract(
   describe(`QuestProvisionalScoreReconciliationPort contract (${name})`, () => {
     let h: QuestProvisionalScoreReconciliationContractHarness;
 
+    /** The rows other than the re-pull's own that the test stored. */
+    let siblings: Row[];
+
     beforeEach(async () => {
       h = harness();
+      siblings = [];
       await h.reset();
     });
 
-    /** The re-pull's lease row, and asserts the other lease is unchanged. */
+    /** Stores rows and remembers which belong to other leases. */
+    async function storeRows(rows: Row[]): Promise<void> {
+      siblings.push(
+        ...rows.filter((row) => row.lease_key !== RECONCILIATION_LEASE_KEY),
+      );
+      await h.store(rows);
+    }
+
+    async function reset(): Promise<void> {
+      siblings = [];
+      await h.reset();
+    }
+
+    /**
+     * The re-pull's lease rows, after asserting that every other lease the
+     * test stored is still there as stored, and that no other row appeared.
+     */
     async function storedLeases(): Promise<Row[]> {
       const rows = await h.stored();
       const others = rows.filter(
         (row) => row.lease_key !== RECONCILIATION_LEASE_KEY,
       );
       expect(others.map((row) => withoutTimes(row))).toEqual(
-        others.length ? [OTHER_LEASE] : [],
+        siblings.map((row) => withoutTimes(row)),
       );
       return rows.filter((row) => row.lease_key === RECONCILIATION_LEASE_KEY);
     }
@@ -129,7 +151,7 @@ export function describeQuestProvisionalScoreReconciliationPortContract(
 
     describe('takeLease', () => {
       it('takeLease creates the lease for the token when there is none, and answers it', async () => {
-        await h.store([OTHER_LEASE]);
+        await storeRows([OTHER_LEASE]);
 
         const taken = await h.port().takeLease('run-b', NOW, EXPIRES, CUTOFF);
 
@@ -149,7 +171,7 @@ export function describeQuestProvisionalScoreReconciliationPortContract(
 
       it('takeLease takes a lease that ran out at the time, keeps its cycle fields and answers them', async () => {
         const seed = lease({ expires_at: NOW, backoff_until: NOW });
-        await h.store([seed, OTHER_LEASE]);
+        await storeRows([seed, OTHER_LEASE]);
 
         const taken = await h.port().takeLease('run-b', NOW, EXPIRES, CUTOFF);
 
@@ -168,7 +190,7 @@ export function describeQuestProvisionalScoreReconciliationPortContract(
           'reconciliation_cursor_id',
           'last_reconciliation_at',
         );
-        await h.store([seed]);
+        await storeRows([seed]);
 
         const taken = await h.port().takeLease('run-b', NOW, EXPIRES, CUTOFF);
 
@@ -181,7 +203,7 @@ export function describeQuestProvisionalScoreReconciliationPortContract(
 
       it('takeLease answers null and changes nothing while another run holds the lease', async () => {
         const seed = lease({ expires_at: plus(NOW, 1) });
-        await h.store([seed, OTHER_LEASE]);
+        await storeRows([seed, OTHER_LEASE]);
 
         await expect(
           h.port().takeLease('run-b', NOW, EXPIRES, CUTOFF),
@@ -195,15 +217,15 @@ export function describeQuestProvisionalScoreReconciliationPortContract(
           expires_at: plus(NOW, -60_000),
           backoff_until: plus(NOW, 1),
         });
-        await h.store([backingOff]);
+        await storeRows([backingOff]);
 
         await expect(
           h.port().takeLease('run-b', NOW, EXPIRES, CUTOFF),
         ).resolves.toBeNull();
         expect(await storedLease()).toEqual(backingOff);
 
-        await h.reset();
-        await h.store([{ ...backingOff, backoff_until: NOW }]);
+        await reset();
+        await storeRows([{ ...backingOff, backoff_until: NOW }]);
         const taken = await h.port().takeLease('run-c', NOW, EXPIRES, CUTOFF);
         expect(taken).toMatchObject({ owner_token: 'run-c' });
       });
@@ -217,21 +239,21 @@ export function describeQuestProvisionalScoreReconciliationPortContract(
           'reconciliation_high_water_id',
           'reconciliation_cursor_id',
         );
-        await h.store([finished]);
+        await storeRows([finished]);
 
         await expect(
           h.port().takeLease('run-b', NOW, EXPIRES, CUTOFF),
         ).resolves.toBeNull();
         expect(await storedLease()).toEqual(finished);
 
-        await h.reset();
-        await h.store([{ ...finished, last_reconciliation_at: CUTOFF }]);
+        await reset();
+        await storeRows([{ ...finished, last_reconciliation_at: CUTOFF }]);
         const taken = await h.port().takeLease('run-c', NOW, EXPIRES, CUTOFF);
         expect(taken).toMatchObject({ owner_token: 'run-c' });
       });
 
       it('takeLease takes a lease with a cycle open whatever the time of its last cycle', async () => {
-        await h.store([
+        await storeRows([
           lease({ expires_at: plus(NOW, -1), last_reconciliation_at: NOW }),
         ]);
 
@@ -245,7 +267,7 @@ export function describeQuestProvisionalScoreReconciliationPortContract(
       });
 
       it('takeLease eight times at once with no lease row lets exactly one run take it', async () => {
-        await h.store([OTHER_LEASE]);
+        await storeRows([OTHER_LEASE]);
         const tokens = Array.from({ length: 8 }, (_unused, i) => `run-${i}`);
 
         const settled = await Promise.allSettled(
@@ -274,7 +296,7 @@ export function describeQuestProvisionalScoreReconciliationPortContract(
 
       it('takeLease eight times at once on a lease that ran out lets exactly one run take it', async () => {
         const seed = lease({ expires_at: plus(NOW, -1) });
-        await h.store([seed]);
+        await storeRows([seed]);
         const tokens = Array.from({ length: 8 }, (_unused, i) => `run-${i}`);
 
         const settled = await Promise.allSettled(
@@ -305,7 +327,7 @@ export function describeQuestProvisionalScoreReconciliationPortContract(
       });
 
       it('takeLease sent twice by one run takes the lease once, and the second answers null', async () => {
-        await h.store([lease({ expires_at: plus(NOW, -1) })]);
+        await storeRows([lease({ expires_at: plus(NOW, -1) })]);
         const port = h.port();
 
         const first = await port.takeLease('run-b', NOW, EXPIRES, CUTOFF);
@@ -328,7 +350,7 @@ export function describeQuestProvisionalScoreReconciliationPortContract(
     describe('startCycle', () => {
       it('startCycle opens a cycle to the high-water id on the lease of the token, even one that ran out', async () => {
         const seed = lease({ expires_at: plus(NOW, -1) });
-        await h.store([seed, OTHER_LEASE]);
+        await storeRows([seed, OTHER_LEASE]);
 
         await expect(
           h.port().startCycle('run-a', NEW_HIGH_WATER, EXPIRES),
@@ -349,14 +371,14 @@ export function describeQuestProvisionalScoreReconciliationPortContract(
 
       it('startCycle answers false and changes nothing on a lease another run holds, or with no lease', async () => {
         const seed = lease();
-        await h.store([seed, OTHER_LEASE]);
+        await storeRows([seed, OTHER_LEASE]);
 
         await expect(
           h.port().startCycle('run-b', NEW_HIGH_WATER, EXPIRES),
         ).resolves.toBe(false);
         expect(await storedLease()).toEqual(seed);
 
-        await h.reset();
+        await reset();
         await expect(
           h.port().startCycle('run-a', NEW_HIGH_WATER, EXPIRES),
         ).resolves.toBe(false);
@@ -374,7 +396,7 @@ export function describeQuestProvisionalScoreReconciliationPortContract(
     describe('renewLease', () => {
       it('renewLease moves only the expiry of the lease of the token while it runs', async () => {
         const seed = lease({ expires_at: plus(NOW, 1) });
-        await h.store([seed, OTHER_LEASE]);
+        await storeRows([seed, OTHER_LEASE]);
 
         await expect(h.port().renewLease('run-a', NOW, EXPIRES)).resolves.toBe(
           true,
@@ -388,9 +410,9 @@ export function describeQuestProvisionalScoreReconciliationPortContract(
 
       it('renewLease answers false and changes nothing once the lease has run out', async () => {
         for (const expiresAt of [NOW, plus(NOW, -1)]) {
-          await h.reset();
+          await reset();
           const seed = lease({ expires_at: expiresAt });
-          await h.store([seed]);
+          await storeRows([seed]);
 
           await expect(
             h.port().renewLease('run-a', NOW, EXPIRES),
@@ -401,12 +423,25 @@ export function describeQuestProvisionalScoreReconciliationPortContract(
 
       it('renewLease answers false and changes nothing on a lease another run holds', async () => {
         const seed = lease({ expires_at: plus(NOW, 60_000) });
-        await h.store([seed, OTHER_LEASE]);
+        await storeRows([seed, OTHER_LEASE]);
 
         await expect(h.port().renewLease('run-b', NOW, EXPIRES)).resolves.toBe(
           false,
         );
         expect(await storedLease()).toEqual(seed);
+      });
+
+      it('renewLease answers false and leaves another lease alone when there is no row of the re-pull, even one held by the same token and still running', async () => {
+        // Only the lease key keeps this renewal off the gap scan's lease: its
+        // token is the caller's and it has not run out.
+        const running = { ...OTHER_LEASE, expires_at: plus(NOW, 60_000) };
+        await storeRows([running]);
+
+        await expect(h.port().renewLease('run-a', NOW, EXPIRES)).resolves.toBe(
+          false,
+        );
+
+        expect(await h.stored()).toEqual([running]);
       });
 
       it('renewLease propagates a refused write', async () => {
@@ -420,7 +455,7 @@ export function describeQuestProvisionalScoreReconciliationPortContract(
     describe('checkpoint', () => {
       it('checkpoint saves the cursor on the lease of the token, keeps its high-water id and clears its backoff', async () => {
         const seed = lease({ expires_at: plus(NOW, -1) });
-        await h.store([seed, OTHER_LEASE]);
+        await storeRows([seed, OTHER_LEASE]);
 
         await expect(
           h.port().checkpoint('run-a', NEW_CURSOR, EXPIRES),
@@ -436,7 +471,7 @@ export function describeQuestProvisionalScoreReconciliationPortContract(
 
       it('checkpoint answers false and changes nothing on a lease another run holds', async () => {
         const seed = lease();
-        await h.store([seed, OTHER_LEASE]);
+        await storeRows([seed, OTHER_LEASE]);
 
         await expect(
           h.port().checkpoint('run-b', NEW_CURSOR, EXPIRES),
@@ -444,17 +479,50 @@ export function describeQuestProvisionalScoreReconciliationPortContract(
         expect(await storedLease()).toEqual(seed);
       });
 
-      it('checkpoint sent twice leaves the lease as one checkpoint left it', async () => {
-        await h.store([lease()]);
+      it('checkpoint sent twice, with the store time fixed, answers true both times and the second changes nothing', async () => {
+        await storeRows([lease(), OTHER_LEASE]);
         const port = h.port();
-        await port.checkpoint('run-a', NEW_CURSOR, EXPIRES);
-        const once = withoutTimes(await storedLease());
+        // Mongoose stamps `updatedAt` from the clock when it builds each
+        // update. Fixed, the second checkpoint sends the very same fields, so
+        // the row matches and nothing is modified: an adapter that read
+        // `modifiedCount` instead of `matchedCount` would answer false.
+        jest.useFakeTimers({
+          now: STORE_TIME,
+          doNotFake: [
+            'hrtime',
+            'nextTick',
+            'performance',
+            'queueMicrotask',
+            'requestAnimationFrame',
+            'cancelAnimationFrame',
+            'requestIdleCallback',
+            'cancelIdleCallback',
+            'setImmediate',
+            'clearImmediate',
+            'setInterval',
+            'clearInterval',
+            'setTimeout',
+            'clearTimeout',
+          ],
+        });
+        try {
+          await expect(
+            port.checkpoint('run-a', NEW_CURSOR, EXPIRES),
+          ).resolves.toBe(true);
+          const once = await storedLease();
+          expect(once).toMatchObject({
+            reconciliation_cursor_id: NEW_CURSOR,
+            updatedAt: STORE_TIME,
+          });
 
-        await expect(
-          port.checkpoint('run-a', NEW_CURSOR, EXPIRES),
-        ).resolves.toBe(true);
+          await expect(
+            port.checkpoint('run-a', NEW_CURSOR, EXPIRES),
+          ).resolves.toBe(true);
 
-        expect(withoutTimes(await storedLease())).toEqual(once);
+          expect(await storedLease()).toEqual(once);
+        } finally {
+          jest.useRealTimers();
+        }
       });
 
       it('checkpoint propagates a refused write', async () => {
@@ -468,7 +536,7 @@ export function describeQuestProvisionalScoreReconciliationPortContract(
     describe('completeCycle', () => {
       it('completeCycle closes the cycle at the time and gives the lease back', async () => {
         const seed = lease();
-        await h.store([seed, OTHER_LEASE]);
+        await storeRows([seed, OTHER_LEASE]);
 
         await h.port().completeCycle('run-a', NOW);
 
@@ -488,7 +556,7 @@ export function describeQuestProvisionalScoreReconciliationPortContract(
 
       it('completeCycle changes nothing on a lease another run holds', async () => {
         const seed = lease();
-        await h.store([seed, OTHER_LEASE]);
+        await storeRows([seed, OTHER_LEASE]);
 
         await h.port().completeCycle('run-b', NOW);
 
@@ -496,7 +564,7 @@ export function describeQuestProvisionalScoreReconciliationPortContract(
       });
 
       it('completeCycle sent twice leaves the lease as one left it', async () => {
-        await h.store([lease()]);
+        await storeRows([lease()]);
         const port = h.port();
         await port.completeCycle('run-a', NOW);
         const once = withoutTimes(await storedLease());
@@ -517,7 +585,7 @@ export function describeQuestProvisionalScoreReconciliationPortContract(
     describe('releaseLease', () => {
       it('releaseLease gives the lease back at the time and keeps the cycle open', async () => {
         const seed = lease();
-        await h.store([seed, OTHER_LEASE]);
+        await storeRows([seed, OTHER_LEASE]);
 
         await h.port().releaseLease('run-a', NOW);
 
@@ -529,7 +597,7 @@ export function describeQuestProvisionalScoreReconciliationPortContract(
 
       it('releaseLease changes nothing on a lease another run holds', async () => {
         const seed = lease();
-        await h.store([seed, OTHER_LEASE]);
+        await storeRows([seed, OTHER_LEASE]);
 
         await h.port().releaseLease('run-b', NOW);
 
@@ -547,7 +615,7 @@ export function describeQuestProvisionalScoreReconciliationPortContract(
     describe('markGraceClosedIncomplete', () => {
       it('markGraceClosedIncomplete gives the lease back with grace_closed_incomplete and keeps the cycle where it stopped', async () => {
         const seed = lease();
-        await h.store([seed, OTHER_LEASE]);
+        await storeRows([seed, OTHER_LEASE]);
 
         await h.port().markGraceClosedIncomplete('run-a', NOW);
 
@@ -560,7 +628,7 @@ export function describeQuestProvisionalScoreReconciliationPortContract(
 
       it('markGraceClosedIncomplete changes nothing on a lease another run holds', async () => {
         const seed = lease();
-        await h.store([seed, OTHER_LEASE]);
+        await storeRows([seed, OTHER_LEASE]);
 
         await h.port().markGraceClosedIncomplete('run-b', NOW);
 
@@ -577,7 +645,7 @@ export function describeQuestProvisionalScoreReconciliationPortContract(
 
     describe('a lease another run took over', () => {
       it('after another run takes the lease that ran out, the first run renews, starts, checkpoints, completes, releases and marks nothing', async () => {
-        await h.store([lease({ expires_at: NOW }), OTHER_LEASE]);
+        await storeRows([lease({ expires_at: NOW }), OTHER_LEASE]);
         const port = h.port();
         await expect(
           port.takeLease('run-b', NOW, EXPIRES, CUTOFF),
@@ -601,9 +669,9 @@ export function describeQuestProvisionalScoreReconciliationPortContract(
         // The holder's clock is a second behind: to it the lease still runs,
         // while to the other run it ran out. Five rounds, each from the start.
         for (let round = 0; round < 5; round += 1) {
-          await h.reset();
+          await reset();
           const seed = lease({ expires_at: NOW });
-          await h.store([seed]);
+          await storeRows([seed]);
           const port = h.port();
           const renewedUntil = plus(EXPIRES, 1_000);
 
