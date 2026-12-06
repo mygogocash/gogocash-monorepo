@@ -921,8 +921,9 @@ describe('QuestRevisionService', () => {
       revision_source_config_revision: 3,
       publication_status: 'draft',
       reward_model: 'task_v2',
-      campaign_revision: 0,
-      config_revision: 0,
+      // Distinct counters, so a crossed expectation misses (#7970 M1).
+      campaign_revision: 4,
+      config_revision: 5,
       start_date: new Date('2099-08-01T00:00:00.000Z'),
       end_date: new Date('2099-08-31T00:00:00.000Z'),
       tasks: [
@@ -947,16 +948,23 @@ describe('QuestRevisionService', () => {
     questModel.exists
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce({ _id: draft.revision_of });
-    questModel.findOneAndUpdate.mockImplementation((_filter, update) =>
-      query({ ...draft, ...update.$set }),
+    // The compare-and-set answers the row only when the filter's revisions
+    // are the draft's, as MongoDB would; otherwise it answers no row.
+    questModel.findOneAndUpdate.mockImplementation((filter, update) =>
+      query(
+        filter.campaign_revision?.$eq === draft.campaign_revision &&
+          filter.config_revision?.$eq === draft.config_revision
+          ? { ...draft, ...update.$set }
+          : null,
+      ),
     );
 
     const published = await service.publishRevision(
       id.toHexString(),
       {
         request_key: 'quest-publish:august-2026',
-        expected_campaign_revision: 0,
-        expected_config_revision: 0,
+        expected_campaign_revision: 4,
+        expected_config_revision: 5,
       },
       actorId,
     );
@@ -978,8 +986,8 @@ describe('QuestRevisionService', () => {
       expect.objectContaining({
         _id: { $eq: id },
         publication_status: 'draft',
-        campaign_revision: { $eq: 0 },
-        config_revision: { $eq: 0 },
+        campaign_revision: { $eq: 4 },
+        config_revision: { $eq: 5 },
         revision_source_campaign_revision: { $eq: 2 },
         revision_source_config_revision: { $eq: 3 },
         start_date: { $gt: expect.any(Date) },

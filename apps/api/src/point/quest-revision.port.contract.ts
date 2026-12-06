@@ -112,13 +112,32 @@ const publication = {
   requestKey: 'quest-publish:august-2099',
   payloadHash: 'publish-hash-one',
 };
+/**
+ * The publish compare-and-set's expectation. Every predicate has its own
+ * value (campaign 4, config 5, source campaign 2, source config 3), so a
+ * filter that crosses two of them misses the draft (#7970 M1).
+ */
 const expected = {
-  campaignRevision: 0,
-  configRevision: 0,
+  campaignRevision: 4,
+  configRevision: 5,
   sourceCampaignRevision: 2,
   sourceConfigRevision: 3,
   startsAfter,
 };
+
+/**
+ * A draft that holds `expected`, stored with a `status` other than the
+ * `'scheduled'` the publication sets, so a publication that leaves `status`
+ * alone shows in the answer and the stored row (#7970 M2).
+ */
+function publishableDraft(overrides: Record<string, unknown> = {}) {
+  return revisionDraft({
+    campaign_revision: expected.campaignRevision,
+    config_revision: expected.configRevision,
+    status: 'open',
+    ...overrides,
+  });
+}
 
 /** The offer read has no sort, so the contract compares rows by id. */
 function byId<Row extends { _id?: unknown }>(rows: Row[]): Row[] {
@@ -604,8 +623,16 @@ export function describeQuestRevisionPortContract(
 
     it('publishDraft publishes a draft that holds every expectation and answers the published row', async () => {
       const { port, seed, storedQuests } = harness();
-      const draft = revisionDraft();
+      const draft = publishableDraft();
       await seed({ quests: [draft] });
+      // The draft holds distinct revisions and a status the write replaces.
+      await expect(storedQuests()).resolves.toStrictEqual([
+        expect.objectContaining({
+          campaign_revision: 4,
+          config_revision: 5,
+          status: 'open',
+        }),
+      ]);
 
       const row = await port().publishDraft(draftId, expected, publication);
       expectPlainRow(row);
@@ -623,7 +650,14 @@ export function describeQuestRevisionPortContract(
         publish_payload_hash: publication.payloadHash,
         status: 'scheduled',
       });
-      await expect(storedQuests()).resolves.toStrictEqual([row]);
+      const stored = await storedQuests();
+      expect(stored).toStrictEqual([row]);
+      expect(stored[0]).toMatchObject({
+        campaign_revision: 4,
+        config_revision: 5,
+        publication_status: 'published',
+        status: 'scheduled',
+      });
     });
 
     it.each([
@@ -633,6 +667,12 @@ export function describeQuestRevisionPortContract(
       ['another campaign revision', { campaign_revision: 1 }, {}],
       ['another config revision', { config_revision: 1 }, {}],
       ['no campaign revision', { campaign_revision: undefined }, {}],
+      ['no config revision', { config_revision: undefined }, {}],
+      [
+        'the campaign and config revisions crossed (campaign 5, config 4)',
+        { campaign_revision: 5, config_revision: 4 },
+        {},
+      ],
       [
         'another source campaign revision',
         { revision_source_campaign_revision: 9 },
@@ -641,6 +681,24 @@ export function describeQuestRevisionPortContract(
       [
         'another source config revision',
         { revision_source_config_revision: 9 },
+        {},
+      ],
+      [
+        'no source campaign revision',
+        { revision_source_campaign_revision: undefined },
+        {},
+      ],
+      [
+        'no source config revision',
+        { revision_source_config_revision: undefined },
+        {},
+      ],
+      [
+        'the source revisions crossed (source campaign 3, source config 2)',
+        {
+          revision_source_campaign_revision: 3,
+          revision_source_config_revision: 2,
+        },
         {},
       ],
       ['a window that starts at the instant', { start_date: startsAfter }, {}],
@@ -654,12 +712,22 @@ export function describeQuestRevisionPortContract(
       async (_name, stored, call: { id?: Types.ObjectId }) => {
         const { port, seed, storedQuests } = harness();
         const draft = Object.fromEntries(
-          Object.entries(revisionDraft(stored)).filter(
+          Object.entries(publishableDraft(stored)).filter(
             ([, value]) => value !== undefined,
           ),
         );
         await seed({ quests: [draft] });
         const before = await storedQuests();
+        // The stale row is stored as the case names it.
+        const kept = Object.entries(stored);
+        expect(before).toStrictEqual([
+          expect.objectContaining(
+            Object.fromEntries(kept.filter(([, value]) => value !== undefined)),
+          ),
+        ]);
+        for (const [field] of kept.filter(([, value]) => value === undefined)) {
+          expect(before[0]).not.toHaveProperty(field);
+        }
 
         await expect(
           port().publishDraft(call.id ?? draftId, expected, publication),
@@ -670,7 +738,7 @@ export function describeQuestRevisionPortContract(
 
     it('publishDraft answers stale for a replay of its own publication and writes nothing', async () => {
       const { port, seed, storedQuests } = harness();
-      await seed({ quests: [revisionDraft()] });
+      await seed({ quests: [publishableDraft()] });
       const published = await port().publishDraft(
         draftId,
         expected,
@@ -687,7 +755,7 @@ export function describeQuestRevisionPortContract(
 
     it('publishDraft gives one publication to two concurrent publishes of one draft', async () => {
       const { port, seed, storedQuests } = harness();
-      await seed({ quests: [revisionDraft()] });
+      await seed({ quests: [publishableDraft()] });
       const other = {
         ...publication,
         requestKey: 'quest-publish:the-other-request',
@@ -710,7 +778,7 @@ export function describeQuestRevisionPortContract(
       const { port, seed, storedQuests } = harness();
       await seed({
         quests: [
-          revisionDraft(),
+          publishableDraft(),
           {
             _id: fixtureId(131),
             publication_status: 'published',
