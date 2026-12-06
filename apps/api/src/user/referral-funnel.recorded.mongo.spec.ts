@@ -18,6 +18,7 @@ import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { __resetAnalyticsActorSecretCacheForTests } from 'src/analytics/actor-key';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { MongoMemberGuardAccountsAdapter } from 'src/auth/member-guard-accounts.mongo.adapter';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { WebMcpBudgetGuard } from 'src/auth/webmcp-budget.guard';
 import { SanitisedExceptionFilter } from 'src/common/sanitised-exception.filter';
@@ -312,7 +313,7 @@ describeMongo('referral funnel recordings (#6467 Part 1)', () => {
       builder.overrideGuard(guard).useValue({ canActivate: () => false });
     }
     const missingBearerGuard = new FirebaseAuthGuard(
-      served.model<User>(User.name),
+      new MongoMemberGuardAccountsAdapter(served.model<User>(User.name)),
       new JwtService(),
     );
     builder.overrideGuard(FirebaseAuthGuard).useValue({
