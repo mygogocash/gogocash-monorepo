@@ -43,9 +43,10 @@ import { FeeRate, FeeRateSchema } from './schemas/feeRate.schema';
  * server's own duplicate key (in the same run when the call has a token).
  *
  * After the contract, what only a real store shows: the collection names
- * and the line store's unique key, and two runs that write the same line or
- * open the same marker at once (the driver re-runs the run that meets the
- * other's write; nothing is lost or doubled).
+ * and the line store's unique key, and two runs that write the same line,
+ * open the same marker, or close a marker a rival then closes and opens
+ * again, at once (the driver re-runs the run that meets the other's write;
+ * nothing is lost or doubled, and the later episode stays open).
  */
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 const describeLocalMongo = baseMongoUri ? describe : describe.skip;
@@ -395,6 +396,54 @@ describeLocalMongo(
         const stored = await raw('conversions').findOne({ _id: ORDER });
         expect(stored?.partner_reversal_count).toBe(1);
         expect(stored?.partner_reversal_open_at).toEqual(first);
+      });
+
+      it('re-runs a close whose snapshot a rival close and next open then outdate: the rival closes episode 1 and opens episode 2, the run closes again and answers unchanged, and episode 2 stays open', async () => {
+        const openedFirst = new Date('2026-12-06T03:04:05.000Z');
+        const openedSecond = new Date('2026-12-06T03:04:06.000Z');
+        await raw('conversions').insertOne({
+          _id: ORDER,
+          conversion_id: 9001,
+          partner_reversal_open_at: openedFirst,
+          partner_reversal_count: 1,
+        });
+        const port = adapterOver(models);
+        const transactions = new MongoTransactionAdapter(connection);
+        const snapshotTaken = barrier();
+        const rivalCommitted = barrier();
+        let attempts = 0;
+        let firstRead: unknown = 'not read';
+        const loser = transactions.run(async (tx) => {
+          attempts += 1;
+          if (attempts === 1) {
+            // The run's first read takes its snapshot: episode 1 is open.
+            firstRead = await port.findOrderRow(tx, { conversion_id: 9001 });
+            snapshotTaken.open();
+            await rivalCommitted.opened;
+          }
+          return port.closeMarker(tx, ORDER, 1);
+        });
+        await joinLoser(rivalCommitted, loser, async () => {
+          await Promise.race([snapshotTaken.opened, loser]);
+          await expect(
+            transactions.run(async (tx) => [
+              await port.closeMarker(tx, ORDER, 1),
+              await port.openMarker(tx, ORDER, 2, openedSecond),
+            ]),
+          ).resolves.toEqual(['changed', 'changed']);
+          rivalCommitted.open();
+          await expect(loser).resolves.toBe('unchanged');
+          expect(firstRead).toEqual({
+            _id: ORDER,
+            conversion_id: 9001,
+            partner_reversal_open_at: openedFirst,
+            partner_reversal_count: 1,
+          });
+          expect(attempts).toBe(2);
+        });
+        const stored = await raw('conversions').findOne({ _id: ORDER });
+        expect(stored?.partner_reversal_count).toBe(2);
+        expect(stored?.partner_reversal_open_at).toEqual(openedSecond);
       });
     });
   },

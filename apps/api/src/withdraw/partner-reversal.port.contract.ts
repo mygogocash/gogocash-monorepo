@@ -333,7 +333,9 @@ export function describePartnerReversalPortContract(
 
     describe('openMarker', () => {
       it('opens episode 1 on an order with no marker and no count, with the date given, and answers changed', async () => {
-        await h.store('conversions', order(ORDER), order(OTHER_ORDER));
+        // The decoy is a fresh order stored first: a write that ignores the
+        // _id would open it instead.
+        await h.store('conversions', order(OTHER_ORDER), order(ORDER));
         await expect(port.openMarker(null, ORDER, 1, OPEN_AT)).resolves.toBe(
           'changed',
         );
@@ -349,9 +351,10 @@ export function describePartnerReversalPortContract(
         });
       });
 
-      it('opens episode 2 only on a closed order whose count is 1', async () => {
+      it('opens episode 2 only on a closed order whose count is 1, and leaves another closed order with count 1 stored first as it is', async () => {
         await h.store(
           'conversions',
+          order(OTHER_ORDER, { partner_reversal_count: 1 }),
           order(ORDER, { partner_reversal_count: 1 }),
         );
         await expect(port.openMarker(null, ORDER, 2, OPEN_AT)).resolves.toBe(
@@ -360,6 +363,11 @@ export function describePartnerReversalPortContract(
         expect(await markerOf(h, ORDER)).toEqual({
           open_at: OPEN_AT,
           count: 2,
+          payout: 120.5,
+        });
+        expect(await markerOf(h, OTHER_ORDER)).toEqual({
+          open_at: undefined,
+          count: 1,
           payout: 120.5,
         });
       });
@@ -414,7 +422,8 @@ export function describePartnerReversalPortContract(
         );
       });
 
-      it('writes inside the run: an order the run stored is opened, and the commit keeps it', async () => {
+      it('writes inside the run: an order the run stored is opened, the commit keeps it, and a fresh order stored first stays as it is', async () => {
+        await h.store('conversions', order(OTHER_ORDER));
         await inRun(async (tx) => {
           await h.storeInRun(tx, 'conversions', order(ORDER));
           await expect(port.openMarker(tx, ORDER, 1, OPEN_AT)).resolves.toBe(
@@ -424,6 +433,11 @@ export function describePartnerReversalPortContract(
         expect(await markerOf(h, ORDER)).toEqual({
           open_at: OPEN_AT,
           count: 1,
+          payout: 120.5,
+        });
+        expect(await markerOf(h, OTHER_ORDER)).toEqual({
+          open_at: undefined,
+          count: undefined,
           payout: 120.5,
         });
       });
@@ -436,9 +450,13 @@ export function describePartnerReversalPortContract(
     });
 
     describe('closeMarker', () => {
-      it('closes the open episode: the open time goes, the count stays, and answers changed', async () => {
+      it('closes the open episode: the open time goes, the count stays, and answers changed; another order open under the same episode, stored first, stays open', async () => {
         await h.store(
           'conversions',
+          order(OTHER_ORDER, {
+            partner_reversal_open_at: OPEN_AT,
+            partner_reversal_count: 2,
+          }),
           order(ORDER, {
             partner_reversal_open_at: EARLIER,
             partner_reversal_count: 2,
@@ -450,6 +468,43 @@ export function describePartnerReversalPortContract(
           count: 2,
           payout: 120.5,
         });
+        expect(await markerOf(h, OTHER_ORDER)).toEqual({
+          open_at: OPEN_AT,
+          count: 2,
+          payout: 120.5,
+        });
+      });
+
+      it('changes the order once when two calls close the same open episode at once, in fresh rounds: one answers changed, one unchanged, the open time goes and the count stays', async () => {
+        for (let round = 0; round < 12; round += 1) {
+          await h.reset();
+          await h.store(
+            'conversions',
+            order(OTHER_ORDER, {
+              partner_reversal_open_at: OPEN_AT,
+              partner_reversal_count: 1,
+            }),
+            order(ORDER, {
+              partner_reversal_open_at: EARLIER,
+              partner_reversal_count: 1,
+            }),
+          );
+          const outcomes = await Promise.all([
+            port.closeMarker(null, ORDER, 1),
+            port.closeMarker(null, ORDER, 1),
+          ]);
+          expect([...outcomes].sort()).toEqual(['changed', 'unchanged']);
+          expect(await markerOf(h, ORDER)).toEqual({
+            open_at: undefined,
+            count: 1,
+            payout: 120.5,
+          });
+          expect(await markerOf(h, OTHER_ORDER)).toEqual({
+            open_at: OPEN_AT,
+            count: 1,
+            payout: 120.5,
+          });
+        }
       });
 
       it('leaves an order open under another episode, and a closed order, as they are', async () => {
@@ -479,7 +534,14 @@ export function describePartnerReversalPortContract(
         });
       });
 
-      it('writes inside the run: an order the run opened is closed again', async () => {
+      it('writes inside the run: an order the run opened is closed again, and another order open under the same episode, stored first, stays open', async () => {
+        await h.store(
+          'conversions',
+          order(OTHER_ORDER, {
+            partner_reversal_open_at: OPEN_AT,
+            partner_reversal_count: 1,
+          }),
+        );
         await inRun(async (tx) => {
           await h.storeInRun(
             tx,
@@ -493,6 +555,11 @@ export function describePartnerReversalPortContract(
         });
         expect(await markerOf(h, ORDER)).toEqual({
           open_at: undefined,
+          count: 1,
+          payout: 120.5,
+        });
+        expect(await markerOf(h, OTHER_ORDER)).toEqual({
+          open_at: OPEN_AT,
           count: 1,
           payout: 120.5,
         });

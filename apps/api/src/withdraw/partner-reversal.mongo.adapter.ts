@@ -70,8 +70,10 @@ function findOneIn<Query>(
 
 /**
  * True when `doc` is the line of `userId` with `key`: its `user_id` is that
- * ObjectId (never its hex text, which the write would store as text and the
- * lookup by ObjectId would never find) and its `idempotency_key` is `key`.
+ * ObjectId (never its hex text: the schema would cast that on `create`, but
+ * the port takes only the ObjectId its read and its unique key are keyed on,
+ * so a document that differs from the call is refused, not converted) and its
+ * `idempotency_key` is `key`.
  */
 function isLineOf(
   doc: PartnerReversalRow,
