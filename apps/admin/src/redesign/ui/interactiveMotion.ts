@@ -42,9 +42,9 @@ export const FOLD_IN = "ggc-fold-in";
 /**
  * The done tick (the owner's review, 6 Dec 2026, item C, `motion-extras` piece): the
  * green tick of an "it worked" message pops in once as the message settles.
- * The customer app keeps its one bouncy move for good news the server
- * confirmed, never for a tap; an "it worked" message is drawn only after the
- * server answered, so the tick follows that answer. The `ggc-tick-pop`
+ * Most "it worked" messages follow a server answer, so the tick follows that
+ * answer; a few confirm a local action (Copy MyCashback ID), so there it can
+ * play straight after a tap. It never holds the message back. The `ggc-tick-pop`
  * keyframes in globals.css: no pop under reduced motion.
  */
 export const TICK_POP = "ggc-tick-pop";
