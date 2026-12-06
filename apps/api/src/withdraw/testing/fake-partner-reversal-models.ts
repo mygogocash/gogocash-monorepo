@@ -26,9 +26,12 @@ import {
  *   counts.
  * - A session's transaction keeps its writes apart until it commits: a call
  *   with the session reads and writes the run's copy, a call without one
- *   only committed rows, and a run that fails leaves nothing. Not modelled:
- *   write conflicts between two open runs (the last commit wins), which the
- *   real-MongoDB leg covers.
+ *   only committed rows, and a run that fails leaves nothing. The commit
+ *   applies only the writes the run staged (each insert, each update's
+ *   operators) onto the committed rows as they are then, so a row stored
+ *   outside the run meanwhile stays, and a commit the unique key refuses
+ *   applies none of them. Not modelled: a write conflict between two open
+ *   runs on one row, which the real-MongoDB leg covers.
  * - Every call yields to the event loop first, so two calls started with
  *   `Promise.all` interleave as they do on a server.
  * - Each call is logged (`calls`) with its model, method, arguments and the
@@ -87,6 +90,30 @@ function emptyCollection(
 
 type Collections = Record<PartnerReversalStoreKind, FakeCollection>;
 
+/** A write a run staged, kept to be applied when the run commits. */
+type StagedWrite =
+  | { op: 'insert'; kind: PartnerReversalStoreKind; doc: Doc }
+  | {
+      op: 'update';
+      kind: PartnerReversalStoreKind;
+      id: unknown;
+      update: Doc;
+      at: Date;
+    };
+
+/** Applies the operators the adapter sends (`$set`, `$unset`) to a stored row. */
+function applyUpdate(row: Doc, update: Doc): void {
+  for (const operator of Object.keys(update)) {
+    const fields = (update as Record<string, Doc>)[operator];
+    if (operator === '$set') Object.assign(row, fields);
+    else if (operator === '$unset') {
+      for (const field of Object.keys(fields)) delete row[field];
+    } else {
+      throw new Error(`fake partner reversal: update ${operator}`);
+    }
+  }
+}
+
 export type FakeCall = {
   model: string;
   method: string;
@@ -139,19 +166,22 @@ class FakeQuery<T> implements PromiseLike<T> {
  */
 class FakePartnerReversalSession {
   pending: Collections | null = null;
+  writes: StagedWrite[] = [];
   readonly transaction = { isActive: false };
 
   constructor(private readonly store: FakePartnerReversalStore) {}
 
   async withTransaction(fn: () => Promise<unknown>): Promise<unknown> {
     this.pending = this.store.snapshot();
+    this.writes = [];
     this.transaction.isActive = true;
     try {
       const result = await fn();
-      this.store.commit(this.pending);
+      this.store.commit(this.writes);
       return result;
     } finally {
       this.pending = null;
+      this.writes = [];
       this.transaction.isActive = false;
     }
   }
@@ -227,8 +257,27 @@ export class FakePartnerReversalStore {
     return copy;
   }
 
-  commit(pending: Collections): void {
-    this.committed = pending;
+  /**
+   * Applies a run's staged writes to the committed rows as they are now.
+   * They go onto a copy first, so a write the unique key or a missing row
+   * refuses leaves every committed row as it was.
+   */
+  commit(writes: readonly StagedWrite[]): void {
+    const next = this.snapshot();
+    for (const write of writes) {
+      const rows = next[write.kind];
+      if (write.op === 'insert') {
+        rows.insertRaw({ ...write.doc });
+        continue;
+      }
+      const [found] = rows.find({ _id: write.id });
+      if (!found) {
+        throw new Error('fake partner reversal: the row is gone at commit');
+      }
+      applyUpdate(found, write.update);
+      found.updatedAt = write.at;
+    }
+    this.committed = next;
   }
 
   /** What `MongoTransactionAdapter` holds in place of a connection. */
@@ -247,8 +296,7 @@ export class FakePartnerReversalStore {
     kind: PartnerReversalStoreKind,
     rows: Doc[],
   ): void {
-    const pending = this.sessionView({ session });
-    for (const row of rows) pending[kind].insertRaw({ ...row });
+    for (const row of rows) this.insertAt({ session }, kind, row);
   }
 
   /** The committed rows of one collection, as stored. */
@@ -265,6 +313,20 @@ export class FakePartnerReversalStore {
     };
     this.calls.push(call);
     return call;
+  }
+
+  /** Stores a row in the committed rows, or in the run's copy (staged for its commit). */
+  private insertAt(
+    options: unknown,
+    kind: PartnerReversalStoreKind,
+    row: Doc,
+  ): Doc {
+    const stored = this.sessionView(options)[kind].insertRaw({ ...row });
+    const session = (options as { session?: unknown } | undefined)?.session;
+    if (session instanceof FakePartnerReversalSession) {
+      session.writes.push({ op: 'insert', kind, doc: { ...stored } });
+    }
+    return stored;
   }
 
   private sessionView(options: unknown): Collections {
@@ -322,17 +384,18 @@ export class FakePartnerReversalStore {
         if (!found) {
           return { acknowledged: true, matchedCount: 0, modifiedCount: 0 };
         }
-        const operators = Object.keys(update as Doc);
-        for (const operator of operators) {
-          const fields = (update as Record<string, Doc>)[operator];
-          if (operator === '$set') Object.assign(found, fields);
-          else if (operator === '$unset') {
-            for (const field of Object.keys(fields)) delete found[field];
-          } else {
-            throw new Error(`fake partner reversal: update ${operator}`);
-          }
-        }
+        applyUpdate(found, update as Doc);
         found.updatedAt = this.clock();
+        const session = (options as { session?: unknown } | undefined)?.session;
+        if (session instanceof FakePartnerReversalSession) {
+          session.writes.push({
+            op: 'update',
+            kind: 'conversions',
+            id: found._id,
+            update: update as Doc,
+            at: found.updatedAt as Date,
+          });
+        }
         return { acknowledged: true, matchedCount: 1, modifiedCount: 1 };
       }, []);
     },
@@ -400,7 +463,6 @@ export class FakePartnerReversalStore {
       this.log('WalletAdjustment', 'create', args);
       await yieldTurn();
       const list = (inRun ? docs : [docs]) as Doc[];
-      const rows = this.sessionView(options).walletAdjustments;
       const created: Doc[] = [];
       for (const doc of list) {
         const document = new LINE_SCHEMA(doc);
@@ -412,7 +474,7 @@ export class FakePartnerReversalStore {
           updatedAt: now,
           __v: 0,
         };
-        created.push(rows.insertRaw(row));
+        created.push(this.insertAt(options, 'walletAdjustments', row));
       }
       return inRun ? created : created[0];
     },
@@ -433,7 +495,7 @@ export class FakePartnerReversalStore {
         if (!raced) {
           raced = true;
           const options = args[1];
-          this.sessionView(options).walletAdjustments.insertRaw({ ...rival });
+          this.insertAt(options, 'walletAdjustments', rival);
         }
         return this.walletAdjustmentModel.create(...args);
       },

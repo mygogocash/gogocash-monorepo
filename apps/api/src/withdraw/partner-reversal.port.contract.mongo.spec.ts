@@ -4,7 +4,6 @@ import {
   WalletAdjustment,
   WalletAdjustmentSchema,
 } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
-import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
 import {
   MongoTransactionAdapter,
   mongoSessionOf,
@@ -130,12 +129,14 @@ describeLocalMongo(
     });
 
     afterAll(async () => {
-      await connection
-        ?.useDb(`${database}_broken`, { useCache: false })
-        .dropDatabase()
-        .catch(() => undefined);
-      await connection?.dropDatabase().catch(() => undefined);
-      await connection?.close();
+      try {
+        await connection
+          ?.useDb(`${database}_broken`, { useCache: false })
+          .dropDatabase();
+        await connection?.dropDatabase();
+      } finally {
+        await connection?.close();
+      }
     });
 
     /** The line model whose next `create` meets `rival` first. */
@@ -166,12 +167,26 @@ describeLocalMongo(
       });
     }
 
+    /** The line model whose `create` rejects with `failure` itself; its reads work. */
+    function failingCreateLineModel(failure: Error): Model<WalletAdjustment> {
+      const target = models.walletAdjustments;
+      return new Proxy(target, {
+        get(on, property) {
+          if (property === 'create') return () => Promise.reject(failure);
+          const value = Reflect.get(on, property, on) as unknown;
+          return typeof value === 'function' ? value.bind(on) : value;
+        },
+      });
+    }
+
     describePartnerReversalPortContract('MongoDB', () => ({
       port: () => adapterOver(models),
       portWithout: (missing) => adapterOver(models, missing),
       brokenPort: (missing) => adapterOver(brokenModels, missing),
       racedPort: (rival) =>
         adapterOver(models, undefined, racedLineModel(rival)),
+      failingCreatePort: (failure) =>
+        adapterOver(models, undefined, failingCreateLineModel(failure)),
       transactions: () => new MongoTransactionAdapter(connection),
       reset: async () => {
         for (const kind of Object.keys(models) as PartnerReversalStoreKind[]) {
@@ -235,54 +250,123 @@ describeLocalMongo(
               name: 'uniq_wallet_adjustment_user_command',
               key: { user_id: 1, idempotency_key: 1 },
               unique: true,
+              partialFilterExpression: {
+                idempotency_key: { $exists: true, $type: 'string', $gt: '' },
+              },
             }),
           ]),
         );
       });
 
-      it('stores one line when two runs write the same key at once: one created, the other existed or ended by the duplicate', async () => {
-        const port = adapterOver(models);
-        const transactions = new MongoTransactionAdapter(connection);
-        const outcomes = await Promise.allSettled([
-          transactions.run((tx) => port.createLineOnce(tx, MEMBER, KEY, line)),
-          transactions.run((tx) => port.createLineOnce(tx, MEMBER, KEY, line)),
+      it('lets a member hold several lines that have no idempotency key, and refuses a second one with the same key', async () => {
+        // Rows written before the key existed (and a blank key) are outside the
+        // partial unique index; only a keyed line is held to it.
+        const legacy = (id: string, extra: Record<string, unknown> = {}) => ({
+          _id: new mongoose.Types.ObjectId(id),
+          user_id: MEMBER,
+          type: 'credit',
+          amount: 3,
+          currency: 'THB',
+          reason: 'Legacy adjustment',
+          ...extra,
+        });
+        await raw('walletAdjustments').insertMany([
+          legacy('6405b3400000000000000e21'),
+          legacy('6405b3400000000000000e22'),
+          legacy('6405b3400000000000000e23', { idempotency_key: '' }),
+          legacy('6405b3400000000000000e24', { idempotency_key: '' }),
         ]);
-        const answers = outcomes.map((outcome) =>
-          outcome.status === 'fulfilled'
-            ? outcome.value
-            : outcome.reason instanceof DuplicateKeyError
-              ? 'duplicate'
-              : outcome.reason,
-        );
-        expect(answers.filter((answer) => answer === 'created')).toHaveLength(
-          1,
-        );
-        expect(
-          answers.every((answer) =>
-            ['created', 'existed', 'duplicate'].includes(answer as string),
-          ),
-        ).toBe(true);
         await expect(
-          raw('walletAdjustments').countDocuments({ idempotency_key: KEY }),
-        ).resolves.toBe(1);
+          raw('walletAdjustments').countDocuments({ user_id: MEMBER }),
+        ).resolves.toBe(4);
+        await raw('walletAdjustments').insertOne(
+          legacy('6405b3400000000000000e25', { idempotency_key: KEY }),
+        );
+        await expect(
+          raw('walletAdjustments').insertOne(
+            legacy('6405b3400000000000000e26', { idempotency_key: KEY }),
+          ),
+        ).rejects.toMatchObject({ code: 11000 });
       });
 
-      it('changes the order once when two runs open the same episode at once', async () => {
+      /** A barrier: `opened` settles once `open` is called. */
+      function barrier() {
+        let open!: () => void;
+        const opened = new Promise<void>((resolve) => {
+          open = resolve;
+        });
+        return { opened, open };
+      }
+
+      it('re-runs a run whose snapshot a rival line then outdates: the rival commits, the run writes again and answers existed, and one line is stored', async () => {
+        const port = adapterOver(models);
+        const transactions = new MongoTransactionAdapter(connection);
+        const snapshotTaken = barrier();
+        const rivalCommitted = barrier();
+        const rival = {
+          ...line,
+          amount: 7,
+          idempotency_effect_hash: 'e'.repeat(64),
+        };
+        let attempts = 0;
+        let firstRead: unknown = 'not read';
+        const loser = transactions.run(async (tx) => {
+          attempts += 1;
+          if (attempts === 1) {
+            // The run's first read takes its snapshot: no line is stored yet.
+            firstRead = await port.findLine(tx, [MEMBER], KEY);
+            snapshotTaken.open();
+            await rivalCommitted.opened;
+          }
+          return port.createLineOnce(tx, MEMBER, KEY, line);
+        });
+        await Promise.race([snapshotTaken.opened, loser]);
+        await expect(
+          transactions.run((tx) => port.createLineOnce(tx, MEMBER, KEY, rival)),
+        ).resolves.toBe('created');
+        rivalCommitted.open();
+        await expect(loser).resolves.toBe('existed');
+        expect(firstRead).toBeNull();
+        expect(attempts).toBe(2);
+        const stored = await raw('walletAdjustments')
+          .find({ idempotency_key: KEY })
+          .toArray();
+        expect(stored).toHaveLength(1);
+        expect(stored[0].amount).toBe(7);
+        expect(stored[0].idempotency_effect_hash).toBe('e'.repeat(64));
+      });
+
+      it('re-runs a run whose snapshot a rival marker write then outdates: the rival opens the episode, the run opens it again and answers unchanged, and the order changed once', async () => {
         await raw('conversions').insertOne({ _id: ORDER, conversion_id: 9001 });
         const port = adapterOver(models);
         const transactions = new MongoTransactionAdapter(connection);
         const first = new Date('2026-12-06T03:04:05.000Z');
         const second = new Date('2026-12-06T03:04:06.000Z');
-        const outcomes = await Promise.all([
+        const snapshotTaken = barrier();
+        const rivalCommitted = barrier();
+        let attempts = 0;
+        let firstRead: unknown = 'not read';
+        const loser = transactions.run(async (tx) => {
+          attempts += 1;
+          if (attempts === 1) {
+            // The run's first read takes its snapshot: the order has no marker.
+            firstRead = await port.findOrderRow(tx, { conversion_id: 9001 });
+            snapshotTaken.open();
+            await rivalCommitted.opened;
+          }
+          return port.openMarker(tx, ORDER, 1, second);
+        });
+        await Promise.race([snapshotTaken.opened, loser]);
+        await expect(
           transactions.run((tx) => port.openMarker(tx, ORDER, 1, first)),
-          transactions.run((tx) => port.openMarker(tx, ORDER, 1, second)),
-        ]);
-        expect([...outcomes].sort()).toEqual(['changed', 'unchanged']);
+        ).resolves.toBe('changed');
+        rivalCommitted.open();
+        await expect(loser).resolves.toBe('unchanged');
+        expect(firstRead).toEqual({ _id: ORDER, conversion_id: 9001 });
+        expect(attempts).toBe(2);
         const stored = await raw('conversions').findOne({ _id: ORDER });
         expect(stored?.partner_reversal_count).toBe(1);
-        expect(stored?.partner_reversal_open_at).toEqual(
-          outcomes[0] === 'changed' ? first : second,
-        );
+        expect(stored?.partner_reversal_open_at).toEqual(first);
       });
     });
   },

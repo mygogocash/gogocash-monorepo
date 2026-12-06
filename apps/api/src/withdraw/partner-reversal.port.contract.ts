@@ -10,8 +10,10 @@ import type {
   TransactionPort,
   TransactionToken,
 } from 'src/data-access/transaction.port';
+import { expectPlainRow } from 'src/test-support/mongo-port-contract';
 
 import {
+  PARTNER_REVERSAL_LINE_IDENTITY_MISMATCH,
   PARTNER_REVERSAL_LINE_STORE_MISSING,
   type PartnerReversalPort,
 } from './partner-reversal.port';
@@ -35,7 +37,10 @@ import {
  * fails after them (nothing stays), a rival that wins between the read and
  * the create (outside a run: `'existed'`; inside one: `DuplicateKeyError`,
  * the token spoiled, nothing stays), and every 2-decimal money vector stored
- * and read back as the same double.
+ * and read back as the same double. A token a duplicate key spoiled rejects
+ * every call, one with nothing to read or without its store included, and a
+ * merge-link loader taken before the duplicate. Every row a read answers is
+ * plain (`expectPlainRow`).
  */
 
 type Row = Record<string, unknown>;
@@ -60,6 +65,11 @@ export interface PartnerReversalContractHarness {
    * committed otherwise), then the create meets the unique key.
    */
   racedPort(rival: Row): PartnerReversalPort;
+  /**
+   * A port whose line lookups work and whose line `create` rejects with
+   * `failure` itself: the store fails after the lookup found nothing.
+   */
+  failingCreatePort(failure: Error): PartnerReversalPort;
   /** The transaction port of the same store. */
   transactions(): TransactionPort;
   /** Empties every collection. */
@@ -135,7 +145,11 @@ function storedLine(id: string, extra: Row = {}): Row {
 
 type Vector = { input: string; minor?: number; listed?: unknown };
 
-/** The 2-decimal money vectors a line can hold (above 0, at most 100,000,000). */
+/**
+ * The 2-decimal money vectors a line can hold: the schema's amount range, at
+ * least 0.000001 and at most 100,000,000. A vector the cut takes to zero minor
+ * units (0.009999994) is in range and stays in.
+ */
 function lineMoneyVectors(): Array<{ amount: number; minor: number }> {
   const file = JSON.parse(
     readFileSync(
@@ -153,7 +167,7 @@ function lineMoneyVectors(): Array<{ amount: number; minor: number }> {
       (vector) =>
         !vector.listed &&
         typeof vector.minor === 'number' &&
-        vector.minor > 0 &&
+        Number(vector.input) >= 0.000001 &&
         Number(vector.input) <= 100_000_000,
     )
     .map((vector) => ({
@@ -189,6 +203,21 @@ async function failureOf(call: () => unknown): Promise<unknown> {
   return ANSWERED;
 }
 
+/** Awaits a read's answer, asserts it is a plain row, and answers it. */
+async function plain<T>(answer: T | Promise<T>): Promise<T> {
+  const row = await answer;
+  expectPlainRow(row);
+  return row;
+}
+
+/** A store failure the port must hand back as it is. */
+class StoreRefused extends Error {
+  readonly code = 'STORE_REFUSED';
+  constructor() {
+    super('the store refused the write');
+  }
+}
+
 class RunFailed extends Error {
   constructor() {
     super('the run failed after its writes');
@@ -219,18 +248,20 @@ export function describePartnerReversalPortContract(
           order(OTHER_ORDER, { conversion_id: 9002 }),
         );
         await expect(
-          port.findOrderRow(null, {
-            conversion_id: 9001,
-            source: 'involve',
-            provider_conversion_id: 'not-read-for-involve',
-          }),
+          plain(
+            port.findOrderRow(null, {
+              conversion_id: 9001,
+              source: 'involve',
+              provider_conversion_id: 'not-read-for-involve',
+            }),
+          ),
         ).resolves.toEqual(order(ORDER));
       });
 
       it('reads an Involve notice by conversion_id alone, so a row of another network under that number is answered (the helper checks the network)', async () => {
         await h.store('conversions', order(ORDER, { source: 'optimise' }));
         await expect(
-          port.findOrderRow(null, { conversion_id: 9001 }),
+          plain(port.findOrderRow(null, { conversion_id: 9001 })),
         ).resolves.toEqual(order(ORDER, { source: 'optimise' }));
       });
 
@@ -257,12 +288,14 @@ export function describePartnerReversalPortContract(
           order(ORDER, { ...address, conversion_id: 77 }),
         );
         await expect(
-          port.findOrderRow(null, {
-            conversion_id: 77,
-            source: ' Optimise ',
-            provider_account: 'acct-1',
-            provider_conversion_id: 'OPT-77',
-          }),
+          plain(
+            port.findOrderRow(null, {
+              conversion_id: 77,
+              source: ' Optimise ',
+              provider_account: 'acct-1',
+              provider_conversion_id: 'OPT-77',
+            }),
+          ),
         ).resolves.toEqual(order(ORDER, { ...address, conversion_id: 77 }));
       });
 
@@ -283,7 +316,7 @@ export function describePartnerReversalPortContract(
         await inRun(async (tx) => {
           await h.storeInRun(tx, 'conversions', order(ORDER));
           await expect(
-            port.findOrderRow(tx, { conversion_id: 9001 }),
+            plain(port.findOrderRow(tx, { conversion_id: 9001 })),
           ).resolves.toEqual(order(ORDER));
           await expect(
             port.findOrderRow(null, { conversion_id: 9001 }),
@@ -486,7 +519,7 @@ export function describePartnerReversalPortContract(
           fee('6405b3400000000000000f01', 20),
           fee('6405b3400000000000000f02', 35),
         );
-        await expect(port.readFeeSingleton(null)).resolves.toEqual(
+        await expect(plain(port.readFeeSingleton(null))).resolves.toEqual(
           fee('6405b3400000000000000f01', 20),
         );
       });
@@ -512,7 +545,7 @@ export function describePartnerReversalPortContract(
             'feeRates',
             fee('6405b3400000000000000f01', 20),
           );
-          await expect(port.readFeeSingleton(tx)).resolves.toEqual(
+          await expect(plain(port.readFeeSingleton(tx))).resolves.toEqual(
             fee('6405b3400000000000000f01', 20),
           );
           await expect(port.readFeeSingleton(null)).resolves.toBeNull();
@@ -569,6 +602,7 @@ export function describePartnerReversalPortContract(
           upsize_end_date: '2026-12-31',
         });
         expect(index.get('optimise\u0000501')).toEqual({ max_cap: 80 });
+        for (const caps of index.values()) expectPlainRow(caps);
       });
 
       it('keeps the first offer stored under a key: an offer with no source reads as Involve', async () => {
@@ -583,6 +617,28 @@ export function describePartnerReversalPortContract(
         );
         const index = await port.readOfferMaxCaps(null, [{ offer_id: 502 }]);
         expect(index.get('involve\u0000502')).toEqual({ max_cap: 10 });
+        for (const caps of index.values()) expectPlainRow(caps);
+      });
+
+      it("reads an offer with no source as Involve when it is the only offer under the key, and takes its cap, not the other source's", async () => {
+        await h.store(
+          'offers',
+          offer('6405b3400000000000000d11', { offer_id: 506, max_cap: 99 }),
+          offer('6405b3400000000000000d12', {
+            offer_id: 506,
+            source: 'optimise',
+            max_cap: 5,
+          }),
+          offer('6405b3400000000000000d13', { offer_id: 507, max_cap: 7 }),
+        );
+        const index = await port.readOfferMaxCaps(null, [{ offer_id: 506 }]);
+        expect([...index.keys()].sort()).toEqual([
+          'involve\u0000506',
+          'optimise\u0000506',
+        ]);
+        expect(index.get('involve\u0000506')).toEqual({ max_cap: 99 });
+        expect(index.get('optimise\u0000506')).toEqual({ max_cap: 5 });
+        for (const caps of index.values()) expectPlainRow(caps);
       });
 
       it('reads nothing for manual orders, orders with no numeric offer id, and no orders', async () => {
@@ -612,6 +668,7 @@ export function describePartnerReversalPortContract(
           );
           const inside = await port.readOfferMaxCaps(tx, [{ offer_id: 501 }]);
           expect(inside.get('involve\u0000501')).toEqual({ max_cap: 120 });
+          for (const caps of inside.values()) expectPlainRow(caps);
           await expect(
             port.readOfferMaxCaps(null, [{ offer_id: 501 }]),
           ).resolves.toEqual(new Map());
@@ -638,11 +695,11 @@ export function describePartnerReversalPortContract(
         );
         const load = port.mergeLinkLoader(null);
         expect(load).not.toBeNull();
-        await expect(load!(MEMBER)).resolves.toEqual({
+        await expect(plain(load!(MEMBER))).resolves.toEqual({
           _id: MEMBER,
           merged_into_user_id: KEPT,
         });
-        await expect(load!(KEPT)).resolves.toEqual({ _id: KEPT });
+        await expect(plain(load!(KEPT))).resolves.toEqual({ _id: KEPT });
         await expect(load!(OTHER_MEMBER)).resolves.toBeNull();
       });
 
@@ -651,7 +708,9 @@ export function describePartnerReversalPortContract(
           _id: MEMBER,
           merged_into_user_id: 'not an id',
         });
-        await expect(port.mergeLinkLoader(null)!(MEMBER)).resolves.toEqual({
+        await expect(
+          plain(port.mergeLinkLoader(null)!(MEMBER)),
+        ).resolves.toEqual({
           _id: MEMBER,
           merged_into_user_id: 'not an id',
         });
@@ -667,7 +726,9 @@ export function describePartnerReversalPortContract(
             _id: MEMBER,
             merged_into_user_id: KEPT,
           });
-          await expect(port.mergeLinkLoader(tx)!(MEMBER)).resolves.toEqual({
+          await expect(
+            plain(port.mergeLinkLoader(tx)!(MEMBER)),
+          ).resolves.toEqual({
             _id: MEMBER,
             merged_into_user_id: KEPT,
           });
@@ -692,9 +753,9 @@ export function describePartnerReversalPortContract(
           }),
           storedLine('6405b3400000000000000e03'),
         );
-        await expect(port.findLine(null, [MEMBER], KEY)).resolves.toEqual(
-          storedLine('6405b3400000000000000e03'),
-        );
+        await expect(
+          plain(port.findLine(null, [MEMBER], KEY)),
+        ).resolves.toEqual(storedLine('6405b3400000000000000e03'));
       });
 
       it('answers a line stored on the second of two owners, and no line of a third member with the key', async () => {
@@ -703,9 +764,9 @@ export function describePartnerReversalPortContract(
           storedLine('6405b3400000000000000e01', { user_id: OTHER_MEMBER }),
           storedLine('6405b3400000000000000e02', { user_id: MEMBER }),
         );
-        await expect(port.findLine(null, [KEPT, MEMBER], KEY)).resolves.toEqual(
-          storedLine('6405b3400000000000000e02'),
-        );
+        await expect(
+          plain(port.findLine(null, [KEPT, MEMBER], KEY)),
+        ).resolves.toEqual(storedLine('6405b3400000000000000e02'));
         await expect(port.findLine(null, [KEPT], KEY)).resolves.toBeNull();
       });
 
@@ -728,9 +789,9 @@ export function describePartnerReversalPortContract(
             'walletAdjustments',
             storedLine('6405b3400000000000000e01'),
           );
-          await expect(port.findLine(tx, [MEMBER], KEY)).resolves.toEqual(
-            storedLine('6405b3400000000000000e01'),
-          );
+          await expect(
+            plain(port.findLine(tx, [MEMBER], KEY)),
+          ).resolves.toEqual(storedLine('6405b3400000000000000e01'));
           await expect(port.findLine(null, [MEMBER], KEY)).resolves.toBeNull();
         });
       });
@@ -907,9 +968,87 @@ export function describePartnerReversalPortContract(
         expect(failure).not.toBeInstanceOf(DuplicateKeyError);
       });
 
+      it('rejects with the store error itself when the lookup finds nothing and the create then fails, not existed, and stores no line', async () => {
+        const failure = new StoreRefused();
+        const refused = await failureOf(() =>
+          h
+            .failingCreatePort(failure)
+            .createLineOnce(null, MEMBER, KEY, lineDoc()),
+        );
+        expect(refused).toBe(failure);
+        await expect(linesOf()).resolves.toEqual([]);
+      });
+
+      it('in a run, rejects with the store error itself when the create fails after the lookup, leaves the token live, and stores no line', async () => {
+        const failure = new StoreRefused();
+        let inside: unknown = ANSWERED;
+        await inRun(async (tx) => {
+          inside = await failureOf(() =>
+            h
+              .failingCreatePort(failure)
+              .createLineOnce(tx, MEMBER, KEY, lineDoc()),
+          );
+          await expect(port.findLine(tx, [MEMBER], KEY)).resolves.toBeNull();
+        });
+        expect(inside).toBe(failure);
+        expect(inside).not.toBeInstanceOf(DuplicateKeyError);
+        await expect(linesOf()).resolves.toEqual([]);
+      });
+
+      it('refuses a document of another key or another member before any read, even when the member already has a line with the key, and stores nothing', async () => {
+        await h.store(
+          'walletAdjustments',
+          storedLine('6405b3400000000000000e01'),
+        );
+        const otherKey = lineDoc({ idempotency_key: OTHER_KEY });
+        const otherOwner = lineDoc({ user_id: OTHER_MEMBER });
+        const noOwner = lineDoc({ user_id: undefined });
+        // Stored as text it would never match the lookup by ObjectId.
+        const textOwner = lineDoc({ user_id: MEMBER.toHexString() });
+        for (const doc of [otherKey, otherOwner, noOwner, textOwner]) {
+          const refused = await failureOf(() =>
+            port.createLineOnce(null, MEMBER, KEY, doc),
+          );
+          expect(refused).toBeInstanceOf(Error);
+          expect((refused as Error).message).toBe(
+            PARTNER_REVERSAL_LINE_IDENTITY_MISMATCH,
+          );
+        }
+        // The same document under its own key and owner is stored.
+        await expect(
+          port.createLineOnce(null, OTHER_MEMBER, KEY, otherOwner),
+        ).resolves.toBe('created');
+        await expect(
+          port.createLineOnce(null, MEMBER, OTHER_KEY, otherKey),
+        ).resolves.toBe('created');
+        await expect(linesOf()).resolves.toHaveLength(3);
+      });
+
+      it('in a run, refuses a document of another key with its own error, leaves the token live, and stores nothing', async () => {
+        let inside: unknown = ANSWERED;
+        await inRun(async (tx) => {
+          inside = await failureOf(() =>
+            port.createLineOnce(
+              tx,
+              MEMBER,
+              KEY,
+              lineDoc({ idempotency_key: OTHER_KEY }),
+            ),
+          );
+          await expect(port.findLine(tx, [MEMBER], KEY)).resolves.toBeNull();
+        });
+        expect((inside as Error).message).toBe(
+          PARTNER_REVERSAL_LINE_IDENTITY_MISMATCH,
+        );
+        expect(inside).not.toBeInstanceOf(DuplicateKeyError);
+        await expect(linesOf()).resolves.toEqual([]);
+      });
+
       it('stores every 2-decimal money vector and reads it back as the same double, so its minor units are the vector', async () => {
         const vectors = lineMoneyVectors();
         expect(vectors.length).toBeGreaterThanOrEqual(10);
+        // The boundary the cut takes to zero minor units is among them.
+        expect(vectors.some((vector) => vector.minor === 0)).toBe(true);
         for (const [i, vector] of vectors.entries()) {
           const key = `partner-reversal:${ORDER.toHexString()}:${i + 1}:take_back`;
           await expect(
@@ -920,10 +1059,84 @@ export function describePartnerReversalPortContract(
               lineDoc({ amount: vector.amount, idempotency_key: key }),
             ),
           ).resolves.toBe('created');
-          const line = await port.findLine(null, [MEMBER], key);
+          const line = await plain(port.findLine(null, [MEMBER], key));
           expect(Object.is(line?.amount, vector.amount)).toBe(true);
           expect(cutMoneyToMinor(line?.amount as number)).toBe(vector.minor);
         }
+      });
+    });
+
+    describe('a token a duplicate key spoiled', () => {
+      const rival = () => storedLine('6405b3400000000000000e09', { amount: 7 });
+
+      /** Spoils the run's token: a rival stores the key, so the create meets it. */
+      const spoil = (tx: TransactionToken) =>
+        failureOf(() =>
+          h.racedPort(rival()).createLineOnce(tx, MEMBER, KEY, lineDoc()),
+        );
+
+      it('rejects every later call with the saved DuplicateKeyError, even one with nothing to read or no store to read', async () => {
+        let runs = 0;
+        const seen: Record<string, unknown> = {};
+        const run = await failureOf(() =>
+          inRun(async (tx) => {
+            runs += 1;
+            if (runs > 1) {
+              throw new Error('the run ran again after a duplicate key');
+            }
+            seen.duplicate = await spoil(tx);
+            seen.noOrders = await failureOf(() =>
+              port.readOfferMaxCaps(tx, []),
+            );
+            seen.manualOnly = await failureOf(() =>
+              port.readOfferMaxCaps(tx, [
+                { offer_id: 503, catalog_offer_source: 'manual' },
+              ]),
+            );
+            seen.noFeeStore = await failureOf(() =>
+              h.portWithout('feeRates').readFeeSingleton(tx),
+            );
+            seen.noMemberStore = await failureOf(() =>
+              h.portWithout('users').mergeLinkLoader(tx),
+            );
+            return 'swallowed';
+          }),
+        );
+        expect(runs).toBe(1);
+        expect(seen.duplicate).toBeInstanceOf(DuplicateKeyError);
+        expect(seen.noOrders).toBe(seen.duplicate);
+        expect(seen.manualOnly).toBe(seen.duplicate);
+        expect(seen.noFeeStore).toBe(seen.duplicate);
+        expect(seen.noMemberStore).toBe(seen.duplicate);
+        expect(run).toBe(seen.duplicate);
+      });
+
+      it('rejects a merge-link loader taken before the duplicate with the saved error on each call, and reads nothing for it', async () => {
+        await h.store('users', { _id: MEMBER, merged_into_user_id: KEPT });
+        let runs = 0;
+        const seen: Record<string, unknown> = {};
+        const run = await failureOf(() =>
+          inRun(async (tx) => {
+            runs += 1;
+            if (runs > 1) {
+              throw new Error('the run ran again after a duplicate key');
+            }
+            const load = port.mergeLinkLoader(tx)!;
+            await expect(plain(load(MEMBER))).resolves.toEqual({
+              _id: MEMBER,
+              merged_into_user_id: KEPT,
+            });
+            seen.duplicate = await spoil(tx);
+            seen.first = await failureOf(() => load(MEMBER));
+            seen.second = await failureOf(() => load(KEPT));
+            return 'swallowed';
+          }),
+        );
+        expect(runs).toBe(1);
+        expect(seen.duplicate).toBeInstanceOf(DuplicateKeyError);
+        expect(seen.first).toBe(seen.duplicate);
+        expect(seen.second).toBe(seen.duplicate);
+        expect(run).toBe(seen.duplicate);
       });
     });
 

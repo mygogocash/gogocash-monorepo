@@ -32,6 +32,12 @@ export type MarkerWriteOutcome = 'changed' | 'unchanged';
  * keeps every decision: which order is the notice's, the episode, the amount,
  * the clock, the key and the verdict. This port only stores and reads.
  *
+ * A spoiled token (a duplicate key ended its run, #6557) is checked first on
+ * every method that takes it, before any early answer: a call with nothing to
+ * read, or without its optional store, rejects with the saved
+ * `DuplicateKeyError` too, and so does a merge-link loader taken earlier,
+ * each time it is called.
+ *
  * A store failure rejects, never answers null, an empty index or
  * `'unchanged'`. The only failure turned into an answer is the one main turns
  * into an answer: outside a transaction a duplicate key on `createLineOnce`
@@ -115,10 +121,14 @@ export abstract class PartnerReversalPort {
   ): Promise<PartnerReversalRow | null>;
 
   /**
-   * Stores `doc` once for `userId` and `key`: `'existed'` when a line with
-   * that key is already on `userId` (read first), otherwise the line is
-   * created and the answer is `'created'`. Outside a transaction a racing
-   * writer's duplicate key answers `'existed'`; inside one it rejects with
+   * Stores `doc` once for `userId` and `key`. `doc` must be that member's
+   * line with that key: `doc.user_id` is the ObjectId `userId` (not its hex
+   * text) and `doc.idempotency_key` is `key`. Any other pair rejects with
+   * `PARTNER_REVERSAL_LINE_IDENTITY_MISMATCH` before any read or write, so
+   * the answer never reports a line stored for another owner or key.
+   * `'existed'` when a line with that key is already on `userId` (read
+   * first), otherwise the line is created and the answer is `'created'`.
+   * Outside a transaction a racing writer's duplicate key answers `'existed'`; inside one it rejects with
    * `DuplicateKeyError` and spoils the token. Any other failure rejects as
    * the store threw it. Rejects, sending nothing, when the port was built
    * without the line store.
@@ -130,6 +140,10 @@ export abstract class PartnerReversalPort {
     doc: PartnerReversalRow,
   ): Promise<LineWriteOutcome>;
 }
+
+/** What `createLineOnce` rejects with when `doc` is not the line of `userId` and `key`. */
+export const PARTNER_REVERSAL_LINE_IDENTITY_MISMATCH =
+  'PartnerReversalPort.createLineOnce needs doc.user_id and doc.idempotency_key to be the userId and key it is called with.';
 
 /** What a line read or write rejects with when the port has no line store. */
 export const PARTNER_REVERSAL_LINE_STORE_MISSING =

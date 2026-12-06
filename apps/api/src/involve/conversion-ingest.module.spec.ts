@@ -96,6 +96,37 @@ describe('ConversionIngestPort wiring (#6466 Parts 4 to 7)', () => {
     }
   });
 
+  it("injects the partner reversal adapter's models in its own parameter order: Conversion, Offer, then WalletAdjustment, FeeRate and User, the last three optional (#6405 Part 34b)", () => {
+    // Registering the five models is not enough: a parameter that asked for
+    // another one of them (the fee read for `Offer`) would still boot.
+    // `@InjectModel` records the token of each parameter, so the order is read
+    // from the class itself.
+    const declared = (
+      (Reflect.getMetadata(
+        SELF_DECLARED_DEPS_METADATA,
+        MongoPartnerReversalAdapter,
+      ) ?? []) as Array<{ index: number; param: unknown }>
+    )
+      .slice()
+      .sort((a, b) => a.index - b.index);
+    expect(declared.map(({ param }) => param)).toEqual([
+      getModelToken(Conversion.name),
+      getModelToken(Offer.name),
+      getModelToken(WalletAdjustment.name),
+      getModelToken(FeeRate.name),
+      getModelToken(User.name),
+    ]);
+    expect(declared.map(({ index }) => index)).toEqual([0, 1, 2, 3, 4]);
+    expect(
+      [
+        ...((Reflect.getMetadata(
+          OPTIONAL_DEPS_METADATA,
+          MongoPartnerReversalAdapter,
+        ) ?? []) as number[]),
+      ].sort(),
+    ).toEqual([2, 3, 4]);
+  });
+
   it('registers the five models the adapter injects', () => {
     const tokens = metadata(MODULE_METADATA.IMPORTS).flatMap(
       (imported) =>

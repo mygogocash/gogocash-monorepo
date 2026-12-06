@@ -25,6 +25,7 @@ import {
   type OfferMaxCapReader,
 } from './conversion-offer-identity.util';
 import {
+  PARTNER_REVERSAL_LINE_IDENTITY_MISMATCH,
   PARTNER_REVERSAL_LINE_STORE_MISSING,
   PartnerReversalPort,
   type LineWriteOutcome,
@@ -65,6 +66,24 @@ function findOneIn<Query>(
   return tx
     ? model.findOne(filter, null, { session: mongoSessionOf(tx) })
     : model.findOne(filter);
+}
+
+/**
+ * True when `doc` is the line of `userId` with `key`: its `user_id` is that
+ * ObjectId (never its hex text, which the write would store as text and the
+ * lookup by ObjectId would never find) and its `idempotency_key` is `key`.
+ */
+function isLineOf(
+  doc: PartnerReversalRow,
+  userId: Types.ObjectId,
+  key: string,
+): boolean {
+  const owner = doc.user_id as { _bsontype?: unknown } | null | undefined;
+  return (
+    owner?._bsontype === 'ObjectId' &&
+    userId.equals(owner as unknown as Types.ObjectId) &&
+    doc.idempotency_key === key
+  );
 }
 
 /** What a marker write did, from the driver's counts. */
@@ -179,6 +198,7 @@ export class MongoPartnerReversalAdapter extends PartnerReversalPort {
   }
 
   async readFeeSingleton(tx: TransactionToken | null): Promise<FeeSingleton> {
+    if (tx) mongoSessionOf(tx);
     if (!this.feeRateModel) return null;
     const fee = await (
       tx
@@ -192,6 +212,7 @@ export class MongoPartnerReversalAdapter extends PartnerReversalPort {
     tx: TransactionToken | null,
     identities: readonly ConversionCapIdentity[],
   ): Promise<OfferMaxCapIndex> {
+    if (tx) mongoSessionOf(tx);
     const offerModel = this.offerModel as unknown as OfferReaderWithOptions;
     const reader: OfferMaxCapReader = tx
       ? {
@@ -207,8 +228,14 @@ export class MongoPartnerReversalAdapter extends PartnerReversalPort {
   mergeLinkLoader(
     tx: TransactionToken | null,
   ): MergeLinkLoader<MergeLinkRow> | null {
-    if (!this.userModel) return null;
-    return rawMergeLinkLoader(this.userModel, tx ? mongoSessionOf(tx) : null);
+    if (tx) mongoSessionOf(tx);
+    const users = this.userModel;
+    if (!users) return null;
+    if (!tx) return rawMergeLinkLoader(users, null);
+    // The token is read again on every call, so a loader taken before a
+    // duplicate key spoiled it rejects with that error instead of querying
+    // with the session it captured.
+    return async (id) => rawMergeLinkLoader(users, mongoSessionOf(tx))(id);
   }
 
   async findLine(
@@ -233,6 +260,9 @@ export class MongoPartnerReversalAdapter extends PartnerReversalPort {
     doc: PartnerReversalRow,
   ): Promise<LineWriteOutcome> {
     const lines = this.lineModel();
+    if (!isLineOf(doc, userId, key)) {
+      throw new Error(PARTNER_REVERSAL_LINE_IDENTITY_MISMATCH);
+    }
     const existing = await findOneIn(
       lines,
       { user_id: userId, idempotency_key: key },

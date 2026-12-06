@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 
+import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
 import {
   MongoTransactionAdapter,
   mongoSessionOf,
@@ -92,6 +93,16 @@ describePartnerReversalPortContract('fake models', () => ({
     adapterOver({
       ...workingModels(),
       walletAdjustment: store.racedLineModel(rival),
+    }),
+  failingCreatePort: (failure) =>
+    adapterOver({
+      ...workingModels(),
+      walletAdjustment: {
+        ...store.walletAdjustmentModel,
+        create: async () => {
+          throw failure;
+        },
+      },
     }),
   transactions: () => new MongoTransactionAdapter(store.connection as never),
   reset: async () => store.reset(),
@@ -397,5 +408,96 @@ describe('MongoPartnerReversalAdapter: the calls main sends (#6405 Part 34b)', (
         .catch(() => undefined);
     });
     expect(calls).toEqual({ none: [], run: [] });
+  });
+});
+
+describe('FakePartnerReversalStore: a run commits only what it wrote (#6405 Part 34b)', () => {
+  const ORDER = new Types.ObjectId('6405b3400000000000000c01');
+  const SEEDED = new Types.ObjectId('6405b3400000000000000c02');
+  const OUTSIDE_ORDER = new Types.ObjectId('6405b3400000000000000c03');
+  const OUTSIDE_USER = new Types.ObjectId('6405b3400000000000000a09');
+  const MEMBER = new Types.ObjectId('6405b3400000000000000a01');
+  const KEY = `partner-reversal:${ORDER.toHexString()}:1:take_back`;
+  const OPEN_AT = new Date('2026-12-06T03:04:05.000Z');
+  const line = (extra: Record<string, unknown> = {}) => ({
+    user_id: MEMBER,
+    type: 'debit',
+    amount: 5,
+    currency: 'THB',
+    reason: 'Brand notice: Repeat order',
+    admin_id: 'system:partner-reversal',
+    admin_name: 'Partner notice (automatic)',
+    idempotency_key: KEY,
+    idempotency_effect_hash: 'd'.repeat(64),
+    ...extra,
+  });
+  const port = () => adapterOver(workingModels());
+  const transactions = () =>
+    new MongoTransactionAdapter(store.connection as never);
+
+  beforeEach(() => store.reset());
+
+  it('keeps the rows stored outside the run while it was open, in the collections it wrote and in those it did not, and applies its own writes', async () => {
+    store.insert('conversions', [{ _id: SEEDED, conversion_id: 9002 }]);
+    await transactions().run(async (tx) => {
+      store.insertInRun(mongoSessionOf(tx), 'conversions', [
+        { _id: ORDER, conversion_id: 9001 },
+      ]);
+      await expect(port().openMarker(tx, SEEDED, 1, OPEN_AT)).resolves.toBe(
+        'changed',
+      );
+      // Committed by someone else before this run commits.
+      store.insert('users', [{ _id: OUTSIDE_USER, name: 'outside' }]);
+      store.insert('conversions', [
+        { _id: OUTSIDE_ORDER, conversion_id: 9003 },
+      ]);
+    });
+    expect(store.rows('users')).toEqual([
+      { _id: OUTSIDE_USER, name: 'outside' },
+    ]);
+    const conversions = store.rows('conversions');
+    expect(conversions.map((row) => row._id)).toEqual([
+      SEEDED,
+      OUTSIDE_ORDER,
+      ORDER,
+    ]);
+    expect(conversions[0]).toEqual({
+      _id: SEEDED,
+      conversion_id: 9002,
+      partner_reversal_open_at: OPEN_AT,
+      partner_reversal_count: 1,
+      updatedAt: NOW,
+    });
+    expect(conversions[1]).toEqual({
+      _id: OUTSIDE_ORDER,
+      conversion_id: 9003,
+    });
+    expect(conversions[2]).toEqual({ _id: ORDER, conversion_id: 9001 });
+  });
+
+  it('applies none of its writes when the commit meets a row stored outside the run under the same unique key', async () => {
+    const rival = {
+      _id: new Types.ObjectId('6405b3400000000000000e09'),
+      ...line({ amount: 7 }),
+    };
+    const failure = await transactions()
+      .run(async (tx) => {
+        store.insertInRun(mongoSessionOf(tx), 'conversions', [
+          { _id: ORDER, conversion_id: 9001 },
+        ]);
+        await expect(
+          port().createLineOnce(tx, MEMBER, KEY, line()),
+        ).resolves.toBe('created');
+        // The rival commits after the run's read, so only the commit meets it.
+        store.insert('walletAdjustments', [rival]);
+        return 'finished';
+      })
+      .then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+    expect(failure).toBeInstanceOf(DuplicateKeyError);
+    expect(store.rows('walletAdjustments')).toEqual([rival]);
+    expect(store.rows('conversions')).toEqual([]);
   });
 });
