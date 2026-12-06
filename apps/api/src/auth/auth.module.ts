@@ -31,6 +31,9 @@ import {
 } from './schemas/email-otp.schema';
 import { ReauthProofService } from './reauth-proof.service';
 import { EMAIL_OTP_PORT_PROVIDER } from './email-otp.mongo.adapter';
+import { SIWE_NONCE_PORT_PROVIDER } from './siwe-nonce.mongo.adapter';
+import { TELEGRAM_AUTH_REPLAY_PORT_PROVIDER } from './telegram-auth-replay.mongo.adapter';
+import { MOBILE_AUTH_HANDOFF_PORT_PROVIDER } from './mobile-auth-handoff.mongo.adapter';
 import { AnalyticsModule } from 'src/analytics/analytics.module';
 import { PdpaModule } from 'src/pdpa/pdpa.module';
 import { CrossmintAuthGuard } from './jwt-auth.guard';
@@ -87,6 +90,12 @@ import { MemberSignInModule } from 'src/member-sign-in/member-sign-in.module';
     // #6399 Part 5: OtpService's store. ReauthProofService's comes from the
     // global ReauthProofDataModule.
     EMAIL_OTP_PORT_PROVIDER,
+    // #6399 Part 11: AuthService's three single-use stores. Only their
+    // adapters inject the SiweNonce, TelegramAuthReplay and MobileAuthHandoff
+    // models registered above.
+    SIWE_NONCE_PORT_PROVIDER,
+    TELEGRAM_AUTH_REPLAY_PORT_PROVIDER,
+    MOBILE_AUTH_HANDOFF_PORT_PROVIDER,
     ReauthProofService,
     RateLimitGuard,
     CrossmintAuthGuard,

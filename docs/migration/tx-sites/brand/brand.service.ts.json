@@ -55,16 +55,13 @@
       "enclosing": "BrandService.attachIntegration > enforced",
       "via": "withIntegrityMutation",
       "ordinal": 1,
-      "models": [
-        "brandModel",
-        "offerModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
         "this.adminActivity.appendRequired",
         "this.attachIntegrationInSession"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
