@@ -2904,8 +2904,11 @@ export class PointService {
 
     // From the January 2027 GGQ, extra points come only from that month's
     // task brands: a brand's own extra_point never pays.
+    // Folded to one entry per merchant at its highest price: the rank
+    // aggregation sums every entry, so two tasks naming offers of the same
+    // merchant must still pay that merchant once.
     if (questPaysTaskBrandsOnly(quest as any)) {
-      return questTasks;
+      return mergeMerchantPriceCatalogue(questTasks, []);
     }
 
     // Brands the operator switched off in the Quest editor. The customer

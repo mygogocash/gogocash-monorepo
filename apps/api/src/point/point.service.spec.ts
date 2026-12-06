@@ -3288,6 +3288,36 @@ describe('PointService', () => {
         expect(offerModel.find).not.toHaveBeenCalled();
       });
 
+      it('given two task brands with the same merchant > then that merchant is priced once, at its higher points', async () => {
+        questModel.findOne.mockReturnValue(
+          makeQuery({
+            _id: questId,
+            reward_model: 'legacy_v1',
+            start_date: januaryStart,
+            tasks: [
+              {
+                task_type: 'brand_purchase',
+                merchant_id: 10,
+                points: 100,
+                enabled: true,
+                sort_order: 0,
+              },
+              {
+                task_type: 'brand_purchase',
+                merchant_id: 10,
+                points: 200,
+                enabled: true,
+                sort_order: 1,
+              },
+            ],
+          }),
+        );
+
+        await expect(extraPointTasksForRange()).resolves.toEqual([
+          { merchant_id: 10, extra_point: 200 },
+        ]);
+      });
+
       it('given no task brands > then no brand is priced', async () => {
         questModel.findOne.mockReturnValue(
           makeQuery({
