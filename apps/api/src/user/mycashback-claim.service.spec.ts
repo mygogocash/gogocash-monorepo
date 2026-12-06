@@ -12,6 +12,7 @@ import {
   emailServiceWithFakeResend,
   settleOnFakeClock,
 } from 'src/email/testing/fake-resend';
+import { MongoMyCashbackClaimAdapter } from './mycashback-claim.mongo.adapter';
 import { MyCashbackClaimService } from './mycashback-claim.service';
 import { MongoUserReadAdapter } from './user-read.mongo.adapter';
 import type { UserReadPort } from './user-read.port';
@@ -44,10 +45,12 @@ describe('MyCashbackClaimService transition cutoff', () => {
     jest.clearAllMocks();
     process.env.MYCASHBACK_CLAIM_ENABLED = 'true';
     service = new MyCashbackClaimService(
-      otpModel as never,
+      new MongoMyCashbackClaimAdapter(
+        otpModel as never,
+        userModel as never,
+        myCashbackModel as never,
+      ),
       new MongoUserReadAdapter(userModel as never),
-      userModel as never,
-      myCashbackModel as never,
       emailService as never,
     );
   });
@@ -104,10 +107,12 @@ describe('MyCashbackClaimService transition cutoff', () => {
       findEmailVerifiedById: jest.fn(),
     } as unknown as UserReadPort;
     const direct = new MyCashbackClaimService(
-      otpModel as never,
+      new MongoMyCashbackClaimAdapter(
+        otpModel as never,
+        userModel as never,
+        myCashbackModel as never,
+      ),
       users,
-      userModel as never,
-      myCashbackModel as never,
       emailService as never,
     );
     jest
@@ -187,10 +192,12 @@ describe('MyCashbackClaimService transition cutoff', () => {
   describe('email claim request > through the real EmailService and a fake Resend', () => {
     const claimServiceSendingWith = (real: EmailService) => {
       const claims = new MyCashbackClaimService(
-        otpModel as never,
+        new MongoMyCashbackClaimAdapter(
+          otpModel as never,
+          userModel as never,
+          myCashbackModel as never,
+        ),
         new MongoUserReadAdapter(userModel as never),
-        userModel as never,
-        myCashbackModel as never,
         real,
       );
       jest
@@ -293,10 +300,12 @@ describe('MyCashbackClaimService transition cutoff', () => {
       sends: ReturnType<typeof heldSends>,
     ) => {
       const claims = new MyCashbackClaimService(
-        store as never,
+        new MongoMyCashbackClaimAdapter(
+          store as never,
+          userModel as never,
+          myCashbackModel as never,
+        ),
         new MongoUserReadAdapter(userModel as never),
-        userModel as never,
-        myCashbackModel as never,
         {
           sendOtp: jest.fn((_to: string, code: string) => sends.hold(code)),
         } as never,
