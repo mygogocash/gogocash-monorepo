@@ -166,6 +166,7 @@ describeLocalMongo(
       const member = new Types.ObjectId('6417c1000000000000000001');
       const key = 'SYN-17C-0001';
       const ROLLED_BACK = 'synthetic failure after the refusal reads';
+      const NOT_OVERLAPPED = 'the other run had not written after 2 s';
 
       /** A compensation credit for the member and the order, as the wallet writer stores one. */
       const line = (n: number, createdAt: Date) => ({
@@ -283,6 +284,22 @@ describeLocalMongo(
         const bothWrote = new Promise<void>((resolve) => {
           release = resolve;
         });
+        /**
+         * Waits until both runs have written. A run whose partner has not
+         * written after 2 s rejects with `NOT_OVERLAPPED`, so two runs that
+         * never overlap fail the case; the timer is cleared either way.
+         */
+        const otherHasWritten = async () => {
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          const timedOut = new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(new Error(NOT_OVERLAPPED)), 2_000);
+          });
+          try {
+            await Promise.race([bothWrote, timedOut]);
+          } finally {
+            clearTimeout(timer);
+          }
+        };
         let wrote = 0;
         const worker = (n: number, createdAt: Date) =>
           transactions.run(async (tx) => {
@@ -290,22 +307,23 @@ describeLocalMongo(
             wrote += 1;
             if (wrote === 2) release();
             // Each run reads only after the other has written too.
-            await Promise.race([
-              bothWrote,
-              new Promise((resolve) => setTimeout(resolve, 2_000)),
-            ]);
+            await otherHasWritten();
             const earlier = await adapterOn(
               models,
             ).findEarliestOrderCompensation(tx, member, key);
             return earlier?.idempotency_key;
           });
 
-        const answers = await Promise.all([
+        // Both runs settle before the case ends, whichever of them fails.
+        const answers = await Promise.allSettled([
           worker(1, new Date('2026-11-20T03:00:00.000Z')),
           worker(2, new Date('2026-11-10T18:00:00.000Z')),
         ]);
 
-        expect(answers).toEqual(['synthetic-17c-run-1', 'synthetic-17c-run-2']);
+        expect(answers).toEqual([
+          { status: 'fulfilled', value: 'synthetic-17c-run-1' },
+          { status: 'fulfilled', value: 'synthetic-17c-run-2' },
+        ]);
         await expect(
           adapterOn(models).findEarliestOrderCompensation(null, member, key),
         ).resolves.toMatchObject({ idempotency_key: 'synthetic-17c-run-2' });

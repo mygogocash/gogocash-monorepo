@@ -63,6 +63,9 @@ const OTHER_SHOP = 64171;
 const ORDER = 'SYN-17C-0001';
 const OTHER_ORDER = 'SYN-17C-0002';
 const LONGER_ORDER = 'SYN-17C-00011';
+/** A key with a dot, the one regex metacharacter a key can hold, and one that differs only there. */
+const DOTTED_ORDER = 'SYN-17C.0001';
+const DOT_AS_ANY_ORDER = 'SYN-17CX0001';
 
 const SEEDED = new Date('2026-11-01T05:00:00.000Z');
 const NOV_10 = new Date('2026-11-10T18:00:00.000Z');
@@ -127,13 +130,17 @@ const linkFor = (orderNumberKey: string) => ({
   order_number_key: orderNumberKey,
 });
 
-/** A member's partner row naming the order in `adv_sub1`, with fields the tracked read must not answer. */
+/**
+ * A member's partner row naming the order in `adv_sub1`, with fields the
+ * tracked read must not answer. It holds the member by `user_id` only: a case
+ * that needs the legacy `aff_sub1` tag adds it, so a row matches the tag
+ * branch of the scope only where a case says so.
+ */
 function conversion(n: number, overrides: Row = {}): Row {
   return {
     _id: oid(hexOf('6417c3', n)),
     conversion_id: 9_170_000 + n,
     user_id: MEMBER,
-    aff_sub1: tagOf(MEMBER),
     merchant_id: 7001,
     offer_name: 'Synthetic Shop 1',
     adv_sub1: ORDER,
@@ -171,6 +178,27 @@ function claim(n: number, overrides: Row = {}): Row {
     ...overrides,
   };
 }
+
+/** The member's legacy tag, for the rows that hold it beside `user_id`. */
+const TAGGED: Row = { aff_sub1: tagOf(MEMBER) };
+
+/**
+ * Each reason the helper refuses a row the tracked read answers: a rejected
+ * status (the four `isRejectedConversionStatus` takes), or a synthetic
+ * reward, which names the order in `adv_sub1` but whose order keys are none
+ * (`orderNumberKeysOf`). Keys are per row, as their unique indexes need.
+ */
+const refusedFor = (n: number): Row =>
+  [
+    { conversion_status: 'rejected' },
+    { conversion_status: 'reversed' },
+    { conversion_status: 'cancelled' },
+    { conversion_status: 'declined' },
+    { quest_synthetic_reward: true },
+    { reward_idempotency_key: `synthetic-17c-reward-${n}` },
+    { quest_payout_key: `synthetic-17c-payout-${n}` },
+    { offer_name: 'reward_conversion_quest' },
+  ][n % 8];
 
 /** What `settled` answers for a run that is still running after 20 s. */
 const STILL_RUNNING = 'the run had not settled after 20 s';
@@ -380,32 +408,61 @@ export function describeCompensationOrderPortContract(
     });
 
     describe('findTrackedOrderRows', () => {
-      it("answers the member's rows naming the order in any adv_sub field, whole or as one | part, letter case ignored, each with the projected fields only", async () => {
-        const inSub1 = conversion(1);
+      it("answers the member's rows naming the order in any adv_sub field, whole or as one | part, letter case ignored, by user_id with or without a tag, each with the projected fields only", async () => {
+        const inSub1 = conversion(1, TAGGED);
         const lowerInSub2 = conversion(2, {
+          ...TAGGED,
           adv_sub1: 'label only',
           adv_sub2: ORDER.toLowerCase(),
         });
         const partInSub3 = conversion(3, {
+          ...TAGGED,
           adv_sub1: undefined,
           adv_sub3: `checkout-1|${ORDER}`,
         });
         delete partInSub3.adv_sub1;
         const rejected = conversion(4, {
+          ...TAGGED,
           adv_sub1: undefined,
           adv_sub5: ` ${ORDER} `,
           conversion_status: 'rejected',
         });
         delete rejected.adv_sub1;
-        await h.store('conversions', inSub1, lowerInSub2, partInSub3, rejected);
+        // Held by user_id alone: no aff_sub1, then another member's tag.
+        const userIdOnly = conversion(5);
+        const otherMembersTag = conversion(6, {
+          aff_sub1: tagOf(OTHER_MEMBER),
+        });
+        // The order named in adv_sub4 and in no other field.
+        const onlyInSub4 = conversion(7, {
+          adv_sub1: undefined,
+          adv_sub4: ORDER,
+        });
+        delete onlyInSub4.adv_sub1;
+        await h.store(
+          'conversions',
+          inSub1,
+          lowerInSub2,
+          partInSub3,
+          rejected,
+          userIdOnly,
+          otherMembersTag,
+          onlyInSub4,
+        );
 
         const { outside, inside } = await bothWays((tx) =>
           h.port().findTrackedOrderRows(tx, MEMBER, ORDER),
         );
 
-        const expected = [inSub1, lowerInSub2, partInSub3, rejected].map(
-          trackedOf,
-        );
+        const expected = [
+          inSub1,
+          lowerInSub2,
+          partInSub3,
+          rejected,
+          userIdOnly,
+          otherMembersTag,
+          onlyInSub4,
+        ].map(trackedOf);
         expectPlainRow(outside);
         expect(outside).toStrictEqual(expected);
         expect(inside).toStrictEqual(expected);
@@ -414,7 +471,7 @@ export function describeCompensationOrderPortContract(
       });
 
       it('answers a legacy row the member holds by the aff_sub1 tag alone, with no user_id', async () => {
-        const legacy = conversion(1, { user_id: undefined });
+        const legacy = conversion(1, { ...TAGGED, user_id: undefined });
         delete legacy.user_id;
         await h.store('conversions', legacy);
 
@@ -444,9 +501,13 @@ export function describeCompensationOrderPortContract(
           otherMember,
           capitalTag,
           suffixedTag,
-          conversion(4, { adv_sub1: OTHER_ORDER }),
-          conversion(5, { adv_sub1: LONGER_ORDER }),
-          conversion(6, { adv_sub1: 'label only', offer_name: ORDER }),
+          conversion(4, { ...TAGGED, adv_sub1: OTHER_ORDER }),
+          conversion(5, { ...TAGGED, adv_sub1: LONGER_ORDER }),
+          conversion(6, {
+            ...TAGGED,
+            adv_sub1: 'label only',
+            offer_name: ORDER,
+          }),
         );
 
         const { outside, inside } = await bothWays((tx) =>
@@ -455,6 +516,39 @@ export function describeCompensationOrderPortContract(
 
         expect(outside).toEqual([]);
         expect(inside).toEqual([]);
+      });
+
+      it('answers all 21 rows that name the order, in stored order, when the 20 stored first are each refused and the open one is last', async () => {
+        const refused = Array.from({ length: 20 }, (_, i) =>
+          conversion(10 + i, refusedFor(i)),
+        );
+        const open = conversion(30, { conversion_status: 'approved' });
+        await h.store('conversions', ...refused, open);
+
+        const { outside, inside } = await bothWays((tx) =>
+          h.port().findTrackedOrderRows(tx, MEMBER, ORDER),
+        );
+
+        const expected = [...refused, open].map(trackedOf);
+        expect(outside).toHaveLength(21);
+        expect(outside).toStrictEqual(expected);
+        expect(inside).toStrictEqual(expected);
+      });
+
+      it('matches a dot in the order number as a dot, not as any character', async () => {
+        const dotted = conversion(1, { adv_sub1: DOTTED_ORDER });
+        await h.store(
+          'conversions',
+          conversion(2, { adv_sub1: DOT_AS_ANY_ORDER }),
+          dotted,
+        );
+
+        const { outside, inside } = await bothWays((tx) =>
+          h.port().findTrackedOrderRows(tx, MEMBER, DOTTED_ORDER),
+        );
+
+        expect(outside).toStrictEqual([trackedOf(dotted)]);
+        expect(inside).toStrictEqual([trackedOf(dotted)]);
       });
 
       it('rejects on a failing store, outside a run and in one, instead of answering an empty list', async () => {
