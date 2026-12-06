@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { QueryClientProvider } from "@tanstack/react-query";
-import { StrictMode } from "react";
+import { Activity, StrictMode } from "react";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -99,6 +99,34 @@ describe("CountUp", () => {
     expect(container.innerHTML).toBe("10");
     tick(200);
     expect(container.innerHTML).toBe("10");
+  });
+
+  it("a count cut short by a dash and back in the same task is not counted again", () => {
+    const { container, rerender } = render(<CountUp value={10} />);
+    tick(0);
+    tick(100);
+    rerender(<CountUp value="—" />);
+    rerender(<CountUp value={10} />);
+    expect(container.innerHTML).toBe("10");
+    tick(200);
+    expect(container.innerHTML).toBe("10");
+  });
+
+  it("a count cut short by hiding the frame is not counted again when it shows", async () => {
+    const at = (mode: "visible" | "hidden") => (
+      <Activity mode={mode}>
+        <CountUp value={10} />
+      </Activity>
+    );
+    const { container, rerender } = render(at("visible"));
+    tick(0);
+    tick(100);
+    expect(shownDigits(container)).not.toBeNull();
+    rerender(at("hidden"));
+    await act(async () => {});
+    rerender(at("visible"));
+    expect(container.textContent).toBe("10");
+    expect(shownDigits(container)).toBeNull();
   });
 
   it("still counts under Strict Mode, which runs the effect twice on mount", () => {
