@@ -682,13 +682,13 @@
 
 {"file":"apps/api/src/withdraw/cronjob/partner-reread-health.service.ts","countedUses":[{"kind":"upsert","enclosing":"PartnerRereadHealthService.save","count":1}]}
 
-{"file":"apps/api/src/withdraw/mongo-payout-shadow-histogram.store.ts","rawDriverCalls":[{"enclosing":"MongoPayoutShadowHistogramStore.col","ordinal":1,"via":"collection()","target":"PAYOUT_SHADOW_COLLECTION"}],"expiryIndexes":[{"enclosing":"MongoPayoutShadowHistogramStore.ensureIndexes","ordinal":1,"on":"this.col()","fields":["expiresAt"],"time":"0","resolvedTime":"0","partialFilter":""}],"countedUses":[{"kind":"increment","enclosing":"MongoPayoutShadowHistogramStore.record","count":1},{"kind":"upsert","enclosing":"MongoPayoutShadowHistogramStore.record","count":2}]}
-
 {"file":"apps/api/src/withdraw/payout-record-dual-write.ts","rawDriverCalls":[{"enclosing":"originIndexBuilt","ordinal":1,"via":"collection()","target":"PAYOUT_RECORDS_COLLECTION"},{"enclosing":"recordPayoutSource","ordinal":1,"via":"collection()","target":"ref.origin"},{"enclosing":"recordPayoutSource","ordinal":2,"via":"collection()","target":"PAYOUT_RECORDS_COLLECTION"}],"countedUses":[{"kind":"upsert","enclosing":"recordPayoutSource","count":1}]}
 
 {"file":"apps/api/src/withdraw/payout-record-sync.ts","rawDriverCalls":[{"enclosing":"readRecords","ordinal":1,"via":"collection()","target":"PAYOUT_RECORDS_COLLECTION"},{"enclosing":"syncPayoutRecords","ordinal":1,"via":"collection()","target":"'conversions'"},{"enclosing":"syncPayoutRecords","ordinal":2,"via":"collection()","target":"'walletadjustments'"},{"enclosing":"syncPayoutRecords","ordinal":3,"via":"collection()","target":"PAYOUT_RECORDS_COLLECTION"}],"countedUses":[{"kind":"upsert","enclosing":"syncPayoutRecords","count":1}]}
 
 {"file":"apps/api/src/withdraw/payout-record.ts","countedUses":[{"kind":"upsert","enclosing":"payoutRecordInsert","count":1}]}
+
+{"file":"apps/api/src/withdraw/payout-shadow-histogram.mongo.adapter.ts","rawDriverCalls":[{"enclosing":"MongoPayoutShadowHistogramAdapter.col","ordinal":1,"via":"collection()","target":"PAYOUT_SHADOW_COLLECTION"}],"expiryIndexes":[{"enclosing":"MongoPayoutShadowHistogramAdapter.ensureIndexes","ordinal":1,"on":"this.col()","fields":["expiresAt"],"time":"0","resolvedTime":"0","partialFilter":""}],"countedUses":[{"kind":"increment","enclosing":"MongoPayoutShadowHistogramAdapter.countRejection","count":1},{"kind":"upsert","enclosing":"MongoPayoutShadowHistogramAdapter.countRejection","count":2}]}
 
 {"file":"apps/api/src/withdraw/quest-provisional-score-reconciliation.service.ts","countedUses":[{"kind":"find-and-update","enclosing":"QuestProvisionalScoreReconciliationService.acquireLease","count":1},{"kind":"increment","enclosing":"QuestProvisionalScoreReconciliationService.leaseFence","count":1},{"kind":"upsert","enclosing":"QuestProvisionalScoreReconciliationService.acquireLease","count":2}]}
 
@@ -704,7 +704,7 @@
 
 {"file":"apps/api/src/withdraw/schemas/withdraw.schema.ts","countedUses":[{"kind":"collation","enclosing":"(module)","count":1}]}
 
-{"file":"apps/api/src/withdraw/stablecoin-withdraw-fee.seed.ts","countedUses":[{"kind":"array-match","enclosing":"StablecoinWithdrawFeeSeed.seedUsdLaneRules","count":1}]}
+{"file":"apps/api/src/withdraw/stablecoin-withdraw-fee-seed.mongo.adapter.ts","countedUses":[{"kind":"array-match","enclosing":"MongoStablecoinWithdrawFeeSeedAdapter.pushUsdRegion","count":1}]}
 
 {"file":"apps/api/src/withdraw/upsize-max-cap.ts","countedUses":[{"kind":"pattern-match","enclosing":"mongoUpsizeBound","count":1}]}
 

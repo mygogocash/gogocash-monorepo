@@ -603,6 +603,15 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // #6404 Part 7: the retained GoGoSpend erasure. The five Spend models are
   // injected only inside its adapter. No named exception.
   'user/spend-data-erasure.service.ts',
+  // #6405 Part 8: three files. The payout shadow histogram counts and builds
+  // its indexes only through PayoutShadowHistogramStorePort (the connection
+  // is injected only inside its adapter), and the stablecoin withdraw fee
+  // seed reads and writes FeeRate only through StablecoinWithdrawFeeSeedPort
+  // (the model is injected only inside its adapter). The rest of withdraw/
+  // waits for its own Parts. No named exception.
+  'withdraw/mongo-payout-shadow-histogram.store.ts',
+  'withdraw/payout-shadow-histogram.module.ts',
+  'withdraw/stablecoin-withdraw-fee.seed.ts',
 ]);
 
 /**

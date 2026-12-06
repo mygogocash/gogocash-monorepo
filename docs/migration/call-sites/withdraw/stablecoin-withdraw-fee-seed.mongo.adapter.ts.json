@@ -1,9 +1,9 @@
 {
-  "file": "withdraw/stablecoin-withdraw-fee.seed.ts",
+  "file": "withdraw/stablecoin-withdraw-fee-seed.mongo.adapter.ts",
   "module": "withdraw",
   "calls": 2,
   "inTransaction": 0,
-  "moved": false,
+  "moved": true,
   "locked": true,
   "models": [
     {
