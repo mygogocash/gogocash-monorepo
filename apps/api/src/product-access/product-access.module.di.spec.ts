@@ -21,6 +21,7 @@ import { ProductAccessService } from './product-access.service';
 import { ProductAccessGrant } from './schemas/product-access-grant.schema';
 import { ProductAccess } from './schemas/product-access.schema';
 import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
+import { MemberGuardAccountsModule } from 'src/auth/member-guard-accounts.module';
 
 @Global()
 @Module({
@@ -59,6 +60,7 @@ describe('ProductAccessModule DI compilation', () => {
       imports: [
         FakeConnectionModule,
         AdminGuardAccountsModule,
+        MemberGuardAccountsModule,
         ProductAccessModule,
       ],
     })

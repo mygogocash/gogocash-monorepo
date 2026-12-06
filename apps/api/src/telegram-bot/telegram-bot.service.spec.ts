@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { TelegramBotService } from './telegram-bot.service';
+import { MongoTelegramMemberAdapter } from './telegram-member.mongo.adapter';
 
 type SentMessage = [number, string, Record<string, any>];
 
@@ -25,7 +26,7 @@ function makeService() {
 
   const service = new TelegramBotService(
     bot as never,
-    {} as never,
+    new MongoTelegramMemberAdapter({} as never),
     {} as never,
     {} as never,
   );
@@ -92,7 +93,7 @@ describe('TelegramBotService.updateLoginSession', () => {
     };
     const service = new TelegramBotService(
       {} as never,
-      {} as never,
+      new MongoTelegramMemberAdapter({} as never),
       {} as never,
       cache as never,
     );
@@ -153,7 +154,7 @@ describe('TelegramBotService login session cache failures', () => {
     };
     const service = new TelegramBotService(
       {} as never,
-      {} as never,
+      new MongoTelegramMemberAdapter({} as never),
       {} as never,
       cache as never,
     );

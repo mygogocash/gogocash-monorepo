@@ -69,6 +69,7 @@ import { SupportWakePushService } from './support-wake-push';
 import { MongoSupportWakePushAdapter } from './support-wake-push.mongo.adapter';
 import { SupportWakePushPort } from './support-wake-push.port';
 import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
+import { MemberGuardAccountsModule } from 'src/auth/member-guard-accounts.module';
 
 /**
  * S10 boot guard: the in-app chat wiring must resolve in Nest, and the new
@@ -294,7 +295,11 @@ describe('SupportInboxModule wiring (S10)', () => {
       modelNames: () => [],
     };
     const moduleRef = await Test.createTestingModule({
-      imports: [AdminGuardAccountsModule, SupportInboxModule],
+      imports: [
+        AdminGuardAccountsModule,
+        MemberGuardAccountsModule,
+        SupportInboxModule,
+      ],
     })
       .overrideGuard(TermsAcceptanceGuard)
       .useValue({ canActivate: () => true })
