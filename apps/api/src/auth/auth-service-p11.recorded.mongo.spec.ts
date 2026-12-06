@@ -50,6 +50,7 @@ import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
+import { MEMBER_GUARD_ACCOUNTS_PORT_PROVIDER } from './member-guard-accounts.mongo.adapter';
 import { OtpService } from './otp.service';
 import { RateLimitGuard } from './rate-limit.guard';
 import {
@@ -656,6 +657,7 @@ describeMongo('AuthService model calls before the Part 11 move', () => {
       providers: [
         UserService,
         AuthService,
+        MEMBER_GUARD_ACCOUNTS_PORT_PROVIDER,
         { provide: getModelToken(User.name), useValue: users },
         { provide: getModelToken(SiweNonce.name), useValue: nonces },
         { provide: getModelToken(MobileAuthHandoff.name), useValue: handoffs },

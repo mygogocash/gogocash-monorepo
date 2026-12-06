@@ -1,0 +1,43 @@
+{
+  "call": {
+    "helper": "applyPartnerReversal",
+    "session": false,
+    "stores": "all",
+    "switch": "on",
+    "conversion": {
+      "conversion_id": 3402,
+      "source": "involve",
+      "conversion_status": "rejected",
+      "rejection_reason_type": "cancelled_or_returned"
+    },
+    "context": {
+      "adapter": "admin",
+      "authoritative": false
+    }
+  },
+  "output": {
+    "returned": {
+      "refuseNotice": true,
+      "outcome": "operator_refused",
+      "reason": "open_take_back",
+      "episode": 1
+    }
+  },
+  "effects": {
+    "conversions": [],
+    "lines": [],
+    "commands": [
+      {
+        "collection": "conversions",
+        "command": {
+          "find": "conversions",
+          "filter": {
+            "conversion_id": 3402
+          },
+          "limit": 1,
+          "singleBatch": true
+        }
+      }
+    ]
+  }
+}

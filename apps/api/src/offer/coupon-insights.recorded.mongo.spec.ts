@@ -23,6 +23,7 @@ import { SpecificPageBannerMarketIndexReporter } from './specific-page-banner-ma
 import { everyLogEffect } from './testing/every-log-effect';
 import { exactCommandLog } from './testing/exact-command-log';
 import { withAdminGuardAccounts } from 'src/admin/user-admin/testing/with-admin-guard-accounts';
+import { MemberGuardAccountsModule } from 'src/auth/member-guard-accounts.module';
 
 /**
  * #6463 Part 14: the three coupon-insight routes, recorded on the real
@@ -59,7 +60,7 @@ import { withAdminGuardAccounts } from 'src/admin/user-admin/testing/with-admin-
  * has no part in the move, and Part 3 records it).
  */
 @Module({
-  imports: [LegalDocumentModule, OfferModule],
+  imports: [LegalDocumentModule, OfferModule, MemberGuardAccountsModule],
 })
 class CouponInsightsRecordedModule {}
 
