@@ -55,8 +55,19 @@ describe("the done tick (the owner's review, item C)", () => {
       resolve(process.cwd(), "src/app/globals.css"),
       "utf8",
     );
+    const frames = css.indexOf(`@keyframes ${TICK_POP} {`);
+    expect(frames).toBeGreaterThan(-1);
+    const fromAt = css.indexOf("from {", frames);
+    const from = css.slice(fromAt, css.indexOf("}", fromAt));
+    expect(from).toContain("opacity: 0");
+    expect(from).toContain("scale(0.6)");
+    const toAt = css.indexOf("to {", fromAt);
+    const to = css.slice(toAt, css.indexOf("}", toAt));
+    expect(to).toContain("opacity: 1");
+    expect(to).toContain("transform: none");
     const at = css.indexOf(`.${TICK_POP} {`);
     const rule = css.slice(at, css.indexOf("}", at));
+    expect(rule).toContain(`animation: ${TICK_POP} `);
     expect(rule).toContain("var(--duration-ggc-medium)");
     expect(rule).toContain("var(--easing-ggc-spring)");
     expect(rule).toContain("var(--duration-ggc-micro)");
