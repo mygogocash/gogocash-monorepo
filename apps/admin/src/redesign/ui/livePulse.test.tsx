@@ -54,13 +54,15 @@ describe("the Live pulse (the owner's review, item D)", () => {
       resolve(process.cwd(), "src/app/globals.css"),
       "utf8",
     );
-    const frames = css.slice(
-      css.indexOf("@keyframes ggc-live-pulse"),
-      css.indexOf(`.${LIVE_PULSE} {`),
-    );
+    const framesAt = css.indexOf(`@keyframes ${LIVE_PULSE} {`);
+    expect(framesAt).toBeGreaterThan(-1);
+    const frames = css.slice(framesAt, css.indexOf(`.${LIVE_PULSE} {`));
+    expect(frames).toMatch(/from \{[^}]*opacity: 0\.55;[^}]*scale\(1\)/);
+    expect(frames).toMatch(/to \{[^}]*opacity: 0;[^}]*scale\(2\.6\)/);
     expect(frames).not.toMatch(/width|height|top|left|margin|padding|shadow/);
     const at = css.indexOf(`.${LIVE_PULSE} {`);
     const rule = css.slice(at, css.indexOf("}", at));
+    expect(rule).toContain(`animation: ${LIVE_PULSE} `);
     // 8 x the 200 ms small duration: the app's 1,600 ms ring, on a kit token.
     expect(rule).toContain("calc(var(--duration-ggc-small) * 8)");
     expect(rule).toContain("infinite");
