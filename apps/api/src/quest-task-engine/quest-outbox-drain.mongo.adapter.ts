@@ -1,6 +1,7 @@
 import { Injectable, type Provider } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { Model, Types } from 'mongoose';
+import { MongoAdDoubleLedgerAdapter } from 'src/ads/ad-double-ledger.mongo.adapter';
 import { reverseQuestTaskAdDoubleIfAwardReversed } from 'src/ads/ad-double-reversal';
 import {
   duplicateIn,
@@ -220,7 +221,7 @@ export class MongoQuestOutboxDrainAdapter extends QuestOutboxDrainPort {
     identity: string,
   ): Promise<AdDoubleReversal> {
     return reverseQuestTaskAdDoubleIfAwardReversed({
-      pointModel: this.points,
+      ledger: new MongoAdDoubleLedgerAdapter(this.points as never),
       member,
       identity,
     });

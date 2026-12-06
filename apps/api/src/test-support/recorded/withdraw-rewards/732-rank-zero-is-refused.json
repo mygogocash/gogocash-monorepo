@@ -1,0 +1,49 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/distribute-quest-rank",
+    "headers": {
+      "idempotency-key": "k-732",
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "quest_id": "64056b00000000000000000a",
+      "rank": 0,
+      "expected_amount": 500,
+      "expected_currency": "THB",
+      "user": "64056a000000000000000001",
+      "reason": "Synthetic rank prize, paid by hand"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "139",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8b-w04SUE0MhU+Xybm4VmTl/DY0aCU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "rank must not be less than 1",
+      "timestamp": "2099-11-15T17:12:00.000Z",
+      "path": "/withdraw/distribute-quest-rank"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/distribute-quest-rank -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "board": [],
+    "outside": []
+  }
+}

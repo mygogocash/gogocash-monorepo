@@ -11,6 +11,7 @@ import {
   cutMoneyToMinor,
 } from '@gogocash/contracts';
 
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 import { buildMissionOrderDedupeKey } from 'src/offer/mission-order.contract';
 import {
   MissionOrder,
@@ -80,6 +81,7 @@ import {
   type MemberMergeWriteDeps,
   type MemberMergeWriteInput,
 } from './member-merge-write';
+import { MongoMemberMergeWriteAdapter } from './member-merge-write.mongo.adapter';
 import { MemberMerge, MemberMergeSchema } from './schemas/member-merge.schema';
 import {
   MEMBER_MERGE_LATE_SWEEP_SETTLE_MS,
@@ -174,11 +176,14 @@ describeWithMongo(
         ...overrides,
       };
       return {
-        connection,
-        userModel: models.users,
+        writePort: new MongoMemberMergeWriteAdapter(
+          models.users,
+          models.merges,
+          models.withdraws,
+          models.memberships,
+        ),
+        transactions: new MongoTransactionAdapter(connection),
         memberMergeModel: models.merges,
-        withdrawModel: models.withdraws,
-        membershipModel: models.memberships,
         adminActivity: new AdminActivityService(
           new MongoAdminActivityAdapter(models.activity),
         ),

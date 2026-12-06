@@ -1,0 +1,635 @@
+import mongoose, { type Connection, type Model, Types } from 'mongoose';
+
+import type { TransactionToken } from 'src/data-access/transaction.port';
+
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
+import {
+  localMongoDatabaseUri,
+  optionalLocalMongoUri,
+} from 'src/test-support/local-mongo-uri';
+import { createFailingView } from 'src/test-support/mongo-port-contract';
+
+import {
+  type LoggedCommand,
+  transactionCommandLog,
+} from '../offer/testing/transaction-command-log';
+import { MongoBrandRoutesAdapter } from './brand-routes.mongo.adapter';
+import { describeBrandRoutesPortContract } from './brand-routes.port.contract';
+import { BrandRoute, BrandRouteSchema } from './schemas/brand-route.schema';
+import { Brand, BrandSchema } from './schemas/brand.schema';
+
+/**
+ * #6464 Parts 8 and 9: the brand routes port on a real MongoDB replica set, with
+ * the real `MongoTransactionAdapter`. Skipped unless QA_LOCAL_MONGO_URI is a
+ * loopback URI (`npm run test:mongo`).
+ *
+ * The brands, offers and brand_routes collections are created before the
+ * first test (a run cannot read a collection created after its snapshot),
+ * with the schemas' indexes built, so the route's unique key is the
+ * server's own. The broken store is a view over each, which fails every
+ * read and refuses every write. The MongoDB-only cases pin what the
+ * store-neutral contract cannot: the collections, the route's unique key,
+ * and that each adapter call goes out on the wire exactly as the call
+ * `BrandService` sent before the move (the same command, in the run's
+ * transaction when given a token and outside any when not).
+ */
+const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
+const describeLocalMongo = baseMongoUri ? describe : describe.skip;
+
+const FROZEN = new Date('2026-12-06T09:10:11.012Z');
+const FAKE_TIMERS = {
+  now: FROZEN,
+  doNotFake: [
+    'hrtime',
+    'nextTick',
+    'performance',
+    'queueMicrotask',
+    'setImmediate',
+    'clearImmediate',
+    'setInterval',
+    'clearInterval',
+    'setTimeout',
+    'clearTimeout',
+  ] as const,
+};
+
+describeLocalMongo(
+  'MongoBrandRoutesAdapter on a real MongoDB (#6464 Part 8)',
+  () => {
+    jest.setTimeout(120_000);
+    const database = `data_access_brand_routes_6464_${process.pid}_${Date.now()}`;
+    let connection: Connection;
+    let routes: Model<BrandRoute>;
+    let brands: Model<Brand>;
+    let offers: Model<Offer>;
+    let brokenRoutes: Model<BrandRoute>;
+    let brokenBrands: Model<Brand>;
+    let brokenOffers: Model<Offer>;
+    /** The codes the failing views raise, sampled: a read and writes, in a run and outside. */
+    const downCodes = new Set<number>();
+
+    beforeAll(async () => {
+      connection = await mongoose
+        .createConnection(localMongoDatabaseUri(baseMongoUri!, database), {
+          autoIndex: false,
+          autoCreate: false,
+          monitorCommands: true,
+        })
+        .asPromise();
+      routes = connection.model(
+        BrandRoute.name,
+        BrandRouteSchema,
+      ) as unknown as Model<BrandRoute>;
+      brands = connection.model(
+        Brand.name,
+        BrandSchema,
+      ) as unknown as Model<Brand>;
+      offers = connection.model(
+        Offer.name,
+        OfferSchema,
+      ) as unknown as Model<Offer>;
+      for (const model of [routes, brands, offers] as Model<unknown>[]) {
+        await model.createCollection();
+        await model.createIndexes();
+      }
+      await createFailingView(
+        connection,
+        'brand_routes',
+        'brand_routes_failing',
+      );
+      await createFailingView(connection, 'brands', 'brands_failing');
+      await createFailingView(connection, 'offers', 'offers_failing');
+      brokenRoutes = connection.model(
+        `${BrandRoute.name}Failing`,
+        BrandRouteSchema,
+        'brand_routes_failing',
+      ) as unknown as Model<BrandRoute>;
+      brokenBrands = connection.model(
+        `${Brand.name}Failing`,
+        BrandSchema,
+        'brands_failing',
+      ) as unknown as Model<Brand>;
+      brokenOffers = connection.model(
+        `${Offer.name}Failing`,
+        OfferSchema,
+        'offers_failing',
+      ) as unknown as Model<Offer>;
+
+      const sample = async (run: () => Promise<unknown>) => {
+        const error = await run().then(
+          () => {
+            throw new Error('the failing view answered');
+          },
+          (thrown: unknown) => thrown as { code?: unknown },
+        );
+        if (typeof error.code !== 'number') throw error;
+        downCodes.add(error.code);
+      };
+      const routeKey = {
+        brand_id: new Types.ObjectId(),
+        integration_id: new Types.ObjectId(),
+        country: 'Thailand',
+      };
+      await sample(() =>
+        brokenOffers
+          .findOne({
+            _id: new Types.ObjectId(),
+            brand_id: new Types.ObjectId(),
+          })
+          .lean(),
+      );
+      await sample(() =>
+        brokenRoutes
+          .findOneAndUpdate(
+            routeKey,
+            { $set: { priority: 1, enabled: true }, $setOnInsert: routeKey },
+            { upsert: true, returnDocument: 'after' },
+          )
+          .exec(),
+      );
+      await sample(() =>
+        brokenBrands
+          .findByIdAndUpdate(
+            new Types.ObjectId(),
+            { $set: { route_mode: 'route-priority' } },
+            { returnDocument: 'after' },
+          )
+          .exec(),
+      );
+      const session = await connection.startSession();
+      try {
+        await sample(() =>
+          session.withTransaction(() =>
+            brokenRoutes
+              .findOneAndUpdate(
+                routeKey,
+                {
+                  $set: { priority: 1, enabled: true },
+                  $setOnInsert: routeKey,
+                },
+                { upsert: true, returnDocument: 'after', session },
+              )
+              .exec(),
+          ),
+        );
+        await sample(() =>
+          session.withTransaction(() =>
+            brokenBrands
+              .findByIdAndUpdate(
+                new Types.ObjectId(),
+                { $set: { route_mode: 'route-priority' } },
+                { returnDocument: 'after', session },
+              )
+              .exec(),
+          ),
+        );
+      } finally {
+        await session.endSession();
+      }
+    });
+
+    afterAll(async () => {
+      await connection?.dropDatabase().catch(() => undefined);
+      await connection?.close();
+    });
+
+    const transactions = () => new MongoTransactionAdapter(connection);
+    const COLLECTION = {
+      brands: 'brands',
+      offers: 'offers',
+      routes: 'brand_routes',
+    } as const;
+    const reset = async () => {
+      for (const name of Object.values(COLLECTION)) {
+        await connection.collection(name).deleteMany({});
+      }
+    };
+    const port = () => new MongoBrandRoutesAdapter(routes, brands, offers);
+
+    describeBrandRoutesPortContract('MongoDB', () => ({
+      port,
+      transactions,
+      reset,
+      insert: async (rows) => {
+        for (const [key, name] of Object.entries(COLLECTION)) {
+          const list = rows[key as keyof typeof rows];
+          if (list && list.length > 0) {
+            await connection.collection(name).insertMany([...list]);
+          }
+        }
+      },
+      stored: async (collection) =>
+        (await connection
+          .collection(COLLECTION[collection])
+          .find({})
+          .sort({ _id: 1 })
+          .toArray()) as Array<Record<string, unknown>>,
+      idOf: (hex) => new Types.ObjectId(hex),
+      brokenPort: () =>
+        new MongoBrandRoutesAdapter(brokenRoutes, brokenBrands, brokenOffers),
+      isStoreDownError: (error) =>
+        error instanceof mongoose.mongo.MongoServerError &&
+        typeof error.code === 'number' &&
+        downCodes.has(error.code),
+    }));
+
+    describe('on MongoDB only', () => {
+      beforeEach(reset);
+
+      it('writes the brand_routes collection, whose unique key is the brand, the country and the integration', async () => {
+        expect(routes.collection.name).toBe('brand_routes');
+        expect(brands.collection.name).toBe('brands');
+        expect(offers.collection.name).toBe('offers');
+        const indexes = await connection.collection('brand_routes').indexes();
+        expect(
+          indexes
+            .filter((index) => index.unique)
+            .map((index) => ({ name: index.name, key: index.key })),
+        ).toEqual([
+          {
+            name: 'brand_route_country_integration_unique',
+            key: { brand_id: 1, country: 1, integration_id: 1 },
+          },
+        ]);
+      });
+
+      describe('each call goes out exactly as BrandService sent it before the move', () => {
+        const BRAND = new Types.ObjectId('646408c0ffee0000000000aa');
+        const PROGRAM = new Types.ObjectId('646408c0ffee0000000000ab');
+        const log = transactionCommandLog(() => connection);
+
+        beforeEach(() => {
+          jest.useFakeTimers({
+            ...FAKE_TIMERS,
+            doNotFake: [...FAKE_TIMERS.doNotFake],
+          });
+        });
+        afterEach(() => {
+          jest.useRealTimers();
+        });
+
+        /** Each command `work` sent, as logged (name, collection, transaction, wire form). */
+        const sent = async (work: () => Promise<unknown>) => {
+          log.begin();
+          let logged: LoggedCommand[];
+          try {
+            await work();
+          } finally {
+            logged = log.end() as LoggedCommand[];
+          }
+          return logged;
+        };
+        /** Runs `work` in a transaction that is then aborted, so each pair starts from the same rows. */
+        const inAbortedRun = async (
+          work: (session: mongoose.ClientSession) => Promise<unknown>,
+        ) => {
+          const session = await connection.startSession();
+          try {
+            session.startTransaction();
+            await work(session);
+          } finally {
+            await session.abortTransaction().catch(() => undefined);
+            await session.endSession();
+          }
+        };
+        const withoutTxRows = (rows: LoggedCommand[]) =>
+          rows.filter((row) => 'collection' in row);
+
+        it('isProgramOfBrand: the lean findOne on offers by _id and brand_id', async () => {
+          await connection
+            .collection('offers')
+            .insertOne({ _id: PROGRAM, brand_id: BRAND, offer_name: 'Wire' });
+
+          const before = await sent(() =>
+            offers.findOne({ _id: PROGRAM, brand_id: BRAND }).lean(),
+          );
+          const after = await sent(() =>
+            port().isProgramOfBrand(BRAND, PROGRAM),
+          );
+
+          expect(after).toEqual(before);
+          expect(
+            after.map((row) =>
+              'collection' in row
+                ? `${row.op} ${row.collection} ${row.transaction}`
+                : row.op,
+            ),
+          ).toEqual(['find offers none']);
+        });
+
+        it('upsertRoute without a token: the upsert findOneAndUpdate on brand_routes, outside any transaction', async () => {
+          const filter = {
+            brand_id: BRAND,
+            integration_id: PROGRAM,
+            country: 'Thailand',
+          };
+          const before = await sent(() =>
+            routes
+              .findOneAndUpdate(
+                filter,
+                {
+                  $set: { priority: 4, enabled: true },
+                  $setOnInsert: { ...filter },
+                },
+                { upsert: true, returnDocument: 'after' },
+              )
+              .exec(),
+          );
+          await reset();
+          const after = await sent(() =>
+            port().upsertRoute(
+              { brandId: BRAND, programId: PROGRAM, country: 'Thailand' },
+              { priority: 4, enabled: true },
+              null,
+            ),
+          );
+
+          expect(after).toEqual(before);
+          expect(
+            after.map((row) =>
+              'collection' in row
+                ? `${row.op} ${row.collection} ${row.transaction}`
+                : row.op,
+            ),
+          ).toEqual(['findAndModify brand_routes none']);
+        });
+
+        it('upsertRoute with a token: the same upsert, in the run that the token names', async () => {
+          const filter = {
+            brand_id: BRAND,
+            integration_id: PROGRAM,
+            country: 'Vietnam',
+          };
+          const before = await sent(() =>
+            inAbortedRun((session) =>
+              routes
+                .findOneAndUpdate(
+                  filter,
+                  {
+                    $set: { priority: 2, enabled: false },
+                    $setOnInsert: { ...filter },
+                  },
+                  { upsert: true, returnDocument: 'after', session },
+                )
+                .exec(),
+            ),
+          );
+          const after = await sent(() =>
+            transactions().run((tx) =>
+              port().upsertRoute(
+                { brandId: BRAND, programId: PROGRAM, country: 'Vietnam' },
+                { priority: 2, enabled: false },
+                tx,
+              ),
+            ),
+          );
+
+          expect(withoutTxRows(after)).toEqual(withoutTxRows(before));
+          expect(
+            after.map((row) =>
+              'collection' in row
+                ? `${row.op} ${row.collection} ${row.transaction}`
+                : row.op,
+            ),
+          ).toEqual(['findAndModify brand_routes starts', 'commitTransaction']);
+        });
+
+        it('setRoutePriorityMode: the findByIdAndUpdate on brands, outside any transaction without a token and in the run with one', async () => {
+          await connection.collection('brands').insertOne({
+            _id: BRAND,
+            brand_name: 'Wire',
+            brand_slug: 'wire',
+            route_mode: 'legacy',
+          });
+
+          const plainBefore = await sent(() =>
+            brands
+              .findByIdAndUpdate(
+                BRAND,
+                { $set: { route_mode: 'route-priority' } },
+                { returnDocument: 'after' },
+              )
+              .exec(),
+          );
+          const plainAfter = await sent(() =>
+            port().setRoutePriorityMode(BRAND, null),
+          );
+          expect(plainAfter).toEqual(plainBefore);
+          expect(
+            plainAfter.map((row) =>
+              'collection' in row
+                ? `${row.op} ${row.collection} ${row.transaction}`
+                : row.op,
+            ),
+          ).toEqual(['findAndModify brands none']);
+
+          const runBefore = await sent(() =>
+            inAbortedRun((session) =>
+              brands
+                .findByIdAndUpdate(
+                  BRAND,
+                  { $set: { route_mode: 'route-priority' } },
+                  { returnDocument: 'after', session },
+                )
+                .exec(),
+            ),
+          );
+          const runAfter = await sent(() =>
+            transactions().run((tx) => port().setRoutePriorityMode(BRAND, tx)),
+          );
+          expect(withoutTxRows(runAfter)).toEqual(withoutTxRows(runBefore));
+          expect(
+            runAfter.map((row) =>
+              'collection' in row
+                ? `${row.op} ${row.collection} ${row.transaction}`
+                : row.op,
+            ),
+          ).toEqual(['findAndModify brands starts', 'commitTransaction']);
+        });
+
+        /**
+         * #6464 Part 9: `before(session)` is the model call the service sent
+         * and `after(tx)` the adapter call; each goes out the same, outside
+         * any transaction without a session or token and in the run with
+         * one, as the one command `op` on `collection`. `between` runs
+         * after the plain model call, outside the log (a reset, so both
+         * plain calls start from the same rows).
+         */
+        const pinBothWays = async (
+          op: string,
+          collection: string,
+          before: (session?: mongoose.ClientSession) => Promise<unknown>,
+          after: (tx: TransactionToken | null) => Promise<unknown>,
+          between: () => Promise<unknown> = async () => undefined,
+        ) => {
+          const shape = (rows: LoggedCommand[]) =>
+            rows.map((row) =>
+              'collection' in row
+                ? `${row.op} ${row.collection} ${row.transaction}`
+                : row.op,
+            );
+          const plainBefore = await sent(() => before());
+          await between();
+          const plainAfter = await sent(() => after(null));
+          expect(plainAfter).toEqual(plainBefore);
+          expect(shape(plainAfter)).toEqual([`${op} ${collection} none`]);
+
+          const runBefore = await sent(() =>
+            inAbortedRun((session) => before(session)),
+          );
+          const runAfter = await sent(() =>
+            transactions().run((tx) => after(tx)),
+          );
+          expect(withoutTxRows(runAfter)).toEqual(withoutTxRows(runBefore));
+          expect(shape(runAfter)).toEqual([
+            `${op} ${collection} starts`,
+            'commitTransaction',
+          ]);
+        };
+
+        it("findRouteModeOfBrand: the lean findById on brands with route_mode only, chained to the run's session when given one", async () => {
+          await connection.collection('brands').insertOne({
+            _id: BRAND,
+            brand_name: 'Wire',
+            brand_slug: 'wire',
+            route_mode: 'legacy',
+          });
+
+          await pinBothWays(
+            'find',
+            'brands',
+            (session) => {
+              let query = brands.findById(BRAND).select('route_mode');
+              if (session) query = query.session(session);
+              return query.lean();
+            },
+            (tx) => port().findRouteModeOfBrand(BRAND, tx),
+          );
+        });
+
+        it('listLiveProgramCountries: the lean find on offers by brand and the live filter, with _id and countries only', async () => {
+          await connection.collection('offers').insertOne({
+            _id: PROGRAM,
+            brand_id: BRAND,
+            offer_name: 'Wire',
+            countries: 'Thailand',
+            disabled: false,
+          });
+
+          await pinBothWays(
+            'find',
+            'offers',
+            (session) => {
+              let query = offers
+                .find({
+                  brand_id: BRAND,
+                  disabled: false,
+                  status: { $nin: ['pending_review', 'rejected'] },
+                  partner_availability: { $ne: 'unavailable' },
+                })
+                .select('_id countries');
+              if (session) query = query.session(session);
+              return query.lean();
+            },
+            (tx) => port().listLiveProgramCountries(BRAND, tx),
+          );
+        });
+
+        it('addRouteIfMissing: the $setOnInsert upsert findOneAndUpdate on brand_routes', async () => {
+          const filter = {
+            brand_id: BRAND,
+            integration_id: PROGRAM,
+            country: 'Thailand',
+          };
+
+          await pinBothWays(
+            'findAndModify',
+            'brand_routes',
+            async (session) => {
+              await routes
+                .findOneAndUpdate(
+                  filter,
+                  {
+                    $setOnInsert: {
+                      ...filter,
+                      priority: 1000,
+                      enabled: true,
+                    },
+                  },
+                  {
+                    upsert: true,
+                    returnDocument: 'after',
+                    ...(session ? { session } : {}),
+                  },
+                )
+                .exec();
+            },
+            (tx) =>
+              port().addRouteIfMissing(
+                { brandId: BRAND, programId: PROGRAM, country: 'Thailand' },
+                { priority: 1000, enabled: true },
+                tx,
+              ),
+            // Both plain calls start from no route, so each one inserts.
+            reset,
+          );
+        });
+
+        it('listEnabledRouteCountries: the lean find on brand_routes by brand, integration and enabled, with country only', async () => {
+          await connection.collection('brand_routes').insertOne({
+            brand_id: BRAND,
+            integration_id: PROGRAM,
+            country: 'Thailand',
+            priority: 1,
+            enabled: true,
+          });
+
+          await pinBothWays(
+            'find',
+            'brand_routes',
+            (session) => {
+              let query = routes
+                .find({
+                  brand_id: BRAND,
+                  integration_id: PROGRAM,
+                  enabled: true,
+                })
+                .select('country');
+              if (session) query = query.session(session);
+              return query.lean();
+            },
+            (tx) => port().listEnabledRouteCountries(BRAND, PROGRAM, tx),
+          );
+        });
+
+        it('mirrorProgramCountries: the findOneAndUpdate on offers by _id and brand_id, setting countries and countries_iso', async () => {
+          await connection.collection('offers').insertOne({
+            _id: PROGRAM,
+            brand_id: BRAND,
+            offer_name: 'Wire',
+            countries: 'Thailand',
+          });
+          const set = {
+            countries: 'Thailand, Malaysia',
+            countries_iso: ['TH', 'MY'],
+          };
+
+          await pinBothWays(
+            'findAndModify',
+            'offers',
+            (session) =>
+              Promise.resolve(
+                offers.findOneAndUpdate(
+                  { _id: PROGRAM, brand_id: BRAND },
+                  { $set: set },
+                  { returnDocument: 'after', ...(session ? { session } : {}) },
+                ),
+              ),
+            (tx) => port().mirrorProgramCountries(BRAND, PROGRAM, set, tx),
+          );
+        });
+      });
+    });
+  },
+);

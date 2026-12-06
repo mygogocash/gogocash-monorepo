@@ -1,0 +1,5 @@
+# An upserted row in the answer needs its id named and its keys sorted
+
+- Lesson: When a route answers the row its upsert just inserted, scrubbing the effects is not enough. The replay compares the answer as an object and also as raw text (`res.text`), and the answer holds the `_id` the server minted from its own clock. Add an interceptor to the spec's test module (`APP_INTERCEPTOR`) that turns the handler's result into JSON, passes it through the same id namer as the effects, and sorts its keys only when it held a server-minted id. Answers without one stay byte for byte.
+- Why: `PATCH /point/quest-social/:type/:action` answers the new SocialReward row. The first recording stored the raw id (`6b14...`), so it could never replay. The id namer alone would still leave the key order MongoDB chose for the new row in the answer's bytes, and that order can change between runs (#6465 Part 2). With the interceptor, two from-scratch recordings, one in local time and one in UTC, were byte-identical.
+- Source: #6403 Part 11r-5, PR A (`apps/api/src/point/point-quest-social.recorded.mongo.spec.ts`, `NameServerMintedIds`)

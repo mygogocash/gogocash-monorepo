@@ -1,4 +1,6 @@
 import { CommerceService } from './commerce.service';
+import { MongoCommerceCartAdapter } from './commerce-cart.mongo.adapter';
+import { MongoCatalogProductsAdapter } from './catalog-products.mongo.adapter';
 
 /*
  * `GET /commerce/orders` is a signed-in member reading their own orders. The
@@ -54,6 +56,8 @@ function makeService(rows: unknown[]) {
     {} as never,
     {} as never,
     {} as never,
+    new MongoCommerceCartAdapter({} as never),
+    new MongoCatalogProductsAdapter({} as never),
   );
   return { service, find };
 }

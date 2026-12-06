@@ -28,6 +28,7 @@ import {
   ReferralVisit,
   ReferralVisitSchema,
 } from './schemas/referral-visit.schema';
+import { User, UserSchema } from './schemas/user.schema';
 
 type Row = Record<string, unknown> & { _id: Types.ObjectId };
 
@@ -63,6 +64,8 @@ describeMongo('MongoReferralAdapter on a real replica set', () => {
   let programmes: Model<ReferralProgramme>;
   let refusedVisits: Model<ReferralVisit>;
   let refusedProgrammes: Model<ReferralProgramme>;
+  let users: Model<User>;
+  let refusedUsers: Model<User>;
   /* #6467 Part 6: the stores the funnel writes reach. */
   let funnelDays: Model<ReferralFunnelDay>;
   let linkOpens: Model<ReferralLinkOpen>;
@@ -87,6 +90,7 @@ describeMongo('MongoReferralAdapter on a real replica set', () => {
       ReferralProgramme.name,
       ReferralProgrammeSchema,
     );
+    users = connection.model(User.name, UserSchema);
     funnelDays = connection.model(
       ReferralFunnelDay.name,
       ReferralFunnelDaySchema,
@@ -99,6 +103,7 @@ describeMongo('MongoReferralAdapter on a real replica set', () => {
     for (const model of [
       visits,
       programmes,
+      users,
       funnelDays,
       linkOpens,
       codeEntries,
@@ -116,6 +121,8 @@ describeMongo('MongoReferralAdapter on a real replica set', () => {
       'referralprogrammes',
       'referralprogrammes_refused',
     );
+    await createFailingView(connection, 'users', 'users_refused');
+    refusedUsers = connection.model('RefusedUser', UserSchema, 'users_refused');
     refusedVisits = connection.model(
       'RefusedReferralVisit',
       ReferralVisitSchema,
@@ -168,6 +175,7 @@ describeMongo('MongoReferralAdapter on a real replica set', () => {
       new MongoReferralAdapter(
         visits,
         programmes,
+        users,
         funnelDays,
         linkOpens,
         codeEntries,
@@ -176,15 +184,18 @@ describeMongo('MongoReferralAdapter on a real replica set', () => {
       new MongoReferralAdapter(
         refusedVisits,
         refusedProgrammes,
+        refusedUsers,
         refusedFunnelDays,
         refusedLinkOpens,
         refusedCodeEntries,
       ),
     withoutProgramme: () => new MongoReferralAdapter(visits),
+    withoutUsers: () => new MongoReferralAdapter(visits, programmes),
     reset: async () => {
       for (const model of [
         visits,
         programmes,
+        users,
         funnelDays,
         linkOpens,
         codeEntries,
@@ -198,8 +209,15 @@ describeMongo('MongoReferralAdapter on a real replica set', () => {
     seedProgrammes: async (rows) => {
       await programmes.collection.insertMany(rows);
     },
+    seedUsers: async (rows) => {
+      await users.collection.insertMany(rows);
+    },
     storedVisits: async () =>
       (await visits.collection.find({}).sort({ _id: 1 }).toArray()).map(
+        ({ updatedAt: _stamp, ...row }) => row as Row,
+      ),
+    storedUsers: async () =>
+      (await users.collection.find({}).sort({ _id: 1 }).toArray()).map(
         ({ updatedAt: _stamp, ...row }) => row as Row,
       ),
     storedFunnelDays: async () => stored(funnelDays as Model<unknown>)(),
@@ -352,6 +370,7 @@ describeMongo('MongoReferralAdapter on a real replica set', () => {
     const port = new MongoReferralAdapter(
       visits,
       programmes,
+      undefined,
       funnelDays,
       linkOpens,
       codeEntries,
@@ -720,4 +739,116 @@ describeMongo('MongoReferralAdapter on a real replica set', () => {
       [String(anonymous), true],
     ]);
   });
+
+  it('writes members to the users collection, behind its referral code fence', async () => {
+    expect(users.collection.name).toBe('users');
+    const indexes = await users.collection.indexes();
+    expect(indexes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: 'uniq_user_referral_code',
+          unique: true,
+          partialFilterExpression: {
+            referral_code: { $type: 'string', $gt: '' },
+          },
+        }),
+      ]),
+    );
+  });
+
+  it('sends the code allocation write the helper sent before the move', async () => {
+    const member = new Types.ObjectId('646704a00000000000000021');
+    const seen: Record<string, unknown>[] = [];
+    const listen = (event: {
+      commandName: string;
+      command: Record<string, unknown>;
+    }) => {
+      if (event.commandName === 'update') {
+        const [one, ...rest] = event.command.updates as Record<
+          string,
+          unknown
+        >[];
+        seen.push({
+          update: event.command.update,
+          count: 1 + rest.length,
+          q: plain(one.q),
+          u: plain(one.u),
+          multi: one.multi,
+          upsert: one.upsert,
+        });
+      }
+    };
+    await users.collection.deleteMany({});
+    const port = new MongoReferralAdapter(visits, programmes, users);
+    connection.on('commandStarted', listen);
+    try {
+      await port.setReferralCodeIfUnset(member, 'P8WIRE');
+    } finally {
+      connection.off('commandStarted', listen);
+    }
+    expect(seen).toStrictEqual([
+      {
+        update: 'users',
+        count: 1,
+        q: {
+          _id: member,
+          $or: [
+            { referral_code: { $exists: false } },
+            { referral_code: null },
+            { referral_code: '' },
+          ],
+        },
+        u: { $set: { referral_code: 'P8WIRE', updatedAt: expect.any(Date) } },
+        multi: undefined,
+        upsert: undefined,
+      },
+    ]);
+  });
+
+  it('stamps updatedAt on the member a code is given to and on no other', async () => {
+    const mine = new Types.ObjectId('646704a00000000000000031');
+    const theirs = new Types.ObjectId('646704a00000000000000032');
+    await users.collection.deleteMany({});
+    await users.collection.insertMany([
+      { _id: mine, id_firebase: 'p8-stamp-31' },
+      { _id: theirs, id_firebase: 'p8-stamp-32', referral_code: 'P8HELD' },
+    ]);
+    const port = new MongoReferralAdapter(visits, programmes, users);
+
+    await port.setReferralCodeIfUnset(mine, 'P8STMP');
+    await port.setReferralCodeIfUnset(theirs, 'P8STMQ');
+
+    expect(
+      (await users.collection.find({}).sort({ _id: 1 }).toArray()).map(
+        (row) => [String(row._id), row.updatedAt instanceof Date],
+      ),
+    ).toStrictEqual([
+      [String(mine), true],
+      [String(theirs), false],
+    ]);
+    await users.collection.deleteMany({});
+  });
+
+  it.each([
+    ['code 11001', { code: 11001 }],
+    ['a duplicate inside writeErrors', { writeErrors: [{ code: 11000 }] }],
+    ['code 11000 as text', { code: '11000' }],
+  ])(
+    'rejects with %s unchanged, as the helper read only code 11000 before the move',
+    async (_label, shape) => {
+      const refusal = Object.assign(new Error('E11000-like'), shape);
+      const updateOne = jest.fn(async () => {
+        throw refusal;
+      });
+      const port = MongoReferralAdapter.over({ userModel: { updateOne } });
+
+      await expect(
+        port.setReferralCodeIfUnset(
+          new Types.ObjectId('646704a00000000000000021'),
+          'P8EDGE',
+        ),
+      ).rejects.toBe(refusal);
+      expect(updateOne).toHaveBeenCalledTimes(1);
+    },
+  );
 });

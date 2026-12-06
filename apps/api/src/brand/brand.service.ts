@@ -27,10 +27,7 @@ import {
   type BrandSwitchedOff,
 } from './schemas/brand.schema';
 import { Offer, OfferDocument } from '../offer/schemas/offer.schema';
-import {
-  ACTIVE_OFFER_FILTER,
-  isActiveOffer,
-} from '../offer/active-offer-filter';
+import { isActiveOffer } from '../offer/active-offer-filter';
 import {
   assertCashbackAllowedAnswered,
   cashbackAllowedAnswerToSave,
@@ -158,6 +155,7 @@ import {
   type BrandListVariantRow,
 } from './brand-read.port';
 import { BrandWritePort, type StoredBrandRow } from './brand-write.port';
+import { BrandRoutesPort } from './brand-routes.port';
 import { mongoTokenFor } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import {
@@ -533,6 +531,12 @@ export class BrandService {
     // their committed-owner read. Required like the read port; the `?` keeps
     // older hand-built constructions typed.
     private readonly brandWrite?: BrandWritePort,
+    // #6464 Part 8: the route write path (the integration check of the
+    // route save, the route upserts and the brand's route mode); Part 9
+    // adds the route coverage helpers (the legacy-coverage backfill and the
+    // offer's country mirror). Required like the other ports; the `?` keeps
+    // older hand-built constructions typed.
+    private readonly brandRoutes?: BrandRoutesPort,
   ) {}
 
   /** Fee Structure `system` % with the same 30% fallback as admin offer forms. */
@@ -710,6 +714,17 @@ export class BrandService {
    */
   private brandWriteTx(session: ClientSession): TransactionToken {
     return mongoTokenFor(session);
+  }
+
+  /**
+   * #6464 Part 8: a route write joins the caller's session-form transaction
+   * (the integrity mutation) through a token for that session, and goes out
+   * outside any transaction when there is none (the legacy branch), as the
+   * model calls spread `...(session ? { session } : {})`. Part 9's route
+   * coverage reads take the same token, as they chained `.session(session)`.
+   */
+  private routeWriteTx(session?: ClientSession): TransactionToken | null {
+    return session ? mongoTokenFor(session) : null;
   }
 
   /** Create a new parent brand. Auto-generates `brand_slug` if omitted. */
@@ -1160,14 +1175,12 @@ export class BrandService {
   ): Promise<BrandWithVariants> {
     if (!Types.ObjectId.isValid(id))
       throw new BadRequestException('Invalid brand id.');
-    const brand = await this.brandModel.findById(id).lean();
+    // #6464 Part 7: the detail reads go through BrandReadPort.
+    const brand = await this.brandRead.findBrandDetail(new Types.ObjectId(id));
     if (!brand) throw new NotFoundException('Brand not found.');
     const [variants, routes] = await Promise.all([
-      this.offerModel.find({ brand_id: brand._id }).lean(),
-      this.brandRouteModel
-        .find({ brand_id: brand._id })
-        .sort({ country: 1, priority: 1, createdAt: 1 })
-        .lean(),
+      this.brandRead.listBrandPrograms(brand._id),
+      this.brandRead.listBrandRoutes(brand._id),
     ]);
     const variantTokens = variants.flatMap((variant) =>
       tokensFromOffer(variant),
@@ -1209,12 +1222,8 @@ export class BrandService {
     brandSlug: string,
     userCountry: string | null,
   ): Promise<BrandResolveResponse> {
-    const rawBrand = await this.brandModel
-      .findOne({
-        disabled: false,
-        $or: [{ brand_slug: brandSlug }, { former_slugs: brandSlug }],
-      })
-      .lean();
+    // #6464 Part 7: the resolver's reads go through BrandReadPort.
+    const rawBrand = await this.brandRead.findEnabledBrandBySlug(brandSlug);
     if (!rawBrand) throw new NotFoundException('Brand not found.');
     const brand = rawBrand as BrandLean;
     if (brand.route_mode === 'route-priority') {
@@ -1224,12 +1233,7 @@ export class BrandService {
         variant: publicVariant(brand, variant),
       };
     }
-    const variants = await this.offerModel
-      .find({
-        brand_id: brand._id,
-        ...ACTIVE_OFFER_FILTER,
-      })
-      .lean();
+    const variants = await this.brandRead.listLiveBrandPrograms(brand._id);
     if (variants.length === 0) {
       throw new NotFoundException('Brand has no active variants.');
     }
@@ -1272,10 +1276,9 @@ export class BrandService {
     brand: BrandLean,
     userCountry: string | null,
   ): Promise<VariantLean> {
-    const routes = (await this.brandRouteModel
-      .find({ brand_id: brand._id, enabled: true })
-      .sort({ priority: 1, createdAt: 1 })
-      .lean()) as BrandRouteLean[];
+    const routes = (await this.brandRead.listEnabledBrandRoutes(
+      brand._id,
+    )) as BrandRouteLean[];
     // brand_routes rows carry one admin-authored country label each — that
     // collection has no derived array — so canonicalise the route country
     // through the same tokenizer the offer writers use (#1891) and intersect
@@ -1302,13 +1305,10 @@ export class BrandService {
       throw new NotFoundException('Brand has no route for this country.');
     }
 
-    const integrations = (await this.offerModel
-      .find({
-        _id: { $in: candidates.map((route) => route.integration_id) },
-        brand_id: brand._id,
-        ...ACTIVE_OFFER_FILTER,
-      })
-      .lean()) as VariantLean[];
+    const integrations = (await this.brandRead.listLiveBrandProgramsByIds(
+      brand._id,
+      candidates.map((route) => route.integration_id),
+    )) as VariantLean[];
     const byId = new Map(integrations.map((row) => [String(row._id), row]));
     for (const route of candidates) {
       const integration = byId.get(String(route.integration_id));
@@ -3021,10 +3021,11 @@ export class BrandService {
     const auditActor = this.requireMutationActor(actor);
     this.assertBrandAffiliateIndexesReady();
     if (!country) throw new BadRequestException('Route country is required.');
-    const integration = await this.offerModel
-      .findOne({ _id: integrationId, brand_id: brandId })
-      .lean();
-    if (!integration)
+    const integrationOfBrand = await this.brandRoutes.isProgramOfBrand(
+      brandId,
+      integrationId,
+    );
+    if (!integrationOfBrand)
       throw new NotFoundException('Affiliate integration not found.');
     return this.categoryIntegrity.withNormalWrite({
       legacy: async () => {
@@ -3096,34 +3097,16 @@ export class BrandService {
       routeMode,
       session,
     );
+    const tx = this.routeWriteTx(session);
     for (const country of countries) {
-      await this.brandRouteModel
-        .findOneAndUpdate(
-          { brand_id: brandId, integration_id: integrationId, country },
-          {
-            $set: { priority, enabled },
-            $setOnInsert: {
-              brand_id: brandId,
-              integration_id: integrationId,
-              country,
-            },
-          },
-          {
-            upsert: true,
-            returnDocument: 'after',
-            ...(session ? { session } : {}),
-          },
-        )
-        .exec();
+      await this.brandRoutes.upsertRoute(
+        { brandId, programId: integrationId, country },
+        { priority, enabled },
+        tx,
+      );
     }
     await this.syncIntegrationRouteCountries(brandId, integrationId, session);
-    await this.brandModel
-      .findByIdAndUpdate(
-        brandId,
-        { $set: { route_mode: 'route-priority' } },
-        { returnDocument: 'after', ...(session ? { session } : {}) },
-      )
-      .exec();
+    await this.brandRoutes.setRoutePriorityMode(brandId, tx);
   }
 
   /**
@@ -3136,50 +3119,29 @@ export class BrandService {
     knownRouteMode: Brand['route_mode'] | undefined,
     session?: ClientSession,
   ): Promise<void> {
+    // #6464 Part 9: the reads and the coverage writes go through the routes
+    // port, in the caller's run when it has a session.
+    const tx = this.routeWriteTx(session);
     let routeMode = knownRouteMode;
     if (!routeMode) {
-      let brandQuery = this.brandModel.findById(brandId).select('route_mode');
-      if (session) brandQuery = brandQuery.session(session);
-      const brand = await brandQuery.lean();
+      const brand = await this.brandRoutes.findRouteModeOfBrand(brandId, tx);
       if (!brand) throw new NotFoundException('Brand not found.');
       routeMode = brand.route_mode;
     }
     if (routeMode === 'route-priority') return;
 
-    let variantsQuery = this.offerModel
-      .find({
-        brand_id: brandId,
-        disabled: false,
-        status: { $nin: ['pending_review', 'rejected'] },
-        partner_availability: { $ne: 'unavailable' },
-      })
-      .select('_id countries');
-    if (session) variantsQuery = variantsQuery.session(session);
-    const variants = await variantsQuery.lean();
+    const variants = await this.brandRoutes.listLiveProgramCountries(
+      brandId,
+      tx,
+    );
     for (const variant of variants) {
-      const integrationId = (variant as VariantLean)._id;
-      for (const country of legacyRouteCountries(
-        (variant as VariantLean).countries,
-      )) {
-        await this.brandRouteModel
-          .findOneAndUpdate(
-            { brand_id: brandId, integration_id: integrationId, country },
-            {
-              $setOnInsert: {
-                brand_id: brandId,
-                integration_id: integrationId,
-                country,
-                priority: LEGACY_ROUTE_PRIORITY,
-                enabled: true,
-              },
-            },
-            {
-              upsert: true,
-              returnDocument: 'after',
-              ...(session ? { session } : {}),
-            },
-          )
-          .exec();
+      const integrationId = variant._id;
+      for (const country of legacyRouteCountries(variant.countries)) {
+        await this.brandRoutes.addRouteIfMissing(
+          { brandId, programId: integrationId, country },
+          { priority: LEGACY_ROUTE_PRIORITY, enabled: true },
+          tx,
+        );
       }
     }
   }
@@ -3195,11 +3157,14 @@ export class BrandService {
     integrationId: Types.ObjectId,
     session?: ClientSession,
   ): Promise<void> {
-    let routesQuery = this.brandRouteModel
-      .find({ brand_id: brandId, integration_id: integrationId, enabled: true })
-      .select('country');
-    if (session) routesQuery = routesQuery.session(session);
-    const routes = await routesQuery.lean();
+    // #6464 Part 9: the enabled-route read and the mirror write go through
+    // the routes port, in the caller's run when it has a session.
+    const tx = this.routeWriteTx(session);
+    const routes = await this.brandRoutes.listEnabledRouteCountries(
+      brandId,
+      integrationId,
+      tx,
+    );
     const countries = [
       ...new Set(
         routes
@@ -3207,15 +3172,14 @@ export class BrandService {
           .filter(Boolean),
       ),
     ];
-    await this.offerModel.findOneAndUpdate(
-      { _id: integrationId, brand_id: brandId },
+    await this.brandRoutes.mirrorProgramCountries(
+      brandId,
+      integrationId,
       {
-        $set: {
-          countries: countries.join(', '),
-          countries_iso: countriesToIso2Tokens(countries.join(', ')),
-        },
+        countries: countries.join(', '),
+        countries_iso: countriesToIso2Tokens(countries.join(', ')),
       },
-      { returnDocument: 'after', ...(session ? { session } : {}) },
+      tx,
     );
   }
 
@@ -3232,33 +3196,15 @@ export class BrandService {
       undefined,
       session,
     );
-    const route = await this.brandRouteModel
-      .findOneAndUpdate(
-        { brand_id: brandId, integration_id: integrationId, country },
-        {
-          $set: { priority, enabled },
-          $setOnInsert: {
-            brand_id: brandId,
-            integration_id: integrationId,
-            country,
-          },
-        },
-        {
-          upsert: true,
-          returnDocument: 'after',
-          ...(session ? { session } : {}),
-        },
-      )
-      .exec();
+    const tx = this.routeWriteTx(session);
+    const route = await this.brandRoutes.upsertRoute(
+      { brandId, programId: integrationId, country },
+      { priority, enabled },
+      tx,
+    );
     if (!route) throw new ConflictException('Could not save Brand route.');
     await this.syncIntegrationRouteCountries(brandId, integrationId, session);
-    await this.brandModel
-      .findByIdAndUpdate(
-        brandId,
-        { $set: { route_mode: 'route-priority' } },
-        { returnDocument: 'after', ...(session ? { session } : {}) },
-      )
-      .exec();
+    await this.brandRoutes.setRoutePriorityMode(brandId, tx);
     return route;
   }
 

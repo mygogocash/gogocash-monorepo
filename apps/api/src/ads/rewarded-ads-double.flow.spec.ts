@@ -8,6 +8,7 @@ import {
 import { Types } from 'mongoose';
 
 import { MongoRewardedAdPermitAdapter } from './rewarded-ad-permit.mongo.adapter';
+import { MongoAdDoubleLedgerAdapter } from './ad-double-ledger.mongo.adapter';
 import { RewardedAdsDoubleService } from './rewarded-ads-double.service';
 import { RewardedAdsSsvError } from './rewarded-ads-ssv';
 import { RewardedAdsService } from './rewarded-ads.service';
@@ -59,7 +60,7 @@ function makeHarness(): Harness {
   );
   const permits = new MongoRewardedAdPermitAdapter(store.permitModel as never);
   const double = new RewardedAdsDoubleService(
-    store.pointModel as never,
+    new MongoAdDoubleLedgerAdapter(store.pointModel as never),
     permits,
   );
   const service = new RewardedAdsService(
@@ -1032,6 +1033,37 @@ describe('rewarded-ad double reward', () => {
       await expect(h.service.getStatus(USER, NOW)).resolves.toMatchObject({
         double: null,
       });
+    });
+
+    it('does not list a quest task grant whose reward was reversed, and keeps the check-in', async () => {
+      const h = makeHarness();
+      seedCheckin(h.store, 20);
+      seedQuestTask(h.store, 30);
+      seedPoint(h.store, {
+        key: `${QUEST_KEY}:compensation`,
+        point: 30,
+        action: 'quest_task_v2',
+        type: 'remove',
+      });
+      const status = await h.service.getStatus(USER, NOW);
+      expect(status.double?.offers).toEqual([
+        { source: 'daily_checkin', points: 20 },
+      ]);
+    });
+
+    it('does not list a grant whose double row is already booked, even with no permit consumed for it', async () => {
+      const h = makeHarness();
+      seedCheckin(h.store, 20);
+      seedQuestTask(h.store, 30);
+      seedPoint(h.store, {
+        key: `ad_double:v1:${QUEST_IDENTITY}`,
+        point: 30,
+        action: 'quest_task_ad_double',
+      });
+      const status = await h.service.getStatus(USER, NOW);
+      expect(status.double?.offers).toEqual([
+        { source: 'daily_checkin', points: 20 },
+      ]);
     });
 
     it("lists today's doubleable grants and drops each once it is doubled", async () => {

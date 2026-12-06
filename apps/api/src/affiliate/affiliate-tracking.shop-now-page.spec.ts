@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 
 import type { CreateTrackingLinkDto } from './dto/create-tracking-link.dto';
+import { MongoAffiliateCatalogueAdapter } from './affiliate-catalogue.mongo.adapter';
 import { AffiliateTrackingService } from './affiliate-tracking.service';
 import { BACKUP_PARTNER_ENABLED_ENV } from './backup-partner';
 import { InvolveAffiliateProvider } from './involve.provider';
@@ -110,7 +111,7 @@ describe('AffiliateTrackingService Shop now page on a general mint (#3054)', () 
       providerFor: jest.fn((source: string) => providers[source] ?? null),
     };
     const service = new AffiliateTrackingService(
-      { findOne } as never,
+      new MongoAffiliateCatalogueAdapter({ findOne } as never, {} as never),
       registry as never,
       undefined,
       backupPartners as never,
@@ -901,7 +902,7 @@ describe('AffiliateTrackingService Shop now page on a general mint (#3054)', () 
       }));
       const registry = { providerFor: jest.fn(() => provider) };
       return new AffiliateTrackingService(
-        { findOne } as never,
+        new MongoAffiliateCatalogueAdapter({ findOne } as never, {} as never),
         registry as never,
         undefined,
         undefined,

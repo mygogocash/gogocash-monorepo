@@ -6,6 +6,7 @@ import { describeReferralPortContract } from './referral.port.contract';
 type Row = Record<string, unknown> & { _id: Types.ObjectId };
 const visits: Row[] = [];
 const programmes: Row[] = [];
+const users: Row[] = [];
 const funnelDays: Row[] = [];
 const linkOpens: Row[] = [];
 const codeEntries: Row[] = [];
@@ -17,11 +18,19 @@ const inIdOrder = (rows: Row[]) =>
 
 describeReferralPortContract('fake', {
   port: () =>
-    new FakeReferral(visits, programmes, funnelDays, linkOpens, codeEntries),
+    new FakeReferral(
+      visits,
+      programmes,
+      users,
+      funnelDays,
+      linkOpens,
+      codeEntries,
+    ),
   brokenPort: () => {
     const port = new FakeReferral(
       visits,
       programmes,
+      users,
       funnelDays,
       linkOpens,
       codeEntries,
@@ -33,10 +42,12 @@ describeReferralPortContract('fake', {
     return port;
   },
   withoutProgramme: () => new FakeReferral(visits),
+  withoutUsers: () => new FakeReferral(visits, programmes),
   reset: async () => {
     for (const rows of [
       visits,
       programmes,
+      users,
       funnelDays,
       linkOpens,
       codeEntries,
@@ -50,8 +61,15 @@ describeReferralPortContract('fake', {
   seedProgrammes: async (rows) => {
     programmes.push(...rows);
   },
+  seedUsers: async (rows) => {
+    users.push(...rows);
+  },
   storedVisits: async () =>
     [...visits]
+      .map(({ updatedAt: _stamp, ...row }) => ({ ...row }) as Row)
+      .sort((a, b) => String(a._id).localeCompare(String(b._id))),
+  storedUsers: async () =>
+    [...users]
       .map(({ updatedAt: _stamp, ...row }) => ({ ...row }) as Row)
       .sort((a, b) => String(a._id).localeCompare(String(b._id))),
   storedFunnelDays: async () => inIdOrder(funnelDays),

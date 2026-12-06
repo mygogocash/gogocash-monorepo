@@ -1,0 +1,62 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/point/admin-quest/64030c000000000000000103/leaderboard"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "180",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b4-eQPGFaUCVofofodP3Q8lX9dlgy4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This record is outside your assigned markets.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/point/admin-quest/64030c000000000000000103/leaderboard"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "64030c000000000000000103"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "64030c000000000000000303"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "countries_iso": 1,
+          "countries": 1
+        }
+      }
+    ],
+    "rows": {},
+    "QuestProvisionalScoreReadService": [],
+    "warnings": [],
+    "errors": [
+      "GET /point/admin-quest/64030c000000000000000103/leaderboard -> 403: This record is outside your assigned markets."
+    ]
+  }
+}

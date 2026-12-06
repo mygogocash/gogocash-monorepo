@@ -12,9 +12,18 @@ export type ReferralContractHarness = {
   brokenPort(): ReferralPort;
   /** A port built without the programme store, as the helpers build one. */
   withoutProgramme(): ReferralPort;
+  /** A port built without the member store (#6467 Part 8). */
+  withoutUsers(): ReferralPort;
   reset(): Promise<void>;
   seedVisits(rows: Row[]): Promise<void>;
   seedProgrammes(rows: Row[]): Promise<void>;
+  /** Members stored outside the port (#6467 Part 8). */
+  seedUsers(rows: Row[]): Promise<void>;
+  /**
+   * Every member row as stored, read outside the port, in `_id` order and
+   * without the `updatedAt` stamp the MongoDB model adds to a write.
+   */
+  storedUsers(): Promise<Row[]>;
   /**
    * Every funnel row as stored, read outside the port, in `_id` order and
    * without the `updatedAt` stamp the MongoDB model adds to a write (its
@@ -668,6 +677,146 @@ export function describeReferralPortContract(
       });
     });
 
+    describe('setReferralCodeIfUnset', () => {
+      /*
+       * Members as the store holds them. Each carries its own `id_firebase`,
+       * which is unique on every user. Without a code means the field is
+       * absent, null or empty; the unique index on `referral_code` covers
+       * only non-empty text, so those three never collide with each other.
+       */
+      const withoutField: Row = { _id: id(21), id_firebase: 'p8-fb-21' };
+      const withNull: Row = {
+        _id: id(22),
+        id_firebase: 'p8-fb-22',
+        referral_code: null,
+      };
+      const withEmpty: Row = {
+        _id: id(23),
+        id_firebase: 'p8-fb-23',
+        referral_code: '',
+      };
+      const withCode: Row = {
+        _id: id(24),
+        id_firebase: 'p8-fb-24',
+        referral_code: 'P8HELD',
+      };
+      const holder: Row = {
+        _id: id(25),
+        id_firebase: 'p8-fb-25',
+        referral_code: 'P8TAKEN',
+      };
+      /* Decoys sit on both sides of each member in store order. */
+      const users = [withCode, withoutField, holder, withNull, withEmpty];
+
+      it("gives each member stored without a code the code, and answers 'set'", async () => {
+        await harness.seedUsers(users);
+        const port = harness.port();
+        await expect(
+          port.setReferralCodeIfUnset(withoutField._id, 'P8NEW1'),
+        ).resolves.toBe('set');
+        await expect(
+          port.setReferralCodeIfUnset(withNull._id, 'P8NEW2'),
+        ).resolves.toBe('set');
+        await expect(
+          port.setReferralCodeIfUnset(withEmpty._id, 'P8NEW3'),
+        ).resolves.toBe('set');
+        expect(await harness.storedUsers()).toStrictEqual(
+          byId([
+            withCode,
+            { ...withoutField, referral_code: 'P8NEW1' },
+            holder,
+            { ...withNull, referral_code: 'P8NEW2' },
+            { ...withEmpty, referral_code: 'P8NEW3' },
+          ]),
+        );
+      });
+
+      it("answers 'unchanged' and keeps the code of a member who has one", async () => {
+        await harness.seedUsers(users);
+        await expect(
+          harness.port().setReferralCodeIfUnset(withCode._id, 'P8NEW1'),
+        ).resolves.toBe('unchanged');
+        expect(await harness.storedUsers()).toStrictEqual(byId(users));
+      });
+
+      it("answers 'unchanged' and creates no row for an unknown member", async () => {
+        await harness.seedUsers(users);
+        await expect(
+          harness.port().setReferralCodeIfUnset(absent, 'P8NEW1'),
+        ).resolves.toBe('unchanged');
+        expect(await harness.storedUsers()).toStrictEqual(byId(users));
+      });
+
+      it("answers 'duplicate' and writes nothing when another member holds the code", async () => {
+        await harness.seedUsers(users);
+        await expect(
+          harness.port().setReferralCodeIfUnset(withoutField._id, 'P8TAKEN'),
+        ).resolves.toBe('duplicate');
+        expect(await harness.storedUsers()).toStrictEqual(byId(users));
+      });
+
+      it("answers 'unchanged', not 'duplicate', for a member with a code when another holds the candidate", async () => {
+        await harness.seedUsers(users);
+        await expect(
+          harness.port().setReferralCodeIfUnset(withCode._id, 'P8TAKEN'),
+        ).resolves.toBe('unchanged');
+        expect(await harness.storedUsers()).toStrictEqual(byId(users));
+      });
+
+      it("two calls at once for one member set one code: one 'set', one 'unchanged'", async () => {
+        await harness.seedUsers(users);
+        const answers = await Promise.all([
+          harness.port().setReferralCodeIfUnset(withoutField._id, 'P8RACE1'),
+          harness.port().setReferralCodeIfUnset(withoutField._id, 'P8RACE2'),
+        ]);
+        expect([...answers].sort()).toStrictEqual(['set', 'unchanged']);
+        const won = answers[0] === 'set' ? 'P8RACE1' : 'P8RACE2';
+        expect(await harness.storedUsers()).toStrictEqual(
+          byId(
+            users.map((row) =>
+              row === withoutField ? { ...row, referral_code: won } : row,
+            ),
+          ),
+        );
+      });
+
+      it("two members at once with one code: one 'set', one 'duplicate'", async () => {
+        await harness.seedUsers(users);
+        const answers = await Promise.all([
+          harness.port().setReferralCodeIfUnset(withoutField._id, 'P8SAME'),
+          harness.port().setReferralCodeIfUnset(withNull._id, 'P8SAME'),
+        ]);
+        expect([...answers].sort()).toStrictEqual(['duplicate', 'set']);
+        const winner = answers[0] === 'set' ? withoutField : withNull;
+        expect(await harness.storedUsers()).toStrictEqual(
+          byId(
+            users.map((row) =>
+              row === winner ? { ...row, referral_code: 'P8SAME' } : row,
+            ),
+          ),
+        );
+      });
+
+      it('setReferralCodeIfUnset propagates the store error', async () => {
+        await harness.seedUsers(users);
+        await expect(
+          harness
+            .brokenPort()
+            .setReferralCodeIfUnset(withoutField._id, 'P8NEW1'),
+        ).rejects.toMatchObject({ name: 'MongoServerError' });
+        expect(await harness.storedUsers()).toStrictEqual(byId(users));
+      });
+
+      it('setReferralCodeIfUnset rejects without a user store', async () => {
+        await harness.seedUsers(users);
+        await expect(
+          harness
+            .withoutUsers()
+            .setReferralCodeIfUnset(withoutField._id, 'P8NEW1'),
+        ).rejects.toBeInstanceOf(TypeError);
+        expect(await harness.storedUsers()).toStrictEqual(byId(users));
+      });
+    });
     describeFunnelWrites(harness);
   });
 }

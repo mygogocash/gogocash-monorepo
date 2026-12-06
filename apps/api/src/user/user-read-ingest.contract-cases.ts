@@ -240,6 +240,27 @@ export function describeUserReadIngestCases(
           port().findConversionOwnerMarketById(oid(ABSENT)),
         ).resolves.toBeNull();
       });
+
+      it('answers the same row for the id given as a hex string (#6464 Part K6)', async () => {
+        await harness().store(other());
+        await harness().store(wanted());
+
+        const fromHex = await port().findConversionOwnerMarketById(WANTED);
+
+        expectPlainRow(fromHex);
+        expect(fromHex).toEqual(
+          await port().findConversionOwnerMarketById(oid(WANTED)),
+        );
+        expect(hex((fromHex as UserMarketRow)._id)).toBe(WANTED);
+      });
+
+      it('throws for an id that is not an ObjectId, it is not a miss (#6464 Part K6)', async () => {
+        await harness().store(wanted());
+
+        await expect(
+          port().findConversionOwnerMarketById(NOT_AN_ID),
+        ).rejects.toThrow();
+      });
     });
 
     describe('findClaimAttachMemberById', () => {

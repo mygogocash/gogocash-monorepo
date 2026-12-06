@@ -634,6 +634,7 @@ export class UserService {
       new MongoReferralAdapter(
         referralVisitModel as Model<ReferralVisit>,
         referralProgrammeModel,
+        undefined,
         referralFunnelDayModel,
         referralLinkOpenModel,
         referralCodeEntryModel as never,

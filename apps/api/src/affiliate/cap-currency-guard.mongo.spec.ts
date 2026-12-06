@@ -24,6 +24,7 @@ import { MongoInvolveCatalogueSyncAdapter } from 'src/involve/involve-catalogue-
 import type { AffiliateCataloguePort } from './affiliate-catalogue.port';
 import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
+import { offerHopPersistPort } from 'src/involve/involve-tracking-liveness.mongo.adapter';
 
 /**
  * #6398 Part 7a: the helpers make their store calls through the catalogue
@@ -416,13 +417,6 @@ suite('Partner currency guard on a real Mongo (#5438)', () => {
     };
     const service = new InvolveService(
       { get: jest.fn(), set: jest.fn() } as never,
-      offerModel as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
       categoryIntegrity as never,
       new MongoInvolveStorageIndexAdapter(offerModel as never, {} as never),
       new MongoInvolveReadAdapter(
@@ -441,6 +435,7 @@ suite('Partner currency guard on a real Mongo (#5438)', () => {
       new MongoAffiliateCatalogueAdapter(offerModel as never, {} as never),
       new MongoInvolveMintReservationAdapter({} as never),
       new MongoInvolveCatalogueSyncAdapter(offerModel as never, {} as never),
+      offerHopPersistPort(offerModel as never),
       {
         dispatch: async (input: Record<string, unknown>) => {
           dispatched.push(input);

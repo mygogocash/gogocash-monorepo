@@ -1,4 +1,7 @@
-import { SELF_DECLARED_DEPS_METADATA } from '@nestjs/common/constants';
+import {
+  OPTIONAL_DEPS_METADATA,
+  SELF_DECLARED_DEPS_METADATA,
+} from '@nestjs/common/constants';
 import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 import { Types } from 'mongoose';
@@ -9,6 +12,7 @@ import { ReferralProgramme } from 'src/point/schemas/referral-programme.schema';
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 
 import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.service';
+import { ensureUserReferralCode } from './referral-code.util';
 import { MongoReferralAdapter } from './referral.mongo.adapter';
 import { ReferralPort } from './referral.port';
 import { advanceReferralMemberSteps } from './referral-step-advance';
@@ -393,5 +397,66 @@ describe('UserService referral write wiring (#6467 Part 7)', () => {
     } finally {
       await module.close();
     }
+  });
+});
+
+describe('referral code allocation wiring (#6467 Part 8)', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  /** A user model whose write must never be reached from the helper. */
+  function untouchedUserModel() {
+    return {
+      updateOne: jest.fn(async () => {
+        throw new Error('Unexpected User.updateOne');
+      }),
+    };
+  }
+
+  it('allocates through the adapter over the model it is handed, never the model directly', async () => {
+    const userModel = untouchedUserModel();
+    const set = jest
+      .spyOn(MongoReferralAdapter.prototype, 'setReferralCodeIfUnset')
+      .mockResolvedValueOnce('duplicate')
+      .mockResolvedValueOnce('set');
+
+    const code = await ensureUserReferralCode(userModel as never, MEMBER);
+
+    expect(set).toHaveBeenCalledTimes(2);
+    expect(set.mock.calls[0][0]).toBe(MEMBER);
+    expect(set.mock.calls[0][1]).not.toBe(code);
+    expect(set.mock.calls[1]).toStrictEqual([MEMBER, code]);
+    expect(code).not.toBe('');
+    expect(userModel.updateOne).not.toHaveBeenCalled();
+  });
+
+  it("answers empty when the port answers 'unchanged', and when it rejects", async () => {
+    const userModel = untouchedUserModel();
+    const set = jest
+      .spyOn(MongoReferralAdapter.prototype, 'setReferralCodeIfUnset')
+      .mockResolvedValueOnce('unchanged')
+      .mockRejectedValueOnce(new Error('store down'));
+
+    await expect(
+      ensureUserReferralCode(userModel as never, MEMBER),
+    ).resolves.toBe('');
+    await expect(
+      ensureUserReferralCode(userModel as never, MEMBER),
+    ).resolves.toBe('');
+
+    expect(set).toHaveBeenCalledTimes(2);
+    expect(userModel.updateOne).not.toHaveBeenCalled();
+  });
+
+  it("declares the User model as the adapter's third, optional model", () => {
+    expect(
+      Reflect.getMetadata(SELF_DECLARED_DEPS_METADATA, MongoReferralAdapter),
+    ).toEqual(
+      expect.arrayContaining([{ index: 2, param: getModelToken(User.name) }]),
+    );
+    expect(
+      Reflect.getMetadata(OPTIONAL_DEPS_METADATA, MongoReferralAdapter),
+    ).toEqual(expect.arrayContaining([2]));
   });
 });

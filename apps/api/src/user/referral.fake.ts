@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 
 import type { ReferralMemberStep } from './referral-member-step';
 import {
+  type ReferralCodeAllocation,
   type ReferralCodeEntryRow,
   type ReferralFunnelCell,
   type ReferralLinkOpenRow,
@@ -30,6 +31,7 @@ export class FakeReferral extends ReferralPort {
   constructor(
     private readonly visits: Row[],
     private readonly programmes?: Row[],
+    private readonly users?: Row[],
     /* #6467 Part 6: the stores the funnel writes reach. */
     private readonly funnelDays: Row[] = [],
     private readonly linkOpens: Row[] = [],
@@ -190,6 +192,26 @@ export class FakeReferral extends ReferralPort {
     return this.remove((row) => sameObjectId(row.converted_user_id, userId));
   }
 
+  async setReferralCodeIfUnset(
+    userId: Types.ObjectId,
+    code: string,
+  ): Promise<ReferralCodeAllocation> {
+    if (!this.users) {
+      throw new TypeError('FakeReferral has no user store');
+    }
+    this.check();
+    const index = this.users.findIndex(
+      (row) => sameObjectId(row._id, userId) && hasNoReferralCode(row),
+    );
+    if (index === -1) return 'unchanged';
+    // The unique index covers non-empty text codes only.
+    if (this.users.some((row) => row.referral_code === code)) {
+      return 'duplicate';
+    }
+    this.users[index] = { ...this.users[index], referral_code: code };
+    return 'set';
+  }
+
   async countFunnelStep(cell: ReferralFunnelCell): Promise<void> {
     this.check();
     const held = this.funnelDays.find(
@@ -286,6 +308,15 @@ function isObjectId(value: unknown): value is Types.ObjectId {
 
 function sameObjectId(value: unknown, id: Types.ObjectId): boolean {
   return isObjectId(value) && id.equals(value);
+}
+
+/** The field absent, null or empty, as the allocation filter matches. */
+function hasNoReferralCode(row: Row): boolean {
+  return (
+    !('referral_code' in row) ||
+    row.referral_code === null ||
+    row.referral_code === ''
+  );
 }
 
 function keyOf(value: unknown): string {
