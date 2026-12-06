@@ -5038,8 +5038,26 @@ test('every local action or workflow that a scanned file uses is scanned too (#7
  * and the "no copy below 1.13.6" floor in dependency-hygiene.test.mjs keeps it
  * out. GitHub withdrew the braces advisory on 2026-10-23 and the Trivy DB of
  * 2026-11-14 holds no record for braces 3.0.3. Empty is the goal state.
+ *
+ * 2026-12-06: CVE-2026-144302 and CVE-2026-144303 (websocket-driver 0.8.2,
+ * GHSA-pgmr-8h6h-x8vv and GHSA-mxfr-rg9v-vp3c) were added, expiring 2026-12-10
+ * (#7934). Both were published 2026-12-04 and failed trivy-fs on main from
+ * 6dab8113dc; 0.8.3 fixes them but stays inside min-release-age=7 until 9 Dec
+ * 02:39 ICT. Both need websocket-driver acting as a WebSocket server, and the
+ * one copy is a client inside the Firebase Realtime Database SDK, which no
+ * first-party code loads (the evidence is in the .trivyignore.yaml comment
+ * block). The 0.8.3 override bump removes both rows.
  */
-const ACCEPTED_TRIVY_EXCEPTIONS = [];
+const ACCEPTED_TRIVY_EXCEPTIONS = [
+  {
+    id: 'CVE-2026-144302',
+    purls: ['pkg:npm/websocket-driver@0.8.2'],
+  },
+  {
+    id: 'CVE-2026-144303',
+    purls: ['pkg:npm/websocket-driver@0.8.2'],
+  },
+];
 
 test('Trivy exceptions are exactly the reviewed, unexpired set', () => {
   assert.ok(exists(TRIVY_EXCEPTIONS), 'Trivy exception policy must be reviewable');
