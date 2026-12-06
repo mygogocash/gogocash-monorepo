@@ -1,19 +1,30 @@
 import type { AxiosInstance } from "axios";
 
-import { resolveAdminDesignMix } from "@/config/adminDesignMix";
+import {
+  resolveAdminDesignMix,
+  type AdminDesignMixPiece,
+} from "@/config/adminDesignMix";
 
 import { personalValuesOnPage, redactForReport, routeTemplate } from "./redact";
 
 /**
+ * Pieces that draw no redesign page, so no "Report this problem" either:
+ * motion alone never turns the logs on.
+ */
+const DRAWS_NO_PAGE: ReadonlySet<AdminDesignMixPiece> = new Set([
+  "motion-extras",
+]);
+
+/**
  * Whether the logs run in this tab: in the browser, with at least one
- * redesign piece on. Only the redesign's error kit reads them, so the classic
- * admin (the design mix unset) keeps console.error and its clients untouched.
+ * redesign piece on that draws a page. Only the redesign's error kit reads
+ * them, so the classic admin (the design mix unset, or only `motion-extras`)
+ * keeps console.error and its clients untouched.
  */
 export function problemLogWanted(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    resolveAdminDesignMix(process.env.NEXT_PUBLIC_ADMIN_DESIGN_MIX).size > 0
-  );
+  if (typeof window === "undefined") return false;
+  const on = resolveAdminDesignMix(process.env.NEXT_PUBLIC_ADMIN_DESIGN_MIX);
+  return [...on].some((piece) => !DRAWS_NO_PAGE.has(piece));
 }
 
 /**
