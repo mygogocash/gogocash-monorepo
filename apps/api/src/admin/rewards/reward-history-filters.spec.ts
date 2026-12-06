@@ -10,6 +10,7 @@ import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.optio
 import { ROLES_KEY } from '../roles.decorator';
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import { RewardHistoryQueryDto, RewardsController } from './rewards.controller';
+import { MongoRewardsReadAdapter } from './rewards-read.mongo.adapter';
 import { RewardsService } from './rewards.service';
 
 /**
@@ -52,8 +53,10 @@ function buildHarness(result: unknown[] = [{ rows: [], total: [] }]) {
     actorLabelsFor: jest.fn(async () => new Map<string, string>()),
   };
   const service = new RewardsService(
-    walletAdjustmentModel as never,
-    userModel as never,
+    new MongoRewardsReadAdapter(
+      walletAdjustmentModel as never,
+      userModel as never,
+    ),
     adminActivity as never,
   );
   return { service, calls, walletAdjustmentModel, userModel };
