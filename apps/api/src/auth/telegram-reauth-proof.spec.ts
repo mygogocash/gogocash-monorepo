@@ -36,6 +36,7 @@ import {
   REAUTH_PROOF_TTL_MS,
   ReauthProofSchema,
 } from './schemas/reauth-proof.schema';
+import { MongoTelegramAuthReplayAdapter } from './telegram-auth-replay.mongo.adapter';
 
 type Row = Record<string, unknown>;
 type AddPurpose = (typeof ADD_SIGN_IN_PURPOSES)[number];
@@ -259,8 +260,7 @@ function makeHarness() {
     } as never,
     new JwtService({}),
     unused,
-    unused,
-    replayModel as never,
+    new MongoTelegramAuthReplayAdapter(replayModel as never),
     unused,
     unused,
     unused,

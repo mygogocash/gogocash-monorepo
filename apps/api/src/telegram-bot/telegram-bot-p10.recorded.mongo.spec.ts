@@ -14,6 +14,7 @@ import { recordedServiceCalls } from 'src/test-support/recorded-service-call';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 
 import { TelegramBotService } from './telegram-bot.service';
+import { MongoTelegramMemberAdapter } from './telegram-member.mongo.adapter';
 
 /**
  * #6399 Part 10, PR A: what `TelegramBotService.loginUser`
@@ -225,13 +226,13 @@ describeMongo('TelegramBotService.loginUser before the Part 10 move', () => {
     // `loginUser` reaches none of the bot, the JWT service or the cache.
     service = new TelegramBotService(
       {} as never,
-      users,
+      new MongoTelegramMemberAdapter(users),
       {} as never,
       {} as never,
     );
     brokenService = new TelegramBotService(
       {} as never,
-      brokenReads,
+      new MongoTelegramMemberAdapter(brokenReads),
       {} as never,
       {} as never,
     );

@@ -1,13 +1,13 @@
 {
-  "file": "telegram-bot/telegram-bot.service.ts",
-  "module": "telegram-bot",
+  "file": "auth/telegram-auth-replay.mongo.adapter.ts",
+  "module": "auth",
   "calls": 1,
   "inTransaction": 0,
-  "moved": false,
+  "moved": true,
   "locked": false,
   "models": [
     {
-      "model": "User",
+      "model": "TelegramAuthReplay",
       "calls": 1,
       "passingSession": 0
     }

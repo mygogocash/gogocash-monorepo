@@ -8,6 +8,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 
 import { AppModule } from 'src/app.module';
 import { AuthController } from 'src/auth/auth.controller';
+import { MemberGuardAccountsModule } from 'src/auth/member-guard-accounts.module';
 import { EmailService } from 'src/email/email.service';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 import { User } from 'src/user/schemas/user.schema';
@@ -50,7 +51,11 @@ class ProbeModule {}
 async function compile(extraImports: unknown[] = []): Promise<TestingModule> {
   const model = { findById: jest.fn(), findOne: jest.fn(), create: jest.fn() };
   return Test.createTestingModule({
-    imports: [WelcomeEmailModule, ...(extraImports as never[])],
+    imports: [
+      MemberGuardAccountsModule,
+      WelcomeEmailModule,
+      ...(extraImports as never[]),
+    ],
   })
     .overrideGuard(TermsAcceptanceGuard)
     .useValue({ canActivate: () => true })

@@ -25,6 +25,7 @@ import { SpecificPageBannerMarketIndexReporter } from './specific-page-banner-ma
 import { everyLogEffect } from './testing/every-log-effect';
 import { transactionCommandLog } from './testing/transaction-command-log';
 import { withAdminGuardAccounts } from 'src/admin/user-admin/testing/with-admin-guard-accounts';
+import { MemberGuardAccountsModule } from 'src/auth/member-guard-accounts.module';
 
 /**
  * #6463 Part 15: the brand coupon create, edit and archive, recorded on the
@@ -65,7 +66,7 @@ import { withAdminGuardAccounts } from 'src/admin/user-admin/testing/with-admin-
  * client, so none of that is in a step's commands.
  */
 @Module({
-  imports: [LegalDocumentModule, OfferModule],
+  imports: [LegalDocumentModule, OfferModule, MemberGuardAccountsModule],
 })
 class OfferCouponWriteRecordedModule {}
 
