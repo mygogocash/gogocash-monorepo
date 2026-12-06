@@ -1,0 +1,224 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/brand",
+    "body": {
+      "brand_name": "Enforced Create",
+      "shop_slug": "enforced-shop",
+      "default_country": "Thailand"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "386",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"182-Tbufv2xeRhZSZcQW8tFHhdnSnIU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "brand_name": "Enforced Create",
+      "brand_slug": "enforced-create",
+      "default_country": "Thailand",
+      "is_global": false,
+      "categories": [],
+      "shop_slug": "enforced-shop",
+      "shop_status": "draft",
+      "shop_visible": false,
+      "fulfillment_owner": "gogocash",
+      "disabled": false,
+      "route_mode": "legacy",
+      "_id": "6af93c500604060401000001",
+      "createdAt": "2026-11-15T05:00:00.000Z",
+      "updatedAt": "2026-11-15T05:00:00.000Z",
+      "__v": 0
+    }
+  },
+  "effects": {
+    "brands": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500604060401000001"
+          },
+          "brand_name": "Enforced Create",
+          "brand_slug": "enforced-create",
+          "default_country": "Thailand",
+          "is_global": false,
+          "categories": [],
+          "shop_slug": "enforced-shop",
+          "shop_status": "draft",
+          "shop_visible": false,
+          "fulfillment_owner": "gogocash",
+          "disabled": false,
+          "route_mode": "legacy",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500604060401000002"
+          },
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "brand.created",
+          "entity_type": "brand",
+          "entity_id": "6af93c500604060401000001",
+          "summary": "Created brand",
+          "metadata": {
+            "market": "TH",
+            "scope_kind": "hq",
+            "brand_name": "Enforced Create"
+          }
+        }
+      }
+    ],
+    "mediaWrite": {
+      "commands": [
+        {
+          "op": "findAndModify",
+          "collection": "policy_integrity_states",
+          "filter": {
+            "key": "category-integrity",
+            "status": "ready",
+            "migration_version": 2
+          },
+          "update": {
+            "$set": {
+              "updatedAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              }
+            },
+            "$inc": {
+              "write_epoch": 1
+            }
+          },
+          "upsert": false,
+          "new": true,
+          "inTransaction": true
+        },
+        {
+          "op": "find",
+          "collection": "brands",
+          "filter": {
+            "$or": [
+              {
+                "brand_slug": "enforced-create"
+              },
+              {
+                "former_slugs": "enforced-create"
+              }
+            ]
+          },
+          "limit": 1,
+          "sort": null,
+          "projection": null,
+          "inTransaction": true
+        },
+        {
+          "op": "find",
+          "collection": "brands",
+          "filter": {
+            "shop_slug": "enforced-shop"
+          },
+          "limit": 1,
+          "sort": null,
+          "projection": null,
+          "inTransaction": true
+        },
+        {
+          "op": "insert",
+          "collection": "brands",
+          "document": {
+            "brand_name": "Enforced Create",
+            "brand_slug": "enforced-create",
+            "default_country": "Thailand",
+            "is_global": false,
+            "categories": [],
+            "shop_slug": "enforced-shop",
+            "shop_status": "draft",
+            "shop_visible": false,
+            "fulfillment_owner": "gogocash",
+            "disabled": false,
+            "route_mode": "legacy",
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          },
+          "inTransaction": true
+        },
+        {
+          "op": "commitTransaction",
+          "collection": "transaction"
+        },
+        {
+          "op": "insert",
+          "collection": "admin_activity_events",
+          "document": {
+            "occurred_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "actor_type": "admin",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "action": "brand.created",
+            "entity_type": "brand",
+            "entity_id": "6af93c500604060401000001",
+            "summary": "Created brand",
+            "metadata": {
+              "market": "TH",
+              "scope_kind": "hq",
+              "brand_name": "Enforced Create"
+            },
+            "__v": 0
+          },
+          "inTransaction": false
+        }
+      ],
+      "media": [],
+      "rows": {
+        "policy_media_write_commands": [],
+        "policy_media_asset_registry": [],
+        "policy_media_cleanup": [],
+        "policy_integrity_states": [
+          {
+            "op": "updated",
+            "row": {
+              "_id": {
+                "$oid": "00000000000000000000038d"
+              },
+              "key": "category-integrity",
+              "status": "ready",
+              "migration_version": 2,
+              "write_epoch": 1,
+              "updatedAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

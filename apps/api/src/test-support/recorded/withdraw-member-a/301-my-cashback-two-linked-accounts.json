@@ -1,0 +1,42 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/check-my-cashback"
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "308",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"134-Jn3M66JpMQiKKvokviL5QuMzdmQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "totalMyCashbackTHB": 4344.427374999999,
+      "totalMyCashbackUSD": 7.267646859616338,
+      "availableUSD": 7.082927463771909,
+      "availableTHB": 4338.427374999999,
+      "withdrawnTHB": 6,
+      "withdrawnUSD": 0.18471939584442934,
+      "pendingTHB": 0,
+      "pendingUSD": 0,
+      "conversionIdMyCashback": [
+        "640527000000000000000001",
+        "640527000000000000000002"
+      ]
+    }
+  },
+  "effects": {
+    "commands": [
+      "find usermycashbacks {\"find\":\"usermycashbacks\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"640527000000000000000001\"},{\"$oid\":\"640527000000000000000002\"}]}}}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640522000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"mycashback_id\":{\"$in\":[{\"$oid\":\"640527000000000000000001\"},{\"$oid\":\"640527000000000000000002\"}]},\"status\":{\"$in\":[\"pending\",\"awaiting_payout_details\",\"approved\",\"paid\",\"completed\"]},\"mycashback_voided_at\":null},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0}}"
+    ],
+    "rows": {},
+    "logs": [],
+    "fx": [
+      "https://api.exchangerate-api.com/v4/latest/USD"
+    ],
+    "outside": []
+  }
+}

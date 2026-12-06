@@ -22,6 +22,8 @@ import { LandingRailMarketIndexReporter } from './landing-rail-market-index.repo
 import { OfferModule } from './offer.module';
 import { OfferService } from './offer.service';
 import { SpecificPageBannerMarketIndexReporter } from './specific-page-banner-market-index.reporter';
+import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
+import { MemberGuardAccountsModule } from 'src/auth/member-guard-accounts.module';
 
 /**
  * #6463 Part 1: public browse, feed, CMS and search responses, recorded on
@@ -354,7 +356,11 @@ describeLocalMongo(
       throw new Error('recorded app is not started');
     };
     const started = useRecordedApp('offer-public', baseMongoUri!, {
-      modules: [OfferPublicRecordedModule],
+      modules: [
+        AdminGuardAccountsModule,
+        MemberGuardAccountsModule,
+        OfferPublicRecordedModule,
+      ],
       guards: [],
       user: {},
       mongo: { monitorCommands: true },
@@ -423,7 +429,11 @@ describeLocalMongo(
       throw new Error('recorded app is not started');
     };
     const started = useRecordedApp('offer-public-claim', baseMongoUri!, {
-      modules: [OfferPublicRecordedModule],
+      modules: [
+        AdminGuardAccountsModule,
+        MemberGuardAccountsModule,
+        OfferPublicRecordedModule,
+      ],
       guards: [FirebaseAuthGuard, TermsAcceptanceGuard],
       user: { sub: 'recorder-member' },
       mongo: { monitorCommands: true },

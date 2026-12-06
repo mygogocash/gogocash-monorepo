@@ -22,6 +22,8 @@ import { OfferService } from './offer.service';
 import { SpecificPageBannerMarketIndexReporter } from './specific-page-banner-market-index.reporter';
 import { everyLogEffect } from './testing/every-log-effect';
 import { exactCommandLog } from './testing/exact-command-log';
+import { withAdminGuardAccounts } from 'src/admin/user-admin/testing/with-admin-guard-accounts';
+import { MemberGuardAccountsModule } from 'src/auth/member-guard-accounts.module';
 
 /**
  * #6463 Part 14: the three coupon-insight routes, recorded on the real
@@ -58,7 +60,7 @@ import { exactCommandLog } from './testing/exact-command-log';
  * has no part in the move, and Part 3 records it).
  */
 @Module({
-  imports: [LegalDocumentModule, OfferModule],
+  imports: [LegalDocumentModule, OfferModule, MemberGuardAccountsModule],
 })
 class CouponInsightsRecordedModule {}
 
@@ -322,7 +324,7 @@ describeLocalMongo(
     // own reads are not in the step's commands.
     let quiet: Connection | undefined;
     const started = useAdminSlice('coupon-insights', baseMongoUri!, {
-      module: CouponInsightsRecordedModule,
+      module: withAdminGuardAccounts(CouponInsightsRecordedModule),
       guards: [AuthAdminGuard],
       user: caller,
       mongo: { monitorCommands: true },

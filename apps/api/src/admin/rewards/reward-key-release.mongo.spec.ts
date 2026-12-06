@@ -12,6 +12,7 @@ import {
   ConversionSchema,
 } from 'src/withdraw/schemas/conversion.schema';
 import { WithdrawService } from 'src/withdraw/withdraw.service';
+import { MongoAdminActivityAdapter } from '../activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -24,6 +25,8 @@ import {
 } from '../wallets/schemas/wallet-adjustment.schema';
 import { WalletsService } from '../wallets/wallets.service';
 import { RewardKeyReleaseService } from './reward-key-release.service';
+import { MongoRewardKeyReleaseAdapter } from './reward-key-release.mongo.adapter';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 import { RewardListService } from './reward-list.service';
 import { ScheduledRewardPayoutService } from './scheduled-reward-payout.service';
 import {
@@ -159,7 +162,9 @@ describeLocalMongo(
           },
         },
       );
-      const activity = new AdminActivityService(activityModel as never);
+      const activity = new AdminActivityService(
+        new MongoAdminActivityAdapter(activityModel as never),
+      );
       const unused = {};
       grants = new WithdrawService(
         userModel as never,
@@ -192,13 +197,15 @@ describeLocalMongo(
         releaseModel as never,
       );
       releases = new RewardKeyReleaseService(
-        refusalModel as never,
-        releaseModel as never,
-        userModel as never,
-        conversionModel as never,
-        adjustmentModel as never,
-        scheduledModel as never,
-        connection as never,
+        new MongoRewardKeyReleaseAdapter(
+          releaseModel as never,
+          refusalModel as never,
+          userModel as never,
+          conversionModel as never,
+          adjustmentModel as never,
+          scheduledModel as never,
+        ),
+        new MongoTransactionAdapter(connection),
         activity,
       );
       list = new RewardListService(

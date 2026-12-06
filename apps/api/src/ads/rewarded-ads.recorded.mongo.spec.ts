@@ -2,6 +2,7 @@ import { Global, Module } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import { AnalyticsService } from 'src/analytics/analytics.service';
+import { MemberGuardAccountsModule } from 'src/auth/member-guard-accounts.module';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { DailyCheckinModule } from 'src/daily-checkin/daily-checkin.module';
@@ -224,7 +225,12 @@ const AFTER_EXPIRY: Array<[string, RecordedRequest]> = [
 
 describeLocalMongo('rewarded-ad permits, recorded responses (#6395)', () => {
   const { replay, connection } = useRecordedApp('rewarded-ads', baseMongoUri!, {
-    modules: [RewardedAdsModule, DailyCheckinModule, AnalyticsStandInModule],
+    modules: [
+      MemberGuardAccountsModule,
+      RewardedAdsModule,
+      DailyCheckinModule,
+      AnalyticsStandInModule,
+    ],
     guards: [FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard],
     user: { sub: MEMBER.toHexString() },
     standIns: [[PointModule, PointLedgerStandInModule]],

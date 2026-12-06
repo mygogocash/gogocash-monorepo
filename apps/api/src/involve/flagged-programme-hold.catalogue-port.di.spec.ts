@@ -1,0 +1,163 @@
+import {
+  MODULE_METADATA,
+  OPTIONAL_DEPS_METADATA,
+  SELF_DECLARED_DEPS_METADATA,
+} from '@nestjs/common/constants';
+import { getModelToken } from '@nestjs/mongoose';
+import { Test } from '@nestjs/testing';
+
+import {
+  AFFILIATE_CATALOGUE_PORT_PROVIDER,
+  MongoAffiliateCatalogueAdapter,
+} from 'src/affiliate/affiliate-catalogue.mongo.adapter';
+import { AffiliateCataloguePort } from 'src/affiliate/affiliate-catalogue.port';
+import { PartnerFeedBaseline } from 'src/affiliate/schemas/partner-feed-baseline.schema';
+import { Brand } from 'src/brand/schemas/brand.schema';
+import { Offer } from 'src/offer/schemas/offer.schema';
+import { BrandTermsVersion } from 'src/withdraw/schemas/brand-terms-version.schema';
+
+import { FlaggedProgrammeHoldService } from './flagged-programme-hold.service';
+import { InvolveModule } from './involve.module';
+
+/**
+ * #6398 Part 7a, #6896 review M1: the cap-currency hold reads the
+ * programme's catalogue rows through the injected catalogue port, as
+ * production wires it. InvolveModule lists the port's provider beside the
+ * service, the service takes the port as a required argument, and the
+ * adapter reads the Offer model by its own token. Each token has its own
+ * stand-in that answers in its own name, so a crossed `@InjectModel`, a
+ * dropped provider or a model fallback fails here, in PR CI.
+ */
+const PORT_INDEX = 1;
+
+function standIns(calls: string[]) {
+  const offers = {
+    find: (filter: unknown, projection: unknown) => {
+      calls.push(`Offer.find ${JSON.stringify([filter, projection])}`);
+      return {
+        lean: async () => [{ _id: 'offer-row', currency: 'USD', max_cap: 500 }],
+      };
+    },
+  };
+  const baselines = {
+    findOne: (filter: unknown) => {
+      calls.push(`PartnerFeedBaseline.findOne ${JSON.stringify(filter)}`);
+      return {
+        lean: () => ({
+          exec: async () => ({ _id: 'involve', last_good_count: 4321 }),
+        }),
+      };
+    },
+  };
+  return { offers, baselines };
+}
+
+type HoldInternals = { affiliateCatalogue: unknown };
+
+describe("FlaggedProgrammeHoldService's catalogue port wiring (#6398 Part 7a)", () => {
+  const OLD_FROM = process.env.BRAND_TERMS_HISTORY_FROM;
+  beforeEach(() => {
+    delete process.env.BRAND_TERMS_HISTORY_FROM;
+  });
+  afterAll(() => {
+    if (OLD_FROM === undefined) delete process.env.BRAND_TERMS_HISTORY_FROM;
+    else process.env.BRAND_TERMS_HISTORY_FROM = OLD_FROM;
+  });
+
+  it('lists the hold service and the catalogue port in InvolveModule', () => {
+    const providers = Reflect.getMetadata(
+      MODULE_METADATA.PROVIDERS,
+      InvolveModule,
+    ) as unknown[];
+    expect(providers).toContain(FlaggedProgrammeHoldService);
+    expect(providers).toContain(AFFILIATE_CATALOGUE_PORT_PROVIDER);
+  });
+
+  it('takes the port as a required argument', () => {
+    const paramtypes = Reflect.getMetadata(
+      'design:paramtypes',
+      FlaggedProgrammeHoldService,
+    ) as unknown[];
+    expect(paramtypes[PORT_INDEX]).toBe(AffiliateCataloguePort);
+    expect(
+      (Reflect.getMetadata(
+        OPTIONAL_DEPS_METADATA,
+        FlaggedProgrammeHoldService,
+      ) ?? []) as number[],
+    ).toEqual([2]);
+    const declared = (
+      (Reflect.getMetadata(
+        SELF_DECLARED_DEPS_METADATA,
+        FlaggedProgrammeHoldService,
+      ) ?? []) as Array<{ index: number; param: unknown }>
+    )
+      .map((entry) => [entry.index, entry.param])
+      .sort(([a], [b]) => (a as number) - (b as number));
+    expect(declared).toEqual([
+      [0, getModelToken(Offer.name)],
+      [2, getModelToken(BrandTermsVersion.name)],
+    ]);
+  });
+
+  it('refuses to boot without the catalogue port', async () => {
+    const boot = Test.createTestingModule({
+      providers: [FlaggedProgrammeHoldService],
+    })
+      .useMocker((token) => (token === AffiliateCataloguePort ? undefined : {}))
+      .compile();
+    await expect(boot).rejects.toThrow(AffiliateCataloguePort.name);
+  });
+
+  it('builds the adapter from the Offer token at index 0 and the PartnerFeedBaseline token at index 1', () => {
+    const declared = (
+      (Reflect.getMetadata(
+        SELF_DECLARED_DEPS_METADATA,
+        MongoAffiliateCatalogueAdapter,
+      ) ?? []) as Array<{ index: number; param: unknown }>
+    )
+      .map((entry) => [entry.index, entry.param])
+      .sort(([a], [b]) => (a as number) - (b as number));
+    expect(declared).toEqual([
+      [0, getModelToken(Offer.name)],
+      [1, getModelToken(PartnerFeedBaseline.name)],
+    ]);
+  });
+
+  it('answers the hold from the Offer model, through the injected adapter', async () => {
+    const calls: string[] = [];
+    const { offers, baselines } = standIns(calls);
+    const moduleRef = await Test.createTestingModule({
+      providers: [
+        FlaggedProgrammeHoldService,
+        AFFILIATE_CATALOGUE_PORT_PROVIDER,
+        { provide: getModelToken(Offer.name), useValue: offers },
+        { provide: getModelToken(Brand.name), useValue: {} },
+        {
+          provide: getModelToken(PartnerFeedBaseline.name),
+          useValue: baselines,
+        },
+        { provide: getModelToken(BrandTermsVersion.name), useValue: {} },
+      ],
+    }).compile();
+    const port = moduleRef.get(AffiliateCataloguePort);
+    expect(port).toBeInstanceOf(MongoAffiliateCatalogueAdapter);
+    const hold = moduleRef.get(FlaggedProgrammeHoldService);
+    expect((hold as unknown as HoldInternals).affiliateCatalogue).toBe(port);
+
+    // The Offer stand-in's row has a USD cap, so a THB purchase is held.
+    await expect(
+      hold.capCurrencyMismatch('involve', {
+        offer_id: 6896,
+        currency: 'THB',
+      }),
+    ).resolves.toEqual({ capCurrency: 'USD', purchaseCapCurrency: 'THB' });
+    expect(calls).toEqual([
+      `Offer.find ${JSON.stringify([
+        { offer_id: 6896, source: { $in: ['involve', null] } },
+        { currency: 1, cap_currency: 1, max_cap: 1, upsize_max_cap: 1 },
+      ])}`,
+    ]);
+    await expect(port.readFeedBaseline('involve')).resolves.toBe(4321);
+    await moduleRef.close();
+  });
+});

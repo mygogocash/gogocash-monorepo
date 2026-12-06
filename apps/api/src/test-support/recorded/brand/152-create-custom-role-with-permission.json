@@ -1,0 +1,87 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/brand",
+    "body": {
+      "brand_name": "Clerk Create"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "323",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"143-zNFPJahf3dcZCIM44fhnlG9Dw6U\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "brand_name": "Clerk Create",
+      "brand_slug": "clerk-create",
+      "is_global": false,
+      "categories": [],
+      "shop_status": "draft",
+      "shop_visible": false,
+      "fulfillment_owner": "gogocash",
+      "disabled": false,
+      "route_mode": "legacy",
+      "_id": "6af93c500604060401000001",
+      "createdAt": "2026-11-15T05:00:00.000Z",
+      "updatedAt": "2026-11-15T05:00:00.000Z",
+      "__v": 0
+    }
+  },
+  "effects": {
+    "brands": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500604060401000001"
+          },
+          "brand_name": "Clerk Create",
+          "brand_slug": "clerk-create",
+          "is_global": false,
+          "categories": [],
+          "shop_status": "draft",
+          "shop_visible": false,
+          "fulfillment_owner": "gogocash",
+          "disabled": false,
+          "route_mode": "legacy",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500604060401000002"
+          },
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "brand.created",
+          "entity_type": "brand",
+          "entity_id": "6af93c500604060401000001",
+          "summary": "Created brand",
+          "metadata": {
+            "scope_kind": "hq",
+            "brand_name": "Clerk Create"
+          }
+        }
+      }
+    ]
+  }
+}

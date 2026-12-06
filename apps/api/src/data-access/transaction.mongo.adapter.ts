@@ -104,6 +104,15 @@ export function mongoTokenFor(session: ClientSession): TransactionToken {
   return tx;
 }
 
+/**
+ * Whether `session` has an open transaction, the one case `mongoTokenFor`
+ * takes (#6402 Part 3). A caller that may hold an idle session asks this
+ * first and keeps the idle session away from `mongoTokenFor`.
+ */
+export function hasOpenMongoTransaction(session: ClientSession): boolean {
+  return openTransaction(session) !== undefined;
+}
+
 /** A MongoDB duplicate-key code: 11000, or 11001 from older servers. */
 function isDuplicateKeyCode(value: unknown): boolean {
   const code = (value as { code?: unknown } | null | undefined)?.code;

@@ -1,0 +1,67 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/rewards/give",
+    "headers": {
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "rows": [
+        {
+          "key": "give-key-1",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "10.00",
+          "currency": "THB"
+        },
+        {
+          "key": "give-key-2",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "10.00",
+          "currency": "THB",
+          "pay_at": "2099-11-15T09:37:00.000Z"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "content-length": "202",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ca-9moEcBC6hXbeQdB9x69qWywVPr4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 503,
+      "message": "Paying a reward later is switched off. Nothing in the list was given.",
+      "code": "REWARD_SCHEDULE_DISABLED",
+      "timestamp": "2099-11-15T09:07:00.000Z",
+      "path": "/admin/rewards/give"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"reward_idempotency_key\":\"give-key-1\"},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"reward_idempotency_key\":\"give-key-2\"},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "find scheduled_rewards {\"find\":\"scheduled_rewards\",\"filter\":{\"user_id\":{\"$oid\":\"640514000000000000000001\"},\"idempotency_key\":\"give-key-1\"},\"limit\":1,\"singleBatch\":true}",
+      "find scheduled_rewards {\"find\":\"scheduled_rewards\",\"filter\":{\"user_id\":{\"$oid\":\"640514000000000000000001\"},\"idempotency_key\":\"give-key-2\"},\"limit\":1,\"singleBatch\":true}",
+      "find walletadjustments {\"find\":\"walletadjustments\",\"filter\":{\"user_id\":{\"$oid\":\"640514000000000000000001\"},\"idempotency_key\":\"give-key-1\"},\"limit\":1,\"singleBatch\":true}",
+      "find walletadjustments {\"find\":\"walletadjustments\",\"filter\":{\"user_id\":{\"$oid\":\"640514000000000000000001\"},\"idempotency_key\":\"give-key-2\"},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/rewards/give -> 503: Paying a reward later is switched off. Nothing in the list was given.",
+          "ServiceUnavailableException: Paying a reward later is switched off. Nothing in the list was given."
+        ]
+      }
+    ]
+  }
+}

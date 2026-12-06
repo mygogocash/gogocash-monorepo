@@ -9,6 +9,7 @@ import {
   AdminActivityEvent,
   AdminActivityEventSchema,
 } from './schemas/admin-activity-event.schema';
+import { ADMIN_ACTIVITY_PORT_PROVIDER } from './admin-activity.mongo.adapter';
 import { AdminActivityService } from './admin-activity.service';
 import { AdminActivityController } from './admin-activity.controller';
 
@@ -21,7 +22,13 @@ import { AdminActivityController } from './admin-activity.controller';
     ]),
   ],
   controllers: [AdminActivityController],
-  providers: [AdminActivityService, AuthAdminGuard, RolesGuard, RateLimitGuard],
+  providers: [
+    AdminActivityService,
+    ADMIN_ACTIVITY_PORT_PROVIDER,
+    AuthAdminGuard,
+    RolesGuard,
+    RateLimitGuard,
+  ],
   exports: [AdminActivityService],
 })
 export class AdminActivityModule {}

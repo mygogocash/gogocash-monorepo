@@ -1,0 +1,68 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/request-manual",
+    "headers": {
+      "idempotency-key": "k-130"
+    },
+    "body": {
+      "address": "0xa4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4",
+      "currency": "USDT",
+      "amount": 10
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "149",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"95-PAm3rqYvdP0cUugm4ip5S+qH2AY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Email required before requesting a withdrawal",
+      "timestamp": "2099-11-15T07:10:00.000Z",
+      "path": "/withdraw/request-manual"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64053a000000000000000004\"}},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64053a000000000000000004\"}},\"projection\":{\"_id\":1,\"merged_into_user_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"idempotency_key\":{\"$eq\":\"k-130\",\"$type\":\"string\"},\"user_id\":{\"$oid\":\"64053a000000000000000004\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64053a000000000000000004\"},\"method\":\"on_chain_signature\",\"status\":\"pending\",\"authorization_expires_at\":{\"$lte\":{\"$date\":\"2099-11-15T07:00:00.000Z\"}}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0}}",
+      "findAndModify users {\"findAndModify\":\"users\",\"query\":{\"_id\":{\"$oid\":\"64053a000000000000000004\"},\"wallet_frozen\":{\"$ne\":true},\"merged_into_user_id\":null},\"remove\":false,\"new\":false,\"upsert\":false,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T07:10:00.000Z\"}},\"$inc\":{\"withdraw_lock_seq\":1}},\"autocommit\":false,\"startTransaction\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64053a000000000000000004\"},\"idempotency_key\":{\"$eq\":\"k-130\",\"$type\":\"string\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "abortTransaction"
+    ],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/request-manual -> 400: Email required before requesting a withdrawal",
+          "HttpException: Email required before requesting a withdrawal"
+        ]
+      }
+    ],
+    "balanceGate": [
+      [
+        "checkWithdraw",
+        "64053a000000000000000004",
+        {
+          "scope": {
+            "kind": "hq"
+          },
+          "countrySet": "all"
+        },
+        [
+          "warmInto"
+        ]
+      ]
+    ],
+    "receipts": [],
+    "outside": []
+  }
+}

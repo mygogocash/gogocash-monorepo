@@ -14,19 +14,14 @@
       "enclosing": "QuestConversionLifecycleService.ingest",
       "via": "withTransaction",
       "ordinal": 1,
-      "models": [
-        "conversionModel",
-        "outboxModel",
-        "quarantineModel",
-        "transitionModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
         "options.afterApplyInTransaction",
         "options.beforeWriteInTransaction",
         "this.ingestInSession"
       ],
-      "unresolved": false
+      "unresolved": true
     }
   ]
 }

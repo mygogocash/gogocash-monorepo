@@ -1,0 +1,19 @@
+{
+  "file": "admin/activity/admin-activity.port.contract.ts",
+  "wrappers": [],
+  "sites": [
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/activity/admin-activity.port.contract.ts",
+      "enclosing": "describeAdminActivityPortContract",
+      "via": "(session work) h.idleSession",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "h.port().insertRequiredChange"
+      ],
+      "unresolved": true
+    }
+  ]
+}

@@ -11,6 +11,7 @@ export class DrainingExpressAdapter extends ExpressAdapter {
   /** Wired in main.ts once the app exists; a no-op until then. */
   waitForHandlers: () => Promise<void> = async () => undefined;
 
+  // eslint-disable-next-line @typescript-eslint/no-misused-promises -- ExpressAdapter types beforeClose() as void, but Nest awaits its result in prepareClose(), so the drain finishes before shutdown goes on
   override async beforeClose(): Promise<void> {
     super.beforeClose();
     await this.waitForHandlers();

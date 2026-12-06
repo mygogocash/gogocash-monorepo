@@ -13,6 +13,8 @@ import {
 } from 'src/withdraw/schemas/conversion.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { User } from 'src/user/schemas/user.schema';
+import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
+import { UserReadPort } from 'src/user/user-read.port';
 import { conversionRowMarket } from './conversion-row-market';
 import { cutMoney2 } from 'src/withdraw/cut-money';
 import { PURCHASE_TERMS_SNAPSHOT_FIELDS } from 'src/withdraw/purchase-terms-snapshot';
@@ -58,7 +60,6 @@ import {
   MergedAccountUnresolvedError,
   resolveMergedUserId,
   storedObjectId,
-  type MergeLinkRow,
 } from 'src/user/merged-account';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { amountBand } from '@gogocash/analytics-schema';
@@ -78,10 +79,17 @@ import {
 } from 'src/quest-task-engine/conversion-lifecycle.service';
 import {
   ConversionIngestPort,
+  type HoldKeepNoteWrite,
+  type HoldKeepWrite,
   isMintNetwork,
   type MintIdentity,
   RELEASE_RECORD_FIELDS,
 } from './conversion-ingest.port';
+import {
+  hasOpenMongoTransaction,
+  mongoTokenFor,
+} from 'src/data-access/transaction.mongo.adapter';
+import type { TransactionToken } from 'src/data-access/transaction.port';
 import {
   applyAttributionQuarantine,
   applyCapCurrencyHold,
@@ -134,7 +142,6 @@ import {
   isReleasableOriginalConversionStatus,
   isReleasableQuarantineReason,
   isRejectedConversionStatus,
-  RELEASABLE_QUARANTINE_REASONS,
   type ReleasableQuarantineOriginalStatus,
 } from 'src/common/conversion-status';
 import {
@@ -163,7 +170,6 @@ import {
   isLiveMember,
   isNoClickReceipt,
   mayAcceptNoClickOrder,
-  NO_CLICK_MEMBER_PROJECTION,
   NO_CLICK_RECEIPT_SOURCE,
   noClickAcceptanceEnabled,
   noClickReceipt,
@@ -172,10 +178,6 @@ import { FlaggedProgrammeHoldService } from './flagged-programme-hold.service';
 import {
   HOLD_KEEP_FIELD,
   isHoldKept,
-  NOT_KEPT_FILTER,
-  type HoldKeepNoteChange,
-  type HoldKeepRecord,
-  type LegacyHoldKeep,
   withoutLegacyKeepStamp,
 } from './hold-keep-record';
 import { PROVIDER_SHOP_FIELDS } from './involve-shopee-shop';
@@ -297,6 +299,24 @@ type ReleaseRowCheck =
       restored_status?: string;
       stamp?: 'original_status_not_releasable' | 'integrity_hold';
     };
+
+/**
+ * #6466 Part 10: the port arguments for a Keep write the caller sent on
+ * `session` (admin money operations, which still opens MongoDB sessions,
+ * #6405). An open transaction becomes a token for it, so the write commits
+ * and aborts with the caller; a session with no open transaction (the caller
+ * holds one outside its transaction) goes to the port as the idle session, so
+ * the write is sent on it at once, as it was; no session is no token. Asked
+ * first, because `mongoTokenFor` refuses a session with no open transaction
+ * (#7389).
+ */
+function keepWriteSession(
+  session: ClientSession | undefined,
+): [tx: TransactionToken | null, idleSession?: ClientSession] {
+  if (!session) return [null];
+  if (hasOpenMongoTransaction(session)) return [mongoTokenFor(session)];
+  return [null, session];
+}
 
 /** The release's answer for a row check that refused. */
 function releaseRefusalResult(
@@ -1254,10 +1274,13 @@ export class ConversionIngestService {
     // member's tracking links) go through the port. Required, in the place
     // the Deeplink model held, so a construction by position keeps its order.
     private readonly store: ConversionIngestPort,
-    // #1890 — read-only, and only ever `{ market: 1 }` by `_id`. REQUIRED, not
-    // @Optional(): an optional model that is not wired resolves to `undefined`
-    // and the market stamp silently stops, which is the exact failure mode
-    // (an empty non-TH ledger that reads as "no earnings yet") this closes.
+    // #1890 — REQUIRED, not @Optional(): an optional model that is not wired
+    // resolves to `undefined` and the market stamp silently stops, which is
+    // the exact failure mode (an empty non-TH ledger that reads as "no
+    // earnings yet") this closes. #6466 Part 8: the member reads go through
+    // UserReadPort (`users`, below); this model is handed to the session form
+    // of applyPartnerReversal (Part 11) and backs the port when a
+    // construction by position passes none.
     @InjectModel(User.name)
     private readonly userModel: Model<User>,
     @Optional()
@@ -1321,7 +1344,21 @@ export class ConversionIngestService {
     // involve.module.spec asserts it is registered.
     @Optional()
     private readonly flaggedProgrammes?: FlaggedProgrammeHoldService,
-  ) {}
+    // #6466 Part 8: the member reads (the no-click liveness read, the two
+    // merge-link reads, the market stamp and the claim-attach member) go
+    // through UserReadPort. Not @Optional(): InvolveModule imports
+    // UserDataModule, and a module without the port fails at boot. The `?`
+    // only lets a construction by position (the specs and the recorded kits)
+    // stop before it; the service then reads through the Mongo adapter over
+    // the User model it is already given (required above), so those reads
+    // send what they sent before. Last, so no construction by position shifts.
+    users?: UserReadPort,
+  ) {
+    this.users = users ?? new MongoUserReadAdapter(userModel as never);
+  }
+
+  /** The member reads (#6466 Part 8). Never undefined: see the constructor. */
+  private readonly users: UserReadPort;
 
   /**
    * #1874 used to dispatch an ops alert from HERE, the moment an attributed
@@ -1734,10 +1771,7 @@ export class ConversionIngestService {
     }
     const memberId = storedObjectId(input.claimedUserId);
     if (!memberId) return false;
-    const member = await this.userModel
-      .findById(memberId, NO_CLICK_MEMBER_PROJECTION)
-      .lean()
-      .exec();
+    const member = await this.users.findLivenessById(memberId);
     return isLiveMember(member);
   }
 
@@ -3981,13 +4015,8 @@ export class ConversionIngestService {
     // Not an id: nothing to follow, and the writers' own rules apply.
     const from = storedObjectId(conversion.user_id);
     if (!from) return conversion;
-    const kept = await resolveMergedUserId(
-      from,
-      async (id) =>
-        (await this.userModel
-          .findById(id, { _id: 1, merged_into_user_id: 1 })
-          .lean()
-          .exec()) as MergeLinkRow | null,
+    const kept = await resolveMergedUserId(from, async (id) =>
+      this.users.findMergeLinkById(id),
     );
     if (kept.equals(from)) return conversion;
     this.logger.warn(
@@ -4042,11 +4071,7 @@ export class ConversionIngestService {
     const a = storedObjectId(claimed.trim());
     const b = storedObjectId(stored.trim());
     if (!a || !b) return false;
-    const load = async (id: Types.ObjectId) =>
-      (await this.userModel
-        .findById(id, { _id: 1, merged_into_user_id: 1 })
-        .lean()
-        .exec()) as MergeLinkRow | null;
+    const load = async (id: Types.ObjectId) => this.users.findMergeLinkById(id);
     try {
       const [keptA, keptB] = await Promise.all([
         resolveMergedUserId(a, load),
@@ -4093,15 +4118,10 @@ export class ConversionIngestService {
     if (!userId) return conversion;
     // Indexed read by `_id`, projected to the one field — cheap enough to do
     // per conversion, unlike a join on the admin read path.
-    const owner = await this.userModel
-      .findById(userId, { market: 1 })
-      .lean()
-      .exec();
+    const owner = await this.users.findConversionOwnerMarketById(userId);
     // Same decision function the backfill uses, so a row filed today and the
     // same account's history filed by the script cannot disagree.
-    const market = conversionRowMarket(
-      (owner as { market?: unknown } | null)?.market,
-    );
+    const market = conversionRowMarket(owner?.market);
     return market ? { ...conversion, market } : conversion;
   }
 
@@ -4877,36 +4897,20 @@ export class ConversionIngestService {
    * before it gets here (`already_kept`); this is the write's own fence. The
    * record goes in `hold_keep` (hold-keep-record.ts), which no partner write
    * touches, so a postback replay that replaces `raw` keeps it; the stamp in
-   * `raw` is a forensic copy. Returns whether it matched.
+   * `raw` is a forensic copy. Returns whether it matched. The write is the
+   * port's (`recordHoldKeep`, #6466 Part 10); `session` reaches it through
+   * `keepWriteSession`.
    */
   async recordQuarantineKeep(
     conversionId: string,
-    keep: { keptBy: string; note: string; now: Date },
+    keep: HoldKeepWrite,
     session?: ClientSession,
   ): Promise<boolean> {
-    const result = await this.conversionModel.updateOne(
-      {
-        conversion_id: conversionId,
-        conversion_status: QUARANTINE_STATUS,
-        flag_reason: { $in: [...RELEASABLE_QUARANTINE_REASONS] },
-        [HOLD_RELEASE_FIELD]: { $exists: false },
-        ...NOT_KEPT_FILTER,
-      } as never,
-      {
-        $set: {
-          [HOLD_KEEP_FIELD]: {
-            at: keep.now,
-            by: keep.keptBy,
-            note: keep.note,
-          } satisfies HoldKeepRecord,
-          'raw.hold_kept_at': keep.now.toISOString(),
-          'raw.hold_kept_by': keep.keptBy,
-          'raw.hold_kept_note': keep.note,
-        },
-      } as never,
-      session ? { session } : {},
+    return this.store.recordHoldKeep(
+      conversionId,
+      keep,
+      ...keepWriteSession(session),
     );
-    return result.matchedCount === 1;
   }
 
   /**
@@ -4919,68 +4923,19 @@ export class ConversionIngestService {
    * read (compare and set), so of two changes at once only one matches. A row
    * kept before #5218 has no record: its first Keep (`legacy`, from the stamp)
    * is copied into a new record with the change, on a row that still has no
-   * record. Returns whether it matched.
+   * record. Returns whether it matched. The write is the port's
+   * (`recordHoldKeepNote`, #6466 Part 10).
    */
   async recordQuarantineKeepNote(
     conversionId: string,
-    change: {
-      by: string;
-      note: string;
-      now: Date;
-      /** The `hold_keep.version` read with the row (0 before any change). */
-      version: number;
-      legacy: LegacyHoldKeep | null;
-    },
+    change: HoldKeepNoteWrite,
     session?: ClientSession,
   ): Promise<boolean> {
-    const noteChange: HoldKeepNoteChange = {
-      note: change.note,
-      by: change.by,
-      at: change.now,
-    };
-    const openHold = {
-      conversion_id: conversionId,
-      conversion_status: QUARANTINE_STATUS,
-      flag_reason: { $in: [...RELEASABLE_QUARANTINE_REASONS] },
-      [HOLD_RELEASE_FIELD]: { $exists: false },
-    };
-    const write = change.legacy
-      ? {
-          filter: {
-            ...openHold,
-            [HOLD_KEEP_FIELD]: { $exists: false },
-            'raw.hold_kept_at': { $exists: true },
-          },
-          update: {
-            $set: {
-              [HOLD_KEEP_FIELD]: {
-                ...change.legacy,
-                note_change: noteChange,
-                version: 1,
-              },
-            },
-          },
-        }
-      : {
-          filter: {
-            ...openHold,
-            [HOLD_KEEP_FIELD]: { $type: 'object' },
-            [`${HOLD_KEEP_FIELD}.version`]:
-              change.version === 0 ? { $exists: false } : change.version,
-          },
-          update: {
-            $set: {
-              [`${HOLD_KEEP_FIELD}.note_change`]: noteChange,
-              [`${HOLD_KEEP_FIELD}.version`]: change.version + 1,
-            },
-          },
-        };
-    const result = await this.conversionModel.updateOne(
-      write.filter as never,
-      write.update as never,
-      session ? { session } : {},
+    return this.store.recordHoldKeepNote(
+      conversionId,
+      change,
+      ...keepWriteSession(session),
     );
-    return result.matchedCount === 1;
   }
 
   /**
@@ -5303,10 +5258,7 @@ export class ConversionIngestService {
   private async loadClaimAttachMember(
     userId: string,
   ): Promise<ClaimAttachMember | null> {
-    return (await this.userModel
-      .findById(userId, { market: 1, disabled: 1, deletion_requested_at: 1 })
-      .lean()
-      .exec()) as ClaimAttachMember | null;
+    return this.users.findClaimAttachMemberById(userId);
   }
 
   private evaluateClaimAttach(

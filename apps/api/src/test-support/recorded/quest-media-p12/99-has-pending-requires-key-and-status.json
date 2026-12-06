@@ -1,0 +1,28 @@
+{
+  "call": {
+    "at": "2026-11-29T06:39:00.000Z",
+    "operation": "hasPending",
+    "cleanupKey": "synthetic-media-p12"
+  },
+  "output": {
+    "ok": false
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "quest_media_cleanup",
+        "transaction": "none",
+        "command": "{\"aggregate\":\"quest_media_cleanup\",\"pipeline\":[{\"$match\":{\"cleanup_key\":\"synthetic-media-p12\",\"status\":\"pending\"}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}"
+      }
+    ],
+    "rows": {
+      "quests": [],
+      "quest_media_write_commands": [],
+      "quest_media_cleanup": []
+    },
+    "media": [],
+    "fence": [],
+    "logs": []
+  }
+}

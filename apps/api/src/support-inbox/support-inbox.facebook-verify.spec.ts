@@ -4,7 +4,9 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { timingSafeEqual } from 'crypto';
+import { MongoSupportInboxMemberRecordsAdapter } from './support-inbox-member-records.mongo.adapter';
 import { SupportInboxService } from './support-inbox.service';
+import { MongoSupportInboxStoreAdapter } from './support-inbox-store.mongo.adapter';
 
 // `sharedSecretMatches` (common/shared-secret-token.ts) imports `crypto`.
 jest.mock('crypto', () => {
@@ -25,14 +27,16 @@ describe('SupportInboxService.facebookVerifyChallenge (#5899 review I2)', () => 
   function service(): SupportInboxService {
     return new SupportInboxService(
       {} as never,
+      new MongoSupportInboxMemberRecordsAdapter(
+        {} as never,
+        undefined as never,
+        {} as never,
+      ),
       {} as never,
       {} as never,
       {} as never,
       {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
+      new MongoSupportInboxStoreAdapter({} as never, {} as never),
     );
   }
 

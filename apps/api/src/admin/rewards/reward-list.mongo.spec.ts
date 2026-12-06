@@ -10,6 +10,7 @@ import {
   ConversionSchema,
 } from 'src/withdraw/schemas/conversion.schema';
 import { signedWalletAdjustment } from 'src/withdraw/withdraw-wallet-ledger';
+import { MongoAdminActivityAdapter } from '../activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -146,7 +147,9 @@ describeLocalMongo(
         adjustmentModel as never,
         conversionModel as never,
         connection as never,
-        new AdminActivityService(activityModel as never),
+        new AdminActivityService(
+          new MongoAdminActivityAdapter(activityModel as never),
+        ),
         scheduledModel as never,
         refusalModel as never,
         releaseModel as never,
@@ -338,7 +341,9 @@ describeLocalMongo(
           userModel: userModel as never,
           walletAdjustmentModel: adjustmentModel as never,
           connection,
-          adminActivity: new AdminActivityService(activityModel as never),
+          adminActivity: new AdminActivityService(
+            new MongoAdminActivityAdapter(activityModel as never),
+          ),
         },
         {
           userId: a,

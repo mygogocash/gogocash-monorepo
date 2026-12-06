@@ -1,0 +1,33 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/brand/00000000000000000000000a/countries",
+    "body": {
+      "countries": [
+        "ZZ"
+      ]
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "162",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a2-oLvT8xEqhvMit8h+gIpZYUDdAv8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Pick a country as an ISO-2 code, e.g. TH.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/brand/00000000000000000000000a/countries"
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": []
+  }
+}

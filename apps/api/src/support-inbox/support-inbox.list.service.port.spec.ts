@@ -15,8 +15,11 @@ import type {
   SupportInboxPageThread,
   SupportInboxUsername,
 } from './support-inbox-list.port';
+import { MongoSupportInboxMemberRecordsAdapter } from './support-inbox-member-records.mongo.adapter';
 import { SupportInboxService } from './support-inbox.service';
 import { encodeSupportCursor } from './support-paging';
+import { MongoSupportInboxStoreAdapter } from './support-inbox-store.mongo.adapter';
+import { MongoSupportInboxMemberAdapter } from './support-inbox-member.mongo.adapter';
 
 /**
  * #6468 Part 7a: `SupportInboxService`'s inbox list on a STUB port, so CI
@@ -150,15 +153,20 @@ function world(answers: Answers = {}) {
     ),
   };
   const service = new SupportInboxService(
-    refusingModel('threads') as never,
-    refusingModel('messages') as never,
-    refusingModel('users') as never,
-    refusingModel('conversions') as never,
-    refusingModel('missingOrders') as never,
+    new MongoSupportInboxMemberAdapter(refusingModel('users') as never),
+    new MongoSupportInboxMemberRecordsAdapter(
+      refusingModel('missingOrders') as never,
+      undefined as never,
+      refusingModel('conversions') as never,
+    ),
     refusingModel('lineAck') as never,
     port as never,
     refusingModel('threadPort') as never,
     refusingModel('sendPort') as never,
+    new MongoSupportInboxStoreAdapter(
+      refusingModel('threads') as never,
+      refusingModel('messages') as never,
+    ),
   );
   return { service, calls, port };
 }

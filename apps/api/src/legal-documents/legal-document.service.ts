@@ -8,9 +8,8 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { createHash } from 'node:crypto';
-import { Connection, Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 import {
   parseIso2,
   type AdminV2LegalDocumentDefinition,
@@ -24,7 +23,6 @@ import {
   TransactionPort,
   type TransactionToken,
 } from 'src/data-access/transaction.port';
-import { User } from 'src/user/schemas/user.schema';
 import { UserReadPort } from 'src/user/user-read.port';
 import { LegalDocumentsPort } from './legal-documents.port';
 import {
@@ -46,7 +44,6 @@ import type {
 } from './dto/legal-document.dto';
 import {
   legalAvailabilityReadiness,
-  PUBLIC_STATUSES,
   type LegalAvailabilityRecord,
 } from './legal-availability-readiness';
 import { DEFAULT_MARKET, type Market } from 'src/utils/market';
@@ -55,10 +52,7 @@ import {
   legalMarketForSlug,
   type LegalLocale,
 } from './legal-locales';
-import { LegalDocument } from './schemas/legal-document.schema';
-import { LegalDocumentRevision } from './schemas/legal-document-revision.schema';
-import { TermsAcceptance } from './schemas/terms-acceptance.schema';
-import { TermsDecision } from './schemas/terms-decision.schema';
+import type { LegalDocumentRevision } from './schemas/legal-document-revision.schema';
 
 const LEGAL_VERSION_PATTERN = /^\d+\.\d+(?:\.\d+)?$/;
 const LEGAL_VERSION_MAX_LENGTH = 32;
@@ -302,16 +296,6 @@ const userReadWhenOmitted: UserReadPort = new Proxy({} as UserReadPort, {
 @Injectable()
 export class LegalDocumentService {
   constructor(
-    @InjectModel(LegalDocument.name)
-    private readonly documentModel: Model<LegalDocument>,
-    @InjectModel(LegalDocumentRevision.name)
-    private readonly revisionModel: Model<LegalDocumentRevision>,
-    @InjectModel(TermsAcceptance.name)
-    private readonly acceptanceModel: Model<TermsAcceptance>,
-    @InjectModel(TermsDecision.name)
-    private readonly decisionModel: Model<TermsDecision>,
-    @InjectModel(User.name) private readonly userModel: Model<User>,
-    @InjectConnection() private readonly connection: Connection,
     private readonly activity: AdminActivityService,
     @Inject(UserReadPort)
     private readonly users: UserReadPort = userReadWhenOmitted,
@@ -848,52 +832,41 @@ export class LegalDocumentService {
     const current = await this.currentTermsTarget();
     this.assertCurrentTermsDecision(current, dto);
     const now = new Date();
-    const session = await this.connection.startSession();
-    try {
-      await session.withTransaction(async () => {
-        const user = await this.userModel.findByIdAndUpdate(
-          userId,
-          {
-            $set: {
-              terms_version_accepted: current.version,
-              terms_content_sha256_accepted: current.contentSha256,
-              terms_accepted_at: now,
-            },
-          },
-          { returnDocument: 'after', session, runValidators: true },
-        );
-        if (!user) throw new NotFoundException('User not found');
-        await this.acceptanceModel.updateOne(
-          {
-            user_id: new Types.ObjectId(userId),
-            version: current.version,
-            content_sha256: current.contentSha256,
-          },
-          {
-            $setOnInsert: {
-              accepted_at: now,
-              source: 'reauthenticated_acceptance',
-            },
-          },
-          { upsert: true, session },
-        );
-        await this.decisionModel.create(
-          [
-            {
-              user_id: new Types.ObjectId(userId),
-              version: current.version,
-              content_sha256: current.contentSha256,
-              decision: 'accepted',
-              decided_at: now,
-              source: 'reauthentication_notice',
-            },
-          ],
-          { session },
-        );
-      });
-    } finally {
-      await session.endSession();
-    }
+    // The member update, the acceptance evidence and the decision commit
+    // together; a missing member aborts before the evidence is written.
+    await this.inTransaction(async (tx) => {
+      const found = await this.legalPort().markMemberTermsAccepted(
+        userId,
+        {
+          version: current.version,
+          content_sha256: current.contentSha256,
+          accepted_at: now,
+        },
+        tx,
+      );
+      if (!found) throw new NotFoundException('User not found');
+      await this.legalPort().recordTermsAcceptance(
+        {
+          user_id: userId,
+          version: current.version,
+          content_sha256: current.contentSha256,
+          accepted_at: now,
+          source: 'reauthenticated_acceptance',
+        },
+        tx,
+      );
+      await this.legalPort().appendTermsDecision(
+        {
+          user_id: userId,
+          version: current.version,
+          content_sha256: current.contentSha256,
+          decision: 'accepted',
+          decided_at: now,
+          source: 'reauthentication_notice',
+        },
+        tx,
+      );
+    });
     return this.acceptanceStatus(userId);
   }
 
@@ -904,16 +877,18 @@ export class LegalDocumentService {
     this.assertCurrentTermsDecision(current, dto);
     const user = await this.users.existsById(userId);
     if (!user) throw new NotFoundException('User not found');
-    await this.decisionModel.create([
+    // A decline is appended on its own, outside any transaction.
+    await this.legalPort().appendTermsDecision(
       {
-        user_id: new Types.ObjectId(userId),
+        user_id: userId,
         version: current.version,
         content_sha256: current.contentSha256,
         decision: 'not_now',
         decided_at: new Date(),
         source: 'reauthentication_notice',
       },
-    ]);
+      null,
+    );
     return { recorded: true as const };
   }
 
@@ -935,20 +910,11 @@ export class LegalDocumentService {
   }
 
   private async findCurrentRow(slug: string, now: Date) {
-    return this.revisionModel
-      .findOne({
-        slug,
-        publication_status: { $in: PUBLIC_STATUSES },
-        effective_at: { $lte: now },
-      })
-      .sort({ effective_at: -1, _id: -1 })
-      .lean();
+    return this.legalPort().findCurrentPublicRevision(slug, now);
   }
 
   private async assertActiveDefinition(slug: string) {
-    const doc = await this.documentModel
-      .findOne({ slug, archived_at: null })
-      .lean();
+    const doc = await this.legalPort().findActiveDefinition(slug);
     if (!doc) throw new NotFoundException('Legal document not found');
     return doc;
   }

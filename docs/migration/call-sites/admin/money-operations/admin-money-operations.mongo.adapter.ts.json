@@ -1,0 +1,30 @@
+{
+  "file": "admin/money-operations/admin-money-operations.mongo.adapter.ts",
+  "module": "admin/money-operations",
+  "calls": 17,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "AdminMoneyOperation",
+      "calls": 7,
+      "passingSession": 0
+    },
+    {
+      "model": "Conversion",
+      "calls": 7,
+      "passingSession": 0
+    },
+    {
+      "model": "AdminMoneyOperationPreview",
+      "calls": 2,
+      "passingSession": 0
+    },
+    {
+      "model": "MissionOrder",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

@@ -109,9 +109,7 @@ describe('OfferService brand coupon edit, country scope (#5603)', () => {
         return chain;
       }),
     };
-    const positional = Array.from({ length: 23 }, () => ({}) as never);
-    positional[0] = offers as never;
-    positional[5] = coupons as never;
+    const positional = Array.from({ length: 6 }, () => ({}) as never);
     const service = new (
       OfferService as unknown as new (...args: never[]) => OfferService
     )(...positional);

@@ -1,0 +1,49 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/request-manual",
+    "headers": {
+      "idempotency-key": "recorded-key-spent"
+    },
+    "body": {
+      "address": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+      "currency": "USDT",
+      "amount": 11
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "168",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a8-2StgyXr13z9cFca6s5WoIJVW6Ug\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This Idempotency-Key is already bound to a different withdrawal.",
+      "timestamp": "2099-11-15T06:42:00.000Z",
+      "path": "/withdraw/request-manual"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64053a000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"idempotency_key\":{\"$eq\":\"recorded-key-spent\",\"$type\":\"string\"},\"user_id\":{\"$oid\":\"64053a000000000000000001\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/request-manual -> 409: This Idempotency-Key is already bound to a different withdrawal.",
+          "ConflictException: This Idempotency-Key is already bound to a different withdrawal."
+        ]
+      }
+    ],
+    "balanceGate": [],
+    "receipts": [],
+    "outside": []
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/conversion-all/export?market=LA"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "211",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d3-y6DMAbyA1S/ovDLb5t9nN0vE2VQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "More than 10000 conversions match this export. Narrow the filters, then export again.",
+      "timestamp": "2026-11-15T15:15:00.000Z",
+      "path": "/admin/conversion-all/export?market=[redacted]"
+    }
+  },
+  "effects": {
+    "wire": [
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"market\":\"LA\"}},{\"$count\":\"total\"}],\"cursor\":{}}"
+    ],
+    "ordered": "not kept: a read route starts its reads together",
+    "rows": {},
+    "activity": [],
+    "media": [],
+    "outside": [],
+    "fx": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/conversion-all/export?market=[redacted] -> 400: More than 10000 conversions match this export. Narrow the filters, then export again.",
+          "BadRequestException: More than 10000 conversions match this export. Narrow the filters, then export again."
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

@@ -7,17 +7,12 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
-import { Model } from 'mongoose';
 import { CustomerEntitlementService } from './customer-entitlement.service';
 import { GoGoPassBillingLedgerService } from './gogopass-billing-ledger.service';
 import { GoGoPassIndexReadinessService } from './gogopass-index-readiness.service';
 import { parseRevenueCatWebhookEvent } from './revenuecat-webhook-event';
-import {
-  RevenueCatWebhookInbox,
-  type RevenueCatWebhookInboxDocument,
-} from './schemas/revenuecat-webhook-inbox.schema';
+import { RevenueCatWebhookInboxPort } from './revenuecat-webhook-inbox.port';
 import {
   RevenueCatWebhookSignatureError,
   verifyRevenueCatWebhookSignature,
@@ -45,8 +40,8 @@ export class RevenueCatWebhookService {
   private readonly logger = new Logger(RevenueCatWebhookService.name);
 
   constructor(
-    @InjectModel(RevenueCatWebhookInbox.name)
-    private readonly inboxModel: Model<RevenueCatWebhookInbox>,
+    /** #6404 Part 5: the inbox, through its data-access port. */
+    private readonly inbox: RevenueCatWebhookInboxPort,
     private readonly entitlements: CustomerEntitlementService,
     @Inject(REVENUECAT_OPTIONS)
     private readonly options: RevenueCatOptions,
@@ -101,9 +96,7 @@ export class RevenueCatWebhookService {
 
     const event = parseRevenueCatWebhookEvent(input.payload);
     const bodyHash = createHash('sha256').update(input.rawBody).digest('hex');
-    let existing = (await this.inboxModel
-      .findOne({ event_id: event.eventId })
-      .exec()) as RevenueCatWebhookInboxDocument | null;
+    let existing = await this.inbox.findEvent(event.eventId);
     if (existing) {
       if (existing.body_sha256 !== bodyHash) {
         throw new ConflictException(
@@ -118,18 +111,13 @@ export class RevenueCatWebhookService {
         };
       }
     } else {
-      try {
-        existing = (await this.inboxModel.create({
-          body_sha256: bodyHash,
-          event_id: event.eventId,
-          event_type: event.eventType,
-          status: 'received',
-        })) as RevenueCatWebhookInboxDocument;
-      } catch (error) {
-        if ((error as { code?: number })?.code !== 11000) throw error;
-        existing = (await this.inboxModel
-          .findOne({ event_id: event.eventId })
-          .exec()) as RevenueCatWebhookInboxDocument | null;
+      const inserted = await this.inbox.insertReceived({
+        body_sha256: bodyHash,
+        event_id: event.eventId,
+        event_type: event.eventType,
+      });
+      if (inserted === 'duplicate') {
+        existing = await this.inbox.findEvent(event.eventId);
         if (!existing || existing.body_sha256 !== bodyHash) {
           throw new ConflictException(
             'Membership webhook event id was reused with different content.',
@@ -140,37 +128,14 @@ export class RevenueCatWebhookService {
 
     const now = input.now ?? new Date();
     const processingLeaseId = randomUUID();
-    const claimed = (await this.inboxModel
-      .findOneAndUpdate(
-        {
-          event_id: event.eventId,
-          $or: [
-            { status: { $in: ['received', 'failed'] } },
-            {
-              processing_expires_at: { $lte: now },
-              status: 'processing',
-            },
-          ],
-        },
-        {
-          $set: {
-            processing_expires_at: new Date(
-              now.getTime() + WEBHOOK_PROCESSING_LEASE_MS,
-            ),
-            processing_lease_id: processingLeaseId,
-            processing_started_at: now,
-            status: 'processing',
-          },
-          $unset: { failure_code: '', processed_at: '' },
-        },
-        { returnDocument: 'after', runValidators: true },
-      )
-      .lean()
-      .exec()) as RevenueCatWebhookInboxDocument | null;
+    const claimed = await this.inbox.claim({
+      eventId: event.eventId,
+      leaseId: processingLeaseId,
+      now,
+      expiresAt: new Date(now.getTime() + WEBHOOK_PROCESSING_LEASE_MS),
+    });
     if (!claimed) {
-      const current = (await this.inboxModel
-        .findOne({ event_id: event.eventId })
-        .exec()) as RevenueCatWebhookInboxDocument | null;
+      const current = await this.inbox.findEvent(event.eventId);
       if (current && current.body_sha256 !== bodyHash) {
         throw new ConflictException(
           'Membership webhook event id was reused with different content.',
@@ -196,24 +161,12 @@ export class RevenueCatWebhookService {
       );
       inboxStatus = statuses.length > 0 ? 'processed' : 'unmatched';
       if (ledgerRecorded) {
-        await this.inboxModel
-          .updateOne(
-            {
-              event_id: event.eventId,
-              processing_lease_id: processingLeaseId,
-              status: 'processing',
-            },
-            {
-              $set: { processed_at: now, status: inboxStatus },
-              $unset: {
-                failure_code: '',
-                processing_expires_at: '',
-                processing_lease_id: '',
-                processing_started_at: '',
-              },
-            },
-          )
-          .exec();
+        await this.inbox.settle({
+          eventId: event.eventId,
+          leaseId: processingLeaseId,
+          status: inboxStatus,
+          processedAt: now,
+        });
       }
     } catch (error) {
       await this.markFailed(
@@ -246,23 +199,11 @@ export class RevenueCatWebhookService {
     processingLeaseId: string,
     code: string,
   ): Promise<void> {
-    await this.inboxModel
-      .updateOne(
-        {
-          event_id: eventId,
-          processing_lease_id: processingLeaseId,
-          status: 'processing',
-        },
-        {
-          $set: { failure_code: code, status: 'failed' },
-          $unset: {
-            processing_expires_at: '',
-            processing_lease_id: '',
-            processing_started_at: '',
-          },
-        },
-      )
-      .exec();
+    await this.inbox.settleFailed({
+      eventId,
+      leaseId: processingLeaseId,
+      failureCode: code,
+    });
   }
 
   /**

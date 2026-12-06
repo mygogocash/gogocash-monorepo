@@ -1,0 +1,21 @@
+{
+  "call": {
+    "method": "leaderboard",
+    "quest": "6403a5010000000000000001",
+    "mode": "shadow"
+  },
+  "output": {
+    "thrown": {
+      "name": "Error",
+      "message": "Quest provisional score projection is not readable."
+    }
+  },
+  "effects": {
+    "commands": [],
+    "logs": [],
+    "jobs": [],
+    "states": [],
+    "events": [],
+    "projections": []
+  }
+}

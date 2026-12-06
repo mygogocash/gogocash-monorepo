@@ -3,6 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import { Types } from 'mongoose';
 
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { MemberGuardAccountsModule } from 'src/auth/member-guard-accounts.module';
 import envConfig from 'src/config/env.config';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 import { optionalLocalMongoUri } from 'src/test-support/local-mongo-uri';
@@ -207,7 +208,7 @@ describeLocalMongo('push device routes, recorded responses (#6400)', () => {
     throw new Error('the app is not started');
   };
   const { replay, connection } = useRecordedApp('push-device', baseMongoUri!, {
-    modules: [PushDeviceRecordedModule],
+    modules: [MemberGuardAccountsModule, PushDeviceRecordedModule],
     guards: [FirebaseAuthGuard, TermsAcceptanceGuard],
     user: caller,
     env: {

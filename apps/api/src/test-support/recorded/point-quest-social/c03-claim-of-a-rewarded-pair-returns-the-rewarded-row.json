@@ -1,0 +1,186 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/point/quest-social/facebook/like"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "361",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"169-OQ7gZYrCWcoGr36RiF5sfMZWTlc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "64035e000000000000000302",
+      "user_id": "64035e000000000000000201",
+      "quest_id": "64035e000000000000000101",
+      "reward_status": true,
+      "type": "facebook",
+      "action": "like",
+      "legacy_payout_key": "legacy:quest:64035e000000000000000101:social:facebook:like:user:64035e000000000000000201",
+      "createdAt": "2026-11-10T03:00:00.000Z",
+      "updatedAt": "2026-11-15T05:00:00.000Z",
+      "__v": 0
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "$and": [
+            {
+              "quest_type": {
+                "$in": [
+                  "ggq",
+                  null
+                ]
+              },
+              "publication_status": {
+                "$ne": "draft"
+              },
+              "status": {
+                "$ne": "close"
+              },
+              "$and": [
+                {
+                  "$or": [
+                    {
+                      "start_date": {
+                        "$exists": false
+                      }
+                    },
+                    {
+                      "start_date": null
+                    },
+                    {
+                      "start_date": {
+                        "$lte": {
+                          "$date": "2026-11-15T05:00:00.000Z"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "$or": [
+                    {
+                      "end_date": {
+                        "$exists": false
+                      }
+                    },
+                    {
+                      "end_date": null
+                    },
+                    {
+                      "end_date": {
+                        "$gte": {
+                          "$date": "2026-11-15T05:00:00.000Z"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "$or": [
+                {
+                  "reward_model": {
+                    "$exists": false
+                  }
+                },
+                {
+                  "reward_model": "legacy_v1"
+                }
+              ]
+            }
+          ],
+          "legacy_payout_reconciliation_status": "ready",
+          "legacy_payout_reconciliation_version": 1
+        },
+        "limit": 1,
+        "sort": [
+          [
+            "start_date",
+            -1
+          ],
+          [
+            "_id",
+            -1
+          ]
+        ],
+        "projection": null,
+        "inTransaction": false
+      },
+      {
+        "op": "findAndModify",
+        "collection": "socialrewards",
+        "filter": {
+          "legacy_payout_key": "legacy:quest:64035e000000000000000101:social:facebook:like:user:64035e000000000000000201"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "user_id": {
+              "$oid": "64035e000000000000000201"
+            },
+            "quest_id": {
+              "$oid": "64035e000000000000000101"
+            },
+            "reward_status": false,
+            "type": "facebook",
+            "action": "like",
+            "legacy_payout_key": "legacy:quest:64035e000000000000000101:social:facebook:like:user:64035e000000000000000201",
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          }
+        },
+        "upsert": true,
+        "new": true,
+        "fields": null,
+        "sort": null,
+        "inTransaction": false
+      }
+    ],
+    "socialrewards": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "64035e000000000000000302"
+          },
+          "action": "like",
+          "createdAt": {
+            "$date": "2026-11-10T03:00:00.000Z"
+          },
+          "legacy_payout_key": "legacy:quest:64035e000000000000000101:social:facebook:like:user:64035e000000000000000201",
+          "quest_id": {
+            "$oid": "64035e000000000000000101"
+          },
+          "reward_status": true,
+          "type": "facebook",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "user_id": {
+            "$oid": "64035e000000000000000201"
+          }
+        }
+      }
+    ],
+    "points": [],
+    "AnalyticsService.capture": [],
+    "QuestProvisionalScoreService.refreshPointDerivedProjection": [],
+    "warnings": [],
+    "errors": []
+  }
+}

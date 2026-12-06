@@ -1,0 +1,56 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/commerce/orders"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "145",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"91-63atSK5VNo2gGlfUzGl93tbsKb4\"",
+      "x-powered-by": "Express"
+    },
+    "body": [
+      {
+        "_id": "000000000000000000646441",
+        "order_number": "GGC-RECORDING-1",
+        "status": "paid",
+        "payment_status": "paid",
+        "total_amount": 240,
+        "currency": "THB"
+      }
+    ]
+  },
+  "effects": {
+    "activity": [],
+    "banners": [],
+    "brands": [],
+    "products": [],
+    "carts": [],
+    "orders": [],
+    "attempts": [],
+    "reservations": [],
+    "checkouts": [],
+    "webhooks": [],
+    "uploads": [],
+    "commands": [
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "commerce_orders",
+        "filter": {
+          "user_id": "000000000000000000646431"
+        },
+        "sort": [
+          [
+            "createdAt",
+            -1
+          ]
+        ],
+        "limit": 50
+      }
+    ]
+  }
+}

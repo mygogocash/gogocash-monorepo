@@ -1,0 +1,65 @@
+{
+  "call": {
+    "fn": "findBackup",
+    "primary": {
+      "source": "involve",
+      "offer_id": 7101,
+      "merchant_id": 71010,
+      "deeplink": ""
+    },
+    "maxTimeMs": 800,
+    "store": "failing view"
+  },
+  "output": {
+    "ok": true,
+    "value": null
+  },
+  "effects": {
+    "logs": [
+      {
+        "level": "warn",
+        "message": "Backup partner lookup failed (offer_id=7101, source=involve): Failed to optimize pipeline :: caused by :: can't $divide by zero"
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers_failing",
+        "filter": {
+          "$or": [
+            {
+              "source": "involve"
+            },
+            {
+              "source": {
+                "$exists": false
+              }
+            }
+          ],
+          "offer_id": 7101,
+          "merchant_id": 71010
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "brand_id": 1,
+          "source": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "is_global": 1,
+          "tracking_link": 1,
+          "provider_offer_id": 1
+        },
+        "sortKeys": null,
+        "maxTimeMS": 800
+      }
+    ],
+    "offerChanges": [],
+    "providerCalls": [],
+    "probeCalls": [],
+    "rulesCalls": [],
+    "activityCalls": [],
+    "alertCalls": []
+  }
+}

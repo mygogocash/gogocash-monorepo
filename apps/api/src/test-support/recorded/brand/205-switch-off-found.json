@@ -1,0 +1,214 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/brand/000000000000000000000003/switch",
+    "body": {
+      "on": false,
+      "reason": "Paused for the recording"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "192",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c0-KbpvS9l7GH0SSE8oHBtEbWbQ2G4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "id": "000000000000000000000003",
+      "on": false,
+      "programs": 3,
+      "switched_off": {
+        "reason": "Paused for the recording",
+        "by": "recorder@example.invalid",
+        "at": "2026-11-15T05:00:00.000Z",
+        "program_count": 3
+      }
+    }
+  },
+  "effects": {
+    "brands": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "000000000000000000000003"
+          },
+          "brand_name": "10 Alpha",
+          "brand_slug": "alpha-shop",
+          "default_country": "Thailand",
+          "is_global": false,
+          "disabled": true,
+          "route_mode": "legacy",
+          "categories": [],
+          "description": "",
+          "createdAt": {
+            "$date": "2026-11-15T05:01:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "former_slugs": [
+            "alpha-old"
+          ],
+          "countries": [
+            "TH"
+          ],
+          "switched_off": {
+            "reason": "Paused for the recording",
+            "by_id": "recorder-admin",
+            "by": "recorder@example.invalid",
+            "at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "offer_ids": [
+              {
+                "$oid": "000000000000000000000066"
+              },
+              {
+                "$oid": "000000000000000000000067"
+              },
+              {
+                "$oid": "000000000000000000000072"
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "offers": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "000000000000000000000066"
+          },
+          "brand_id": {
+            "$oid": "000000000000000000000003"
+          },
+          "offer_id": 102,
+          "merchant_id": 700102,
+          "offer_name": "90 Alpha Vietnam",
+          "offer_name_display": "90 Alpha Vietnam",
+          "partner_display_name": "90 Alpha Vietnam",
+          "source": "manual",
+          "status": "approved",
+          "disabled": true,
+          "partner_availability": "available",
+          "cashback_allowed": true,
+          "countries": "Vietnam",
+          "countries_iso": [
+            "VN"
+          ],
+          "currency": "THB",
+          "tracking_link": "https://shop.example/tracked",
+          "sync_mode": "manual",
+          "createdAt": {
+            "$date": "2026-11-15T05:02:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "000000000000000000000067"
+          },
+          "brand_id": {
+            "$oid": "000000000000000000000003"
+          },
+          "offer_id": 103,
+          "merchant_id": 700103,
+          "offer_name": "10 Alpha Thailand",
+          "offer_name_display": "10 Alpha Thailand",
+          "partner_display_name": "10 Alpha Thailand",
+          "source": "manual",
+          "status": "approved",
+          "disabled": true,
+          "partner_availability": "available",
+          "cashback_allowed": true,
+          "countries": "Thailand",
+          "countries_iso": [
+            "TH"
+          ],
+          "currency": "THB",
+          "tracking_link": "https://shop.example/tracked",
+          "sync_mode": "manual",
+          "createdAt": {
+            "$date": "2026-11-15T05:02:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "000000000000000000000072"
+          },
+          "offer_id": 114,
+          "merchant_id": 700114,
+          "offer_name": "000 Linked Decoy",
+          "offer_name_display": "000 Linked Decoy",
+          "partner_display_name": "000 Linked Decoy",
+          "source": "involve",
+          "status": "pending_review",
+          "disabled": true,
+          "partner_availability": "available",
+          "cashback_allowed": true,
+          "countries": "Thailand",
+          "countries_iso": [
+            "TH"
+          ],
+          "currency": "THB",
+          "tracking_link": "https://shop.example/tracked",
+          "sync_mode": "managed",
+          "createdAt": {
+            "$date": "2026-11-15T05:02:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "brand_id": {
+            "$oid": "000000000000000000000003"
+          }
+        }
+      }
+    ],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500604060401000001"
+          },
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "brand.switched_off",
+          "entity_type": "brand",
+          "entity_id": "000000000000000000000003",
+          "summary": "Switched the brand off: Paused for the recording",
+          "metadata": {
+            "market": "TH",
+            "scope_kind": "hq",
+            "brand_name": "10 Alpha",
+            "reason": "Paused for the recording",
+            "program_count": 3
+          }
+        }
+      }
+    ]
+  }
+}

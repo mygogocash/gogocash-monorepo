@@ -3,6 +3,12 @@ import { MongoInvolveStorageIndexAdapter } from './involve-storage-index.mongo.a
 import { MongoInvolveClickWriteAdapter } from './involve-click-write.mongo.adapter';
 import { MongoInvolveReadAdapter } from './involve-read.mongo.adapter';
 import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
+import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
+import { MongoInvolveMintReservationAdapter } from './involve-mint-reservation.mongo.adapter';
+import { MongoInvolveCatalogueSyncAdapter } from './involve-catalogue-sync.mongo.adapter';
+import { runOnSession } from './testing/run-on-session';
+import type { TransactionToken } from 'src/data-access/transaction.port';
+import { offerHopPersistPort } from './involve-tracking-liveness.mongo.adapter';
 
 /**
  * #5438 (founder decision C, 4 Nov 2026) on the Involve catalogue sync, the
@@ -107,17 +113,10 @@ function setup(
       ({ legacy }: { legacy: () => unknown; enforced: () => unknown }) =>
         legacy(),
     ),
-    withIntegrityMutation: jest.fn(),
+    withIntegrityMutationWithTx: jest.fn(),
   };
   const service = new InvolveService(
     { get: jest.fn(), set: jest.fn() } as never,
-    offerModel as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
     categoryIntegrity as never,
     new MongoInvolveStorageIndexAdapter(offerModel as never, {} as never),
     new MongoInvolveReadAdapter(
@@ -133,10 +132,13 @@ function setup(
       {} as never,
       {} as never,
     ),
+    new MongoAffiliateCatalogueAdapter(offerModel as never, {} as never),
+    new MongoInvolveMintReservationAdapter({} as never),
+    new MongoInvolveCatalogueSyncAdapter(offerModel as never, {} as never),
+    offerHopPersistPort(offerModel as never),
     opsAlerts as never,
     undefined,
     adminActivity as never,
-    undefined,
   );
   jest
     .spyOn(service, 'getOfferAll')
@@ -315,8 +317,9 @@ describe('Involve catalogue sync and a capped program’s currency (#5438)', () 
       categoryIntegrity.withNormalWrite.mockImplementation(
         ({ enforced }: { enforced: () => unknown }) => enforced(),
       );
-      categoryIntegrity.withIntegrityMutation.mockImplementation(
-        (writer: (session: unknown) => Promise<unknown>) => writer(session),
+      categoryIntegrity.withIntegrityMutationWithTx.mockImplementation(
+        (run: (tx: TransactionToken) => Promise<unknown>) =>
+          runOnSession(session, run),
       );
 
       await service.findAll();
@@ -428,11 +431,11 @@ describe('Involve catalogue sync and a capped program’s currency (#5438)', () 
         ({ enforced }: { enforced: () => unknown }) => enforced(),
       );
       const inside: number[] = [];
-      categoryIntegrity.withIntegrityMutation.mockImplementation(
-        async (writer: (session: unknown) => Promise<unknown>) => {
-          await writer({ id: 'attempt-1' });
+      categoryIntegrity.withIntegrityMutationWithTx.mockImplementation(
+        async (run: (tx: TransactionToken) => Promise<unknown>) => {
+          await runOnSession({ id: 'attempt-1' }, run);
           inside.push(entries(adminActivity, HELD).length);
-          return writer({ id: 'attempt-2' });
+          return runOnSession({ id: 'attempt-2' }, run);
         },
       );
 
@@ -453,9 +456,9 @@ describe('Involve catalogue sync and a capped program’s currency (#5438)', () 
       categoryIntegrity.withNormalWrite.mockImplementation(
         ({ enforced }: { enforced: () => unknown }) => enforced(),
       );
-      categoryIntegrity.withIntegrityMutation.mockImplementation(
-        async (writer: (session: unknown) => Promise<unknown>) => {
-          await writer({ id: 'attempt-1' });
+      categoryIntegrity.withIntegrityMutationWithTx.mockImplementation(
+        async (run: (tx: TransactionToken) => Promise<unknown>) => {
+          await runOnSession({ id: 'attempt-1' }, run);
           throw new Error('Transaction aborted: nothing was saved');
         },
       );
@@ -493,9 +496,9 @@ describe('Involve catalogue sync and a capped program’s currency (#5438)', () 
       categoryIntegrity.withNormalWrite.mockImplementation(
         ({ enforced }: { enforced: () => unknown }) => enforced(),
       );
-      categoryIntegrity.withIntegrityMutation.mockImplementation(
-        (writer: (session: unknown) => Promise<unknown>) =>
-          writer({ id: 'delta-session' }),
+      categoryIntegrity.withIntegrityMutationWithTx.mockImplementation(
+        (run: (tx: TransactionToken) => Promise<unknown>) =>
+          runOnSession({ id: 'delta-session' }, run),
       );
 
       await service.syncRecentlyUpdatedOffers();

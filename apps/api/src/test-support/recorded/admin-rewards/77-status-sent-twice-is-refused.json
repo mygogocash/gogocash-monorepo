@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/rewards?status=scheduled&status=all"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "225",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e1-gLWCR+wHaiwDGc6jDDWClmgp/Ow\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "status must be one of the following values: given, scheduled, cancelled, not_given, failed, all",
+      "timestamp": "2099-11-15T06:17:00.000Z",
+      "path": "/admin/rewards?status=[redacted]&status=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/rewards?status=[redacted]&status=[redacted] -> 400: status must be one of the following values: given, scheduled, cancelled, not_given, failed, all",
+          "BadRequestException: status must be one of the following values: given, scheduled, cancelled, not_given, failed, all"
+        ]
+      }
+    ]
+  }
+}

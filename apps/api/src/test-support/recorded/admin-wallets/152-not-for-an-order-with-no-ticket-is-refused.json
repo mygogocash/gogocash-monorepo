@@ -1,0 +1,48 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/wallets/640511000000000000000001/adjust",
+    "headers": {
+      "idempotency-key": "step-key-0001"
+    },
+    "body": {
+      "type": "credit",
+      "amount": 20,
+      "currency": "THB",
+      "reason": "Synthetic reason the admin typed",
+      "reward_kind": "compensation",
+      "not_for_order": true
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "226",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e2-DqoQ9jGYhfd4CinWUCv00MTJTdo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "A compensation not for an order must name its support ticket in the reference. Nothing was credited.",
+      "timestamp": "2099-11-15T07:32:00.000Z",
+      "path": "/admin/wallets/640511000000000000000001/adjust"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "balance_reads": [],
+    "commands": [],
+    "payout_records": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/wallets/640511000000000000000001/adjust -> 400: A compensation not for an order must name its support ticket in the reference. Nothing was credited.",
+          "BadRequestException: A compensation not for an order must name its support ticket in the reference. Nothing was credited."
+        ]
+      }
+    ]
+  }
+}

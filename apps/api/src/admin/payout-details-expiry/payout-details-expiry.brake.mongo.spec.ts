@@ -22,6 +22,7 @@ import {
 } from 'src/withdraw/schemas/withdraw-fee-coupon-redemption.schema';
 import { Withdraw, WithdrawSchema } from 'src/withdraw/schemas/withdraw.schema';
 
+import { MongoAdminActivityAdapter } from '../activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -287,7 +288,7 @@ suite('payout details expiry under the withdrawal brake (#6758)', () => {
       couponModel,
       userModel,
       connection,
-      new AdminActivityService(activityModel),
+      new AdminActivityService(new MongoAdminActivityAdapter(activityModel)),
       notifications as unknown as NotificationService,
       opsAlerts as unknown as OpsAlertService,
     );

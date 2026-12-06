@@ -16,9 +16,11 @@ import { MongoMemberActivityAdapter } from 'src/admin/member-activity/member-act
 import { MemberActivityService } from 'src/admin/member-activity/member-activity.service';
 import { MongoMemberSummaryAdapter } from 'src/admin/member-summary/member-summary.mongo.adapter';
 import { MemberSummaryService } from 'src/admin/member-summary/member-summary.service';
+import { MongoAdminMyCashbackClaimAdapter } from 'src/admin/mycashback-claim/admin-mycashback-claim.mongo.adapter';
 import { AdminMyCashbackClaimService } from 'src/admin/mycashback-claim/admin-mycashback-claim.service';
 import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
 import { LegalDocumentService } from 'src/legal-documents/legal-document.service';
+import { MongoLegalDocumentsAdapter } from 'src/legal-documents/legal-documents.mongo.adapter';
 import { TRACKED_PENDING_POLICY } from 'src/quest-provisional-score/quest-provisional-score.policy';
 import { QuestProvisionalScoreService } from 'src/quest-provisional-score/quest-provisional-score.service';
 import {
@@ -327,16 +329,17 @@ describeLocalMongo(
     }
 
     function legal(users: Model<User>) {
+      // The same stand-ins, behind the real legal adapter (#6396 Part 8).
       return new LegalDocumentService(
         {} as never,
-        { findOne: () => chain(TERMS) } as never,
-        {} as never,
-        { create: async () => [] } as never,
-        users,
-        {} as never,
-        {} as never,
         new MongoUserReadAdapter(users as never),
-        { findCurrentTerms: async () => TERMS } as never,
+        new MongoLegalDocumentsAdapter(
+          {} as never,
+          { findOne: () => chain(TERMS) } as never,
+          users as never,
+          {} as never,
+          { create: async () => [] } as never,
+        ),
       );
     }
 
@@ -422,9 +425,9 @@ describeLocalMongo(
 
     function claims(users: Model<User>) {
       return new AdminMyCashbackClaimService(
-        {} as never,
-        users,
-        { find: () => chain([]) } as never,
+        new MongoAdminMyCashbackClaimAdapter({} as never, users, {
+          find: () => chain([]),
+        } as never),
         {} as never,
         {} as never,
         {} as never,

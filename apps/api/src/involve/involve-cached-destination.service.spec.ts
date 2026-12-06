@@ -20,6 +20,10 @@ import type { InvolveStorageIndexPort } from './involve-storage-index.port';
 import { MongoInvolveClickWriteAdapter } from './involve-click-write.mongo.adapter';
 import { InvolveService } from './involve.service';
 import { AFFILIATE_MINT_RESERVATION_COLLECTION } from './schemas/affiliate-mint-reservation.schema';
+import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
+import { MongoInvolveCatalogueSyncAdapter } from './involve-catalogue-sync.mongo.adapter';
+import { MongoInvolveMintReservationAdapter } from './involve-mint-reservation.mongo.adapter';
+import { offerHopPersistPort } from './involve-tracking-liveness.mongo.adapter';
 
 /**
  * #6465 Part 5b: what `InvolveService` does with the reads that moved behind
@@ -194,13 +198,6 @@ function build(
     : untouchable('the offer model');
   const service = new InvolveService(
     { get: jest.fn(async () => 'token'), set: jest.fn() } as never,
-    offerModel as never,
-    deeplinkModel as never,
-    untouchable('the user model') as never,
-    untouchable('the category model') as never,
-    untouchable('the conversion model') as never,
-    untouchable('the fee rate model') as never,
-    untouchable('the Xtra shop model') as never,
     untouchable('the category integrity service') as never,
     storageIndex as unknown as InvolveStorageIndexPort,
     involveRead as unknown as InvolveReadPort,
@@ -210,6 +207,13 @@ function build(
       deeplinkModel as never,
       untouchable('the user model') as never,
     ),
+    new MongoAffiliateCatalogueAdapter(offerModel as never, {} as never),
+    new MongoInvolveMintReservationAdapter(deeplinkModel as never),
+    new MongoInvolveCatalogueSyncAdapter(
+      offerModel as never,
+      untouchable('the fee rate model') as never,
+    ),
+    offerHopPersistPort(offerModel as never),
   );
   const warn = jest
     .spyOn(

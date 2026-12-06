@@ -65,6 +65,13 @@ import {
   AffiliateMintReservationSchema,
 } from './schemas/affiliate-mint-reservation.schema';
 import { Deeplink, DeeplinkSchema } from './schemas/deeplink.schema';
+import { AFFILIATE_CATALOGUE_PORT_PROVIDER } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
+import { INVOLVE_MINT_RESERVATION_PORT_PROVIDER } from './involve-mint-reservation.mongo.adapter';
+import { INVOLVE_CATALOGUE_SYNC_PORT_PROVIDER } from './involve-catalogue-sync.mongo.adapter';
+import { INVOLVE_TRACKING_LIVENESS_PORT_PROVIDER } from './involve-tracking-liveness.mongo.adapter';
+import { InvolveTrackingLivenessRun } from './schemas/involve-tracking-liveness-run.schema';
+import { PartnerFeedBaseline } from 'src/affiliate/schemas/partner-feed-baseline.schema';
+import { Brand } from 'src/brand/schemas/brand.schema';
 
 /**
  * randomUUID names a mint reservation's owner and attempt. A step numbers
@@ -851,8 +858,21 @@ describeLocalMongo(
       const moduleRef = await Test.createTestingModule({
         providers: [
           InvolveService,
+          // #6398 Part 7a: InvolveService takes the catalogue port.
+          AFFILIATE_CATALOGUE_PORT_PROVIDER,
+          // #6465 Part 8: InvolveService takes the mint reservation port.
+          INVOLVE_MINT_RESERVATION_PORT_PROVIDER,
+          INVOLVE_CATALOGUE_SYNC_PORT_PROVIDER,
+          // #6465 Part 11: and the tracking-hop writes.
+          INVOLVE_TRACKING_LIVENESS_PORT_PROVIDER,
+          {
+            provide: getModelToken(InvolveTrackingLivenessRun.name),
+            useValue: {},
+          },
           { provide: CACHE_MANAGER, useValue: cacheStandIn },
           { provide: getModelToken(Offer.name), useValue: offers },
+          { provide: getModelToken(PartnerFeedBaseline.name), useValue: {} },
+          { provide: getModelToken(Brand.name), useValue: {} },
           { provide: getModelToken(Deeplink.name), useValue: deeplinks },
           { provide: getModelToken(User.name), useValue: users },
           { provide: getModelToken(Category.name), useValue: categories },

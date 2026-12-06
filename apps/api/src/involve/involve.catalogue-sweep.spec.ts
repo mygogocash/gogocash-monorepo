@@ -11,6 +11,10 @@ import { MongoInvolveStorageIndexAdapter } from './involve-storage-index.mongo.a
 import { MongoInvolveClickWriteAdapter } from './involve-click-write.mongo.adapter';
 import { MongoInvolveReadAdapter } from './involve-read.mongo.adapter';
 import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
+import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
+import { MongoInvolveMintReservationAdapter } from './involve-mint-reservation.mongo.adapter';
+import { MongoInvolveCatalogueSyncAdapter } from './involve-catalogue-sync.mongo.adapter';
+import { offerHopPersistPort } from './involve-tracking-liveness.mongo.adapter';
 
 /**
  * #3112 S1: the Involve catalogue sync's missing-from-feed sweep, behind the
@@ -80,17 +84,10 @@ function setup(input: {
     withNormalWrite: jest.fn(({ legacy }: { legacy: () => unknown }) =>
       legacy(),
     ),
-    withIntegrityMutation: jest.fn(),
+    withIntegrityMutationWithTx: jest.fn(),
   };
   const service = new InvolveService(
     { get: jest.fn(), set: jest.fn() } as never,
-    offerModel as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
     categoryIntegrity as never,
     new MongoInvolveStorageIndexAdapter(offerModel as never, {} as never),
     new MongoInvolveReadAdapter(
@@ -106,10 +103,16 @@ function setup(input: {
       {} as never,
       {} as never,
     ),
+    new MongoAffiliateCatalogueAdapter(
+      offerModel as never,
+      feedBaselines as never,
+    ),
+    new MongoInvolveMintReservationAdapter({} as never),
+    new MongoInvolveCatalogueSyncAdapter(offerModel as never, {} as never),
+    offerHopPersistPort(offerModel as never),
     opsAlerts as never,
     undefined,
     adminActivity as never,
-    feedBaselines as never,
   );
   jest.spyOn(service, 'getOfferAll').mockResolvedValue(
     feedPage(

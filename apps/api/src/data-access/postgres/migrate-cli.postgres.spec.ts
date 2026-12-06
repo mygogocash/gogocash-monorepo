@@ -48,6 +48,101 @@ const REAL_TABLES = [
   'market_app_chrome',
   // 0008 (#6410 Part 1a): one home layout per market.
   'market_home_layout',
+  // 0009 (#6410 Part 2a): one popup set per key, and one per market when set.
+  'app_open_popup_sets',
+  // 0010 (#6417 Part 4a): the admin test-order log. No unique key besides id.
+  'tracking_test_orders',
+  // 0011 (#6416 Part 1a): the ops alert delivery ledger.
+  'ops_alert_deliveries',
+  // 0012 (#6416 Part 1b): one row per partner order notice.
+  'partner_order_notices',
+  // 0013 (#6416 Part 1c): one heartbeat per service, one health row per flow.
+  'scheduler_heartbeats',
+  'scheduled_flow_health',
+  // 0014 (#6416 Part 1d): one shop-orders watch run per Bangkok day.
+  'shop_orders_watch_runs',
+  // 0015 (#6416 Part 1e): the untagged-order alert singleton.
+  'untagged_order_alert_settings',
+  // 0016 (#6417 Part 1a): one discover section per type.
+  'discover_sections',
+  // 0017 (#6417 Part 4b): featured terms, and the case-sensitive blacklist.
+  'featured_search_terms',
+  'search_blacklists',
+  // 0018 (#6418 Part 6a): the five quest provisional-score tables.
+  'quest_conversion_score_events',
+  'quest_conversion_score_states',
+  'quest_provisional_score_jobs',
+  'quest_provisional_score_leases',
+  'quest_user_score_projections',
+  // 0019 (#6417 Part 2a): the admin accounts, DDL only.
+  'user_admins',
+  // 0020 (#6412 Part 5g): banners, page banners and landing rails.
+  'banners',
+  'all_brand_banners',
+  'specific_page_banners',
+  'landing_rail_configs',
+  // 0021 (#6417 Part 6a): one membership per member, and the tier catalogue.
+  'memberships',
+  'membership_tiers',
+  // 0022 (#6413 Part 1a): one tracking tap. No unique key besides id.
+  'tracking_taps',
+  // 0023 (#6415 Part 8a): one support thread, and its messages.
+  'support_threads',
+  'support_messages',
+  // 0024 (#6411 Part 6a): one row per offer category. DDL only.
+  'categories',
+  // 0025 (#6413 Part 2a): Involve Xtra shops and campaigns.
+  'involve_shops',
+  'involve_campaigns',
+  // 0026 (#6414 Part 4d): the legacy MyCashBack accounts, one per buyer id,
+  // and one row per element of an account's balance.
+  'user_mycashbacks',
+  'user_mycashback_balances',
+  // 0027 (#6413 Part 5a): one row per minted or legacy deeplink.
+  'deeplinks',
+  // 0028 (#6412 Part 6a): one coupon. No unique key besides id.
+  'coupons',
+  // 0029 (#6413 Part 5b): one mint reservation per service id.
+  'affiliate_mint_reservations',
+  // 0030 (#6418 Part 8a): one row per quest document. No port writes it yet.
+  'quests',
+  // 0031 (#6412 Part 5i): one row per member missing-order claim.
+  'mission_orders',
+  // 0032 (#6412 Part 4a): one brand, and its country routes.
+  'brands',
+  'brand_routes',
+  // 0033 (#6412 Part 5a): the offer catalogue. Three unique keys, no other index.
+  'offers',
+  // 0034 (#6420 Part 1a): the fee singleton. No unique key besides id.
+  'fee_rates',
+  // 0035 (#6412 Part 3a): sponsor billing and attribution, DDL only.
+  'sponsor_accounts',
+  'sponsor_campaigns',
+  'sponsor_invoices',
+  'sponsor_links',
+  'sponsored_missions',
+  'attribution_events',
+  // 0036 (#6413 Part 4a): the partner feed baseline per network. DDL only.
+  'partner_feed_baselines',
+  // 0037 (#6415 Part 7a): notification campaigns, with market and schedule indexes.
+  'notification_campaigns',
+  // 0038 (#6413 Part 2b): GoGoSense identities, settings, events and jobs.
+  'gogosense_merchants',
+  'gogosense_user_settings',
+  'gogosense_detection_events',
+  'gogosense_activation_events',
+  'gogosense_screenshot_jobs',
+  // 0039 (#6411 Part 5a): legal document definitions and revisions.
+  'legal_documents',
+  'legal_document_revisions',
+  // 0040 (#6420 Part 1b): append-only brand terms history.
+  'brand_terms_versions',
+  // 0041 (#6411 Part 4a): the flash-sale campaigns and per-market locks.
+  'flash_sale_campaigns',
+  'flash_sale_market_locks',
+  // 0042 (#6419 Part 4a): GoGoPass billing and pilot enrollment.
+  'gogopass_billing_events',
+  'gogopass_enrollment_permits',
   'daily_checkins',
   'points',
   'daily_checkin_first_claim_fences',

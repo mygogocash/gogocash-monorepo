@@ -1,0 +1,84 @@
+{
+  "call": {
+    "apply": true
+  },
+  "output": {
+    "error": "recorded cursor failure after the first row"
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "order_number_keys": {
+            "$exists": false
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "conversion_id": 1,
+          "provider_conversion_id": 1,
+          "merchant_id": 1,
+          "offer_name": 1,
+          "adv_sub1": 1,
+          "adv_sub2": 1,
+          "adv_sub3": 1,
+          "adv_sub4": 1,
+          "adv_sub5": 1,
+          "quest_synthetic_reward": 1,
+          "reward_idempotency_key": 1,
+          "quest_payout_key": 1
+        }
+      },
+      {
+        "op": "update",
+        "collection": "conversions",
+        "filter": {
+          "_id": {
+            "$oid": "6405340c0000000000000001"
+          },
+          "order_number_keys": {
+            "$exists": false
+          }
+        },
+        "update": {
+          "$set": {
+            "order_number_keys": [
+              "LZD-34C-0001"
+            ]
+          }
+        },
+        "upsert": false,
+        "multi": false
+      }
+    ],
+    "conversions": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "6405340c0000000000000001"
+          },
+          "conversion_id": 340301,
+          "offer_name": "Lazada TH",
+          "merchant_id": 77,
+          "adv_sub2": "LZD-34C-0001",
+          "conversion_status": "approved",
+          "payout": 12.5,
+          "createdAt": {
+            "$date": "2026-11-01T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-01T05:00:00.000Z"
+          },
+          "order_number_keys": [
+            "LZD-34C-0001"
+          ]
+        }
+      }
+    ]
+  }
+}

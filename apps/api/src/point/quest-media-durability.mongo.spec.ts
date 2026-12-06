@@ -2,10 +2,12 @@ import { createHash } from 'node:crypto';
 import { ConflictException } from '@nestjs/common';
 import mongoose, { Connection, Model, Types } from 'mongoose';
 
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 import type {
   CommandOwnedStoredMediaAsset,
   PreparedCommandOwnedUpload,
 } from 'src/media/stored-media.service';
+import { MongoQuestConfigFenceAdapter } from 'src/quest-task-engine/quest-config-fence.mongo.adapter';
 import { QuestRevisionFenceService } from 'src/quest-task-engine/quest-revision-fence.service';
 import { QUEST_TASK_V2_CANONICAL_FENCE_ID } from 'src/quest-task-engine/quest-task-index.contract';
 import { QuestTaskStateInspectorService } from 'src/quest-task-engine/quest-task-state-inspector.service';
@@ -21,8 +23,11 @@ import {
   optionalLocalMongoUri,
 } from 'src/test-support/local-mongo-uri';
 
+import { MongoQuestMediaCleanupAdapter } from './quest-media-cleanup.mongo.adapter';
 import { QuestMediaCleanupService } from './quest-media-cleanup.service';
+import { MongoQuestMediaQaAdapter } from './quest-media-qa.mongo.adapter';
 import { QuestMediaQaService } from './quest-media-qa.service';
+import { MongoQuestMediaWriteAdapter } from './quest-media-write.mongo.adapter';
 import {
   questMediaPayloadHash,
   QuestMediaWriteInput,
@@ -112,22 +117,23 @@ describeLocalMongo(
           model.init(),
         ),
       );
-      inspector = new QuestTaskStateInspectorService(
-        connection,
+      const fencePort = new MongoQuestConfigFenceAdapter(
         questModel as never,
+        sourceConfigFenceModel as never,
         fenceReadModels[0] as never,
         fenceReadModels[1] as never,
         fenceReadModels[2] as never,
         fenceReadModels[3] as never,
+      );
+      inspector = new QuestTaskStateInspectorService(
+        new MongoTransactionAdapter(connection),
+        fencePort,
         {
           assertEnabledAndReady: jest.fn().mockResolvedValue({
             supported: true,
           }),
         } as never,
-        new QuestRevisionFenceService(
-          questModel as never,
-          sourceConfigFenceModel as never,
-        ),
+        new QuestRevisionFenceService(fencePort),
       );
       commandModel = connection.model(
         'QuestMediaMongoCommand',
@@ -182,16 +188,20 @@ describeLocalMongo(
         verifyCommandOwnedAbsentStrict: jest.fn().mockResolvedValue(undefined),
       };
       cleanup = new QuestMediaCleanupService(
-        cleanupModel as unknown as Model<QuestMediaCleanupDocument>,
-        commandModel as unknown as Model<QuestMediaWriteCommandDocument>,
-        questModel,
+        new MongoQuestMediaCleanupAdapter(
+          cleanupModel as unknown as Model<QuestMediaCleanupDocument>,
+          commandModel as unknown as Model<QuestMediaWriteCommandDocument>,
+          questModel,
+        ),
         media as never,
       );
       writer = new QuestMediaWriteService(
-        commandModel as unknown as Model<QuestMediaWriteCommandDocument>,
-        questModel,
         media as never,
         cleanup,
+        new MongoQuestMediaWriteAdapter(
+          commandModel as unknown as Model<QuestMediaWriteCommandDocument>,
+          questModel,
+        ),
       );
     });
 
@@ -458,9 +468,11 @@ describeLocalMongo(
       );
       await writer.execute(createInput);
       const qa = new QuestMediaQaService(
-        commandModel as unknown as Model<QuestMediaWriteCommandDocument>,
-        questModel,
-        cleanupModel as unknown as Model<QuestMediaCleanupDocument>,
+        new MongoQuestMediaQaAdapter(
+          commandModel as unknown as Model<QuestMediaWriteCommandDocument>,
+          questModel,
+          cleanupModel as unknown as Model<QuestMediaCleanupDocument>,
+        ),
         cleanup,
       );
 
@@ -506,9 +518,11 @@ describeLocalMongo(
       );
       await writer.execute(createInput);
       const qa = new QuestMediaQaService(
-        commandModel as unknown as Model<QuestMediaWriteCommandDocument>,
-        questModel,
-        cleanupModel as unknown as Model<QuestMediaCleanupDocument>,
+        new MongoQuestMediaQaAdapter(
+          commandModel as unknown as Model<QuestMediaWriteCommandDocument>,
+          questModel,
+          cleanupModel as unknown as Model<QuestMediaCleanupDocument>,
+        ),
         cleanup,
       );
       media.deleteCommandOwnedStrict.mockRejectedValueOnce(

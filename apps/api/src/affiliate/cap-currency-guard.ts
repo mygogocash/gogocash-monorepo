@@ -1,6 +1,12 @@
 import { Logger } from '@nestjs/common';
 import type { ClientSession } from 'mongoose';
 
+import type {
+  AffiliateCataloguePort,
+  HeldCurrencyMark,
+  HeldCurrencyRecord,
+} from './affiliate-catalogue.port';
+
 import {
   adminV2MaxCapCurrency,
   adminV2ProgramCapCurrency,
@@ -110,12 +116,6 @@ function isCap(value: unknown): boolean {
 export function programHasCap(row: Record<string, unknown>): boolean {
   return isCap(row.max_cap) || isCap(row.upsize_max_cap);
 }
-
-/** The compare-and-set's filter: neither cap is a number above 0. */
-const PROGRAM_HAS_NO_CAP_FILTER = {
-  max_cap: { $not: { $gt: 0 } },
-  upsize_max_cap: { $not: { $gt: 0 } },
-} as const;
 
 /** A partner write that would move a stored program across THB and other. */
 export type CapCurrencySwitch = {
@@ -255,14 +255,6 @@ export type HeldCapCurrency = {
   };
 };
 
-type CapCurrencyWriter = {
-  updateOne(
-    filter: Record<string, unknown>,
-    update: Record<string, unknown>,
-    options?: Record<string, unknown>,
-  ): PromiseLike<{ matchedCount?: number } | null | undefined>;
-};
-
 /**
  * #5438 slice 3: the partner currency a capped program was kept out of, as
  * the guard stores it on the program (`partner_currency_held`): the
@@ -273,14 +265,10 @@ type CapCurrencyWriter = {
  */
 export const PARTNER_CURRENCY_HELD_FIELD = 'partner_currency_held';
 
-/** A Mongo filter on the stored currency: a missing one reads as null. */
-function storedCurrencyFilter(value: unknown): unknown {
-  return value === undefined ? null : value;
-}
-
 /**
  * After the sync's own write: the compare-and-set that writes a guarded
- * currency only while the program has no cap, on the write's session. Each
+ * currency only while the program has no cap, on the write's session,
+ * through the catalogue port. Each
  * program the guard kept or would keep is added to `held`, for
  * `reportHeldCapCurrencies` once the run is saved. Returns the currency this
  * step wrote, for the commercial history (`{}` when none).
@@ -294,21 +282,16 @@ function storedCurrencyFilter(value: unknown): unknown {
  * count the same way again (`plan.clearHeld`), clears the record.
  */
 export async function settleCapCurrency(
-  offers: CapCurrencyWriter,
+  catalogue: AffiliateCataloguePort,
   plan: CapCurrencyPlan,
   before: Record<string, unknown> | null | undefined,
   held: HeldCapCurrency[],
   session?: ClientSession,
 ): Promise<Record<string, unknown>> {
   if (!before) return {};
-  const options = session ? { session } : {};
   const program = { ...before, ...plan.$set };
   if (plan.clearHeld) {
-    await offers.updateOne(
-      { _id: before._id },
-      { $unset: { [PARTNER_CURRENCY_HELD_FIELD]: 1 } },
-      options,
-    );
+    await catalogue.clearPartnerCurrencyHeld(before._id, session);
   }
   if (plan.wouldHold) {
     // #5438 slice 2: dry-run saves the partner's currency, so the program
@@ -316,10 +299,10 @@ export async function settleCapCurrency(
     // its dry-run log, then judge a purchase by the caps, not by the
     // currency the partner moved the program to.
     const first = await recordCapCurrency(
-      offers,
+      catalogue,
       before,
       plan.wouldHold,
-      options,
+      session,
     );
     if (isNewChange(plan.wouldHold, first)) {
       held.push({ mode: 'dry-run', program, change: plan.wouldHold });
@@ -327,22 +310,20 @@ export async function settleCapCurrency(
     return {};
   }
   if (!plan.guarded) return {};
-  const written = await offers.updateOne(
-    { _id: before._id, ...PROGRAM_HAS_NO_CAP_FILTER },
-    {
-      $set: { currency: plan.guarded.partnerCurrency },
-      // No cap is left to describe, and nothing is held.
-      $unset: {
-        [CAP_CURRENCY_FIELD]: 1,
-        [PARTNER_CURRENCY_HELD_FIELD]: 1,
-      },
-    },
-    options,
+  const written = await catalogue.writeGuardedCurrency(
+    before._id,
+    plan.guarded.partnerCurrency,
+    session,
   );
-  if ((written?.matchedCount ?? 0) > 0) {
+  if (written) {
     return { currency: plan.guarded.partnerCurrency };
   }
-  const first = await recordCapCurrency(offers, before, plan.guarded, options);
+  const first = await recordCapCurrency(
+    catalogue,
+    before,
+    plan.guarded,
+    session,
+  );
   const { from, to } = plan.guarded;
   // Review round 3, L1: one entry per program per run, however many feed
   // rows name it.
@@ -356,34 +337,21 @@ export async function settleCapCurrency(
     if (first) held.push({ mode: 'on', program, change: plan.guarded });
     return {};
   }
-  const recorded = await offers.updateOne(
+  const recorded = await catalogue.recordPartnerCurrencyHeld(
     {
-      _id: before._id,
-      currency: storedCurrencyFilter(before.currency),
-      $nor: [
-        {
-          [`${PARTNER_CURRENCY_HELD_FIELD}.currency`]: to,
-          [`${PARTNER_CURRENCY_HELD_FIELD}.kept`]: from,
-        },
-      ],
+      programId: before._id,
+      storedCurrency: before.currency,
+      currency: to,
+      kept: from,
     },
-    {
-      $set: {
-        [PARTNER_CURRENCY_HELD_FIELD]: {
-          currency: to,
-          kept: from,
-          since: new Date(),
-        },
-      },
-    },
-    options,
+    session,
   );
   // Review round 1, L7, and round 3, L1 and L2: a change recorded by an
   // earlier run comes back until both its history entry (`entry_at`) and
   // its email (`reported_at`) are out; each is written once.
   const stored = before[PARTNER_CURRENCY_HELD_FIELD] as
     Record<string, unknown> | null | undefined;
-  const isNew = (recorded?.matchedCount ?? 0) > 0;
+  const isNew = recorded;
   const sameRecord =
     stored != null && stored.currency === to && stored.kept === from;
   const entryDone = !isNew && sameRecord && stored.entry_at != null;
@@ -399,9 +367,6 @@ export async function settleCapCurrency(
   return {};
 }
 
-/** #5438 slice 2: the program field that records the caps' currency. */
-const CAP_CURRENCY_FIELD = 'cap_currency';
-
 /**
  * #5438 slice 2: record the currency a capped program's caps were typed in,
  * once (a recorded one is the truth and is never replaced here). Only an
@@ -409,17 +374,12 @@ const CAP_CURRENCY_FIELD = 'cap_currency';
  * one-step accept).
  */
 async function recordCapCurrency(
-  offers: CapCurrencyWriter,
+  catalogue: AffiliateCataloguePort,
   before: Record<string, unknown>,
   change: CapCurrencySwitch,
-  options: Record<string, unknown>,
+  session: ClientSession | undefined,
 ): Promise<boolean> {
-  const written = await offers.updateOne(
-    { _id: before._id, [CAP_CURRENCY_FIELD]: { $in: [null] } },
-    { $set: { [CAP_CURRENCY_FIELD]: change.capCurrency } },
-    options,
-  );
-  return (written?.matchedCount ?? 0) > 0;
+  return catalogue.recordCapCurrency(before._id, change.capCurrency, session);
 }
 
 /**
@@ -442,14 +402,6 @@ function isNewChange(change: CapCurrencySwitch, firstRecord: boolean): boolean {
 export type CapCurrencyMismatch = {
   capCurrency: AdminV2MaxCapCurrency;
   purchaseCapCurrency: AdminV2MaxCapCurrency;
-};
-
-/** The one read `capCurrencyMismatchFor` makes; a Mongoose Offer model fits. */
-export type CapCurrencyProgramReader = {
-  find(
-    filter: Record<string, unknown>,
-    projection: Record<string, 1>,
-  ): { lean(): PromiseLike<unknown[]> };
 };
 
 /**
@@ -529,7 +481,7 @@ async function offerCapInForce(
  *   it with the Fee Structure limit only.
  */
 export async function capCurrencyMismatchFor(
-  offers: CapCurrencyProgramReader,
+  catalogue: AffiliateCataloguePort,
   source: string,
   purchase: Record<string, unknown>,
   history?: CapCurrencyHistory,
@@ -548,15 +500,10 @@ export async function capCurrencyMismatchFor(
         ? Number(raw)
         : Number.NaN;
   if (!Number.isSafeInteger(offerId) || offerId <= 0) return null;
-  const programs = (await offers
-    .find(
-      {
-        offer_id: offerId,
-        source: { $in: source === 'involve' ? ['involve', null] : [source] },
-      },
-      { currency: 1, cap_currency: 1, max_cap: 1, upsize_max_cap: 1 },
-    )
-    .lean()) as Record<string, unknown>[];
+  const programs = await catalogue.findCapPrograms({
+    offerId,
+    sources: source === 'involve' ? ['involve', null] : [source],
+  });
   if (!programs || programs.length === 0) return null;
   const inForce = await offerCapInForce(history, purchase, {
     source,
@@ -603,7 +550,7 @@ function capOrNull(value: unknown): unknown {
   return value === undefined ? null : value;
 }
 
-type HeldMark = 'entry_at' | 'reported_at';
+type HeldMark = HeldCurrencyMark;
 
 /**
  * Review round 3, L1: the marks on a program's held-currency record. A
@@ -616,11 +563,11 @@ type HeldMark = 'entry_at' | 'reported_at';
  * and its write loses that entry or email: once is preferred to twice, as
  * the ops-alert ledger prefers it.
  */
-function heldMarks(offers: CapCurrencyWriter, now: Date) {
-  const recordOf = (entry: HeldCapCurrency) => ({
-    _id: entry.program._id,
-    [`${PARTNER_CURRENCY_HELD_FIELD}.currency`]: entry.record?.currency,
-    [`${PARTNER_CURRENCY_HELD_FIELD}.kept`]: entry.record?.kept,
+function heldMarks(catalogue: AffiliateCataloguePort, now: Date) {
+  const recordOf = (entry: HeldCapCurrency): HeldCurrencyRecord => ({
+    programId: entry.program._id,
+    currency: entry.record?.currency,
+    kept: entry.record?.kept,
   });
   const failed = (
     what: string,
@@ -635,10 +582,7 @@ function heldMarks(offers: CapCurrencyWriter, now: Date) {
     );
   const release = async (entry: HeldCapCurrency, mark: HeldMark) => {
     try {
-      await offers.updateOne(
-        { ...recordOf(entry), [`${PARTNER_CURRENCY_HELD_FIELD}.${mark}`]: now },
-        { $unset: { [`${PARTNER_CURRENCY_HELD_FIELD}.${mark}`]: 1 } },
-      );
+      await catalogue.releaseHeldMark(recordOf(entry), mark, now);
     } catch (error) {
       failed('released', entry, mark, error);
     }
@@ -648,14 +592,7 @@ function heldMarks(offers: CapCurrencyWriter, now: Date) {
     mark: HeldMark,
   ): Promise<boolean> => {
     try {
-      const written = await offers.updateOne(
-        {
-          ...recordOf(entry),
-          [`${PARTNER_CURRENCY_HELD_FIELD}.${mark}`]: { $in: [null] },
-        },
-        { $set: { [`${PARTNER_CURRENCY_HELD_FIELD}.${mark}`]: now } },
-      );
-      return (written?.matchedCount ?? 0) > 0;
+      return await catalogue.claimHeldMark(recordOf(entry), mark, now);
     } catch (error) {
       failed('marked', entry, mark, error);
       await release(entry, mark);
@@ -688,12 +625,12 @@ export async function reportHeldCapCurrencies(
      * whose write or send failed, so it is tried again next run. Without it
      * nothing is marked.
      */
-    offers?: CapCurrencyWriter;
+    catalogue?: AffiliateCataloguePort;
   },
 ): Promise<void> {
   if (input.held.length === 0) return;
   const partner = partnerName(input.source);
-  const marks = input.offers ? heldMarks(input.offers, input.now) : null;
+  const marks = input.catalogue ? heldMarks(input.catalogue, input.now) : null;
   for (const entry of input.held) {
     const { mode, program, change } = entry;
     const id = String(program._id ?? '');

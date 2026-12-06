@@ -143,25 +143,18 @@ function questBody(card: Extract<ShareCard, { kind: 'quest' }>): string {
     text(
       72,
       364,
-      topRank
-        ? `ติดอันดับ 1–${topRank} รับเงินรางวัล`
-        : 'สะสมคะแนน ลุ้นเงินรางวัล',
+      topRank ? `ติดอันดับ 1–${topRank} รับเงินรางวัล` : 'สะสมคะแนน ลุ้นเงินรางวัล',
       { size: 34, opacity: 0.92 },
     ),
   );
   if (card.endsAt) {
     const date = roundDateTh(card.endsAt);
     parts.push(
-      text(
-        72,
-        520,
-        card.ended ? `รอบนี้ปิดแล้ว ${date}` : `รอบนี้ปิด ${date}`,
-        {
-          size: 34,
-          bold: true,
-          fill: GOLD,
-        },
-      ),
+      text(72, 520, card.ended ? `รอบนี้ปิดแล้ว ${date}` : `รอบนี้ปิด ${date}`, {
+        size: 34,
+        bold: true,
+        fill: GOLD,
+      }),
     );
   }
   parts.push(text(72, 570, 'Shop & Get Bonus', { size: 28, opacity: 0.85 }));
@@ -175,9 +168,7 @@ function questBody(card: Extract<ShareCard, { kind: 'quest' }>): string {
   parts.push(
     `<rect x="${px}" y="${py}" width="${pw}" height="${ph}" rx="32" fill="${WHITE}" fill-opacity="0.13" stroke="${WHITE}" stroke-opacity="0.28" stroke-width="2"/>`,
   );
-  parts.push(
-    text(px + 36, py + 66, 'รางวัลตามอันดับ', { size: 32, bold: true }),
-  );
+  parts.push(text(px + 36, py + 66, 'รางวัลตามอันดับ', { size: 32, bold: true }));
   if (rows.length) {
     rows.forEach((band, index) => {
       const y = py + 132 + index * 62;

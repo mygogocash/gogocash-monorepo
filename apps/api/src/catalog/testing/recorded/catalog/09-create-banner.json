@@ -1,0 +1,121 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/catalog/banners",
+    "body": {
+      "title": "New tea banner",
+      "image_url": "https://media.example.invalid/new.webp",
+      "placement": "home_hero",
+      "status": "published"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "368",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"170-veagQJP9v7yDknHMGLHwt8fwU64\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "title": "New tea banner",
+      "image_url": "https://media.example.invalid/new.webp",
+      "placement": "home_hero",
+      "locale": "all",
+      "device": "all",
+      "cta_type": "none",
+      "priority": 0,
+      "status": "published",
+      "created_by": "catalog-recorder",
+      "updated_by": "catalog-recorder",
+      "_id": "f32148c00604060400000001",
+      "createdAt": "2099-04-05T04:00:00.000Z",
+      "updatedAt": "2099-04-05T04:00:00.000Z",
+      "__v": 0
+    }
+  },
+  "effects": {
+    "activity": [],
+    "banners": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "f32148c00604060400000001"
+          },
+          "title": "New tea banner",
+          "image_url": "https://media.example.invalid/new.webp",
+          "placement": "home_hero",
+          "locale": "all",
+          "device": "all",
+          "cta_type": "none",
+          "priority": 0,
+          "status": "published",
+          "created_by": "catalog-recorder",
+          "updated_by": "catalog-recorder",
+          "createdAt": {
+            "$date": "2099-04-05T04:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-04-05T04:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "brands": [],
+    "products": [],
+    "carts": [],
+    "orders": [],
+    "attempts": [],
+    "reservations": [],
+    "checkouts": [],
+    "webhooks": [],
+    "uploads": [],
+    "commands": [
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "admin_regions",
+        "filter": {},
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ]
+      },
+      {
+        "op": "insert",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "insert": "catalog_banners",
+        "documents": [
+          {
+            "title": "New tea banner",
+            "image_url": "https://media.example.invalid/new.webp",
+            "placement": "home_hero",
+            "locale": "all",
+            "device": "all",
+            "cta_type": "none",
+            "priority": 0,
+            "status": "published",
+            "created_by": "catalog-recorder",
+            "updated_by": "catalog-recorder",
+            "_id": {
+              "$oid": "f32148c00604060400000001"
+            },
+            "createdAt": {
+              "$date": "2099-04-05T04:00:00Z"
+            },
+            "updatedAt": {
+              "$date": "2099-04-05T04:00:00Z"
+            },
+            "__v": 0
+          }
+        ],
+        "ordered": true
+      }
+    ]
+  }
+}

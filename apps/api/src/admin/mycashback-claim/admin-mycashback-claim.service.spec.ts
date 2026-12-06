@@ -15,7 +15,9 @@ import {
 } from 'src/email/testing/fake-resend';
 import { EmailDeliveryError } from 'src/email/email-delivery-error';
 import { heldSends, otpRowStore } from 'src/test-support/otp-row-store';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
+import { MongoAdminMyCashbackClaimAdapter } from './admin-mycashback-claim.mongo.adapter';
 import { AdminMyCashbackClaimService } from './admin-mycashback-claim.service';
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
 
@@ -64,12 +66,14 @@ describe('AdminMyCashbackClaimService', () => {
   };
 
   const service = new AdminMyCashbackClaimService(
-    otpModel as never,
-    userModel as never,
-    myCashbackModel as never,
+    new MongoAdminMyCashbackClaimAdapter(
+      otpModel as never,
+      userModel as never,
+      myCashbackModel as never,
+    ),
     emailService as never,
     adminActivity as never,
-    connection as never,
+    new MongoTransactionAdapter(connection as never),
     new MongoUserReadAdapter(userModel as never),
   );
 
@@ -902,20 +906,22 @@ describe('AdminMyCashbackClaimService', () => {
       sends: ReturnType<typeof heldSends>,
     ) =>
       new AdminMyCashbackClaimService(
-        {
-          ...otpModel,
-          findOneAndUpdate: store.findOneAndUpdate,
-          deleteOne: store.deleteOne,
-        } as never,
-        userModel as never,
-        myCashbackModel as never,
+        new MongoAdminMyCashbackClaimAdapter(
+          {
+            ...otpModel,
+            findOneAndUpdate: store.findOneAndUpdate,
+            deleteOne: store.deleteOne,
+          } as never,
+          userModel as never,
+          myCashbackModel as never,
+        ),
         {
           sendMyCashbackLinkOtp: jest.fn((opts: { otp: string }) =>
             sends.hold(opts.otp),
           ),
         } as never,
         adminActivity as never,
-        connection as never,
+        new MongoTransactionAdapter(connection as never),
         new MongoUserReadAdapter(userModel as never),
       );
     const request = (claims: AdminMyCashbackClaimService) =>

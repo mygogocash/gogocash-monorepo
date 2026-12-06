@@ -198,6 +198,7 @@ describeSupportInboxSendPortContract('the adapter over a fake store', () => {
         ...(row.sent_by_admin_id !== undefined
           ? { sent_by_admin_id: row.sent_by_admin_id }
           : {}),
+        ...(row.delivery_kind ? { delivery_kind: row.delivery_kind } : {}),
       });
     },
     storedThreads: async () => memory.threads.map(copy),

@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/point/get-my-point-sum-all-month"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "12",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c-EVkTk63Gs/hed11h6WxcTxWvlTE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "point": []
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "publication_status": {
+            "$ne": "draft"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "inTransaction": false
+      }
+    ],
+    "points": [],
+    "users": [],
+    "admin_activity_events": [],
+    "AnalyticsService.capture": [],
+    "QuestProvisionalScoreService.refreshPointDerivedProjection": [],
+    "errors": []
+  }
+}

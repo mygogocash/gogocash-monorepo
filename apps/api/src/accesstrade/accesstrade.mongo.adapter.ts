@@ -2,6 +2,7 @@ import { Injectable, Optional, type Provider } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { type Model, Types } from 'mongoose';
 
+import { AffiliateCataloguePort } from 'src/affiliate/affiliate-catalogue.port';
 import {
   reportHeldCapCurrencies,
   settleCapCurrency,
@@ -35,13 +36,16 @@ import {
  * in the service. A store error is rethrown as the driver raised it, except
  * the fee percent, which already logs and fails closed. A second receipt for
  * one identity raises the server's own duplicate-key error, as before: the
- * adapter maps nothing (#6709 keeps that open).
+ * adapter maps nothing (#6709 keeps that open). The hide sweep and the
+ * cap-currency guard's writes go through the injected catalogue port (#6398
+ * Part 7a), which AccesstradeModule provides.
  */
 @Injectable()
 export class MongoAccesstradeAdapter extends AccesstradePort {
   constructor(
     @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
     @InjectModel(Deeplink.name) private readonly deeplinkModel: Model<Deeplink>,
+    private readonly affiliateCatalogue: AffiliateCataloguePort,
     // #4969: Fee Structure's fee for the Manual fee flag. Optional only for
     // hand-built specs; accesstrade.module.spec asserts the model is registered.
     @Optional()
@@ -99,7 +103,7 @@ export class MongoAccesstradeAdapter extends AccesstradePort {
     before: Record<string, unknown> | null,
     held: HeldCapCurrency[],
   ): Promise<Record<string, unknown>> {
-    return settleCapCurrency(this.offerModel, plan, before, held);
+    return settleCapCurrency(this.affiliateCatalogue, plan, before, held);
   }
 
   reportHeldCurrencies(
@@ -116,7 +120,7 @@ export class MongoAccesstradeAdapter extends AccesstradePort {
       actor: input.actor,
       held: input.held,
       now: input.now,
-      offers: this.offerModel,
+      catalogue: this.affiliateCatalogue,
     });
   }
 
@@ -148,7 +152,7 @@ export class MongoAccesstradeAdapter extends AccesstradePort {
     now: Date,
   ): Promise<Array<{ _id: string }>> {
     const rows = await hideProgrammesMissingFromFeed({
-      offerModel: this.offerModel,
+      catalogue: this.affiliateCatalogue,
       filter: {
         source: 'accesstrade',
         offer_id: { $in: [...ids] },

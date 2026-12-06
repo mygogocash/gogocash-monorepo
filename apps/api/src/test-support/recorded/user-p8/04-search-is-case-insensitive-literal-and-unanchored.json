@@ -1,0 +1,128 @@
+{
+  "call": {
+    "method": "findAll",
+    "page": 1,
+    "limit": 1,
+    "search": "  a.b  "
+  },
+  "output": {
+    "data": [
+      {
+        "address": "",
+        "market": "TH",
+        "_id": "639908000000000000000001",
+        "username": "before A.B after"
+      }
+    ],
+    "pagination": {
+      "page": 1,
+      "limit": 1,
+      "total": 4,
+      "totalPages": 4
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "concurrent": [
+            {
+              "op": "aggregate",
+              "collection": "users",
+              "pipeline": [
+                {
+                  "$match": {
+                    "$or": [
+                      {
+                        "username": {
+                          "$regex": "a\\.b",
+                          "$options": "i"
+                        }
+                      },
+                      {
+                        "email": {
+                          "$regex": "a\\.b",
+                          "$options": "i"
+                        }
+                      },
+                      {
+                        "address": {
+                          "$regex": "a\\.b",
+                          "$options": "i"
+                        }
+                      },
+                      {
+                        "mobile": {
+                          "$regex": "a\\.b",
+                          "$options": "i"
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "$group": {
+                    "_id": 1,
+                    "n": {
+                      "$sum": 1
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "op": "find",
+              "collection": "users",
+              "filter": {
+                "$or": [
+                  {
+                    "username": {
+                      "$regex": "a\\.b",
+                      "$options": "i"
+                    }
+                  },
+                  {
+                    "email": {
+                      "$regex": "a\\.b",
+                      "$options": "i"
+                    }
+                  },
+                  {
+                    "address": {
+                      "$regex": "a\\.b",
+                      "$options": "i"
+                    }
+                  },
+                  {
+                    "mobile": {
+                      "$regex": "a\\.b",
+                      "$options": "i"
+                    }
+                  }
+                ]
+              },
+              "limit": 1,
+              "sort": null,
+              "projection": {
+                "_id": 1,
+                "username": 1,
+                "email": 1,
+                "address": 1,
+                "market": 1
+              }
+            }
+          ]
+        }
+      ],
+      "rows": {
+        "users": [],
+        "data-export-claim": [],
+        "notificationdeliveries": [],
+        "pushdevices": [],
+        "notificationpreferences": [],
+        "push_outbox": []
+      },
+      "errors": []
+    }
+  }
+}

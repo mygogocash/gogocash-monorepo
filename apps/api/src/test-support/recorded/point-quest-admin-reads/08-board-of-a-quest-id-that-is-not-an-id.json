@@ -1,0 +1,30 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/point/quest-leaderboard/not-a-quest-id"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "135",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"87-2fxlggd8vTL/DQXz4AkeK+2Z86A\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Invalid quest id",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/point/quest-leaderboard/not-a-quest-id"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "QuestProvisionalScoreReadService": [],
+    "warnings": [],
+    "errors": [
+      "GET /point/quest-leaderboard/not-a-quest-id -> 400: Invalid quest id"
+    ]
+  }
+}

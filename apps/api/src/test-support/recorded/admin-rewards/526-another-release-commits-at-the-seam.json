@@ -1,0 +1,89 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/rewards/key-release",
+    "headers": {
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "key": "refused-key-1",
+      "reason": "Member asked us to drop it"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "214",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d6-DtvzZDDfNpkGYH0dH6RJKHQ2LNw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This reward was already dropped. It can never pay. Nothing was changed.",
+      "code": "REWARD_KEY_ALREADY_RELEASED",
+      "timestamp": "2099-11-15T13:46:00.000Z",
+      "path": "/admin/rewards/key-release"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find reward_key_refusals {\"find\":\"reward_key_refusals\",\"filter\":{\"idempotency_key\":\"refused-key-1\"},\"limit\":1,\"singleBatch\":true}",
+      "find reward_key_releases {\"find\":\"reward_key_releases\",\"filter\":{\"idempotency_key\":\"refused-key-1\"},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify users {\"findAndModify\":\"users\",\"query\":{\"_id\":{\"$oid\":\"640514000000000000000004\"}},\"remove\":false,\"new\":false,\"upsert\":false,\"fields\":{\"_id\":1},\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T13:46:00.000Z\"}},\"$inc\":{\"withdraw_lock_seq\":1}},\"autocommit\":false,\"startTransaction\":true}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"reward_idempotency_key\":\"refused-key-1\"},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find walletadjustments {\"find\":\"walletadjustments\",\"filter\":{\"idempotency_key\":\"refused-key-1\"},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find scheduled_rewards {\"find\":\"scheduled_rewards\",\"filter\":{\"idempotency_key\":\"refused-key-1\"},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find reward_key_releases {\"find\":\"reward_key_releases\",\"filter\":{\"idempotency_key\":\"refused-key-1\"},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "insert reward_key_releases {\"insert\":\"reward_key_releases\",\"documents\":[{\"idempotency_key\":\"refused-key-1\",\"user_id\":{\"$oid\":\"640514000000000000000004\"},\"refusal_code\":\"wallet_frozen\",\"asked_by_id\":\"other-admin\",\"asked_by\":\"Other Admin\",\"released_by_id\":\"recorder-admin\",\"released_by\":\"recorder@example.invalid\",\"reason\":\"Member asked us to drop it\",\"released_at\":{\"$date\":\"2099-11-15T13:46:00.000Z\"},\"_id\":{\"$oid\":\"f44922180305060402000001\"},\"createdAt\":{\"$date\":\"2099-11-15T13:46:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T13:46:00.000Z\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}",
+      "abortTransaction",
+      "findAndModify users {\"findAndModify\":\"users\",\"query\":{\"_id\":{\"$oid\":\"640514000000000000000004\"}},\"remove\":false,\"new\":false,\"upsert\":false,\"fields\":{\"_id\":1},\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T13:46:00.000Z\"}},\"$inc\":{\"withdraw_lock_seq\":1}},\"autocommit\":false,\"startTransaction\":true}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"reward_idempotency_key\":\"refused-key-1\"},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find walletadjustments {\"find\":\"walletadjustments\",\"filter\":{\"idempotency_key\":\"refused-key-1\"},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find scheduled_rewards {\"find\":\"scheduled_rewards\",\"filter\":{\"idempotency_key\":\"refused-key-1\"},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find reward_key_releases {\"find\":\"reward_key_releases\",\"filter\":{\"idempotency_key\":\"refused-key-1\"},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "abortTransaction"
+    ],
+    "rows": {
+      "reward_key_releases": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "640515000000000000000060"
+            },
+            "asked_by": "Other Admin",
+            "asked_by_id": "other-admin",
+            "createdAt": {
+              "$date": "2099-11-14T01:00:00.000Z"
+            },
+            "idempotency_key": "refused-key-1",
+            "reason": "Member asked to drop it",
+            "refusal_code": "wallet_frozen",
+            "released_at": {
+              "$date": "2099-11-14T01:00:00.000Z"
+            },
+            "released_by": "bob",
+            "released_by_id": "640518000000000000000002",
+            "updatedAt": {
+              "$date": "2099-11-14T01:00:00.000Z"
+            },
+            "user_id": {
+              "$oid": "640514000000000000000004"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/rewards/key-release -> 409: This reward was already dropped. It can never pay. Nothing was changed.",
+          "ConflictException: This reward was already dropped. It can never pay. Nothing was changed."
+        ]
+      }
+    ]
+  }
+}

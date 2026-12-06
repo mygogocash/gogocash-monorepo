@@ -1,0 +1,20 @@
+{
+  "file": "market-availability/markets-summary.mongo.adapter.ts",
+  "module": "market-availability",
+  "calls": 3,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "User",
+      "calls": 2,
+      "passingSession": 0
+    },
+    {
+      "model": "Withdraw",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

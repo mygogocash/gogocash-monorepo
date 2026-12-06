@@ -13,7 +13,7 @@
       "path": "apps/api/src/offer/offer.service.ts",
       "domains": ["Offer"],
       "classification": "registry-transaction-fenced",
-      "evidence": ["policyMediaWrite.execute", "touchAttachInSession"]
+      "evidence": ["policyMediaWrite.execute", "touchAttach("]
     },
     {
       "id": "brand-crud-media",
@@ -21,6 +21,13 @@
       "domains": ["Brand"],
       "classification": "registry-transaction-fenced",
       "evidence": ["withIntegrityMutation", "touchAttachInSession"]
+    },
+    {
+      "id": "brand-write-port-media",
+      "path": "apps/api/src/brand/brand-write.port.ts",
+      "domains": ["Brand"],
+      "classification": "registry-transaction-fenced",
+      "evidence": ["createWithMedia", "updateMedia", "logo_asset"]
     },
     {
       "id": "brand-grouping-media",

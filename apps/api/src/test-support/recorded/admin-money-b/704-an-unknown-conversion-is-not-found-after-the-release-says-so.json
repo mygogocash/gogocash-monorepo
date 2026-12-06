@@ -1,0 +1,76 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/release-quarantined-conversion",
+    "body": {
+      "conversion_id": "7999"
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "148",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"94-Jy9IwIngetMdMxxC8i1sxjnDQEc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "That conversion does not exist.",
+      "timestamp": "2026-11-15T16:44:00.000Z",
+      "path": "/admin/release-quarantined-conversion"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "conversion_id": 7999
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "calls": [
+      [
+        "ConversionIngestService.releaseQuarantinedAttribution",
+        {
+          "conversionId": "7999",
+          "reviewedBy": "recorder@example.invalid",
+          "note": null,
+          "afterApplyInTransaction": "function",
+          "clickProofReadable": "function"
+        }
+      ]
+    ],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/release-quarantined-conversion -> 404: That conversion does not exist.",
+          "NotFoundException: That conversion does not exist."
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

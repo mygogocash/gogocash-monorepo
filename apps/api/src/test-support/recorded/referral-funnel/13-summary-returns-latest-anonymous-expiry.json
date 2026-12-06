@@ -1,0 +1,41 @@
+{
+  "call": {
+    "method": "get",
+    "route": "referral-view",
+    "consentId": "c_fixture_installAlpha"
+  },
+  "output": {
+    "status": 200,
+    "body": {
+      "deletes_on": "2099-04-16T17:00:00.000Z",
+      "held": 2
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "referralvisits",
+        "filter": {
+          "converted_user_id": {
+            "$exists": false
+          },
+          "view_id": "c:a5b6b4f7882d3af1e727a03fc3b81af6"
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "logs": [],
+    "consent": {
+      "grantedPurposes": [],
+      "detach": []
+    },
+    "referrallinkopens": [],
+    "referralvisits": [],
+    "referralfunneldays": [],
+    "referralshares": [],
+    "users": []
+  }
+}

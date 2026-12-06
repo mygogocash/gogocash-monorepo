@@ -1,0 +1,50 @@
+{
+  "file": "admin/member-merge/member-merge.mongo.adapter.ts",
+  "module": "admin/member-merge",
+  "calls": 9,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "User",
+      "calls": 2,
+      "passingSession": 0
+    },
+    {
+      "model": "Conversion",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "Membership",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "MembershipTier",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "Point",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "UserAdmin",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "Withdraw",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "WithdrawMethod",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

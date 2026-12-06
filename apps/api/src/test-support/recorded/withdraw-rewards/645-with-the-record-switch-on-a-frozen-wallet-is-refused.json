@@ -1,0 +1,81 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/create-conversion-reward",
+    "headers": {
+      "idempotency-key": "k-645",
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "reward_type": "Synthetic giveaway",
+      "reward_amount": 125.5,
+      "reward_currency": "THB",
+      "user": "64056a000000000000000002",
+      "reward_kind": "giveaway",
+      "reason": "Synthetic campaign giveaway",
+      "reference": "synthetic-campaign-1"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "233",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e9-NvzhNEBhAXtgsgWCElYKc155kJM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This member's wallet is frozen. Unfreeze it before giving a reward. Nothing was credited.",
+      "code": "MEMBER_WALLET_FROZEN",
+      "timestamp": "2099-11-15T15:45:00.000Z",
+      "path": "/withdraw/create-conversion-reward"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"reward_idempotency_key\":\"k-645\"},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64056a000000000000000002\"}},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify users {\"findAndModify\":\"users\",\"query\":{\"_id\":{\"$oid\":\"64056a000000000000000002\"},\"merged_into_user_id\":null},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T15:45:00.000Z\"}},\"$inc\":{\"withdraw_lock_seq\":1}},\"autocommit\":false,\"startTransaction\":true}",
+      "find walletadjustments {\"find\":\"walletadjustments\",\"filter\":{\"user_id\":{\"$oid\":\"64056a000000000000000002\"},\"idempotency_key\":\"k-645\"},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"reward_idempotency_key\":\"k-645\"},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find reward_key_releases {\"find\":\"reward_key_releases\",\"filter\":{\"idempotency_key\":\"k-645\"},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find reward_key_refusals {\"find\":\"reward_key_refusals\",\"filter\":{\"idempotency_key\":\"k-645\"},\"projection\":{\"user_id\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "abortTransaction",
+      "update reward_key_refusals {\"update\":\"reward_key_refusals\",\"updates\":[{\"q\":{\"idempotency_key\":\"k-645\"},\"u\":{\"$setOnInsert\":{\"user_id\":{\"$oid\":\"64056a000000000000000002\"},\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"code\":\"wallet_frozen\",\"source\":\"single\",\"createdAt\":{\"$date\":\"2099-11-15T15:45:00.000Z\"},\"__v\":0}},\"upsert\":true}],\"ordered\":true}"
+    ],
+    "rows": {
+      "reward_key_refusals": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": "(an _id the server picked for an upsert)",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "code": "wallet_frozen",
+            "createdAt": {
+              "$date": "2099-11-15T15:45:00.000Z"
+            },
+            "idempotency_key": "k-645",
+            "source": "single",
+            "user_id": {
+              "$oid": "64056a000000000000000002"
+            }
+          }
+        }
+      ]
+    },
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/create-conversion-reward -> 403: This member's wallet is frozen. Unfreeze it before giving a reward. Nothing was credited.",
+          "ForbiddenException: This member's wallet is frozen. Unfreeze it before giving a reward. Nothing was credited."
+        ]
+      }
+    ],
+    "board": [],
+    "outside": []
+  }
+}

@@ -1,17 +1,25 @@
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 import { Types } from 'mongoose';
-import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import {
+  MongoTransactionAdapter,
+  mongoSessionOf,
+} from 'src/data-access/transaction.mongo.adapter';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { Point } from 'src/point/schemas/point.schema';
 import { Quest } from 'src/point/schemas/quest.schema';
 import { QUEST_FX_RATE_PROVIDER } from 'src/quest-task-engine/quest-fx-rate.provider';
-import { questScoreChecksum } from 'src/tasks/quest-conversion-score-operator';
+import {
+  CURRENT_QUEST_SCORE_SCOPE,
+  questScoreChecksum,
+} from 'src/tasks/quest-conversion-score-operator';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 
 import { QuestProvisionalScoreCoordinator } from './quest-provisional-score.coordinator';
 import { QuestProvisionalScoreEnginePort } from './quest-provisional-score.engine.port';
 import { canonicalQuestScoreProjectionEvidence } from './quest-provisional-score.evidence';
+import { MongoQuestProvisionalScoreOperatorAdapter } from './quest-provisional-score.operator.mongo.adapter';
+import { QuestProvisionalScoreOperatorPort } from './quest-provisional-score.operator.port';
 import {
   QUEST_PROVISIONAL_SCORE_OPERATOR_MODELS,
   operatorModule,
@@ -363,21 +371,25 @@ describe('Quest provisional-score operator runtime', () => {
         sale_amount: 100,
         payout: 1,
       },
+      {
+        // A stored array holding an in-window date matches the store's range
+        // and arrives raw; it has no single observed time.
+        _id: new Types.ObjectId('000000000000000000000045'),
+        conversion_id: 45,
+        conversion_status: 'pending',
+        datetime_conversion: [conversionAt],
+        updatedAt: beforeGrace,
+        user_id: userId,
+        sale_amount: 100,
+        payout: 1,
+      },
     ];
-    const query = {
-      select: jest.fn(),
-      sort: jest.fn(),
-      lean: jest.fn(async () => rows),
-    };
-    query.select.mockReturnValue(query);
-    query.sort.mockReturnValue(query);
+    const readWindowConversions = jest.fn(async () => rows);
     const runtime = Object.create(
       QuestProvisionalScoreOperatorRuntime.prototype,
     ) as QuestProvisionalScoreOperatorRuntime & Record<string, unknown>;
     Object.assign(runtime, {
-      conversionModel: {
-        find: jest.fn(() => query),
-      },
+      evidence: { readWindowConversions },
       coordinator: {
         sourcePayloadHash: jest.fn(
           (conversion: { _id: Types.ObjectId }) =>
@@ -417,6 +429,45 @@ describe('Quest provisional-score operator runtime', () => {
       quarantineCode: 'invalid_conversion_observed_at',
     });
     expect(loaded[2]).not.toHaveProperty('observedAt');
+    expect(loaded[3]).toMatchObject({
+      classification: 'quarantined',
+      quarantineCode: 'invalid_conversion_observed_at',
+    });
+    expect(loaded[3]).not.toHaveProperty('observedAt');
+    expect(readWindowConversions).toHaveBeenCalledWith(
+      {
+        start: new Date(CURRENT_QUEST_SCORE_SCOPE.window_start_at),
+        endExclusive: new Date(
+          CURRENT_QUEST_SCORE_SCOPE.window_end_exclusive_at,
+        ),
+      },
+      undefined,
+    );
+
+    // The window scan reads inside the caller's transaction when it has one.
+    const session = { transaction: { isActive: true } };
+    await (
+      runtime as unknown as {
+        loadInWindowCandidates(
+          quest: Record<string, unknown>,
+          session: unknown,
+        ): Promise<unknown[]>;
+      }
+    ).loadInWindowCandidates(
+      {
+        provisional_scoring: {
+          window_start_at: '2026-06-30T17:00:00.000Z',
+          window_end_exclusive_at: '2026-07-31T17:00:00.000Z',
+          arrival_grace_end_at: '2026-08-07T17:00:00.000Z',
+        },
+      },
+      session,
+    );
+    const calls = readWindowConversions.mock.calls as unknown as unknown[][];
+    const token = calls[calls.length - 1][1] as Parameters<
+      typeof mongoSessionOf
+    >[0];
+    expect(mongoSessionOf(token)).toBe(session);
   });
 
   it('builds and applies an auditable legacy seed, exact rejection removal, and idempotent replay', async () => {
@@ -1505,22 +1556,54 @@ describe('Quest provisional-score operator runtime', () => {
   });
 
   it('resolves every operator runtime dependency when only Mongoose tokens are provided', async () => {
+    const aggregate = jest.fn().mockResolvedValue([]);
+    const collection = jest.fn().mockReturnValue({
+      find: () => ({ toArray: async () => [] }),
+    });
+    const findById = jest.fn().mockReturnValue({ lean: async () => null });
+    const conversionQuery = {
+      select: () => conversionQuery,
+      sort: () => conversionQuery,
+      lean: async () => [],
+    };
+    const find = jest.fn().mockReturnValue(conversionQuery);
+    const models: Record<string, unknown> = {
+      [QuestUserScoreProjection.name]: { aggregate },
+      [Quest.name]: { findById },
+      [Conversion.name]: { find },
+    };
     let builder = Test.createTestingModule({
       imports: [operatorModule('mongodb://127.0.0.1:27017/unused')],
     })
       .overrideProvider(getConnectionToken())
-      .useValue({ close: async () => {} });
+      .useValue({ db: { collection }, close: async () => {} });
     for (const model of QUEST_PROVISIONAL_SCORE_OPERATOR_MODELS) {
       builder = builder
         .overrideProvider(getModelToken(model.name))
-        .useValue({});
+        .useValue(models[model.name] ?? {});
     }
     const moduleRef = await builder.compile();
 
     try {
-      expect(
-        moduleRef.get(QuestProvisionalScoreOperatorRuntime),
-      ).toBeInstanceOf(QuestProvisionalScoreOperatorRuntime);
+      const runtime = moduleRef.get(QuestProvisionalScoreOperatorRuntime);
+      const port = moduleRef.get(QuestProvisionalScoreOperatorPort);
+      expect((runtime as unknown as { evidence: unknown }).evidence).toBe(port);
+      expect(port).toBeInstanceOf(MongoQuestProvisionalScoreOperatorAdapter);
+      await expect(port.readFallbackOffers()).resolves.toEqual([]);
+      expect(collection).toHaveBeenCalledWith('offers');
+      await expect(
+        port.readRankedProjections(new Types.ObjectId(), 1),
+      ).resolves.toEqual([]);
+      expect(aggregate).toHaveBeenCalledTimes(1);
+      await expect(port.readQuest(new Types.ObjectId())).resolves.toBeNull();
+      expect(findById).toHaveBeenCalledTimes(1);
+      await expect(
+        port.readWindowConversions({
+          start: BASE_TIME,
+          endExclusive: BASE_TIME,
+        }),
+      ).resolves.toEqual([]);
+      expect(find).toHaveBeenCalledTimes(1);
     } finally {
       await moduleRef.close();
     }

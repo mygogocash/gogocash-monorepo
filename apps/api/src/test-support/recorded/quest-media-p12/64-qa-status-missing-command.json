@@ -1,0 +1,33 @@
+{
+  "call": {
+    "at": "2026-11-29T06:04:00.000Z",
+    "operation": "status",
+    "requestKey": "synthetic-media-p12"
+  },
+  "output": {
+    "ok": {
+      "request_key": "synthetic-media-p12",
+      "command": null,
+      "quest": null,
+      "cleanup": 0
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"find\":\"quest_media_write_commands\",\"filter\":{\"request_key\":\"synthetic-media-p12\"},\"limit\":1,\"singleBatch\":true}"
+      }
+    ],
+    "rows": {
+      "quests": [],
+      "quest_media_write_commands": [],
+      "quest_media_cleanup": []
+    },
+    "media": [],
+    "fence": [],
+    "logs": []
+  }
+}

@@ -1,0 +1,60 @@
+{
+  "call": {
+    "action": "reconcile"
+  },
+  "output": {
+    "status": "rejected",
+    "name": "Error",
+    "code": null,
+    "message": "This authoritative reconciliation cycle already has an immutable receipt."
+  },
+  "effects": {
+    "commands": [
+      {
+        "reads": [
+          {
+            "command": "find",
+            "body": {
+              "find": "quest_conversion_score_operations",
+              "filter": {
+                "action": "reconcile",
+                "status": "completed",
+                "authoritative_reconciliation_completed_at": {
+                  "$date": "2026-11-14T05:00:00Z"
+                }
+              },
+              "limit": 1,
+              "singleBatch": true
+            }
+          },
+          {
+            "command": "find",
+            "body": {
+              "find": "quest_provisional_score_leases",
+              "filter": {
+                "lease_key": "quest-provisional-score:authoritative-reconciliation:v1"
+              },
+              "projection": {
+                "owner_token": 0
+              },
+              "limit": 1,
+              "singleBatch": true
+            }
+          }
+        ]
+      }
+    ],
+    "warnings": [],
+    "rows:quest_conversion_score_operator_cursors": [],
+    "rows:quest_conversion_score_operator_preimages": [],
+    "rows:quest_conversion_score_operator_rollbacks": [],
+    "rows:quest_conversion_score_events": [],
+    "rows:quest_conversion_score_states": [],
+    "rows:quest_user_score_projections": [],
+    "rows:users": [],
+    "rows:conversions": [],
+    "rows:points": [],
+    "rows:withdraws": [],
+    "rows:usermycashbacks": []
+  }
+}

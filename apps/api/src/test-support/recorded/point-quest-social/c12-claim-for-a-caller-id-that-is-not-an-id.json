@@ -1,0 +1,122 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/point/quest-social/facebook/follow"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "136",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"88-spyWanc2gTLPqU00Cn2tIOmFc38\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/point/quest-social/facebook/follow"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "$and": [
+            {
+              "quest_type": {
+                "$in": [
+                  "ggq",
+                  null
+                ]
+              },
+              "publication_status": {
+                "$ne": "draft"
+              },
+              "status": {
+                "$ne": "close"
+              },
+              "$and": [
+                {
+                  "$or": [
+                    {
+                      "start_date": {
+                        "$exists": false
+                      }
+                    },
+                    {
+                      "start_date": null
+                    },
+                    {
+                      "start_date": {
+                        "$lte": {
+                          "$date": "2026-11-15T05:00:00.000Z"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "$or": [
+                    {
+                      "end_date": {
+                        "$exists": false
+                      }
+                    },
+                    {
+                      "end_date": null
+                    },
+                    {
+                      "end_date": {
+                        "$gte": {
+                          "$date": "2026-11-15T05:00:00.000Z"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "$or": [
+                {
+                  "reward_model": {
+                    "$exists": false
+                  }
+                },
+                {
+                  "reward_model": "legacy_v1"
+                }
+              ]
+            }
+          ],
+          "legacy_payout_reconciliation_status": "ready",
+          "legacy_payout_reconciliation_version": 1
+        },
+        "limit": 1,
+        "sort": [
+          [
+            "start_date",
+            -1
+          ],
+          [
+            "_id",
+            -1
+          ]
+        ],
+        "projection": null,
+        "inTransaction": false
+      }
+    ],
+    "socialrewards": [],
+    "points": [],
+    "AnalyticsService.capture": [],
+    "QuestProvisionalScoreService.refreshPointDerivedProjection": [],
+    "warnings": [],
+    "errors": [
+      "PATCH /point/quest-social/facebook/follow -> 500: input must be a 24 character hex string, 12 byte Uint8Array, or an integer"
+    ]
+  }
+}

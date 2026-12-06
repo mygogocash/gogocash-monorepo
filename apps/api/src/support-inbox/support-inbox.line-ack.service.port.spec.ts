@@ -4,6 +4,7 @@ import { Types } from 'mongoose';
 
 import { captureEveryLog } from '../test-support/capture-every-log';
 
+import { MongoSupportInboxMemberRecordsAdapter } from './support-inbox-member-records.mongo.adapter';
 import { SupportInboxService } from './support-inbox.service';
 import { renderLineAutoAck } from './support-line-auto-ack';
 import type {
@@ -11,6 +12,8 @@ import type {
   LineAckThread,
 } from './support-line-auto-ack.port';
 import { LINE_REPLY_URL } from './support-provider-client';
+import { MongoSupportInboxStoreAdapter } from './support-inbox-store.mongo.adapter';
+import { MongoSupportInboxMemberAdapter } from './support-inbox-member.mongo.adapter';
 
 /**
  * #6468 Part 6: `SupportInboxService`'s LINE auto-ack on a STUB port, so CI
@@ -166,15 +169,20 @@ describe('SupportInboxService LINE auto-ack on a stub port (#6468 Part 6)', () =
       findById: jest.fn(refused('users.findById')),
     };
     const service = new SupportInboxService(
-      threadModel as never,
-      messageModel as never,
-      userModel as never,
-      {} as never,
-      {} as never,
+      new MongoSupportInboxMemberAdapter(userModel as never),
+      new MongoSupportInboxMemberRecordsAdapter(
+        {} as never,
+        undefined as never,
+        {} as never,
+      ),
       port as never,
       {} as never,
       {} as never,
       {} as never,
+      new MongoSupportInboxStoreAdapter(
+        threadModel as never,
+        messageModel as never,
+      ),
     );
 
     function event(timestamp = NOW.getTime() - 60_000) {

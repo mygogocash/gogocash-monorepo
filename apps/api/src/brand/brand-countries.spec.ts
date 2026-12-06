@@ -17,6 +17,7 @@ import {
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
 
+import { MongoBrandCountriesAdapter } from './brand-countries.mongo.adapter';
 import { BrandCountriesService } from './brand-countries.service';
 import { BrandService } from './brand.service';
 import { BrandSchema } from './schemas/brand.schema';
@@ -44,7 +45,11 @@ const SEA_LEAD: AdminGeoAccess = {
   countrySet: ['TH', 'VN', 'PH', 'LA'],
 };
 
-const INTEGRITY_SESSION = { id: 'integrity-v2-session' };
+// An open transaction, as `mongoTokenFor` reads it (#6464 Part 3).
+const INTEGRITY_SESSION = {
+  id: 'integrity-v2-session',
+  transaction: { isActive: true },
+};
 
 function harness(
   stored: Record<string, unknown> | null = {
@@ -152,8 +157,7 @@ function harness(
       : jest.fn().mockResolvedValue(REGISTRY),
   };
   const service = new BrandCountriesService(
-    brandModel as never,
-    offerModel as never,
+    new MongoBrandCountriesAdapter(brandModel as never, offerModel as never),
     categoryIntegrity as never,
     adminActivity as never,
     options.registry === false ? undefined : (countries as never),

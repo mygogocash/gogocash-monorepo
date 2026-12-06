@@ -6,8 +6,7 @@ import {
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
 import type { AdminActor } from 'src/admin/activity/admin-activity.actor';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
@@ -15,13 +14,10 @@ import {
   activityGeoMetadata,
   assertOfferReadable,
   assertOfferWritable,
-  countrySetInClause,
   isEmptyCountryAssignment,
   tokensFromOffer,
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
-import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
-import { Offer } from 'src/offer/schemas/offer.schema';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 
 import {
@@ -45,7 +41,7 @@ import {
   type ProgrammeRulesState,
 } from './programme-rules.policy';
 import {
-  PROGRAMME_RULES_OFFER_FIELDS,
+  PROGRAMME_RULES_REPORT_MAX_OFFERS,
   latestBySequence,
   offerDisplayName,
   programmeIdsBySource,
@@ -100,7 +96,6 @@ export type PartnerTermsSyncResult = {
 };
 
 const HISTORY_LIMIT = 50;
-const REPORT_MAX_OFFERS = 2000;
 const IN_CHUNK = 500;
 /** An operator who reads the partner text differently says why, in this many characters. */
 const CONTRADICTION_NOTE_MIN = 10;
@@ -149,7 +144,6 @@ export class ProgrammeRulesService {
 
   constructor(
     private readonly records: ProgrammeRulesPort,
-    @InjectModel(Offer.name) private readonly offers: Model<Offer>,
     private readonly opsAlerts: OpsAlertService,
     private readonly adminActivity: AdminActivityService,
   ) {}
@@ -502,19 +496,9 @@ export class ProgrammeRulesService {
       rows: [],
     };
     if (isEmptyCountryAssignment(access.countrySet)) return empty;
-    const filter = {
-      ...ACTIVE_OFFER_FILTER,
-      ...(countrySetInClause(access.countrySet) ?? {}),
-    };
-    const offers = (await this.offers
-      .find(filter)
-      .select(PROGRAMME_RULES_OFFER_FIELDS)
-      .sort({ _id: 1 })
-      .limit(REPORT_MAX_OFFERS + 1)
-      .lean()
-      .exec()) as unknown as ProgrammeRulesOfferRow[];
-    const truncated = offers.length > REPORT_MAX_OFFERS;
-    const live = offers.slice(0, REPORT_MAX_OFFERS);
+    const offers = await this.records.findLiveForReport(access.countrySet);
+    const truncated = offers.length > PROGRAMME_RULES_REPORT_MAX_OFFERS;
+    const live = offers.slice(0, PROGRAMME_RULES_REPORT_MAX_OFFERS);
 
     const operator = new Map<string, ProgrammeRulesRow>();
     const terms = new Map<string, ProgrammeRulesRow>();
@@ -562,11 +546,7 @@ export class ProgrammeRulesService {
   ): Promise<ProgrammeRulesOfferRow | null> {
     const id = String(offerId ?? '');
     if (!Types.ObjectId.isValid(id)) return null;
-    return (await this.offers
-      .findById(id)
-      .select(PROGRAMME_RULES_OFFER_FIELDS)
-      .lean()
-      .exec()) as unknown as ProgrammeRulesOfferRow | null;
+    return this.records.findOfferById(id);
   }
 
   private async stateFor(offer: ProgrammeRulesOfferRow): Promise<{

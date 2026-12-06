@@ -26,11 +26,14 @@ import {
   type UniversalSearchMemberClause,
   type UniversalSearchMemberRow,
   type UserActivityMemberRow,
+  type UserClaimAttachMemberRow,
   type UserEmailVerifiedRow,
   type UserGoGoPassMemberRow,
   type UserLinkedMyCashbackRow,
+  type UserLivenessRow,
   type UserMarketRow,
   type UserMemberSummaryRow,
+  type UserMergeLinkRow,
   type UserMyCashbackClaimSubjectRow,
   type UserTermsAcceptanceRow,
 } from './user-read.port';
@@ -171,6 +174,9 @@ function plainClaimSubject(
  * - `findMemberSummaryById`: `findOne({ _id })` with the summary select, lean.
  * - `findActivityMemberById`: `findById` of `_id` and `market`, lean.
  * - `findActivityMemberByMyCashbackId`: the link-owner filter, lean.
+ * - `findLivenessById`, `findMergeLinkById`, `findConversionOwnerMarketById`
+ *   and `findClaimAttachMemberById` (#6466 Part 8): `findById(id, select)`,
+ *   lean, as conversion ingest sent them.
  *
  * The lean rows are returned as the driver sent them. A projection is not
  * widened, and `_id` stays because `{ field: 1 }` keeps it.
@@ -447,6 +453,67 @@ export class MongoUserReadAdapter extends UserReadPort {
       LINKED_MYCASHBACK_PROJECTION,
       {},
     );
+  }
+
+  /**
+   * #6466 Part 8, the no-click acceptance check of conversion ingest: the
+   * six liveness fields, by `_id`, lean. The keys and their order are the
+   * ingest's `NO_CLICK_MEMBER_PROJECTION`, so the command is the one it sent.
+   */
+  async findLivenessById(id: Types.ObjectId): Promise<UserLivenessRow | null> {
+    const row = await this.userModel
+      .findById(id, {
+        _id: 1,
+        disabled: 1,
+        anonymized_at: 1,
+        deletion_scheduled_for: 1,
+        deletion_requested_at: 1,
+        merged_into_user_id: 1,
+      })
+      .lean()
+      .exec();
+    return row as UserLivenessRow | null;
+  }
+
+  /**
+   * #6466 Part 8, the merge-chain walks of conversion ingest: `_id` and the
+   * merge pointer, by `_id`, lean. The pointer is answered as stored, so a
+   * value that is not an id reaches the walk that refuses it.
+   */
+  async findMergeLinkById(
+    id: Types.ObjectId,
+  ): Promise<UserMergeLinkRow | null> {
+    const row = await this.userModel
+      .findById(id, { _id: 1, merged_into_user_id: 1 })
+      .lean()
+      .exec();
+    return row as UserMergeLinkRow | null;
+  }
+
+  /**
+   * #6466 Part 8, the market stamp of a conversion row (#1890): `market`, by
+   * `_id`, lean, no time limit (the ingest set none).
+   */
+  async findConversionOwnerMarketById(
+    id: Types.ObjectId | string,
+  ): Promise<UserMarketRow | null> {
+    const row = await this.userModel.findById(id, { market: 1 }).lean().exec();
+    return row as UserMarketRow | null;
+  }
+
+  /**
+   * #6466 Part 8, the member a claim attaches to: market, disabled and the
+   * deletion request, by `_id` as the caller holds it (text), lean. Text
+   * that is not an ObjectId fails the cast and throws, as it did before.
+   */
+  async findClaimAttachMemberById(
+    id: string,
+  ): Promise<UserClaimAttachMemberRow | null> {
+    const row = await this.userModel
+      .findById(id, { market: 1, disabled: 1, deletion_requested_at: 1 })
+      .lean()
+      .exec();
+    return row as UserClaimAttachMemberRow | null;
   }
 
   /**

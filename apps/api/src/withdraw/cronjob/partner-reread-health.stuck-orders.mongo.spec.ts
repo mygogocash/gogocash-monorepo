@@ -17,6 +17,7 @@ import {
 
 import type { PartnerRereadPartner } from './partner-reread-health';
 import { PartnerRereadHealthService } from './partner-reread-health.service';
+import { MongoPartnerRereadHealthAdapter } from './partner-reread-health.mongo.adapter';
 
 /**
  * #6358 review of #6550, on a REAL replica set with the real ops alert
@@ -86,7 +87,10 @@ describeLocalMongo(
         return result;
       });
       return {
-        health: new PartnerRereadHealthService(healthModel as never, ops),
+        health: new PartnerRereadHealthService(
+          new MongoPartnerRereadHealthAdapter(healthModel as never),
+          ops,
+        ),
         asked,
       };
     }

@@ -1,0 +1,31 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/brand",
+    "body": {
+      "brand_name": "!!!"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "169",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a9-8+Hq33vFQhPTMcufF7fbVYd+NUM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Could not derive a brand_slug from the supplied name; pass `brand_slug` explicitly.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/brand"
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": []
+  }
+}

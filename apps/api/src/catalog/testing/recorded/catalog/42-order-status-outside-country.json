@@ -1,0 +1,81 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/commerce/orders/000000000000000000646442/status",
+    "body": {
+      "status": "processing"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "179",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b3-8erVl2OObqRpqB1615INdWC3TLs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This record is outside your assigned markets.",
+      "timestamp": "2099-04-05T04:00:00.000Z",
+      "path": "/admin/commerce/orders/000000000000000000646442/status"
+    }
+  },
+  "effects": {
+    "activity": [],
+    "banners": [],
+    "brands": [],
+    "products": [],
+    "carts": [],
+    "orders": [],
+    "attempts": [],
+    "reservations": [],
+    "checkouts": [],
+    "webhooks": [],
+    "uploads": [],
+    "commands": [
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "admin_regions",
+        "filter": {},
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ]
+      },
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "commerce_orders",
+        "filter": {
+          "_id": {
+            "$oid": "000000000000000000646442"
+          }
+        },
+        "limit": 1,
+        "singleBatch": true
+      },
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "users",
+        "filter": {
+          "_id": {
+            "$oid": "000000000000000000646432"
+          }
+        },
+        "projection": {
+          "market": 1
+        },
+        "limit": 1,
+        "singleBatch": true
+      }
+    ]
+  }
+}

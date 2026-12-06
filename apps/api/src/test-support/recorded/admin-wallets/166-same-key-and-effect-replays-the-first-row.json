@@ -1,0 +1,74 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/wallets/640511000000000000000001/adjust",
+    "headers": {
+      "idempotency-key": "spent-key-0001"
+    },
+    "body": {
+      "type": "credit",
+      "amount": 5,
+      "currency": "THB",
+      "reason": "Synthetic refund"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "415",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"19f-+1S0vnNpEQD81YfcJEf0wRpUgqE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "640514000000000000000001",
+      "user_id": "640511000000000000000001",
+      "type": "credit",
+      "amount": 5,
+      "currency": "THB",
+      "reason": "Synthetic refund",
+      "admin_id": "admin-earlier",
+      "admin_name": "earlier@example.invalid",
+      "idempotency_key": "spent-key-0001",
+      "idempotency_effect_hash": "56485ac196781028450ff5d026df2b26300d9501d1a9cc4370e99e5f84b98aed",
+      "createdAt": "2026-11-01T03:40:00.000Z",
+      "updatedAt": "2026-11-01T03:40:00.000Z"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "balance_reads": [],
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640511000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify users {\"findAndModify\":\"users\",\"query\":{\"_id\":{\"$oid\":\"640511000000000000000001\"},\"merged_into_user_id\":null},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T07:46:00.000Z\"}},\"$inc\":{\"withdraw_lock_seq\":1}},\"autocommit\":false,\"startTransaction\":true}",
+      "find walletadjustments {\"find\":\"walletadjustments\",\"filter\":{\"user_id\":{\"$oid\":\"640511000000000000000001\"},\"idempotency_key\":\"spent-key-0001\"},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "commitTransaction"
+    ],
+    "payout_records": [],
+    "rows": {
+      "users": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640511000000000000000001"
+            },
+            "country": "TH",
+            "createdAt": {
+              "$date": "2026-11-01T03:01:00.000Z"
+            },
+            "email": "member.one@example.invalid",
+            "id_firebase": "recorded-firebase-1",
+            "market": "TH",
+            "updatedAt": {
+              "$date": "2099-11-15T07:46:00.000Z"
+            },
+            "username": "Synthetic One",
+            "withdraw_lock_seq": 1
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

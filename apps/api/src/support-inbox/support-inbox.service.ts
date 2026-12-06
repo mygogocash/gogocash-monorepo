@@ -25,8 +25,7 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 import { createHash, randomUUID } from 'node:crypto';
 
 import {
@@ -41,19 +40,14 @@ import {
   noSummaryPart,
 } from '../admin/summary/admin-v2-summary';
 import { sharedSecretMatches } from '../common/shared-secret-token';
-import { MissionOrder } from '../offer/schemas/missing-order.schema';
-import { User } from '../user/schemas/user.schema';
-import { Conversion } from '../withdraw/schemas/conversion.schema';
+import {
+  MergedAccountUnresolvedError,
+  resolveMergedUserId,
+} from '../user/merged-account';
 
 import {
-  SupportMessage,
-  type SupportMessageDocument,
-} from './schemas/support-message.schema';
-import {
-  SupportThread,
   type SupportChannel,
   type SupportThreadBlock,
-  type SupportThreadDocument,
 } from './schemas/support-thread.schema';
 import { buildClosedLine } from './support-auto-reply';
 import { isSupportChatEnabled } from './support-chat-enabled';
@@ -67,11 +61,6 @@ import {
   type SupportCopyLocale,
 } from './support-copy-locale';
 import {
-  SUPPORT_MESSAGE_INDEXES,
-  SUPPORT_THREAD_INDEXES,
-  SupportIndexBootstrap,
-} from './support-inbox-indexes';
-import {
   SUPPORT_INBOX_COUNT_KEYS,
   SupportInboxListPort,
   type SupportInboxCountKey,
@@ -79,11 +68,19 @@ import {
   type SupportInboxLatestMessage,
   type SupportInboxThreadFilter,
 } from './support-inbox-list.port';
+import { SupportInboxMemberRecordsPort } from './support-inbox-member-records.port';
+import { SupportInboxMemberPort } from './support-inbox-member.port';
 import { SupportInboxNotesService } from './support-inbox-notes.service';
 import {
   SupportInboxSendPort,
   type SupportClaimRow,
 } from './support-inbox-send.port';
+import {
+  SupportInboxStorePort,
+  type SupportChatLink,
+  type SupportInboundStored,
+  type SupportInboxStoredChat,
+} from './support-inbox-store.port';
 import {
   SupportInboxThreadPort,
   type SupportInboxMemberThread,
@@ -245,28 +242,54 @@ function inboxSummaryFrames(
   };
 }
 
-/**
- * Every support thread that belongs to one member (PDPA export and erasure):
- * threads linked to the account, plus their in-app thread by its key, which
- * is the user id itself (T5).
- */
-function memberThreadFilter(userId: Types.ObjectId): Record<string, unknown> {
-  return {
-    $or: [
-      { gogocash_user_id: userId },
-      { channel: 'in_app', channel_user_id: userId.toHexString() },
-    ],
-  };
-}
-
 function threadNotFound(): NotFoundException {
   return new NotFoundException('Support thread not found.');
 }
 
-function memberIdOf(thread: {
-  gogocash_user_id?: Types.ObjectId | null;
-}): string | null {
-  return thread.gogocash_user_id ? String(thread.gogocash_user_id) : null;
+/** A chat's link as text (an id as hex), or null when it has none. */
+function linkText(link: SupportChatLink | null): string | null {
+  if (!link) return null;
+  return 'id' in link ? link.id : link.text;
+}
+
+/**
+ * A chat's link as it is stored, for the reads that send it as it is (#6468
+ * Part 8): an id as an ObjectId, text as the text.
+ */
+function storedLinkValue(
+  link: SupportChatLink | null,
+): Types.ObjectId | string | null {
+  if (!link) return null;
+  return 'id' in link ? new Types.ObjectId(link.id) : link.text;
+}
+
+function memberIdOf(chat: SupportInboxStoredChat): string | null {
+  return linkText(chat.link);
+}
+
+/** The chat as the serializers read a stored chat. */
+function chatAsThreadRow(chat: SupportInboxStoredChat): ThreadRow {
+  return {
+    _id: chat._id,
+    channel: chat.channel,
+    channel_user_id: chat.channel_user_id,
+    gogocash_user_id: linkText(chat.link),
+    linked_how: chat.linked_how,
+    status: chat.status,
+    last_inbound_at: chat.last_inbound_at,
+    messaging_window_ends_at: chat.messaging_window_ends_at,
+    last_message_at: chat.last_message_at,
+    member_last_read_at: chat.member_last_read_at,
+    staff_last_read_at: chat.staff_last_read_at,
+    closed_at: chat.closed_at,
+    resolved_via: chat.resolved_via,
+    csat: chat.csat,
+    support_blocked_until: chat.support_blocked_until,
+    support_block: chat.support_block,
+    staff_marked_unread: chat.staff_marked_unread,
+    staff_following: chat.staff_following,
+    staff_alerts_muted: chat.staff_alerts_muted,
+  };
 }
 
 function invalidMuteUntil(): BadRequestException {
@@ -320,7 +343,59 @@ export type SupportSendReplyResult = {
   deliveryState: SupportDeliveryState;
   /** True when this request matched an earlier claim; no provider call was made. */
   duplicate: boolean;
+  /**
+   * Only on a reply that did not go to the chat's own channel (#4273): a
+   * Messenger chat past Meta's reply window, whose reply went to the member's
+   * in-app chat or, with in-app chat off, to their newest LINE chat. Absent
+   * on an ordinary send, so today's answer is unchanged.
+   */
+  deliveredVia?: SupportChannel;
 };
+
+const DELIVERED_VIA: Record<SupportDeliveryKind, SupportChannel> = {
+  line_push: 'line_oa',
+  line_reply: 'line_oa',
+  messenger_send: 'messenger',
+  in_app: 'in_app',
+};
+
+function reroutedChannel(
+  kind: SupportDeliveryKind | null,
+  channel: SupportChannel,
+): SupportChannel | null {
+  if (!kind || !Object.prototype.hasOwnProperty.call(DELIVERED_VIA, kind))
+    return null;
+  const via = DELIVERED_VIA[kind];
+  return via === channel ? null : via;
+}
+
+function reroutedVia(
+  kind: SupportDeliveryKind | null,
+  channel: SupportChannel,
+): { deliveredVia: SupportChannel } | Record<string, never> {
+  const via = reroutedChannel(kind, channel);
+  return via ? { deliveredVia: via } : {};
+}
+
+/**
+ * The channel a failed claim was made for, when a retry would now go out on
+ * another one (#4273); null when it would not. A stored kind this module does
+ * not know, or none, is never a change, so such a row is retried as before.
+ */
+function claimedChannelLeft(
+  stored: string | null,
+  planned: SupportDeliveryKind,
+): SupportChannel | null {
+  if (!stored || !Object.prototype.hasOwnProperty.call(DELIVERED_VIA, stored))
+    return null;
+  const claimed = DELIVERED_VIA[stored as SupportDeliveryKind];
+  return claimed === DELIVERED_VIA[planned] ? null : claimed;
+}
+
+/** How a Messenger reply past the 24-hour window is carried (#4273). */
+type LateMessengerRoute =
+  | { via: 'in_app'; memberId: string; deliveryKind: 'in_app' }
+  | { via: 'line_oa'; lineUserId: string; deliveryKind: 'line_push' };
 
 export type SupportThreadListQuery = {
   channel?: string;
@@ -456,6 +531,32 @@ function idempotencyKeyReused(): ConflictException {
   });
 }
 
+/**
+ * A retry of a failed reply whose route has changed since its claim (#4273),
+ * worded by the channel the claim was made for. A failed in-app try never
+ * reached the member (pending and failed rows are hidden from them), so its
+ * words say to send the reply as a new one. A LINE or Messenger try may have
+ * landed, and the inbox cannot tell, so those words only say what a retry
+ * would risk.
+ *
+ * No `code`, on purpose. The old inbox panel shows a reused key
+ * (`IDEMPOTENCY_KEY_REUSED`) as "submitted with different text ... Edit the
+ * reply to send it as a new message", and an edit sends under a new key.
+ * Without a code, both inbox pages show these words, as they do the
+ * window-closed 403.
+ */
+function replyRouteChanged(claimed: SupportChannel): ConflictException {
+  if (claimed === 'in_app') {
+    return new ConflictException(
+      "Not sent again: the earlier try in the member's app chat failed, so they have not seen this reply. A retry would now go another way, so send it as a new reply.",
+    );
+  }
+  const via = claimed === 'line_oa' ? 'LINE' : 'Messenger';
+  return new ConflictException(
+    `Not sent again: the earlier try went by ${via} and may have reached the member. A retry would now go another way and could reach them twice.`,
+  );
+}
+
 export type SupportInboxEnv = {
   lineChannelSecret: string;
   lineChannelToken: string;
@@ -468,35 +569,15 @@ export type SupportInboxEnv = {
 export class SupportInboxService {
   private readonly logger = new Logger(SupportInboxService.name);
 
-  // G1: built lazily before the first support write, once per process. The
-  // closure reads the models at call time, after construction.
-  private readonly indexBootstrap = new SupportIndexBootstrap(
-    () => [
-      {
-        name: 'support_threads',
-        collection: this.threads?.collection,
-        specs: SUPPORT_THREAD_INDEXES,
-      },
-      {
-        name: 'support_messages',
-        collection: this.messages?.collection,
-        specs: SUPPORT_MESSAGE_INDEXES,
-      },
-    ],
-    this.logger,
-  );
-
   constructor(
-    @InjectModel(SupportThread.name)
-    private readonly threads: Model<SupportThreadDocument>,
-    @InjectModel(SupportMessage.name)
-    private readonly messages: Model<SupportMessageDocument>,
-    @InjectModel(User.name)
-    private readonly users: Model<User>,
-    @InjectModel(Conversion.name)
-    private readonly conversions: Model<Conversion>,
-    @InjectModel(MissionOrder.name)
-    private readonly missingOrders: Model<MissionOrder>,
+    // #6468 Part 10a: the member reads (the late Messenger reply's merge
+    // links and scope read, the snapshot's country, the LINE auto-link) go
+    // through it. Not optional, so the type checker refuses a hand-built
+    // service without it.
+    private readonly members: SupportInboxMemberPort,
+    // #6468 Part 10b: the snapshot's newest-conversion read and open-claim
+    // count go through it. Not optional, for the same reason.
+    private readonly records: SupportInboxMemberRecordsPort,
     // #6468 Part 6: the LINE auto-ack's thread read, slot claim and release,
     // member-language read, ack message and thread bump go through it. Not
     // optional, so the type checker refuses a hand-built service without it.
@@ -514,6 +595,10 @@ export class SupportInboxService {
     // writes after a sent reply go through it. Not optional, so the type
     // checker refuses a hand-built service without it.
     private readonly sendPort: SupportInboxSendPort,
+    // #6468 Part 9b: the chat read, the inbound and echo stores, the member
+    // export and erasure, and the support index build go through it. Not
+    // optional, for the same reason.
+    private readonly store: SupportInboxStorePort,
     // S10: text-free wake push after a staff reply on an in_app thread.
     // Optional so specs and callers that never reply in-app need not wire it.
     @Optional()
@@ -824,7 +909,7 @@ export class SupportInboxService {
    * LINE/Messenger traffic keeps flowing when a build fails.
    */
   ensureSupportIndexes(): Promise<void> {
-    return this.indexBootstrap.ensure();
+    return this.store.ensureIndexes();
   }
 
   /**
@@ -833,7 +918,7 @@ export class SupportInboxService {
    * unique fences those writes rely on are real.
    */
   requireSupportStorageReady(): Promise<void> {
-    return this.indexBootstrap.assertReady();
+    return this.store.assertStorageReady();
   }
 
   /**
@@ -1006,9 +1091,7 @@ export class SupportInboxService {
     const messages = await this.threadPort.listDeliveredMessages(
       String(thread._id),
     );
-    const [serialized] = await this.serializeThreads([
-      thread as unknown as ThreadRow,
-    ]);
+    const [serialized] = await this.serializeThreads([chatAsThreadRow(thread)]);
     return {
       thread: serialized,
       messages: messages.map((row) => this.serializeMessage(row)),
@@ -1044,9 +1127,7 @@ export class SupportInboxService {
       rows.length > limit && oldest?.createdAt instanceof Date
         ? encodeSupportCursor(oldest.createdAt, oldest._id)
         : null;
-    const [serialized] = await this.serializeThreads([
-      thread as unknown as ThreadRow,
-    ]);
+    const [serialized] = await this.serializeThreads([chatAsThreadRow(thread)]);
     return {
       thread: serialized,
       messages: page.map((row) => this.serializeMessage(row)),
@@ -1071,7 +1152,7 @@ export class SupportInboxService {
     }
     const thread = await this.requireThread(threadId);
     if (thread.channel === 'in_app') throw threadLinkForbidden();
-    if (thread.gogocash_user_id) throw threadAlreadyLinked();
+    if (thread.link) throw threadAlreadyLinked();
 
     const linked = await this.threadPort.linkMember({
       threadId: String(thread._id),
@@ -1097,6 +1178,17 @@ export class SupportInboxService {
    * delivered at most once. Once the provider accepted the message, a failed
    * bookkeeping write is logged and the sent result is still returned (the
    * row stays `pending`, which keeps fencing retries) — never a 500.
+   *
+   * #4273 slice 3: a Messenger reply past Meta's 24-hour window is not
+   * refused when the chat is linked to a live member (merged accounts followed
+   * to the kept account, the admin's markets covering them, as `options.access`
+   * says): it goes to the member's in-app chat (made on the spot) while
+   * in-app chat is on, else to their newest LINE chat (one push). The reply is
+   * recorded on the Messenger chat too, which leaves Waiting. Anything else
+   * keeps today's 403. A failed reply is retried only on the channel it was
+   * claimed for: when the route has changed since (in-app chat switched on or
+   * off, the window opened or closed), the retry answers a 409 with no code
+   * whose words say so, and the claim stays failed.
    */
   async sendReply(
     threadId: string,
@@ -1107,6 +1199,7 @@ export class SupportInboxService {
       post?: SupportHttpPost;
       clientRequestId?: string;
       providers?: StaffReplyProviders;
+      access?: AdminGeoAccess;
     },
   ): Promise<SupportSendReplyResult> {
     const text = clipBody(body.trim());
@@ -1115,7 +1208,21 @@ export class SupportInboxService {
     }
     const thread = await this.requireThread(threadId);
     const now = options?.now ?? new Date();
-    const deliveryKind = assertStaffReplyAllowed(thread, now);
+    let route: LateMessengerRoute | null = null;
+    let deliveryKind: SupportDeliveryKind;
+    try {
+      deliveryKind = assertStaffReplyAllowed(thread, now);
+    } catch (error) {
+      if (
+        thread.channel !== 'messenger' ||
+        !(error instanceof ForbiddenException)
+      ) {
+        throw error;
+      }
+      route = await this.planLateMessengerReply(thread, options?.access);
+      if (!route) throw error;
+      deliveryKind = route.deliveryKind;
+    }
     await this.ensureSupportIndexes();
 
     const providerMessageId = options?.clientRequestId
@@ -1130,23 +1237,33 @@ export class SupportInboxService {
       now,
     });
     if (!claim.deliver) {
-      return this.sendResult(claim.row, true);
+      return this.sendResult(claim.row, true, thread.channel);
     }
 
     try {
-      await deliverStaffReply(
-        {
-          target: thread,
+      if (route) {
+        await this.deliverLateMessengerReply(route, {
           text,
-          env: this.env(),
-          claimKey: claim.row.providerMessageId,
-          ...(claim.row.providerRetryKey
-            ? { retryKey: claim.row.providerRetryKey }
-            : {}),
-          post: options?.post,
-        },
-        options?.providers,
-      );
+          actor,
+          now,
+          claim: claim.row,
+          options,
+        });
+      } else {
+        await deliverStaffReply(
+          {
+            target: thread,
+            text,
+            env: this.env(),
+            claimKey: claim.row.providerMessageId,
+            ...(claim.row.providerRetryKey
+              ? { retryKey: claim.row.providerRetryKey }
+              : {}),
+            post: options?.post,
+          },
+          options?.providers,
+        );
+      }
     } catch (error) {
       await this.markOutbound(claim.row.id, 'failed');
       throw error;
@@ -1182,12 +1299,19 @@ export class SupportInboxService {
       );
     }
     this.logger.log(
-      `support.outbound channel=${thread.channel} delivery_kind=${deliveryKind}`,
+      route
+        ? `support.late_messenger_reply via=${route.via} delivery_kind=${deliveryKind}`
+        : `support.outbound channel=${thread.channel} delivery_kind=${deliveryKind}`,
     );
     if (thread.channel === 'in_app' && this.wakePush) {
       // Never throws; coalesced to one push per member per 5 minutes.
       await this.wakePush.notifyStaffReply({
-        thread,
+        thread: {
+          _id: thread._id,
+          channel: thread.channel,
+          channel_user_id: thread.channel_user_id,
+          gogocash_user_id: linkText(thread.link),
+        },
         messageId: claim.row.id,
         now,
       });
@@ -1198,7 +1322,122 @@ export class SupportInboxService {
       messageId: claim.row.id,
       deliveryState: 'sent',
       duplicate: false,
+      ...reroutedVia(deliveryKind, thread.channel),
     };
+  }
+
+  /**
+   * How a Messenger reply past the 24-hour window is carried, or `null` when
+   * it cannot be (the caller keeps today's 403). Nothing is written here.
+   *
+   * The member is the chat's link, followed to the kept account when merged
+   * (founder decision 3A, 28 Nov 2026, as the notes do): an unlinked chat, a
+   * link that is no id, a merge pointer that cannot be followed, an erased
+   * account and a member outside the admin's markets all answer `null`. A
+   * caller that passes no market scope is never read as head office.
+   */
+  private async planLateMessengerReply(
+    thread: SupportInboxStoredChat,
+    access: AdminGeoAccess | undefined,
+  ): Promise<LateMessengerRoute | null> {
+    const asked = linkText(thread.link);
+    if (!access || !asked) return null;
+    if (!EXACT_OBJECT_ID_HEX.test(asked)) return null;
+    let kept: Types.ObjectId;
+    try {
+      kept = await resolveMergedUserId(new Types.ObjectId(asked), (id) =>
+        this.members.readMergeLink(id),
+      );
+    } catch (error) {
+      if (!(error instanceof MergedAccountUnresolvedError)) throw error;
+      this.logger.warn(
+        `support.late_messenger_merge_unresolved reason=${error.reason}`,
+      );
+      return null;
+    }
+    const memberId = kept.toHexString();
+    const member = await this.members.isLiveMemberInMarkets({
+      memberId: kept,
+      countrySet: access.countrySet,
+    });
+    if (!member) return null;
+    if (isSupportChatEnabled()) {
+      return { via: 'in_app', memberId, deliveryKind: 'in_app' };
+    }
+    // Newest only (founder decision 4A): one paid push, never one per chat.
+    const line = await this.threadPort.findNewestLineChat(memberId);
+    if (!line) return null;
+    return {
+      via: 'line_oa',
+      lineUserId: line.channel_user_id,
+      deliveryKind: 'line_push',
+    };
+  }
+
+  /**
+   * The provider step of a late Messenger reply, after the record row on the
+   * Messenger chat was claimed. In-app: the member's chat is found or made,
+   * and the reply is a normal in-app send there, keyed on the same client
+   * request id, so a retry reuses its row and wakes the member once. LINE:
+   * one push under the claim's retry key; the record row is the only row, so a
+   * push is counted once.
+   */
+  private async deliverLateMessengerReply(
+    route: LateMessengerRoute,
+    input: {
+      text: string;
+      actor: { id: string };
+      now: Date;
+      claim: SupportClaimRow;
+      options?: {
+        post?: SupportHttpPost;
+        clientRequestId?: string;
+        providers?: StaffReplyProviders;
+        access?: AdminGeoAccess;
+      };
+    },
+  ): Promise<void> {
+    switch (route.via) {
+      case 'in_app': {
+        const chat = await this.getOrCreateMemberThread(
+          route.memberId,
+          input.now,
+        );
+        await this.sendReply(String(chat._id), input.text, input.actor, {
+          now: input.now,
+          ...(input.options?.clientRequestId
+            ? { clientRequestId: input.options.clientRequestId }
+            : {}),
+          providers: input.options?.providers,
+          post: input.options?.post,
+          access: input.options?.access,
+        });
+        return;
+      }
+      case 'line_oa':
+        await deliverStaffReply(
+          {
+            target: {
+              channel: 'line_oa',
+              channel_user_id: route.lineUserId,
+              last_inbound_at: input.now,
+            },
+            text: input.text,
+            env: this.env(),
+            claimKey: input.claim.providerMessageId,
+            ...(input.claim.providerRetryKey
+              ? { retryKey: input.claim.providerRetryKey }
+              : {}),
+            post: input.options?.post,
+          },
+          input.options?.providers,
+        );
+        return;
+      default: {
+        const unreachable: never = route;
+        return unreachable;
+      }
+    }
   }
 
   /**
@@ -1468,9 +1707,7 @@ export class SupportInboxService {
       ok: true,
       supportBlockedUntil: until,
       changed,
-      gogocashUserId: thread.gogocash_user_id
-        ? String(thread.gogocash_user_id)
-        : null,
+      gogocashUserId: linkText(thread.link),
     };
   }
 
@@ -1480,7 +1717,7 @@ export class SupportInboxService {
    * that crosses a bucket boundary still lands on the same claim.
    */
   private async derivedClaimKey(
-    thread: SupportThreadDocument,
+    thread: SupportInboxStoredChat,
     actorId: string,
     text: string,
     now: Date,
@@ -1511,17 +1748,9 @@ export class SupportInboxService {
     if (!Types.ObjectId.isValid(userId)) {
       return { supportThreads: [], supportMessages: [] };
     }
-    const oid = new Types.ObjectId(userId);
-    const threads = (await this.threads
-      .find(memberThreadFilter(oid))
-      .lean()) as Array<ThreadRow & { createdAt?: Date }>;
-    const ids = threads.map((row) => row._id);
-    const messages = ids.length
-      ? ((await this.messages
-          .find({ thread_id: { $in: ids } })
-          .sort({ createdAt: 1, _id: 1 })
-          .lean()) as Array<MessageRow & { channel?: string }>)
-      : [];
+    const { chats: threads, messages } = await this.store.gatherMemberChats(
+      new Types.ObjectId(userId).toHexString(),
+    );
     return {
       supportThreads: threads.map((row) => ({
         channel: row.channel,
@@ -1550,9 +1779,9 @@ export class SupportInboxService {
         kind: row.kind ?? 'text',
         body: row.body,
         topic: row.topic ?? null,
-        contextType: row.context?.type ?? null,
+        contextType: row.context_type ?? null,
         outcome: row.outcome ?? null,
-        attachmentCount: row.attachment_ids?.length ?? 0,
+        attachmentCount: row.attachment_count ?? 0,
         ...(row.direction === 'outbound'
           ? { deliveryState: row.delivery_state ?? 'sent' }
           : {}),
@@ -1581,45 +1810,10 @@ export class SupportInboxService {
     const memberNotes = this.requireMemberNotes();
     if (!Types.ObjectId.isValid(userId)) return;
     const oid = new Types.ObjectId(userId);
-    const threads = await this.threads
-      .find(memberThreadFilter(oid))
-      .select({ _id: 1 })
-      .lean();
-    const ids = threads.map((row) => row._id);
-    let threadsDeleted = 0;
-    let messagesDeleted = 0;
-    if (ids.length > 0) {
-      const messages = await this.messages.deleteMany({
-        thread_id: { $in: ids },
-      });
-      const removed = await this.threads.deleteMany({ _id: { $in: ids } });
-      threadsDeleted = removed.deletedCount ?? 0;
-      messagesDeleted = messages.deletedCount ?? 0;
-      // A write that read a thread before the thread delete (LINE / Messenger
-      // inbound, an ack, a staff reply) can insert after the message delete.
-      // Rows that now point at a deleted thread go too; a thread an inbound
-      // write re-created (unlinked, same id) keeps its message for staff.
-      const back = await this.threads
-        .find({ _id: { $in: ids } })
-        .select({ _id: 1 })
-        .lean();
-      const recreated = new Set(back.map((row) => String(row._id)));
-      const gone = ids.filter((id) => !recreated.has(String(id)));
-      if (gone.length > 0) {
-        const late = await this.messages.deleteMany({
-          thread_id: { $in: gone },
-        });
-        messagesDeleted += late.deletedCount ?? 0;
-      }
-    }
-    // After the threads, so a member send that landed in between is caught.
-    // Anchored prefix on the unique (channel, provider_message_id) index; the
-    // id is hex only, so nothing in it is a regex character.
-    const own = await this.messages.deleteMany({
-      channel: 'in_app',
-      provider_message_id: { $regex: `^in_app:${oid.toHexString()}:` },
-    });
-    messagesDeleted += own.deletedCount ?? 0;
+    // The chats, their messages, late rows and the member's own in-app
+    // messages, in that order (the store port, #6468 Part 9b).
+    const { chatsDeleted: threadsDeleted, messagesDeleted } =
+      await this.store.eraseMemberChats(oid.toHexString());
     const notesDeleted = await memberNotes.deleteForUser(oid);
     if (threadsDeleted === 0 && messagesDeleted === 0 && notesDeleted === 0) {
       return;
@@ -1649,15 +1843,16 @@ export class SupportInboxService {
   private async requireThreadInScope(
     threadId: string,
     access: AdminGeoAccess,
-  ): Promise<SupportThreadDocument> {
+  ): Promise<SupportInboxStoredChat> {
     const thread = await this.requireThread(threadId);
     if (isHqCountrySet(access.countrySet)) return thread;
     const userScope = marketScopeFilter(access.countrySet);
-    if (!userScope || !thread.gogocash_user_id) throw threadNotFound();
+    const memberId = linkText(thread.link);
+    if (!userScope || !memberId) throw threadNotFound();
     // The link as text: an id is cast back to it on MongoDB, and a legacy
     // link stored as text is read as text, as before (#6468 Part 8).
     const inScope = await this.threadPort.isMemberInMarkets({
-      memberId: String(thread.gogocash_user_id),
+      memberId,
       countrySet: access.countrySet,
     });
     if (!inScope) throw threadNotFound();
@@ -1666,9 +1861,12 @@ export class SupportInboxService {
 
   private async requireThread(
     threadId: string,
-  ): Promise<SupportThreadDocument> {
+  ): Promise<SupportInboxStoredChat> {
     if (!Types.ObjectId.isValid(threadId)) throw threadNotFound();
-    const thread = await this.threads.findById(threadId);
+    // The chat as stored, through the store port (#6468 Part 9b).
+    const thread = await this.store.findChat(
+      new Types.ObjectId(threadId).toHexString(),
+    );
     if (!thread) throw threadNotFound();
     return thread;
   }
@@ -1851,14 +2049,19 @@ export class SupportInboxService {
   private sendResult(
     row: SupportClaimRow,
     duplicate: boolean,
+    channel: SupportChannel,
   ): SupportSendReplyResult {
-    return {
+    const kind = row.deliveryKind as SupportDeliveryKind | null;
+    const result: SupportSendReplyResult = {
       ok: true,
       providerMessageId: row.providerMessageId,
       messageId: row.id,
       deliveryState: row.deliveryState ?? 'sent',
       duplicate,
     };
+    const via = reroutedChannel(kind, channel);
+    if (via) result.deliveredVia = via;
+    return result;
   }
 
   /**
@@ -1869,10 +2072,10 @@ export class SupportInboxService {
    * gone (swept or erased): the caller must not insert.
    */
   private async holdThreadForWrite(
-    threadId: Types.ObjectId,
+    threadId: string,
     at: Date,
   ): Promise<boolean> {
-    return this.sendPort.holdThread(String(threadId), supportRetainUntil(at));
+    return this.sendPort.holdThread(threadId, supportRetainUntil(at));
   }
 
   /**
@@ -1882,7 +2085,7 @@ export class SupportInboxService {
    * the read answers 404 before anything is written or sent.
    */
   private async claimOutbound(input: {
-    thread: SupportThreadDocument;
+    thread: SupportInboxStoredChat;
     providerMessageId: string;
     text: string;
     actorId: string;
@@ -1930,6 +2133,16 @@ export class SupportInboxService {
       throw idempotencyKeyReused();
     }
     if (current.deliveryState === 'failed') {
+      // A failed reply is retried only on the channel it was claimed for. A
+      // late Messenger reply plans its route on every attempt, and in-app
+      // chat switched on or off, or a window that opened or closed since,
+      // can point the retry elsewhere: the member could get the reply twice
+      // (the LINE retry key fences a LINE retry only), and the record would
+      // name the old route. A failed in-app try never reached the member,
+      // but its record would still name in-app, so it is refused the same
+      // way. Refused before the reclaim, so the claim is left as it was.
+      const left = claimedChannelLeft(current.deliveryKind, input.deliveryKind);
+      if (left) throw replyRouteChanged(left);
       const reclaimed = await this.sendPort.reclaimFailedClaim({
         messageId: current.id,
         actorId: input.actorId,
@@ -1948,26 +2161,21 @@ export class SupportInboxService {
    * delivered it (and so a retry will not send it twice).
    */
   private async absorbOwnEcho(
-    thread: SupportThreadDocument,
+    thread: { id: string; channel: SupportChannel },
     metadata: string | undefined,
   ): Promise<boolean> {
     if (!metadata || !metadata.startsWith('out:')) return false;
-    const claim = await this.messages.findOne({
-      channel: thread.channel,
-      provider_message_id: metadata,
-    });
+    // The claim read a staff reply sends, the same command (#6468 Part 9b).
+    const claim = await this.sendPort.findClaim(thread.channel, metadata);
     if (
       !claim ||
       claim.direction !== 'outbound' ||
-      String(claim.thread_id) !== String(thread._id)
+      claim.threadId !== thread.id
     ) {
       return false;
     }
-    if (
-      claim.delivery_state === 'pending' ||
-      claim.delivery_state === 'failed'
-    ) {
-      await this.markOutbound(String(claim._id), 'sent');
+    if (claim.deliveryState === 'pending' || claim.deliveryState === 'failed') {
+      await this.markOutbound(claim.id, 'sent');
     }
     return true;
   }
@@ -2000,13 +2208,14 @@ export class SupportInboxService {
     }
   }
 
-  private async snapshotForThread(thread: SupportThreadDocument): Promise<{
+  private async snapshotForThread(thread: SupportInboxStoredChat): Promise<{
     linked: boolean;
     country: string | null;
     lastConversion: { status: string; at: Date | null } | null;
     openMissingOrders: number;
   }> {
-    const userId = thread.gogocash_user_id;
+    // As stored: a link stored as text is read by the text (#6468 Part 8).
+    const userId = storedLinkValue(thread.link);
     if (!userId) {
       return {
         linked: false,
@@ -2015,23 +2224,16 @@ export class SupportInboxService {
         openMissingOrders: 0,
       };
     }
-    const [user, lastConversion, openMissingOrders] = await Promise.all([
-      this.users.findById(userId).select({ country: 1 }).lean(),
-      this.conversions
-        .findOne({ user_id: userId })
-        .sort({ datetime_conversion: -1, createdAt: -1 })
-        .select({ conversion_status: 1, datetime_conversion: 1 })
-        .lean(),
-      this.missingOrders.countDocuments({
-        user_id: userId,
-        status: { $in: ['pending', 'under_review'] },
-      }),
+    const [country, lastConversion, openMissingOrders] = await Promise.all([
+      this.members.findMemberCountry(linkText(thread.link)),
+      this.records.findLatestConversion(userId),
+      this.records.countOpenClaims(userId),
     ]);
     return {
       linked: true,
       country:
-        typeof user?.country === 'string' && user.country.trim()
-          ? user.country.trim().toUpperCase()
+        typeof country === 'string' && country.trim()
+          ? country.trim().toUpperCase()
           : null,
       lastConversion: lastConversion
         ? {
@@ -2048,17 +2250,14 @@ export class SupportInboxService {
     };
   }
 
-  private async tryAutoLink(thread: SupportThreadDocument): Promise<void> {
-    if (thread.gogocash_user_id) return;
-    if (thread.channel !== 'line_oa') return;
-    const user = await this.users
-      .findOne({ id_line: thread.channel_user_id })
-      .select({ _id: 1 })
-      .lean();
-    if (!user) return;
-    thread.gogocash_user_id = user._id as Types.ObjectId;
-    thread.linked_how = 'id_line';
-    await thread.save();
+  private async tryAutoLink(stored: SupportInboundStored): Promise<void> {
+    if (stored.chat.linked) return;
+    if (stored.chat.channel !== 'line_oa') return;
+    const memberId = await this.members.findMemberIdByLineId(
+      stored.chat.channelUserId,
+    );
+    if (!memberId) return;
+    await stored.linkByLineId(memberId);
   }
 
   private async storeInbound(input: {
@@ -2070,86 +2269,22 @@ export class SupportInboxService {
     messagingWindowEndsAt: Date | null;
   }): Promise<boolean> {
     await this.ensureSupportIndexes();
-    const existing = await this.messages.findOne({
+    // Find-or-create, then the message, then the chat's status and times
+    // (T9, S14): the store port keeps that order and the duplicate checks
+    // (#6468 Part 9b). A duplicate carries the same event time, so it moves
+    // nothing.
+    const stored = await this.store.storeInbound({
       channel: input.channel,
-      provider_message_id: input.providerMessageId,
+      channelUserId: input.channelUserId,
+      providerMessageId: input.providerMessageId,
+      body: clipBody(input.body),
+      inboundAt: input.inboundAt,
+      messagingWindowEndsAt: input.messagingWindowEndsAt,
+      retainUntil: supportRetainUntil(input.inboundAt),
     });
-    if (existing) return false;
-
-    const threadKey = {
-      channel: input.channel,
-      channel_user_id: input.channelUserId,
-    };
-    // Find-or-create. Status and timestamps move AFTER the message insert
-    // wins, so a redelivered duplicate that slips past the check above can no
-    // longer re-open a thread staff already answered (T9). Only
-    // `retain_until` moves here, before the insert (S14): the retention sweep
-    // deletes a due thread only while `retain_until` has not moved, so it
-    // cannot delete the thread under the new message. A duplicate carries the
-    // same event time, so it moves nothing.
-    const created = await this.threads.findOneAndUpdate(
-      threadKey,
-      {
-        $setOnInsert: {
-          ...threadKey,
-          gogocash_user_id: null,
-          linked_how: null,
-          status: 'open',
-          last_inbound_at: input.inboundAt,
-          messaging_window_ends_at: input.messagingWindowEndsAt,
-          last_message_at: input.inboundAt,
-        },
-        $max: { retain_until: supportRetainUntil(input.inboundAt) },
-      },
-      { upsert: true, returnDocument: 'after' },
-    );
-    let inserted: { _id: Types.ObjectId };
-    try {
-      inserted = await this.messages.create({
-        thread_id: created._id,
-        channel: input.channel,
-        provider_message_id: input.providerMessageId,
-        direction: 'inbound',
-        body: clipBody(input.body),
-        sent_by_admin_id: null,
-        kind: 'text',
-      });
-    } catch (error) {
-      if (isDuplicateKey(error)) return false;
-      throw error;
-    }
-    // An upsert: if the thread was deleted under the insert (account erasure
-    // of a linked member), it comes back unlinked under the same id, so the
-    // provider's message still reaches staff and never points at nothing.
-    const thread = await this.threads.findOneAndUpdate(
-      threadKey,
-      {
-        $set: {
-          last_inbound_at: input.inboundAt,
-          messaging_window_ends_at: input.messagingWindowEndsAt,
-          status: 'open',
-        },
-        $max: {
-          last_message_at: input.inboundAt,
-          retain_until: supportRetainUntil(input.inboundAt),
-        },
-        $setOnInsert: {
-          _id: created._id,
-          gogocash_user_id: null,
-          linked_how: null,
-        },
-      },
-      { upsert: true, returnDocument: 'after' },
-    );
-    if (String(thread._id) !== String(created._id)) {
-      // Another write re-created the thread under a new id first.
-      await this.messages.updateOne(
-        { _id: inserted._id },
-        { $set: { thread_id: thread._id } },
-      );
-    }
+    if (!stored) return false;
     this.logger.log(`support.inbound channel=${input.channel}`);
-    await this.tryAutoLink(thread);
+    await this.tryAutoLink(stored);
     return true;
   }
 
@@ -2162,38 +2297,27 @@ export class SupportInboxService {
     metadata?: string;
   }): Promise<void> {
     await this.ensureSupportIndexes();
-    const thread = await this.threads.findOne({
-      channel: input.channel,
-      channel_user_id: input.channelUserId,
-    });
+    const thread = await this.store.findChatByKey(
+      input.channel,
+      input.channelUserId,
+    );
     if (!thread) return;
     if (await this.absorbOwnEcho(thread, input.metadata)) return;
     // Held before the insert, so a racing retention sweep keeps the thread;
     // an echo for a thread deleted since the read is dropped.
-    if (!(await this.holdThreadForWrite(thread._id, input.at))) return;
-    try {
-      await this.messages.create({
-        thread_id: thread._id,
-        channel: input.channel,
-        provider_message_id: input.providerMessageId,
-        direction: 'outbound',
-        body: clipBody(input.body),
-        sent_by_admin_id: null,
-        kind: 'text',
-      });
-    } catch (error) {
-      if (isDuplicateKey(error)) return;
-      throw error;
-    }
-    await this.threads.updateOne(
-      { _id: thread._id },
-      {
-        $max: {
-          last_message_at: input.at,
-          retain_until: supportRetainUntil(input.at),
-        },
-      },
-    );
+    if (!(await this.holdThreadForWrite(thread.id, input.at))) return;
+    const stored = await this.store.insertEcho({
+      chatId: thread.id,
+      channel: input.channel,
+      providerMessageId: input.providerMessageId,
+      body: clipBody(input.body),
+    });
+    if (stored === 'duplicate') return;
+    await this.store.noteEchoOnChat({
+      chatId: thread.id,
+      at: input.at,
+      retainUntil: supportRetainUntil(input.at),
+    });
   }
 }
 

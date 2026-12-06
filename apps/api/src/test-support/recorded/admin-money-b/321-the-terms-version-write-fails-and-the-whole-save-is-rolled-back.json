@@ -1,0 +1,161 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-fee-rate/640531b00100000000000002",
+    "body": {
+      "system": 27
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "148",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"94-tPhnJzKZcfgc4QWkuixZDvmATCQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T10:21:00.000Z",
+      "path": "/admin/update-fee-rate/640531b00100000000000002"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "feerates",
+        "filter": {
+          "_id": {
+            "$oid": "640531b00100000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "feerates",
+        "filter": {
+          "_id": {
+            "$oid": "640531b00100000000000002"
+          }
+        },
+        "update": {
+          "$setOnInsert": {
+            "createdAt": {
+              "$date": "2026-11-15T10:21:00.000Z"
+            },
+            "__v": 0,
+            "withdraw_regions": [],
+            "global_max_cap_mode": "percent",
+            "global_max_cap_percent": 0,
+            "global_max_cap_amount": 0,
+            "global_max_cap_currency": "THB",
+            "withdraw_processing_days_min": 3,
+            "withdraw_processing_days_max": 5,
+            "referral_bonus_percent": 10
+          },
+          "$set": {
+            "system": 27,
+            "updatedAt": {
+              "$date": "2026-11-15T10:21:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T10:21:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "fee_rate.updated",
+          "entity_type": "fee_rate",
+          "entity_id": "640531b00100000000000002",
+          "summary": "Fee structure: Cashback fee 30% <U+2192> 27%",
+          "metadata": {
+            "actor_role": "superadmin",
+            "changes": [
+              {
+                "field": "system",
+                "from": 30,
+                "to": 27,
+                "from_unit": "%",
+                "to_unit": "%"
+              }
+            ]
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "brand_terms_versions",
+        "document": {
+          "scope": "fee_structure",
+          "effective_from": {
+            "$date": "2026-11-15T10:21:00.000Z"
+          },
+          "before": {
+            "fee_percent": 30,
+            "global_max_cap": 500
+          },
+          "after": {
+            "fee_percent": 27,
+            "global_max_cap": 500
+          },
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "actor_role": "superadmin",
+          "fee_rate_id": "640531b00100000000000002",
+          "recorded_at": {
+            "$date": "2026-11-15T10:21:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "rows": {},
+    "calls": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/update-fee-rate/640531b00100000000000002 -> 500: Document failed validation",
+          "MongoServerError: Document failed validation"
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

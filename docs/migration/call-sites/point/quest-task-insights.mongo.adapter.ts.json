@@ -1,0 +1,20 @@
+{
+  "file": "point/quest-task-insights.mongo.adapter.ts",
+  "module": "point",
+  "calls": 2,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": true,
+  "models": [
+    {
+      "model": "Quest",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "QuestTaskActivity",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

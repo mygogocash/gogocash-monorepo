@@ -2,11 +2,14 @@ import { Types } from 'mongoose';
 
 import { adminV2MemberName } from '@gogocash/contracts';
 
+import { MongoSupportInboxMemberRecordsAdapter } from './support-inbox-member-records.mongo.adapter';
 import { SupportInboxService } from './support-inbox.service';
 import { MongoSupportInboxListAdapter } from './support-inbox-list.mongo.adapter';
 import { MongoSupportInboxSendAdapter } from './support-inbox-send.mongo.adapter';
+import { MongoSupportInboxStoreAdapter } from './support-inbox-store.mongo.adapter';
 import { MongoSupportInboxThreadAdapter } from './support-inbox-thread.mongo.adapter';
 import { MongoSupportLineAutoAckAdapter } from './support-line-auto-ack.mongo.adapter';
+import { MongoSupportInboxMemberAdapter } from './support-inbox-member.mongo.adapter';
 
 /**
  * #3667 (BE-01): each customer-inbox thread carries `memberName` from
@@ -153,11 +156,12 @@ function makeService(seed?: {
   };
 
   const service = new SupportInboxService(
-    threadModel as never,
-    messageModel as never,
-    userModel as never,
-    conversionModel as never,
-    missingOrderModel as never,
+    new MongoSupportInboxMemberAdapter(userModel as never),
+    new MongoSupportInboxMemberRecordsAdapter(
+      missingOrderModel as never,
+      undefined as never,
+      conversionModel as never,
+    ),
     new MongoSupportLineAutoAckAdapter(
       threadModel as never,
       messageModel as never,
@@ -170,6 +174,10 @@ function makeService(seed?: {
       userModel as never,
     ),
     new MongoSupportInboxSendAdapter(
+      threadModel as never,
+      messageModel as never,
+    ),
+    new MongoSupportInboxStoreAdapter(
       threadModel as never,
       messageModel as never,
     ),

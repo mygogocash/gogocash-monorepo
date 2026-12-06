@@ -1,0 +1,23 @@
+{
+  "call": {
+    "method": "check",
+    "quest": "6403a5010000000000000001",
+    "rank": 2,
+    "holder": "6403a5020000000000000003",
+    "state": "live"
+  },
+  "output": {
+    "answered": {
+      "confirmed": false,
+      "reason": "board_not_frozen"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "logs": [],
+    "jobs": [],
+    "states": [],
+    "events": [],
+    "projections": []
+  }
+}

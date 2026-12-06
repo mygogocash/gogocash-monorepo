@@ -1,0 +1,5 @@
+# List the folder once the last service of a module moves, or the stage-1 audit keeps it off the layer
+
+- Lesson: When the last service of a module moves behind its ports, replace the module's per-file `MODULES_BEHIND_THE_LAYER` entries in `scripts/lint-model-injection.mjs` with the one folder entry, and update any spec that pins those entries. `apps/api/src/audit/stage-1-modules.ts` counts a module as behind the layer only when the folder itself is listed (`behindTheLayer.includes(m.module)`), so per-file entries leave it at "no" even when every call is in an adapter. Run `lint:ci` before you commit: a folder entry also lints `testing/`, `schemas/` and `dto/`, where only test support may hold the duplicate-key code.
+- Why: In #6404 Part 5 the five `customer-billing/*.service.ts` entries of Parts 1b and 6 would have left `customer-billing` at "no" with 37 of its 37 calls in adapters; the folder entry passes the lint (`ok (85 module(s) behind the layer)`) and the audit specs.
+- Source: #6404 Part 5 (PR B)

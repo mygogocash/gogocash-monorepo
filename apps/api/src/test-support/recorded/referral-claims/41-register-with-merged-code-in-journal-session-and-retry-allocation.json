@@ -1,0 +1,463 @@
+{
+  "call": {
+    "method": "registerVerified",
+    "journal": true,
+    "input": {
+      "source": "firebase:google.com",
+      "referral_id": "Z3C8TY",
+      "occurred_at": "2026-11-29T05:00:00.000Z",
+      "user": {
+        "_id": "646702000000000000000005",
+        "id_firebase": "synthetic-new-member",
+        "provider": "google.com",
+        "country": "TH",
+        "market": "TH",
+        "terms_version_accepted": "2.2",
+        "terms_content_sha256_accepted": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "terms_accepted_at": "2026-11-29T05:00:00.000Z"
+      }
+    }
+  },
+  "output": {
+    "user": {
+      "withdraw_lock_seq": 0,
+      "quest_task_award_lock_seq": 0,
+      "session_version": 0,
+      "address": "",
+      "id_crossmint": "",
+      "id_firebase": "synthetic-new-member",
+      "country": "TH",
+      "market": "TH",
+      "locale": "en",
+      "provider": "google.com",
+      "disabled": false,
+      "wallet_frozen": false,
+      "referred_by": "646702000000000000000001",
+      "referral_window_days": 30,
+      "referral_bonus_eligible": true,
+      "credit_score": 0,
+      "credit_tier": "none",
+      "email_verified": false,
+      "legal_address": "",
+      "state": "",
+      "city": "",
+      "zip": "",
+      "email_mcb": "",
+      "mycashback_linked_ids": [],
+      "avatar_url": "",
+      "terms_version_accepted": "2.2",
+      "terms_content_sha256_accepted": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "terms_accepted_at": "2026-11-29T05:00:00.000Z",
+      "deletion_requested_at": null,
+      "deletion_scheduled_for": null,
+      "anonymized_at": null,
+      "_id": "646702000000000000000005",
+      "createdAt": "2026-11-29T05:00:00.000Z",
+      "updatedAt": "2026-11-29T05:00:00.000Z",
+      "__v": 0
+    },
+    "created": true,
+    "source_event_id": "account:646702000000000000000005:created:v1"
+  },
+  "effects": {
+    "users": [
+      {
+        "op": "inserted",
+        "row": {
+          "withdraw_lock_seq": 0,
+          "quest_task_award_lock_seq": 0,
+          "session_version": 0,
+          "address": "",
+          "id_crossmint": "",
+          "id_firebase": "synthetic-new-member",
+          "country": "TH",
+          "market": "TH",
+          "locale": "en",
+          "provider": "google.com",
+          "disabled": false,
+          "wallet_frozen": false,
+          "referred_by": "646702000000000000000001",
+          "referral_window_days": 30,
+          "referral_bonus_eligible": true,
+          "credit_score": 0,
+          "credit_tier": "none",
+          "email_verified": false,
+          "legal_address": "",
+          "state": "",
+          "city": "",
+          "zip": "",
+          "email_mcb": "",
+          "mycashback_linked_ids": [],
+          "avatar_url": "",
+          "terms_version_accepted": "2.2",
+          "terms_content_sha256_accepted": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "terms_accepted_at": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          },
+          "deletion_requested_at": null,
+          "deletion_scheduled_for": null,
+          "anonymized_at": null,
+          "createdAt": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          },
+          "referral_code": "A2D4N7"
+        }
+      }
+    ],
+    "referralclaims": [],
+    "referralcodeentries": [],
+    "quest_outbox": [
+      {
+        "op": "inserted",
+        "row": {
+          "source_type": "account_registration",
+          "source_event_id": "account:646702000000000000000005:created:v1",
+          "aggregate_id": "646702000000000000000005",
+          "event_type": "account_created",
+          "transition_version": 1,
+          "occurred_at": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          },
+          "payload": {
+            "user_id": "646702000000000000000005",
+            "registration_source": "firebase_google",
+            "referrer_id": "646702000000000000000001"
+          },
+          "status": "pending",
+          "attempts": 0,
+          "available_at": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "terms_acceptances": [
+      {
+        "op": "inserted",
+        "row": {
+          "version": "2.2",
+          "content_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "user_id": {
+            "$oid": "646702000000000000000005"
+          },
+          "accepted_at": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          },
+          "source": "registration"
+        }
+      }
+    ],
+    "terms_decisions": [
+      {
+        "op": "inserted",
+        "row": {
+          "user_id": {
+            "$oid": "646702000000000000000005"
+          },
+          "version": "2.2",
+          "content_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "decision": "accepted",
+          "decided_at": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          },
+          "source": "registration"
+        }
+      }
+    ],
+    "quest_account_transitions": [
+      {
+        "op": "inserted",
+        "row": {
+          "transition_id": "account:646702000000000000000005:created:v1",
+          "user_id": {
+            "$oid": "646702000000000000000005"
+          },
+          "version": 1,
+          "registration_source": "firebase_google",
+          "referrer_id": {
+            "$oid": "646702000000000000000001"
+          },
+          "occurred_at": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          },
+          "payload_hash": "a8422dff18d21ac8dcad771528e23ffd692225c540c7e5415148f58ed397c96b",
+          "createdAt": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "id_firebase": "synthetic-new-member"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "phase": "starts transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "referral_code": "Z3C8TY"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "merged_into_user_id": 1
+        },
+        "phase": "in transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "646702000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "merged_into_user_id": 1
+        },
+        "phase": "in transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "users",
+        "document": {
+          "withdraw_lock_seq": 0,
+          "quest_task_award_lock_seq": 0,
+          "session_version": 0,
+          "address": "",
+          "id_crossmint": "",
+          "id_firebase": "synthetic-new-member",
+          "country": "TH",
+          "market": "TH",
+          "locale": "en",
+          "provider": "google.com",
+          "disabled": false,
+          "wallet_frozen": false,
+          "referred_by": "646702000000000000000001",
+          "referral_window_days": 30,
+          "referral_bonus_eligible": true,
+          "credit_score": 0,
+          "credit_tier": "none",
+          "email_verified": false,
+          "legal_address": "",
+          "state": "",
+          "city": "",
+          "zip": "",
+          "email_mcb": "",
+          "mycashback_linked_ids": [],
+          "avatar_url": "",
+          "terms_version_accepted": "2.2",
+          "terms_content_sha256_accepted": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "terms_accepted_at": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          },
+          "deletion_requested_at": null,
+          "deletion_scheduled_for": null,
+          "anonymized_at": null,
+          "createdAt": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          },
+          "__v": 0
+        },
+        "phase": "in transaction"
+      },
+      {
+        "op": "update",
+        "collection": "terms_acceptances",
+        "filter": {
+          "user_id": {
+            "$oid": "646702000000000000000005"
+          },
+          "version": "2.2",
+          "content_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        },
+        "update": {
+          "$setOnInsert": {
+            "accepted_at": {
+              "$date": "2026-11-29T05:00:00.000Z"
+            },
+            "source": "registration",
+            "__v": 0
+          }
+        },
+        "upsert": true,
+        "multi": false,
+        "phase": "in transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "terms_decisions",
+        "document": {
+          "user_id": {
+            "$oid": "646702000000000000000005"
+          },
+          "version": "2.2",
+          "content_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "decision": "accepted",
+          "decided_at": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          },
+          "source": "registration"
+        },
+        "phase": "in transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "quest_account_transitions",
+        "document": {
+          "transition_id": "account:646702000000000000000005:created:v1",
+          "user_id": {
+            "$oid": "646702000000000000000005"
+          },
+          "version": 1,
+          "registration_source": "firebase_google",
+          "referrer_id": {
+            "$oid": "646702000000000000000001"
+          },
+          "occurred_at": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          },
+          "payload_hash": "a8422dff18d21ac8dcad771528e23ffd692225c540c7e5415148f58ed397c96b",
+          "createdAt": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          },
+          "__v": 0
+        },
+        "phase": "in transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "quest_outbox",
+        "document": {
+          "source_type": "account_registration",
+          "source_event_id": "account:646702000000000000000005:created:v1",
+          "aggregate_id": "646702000000000000000005",
+          "event_type": "account_created",
+          "transition_version": 1,
+          "occurred_at": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          },
+          "payload": {
+            "user_id": "646702000000000000000005",
+            "registration_source": "firebase_google",
+            "referrer_id": "646702000000000000000001"
+          },
+          "status": "pending",
+          "attempts": 0,
+          "available_at": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          },
+          "__v": 0
+        },
+        "phase": "in transaction"
+      },
+      {
+        "op": "commitTransaction",
+        "collection": "transaction"
+      },
+      {
+        "op": "update",
+        "collection": "users",
+        "filter": {
+          "$or": [
+            {
+              "referral_code": {
+                "$exists": false
+              }
+            },
+            {
+              "referral_code": null
+            },
+            {
+              "referral_code": ""
+            }
+          ],
+          "_id": {
+            "$oid": "646702000000000000000005"
+          }
+        },
+        "update": {
+          "$set": {
+            "referral_code": "K7M2QX",
+            "updatedAt": {
+              "$date": "2026-11-29T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "phase": "outside transaction"
+      },
+      {
+        "op": "update",
+        "collection": "users",
+        "filter": {
+          "$or": [
+            {
+              "referral_code": {
+                "$exists": false
+              }
+            },
+            {
+              "referral_code": null
+            },
+            {
+              "referral_code": ""
+            }
+          ],
+          "_id": {
+            "$oid": "646702000000000000000005"
+          }
+        },
+        "update": {
+          "$set": {
+            "referral_code": "A2D4N7",
+            "updatedAt": {
+              "$date": "2026-11-29T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "phase": "outside transaction"
+      }
+    ]
+  }
+}

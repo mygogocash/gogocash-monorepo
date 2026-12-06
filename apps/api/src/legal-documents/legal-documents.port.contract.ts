@@ -24,10 +24,13 @@ import type {
   LegalDraftPatch,
   LegalPublishPatch,
   LegalRevisionInsert,
+  MemberTermsAcceptance,
+  TermsAcceptanceInsert,
+  TermsDecisionInsert,
 } from './legal-documents.port';
 
 /**
- * The contract every LegalDocumentsPort keeps (#6396 Part 7).
+ * The contract every LegalDocumentsPort keeps (#6396 Parts 7 and 8).
  * A throwing stub fails these tests. The MongoDB adapter and the fake both pass.
  */
 export interface LegalDocumentsContractHarness {
@@ -39,6 +42,21 @@ export interface LegalDocumentsContractHarness {
   storedDocuments(): Promise<Array<Record<string, unknown>>>;
   storedRevisions(): Promise<Array<Record<string, unknown>>>;
   brokenPort(): LegalDocumentsPort;
+  seedMember(doc: Record<string, unknown>): Promise<void>;
+  seedAcceptance(doc: Record<string, unknown>): Promise<void>;
+  seedDecision(doc: Record<string, unknown>): Promise<void>;
+  storedMembers(): Promise<Array<Record<string, unknown>>>;
+  storedAcceptances(): Promise<Array<Record<string, unknown>>>;
+  storedDecisions(): Promise<Array<Record<string, unknown>>>;
+  /**
+   * A test-only unique key on acceptance `accepted_at`, gone after `reset`.
+   * The real unique key is the upsert's own filter, which matches a stored
+   * row instead of colliding, so only this key lets an acceptance meet a
+   * duplicate.
+   */
+  addAcceptanceTimeFence(): Promise<void>;
+  /** A test-only unique key on decision `decided_at`, gone after `reset`. */
+  addDecisionTimeFence(): Promise<void>;
 }
 
 const SLUG = 'programme-notes-ph';
@@ -145,6 +163,103 @@ const cancelPatch: LegalCancelPatch = {
 
 function slugs(rows: Array<Record<string, unknown>>): unknown[] {
   return rows.map((row) => row.slug);
+}
+
+const MEMBER = id(0x101);
+const OTHER_MEMBER = id(0x102);
+const TERMS = { version: '9.9', content_sha256: '1'.repeat(64) };
+const OLD_HASH = '2'.repeat(64);
+const BEFORE = new Date('2026-10-01T05:00:00.000Z');
+const NOW = new Date('2026-11-29T05:00:00.000Z');
+
+function member(
+  _id: Types.ObjectId,
+  overrides: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return {
+    _id,
+    id_firebase: `contract-member-${_id.toHexString()}`,
+    terms_version_accepted: '1.0',
+    terms_content_sha256_accepted: OLD_HASH,
+    terms_accepted_at: BEFORE,
+    age_attested_at: BEFORE,
+    updatedAt: BEFORE,
+    ...overrides,
+  };
+}
+
+function acceptanceRow(
+  n: number,
+  user: Types.ObjectId,
+  overrides: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return {
+    _id: id(n),
+    user_id: user,
+    version: TERMS.version,
+    content_sha256: TERMS.content_sha256,
+    accepted_at: BEFORE,
+    source: 'registration',
+    ...overrides,
+  };
+}
+
+function decisionRow(n: number): Record<string, unknown> {
+  return {
+    _id: id(n),
+    user_id: MEMBER,
+    version: TERMS.version,
+    content_sha256: TERMS.content_sha256,
+    decision: 'not_now',
+    decided_at: BEFORE,
+    source: 'reauthentication_notice',
+  };
+}
+
+const accepted: MemberTermsAcceptance = { ...TERMS, accepted_at: NOW };
+
+const acceptance: TermsAcceptanceInsert = {
+  user_id: MEMBER.toHexString(),
+  ...TERMS,
+  accepted_at: NOW,
+  source: 'reauthenticated_acceptance',
+};
+
+function decision(
+  overrides: Partial<TermsDecisionInsert> = {},
+): TermsDecisionInsert {
+  return {
+    user_id: MEMBER.toHexString(),
+    ...TERMS,
+    decision: 'accepted',
+    decided_at: NOW,
+    source: 'reauthentication_notice',
+    ...overrides,
+  };
+}
+
+/** A row without the keys a store adds on its own: the id, `__v`, `updatedAt`. */
+function written(
+  row: Record<string, unknown> | undefined,
+  drop: string[] = [],
+): Record<string, unknown> {
+  const rest: Record<string, unknown> = { ...row };
+  for (const key of ['_id', '__v', 'updatedAt', ...drop]) delete rest[key];
+  return rest;
+}
+
+function rowWithId(
+  rows: Array<Record<string, unknown>>,
+  _id: Types.ObjectId,
+): Record<string, unknown> | undefined {
+  return rows.find((row) => String(row._id) === String(_id));
+}
+
+async function failureOf(work: Promise<unknown>): Promise<unknown> {
+  return work.then(
+    () => null,
+    (caught: unknown) => caught,
+  );
 }
 
 export function describeLegalDocumentsPortContract(
@@ -309,6 +424,104 @@ export function describeLegalDocumentsPortContract(
       expectPlainRow(source);
       expect(source?.version).toBe('5.0');
       expect(source?.publication_status).toBe('scheduled');
+    });
+
+    it('finds the current public revision and excludes each other predicate', async () => {
+      const now = new Date('2026-11-15T05:00:00.000Z');
+      // Decoys first, so a dropped predicate or sort reaches one of them before the target.
+      await h.seedRevision(
+        revision({
+          _id: id(9),
+          slug: OTHER,
+          version: '9.0',
+          effective_at: new Date('2026-11-01T05:00:00.000Z'),
+        }),
+      );
+      await h.seedRevision(
+        revision({
+          _id: id(8),
+          version: '8.0',
+          publication_status: 'draft',
+          effective_at: new Date('2026-11-01T05:00:00.000Z'),
+        }),
+      );
+      await h.seedRevision(
+        revision({
+          _id: id(7),
+          version: '7.0',
+          publication_status: 'cancelled',
+          effective_at: new Date('2026-11-01T05:00:00.000Z'),
+        }),
+      );
+      await h.seedRevision(
+        revision({
+          _id: id(6),
+          version: '6.0',
+          effective_at: new Date('2026-12-01T05:00:00.000Z'),
+        }),
+      );
+      await h.seedRevision(
+        revision({
+          _id: id(5),
+          version: '5.0',
+          effective_at: new Date('2026-08-01T05:00:00.000Z'),
+        }),
+      );
+      // The lower _id on the newer row separates effective_at:-1 from _id:-1.
+      await h.seedRevision(
+        revision({
+          _id: id(2),
+          version: '2.0',
+          publication_status: 'scheduled',
+          effective_at: new Date('2026-10-01T05:00:00.000Z'),
+        }),
+      );
+      const current = await h.port().findCurrentPublicRevision(SLUG, now);
+      expectPlainRow(current);
+      expect(current?.version).toBe('2.0');
+      expect(current?.publication_status).toBe('scheduled');
+      expect(current?.markdown).toBe('body');
+    });
+
+    it('treats a revision effective exactly at now as current and breaks a tie by _id descending', async () => {
+      const now = new Date('2026-11-15T05:00:00.000Z');
+      await h.seedRevision(
+        revision({ _id: id(2), version: '1.0', effective_at: now }),
+      );
+      await h.seedRevision(
+        revision({ _id: id(9), version: '1.1', effective_at: now }),
+      );
+      const current = await h.port().findCurrentPublicRevision(SLUG, now);
+      expectPlainRow(current);
+      expect(current?.version).toBe('1.1');
+      await expect(
+        h
+          .port()
+          .findCurrentPublicRevision(
+            SLUG,
+            new Date('2026-11-15T04:59:59.999Z'),
+          ),
+      ).resolves.toBeNull();
+    });
+
+    it('finds the active definition and skips an archived one', async () => {
+      // Seed the archived decoy of the same slug first, so a dropped archived_at hits it.
+      await h.seedDocument(
+        definition({
+          _id: id(3),
+          archived_at: new Date('2026-08-01T05:00:00.000Z'),
+        }),
+      );
+      await expect(h.port().findActiveDefinition(SLUG)).resolves.toBeNull();
+      await h.seedDocument(
+        definition({ _id: id(4), slug: OTHER, market: 'PH' }),
+      );
+      await h.seedDocument(definition({ _id: id(1), slug: 'other-ph' }));
+      const found = await h.port().findActiveDefinition(OTHER);
+      expectPlainRow(found);
+      expect(found?._id).toEqual(id(4));
+      expect(found?.market).toBe('PH');
+      await expect(h.port().findActiveDefinition(SLUG)).resolves.toBeNull();
     });
 
     it('breaks an effective_at tie by _id descending', async () => {
@@ -1148,6 +1361,10 @@ export function describeLegalDocumentsPortContract(
       ).resolves.toBeNull();
       await expect(h.port().findLatestPublicRevision(SLUG)).resolves.toBeNull();
       await expect(
+        h.port().findCurrentPublicRevision(SLUG, now),
+      ).resolves.toBeNull();
+      await expect(h.port().findActiveDefinition(SLUG)).resolves.toBeNull();
+      await expect(
         h.port().findRevision(String(id(2)), SLUG),
       ).resolves.toBeNull();
       await expect(h.port().findCurrentTerms(now)).resolves.toBeNull();
@@ -1167,6 +1384,421 @@ export function describeLegalDocumentsPortContract(
       await expect(
         h.brokenPort().findCurrentTerms(new Date('2026-11-15T05:00:00.000Z')),
       ).rejects.toBeInstanceOf(Error);
+      await expect(
+        h
+          .brokenPort()
+          .findCurrentPublicRevision(
+            SLUG,
+            new Date('2026-11-15T05:00:00.000Z'),
+          ),
+      ).rejects.toBeInstanceOf(Error);
+      await expect(
+        h.brokenPort().findActiveDefinition(SLUG),
+      ).rejects.toBeInstanceOf(Error);
+    });
+
+    const legacyMember = {
+      _id: MEMBER,
+      id_firebase: 'contract-member-legacy',
+      age_attested_at: BEFORE,
+      updatedAt: BEFORE,
+    };
+
+    it.each<[string, Record<string, unknown>]>([
+      ['with older Terms', member(MEMBER)],
+      ['without any Terms fields', legacyMember],
+      [
+        'with grandfathered Terms and no hash',
+        { ...legacyMember, terms_version_accepted: '2.2' },
+      ],
+      [
+        'with the same Terms already accepted',
+        member(MEMBER, {
+          terms_version_accepted: TERMS.version,
+          terms_content_sha256_accepted: TERMS.content_sha256,
+        }),
+      ],
+    ])(
+      'marks only the caller %s as having accepted the Terms',
+      async (_, before) => {
+        // Seed the decoy member first, so a dropped _id filter reaches it.
+        const decoy = member(OTHER_MEMBER);
+        await h.seedMember(decoy);
+        await h.seedMember(before);
+        expect(rowWithId(await h.storedMembers(), MEMBER)).toStrictEqual(
+          before,
+        );
+
+        const found = await h.run((tx) =>
+          h.port().markMemberTermsAccepted(MEMBER.toHexString(), accepted, tx),
+        );
+        expect(found).toBe(true);
+        const stored = await h.storedMembers();
+        expect(stored).toHaveLength(2);
+        const target = rowWithId(stored, MEMBER);
+        expect(target).toStrictEqual({
+          ...before,
+          terms_version_accepted: TERMS.version,
+          terms_content_sha256_accepted: TERMS.content_sha256,
+          terms_accepted_at: NOW,
+          updatedAt: expect.any(Date),
+        });
+        const updatedAt = target?.updatedAt as Date | undefined;
+        expect(updatedAt?.getTime()).toBeGreaterThan(BEFORE.getTime());
+        expect(rowWithId(stored, OTHER_MEMBER)).toStrictEqual(decoy);
+      },
+    );
+
+    it('leaves a member stored under a text id unchanged', async () => {
+      const before = { ...legacyMember, _id: MEMBER.toHexString() };
+      await h.seedMember(before);
+      expect(await h.storedMembers()).toStrictEqual([before]);
+
+      const found = await h.run((tx) =>
+        h.port().markMemberTermsAccepted(MEMBER.toHexString(), accepted, tx),
+      );
+      expect(found).toBe(false);
+      expect(await h.storedMembers()).toStrictEqual([before]);
+    });
+
+    it('answers false for a missing member and writes no member row', async () => {
+      await h.seedMember(member(OTHER_MEMBER));
+      const found = await h.run((tx) =>
+        h.port().markMemberTermsAccepted(MEMBER.toHexString(), accepted, tx),
+      );
+      expect(found).toBe(false);
+      expect(await h.storedMembers()).toEqual([member(OTHER_MEMBER)]);
+    });
+
+    it('refuses a member Terms hash that is not 64 lowercase hex characters, then takes a valid one', async () => {
+      await h.seedMember(member(MEMBER));
+      const error = await failureOf(
+        h.run((tx) =>
+          h
+            .port()
+            .markMemberTermsAccepted(
+              MEMBER.toHexString(),
+              { ...accepted, content_sha256: 'F'.repeat(64) },
+              tx,
+            ),
+        ),
+      );
+      expect(error).toBeInstanceOf(Error);
+      expect(error).not.toBeInstanceOf(DuplicateKeyError);
+      expect(await h.storedMembers()).toEqual([member(MEMBER)]);
+      // The control: the same write with a valid hash goes through.
+      const found = await h.run((tx) =>
+        h.port().markMemberTermsAccepted(MEMBER.toHexString(), accepted, tx),
+      );
+      expect(found).toBe(true);
+      expect(rowWithId(await h.storedMembers(), MEMBER)).toMatchObject({
+        terms_content_sha256_accepted: TERMS.content_sha256,
+      });
+    });
+
+    it('rolls the member Terms update back when the transaction aborts', async () => {
+      await h.seedMember(member(MEMBER));
+      await expect(
+        h.run(async (tx) => {
+          const found = await h
+            .port()
+            .markMemberTermsAccepted(MEMBER.toHexString(), accepted, tx);
+          expect(found).toBe(true);
+          throw new Error('abort the member update');
+        }),
+      ).rejects.toThrow('abort the member update');
+      expect(await h.storedMembers()).toEqual([member(MEMBER)]);
+    });
+
+    it('inserts acceptance evidence for the caller beside same-member, same-version and same-hash decoys', async () => {
+      const decoys = [
+        acceptanceRow(4, OTHER_MEMBER),
+        acceptanceRow(5, MEMBER, { version: '1.0' }),
+        acceptanceRow(6, MEMBER, { content_sha256: OLD_HASH }),
+      ];
+      for (const row of decoys) await h.seedAcceptance(row);
+      await h.run((tx) => h.port().recordTermsAcceptance(acceptance, tx));
+      const stored = await h.storedAcceptances();
+      expect(stored).toHaveLength(4);
+      for (const row of decoys) {
+        expect(rowWithId(stored, row._id as Types.ObjectId)).toEqual(row);
+      }
+      const inserted = stored.filter(
+        (row) => !decoys.some((decoy) => String(decoy._id) === String(row._id)),
+      );
+      expect(inserted).toHaveLength(1);
+      expect(inserted[0]._id).toBeDefined();
+      expect(written(inserted[0])).toEqual({
+        user_id: MEMBER,
+        version: TERMS.version,
+        content_sha256: TERMS.content_sha256,
+        accepted_at: NOW,
+        source: 'reauthenticated_acceptance',
+      });
+    });
+
+    it('keeps a matched acceptance exactly as stored, even one that lacks a field the insert sets', async () => {
+      const { source: _source, ...withoutSource } = acceptanceRow(7, MEMBER);
+      await h.seedAcceptance(withoutSource);
+      await h.run((tx) => h.port().recordTermsAcceptance(acceptance, tx));
+      await h.run((tx) => h.port().recordTermsAcceptance(acceptance, tx));
+      expect(await h.storedAcceptances()).toEqual([withoutSource]);
+    });
+
+    it('rolls an inserted acceptance back when the transaction aborts', async () => {
+      await expect(
+        h.run(async (tx) => {
+          await h.port().recordTermsAcceptance(acceptance, tx);
+          throw new Error('abort the acceptance');
+        }),
+      ).rejects.toThrow('abort the acceptance');
+      expect(await h.storedAcceptances()).toEqual([]);
+    });
+
+    it('inside run, recordTermsAcceptance itself rejects with DuplicateKeyError on a store duplicate', async () => {
+      await h.addAcceptanceTimeFence();
+      const taken = acceptanceRow(4, OTHER_MEMBER, { accepted_at: NOW });
+      await h.seedAcceptance(taken);
+      let seen: unknown;
+      let attempts = 0;
+      await expect(
+        h.run(async (tx) => {
+          attempts += 1;
+          if (attempts > 1) throw new Error('fn ran again');
+          try {
+            await h.port().recordTermsAcceptance(acceptance, tx);
+          } catch (error) {
+            seen = error;
+            throw error;
+          }
+        }),
+      ).rejects.toBeInstanceOf(DuplicateKeyError);
+      expect(seen).toBeInstanceOf(DuplicateKeyError);
+      expect(attempts).toBe(1);
+      expect(await h.storedAcceptances()).toEqual([taken]);
+    });
+
+    it('a store duplicate that fn swallows still ends the run with DuplicateKeyError and commits nothing', async () => {
+      await h.addAcceptanceTimeFence();
+      const taken = acceptanceRow(4, OTHER_MEMBER, { accepted_at: NOW });
+      await h.seedAcceptance(taken);
+      await h.seedMember(member(MEMBER));
+      let attempts = 0;
+      await expect(
+        h.run(async (tx) => {
+          attempts += 1;
+          if (attempts > 1) throw new Error('fn ran again');
+          await h
+            .port()
+            .markMemberTermsAccepted(MEMBER.toHexString(), accepted, tx);
+          await h
+            .port()
+            .recordTermsAcceptance(acceptance, tx)
+            .catch(() => undefined);
+        }),
+      ).rejects.toBeInstanceOf(DuplicateKeyError);
+      expect(attempts).toBe(1);
+      expect(await h.storedMembers()).toEqual([member(MEMBER)]);
+      expect(await h.storedAcceptances()).toEqual([taken]);
+    });
+
+    it('appends decisions in a run and with a null token, never merging two equal ones', async () => {
+      await h.seedDecision(decisionRow(8));
+      await h.run((tx) => h.port().appendTermsDecision(decision(), tx));
+      await h.port().appendTermsDecision(decision(), null);
+      await h
+        .port()
+        .appendTermsDecision(
+          decision({ decision: 'not_now', decided_at: BEFORE }),
+          null,
+        );
+      const stored = await h.storedDecisions();
+      expect(stored).toHaveLength(4);
+      expect(rowWithId(stored, id(8))).toEqual(decisionRow(8));
+      const appended = stored.filter(
+        (row) => String(row._id) !== String(id(8)),
+      );
+      for (const row of appended) expect(row._id).toBeDefined();
+      const expected = {
+        user_id: MEMBER,
+        version: TERMS.version,
+        content_sha256: TERMS.content_sha256,
+        decision: 'accepted',
+        decided_at: NOW,
+        source: 'reauthentication_notice',
+      };
+      // Sorted by decision, so the check does not lean on either store's order.
+      expect(
+        appended
+          .map((row) => written(row))
+          .sort((left, right) =>
+            String(left.decision).localeCompare(String(right.decision)),
+          ),
+      ).toEqual([
+        expected,
+        expected,
+        { ...expected, decision: 'not_now', decided_at: BEFORE },
+      ]);
+    });
+
+    it('normalizes a decision duplicate inside the run callback', async () => {
+      await h.addDecisionTimeFence();
+      const taken = decisionRow(8);
+      await h.seedDecision(taken);
+      let seen: unknown;
+
+      await expect(
+        h.run(async (tx) => {
+          try {
+            await h
+              .port()
+              .appendTermsDecision(decision({ decided_at: BEFORE }), tx);
+          } catch (error) {
+            seen = error;
+            throw error;
+          }
+        }),
+      ).rejects.toBeInstanceOf(DuplicateKeyError);
+      expect(seen).toBeInstanceOf(DuplicateKeyError);
+      expect(await h.storedDecisions()).toEqual([taken]);
+    });
+
+    it('a swallowed decision duplicate ends the run after one attempt and commits nothing', async () => {
+      await h.addDecisionTimeFence();
+      const taken = decisionRow(8);
+      await h.seedDecision(taken);
+      let attempts = 0;
+      const error = await failureOf(
+        h.run(async (tx) => {
+          attempts += 1;
+          if (attempts > 1) throw new Error('fn ran again');
+          await h.port().recordTermsAcceptance(acceptance, tx);
+          await h.port().appendTermsDecision(decision(), tx);
+          await h
+            .port()
+            .appendTermsDecision(decision({ decided_at: BEFORE }), tx)
+            .catch(() => undefined);
+        }),
+      );
+      expect(attempts).toBe(1);
+      expect(error).toBeInstanceOf(DuplicateKeyError);
+      expect(await h.storedAcceptances()).toEqual([]);
+      expect(await h.storedDecisions()).toEqual([taken]);
+    });
+
+    it('rolls an appended decision back when the transaction aborts', async () => {
+      await expect(
+        h.run(async (tx) => {
+          await h.port().appendTermsDecision(decision(), tx);
+          throw new Error('abort the decision');
+        }),
+      ).rejects.toThrow('abort the decision');
+      expect(await h.storedDecisions()).toEqual([]);
+    });
+
+    it('keeps a standalone decline when the transaction aborts its acceptance decision', async () => {
+      await expect(
+        h.run(async (tx) => {
+          await h.port().appendTermsDecision(decision(), tx);
+          await h
+            .port()
+            .appendTermsDecision(
+              decision({ decision: 'not_now', decided_at: BEFORE }),
+              null,
+            );
+          throw new Error('abort the acceptance decision');
+        }),
+      ).rejects.toThrow('abort the acceptance decision');
+      expect((await h.storedDecisions()).map((row) => written(row))).toEqual([
+        written(decisionRow(8)),
+      ]);
+    });
+
+    it('a refused acceptance rolls back the member update written before it', async () => {
+      await h.seedMember(member(MEMBER));
+      let refusalReached = false;
+      const error = await failureOf(
+        h.run(async (tx) => {
+          const found = await h
+            .port()
+            .markMemberTermsAccepted(MEMBER.toHexString(), accepted, tx);
+          expect(found).toBe(true);
+          refusalReached = true;
+          await h.brokenPort().recordTermsAcceptance(acceptance, tx);
+        }),
+      );
+      // The error is the refused acceptance, not a failure before it.
+      expect(refusalReached).toBe(true);
+      expect(error).toBeInstanceOf(Error);
+      expect(error).not.toBeInstanceOf(DuplicateKeyError);
+      expect(await h.storedMembers()).toEqual([member(MEMBER)]);
+      expect(await h.storedAcceptances()).toEqual([]);
+    });
+
+    it('a refused decision rolls back the member update and the acceptance written before it', async () => {
+      await h.seedMember(member(MEMBER));
+      let refusalReached = false;
+      const error = await failureOf(
+        h.run(async (tx) => {
+          const found = await h
+            .port()
+            .markMemberTermsAccepted(MEMBER.toHexString(), accepted, tx);
+          expect(found).toBe(true);
+          await h.port().recordTermsAcceptance(acceptance, tx);
+          refusalReached = true;
+          await h.brokenPort().appendTermsDecision(decision(), tx);
+        }),
+      );
+      // The error is the refused decision, not a failure before it.
+      expect(refusalReached).toBe(true);
+      expect(error).toBeInstanceOf(Error);
+      expect(error).not.toBeInstanceOf(DuplicateKeyError);
+      expect(await h.storedMembers()).toEqual([member(MEMBER)]);
+      expect(await h.storedAcceptances()).toEqual([]);
+      expect(await h.storedDecisions()).toEqual([]);
+    });
+
+    it('rethrows a store failure from each Terms write, never as a duplicate', async () => {
+      await h.seedMember(member(MEMBER));
+      // The healthy port takes the same calls first, so a stub that throws
+      // fails here instead of passing on its own error.
+      await h.run(async (tx) => {
+        const found = await h
+          .port()
+          .markMemberTermsAccepted(MEMBER.toHexString(), accepted, tx);
+        expect(found).toBe(true);
+        await h.port().recordTermsAcceptance(acceptance, tx);
+        await h.port().appendTermsDecision(decision(), tx);
+      });
+      await h.port().appendTermsDecision(decision(), null);
+      const members = await h.storedMembers();
+      const acceptances = await h.storedAcceptances();
+      const decisions = await h.storedDecisions();
+      expect(acceptances).toHaveLength(1);
+      expect(decisions).toHaveLength(2);
+      const failures = [
+        await failureOf(
+          h.run((tx) =>
+            h
+              .brokenPort()
+              .markMemberTermsAccepted(MEMBER.toHexString(), accepted, tx),
+          ),
+        ),
+        await failureOf(
+          h.run((tx) => h.brokenPort().recordTermsAcceptance(acceptance, tx)),
+        ),
+        await failureOf(
+          h.run((tx) => h.brokenPort().appendTermsDecision(decision(), tx)),
+        ),
+        await failureOf(h.brokenPort().appendTermsDecision(decision(), null)),
+      ];
+      for (const error of failures) {
+        expect(error).toBeInstanceOf(Error);
+        expect(error).not.toBeInstanceOf(DuplicateKeyError);
+      }
+      expect(await h.storedMembers()).toEqual(members);
+      expect(await h.storedAcceptances()).toEqual(acceptances);
+      expect(await h.storedDecisions()).toEqual(decisions);
     });
   });
 }

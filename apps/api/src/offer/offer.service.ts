@@ -16,9 +16,7 @@ import { capCurrencyGuardMode } from 'src/affiliate/cap-currency-guard';
 import { withHeldPartnerCurrencyShown } from 'src/admin/offer-partner-currency-accept';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import type { Cache } from 'cache-manager';
-import { InjectModel } from '@nestjs/mongoose';
-import { Conversion } from 'src/withdraw/schemas/conversion.schema';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 import { createHash, randomUUID } from 'node:crypto';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
@@ -27,10 +25,7 @@ import {
   diffActivityFields,
   summarizeActivityChanges,
 } from 'src/admin/activity/admin-activity-changes';
-import {
-  Deeplink,
-  XTRA_CLICK_SOURCE,
-} from 'src/involve/schemas/deeplink.schema';
+import { XTRA_CLICK_SOURCE } from 'src/involve/schemas/deeplink.schema';
 import { isShopeeThLinkRow } from 'src/involve/involve-shopee-shop';
 import { publicCompetitorRateLabels } from 'src/offer/competitor-rates';
 import { Offer } from 'src/offer/schemas/offer.schema';
@@ -39,14 +34,12 @@ import { projectIntegrationWithBrandPresentation } from 'src/brand/brand-present
 import { toPublicMediaAsset } from 'src/media/public-media-asset';
 import { type PublicCategory, toPublicCategory } from './public-category';
 import { assertMaxCapNotNegative } from './negative-max-cap';
-import { User } from 'src/user/schemas/user.schema';
 import { UserReadPort } from 'src/user/user-read.port';
 import {
   hasMergePointer,
   mergedAccountRefusal,
 } from 'src/user/merged-account-lock';
 import { GetMyOfferDto, SaveMissingOrderDto } from './dto/create-offer.dto';
-import { Category } from './schemas/category.schema';
 import { CategoryIntegrityService } from 'src/policy/category-integrity.service';
 import { PolicyMediaAssetRegistryService } from 'src/policy/policy-media-asset-registry.service';
 import { PolicyMediaCleanupService } from 'src/policy/policy-media-cleanup.service';
@@ -55,8 +48,6 @@ import {
   policyMediaWritePayloadHash,
   type PolicyMediaWriteAssets,
 } from 'src/policy/policy-media-write.service';
-import { FavoriteOffer } from './schemas/favorite-offer.schema';
-import { ALL_BRAND_BANNER_MODEL, Banner } from './schemas/banner.schema';
 import { parsePublicCountryQuery } from 'src/utils/strict-cms-market';
 import { CountriesService } from 'src/countries/countries.service';
 import {
@@ -71,14 +62,11 @@ import type {
   MissingOrderBrandOption,
   MissingOrderTrackedStatus,
 } from '@gogocash/contracts';
-import { SPECIFIC_PAGE_BANNER_MODEL } from './schemas/specific-page-banner.schema';
 import { requireSpecificPageBannerTarget } from './specific-page-banner.contract';
 import {
   assertSafeTrackingLink,
   safeTrackingUrlOrNull,
 } from './safe-tracking-link';
-import { TopBrandConfig } from './schemas/top-brand-config.schema';
-import { LandingRailConfig } from './schemas/landing-rail-config.schema';
 import { OfferBrowseReadPort } from './offer-browse-read.port';
 import type {
   OfferBrowseQuery,
@@ -103,11 +91,9 @@ import {
 } from './offer-public-cms-read.port';
 import { OfferSearchCatalogueReadPort } from './offer-search-catalogue-read.port';
 import { OfferStoragePort } from './offer-storage.port';
-import { Coupon } from './schemas/coupon.schema';
 import { UpdateCouponDto } from './dto/update-offer.dto';
 import {
   MISSION_ORDER_STATUSES,
-  MissionOrder,
   type MissionOrderStatus,
 } from './schemas/missing-order.schema';
 
@@ -135,12 +121,8 @@ import { isAutoBrandCardTagsEnabled } from './auto-brand-card-tags.enabled';
 import { parseOfferDisplayTagsField } from './offer-display-tags.util';
 import { parseProductTypeRowsField } from './product-type.util';
 import { resolvePublicOfferLogo } from './offer-logo.util';
-import { Quest, QuestTask } from 'src/point/schemas/quest.schema';
+import { QuestTask } from 'src/point/schemas/quest.schema';
 import { effectiveQuestRewardModel } from 'src/point/quest-task.contract';
-import { activeQuestFilter } from 'src/point/quest-active-filter';
-import { FeaturedSearchTerm } from 'src/admin/search/schemas/featured-term.schema';
-import { SearchBoostRule } from 'src/admin/search/schemas/boost-rule.schema';
-import { SearchBlacklist } from 'src/admin/search/schemas/blacklist.schema';
 import { compareCategoriesByDisplayOrder } from './category-display-order';
 import { ownTermsCategoryName, pickedTermsCategoryId } from './category-terms';
 import {
@@ -192,6 +174,7 @@ import {
   sortLandingRails,
 } from './landing-rail.contract';
 import { MISSION_ORDER_SCHEMA_VERSION } from './schemas/missing-order.schema';
+import { OfferCreatePort } from './offer-create.port';
 import { offerDeleteBlockedBody } from './offer-delete-guard';
 import { OfferDeletePort } from './offer-delete.port';
 import {
@@ -201,10 +184,8 @@ import {
   toCustomerMissionOrderClaim,
 } from './mission-order.contract';
 import {
-  TRACKED_ORDER_PROJECTION,
   combinedTrackedOrderStatus,
   normalizeClaimOrderNumber,
-  trackedOrderFilter,
   trackedOrderIdentity,
 } from './missing-order-tracked-order';
 import { MISSING_ORDER_CLAIM_MAX_AGE_DAYS } from './missing-order-claim-window';
@@ -231,7 +212,6 @@ import {
 } from './offer-display-name';
 import {
   customerOfferName,
-  loadLinkedBrandNames,
   loadLinkedBrandNamesFrom,
   withCustomerOfferName,
 } from './customer-offer-names';
@@ -280,11 +260,6 @@ const MISSING_ORDER_ALREADY_TRACKED_MESSAGES: Record<
 };
 const MISSING_ORDER_ALREADY_CLAIMED_MESSAGE =
   'You already filed a claim for this order.';
-/**
- * Rows the narrowing read may return. One order is a handful of order lines;
- * the identity then keeps only the rows that really are this order.
- */
-const MISSING_ORDER_TRACKED_LOOKUP_LIMIT = 20;
 
 // #498 — Top Brands rail always shows at least this many; short admin curation
 // is auto-filled with the highest-conversion brands.
@@ -541,13 +516,15 @@ function invalidCouponField(field: string): never {
  * `undefined`.
  */
 /**
- * #6463 Part 15: a coupon save's run, failed. `TransactionPort.run` reports a
- * duplicate key that leaves the run as `DuplicateKeyError` (#6557); before the
- * move the store's own error reached the caller. Neither the coupons nor the
- * activity events have a unique index today, but the cause is thrown again so
- * the caller gets the very object it got before (and the exception filter
- * logs the same line), as the policy media write does (#6462 Part 6). Any
- * other error leaves as it came.
+ * #6463 Part 15: a coupon save's run, failed (Parts 16 and 17 use it too, for
+ * the admin offer create's two runs and the programme delete's).
+ * `TransactionPort.run` reports a duplicate key that leaves the run as
+ * `DuplicateKeyError` (#6557); before the move the store's own error reached
+ * the caller. Neither the coupons nor the activity events have a unique index
+ * today (the offers do: `_id`, and `source` with `offer_id`), but the cause is
+ * thrown again so the caller gets the very object it got before (and the
+ * exception filter logs the same line), as the policy media write does
+ * (#6462 Part 6). Any other error leaves as it came.
  */
 function rethrowStoreDuplicate(error: unknown): never {
   if (error instanceof DuplicateKeyError) throw error.cause ?? error;
@@ -835,45 +812,12 @@ export class OfferService implements OnApplicationBootstrap {
   private readonly logger = new Logger(OfferService.name);
 
   constructor(
-    @InjectModel(Offer.name) private offerModel: Model<Offer>,
-    @InjectModel(Brand.name) private readonly brandModel: Model<Brand>,
-    @InjectModel(Deeplink.name) private readonly deeplinkModel: Model<Deeplink>,
-    @InjectModel(User.name) private readonly userModel: Model<User>,
-    @InjectModel(Category.name) private categoryModel: Model<Category>,
-    @InjectModel(Coupon.name) private couponModel: Model<Coupon>,
-    @InjectModel(FavoriteOffer.name)
-    private favoriteOfferModel: Model<FavoriteOffer>,
-    @InjectModel(Banner.name)
-    private bannerModel: Model<Banner>,
-    @InjectModel(ALL_BRAND_BANNER_MODEL)
-    private allBrandBannerModel: Model<Banner>,
-    @InjectModel(TopBrandConfig.name)
-    private topBrandConfigModel: Model<TopBrandConfig>,
-    @InjectModel(LandingRailConfig.name)
-    private landingRailConfigModel: Model<LandingRailConfig>,
-    @InjectModel(MissionOrder.name)
-    private missionOrderModel: Model<MissionOrder>,
-    @InjectModel(Quest.name) private questModel: Model<Quest>,
-    @InjectModel(FeaturedSearchTerm.name)
-    private featuredSearchModel: Model<FeaturedSearchTerm>,
-    @InjectModel(SearchBoostRule.name)
-    private searchBoostModel: Model<SearchBoostRule>,
-    @InjectModel(SearchBlacklist.name)
-    private searchBlacklistModel: Model<SearchBlacklist>,
     private readonly storedMediaService: StoredMediaService,
     private readonly categoryIntegrity: CategoryIntegrityService,
     private readonly policyMediaWrite: PolicyMediaWriteService,
     private readonly policyMediaRegistry: PolicyMediaAssetRegistryService,
     private readonly policyMediaCleanup: PolicyMediaCleanupService,
-    // #498 — conversion counts drive the Top Brands min-10 auto-fill ranking.
-    // Placed at the end of the required params so positional test construction
-    // stays aligned.
-    @InjectModel(Conversion.name)
-    private conversionModel: Model<Conversion>,
     @Inject(CACHE_MANAGER) private cacheManager: Cache,
-    @Optional()
-    @InjectModel(SPECIFIC_PAGE_BANNER_MODEL)
-    private specificPageBannerModel?: Model<Banner>,
     @Optional() private readonly analytics?: AnalyticsService,
   ) {}
 
@@ -882,9 +826,10 @@ export class OfferService implements OnApplicationBootstrap {
    * the half of mintability no Mongo filter can express.
    *
    * Property-injected rather than added to the constructor because this
-   * constructor's arity is load-bearing: `policy-category-integrity.e2e-spec.ts`
-   * builds the service positionally, and appending a parameter would have to sit
-   * after two @Optional() ones, where TypeScript forbids a required parameter.
+   * constructor's arity is load-bearing (seven parameters since #6463 Part 18):
+   * `policy-category-integrity.e2e-spec.ts` and several specs build the service
+   * positionally, and appending a parameter would have to sit after the
+   * @Optional() `analytics`, where TypeScript forbids a required parameter.
    *
    * Not @Optional(): OfferModule imports AffiliateModule, which exports this, so
    * a resolution failure is a wiring bug that should fail boot loudly rather than
@@ -909,6 +854,16 @@ export class OfferService implements OnApplicationBootstrap {
    */
   @Inject(OfferDeletePort)
   private readonly offerDelete!: OfferDeletePort;
+
+  /**
+   * The admin offer create (#6463 Part 16): the legacy create, the fenced
+   * create in `persist` and the owner read the durable media write sends on
+   * a replay. Property-injected for the constructor-arity reason given on
+   * `affiliateProviders`. Not @Optional(): OfferModule provides the port, so
+   * a missing one fails boot.
+   */
+  @Inject(OfferCreatePort)
+  private readonly offerCreate!: OfferCreatePort;
 
   /**
    * Live country registry for public CMS `?country=` accept. Optional so
@@ -936,7 +891,9 @@ export class OfferService implements OnApplicationBootstrap {
 
   /**
    * The extra-store, extra-point, claim-brand and category-count reads
-   * (#6463 Part 9). Property-injected like `categoryRead`.
+   * (#6463 Part 9), the shown names of a member's linked offers (Part 11), and
+   * the current GGQ quest and a member's links page (Part 18).
+   * Property-injected like `categoryRead`.
    */
   @Inject(OfferCatalogueReadPort)
   private readonly catalogueRead!: OfferCatalogueReadPort;
@@ -971,10 +928,10 @@ export class OfferService implements OnApplicationBootstrap {
    * The member's missing-order claims: the offer a claim is filed against, the
    * tap it copies, the open-claim check, the write, and the list and its count
    * (#6463 Part 12). Property-injected like `categoryRead`. OfferModule
-   * provides the port, so a missing one fails boot. The two reads of models
-   * that belong to other modules stay here as named exceptions: `Conversion`
-   * (#6405) in `assertMissingOrderNotRepeated` and `User` (#6399) in
-   * `saveMissingOrder`.
+   * provides the port, so a missing one fails boot. The member's own row and
+   * the conversions that may already hold the order, records of other
+   * modules (`User`, #6399; `Conversion`, #6405), moved behind it in #6463
+   * Part 18 (#6402 question 2, option A).
    */
   @Inject(MissingOrderClaimPort)
   private readonly missingOrders!: MissingOrderClaimPort;
@@ -1007,8 +964,8 @@ export class OfferService implements OnApplicationBootstrap {
 
   /**
    * The linked brands' names for the customer-facing coupon names (#6463
-   * Part 13). `Brand` is owned by #6464; the adapter is the named exception.
-   * `brandModel` stays for the three other reads of it, until their Parts.
+   * Part 13) and the claim form's brand options (#6463 Part 18). The lookup
+   * delegates to BrandReadPort (#6464 Part 21).
    */
   @Inject(BrandNameLookupPort)
   private readonly brandNames!: BrandNameLookupPort;
@@ -1319,8 +1276,9 @@ export class OfferService implements OnApplicationBootstrap {
     // applies it, so a blank country reads every offer.
     const rows = await this.catalogueRead.findClaimBrandOffers(country);
     // #2839: the shop name the member sees. Two rows that show the same name
-    // ("Adidas" and "Adidas MY - CPS") collapse to one option below.
-    const brandNames = await loadLinkedBrandNames(this.brandModel, rows);
+    // ("Adidas" and "Adidas MY - CPS") collapse to one option below. The
+    // linked brands are read through the brand-name port (#6463 Part 18).
+    const brandNames = await loadLinkedBrandNamesFrom(this.brandNames, rows);
 
     const byBrand = new Map<
       string,
@@ -1780,7 +1738,7 @@ export class OfferService implements OnApplicationBootstrap {
         const manualId = Date.now();
         const commissionStore = parseOptionalNumber(body.commission_store);
         const maxCap = parseOptionalNumber(body.max_cap);
-        return this.offerModel.create({
+        const fields = {
           offer_id: manualId,
           merchant_id: manualId,
           offer_name: `${brandName} - CPS`,
@@ -1842,7 +1800,8 @@ export class OfferService implements OnApplicationBootstrap {
           custom_terms: customTerms,
           note_to_user: noteToUser,
           ...trackingPeriodFields,
-        });
+        };
+        return this.offerCreate.create(fields, null);
       },
       enforced: async () => {
         await this.categoryIntegrity.assertPolicyCategoryAssignmentReady(
@@ -1936,15 +1895,20 @@ export class OfferService implements OnApplicationBootstrap {
           note_to_user: noteToUser,
           ...trackingPeriodFields,
         };
+        // The fenced create, in the run whose token it is given: the
+        // category assignment, a registry touch per payload URL, then the
+        // offer (#6463 Part 16). It runs in a `withIntegrityMutationWithTx`
+        // run or in the durable media write's commit run, which may run it
+        // more than once; it never catches a store error.
         const persist = async (
           assets: PolicyMediaWriteAssets,
-          session: import('mongoose').ClientSession,
+          tx: TransactionToken,
         ) => {
           const assignment =
-            await this.categoryIntegrity.policyCategoryAssignmentInSession(
+            await this.categoryIntegrity.policyCategoryAssignment(
               policyCategoryId,
               categories,
-              session,
+              tx,
             );
           const uploadedLogo = assets.logo;
           const uploadedBanner = assets.banner;
@@ -1978,13 +1942,9 @@ export class OfferService implements OnApplicationBootstrap {
               payload.logo_circle,
             ].filter((value): value is string => Boolean(value)),
           )) {
-            await this.policyMediaRegistry.touchAttachInSession(url, session);
+            await this.policyMediaRegistry.touchAttach(url, tx);
           }
-          const created = await this.offerModel.create(
-            [payload as unknown as Offer],
-            { session },
-          );
-          return created[0]!;
+          return this.offerCreate.create(payload, tx);
         };
 
         const uploads = [
@@ -2007,12 +1967,15 @@ export class OfferService implements OnApplicationBootstrap {
               ]
             : []),
         ];
+        // Each run's rejection goes through `rethrowStoreDuplicate`: before
+        // the move a store duplicate reached the caller as the store's own
+        // error (the session bridge and `execute`), and it still does.
         if (uploads.length === 0 && !explicitRequestKey) {
-          return this.categoryIntegrity.withIntegrityMutation((session) =>
-            persist({}, session),
-          );
+          return this.categoryIntegrity
+            .withIntegrityMutationWithTx((tx) => persist({}, tx))
+            .catch(rethrowStoreDuplicate);
         }
-        return this.policyMediaWrite.execute({
+        const written = this.policyMediaWrite.executeWithTx({
           requestKey,
           payloadHash: policyMediaWritePayloadHash({
             request_key: requestKey,
@@ -2059,10 +2022,11 @@ export class OfferService implements OnApplicationBootstrap {
           ownerId: offerOwnerId,
           operation: 'offer-create',
           uploads,
-          commit: persist,
+          commit: (assets, tx) => persist(assets, tx),
           readCommittedOwner: () =>
-            this.offerModel.findById(offerOwnerId).read('primary').exec(),
+            this.offerCreate.committedOffer(offerOwnerId.toHexString()),
         });
+        return written.catch(rethrowStoreDuplicate);
       },
     });
 
@@ -2159,13 +2123,12 @@ export class OfferService implements OnApplicationBootstrap {
       Math.max(1, Math.trunc(Number(payload.limit)) || MY_OFFERS_DEFAULT_LIMIT),
     );
     // `_id` desc gives newest-first paging a stable order; without a sort,
-    // skip/limit pages over natural order and can repeat or drop rows.
-    const list = await this.deeplinkModel
-      .find({ user_id: memberId })
-      .sort({ _id: -1 })
-      .skip((page - 1) * limit)
-      .limit(limit)
-      .lean();
+    // skip/limit pages over natural order and can repeat or drop rows. The
+    // member's links are read through the catalogue port (#6463 Part 18).
+    const list = await this.catalogueRead.findMemberLinks(
+      memberId.toHexString(),
+      { skip: (page - 1) * limit, limit },
+    );
     if (list.length === 0) return [];
 
     // One query for the whole page instead of a full offer load per link.
@@ -3147,10 +3110,8 @@ export class OfferService implements OnApplicationBootstrap {
   }
 
   async getOfferExtraPoint() {
-    const quest = await this.questModel
-      .findOne(activeQuestFilter(new Date(), { questType: 'ggq' }))
-      .sort({ start_date: -1, _id: -1 })
-      .lean();
+    // The current GoGoQuest, through the catalogue port (#6463 Part 18).
+    const quest = await this.catalogueRead.findCurrentGgqQuest(new Date());
     const tasks = ((quest as any)?.tasks ?? [])
       .filter(
         (task: Partial<QuestTask>) =>
@@ -3262,11 +3223,14 @@ export class OfferService implements OnApplicationBootstrap {
     const orderNumber = normalizeClaimOrderNumber(typedOrderId);
     if (!orderNumber) return;
     const [candidates, openClaim] = await Promise.all([
-      this.conversionModel
-        .find(trackedOrderFilter(userObjectId, orderNumber) as never)
-        .select(TRACKED_ORDER_PROJECTION)
-        .limit(MISSING_ORDER_TRACKED_LOOKUP_LIMIT)
-        .lean(),
+      // Built at the call and sent when `Promise.all` takes it, after the
+      // open claim read below, as the service's own conversion query was
+      // (#6463 Part 18). A model that throws while it is built stops the
+      // open claim read from starting.
+      this.missingOrders.findTrackedOrderCandidates(
+        userObjectId.toHexString(),
+        orderNumber,
+      ),
       // Not awaited here: this call starts its read at once, as the service's
       // own `findOne` did when `Promise.all` took it, and throws at the call
       // when the model throws while the query is built.
@@ -3398,14 +3362,14 @@ export class OfferService implements OnApplicationBootstrap {
         throw error;
       }
     }
-    // The member's own row stays a named exception (`User`, #6399). Its query
+    // The member's own row, through the claims port (#6463 Part 18). Its read
     // is built before the offer read starts, so a model that throws while
     // building it stops the offer read from ever starting, as it did when both
-    // sat in one array.
-    const memberQuery = this.userModel
-      .findOne({ _id: userObjectId })
-      .select('username name email mobile phone merged_into_user_id')
-      .lean();
+    // sat in one array; it is sent when `Promise.all` takes it, after the
+    // offer read, as the service's own member query was.
+    const memberQuery = this.missingOrders.findClaimMember(
+      userObjectId.toHexString(),
+    );
     const [offer, user] = await Promise.all([
       this.missingOrders.findClaimOffer(offerObjectId.toHexString()),
       memberQuery,

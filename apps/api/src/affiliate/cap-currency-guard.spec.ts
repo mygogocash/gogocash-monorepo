@@ -9,6 +9,16 @@ import {
   settleCapCurrency,
   withCapCurrencyPlan,
 } from './cap-currency-guard';
+import { MongoAffiliateCatalogueAdapter } from './affiliate-catalogue.mongo.adapter';
+import type { AffiliateCataloguePort } from './affiliate-catalogue.port';
+
+/**
+ * #6398 Part 7a: the helpers make their store calls through the catalogue
+ * port. This spec builds the real MongoDB adapter on its own model doubles,
+ * so every call it pins still reaches the double as before.
+ */
+const catalogueOf = (offers: unknown): AffiliateCataloguePort =>
+  new MongoAffiliateCatalogueAdapter(offers as never, {} as never);
 
 /** #5438 (founder decision C): the pure parts of the partner currency guard. */
 
@@ -287,7 +297,13 @@ describe('settleCapCurrency', () => {
     const session = { id: 'tx' } as never;
 
     await expect(
-      settleCapCurrency(offers, plan, program({ max_cap: 0 }), held, session),
+      settleCapCurrency(
+        catalogueOf(offers),
+        plan,
+        program({ max_cap: 0 }),
+        held,
+        session,
+      ),
     ).resolves.toEqual({ currency: 'VND' });
 
     expect(offers.updateOne).toHaveBeenCalledWith(
@@ -312,7 +328,13 @@ describe('settleCapCurrency', () => {
     const plan = planCapCurrencyWrite('on', program(), { currency: 'VND' });
     const session = { id: 'tx' } as never;
 
-    await settleCapCurrency(offers, plan, program(), held, session);
+    await settleCapCurrency(
+      catalogueOf(offers),
+      plan,
+      program(),
+      held,
+      session,
+    );
 
     expect(offers.updateOne).toHaveBeenCalledWith(
       { _id: PROGRAM_ID, cap_currency: { $in: [null] } },
@@ -329,7 +351,7 @@ describe('settleCapCurrency', () => {
     const session = { id: 'tx' } as never;
 
     await expect(
-      settleCapCurrency(offers, plan, program(), held, session),
+      settleCapCurrency(catalogueOf(offers), plan, program(), held, session),
     ).resolves.toEqual({});
 
     // #5438 slice 3: only while the program still has the currency the
@@ -370,7 +392,7 @@ describe('settleCapCurrency', () => {
     const held: HeldCapCurrency[] = [];
     const plan = planCapCurrencyWrite('on', program(), { currency: 'VND' });
 
-    await settleCapCurrency(offers, plan, program(), held);
+    await settleCapCurrency(catalogueOf(offers), plan, program(), held);
 
     // The compare-and-set, the caps currency record, the partner record.
     expect(offers.updateOne).toHaveBeenCalledTimes(3);
@@ -383,7 +405,7 @@ describe('settleCapCurrency', () => {
     const before = program({ currency: undefined });
     const plan = planCapCurrencyWrite('on', before, { currency: 'USD' });
 
-    await settleCapCurrency(offers, plan, before, held);
+    await settleCapCurrency(catalogueOf(offers), plan, before, held);
 
     expect(offers.updateOne).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -415,7 +437,7 @@ describe('settleCapCurrency', () => {
     const session = { id: 'tx' } as never;
 
     await expect(
-      settleCapCurrency(offers, plan, before, held, session),
+      settleCapCurrency(catalogueOf(offers), plan, before, held, session),
     ).resolves.toEqual({});
 
     expect(offers.updateOne).toHaveBeenCalledTimes(1);
@@ -435,7 +457,7 @@ describe('settleCapCurrency', () => {
     });
 
     await expect(
-      settleCapCurrency(offers, plan, program(), held),
+      settleCapCurrency(catalogueOf(offers), plan, program(), held),
     ).resolves.toEqual({});
 
     expect(offers.updateOne).toHaveBeenCalledTimes(1);
@@ -455,13 +477,13 @@ describe('settleCapCurrency', () => {
       expect(change).toMatchObject({ from: 'USD', to: 'USD' });
       // The record exists already: no new change.
       const again: HeldCapCurrency[] = [];
-      await settleCapCurrency(writer(0), plan, moved, again);
+      await settleCapCurrency(catalogueOf(writer(0)), plan, moved, again);
       expect(again).toEqual([]);
     }
     // The run that first records its caps currency reports it.
     const first: HeldCapCurrency[] = [];
     await settleCapCurrency(
-      writer(1),
+      catalogueOf(writer(1)),
       planCapCurrencyWrite('dry-run', moved, { currency: 'USD' }),
       moved,
       first,
@@ -473,13 +495,13 @@ describe('settleCapCurrency', () => {
     const offers = writer(1);
     const held: HeldCapCurrency[] = [];
     await settleCapCurrency(
-      offers,
+      catalogueOf(offers),
       planCapCurrencyWrite('on', null, { currency: 'VND' }),
       null,
       held,
     );
     await settleCapCurrency(
-      offers,
+      catalogueOf(offers),
       planCapCurrencyWrite('on', program(), { currency: 'THB' }),
       program(),
       held,
@@ -500,8 +522,12 @@ describe('capCurrencyMismatchFor (#5438 slice 2)', () => {
 
   it("reads the purchase's own network, an Involve row with no source included, for its currency and both caps", async () => {
     const offers = reader([]);
-    await capCurrencyMismatchFor(offers, 'involve', { offer_id: 2001 });
-    await capCurrencyMismatchFor(offers, 'accesstrade', { offer_id: 777 });
+    await capCurrencyMismatchFor(catalogueOf(offers), 'involve', {
+      offer_id: 2001,
+    });
+    await capCurrencyMismatchFor(catalogueOf(offers), 'accesstrade', {
+      offer_id: 777,
+    });
 
     expect(offers.find.mock.calls).toEqual([
       [
@@ -530,7 +556,7 @@ describe('capCurrencyMismatchFor (#5438 slice 2)', () => {
       const offers = reader([{ currency: programCurrency, max_cap: 500 }]);
 
       await expect(
-        capCurrencyMismatchFor(offers, 'involve', {
+        capCurrencyMismatchFor(catalogueOf(offers), 'involve', {
           offer_id: 2001,
           currency: purchaseCurrency,
         }),
@@ -546,7 +572,7 @@ describe('capCurrencyMismatchFor (#5438 slice 2)', () => {
     ]);
 
     await expect(
-      capCurrencyMismatchFor(offers, 'involve', {
+      capCurrencyMismatchFor(catalogueOf(offers), 'involve', {
         offer_id: 2001,
         currency: 'USD',
       }),
@@ -560,7 +586,7 @@ describe('capCurrencyMismatchFor (#5438 slice 2)', () => {
     ]);
 
     await expect(
-      capCurrencyMismatchFor(offers, 'involve', {
+      capCurrencyMismatchFor(catalogueOf(offers), 'involve', {
         offer_id: 2001,
         currency: 'USD',
       }),
@@ -583,7 +609,7 @@ describe('capCurrencyMismatchFor (#5438 slice 2)', () => {
     const offers = reader([{ currency: 'THB', max_cap: 500 }]);
 
     await expect(
-      capCurrencyMismatchFor(offers, 'involve', {
+      capCurrencyMismatchFor(catalogueOf(offers), 'involve', {
         offer_id: 2001,
         currency: 'USD',
         ...extra,
@@ -598,13 +624,13 @@ describe('capCurrencyMismatchFor (#5438 slice 2)', () => {
     ]);
 
     await expect(
-      capCurrencyMismatchFor(offers, 'involve', {
+      capCurrencyMismatchFor(catalogueOf(offers), 'involve', {
         offer_id: 2001,
         currency: 'USD',
       }),
     ).resolves.toEqual({ capCurrency: 'THB', purchaseCapCurrency: 'USD' });
     await expect(
-      capCurrencyMismatchFor(offers, 'involve', {
+      capCurrencyMismatchFor(catalogueOf(offers), 'involve', {
         offer_id: 2001,
         currency: 'THB',
       }),
@@ -635,7 +661,7 @@ describe('capCurrencyMismatchFor (#5438 slice 2)', () => {
 
       await expect(
         capCurrencyMismatchFor(
-          accepted(),
+          catalogueOf(accepted()),
           'involve',
           { offer_id: 2001, currency: 'USD', datetime_conversion: BOUGHT },
           read,
@@ -656,7 +682,7 @@ describe('capCurrencyMismatchFor (#5438 slice 2)', () => {
     it('a cap that was off at the purchase is no cap to misread', async () => {
       await expect(
         capCurrencyMismatchFor(
-          accepted(),
+          catalogueOf(accepted()),
           'involve',
           { offer_id: 2001, currency: 'USD', datetime_conversion: BOUGHT },
           history({ before: { max_cap: null, cap_currency: 'THB' } }),
@@ -679,7 +705,7 @@ describe('capCurrencyMismatchFor (#5438 slice 2)', () => {
     ])('reads the live caps for %s', async (_label, version, fail) => {
       await expect(
         capCurrencyMismatchFor(
-          accepted(),
+          catalogueOf(accepted()),
           'involve',
           { offer_id: 2001, currency: 'USD', datetime_conversion: BOUGHT },
           history(version, fail),
@@ -696,7 +722,7 @@ describe('capCurrencyMismatchFor (#5438 slice 2)', () => {
       ]) {
         await expect(
           capCurrencyMismatchFor(
-            accepted(),
+            catalogueOf(accepted()),
             'involve',
             { offer_id: 2001, currency: 'USD', ...purchase },
             read,
@@ -705,7 +731,7 @@ describe('capCurrencyMismatchFor (#5438 slice 2)', () => {
       }
       await expect(
         capCurrencyMismatchFor(
-          accepted(),
+          catalogueOf(accepted()),
           'involve',
           { offer_id: 2001, currency: 'USD', datetime_conversion: BOUGHT },
           { ...read, from: null },
@@ -717,7 +743,7 @@ describe('capCurrencyMismatchFor (#5438 slice 2)', () => {
     it('reads a purchase time sent as text, as the Involve pull sends it (review round 2, N6, V4)', async () => {
       await expect(
         capCurrencyMismatchFor(
-          accepted(),
+          catalogueOf(accepted()),
           'involve',
           {
             offer_id: 2001,
@@ -732,7 +758,9 @@ describe('capCurrencyMismatchFor (#5438 slice 2)', () => {
     it('keeps the upsize Max cap live, in the caps currency now', async () => {
       await expect(
         capCurrencyMismatchFor(
-          reader([{ currency: 'THB', max_cap: 0, upsize_max_cap: 300 }]),
+          catalogueOf(
+            reader([{ currency: 'THB', max_cap: 0, upsize_max_cap: 300 }]),
+          ),
           'involve',
           { offer_id: 2001, currency: 'USD', datetime_conversion: BOUGHT },
           history({ before: { max_cap: null, cap_currency: 'USD' } }),
@@ -745,7 +773,7 @@ describe('capCurrencyMismatchFor (#5438 slice 2)', () => {
     const offers = reader([{ currency: 'THB', max_cap: 500 }]);
 
     await expect(
-      capCurrencyMismatchFor(offers, 'involve', {
+      capCurrencyMismatchFor(catalogueOf(offers), 'involve', {
         offer_id: '2001',
         currency: 'USD',
       }),
@@ -775,7 +803,7 @@ describe('settleCapCurrency and the held-currency record, round 2 (#5438 slice 3
     const before = program({ partner_currency_held: record });
 
     await settleCapCurrency(
-      offers,
+      catalogueOf(offers),
       planCapCurrencyWrite('dry-run', before, { currency: 'VND' }),
       before,
       held,
@@ -795,7 +823,7 @@ describe('settleCapCurrency and the held-currency record, round 2 (#5438 slice 3
     const before = program({ partner_currency_held: record });
 
     await settleCapCurrency(
-      offers,
+      catalogueOf(offers),
       planCapCurrencyWrite('off', before, { currency: 'THB' }),
       before,
       [],
@@ -815,7 +843,7 @@ describe('settleCapCurrency and the held-currency record, round 2 (#5438 slice 3
     const before = program({ partner_currency_held: record });
 
     await settleCapCurrency(
-      offers,
+      catalogueOf(offers),
       planCapCurrencyWrite('on', before, { currency: 'VND' }),
       before,
       held,
@@ -839,9 +867,9 @@ describe('settleCapCurrency and the held-currency record, round 2 (#5438 slice 3
     const before = program();
     const plan = planCapCurrencyWrite('on', before, { currency: 'VND' });
 
-    await settleCapCurrency(writer(0, 1), plan, before, held);
+    await settleCapCurrency(catalogueOf(writer(0, 1)), plan, before, held);
     await settleCapCurrency(
-      writer(0),
+      catalogueOf(writer(0)),
       plan,
       program({ partner_currency_held: record }),
       held,
@@ -856,7 +884,7 @@ describe('settleCapCurrency and the held-currency record, round 2 (#5438 slice 3
     const offers = writer(0);
     const held: HeldCapCurrency[] = [];
 
-    await settleCapCurrency(offers, plan, moved, held);
+    await settleCapCurrency(catalogueOf(offers), plan, moved, held);
 
     expect(
       offers.updateOne.mock.calls.some((call: unknown[]) =>
@@ -873,7 +901,7 @@ describe('settleCapCurrency and the held-currency record, round 2 (#5438 slice 3
     });
 
     await settleCapCurrency(
-      writer(0),
+      catalogueOf(writer(0)),
       planCapCurrencyWrite('on', before, { currency: 'VND' }),
       before,
       held,
@@ -902,7 +930,7 @@ describe('settleCapCurrency and the held-currency record, round 2 (#5438 slice 3
     });
 
     await settleCapCurrency(
-      writer(0),
+      catalogueOf(writer(0)),
       planCapCurrencyWrite('on', before, { currency: 'VND' }),
       before,
       held,
@@ -966,7 +994,7 @@ describe('reportHeldCapCurrencies', () => {
         actor,
         held: [entry()],
         now,
-        offers,
+        catalogue: catalogueOf(offers),
       });
 
       expect(marked(offers)).toEqual([claim('entry_at'), claim('reported_at')]);
@@ -996,7 +1024,13 @@ describe('reportHeldCapCurrencies', () => {
         await reportHeldCapCurrencies(
           { append: jest.fn().mockResolvedValue(undefined) },
           { dispatch } as never,
-          { source: 'involve', actor, held: [entry()], now, offers },
+          {
+            source: 'involve',
+            actor,
+            held: [entry()],
+            now,
+            catalogue: catalogueOf(offers),
+          },
         );
 
         expect(marked(offers)).toEqual([
@@ -1013,7 +1047,13 @@ describe('reportHeldCapCurrencies', () => {
       await reportHeldCapCurrencies(
         { append: jest.fn().mockRejectedValue(new Error('db')) },
         { dispatch } as never,
-        { source: 'involve', actor, held: [entry()], now, offers },
+        {
+          source: 'involve',
+          actor,
+          held: [entry()],
+          now,
+          catalogue: catalogueOf(offers),
+        },
       );
 
       expect(marked(offers)).toEqual([
@@ -1031,7 +1071,7 @@ describe('reportHeldCapCurrencies', () => {
         actor,
         held: [entry({ entryDone: false, emailDone: true })],
         now,
-        offers: retry,
+        catalogue: catalogueOf(retry),
       });
 
       expect(append).toHaveBeenCalledTimes(1);
@@ -1051,7 +1091,7 @@ describe('reportHeldCapCurrencies', () => {
           actor,
           held: [entry()],
           now,
-          offers,
+          catalogue: catalogueOf(offers),
         }),
       ).resolves.toBeUndefined();
 
@@ -1082,7 +1122,7 @@ describe('reportHeldCapCurrencies', () => {
         actor,
         held: [entry(), second],
         now,
-        offers,
+        catalogue: catalogueOf(offers),
       });
 
       expect(append).toHaveBeenCalledTimes(1);
@@ -1105,7 +1145,7 @@ describe('reportHeldCapCurrencies', () => {
           actor,
           held: [entry({ entryDone: true })],
           now,
-          offers,
+          catalogue: catalogueOf(offers),
         },
       );
 
@@ -1118,7 +1158,13 @@ describe('reportHeldCapCurrencies', () => {
       await reportHeldCapCurrencies(
         undefined,
         { dispatch: jest.fn().mockResolvedValue({ status: 'sent' }) } as never,
-        { source: 'involve', actor, held: [entry()], now, offers },
+        {
+          source: 'involve',
+          actor,
+          held: [entry()],
+          now,
+          catalogue: catalogueOf(offers),
+        },
       );
 
       expect(marked(offers)).toEqual([claim('entry_at'), claim('reported_at')]);
@@ -1129,7 +1175,13 @@ describe('reportHeldCapCurrencies', () => {
       await reportHeldCapCurrencies(
         { append: jest.fn().mockResolvedValue(undefined) },
         { dispatch: jest.fn().mockResolvedValue({ status: 'sent' }) } as never,
-        { source: 'involve', actor, held: [held('dry-run')], now, offers },
+        {
+          source: 'involve',
+          actor,
+          held: [held('dry-run')],
+          now,
+          catalogue: catalogueOf(offers),
+        },
       );
 
       expect(offers.updateOne).not.toHaveBeenCalled();

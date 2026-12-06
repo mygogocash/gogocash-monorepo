@@ -12,6 +12,7 @@ import { Connection, Model, Types } from 'mongoose';
 import { Brand, BrandSchema } from '../src/brand/schemas/brand.schema';
 import { Category, CategorySchema } from '../src/offer/schemas/category.schema';
 import { Offer, OfferSchema } from '../src/offer/schemas/offer.schema';
+import { MongoOfferCreateAdapter } from '../src/offer/offer-create.mongo.adapter';
 import { OfferService } from '../src/offer/offer.service';
 import { StoredMediaService } from '../src/media/stored-media.service';
 import {
@@ -469,30 +470,18 @@ suite('CategoryIntegrityService — real Mongo rs0 races', () => {
 
   it('replays createAdminOffer after a lost response with one exact Offer/assets and conflicts on changed payload', async () => {
     const offerService = new OfferService(
-      offerModel,
-      {} as never,
-      {} as never,
-      {} as never,
-      categoryModel,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
       storedMedia as never,
       service,
       mediaWrite,
       registryService,
       mediaCleanup,
       {} as never,
-      {} as never,
     );
+    // #6463 Part 16: the create and the owner read go through this port,
+    // property-injected as Nest does.
+    Object.assign(offerService, {
+      offerCreate: new MongoOfferCreateAdapter(offerModel),
+    });
     const requestKey = `offer-create-real-replay:${new Types.ObjectId()}`;
     const logo = {
       originalname: 'replay-logo.png',
@@ -542,30 +531,18 @@ suite('CategoryIntegrityService — real Mongo rs0 races', () => {
 
   it('replays a zero-file createAdminOffer from its committed command and conflicts on changed payload', async () => {
     const offerService = new OfferService(
-      offerModel,
-      {} as never,
-      {} as never,
-      {} as never,
-      categoryModel,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
       storedMedia as never,
       service,
       mediaWrite,
       registryService,
       mediaCleanup,
       {} as never,
-      {} as never,
     );
+    // #6463 Part 16: the create and the owner read go through this port,
+    // property-injected as Nest does.
+    Object.assign(offerService, {
+      offerCreate: new MongoOfferCreateAdapter(offerModel),
+    });
     const requestKey = `offer-create-zero-file:${new Types.ObjectId()}`;
     const body = {
       request_key: requestKey,
@@ -578,7 +555,7 @@ suite('CategoryIntegrityService — real Mongo rs0 races', () => {
     const replayed = await offerService.createAdminOffer(body);
 
     expect(String(replayed._id)).toBe(String(committed._id));
-    expect(replayed.toObject()).toEqual(committed.toObject());
+    expect(replayed).toEqual(committed);
     await expect(offerModel.countDocuments({})).resolves.toBe(1);
     await expect(
       writeCommandModel.findOne({ request_key: requestKey }).lean(),

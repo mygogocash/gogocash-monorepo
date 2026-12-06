@@ -1,6 +1,7 @@
 import { Module, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 
 import { MongoPayoutShadowHistogramStore } from './mongo-payout-shadow-histogram.store';
+import { PAYOUT_SHADOW_HISTOGRAM_STORE_PORT_PROVIDER } from './payout-shadow-histogram.mongo.adapter';
 import { setPayoutShadowHistogramStore } from './payout-shadow-histogram.store';
 
 /**
@@ -8,7 +9,10 @@ import { setPayoutShadowHistogramStore } from './payout-shadow-histogram.store';
  * retention. Tests leave NODE_ENV=test so unit specs stay isolated.
  */
 @Module({
-  providers: [MongoPayoutShadowHistogramStore],
+  providers: [
+    PAYOUT_SHADOW_HISTOGRAM_STORE_PORT_PROVIDER,
+    MongoPayoutShadowHistogramStore,
+  ],
   exports: [MongoPayoutShadowHistogramStore],
 })
 export class PayoutShadowHistogramModule

@@ -14,8 +14,8 @@
  * - A brand with no country to give is skipped: the empty list would make it
  *   worldwide.
  *
- * Only brands with no list are read and written, each with a guarded
- * `updateOne` (`countries: { $exists: false }`), so a list an admin set is
+ * Only brands with no list are read and written, each with a guarded write
+ * (`BrandCountriesPort.fillCountriesIfAbsent`), so a list an admin set is
  * never overwritten and a re-run writes nothing new. Each write records one
  * Platform activity event (`brand.countries.updated`, a system actor) in the
  * same transaction, so a brand an admin set in between leaves no event. Run
@@ -30,16 +30,19 @@
  * lists (#4365, review round 3).
  */
 import { SEEDED_COUNTRY_CODES } from '@gogocash/contracts';
-import type { Types } from 'mongoose';
+import type { ClientSession, Types } from 'mongoose';
 
 import {
   HQ_ACCESS,
   activityGeoMetadata,
   tokensFromOffer,
 } from 'src/admin/scope/admin-geo-scope';
+import { mongoTokenFor } from 'src/data-access/transaction.mongo.adapter';
+import type { TransactionToken } from 'src/data-access/transaction.port';
 import { toIso2Server } from 'src/utils/country';
 
 import { brandCountriesSummary } from './brand-countries';
+import type { BrandCountriesPort } from './brand-countries.port';
 
 /**
  * The country registry the backfill keeps codes from, read as
@@ -141,28 +144,14 @@ export function brandCountriesFromPrograms(
   };
 }
 
-type Query<T> = {
-  sort(spec: Record<string, 1 | -1>): Query<T>;
-  limit(n: number): Query<T>;
-  select(fields: string): Query<T>;
-  lean(): Query<T>;
-  exec(): Promise<T>;
-};
-
 export type BrandCountriesBackfillDeps = {
-  brandModel: {
-    find(filter: Record<string, unknown>): Query<BackfillBrand[]>;
-    updateOne(
-      filter: Record<string, unknown>,
-      update: Record<string, unknown>,
-      options: { session: unknown },
-    ): Promise<{ modifiedCount?: number }>;
-  };
-  offerModel: {
-    find(
-      filter: Record<string, unknown>,
-    ): Omit<Query<BackfillProgram[]>, 'sort' | 'limit'>;
-  };
+  /** The brand page, its programs and the guarded write (#6464 Part 3). */
+  port: Pick<
+    BrandCountriesPort,
+    | 'pageBrandsWithoutCountries'
+    | 'listProgramMarketsOfBrands'
+    | 'fillCountriesIfAbsent'
+  >;
   /** `admin_activity_events`, written in the brand's transaction. */
   activity: {
     insertOne(
@@ -198,8 +187,6 @@ export type BrandCountriesBackfillReport = {
   /** The first 20 lists found. */
   samples: Array<{ brand_id: string; brand_name: string; countries: string[] }>;
 };
-
-const NO_LIST = { countries: { $exists: false } };
 
 const BRAND_COUNTRIES_BACKFILL_ACTOR = {
   id: 'script:backfill-brand-countries',
@@ -237,6 +224,15 @@ function brandCountriesBackfillEvent(input: {
 /** The guarded write missed: someone set the list since the read. */
 class BrandCountriesSetSinceRead extends Error {}
 
+/**
+ * A token for the transaction `runInTransaction` opened on `session`, so the
+ * guarded write joins it beside the activity insert, which still takes the
+ * session. `mongoTokenFor` refuses a session with no open transaction.
+ */
+function backfillTx(session: unknown): TransactionToken {
+  return mongoTokenFor(session as ClientSession);
+}
+
 export async function runBrandCountriesBackfill(
   deps: BrandCountriesBackfillDeps,
   options: BrandCountriesBackfillOptions,
@@ -254,22 +250,14 @@ export async function runBrandCountriesBackfill(
     dropped: {},
     samples: [],
   };
-  let after: unknown;
+  let after: Types.ObjectId | undefined;
   for (;;) {
-    const brands = await deps.brandModel
-      .find(after === undefined ? NO_LIST : { ...NO_LIST, _id: { $gt: after } })
-      .sort({ _id: 1 })
-      .limit(pageSize)
-      .select('_id brand_name is_global default_country')
-      .lean()
-      .exec();
+    const brands = await deps.port.pageBrandsWithoutCountries(after, pageSize);
     if (brands.length === 0) break;
     after = brands[brands.length - 1]._id;
-    const programs = await deps.offerModel
-      .find({ brand_id: { $in: brands.map((brand) => brand._id) } })
-      .select('brand_id is_global countries_iso countries')
-      .lean()
-      .exec();
+    const programs = await deps.port.listProgramMarketsOfBrands(
+      brands.map((brand) => brand._id),
+    );
     for (const brand of brands) {
       report.scanned += 1;
       const own = programs.filter(
@@ -315,14 +303,12 @@ export async function runBrandCountriesBackfill(
             }),
             { session },
           );
-          const result = await deps.brandModel.updateOne(
-            { _id: brand._id as Types.ObjectId, ...NO_LIST },
-            { $set: { countries } },
-            { session },
+          const outcome = await deps.port.fillCountriesIfAbsent(
+            brand._id,
+            countries,
+            backfillTx(session),
           );
-          if ((result.modifiedCount ?? 0) !== 1) {
-            throw new BrandCountriesSetSinceRead();
-          }
+          if (outcome !== 'filled') throw new BrandCountriesSetSinceRead();
         });
         report.written += 1;
       } catch (error) {

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# closeout.sh [--close-card] <pr> <card> <reviewed-head> <note-file> [<run>...]
+# closeout.sh --reviewer opus|bots [--close-card] <pr> <card> <reviewed-head> <note-file> [<run>...]
 #
 # Main session only. Merge a Draft PR whose fresh review PASSED at <reviewed-head> (the
-# workflow returns it only for a PASS), then record the merge on the card.
+# workflow returns it only for a PASS), then record the merge on the card. --reviewer is the
+# result's `reviewer`: opus for the Opus lenses, bots for the CodeRabbit and Greptile gate.
 #
 # Guards, checked before anything is written:
 #   - <pr> and <card> are digits; <reviewed-head> is 7 to 40 hex characters;
@@ -13,6 +14,9 @@
 #   - the card carries $CARD_CLAIM_LABEL and no other claimed:* label;
 #   - the PR head is <reviewed-head>, the PR is not CONFLICTING, and `CI / CI gate` is
 #     "completed success" on that head;
+#   - with --reviewer bots, bots-verdict.mjs (next to this script) is run here against the
+#     freshly fetched origin/main rules and must print PASS for that same head. The gate agent
+#     that reported the bots PASS runs on a small model, so its word is never enough (#7344);
 #   - merging it does not close the card. GitHub closes a card that the merged PR names with
 #     a closing keyword ("Closes", "Fixes" or "Resolves #<card>", in its body, its title or a
 #     commit message, which the squash message carries) or links in Development. Such a PR is
@@ -67,7 +71,7 @@
 [ -n "${BASH_VERSION:-}" ] || exec bash "$0" "$@"   # zsh and sh: rerun under bash
 set -uo pipefail
 
-usage() { echo "usage: closeout.sh [--close-card] <pr> <card> <reviewed-head> <note-file> [<run>...]" >&2; exit 2; }
+usage() { echo "usage: closeout.sh --reviewer opus|bots [--close-card] <pr> <card> <reviewed-head> <note-file> [<run>...]" >&2; exit 2; }
 refuse() { echo "REFUSED: $*" >&2; exit 5; }
 is_num() { case "$1" in ''|*[!0-9]*) return 1;; esac; }
 valid_run() {
@@ -75,8 +79,17 @@ valid_run() {
   printf '%s\n' "$1" | grep -Eq '^(wf_[0-9a-f]{8}-[0-9a-f]{3}|agent-[0-9a-f]{6,40})$'
 }
 
-close_card=0
-[ "${1:-}" = "--close-card" ] && { close_card=1; shift; }
+close_card=0; reviewer=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --close-card) close_card=1; shift ;;
+    --reviewer) [ $# -ge 2 ] || usage; reviewer=$2; shift 2 ;;
+    --reviewer=*) reviewer=${1#--reviewer=}; shift ;;
+    -*) usage ;;
+    *) break ;;
+  esac
+done
+case "$reviewer" in opus|bots) ;; *) echo "pass --reviewer opus or --reviewer bots: the review result's reviewer" >&2; exit 2;; esac
 [ $# -ge 4 ] || usage
 pr=$1; card=$2; reviewed=$3; note=$4; shift 4
 is_num "$pr" && is_num "$card" || usage
@@ -301,6 +314,18 @@ else
     || { echo "cannot read the CI gate on $H; GATE NOT GREEN"; exit 3; }
   echo "head $H branch $BR gate: $G"
   [ "$G" = "completed success" ] || { echo "GATE NOT GREEN"; exit 3; }
+  # A bots PASS is checked here, never taken from the workflow's report (#7344 Greptile).
+  # bots-verdict.mjs routes the head again on origin/main's rules and reads every bot thread;
+  # anything but PASS on this exact head stops the merge.
+  if [ "$reviewer" = bots ]; then
+    git -C "$M" fetch -q origin main 2>/dev/null || { echo "cannot fetch origin main for the route rules; BOTS NOT PASSED"; exit 3; }
+    BV="$(cd -P "$(dirname "$0")" && pwd)/bots-verdict.mjs"
+    if [ -n "$TOK" ]; then bv=$(GH_TOKEN="$TOK" node "$BV" --pr "$pr" --repo "$R" --repo-dir "$M" --ref origin/main); bvx=$?
+    else bv=$(node "$BV" --pr "$pr" --repo "$R" --repo-dir "$M" --ref origin/main); bvx=$?; fi
+    bvs=$(printf '%s\n' "$bv" | jq -rs 'map(select(type == "object")) | last // {} | "\(.verdict // "none") \(.head // "none")"' 2>/dev/null) || bvs="unreadable"
+    echo "bots review: $bvs (exit $bvx)"
+    [ "$bvx" = 0 ] && [ "$bvs" = "PASS $H" ] || { echo "BOTS NOT PASSED on $H: wait for the bots, fix what they found, or review with Opus and pass --reviewer opus"; exit 3; }
+  fi
   if [ "$DRAFT" = "true" ]; then ghk pr ready "$pr" --repo "$R" >/dev/null || { echo "could not mark ready"; exit 4; }; fi
   ghk pr merge "$pr" --repo "$R" --squash --match-head-commit "$H" 2>&1 | tail -1
   merged_at=$SECONDS

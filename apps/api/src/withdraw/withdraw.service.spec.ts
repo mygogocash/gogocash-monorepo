@@ -69,12 +69,15 @@ import { GoGoPassIndexReadinessService } from 'src/customer-billing/gogopass-ind
 import { resolveMarketAvailability } from '@gogocash/contracts';
 import { MarketAvailabilityService } from 'src/market-availability/market-availability.service';
 import { ReauthProofService } from 'src/auth/reauth-proof.service';
+import { MongoReauthProofAdapter } from 'src/auth/reauth-proof.mongo.adapter';
 import { QuestPrizeConfirmationService } from 'src/quest-provisional-score/quest-prize-confirmation.service';
 import {
   RewardKeyRefusal,
   RewardKeyRelease,
 } from 'src/admin/rewards/schemas/reward-key.schema';
 import { fakeRewardKeyStore } from 'src/test-support/reward-key-store';
+import { standInWithdrawReadPort } from './testing/stand-in-withdraw-reads';
+import { WithdrawReadPort } from './withdraw-read.port';
 
 const revenueCatOptions = {
   acceptedEnvironment: 'production',
@@ -343,7 +346,9 @@ async function buildService(): Promise<Mocks> {
   // route's proof checks run as they do in production.
   const rewardKeys = fakeRewardKeyStore();
   const reauthProofModel = makeReauthProofModel();
-  const reauthProofs = new ReauthProofService(reauthProofModel as never);
+  const reauthProofs = new ReauthProofService(
+    new MongoReauthProofAdapter(reauthProofModel as never),
+  );
   const prizeConfirmation = {
     check: jest.fn().mockResolvedValue({ confirmed: true }),
   };
@@ -351,6 +356,19 @@ async function buildService(): Promise<Mocks> {
   const moduleRef: TestingModule = await Test.createTestingModule({
     providers: [
       WithdrawService,
+      // #6405 Part 25a: the balance gate reads through the port, over the
+      // stand-in models below.
+      {
+        provide: WithdrawReadPort,
+        useValue: standInWithdrawReadPort({
+          userModel,
+          feeRateModel,
+          conversionModel,
+          withdrawModel,
+          walletAdjustmentModel,
+          userMyCashbackModel,
+        }),
+      },
       { provide: getModelToken(User.name), useValue: userModel },
       { provide: getModelToken(Withdraw.name), useValue: withdrawModel },
       { provide: getModelToken(FeeRate.name), useValue: feeRateModel },

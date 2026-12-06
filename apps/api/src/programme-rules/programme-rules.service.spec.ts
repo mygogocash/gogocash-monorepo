@@ -71,6 +71,7 @@ function matches(row: Row, filter: Row): boolean {
 /** Enough of a Mongoose query for the calls the service makes. */
 function query(rows: Row[], single = false) {
   let out = [...rows];
+  let selected: Set<string> | undefined;
   const q = {
     sort(spec: Record<string, 1 | -1>) {
       out.sort((a, b) => {
@@ -86,12 +87,19 @@ function query(rows: Row[], single = false) {
       out = out.slice(0, n);
       return q;
     },
-    select: () => q,
+    select(fields: string) {
+      selected = new Set(fields.split(' '));
+      return q;
+    },
     lean: () => q,
-    exec: () =>
-      Promise.resolve(
-        single ? (out[0] ? { ...out[0] } : null) : out.map((r) => ({ ...r })),
-      ),
+    exec: async () => {
+      const result = out.map((row) =>
+        Object.fromEntries(
+          Object.entries(row).filter(([key]) => !selected || selected.has(key)),
+        ),
+      );
+      return single ? (result[0] ?? null) : result;
+    },
   };
   return q;
 }
@@ -169,8 +177,7 @@ function setup(offers: Row[] = []) {
   };
   const adminActivity = { append: jest.fn().mockResolvedValue(undefined) };
   const service = new ProgrammeRulesService(
-    new MongoProgrammeRulesAdapter(records as never),
-    offerModel as never,
+    new MongoProgrammeRulesAdapter(records as never, offerModel as never),
     opsAlerts as never,
     adminActivity as never,
   );
@@ -248,6 +255,27 @@ describe('ProgrammeRulesService.assertGoLiveAllowed (#3130 slice D)', () => {
     records.rows.push(operatorRow());
 
     await expect(service.assertGoLiveAllowed(row._id)).resolves.toBeUndefined();
+  });
+
+  it('uses the Optimise rules when Involve allows cashback for the same programme id', async () => {
+    const row = offer({ source: 'optimise' });
+    const { service, records } = setup([row]);
+    records.rows.push(
+      operatorRow(),
+      operatorRow({
+        source: 'optimise',
+        cashback: 'prohibited',
+        allowed_methods: [],
+        prohibited_methods: ['cashback'],
+      }),
+    );
+
+    const failure = await service
+      .assertGoLiveAllowed(String(row._id))
+      .catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(ConflictException);
+    expect(codeOf(failure).code).toBe('PROGRAMME_RULES_PROHIBIT_CASHBACK');
   });
 
   it('refuses with 409 PROGRAMME_RULES_PROHIBIT_CASHBACK when the latest record prohibits cashback', async () => {

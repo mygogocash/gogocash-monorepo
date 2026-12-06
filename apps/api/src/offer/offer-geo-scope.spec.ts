@@ -1,4 +1,5 @@
 import { ForbiddenException } from '@nestjs/common';
+import { MongoBrandReadAdapter } from 'src/brand/brand-read.mongo.adapter';
 
 import {
   ADMIN_GEO_OUT_OF_SCOPE,
@@ -14,6 +15,7 @@ import { MongoBrandNameLookupAdapter } from './brand-name-lookup.mongo.adapter';
 import { MongoOfferBrowseReadAdapter } from './offer-browse-read.mongo.adapter';
 import { MongoOfferCouponReadAdapter } from './offer-coupon-read.mongo.adapter';
 import { MongoOfferCouponWriteAdapter } from './offer-coupon-write.mongo.adapter';
+import { MongoOfferCreateAdapter } from './offer-create.mongo.adapter';
 import { OfferService } from './offer.service';
 
 const TH_ACCESS: AdminGeoAccess = {
@@ -36,22 +38,6 @@ function makeOfferService(
   } = {},
 ) {
   const service = new OfferService(
-    (over.offerModel ?? {}) as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    (over.couponModel ?? {}) as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
     { upload: jest.fn() } as never,
     (over.categoryIntegrity ?? {
       withNormalWrite: async ({ legacy }: { legacy: () => Promise<unknown> }) =>
@@ -61,11 +47,10 @@ function makeOfferService(
     {} as never,
     {} as never,
     {} as never,
-    {} as never,
   );
   // The stand-in model sits under the real adapter, so what these tests see of
-  // each read is what the adapter sends (#6463 Parts 10, 13 and 15). No
-  // stand-in here opens a transaction, so the transaction port has no
+  // each read and write is what the adapter sends (#6463 Parts 10, 13, 15 and
+  // 16). No stand-in here opens a transaction, so the transaction port has no
   // connection.
   Object.assign(service, {
     browseRead: new MongoOfferBrowseReadAdapter(
@@ -80,7 +65,10 @@ function makeOfferService(
       (over.offerModel ?? {}) as never,
     ),
     transactions: new MongoTransactionAdapter({} as never),
-    brandNames: new MongoBrandNameLookupAdapter({} as never),
+    brandNames: new MongoBrandNameLookupAdapter(
+      MongoBrandReadAdapter.forPublicReads({} as never),
+    ),
+    offerCreate: new MongoOfferCreateAdapter((over.offerModel ?? {}) as never),
   });
   return service;
 }
@@ -126,10 +114,11 @@ describe('OfferService geo scope', () => {
   });
 
   it('defaults a country-team create to their assigned country', async () => {
+    // The legacy create answers a document; the adapter answers its row.
     const create = jest
       .fn()
       .mockImplementation((doc: { countries: string }) =>
-        Promise.resolve({ _id: 'offer-vn', ...doc }),
+        Promise.resolve({ toObject: () => ({ _id: 'offer-vn', ...doc }) }),
       );
     const service = makeOfferService({
       offerModel: { create },
@@ -144,12 +133,13 @@ describe('OfferService geo scope', () => {
       VN_ACCESS,
     );
 
-    expect(create).toHaveBeenCalledWith(
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(create.mock.calls[0]).toEqual([
       expect.objectContaining({
         countries: 'Vietnam',
         countries_iso: ['VN'],
       }),
-    );
+    ]);
     expect(created).toEqual(
       expect.objectContaining({
         countries: 'Vietnam',

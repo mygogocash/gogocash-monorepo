@@ -1,0 +1,190 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/distribute-quest-rank",
+    "headers": {
+      "idempotency-key": "k-718",
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "quest_id": "64056b00000000000000000a",
+      "rank": 5,
+      "expected_amount": 50,
+      "expected_currency": "THB",
+      "user": "64056a000000000000000005",
+      "reason": "Synthetic rank prize, paid by hand"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "1181",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"49d-lG9wAAOtfk31nXLGp8G7DjrLmXA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "conversion_id": 3731169728262122,
+      "provider_conversion_id": "admin-reward:567de49be053b079d42c8a33c2b6c07d27d673a1e7506945b8651aa6ed4e6a2c",
+      "provider_account": "admin-reward",
+      "offer_id": 0,
+      "offer_name": "reward_conversion_quest",
+      "merchant_id": 0,
+      "source": "involve",
+      "aff_sub1": "user_id:64056a000000000000000005",
+      "aff_sub2": "",
+      "aff_sub3": "",
+      "aff_sub4": "",
+      "aff_sub5": "",
+      "user_id": "64056a000000000000000005",
+      "adv_sub1": "GoGoQuest rank 5",
+      "adv_sub2": "GoGoQuest rank 5",
+      "adv_sub3": "64056b00000000000000000a",
+      "adv_sub4": "",
+      "adv_sub5": "5",
+      "conversion_status": "approved",
+      "datetime_conversion": "2099-11-15T16:58:00.000Z",
+      "affiliate_remarks": "",
+      "currency": "THB",
+      "sale_amount": 0,
+      "payout": 50,
+      "base_payout": 0,
+      "bonus_payout": 0,
+      "flagged": false,
+      "lifecycle_transition_version": 0,
+      "quest_synthetic_reward": true,
+      "reward_idempotency_key": "k-718",
+      "reward_idempotency_effect_hash": "fa93a7f3491c5890fd6b5eef0b1403025395b0a79f0d65f42a7ec4cbec1401c7",
+      "reward_idempotency_actor_id": "recorder-admin",
+      "quest_payout_key": "legacy:quest:64056b00000000000000000a:rank:5:user:64056a000000000000000005",
+      "_id": "f4494f180305060402000001",
+      "createdAt": "2099-11-15T16:58:00.000Z",
+      "updatedAt": "2099-11-15T16:58:00.000Z",
+      "__v": 0
+    }
+  },
+  "effects": {
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"$or\":[{\"quest_payout_key\":\"legacy:quest:64056b00000000000000000a:rank:5:user:64056a000000000000000005\"},{\"offer_name\":\"reward_conversion_quest\",\"quest_synthetic_reward\":true,\"conversion_status\":\"approved\",\"adv_sub3\":\"64056b00000000000000000a\",\"adv_sub5\":\"5\"},{\"offer_name\":\"reward_conversion_quest\",\"quest_synthetic_reward\":true,\"conversion_status\":\"approved\",\"adv_sub3\":\"64056b00000000000000000a\",\"user_id\":{\"$oid\":\"64056a000000000000000005\"}}]},\"limit\":1,\"singleBatch\":true}",
+      "find quests {\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"64056b00000000000000000a\"}},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64056a000000000000000005\"}},\"limit\":1,\"singleBatch\":true}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"reward_idempotency_key\":\"k-718\"},\"limit\":1,\"singleBatch\":true,\"autocommit\":false,\"startTransaction\":true}",
+      "findAndModify users {\"findAndModify\":\"users\",\"query\":{\"_id\":{\"$oid\":\"64056a000000000000000005\"},\"merged_into_user_id\":null},\"remove\":false,\"new\":true,\"upsert\":false,\"fields\":{\"_id\":1,\"wallet_frozen\":1,\"anonymized_at\":1,\"deletion_scheduled_for\":1,\"disabled\":1,\"email\":1},\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T16:58:00.000Z\"}},\"$inc\":{\"withdraw_lock_seq\":1}},\"autocommit\":false}",
+      "find reward_key_releases {\"find\":\"reward_key_releases\",\"filter\":{\"idempotency_key\":\"k-718\"},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find reward_key_refusals {\"find\":\"reward_key_refusals\",\"filter\":{\"idempotency_key\":\"k-718\"},\"projection\":{\"user_id\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "insert conversions {\"insert\":\"conversions\",\"documents\":[{\"conversion_id\":3731169728262122,\"provider_conversion_id\":\"admin-reward:567de49be053b079d42c8a33c2b6c07d27d673a1e7506945b8651aa6ed4e6a2c\",\"provider_account\":\"admin-reward\",\"offer_id\":0,\"offer_name\":\"reward_conversion_quest\",\"merchant_id\":0,\"source\":\"involve\",\"aff_sub1\":\"user_id:64056a000000000000000005\",\"aff_sub2\":\"\",\"aff_sub3\":\"\",\"aff_sub4\":\"\",\"aff_sub5\":\"\",\"user_id\":{\"$oid\":\"64056a000000000000000005\"},\"adv_sub1\":\"GoGoQuest rank 5\",\"adv_sub2\":\"GoGoQuest rank 5\",\"adv_sub3\":\"64056b00000000000000000a\",\"adv_sub4\":\"\",\"adv_sub5\":\"5\",\"conversion_status\":\"approved\",\"datetime_conversion\":{\"$date\":\"2099-11-15T16:58:00.000Z\"},\"affiliate_remarks\":\"\",\"currency\":\"THB\",\"sale_amount\":0,\"payout\":50,\"base_payout\":0,\"bonus_payout\":0,\"flagged\":false,\"lifecycle_transition_version\":0,\"quest_synthetic_reward\":true,\"reward_idempotency_key\":\"k-718\",\"reward_idempotency_effect_hash\":\"fa93a7f3491c5890fd6b5eef0b1403025395b0a79f0d65f42a7ec4cbec1401c7\",\"reward_idempotency_actor_id\":\"recorder-admin\",\"quest_payout_key\":\"legacy:quest:64056b00000000000000000a:rank:5:user:64056a000000000000000005\",\"_id\":{\"$oid\":\"f4494f180305060402000001\"},\"createdAt\":{\"$date\":\"2099-11-15T16:58:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T16:58:00.000Z\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T16:58:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"conversion.reward_granted\",\"entity_type\":\"conversion\",\"entity_id\":\"f4494f180305060402000001\",\"summary\":\"Granted 50 THB reward\",\"metadata\":{\"user_id\":\"64056a000000000000000005\",\"reward_type\":\"GoGoQuest rank 5\",\"amount\":50,\"currency\":\"THB\",\"idempotency_effect_hash\":\"fa93a7f3491c5890fd6b5eef0b1403025395b0a79f0d65f42a7ec4cbec1401c7\",\"quest_id\":\"64056b00000000000000000a\",\"rank\":5,\"reason\":\"Synthetic rank prize, paid by hand\"},\"_id\":{\"$oid\":\"f4494f180305060402000002\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}",
+      "commitTransaction"
+    ],
+    "rows": {
+      "users": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64056a000000000000000005"
+            },
+            "createdAt": {
+              "$date": "2099-01-01T05:00:00.000Z"
+            },
+            "disabled": true,
+            "email": "member.5@example.invalid",
+            "id_firebase": "synthetic-firebase-uid-5",
+            "market": "TH",
+            "updatedAt": {
+              "$date": "2099-11-15T16:58:00.000Z"
+            },
+            "username": "Synthetic Member 5",
+            "withdraw_lock_seq": 1
+          }
+        }
+      ],
+      "conversions": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f4494f180305060402000001"
+            },
+            "adv_sub1": "GoGoQuest rank 5",
+            "adv_sub2": "GoGoQuest rank 5",
+            "adv_sub3": "64056b00000000000000000a",
+            "adv_sub4": "",
+            "adv_sub5": "5",
+            "aff_sub1": "user_id:64056a000000000000000005",
+            "aff_sub2": "",
+            "aff_sub3": "",
+            "aff_sub4": "",
+            "aff_sub5": "",
+            "affiliate_remarks": "",
+            "base_payout": 0,
+            "bonus_payout": 0,
+            "conversion_id": 3731169728262122,
+            "conversion_status": "approved",
+            "createdAt": {
+              "$date": "2099-11-15T16:58:00.000Z"
+            },
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2099-11-15T16:58:00.000Z"
+            },
+            "flagged": false,
+            "lifecycle_transition_version": 0,
+            "merchant_id": 0,
+            "offer_id": 0,
+            "offer_name": "reward_conversion_quest",
+            "payout": 50,
+            "provider_account": "admin-reward",
+            "provider_conversion_id": "admin-reward:567de49be053b079d42c8a33c2b6c07d27d673a1e7506945b8651aa6ed4e6a2c",
+            "quest_payout_key": "legacy:quest:64056b00000000000000000a:rank:5:user:64056a000000000000000005",
+            "quest_synthetic_reward": true,
+            "reward_idempotency_actor_id": "recorder-admin",
+            "reward_idempotency_effect_hash": "fa93a7f3491c5890fd6b5eef0b1403025395b0a79f0d65f42a7ec4cbec1401c7",
+            "reward_idempotency_key": "k-718",
+            "sale_amount": 0,
+            "source": "involve",
+            "updatedAt": {
+              "$date": "2099-11-15T16:58:00.000Z"
+            },
+            "user_id": {
+              "$oid": "64056a000000000000000005"
+            }
+          }
+        }
+      ]
+    },
+    "admin_activity_events": [
+      {
+        "occurred_at": "2099-11-15T16:58:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "conversion.reward_granted",
+        "entity_type": "conversion",
+        "entity_id": "f4494f180305060402000001",
+        "summary": "Granted 50 THB reward",
+        "metadata": {
+          "user_id": "64056a000000000000000005",
+          "reward_type": "GoGoQuest rank 5",
+          "amount": 50,
+          "currency": "THB",
+          "idempotency_effect_hash": "fa93a7f3491c5890fd6b5eef0b1403025395b0a79f0d65f42a7ec4cbec1401c7",
+          "quest_id": "64056b00000000000000000a",
+          "rank": 5,
+          "reason": "Synthetic rank prize, paid by hand"
+        }
+      }
+    ],
+    "logs": [],
+    "board": [
+      [
+        "PointService.getQuestAdminLeaderboard",
+        "64056b00000000000000000a",
+        {
+          "kind": "hq"
+        }
+      ]
+    ],
+    "outside": []
+  }
+}

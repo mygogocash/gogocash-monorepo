@@ -16,6 +16,7 @@ import { mongoCommandLog } from 'src/test-support/recorded-service-call';
 
 import { TrackingTestOrder } from './schemas/tracking-test-order.schema';
 import { TrackingTestOrdersModule } from './tracking-test-orders.module';
+import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
 
 /**
  * #6767 (the codemod trial's first module): what clients see from the three
@@ -224,7 +225,7 @@ describeLocalMongo(
       'admin-tracking-test-orders',
       baseMongoUri!,
       {
-        modules: [TrackingTestOrdersRecordedModule],
+        modules: [AdminGuardAccountsModule, TrackingTestOrdersRecordedModule],
         guards: [AuthAdminGuard, RolesGuard],
         user: RECORDED_HQ_ADMIN,
         mongo: { monitorCommands: true },

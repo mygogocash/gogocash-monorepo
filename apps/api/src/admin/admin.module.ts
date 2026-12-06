@@ -38,6 +38,7 @@ import { ADMIN_CURATED_LISTS_PORT_PROVIDER } from './admin-curated-lists.mongo.a
 import { ADMIN_DEEP_LINK_LIST_PORT_PROVIDER } from './admin-deep-link-list.mongo.adapter';
 import { ADMIN_MYCASHBACK_USERS_PORT_PROVIDER } from './admin-mycashback-users.mongo.adapter';
 import { ADMIN_OFFER_REVIEW_PORT_PROVIDER } from './admin-offer-review.mongo.adapter';
+import { ADMIN_MONEY_PORT_PROVIDER } from './admin-money.mongo.adapter';
 import { ADMIN_OFFER_SAVE_PORT_PROVIDER } from './admin-offer-save.mongo.adapter';
 import { ADMIN_TOP_BRANDS_PORT_PROVIDER } from './admin-top-brands.mongo.adapter';
 import { UserAdminService } from './user-admin/user-admin-service';
@@ -86,6 +87,7 @@ import { ScheduledRewardPayoutService } from './rewards/scheduled-reward-payout.
 import { ScheduledRewardPayoutCron } from './rewards/scheduled-reward-payout.cron';
 import { ScheduledRewardCancelService } from './rewards/scheduled-reward-cancel.service';
 import { RewardKeyReleaseService } from './rewards/reward-key-release.service';
+import { REWARD_KEY_RELEASE_PORT_PROVIDER } from './rewards/reward-key-release.mongo.adapter';
 
 // Phase 3A: Missing Orders
 import { MissingOrdersController } from './missing-orders/missing-orders.controller';
@@ -141,6 +143,7 @@ import { CommissionManagementService } from './commission-management/commission-
 import { COMMISSION_MANAGEMENT_PORT_PROVIDER } from './commission-management/commission-management.mongo.adapter';
 import { WithdrawFeeCouponsController } from './withdraw-fee-coupons/withdraw-fee-coupons.controller';
 import { WithdrawFeeCouponsService } from './withdraw-fee-coupons/withdraw-fee-coupons.service';
+import { WITHDRAW_FEE_COUPONS_PORT_PROVIDER } from './withdraw-fee-coupons/withdraw-fee-coupons.mongo.adapter';
 import { AdminActivityModule } from './activity/admin-activity.module';
 import { AdminScopeModule } from './scope/admin-scope.module';
 import { AdminRoleModule } from './roles/admin-role.module';
@@ -198,6 +201,8 @@ import { AdminGoGoPassController } from './gogopass/admin-gogopass.controller';
 import { ADMIN_GOGOPASS_PORT_PROVIDER } from './gogopass/admin-gogopass.mongo.adapter';
 import { AdminGoGoPassService } from './gogopass/admin-gogopass.service';
 import { MemberMergeController } from './member-merge/member-merge.controller';
+import { MEMBER_MERGE_PORT_PROVIDER } from './member-merge/member-merge.mongo.adapter';
+import { MEMBER_MERGE_WRITE_PORT_PROVIDER } from './member-merge/member-merge-write.mongo.adapter';
 import { MemberMergePreviewService } from './member-merge/member-merge-preview.service';
 import { MemberMergeLateSweepCron } from './member-merge/member-merge-late-sweep.cron';
 import {
@@ -206,6 +211,7 @@ import {
 } from './member-merge/schemas/member-merge.schema';
 import { UntaggedOrdersAdminController } from './untagged-orders/untagged-orders-admin.controller';
 import { ShopOrdersWatchAdminController } from './shop-orders-watch/shop-orders-watch-admin.controller';
+import { ADMIN_MONEY_OPERATIONS_PORT_PROVIDER } from './money-operations/admin-money-operations.mongo.adapter';
 import { AdminMoneyOperationsService } from './money-operations/admin-money-operations.service';
 import {
   AdminMoneyOperation,
@@ -221,6 +227,7 @@ import { AdminSessionController } from './session/admin-session.controller';
 import { AdminSessionService } from './session/admin-session.service';
 import { ADMIN_SESSION_PORT_PROVIDER } from './session/admin-session.mongo.adapter';
 import { StuckReservationAdminService } from './stuck-reservations/stuck-reservation-admin.service';
+import { STUCK_RESERVATIONS_PORT_PROVIDER } from './stuck-reservations/stuck-reservations.mongo.adapter';
 import { StuckReservationAutoClearCron } from './stuck-reservations/stuck-reservation-autoclear.cron';
 import {
   WithdrawFeeCoupon,
@@ -271,6 +278,7 @@ import {
   MyCashbackClaimOtpSchema,
 } from 'src/user/schemas/mycashback-claim-otp.schema';
 import { AdminMyCashbackClaimService } from './mycashback-claim/admin-mycashback-claim.service';
+import { ADMIN_MYCASHBACK_CLAIM_PORT_PROVIDER } from './mycashback-claim/admin-mycashback-claim.mongo.adapter';
 import {
   ALL_BRAND_BANNER_COLLECTION,
   ALL_BRAND_BANNER_MODEL,
@@ -385,9 +393,12 @@ import { UserModule } from 'src/user/user.module';
 import { RatingModule } from 'src/rating/rating.module';
 import { MediaModule } from 'src/media/media.module';
 import { JobService } from 'src/withdraw/cronjob/job.service';
+import { WITHDRAW_CRONJOB_PORT_PROVIDER } from 'src/withdraw/cronjob/withdraw-cronjob.mongo.adapter';
 import { PointModule } from 'src/point/point.module';
 import { MarketAvailabilityModule } from 'src/market-availability/market-availability.module';
 import { WithdrawService } from 'src/withdraw/withdraw.service';
+import { MongoWithdrawReadAdapter } from 'src/withdraw/withdraw-read.mongo.adapter';
+import { WithdrawReadPort } from 'src/withdraw/withdraw-read.port';
 import { AnalyticsModule } from 'src/analytics/analytics.module';
 import { CategoryIntegrityModule } from 'src/policy/category-integrity.module';
 import { NotificationModule } from 'src/notification/notification.module';
@@ -673,6 +684,10 @@ import {
     // #6402 Part 43: the offer save's port (the Offer and BrandTermsVersion
     // models).
     ADMIN_OFFER_SAVE_PORT_PROVIDER,
+    // #6405 Part 32: the money half's port, first slice (the FeeRate and
+    // BrandTermsVersion models). Nothing injects it until Part 33 moves
+    // AdminService's fee calls onto it.
+    ADMIN_MONEY_PORT_PROVIDER,
     // #6402 Part 28: the category update methods' port (the Category model).
     ADMIN_CATEGORY_PORT_PROVIDER,
     // #6402 Part 31: the deep-link list's port (the Deeplink model).
@@ -715,6 +730,10 @@ import {
     // #6402 Part 16: the sign-in lockout's streaks (its raw collection).
     ADMIN_LOGIN_LOCKOUT_PORT_PROVIDER,
     AdminMyCashbackClaimService,
+    // #6405 Part Q1b, PR B: the MyCashback claim's port (MyCashbackClaimOtp,
+    // User and UserMyCashback models); a verify runs in
+    // TRANSACTION_PORT_PROVIDER, listed below.
+    ADMIN_MYCASHBACK_CLAIM_PORT_PROVIDER,
     AdminSessionService,
     // #6402 Part 16: the session store (UserAdmin and AdminRefreshChain models).
     ADMIN_SESSION_PORT_PROVIDER,
@@ -756,6 +775,10 @@ import {
     ScheduledRewardCancelService,
     // #5484: a money approver releases a refused reward key that never paid.
     RewardKeyReleaseService,
+    // #6405 Part 15b: the release's port (RewardKeyRefusal, RewardKeyRelease,
+    // User, Conversion, WalletAdjustment and ScheduledReward models); a
+    // release runs in TRANSACTION_PORT_PROVIDER, listed below.
+    REWARD_KEY_RELEASE_PORT_PROVIDER,
     MissingOrdersService,
     // #6402 Part 33: the missing-order claims' port (MissionOrder, Offer,
     // User, Conversion and FeeRate models). Each hand-off and note runs in
@@ -801,8 +824,21 @@ import {
     // port (Offer and FeeRate models).
     COMMISSION_MANAGEMENT_PORT_PROVIDER,
     WithdrawFeeCouponsService,
+    // #6405 Part Q1a, PR B: the withdrawal fee coupons' port (the
+    // WithdrawFeeCoupon model, and the redemption and Withdraw models for the
+    // summary); a create and an edit run in TRANSACTION_PORT_PROVIDER, listed
+    // above.
+    WITHDRAW_FEE_COUPONS_PORT_PROVIDER,
     StuckReservationAdminService,
+    // #6402 Part 32: the stuck mint reservations and their cached links' port
+    // (the Deeplink model and its connection's raw reservation collection);
+    // an adoption and a clear run in TRANSACTION_PORT_PROVIDER, listed above.
+    STUCK_RESERVATIONS_PORT_PROVIDER,
     AdminMoneyOperationsService,
+    // #6405 Part 3: the money-operation run journal and previews' port
+    // (AdminMoneyOperation and AdminMoneyOperationPreview models). Nothing
+    // injects it until Part 4 moves AdminMoneyOperationsService onto it.
+    ADMIN_MONEY_OPERATIONS_PORT_PROVIDER,
     UniversalSearchService,
     // #6402 Part 8: the universal search reads' port (Conversion, MissionOrder,
     // TrackingTap, Withdraw and WalletAdjustment models).
@@ -824,13 +860,26 @@ import {
     // #6402 Part 9b: the GoGoPass reads' port (Membership, waiver and point models).
     ADMIN_GOGOPASS_PORT_PROVIDER,
     MemberMergePreviewService,
+    // #6405 Part 5: the member-merge compare sheet's reads' port (User,
+    // Withdraw, WithdrawMethod, Conversion, Point, Membership, MembershipTier
+    // and UserAdmin models). Nothing injects it until Part 6 moves the
+    // preview service onto it.
+    MEMBER_MERGE_PORT_PROVIDER,
+    // #6405 Part 5, PR B: the merge write's port (User, MemberMerge, Withdraw
+    // and Membership models), beside TRANSACTION_PORT_PROVIDER, listed above.
+    // Nothing injects it until Part 6 moves the write onto it.
+    MEMBER_MERGE_WRITE_PORT_PROVIDER,
     // #4336 slice B2 review M1: worker only; runs whatever MEMBER_MERGE_ENABLED
     // says (founder, 6 Nov 2026).
     MemberMergeLateSweepCron,
     StuckReservationAutoClearCron,
     JwtService,
     JobService,
+    // #6405 Part 18: JobService's Conversion and MissionOrder reads.
+    WITHDRAW_CRONJOB_PORT_PROVIDER,
     WithdrawService,
+    // #6405 Part 25a: WithdrawService's balance gate reads through it.
+    { provide: WithdrawReadPort, useClass: MongoWithdrawReadAdapter },
     RateLimitGuard,
     AuthAdminGuard,
     RolesGuard,

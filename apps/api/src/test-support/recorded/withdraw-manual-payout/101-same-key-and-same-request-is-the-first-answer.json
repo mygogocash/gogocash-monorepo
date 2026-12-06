@@ -1,0 +1,53 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/request-manual",
+    "headers": {
+      "idempotency-key": "recorded-key-spent"
+    },
+    "body": {
+      "address": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+      "currency": "USDT",
+      "amount": 10
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "346",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"15a-q373noVC1ImCqF1u57FECmzP59I\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "success": true,
+      "data": {
+        "_id": "64053b000000000000000001",
+        "status": "paid",
+        "method": "minipay_manual",
+        "currency": "USDT",
+        "amount_net": 9.5,
+        "amount_total": 10,
+        "bank_name": "",
+        "account_number": "",
+        "account_name": "Synthetic Member 1",
+        "payout_correction_fields": [],
+        "createdAt": "2099-11-10T05:00:00.000Z",
+        "updatedAt": "2099-11-10T05:00:00.000Z"
+      },
+      "reused": true
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64053a000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"idempotency_key\":{\"$eq\":\"recorded-key-spent\",\"$type\":\"string\"},\"user_id\":{\"$oid\":\"64053a000000000000000001\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [],
+    "balanceGate": [],
+    "receipts": [],
+    "outside": []
+  }
+}

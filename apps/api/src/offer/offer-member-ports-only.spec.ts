@@ -10,11 +10,11 @@ import { OfferService } from './offer.service';
 /**
  * #6463 Part 11: the member's favorites, the member check and the link names
  * of `POST /offer/my-offers` read and write through their ports and through
- * nothing else. The service here holds no offer model, no user model and no
- * favorite model, so a call that skipped its port fails on the missing model (a
- * bypass that sent the same query and answered the same JSON could not be told
- * apart by any recording). The link model stands in for the one named exception
- * (`Deeplink`, #6398): the member's links are still read from it.
+ * nothing else. The service here holds no model at all, so a call that
+ * skipped its port fails on the missing model (a bypass that sent the same
+ * query and answered the same JSON could not be told apart by any recording).
+ * #6463 Part 18 moved the member's links behind the catalogue port too
+ * (`findMemberLinks`).
  */
 const USER = new Types.ObjectId('64c000000000000000000001');
 const OFFER = new Types.ObjectId('64c000000000000000000011');
@@ -35,30 +35,17 @@ function favoritePort(
   };
 }
 
-/** A query chain that remembers what it was asked and answers `links`. */
-function linkModel(links: unknown[]) {
-  const calls: Array<[string, unknown]> = [];
-  const chain: Record<string, unknown> = {};
-  for (const method of ['sort', 'skip', 'limit']) {
-    chain[method] = (value: unknown) => {
-      calls.push([method, value]);
-      return chain;
-    };
-  }
-  chain.lean = async () => links;
-  const find = jest.fn((filter: unknown) => {
-    calls.push(['find', filter]);
-    return chain;
-  });
-  return { model: { find }, find, calls };
-}
+/** The catalogue port's links read, answering one page of `links`. */
+const linksRead = (links: unknown[]) => jest.fn().mockResolvedValue(links);
 
 function serviceOver(
   stubs: {
     favorites?: FavoritePortStub;
     userRead?: { existsById: jest.Mock };
-    catalogueRead?: { findNamesByProviderOfferIds: jest.Mock };
-    deeplinkModel?: unknown;
+    catalogueRead?: {
+      findNamesByProviderOfferIds?: jest.Mock;
+      findMemberLinks?: jest.Mock;
+    };
   } = {},
 ) {
   const service = Object.create(OfferService.prototype) as OfferService;
@@ -68,10 +55,11 @@ function serviceOver(
     userRead: stubs.userRead ?? {
       existsById: jest.fn().mockResolvedValue(true),
     },
-    catalogueRead: (stubs.catalogueRead ?? {
+    catalogueRead: {
       findNamesByProviderOfferIds: jest.fn().mockResolvedValue([]),
-    }) as unknown as OfferCatalogueReadPort,
-    deeplinkModel: stubs.deeplinkModel ?? linkModel([]).model,
+      findMemberLinks: linksRead([]),
+      ...stubs.catalogueRead,
+    } as unknown as OfferCatalogueReadPort,
     logger: { warn: jest.fn() },
   });
   return service;
@@ -330,48 +318,64 @@ describe('OfferService.getFavoriteOfferByUser lists through the favorites port (
   });
 });
 
-describe('OfferService.findMyOffer checks the member and names the links through their ports (#6463 Part 11)', () => {
+describe('OfferService.findMyOffer checks the member, reads the links and names them through their ports (#6463 Parts 11 and 18)', () => {
+  /** A link as the port answers it: a plain row, its ids as hex. */
   const link = (n: number, extra: Record<string, unknown> = {}) => ({
-    _id: new Types.ObjectId(
-      `64c0000000000000000003${String(n).padStart(2, '0')}`,
-    ),
+    _id: `64c0000000000000000003${String(n).padStart(2, '0')}`,
     offer_id: 500 + n,
     merchant_id: 600 + n,
-    user_id: USER,
+    user_id: hex(USER),
     source: 'involve',
     deeplink: `https://example.com/link-${n}`,
     ...extra,
   });
 
   it('answers "User not found" for a member the port does not know, and reads no link and no name', async () => {
-    const links = linkModel([link(1)]);
     const userRead = { existsById: jest.fn().mockResolvedValue(false) };
-    const catalogueRead = { findNamesByProviderOfferIds: jest.fn() };
+    const catalogueRead = {
+      findNamesByProviderOfferIds: jest.fn(),
+      findMemberLinks: linksRead([link(1)]),
+    };
 
     await expect(
-      serviceOver({
-        userRead,
-        catalogueRead,
-        deeplinkModel: links.model,
-      }).findMyOffer(hex(USER), { page: 1, limit: 10 }),
+      serviceOver({ userRead, catalogueRead }).findMyOffer(hex(USER), {
+        page: 1,
+        limit: 10,
+      }),
     ).rejects.toThrow('User not found');
 
     expect(userRead.existsById).toHaveBeenCalledWith(hex(USER));
-    expect(links.find).not.toHaveBeenCalled();
+    expect(catalogueRead.findMemberLinks).not.toHaveBeenCalled();
     expect(catalogueRead.findNamesByProviderOfferIds).not.toHaveBeenCalled();
   });
 
   it('answers the failure of the member check as it is, not as "User not found"', async () => {
     const failure = new Error('member read failed');
-    const links = linkModel([link(1)]);
+    const findMemberLinks = linksRead([link(1)]);
 
     await expect(
       serviceOver({
         userRead: { existsById: jest.fn().mockRejectedValue(failure) },
-        deeplinkModel: links.model,
+        catalogueRead: { findMemberLinks },
       }).findMyOffer(hex(USER), { page: 1, limit: 10 }),
     ).rejects.toBe(failure);
-    expect(links.find).not.toHaveBeenCalled();
+    expect(findMemberLinks).not.toHaveBeenCalled();
+  });
+
+  it('answers the failure of the links read as it is, and reads no name (#6463 Part 18)', async () => {
+    const failure = new Error('links read failed');
+    const catalogueRead = {
+      findNamesByProviderOfferIds: jest.fn(),
+      findMemberLinks: jest.fn().mockRejectedValue(failure),
+    };
+
+    await expect(
+      serviceOver({ catalogueRead }).findMyOffer(hex(USER), {
+        page: 1,
+        limit: 10,
+      }),
+    ).rejects.toBe(failure);
+    expect(catalogueRead.findNamesByProviderOfferIds).not.toHaveBeenCalled();
   });
 
   it('refuses a subject that is not an id before it asks the port anything', async () => {
@@ -386,29 +390,43 @@ describe('OfferService.findMyOffer checks the member and names the links through
     expect(userRead.existsById).not.toHaveBeenCalled();
   });
 
-  it("reads the member's links newest first with the page's skip and limit", async () => {
-    const links = linkModel([link(1)]);
+  it("reads the member's links once, with the page as a skip and a limit", async () => {
+    const findMemberLinks = linksRead([link(1)]);
 
-    await serviceOver({ deeplinkModel: links.model }).findMyOffer(hex(USER), {
-      page: 3,
+    await serviceOver({ catalogueRead: { findMemberLinks } }).findMyOffer(
+      hex(USER),
+      { page: 3, limit: 4 },
+    );
+
+    expect(findMemberLinks).toHaveBeenCalledTimes(1);
+    expect(findMemberLinks).toHaveBeenCalledWith(hex(USER), {
+      skip: 8,
       limit: 4,
     });
+  });
 
-    expect(links.calls).toEqual([
-      ['find', { user_id: USER }],
-      ['sort', { _id: -1 }],
-      ['skip', 8],
-      ['limit', 4],
-    ]);
+  it('sends the member id to the port as lowercase hex, whatever case the caller typed it in (#6463 Part 18)', async () => {
+    const findMemberLinks = linksRead([]);
+
+    await serviceOver({ catalogueRead: { findMemberLinks } }).findMyOffer(
+      hex(USER).toUpperCase(),
+      { page: 1, limit: 10 },
+    );
+
+    expect(findMemberLinks).toHaveBeenCalledWith(hex(USER), {
+      skip: 0,
+      limit: 10,
+    });
   });
 
   it('names each link by the provider ids of the page, each id once, and matches the name on the source too', async () => {
-    const links = linkModel([
+    const findMemberLinks = linksRead([
       link(1, { offer_id: 501 }),
       link(2, { offer_id: 501, source: 'accesstrade', destination_url: 'x' }),
       link(3, { offer_id: 502 }),
     ]);
     const catalogueRead = {
+      findMemberLinks,
       findNamesByProviderOfferIds: jest.fn().mockResolvedValue([
         { _id: 'a', offer_id: 501, offer_name: 'Alpha', source: 'involve' },
         {
@@ -421,10 +439,10 @@ describe('OfferService.findMyOffer checks the member and names the links through
       ]),
     };
 
-    const rows = await serviceOver({
-      catalogueRead,
-      deeplinkModel: links.model,
-    }).findMyOffer(hex(USER), { page: 1, limit: 10 });
+    const rows = await serviceOver({ catalogueRead }).findMyOffer(hex(USER), {
+      page: 1,
+      limit: 10,
+    });
 
     expect(catalogueRead.findNamesByProviderOfferIds).toHaveBeenCalledTimes(1);
     expect(catalogueRead.findNamesByProviderOfferIds).toHaveBeenCalledWith([
@@ -438,13 +456,16 @@ describe('OfferService.findMyOffer checks the member and names the links through
   });
 
   it('reads no name when the member has no link on the page', async () => {
-    const catalogueRead = { findNamesByProviderOfferIds: jest.fn() };
+    const catalogueRead = {
+      findNamesByProviderOfferIds: jest.fn(),
+      findMemberLinks: linksRead([]),
+    };
 
     await expect(
-      serviceOver({
-        catalogueRead,
-        deeplinkModel: linkModel([]).model,
-      }).findMyOffer(hex(USER), { page: 1, limit: 10 }),
+      serviceOver({ catalogueRead }).findMyOffer(hex(USER), {
+        page: 1,
+        limit: 10,
+      }),
     ).resolves.toEqual([]);
     expect(catalogueRead.findNamesByProviderOfferIds).not.toHaveBeenCalled();
   });
@@ -456,18 +477,20 @@ describe('OfferService.findMyOffer checks the member and names the links through
       serviceOver({
         catalogueRead: {
           findNamesByProviderOfferIds: jest.fn().mockRejectedValue(failure),
+          findMemberLinks: linksRead([link(1)]),
         },
-        deeplinkModel: linkModel([link(1)]).model,
       }).findMyOffer(hex(USER), { page: 1, limit: 10 }),
     ).rejects.toBe(failure);
 
     const rows = await serviceOver({
-      deeplinkModel: linkModel([
-        link(2, {
-          source: 'involve_xtra_click',
-          deeplink: 'https://invl.me/xtra-shop?shop=2422275',
-        }),
-      ]).model,
+      catalogueRead: {
+        findMemberLinks: linksRead([
+          link(2, {
+            source: 'involve_xtra_click',
+            deeplink: 'https://invl.me/xtra-shop?shop=2422275',
+          }),
+        ]),
+      },
     }).findMyOffer(hex(USER), { page: 1, limit: 10 });
     expect(new URL(String(rows[0].deeplink)).searchParams.get('aff_sub')).toBe(
       `user_id:${hex(USER)}`,

@@ -16,6 +16,7 @@ import {
 } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { QueryClientProvider } from "@tanstack/react-query";
+import type * as NextAuthReact from "next-auth/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
@@ -25,6 +26,7 @@ import {
 } from "@/redesign/testing/narrowViewport";
 import { stackedCard } from "@/redesign/testing/stackedCards";
 import { chooseShow, findPagerNav } from "@/redesign/testing/pagerControls";
+import { httpFailure, kitActions } from "@/redesign/testing/errorKit";
 import type { DataAdminUsers, RoleDef } from "@/types/api";
 import {
   SEA_ADMIN_REGION,
@@ -68,7 +70,9 @@ vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => api.permissions,
 }));
 
-vi.mock("next-auth/react", () => ({
+// ErrorLine draws "Report this problem", which reads SessionContext.
+vi.mock("next-auth/react", async (importOriginal) => ({
+  ...(await importOriginal<typeof NextAuthReact>()),
   useSession: () => ({
     data: api.session ? { user: api.session } : null,
     status: api.session ? "authenticated" : "unauthenticated",
@@ -1904,8 +1908,7 @@ describe("AdminUsersPage asks before a risky role change (#5159 L1)", () => {
 });
 
 describe("AdminUsersPage says when a write may have gone through (#5159, checklist item 9)", () => {
-  const MAY_HAVE_CHANGED =
-    "The role for mali.t may have been changed: no clear answer came back. The list was read again: check it before you try again.";
+  const MAY_HAVE_CHANGED = "It may have been saved.";
 
   it.each([
     ["a 503", 503, "Service Unavailable"],
@@ -1926,6 +1929,7 @@ describe("AdminUsersPage says when a write may have gone through (#5159, checkli
       const reads = api.listAdminUsers.mock.calls.length;
       const dialog = await changeRole(user, "mali.t", "viewer");
       const alert = await within(dialog).findByRole("alert");
+      expect(alert).toHaveTextContent("Changing the role for mali.t failed.");
       expect(alert).toHaveTextContent(MAY_HAVE_CHANGED);
       expect(alert).not.toHaveTextContent("was not changed");
       await waitFor(() => {
@@ -1963,7 +1967,7 @@ describe("AdminUsersPage says when a write may have gone through (#5159, checkli
       within(panel).getByRole("button", { name: "Save countries" }),
     );
     expect(await within(panel).findByRole("alert")).toHaveTextContent(
-      "The countries for mali.t may have been saved: no clear answer came back. The list was read again: check it before you try again.",
+      "Saving the countries for mali.t failed. The server had a problem. It may have been saved.",
     );
     // One read before the save, then the read again after it.
     await waitFor(() => {
@@ -1983,7 +1987,10 @@ describe("AdminUsersPage says when a write may have gone through (#5159, checkli
     );
     const alert = await within(panel).findByRole("alert");
     expect(alert).toHaveTextContent(
-      "Could not read this admin's current role, so nothing was saved. The server is busy. Try again in a minute.",
+      "Could not read this admin's current role, so nothing was saved.",
+    );
+    expect(alert).toHaveTextContent(
+      "The server is busy. Try again in a minute.",
     );
     expect(alert).not.toHaveTextContent("may have been saved");
     expect(api.updateAdminUser).not.toHaveBeenCalled();
@@ -2002,7 +2009,7 @@ describe("AdminUsersPage says when a write may have gone through (#5159, checkli
     );
     await sendInvite(user, panel);
     expect(await within(panel).findByRole("alert")).toHaveTextContent(
-      "The invite to new.person@gogocash.co may have been sent: no clear answer came back. Ask them whether it arrived before you send another.",
+      "Sending the invite to new.person@gogocash.co failed. The server had a problem. It may have been saved.",
     );
   });
 
@@ -2023,7 +2030,7 @@ describe("AdminUsersPage says when a write may have gone through (#5159, checkli
       within(dialog).getByRole("button", { name: "Remove admin" }),
     );
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      "mali.t may have been removed: no clear answer came back. The list was read again: check it before you try again.",
+      "Removing mali.t failed. No answer came back. It may have been saved.",
     );
     await waitFor(() => {
       expect(api.listAdminUsers.mock.calls.length).toBeGreaterThan(reads);
@@ -2070,7 +2077,7 @@ describe("AdminUsersPage says when a write may have gone through (#5159, checkli
       within(dialog).getByRole("button", { name: "Send reset email" }),
     );
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      "The reset email to mali.t@gogocash.co may have been sent: no clear answer came back. Ask them whether it arrived before you send another.",
+      "Sending the reset email to mali.t@gogocash.co failed. The server had a problem. It may have been saved.",
     );
   });
 });
@@ -2167,7 +2174,7 @@ describe("AdminUsersPage review round 1 (#5159 slice B)", () => {
     const reRead = holdListReRead();
     const dialog = await changeRole(user, "mali.t", "viewer");
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      "may have been changed",
+      "It may have been saved.",
     );
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(
@@ -2231,7 +2238,7 @@ describe("AdminUsersPage review round 1 (#5159 slice B)", () => {
       within(dialog).getByRole("button", { name: "Remove admin" }),
     );
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      "may have been removed",
+      "It may have been saved.",
     );
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(
@@ -2632,7 +2639,7 @@ describe("AdminUsersPage changes a role only through its dialog, then offers Und
     );
     await user.click(screen.getByRole("button", { name: "Undo" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "The role for mali.t was not changed back. This record is outside your assigned markets.",
+      "Changing the role for mali.t back failed. This record is outside your assigned markets.",
     );
     expect(api.updateAdminUser).toHaveBeenLastCalledWith("a2", {
       role: "editor",
@@ -2652,9 +2659,8 @@ describe("AdminUsersPage changes a role only through its dialog, then offers Und
     await user.click(screen.getByRole("button", { name: "Undo" }));
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(
-      "The role for mali.t may have been changed back: no clear answer came back. The list was read again: check it before you try again.",
+      "Changing the role for mali.t back failed. The server had a problem. It may have been saved.",
     );
-    expect(alert).not.toHaveTextContent("was not changed back");
     await waitFor(() => {
       expect(api.listAdminUsers.mock.calls.length).toBeGreaterThan(reads);
     });
@@ -3013,7 +3019,7 @@ describe("AdminUsersPage review round 1 (#5705)", () => {
     renderPage();
     const dialog = await changeRole(user, "mali.t", "viewer");
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      "may have been changed",
+      "It may have been saved.",
     );
     await waitFor(() => {
       expect(dialog).toHaveTextContent(/Role now\s*Viewer/);
@@ -3712,7 +3718,7 @@ describe("AdminUsersPage opens one side panel at a time (#5707 S10 review L1)", 
       apiRefusal(400, "A country scope requires at least one ISO-2 country"),
     );
     const note =
-      "The invite to new.person@gogocash.co may have been sent: no clear answer came back. Ask them whether it arrived before you send another.";
+      "Sending the invite to new.person@gogocash.co failed. The server had a problem. It may have been saved.";
     const refusal = "A country scope requires at least one ISO-2 country";
     const user = userEvent.setup();
     renderPage();
@@ -3748,4 +3754,394 @@ describe("AdminUsersPage opens one side panel at a time (#5707 S10 review L1)", 
       within(countries).getByRole("checkbox", { name: "Thailand" }),
     ).not.toBeChecked();
   });
+});
+
+const REF = "3f2c9d1e-5b7a-4c8e-9a41-2d6f8e0b7c11";
+
+describe("AdminUsersPage failures use the error kit (#5710 E5)", () => {
+  it("K1 an invite with no clear answer says it may have been saved, shows the Ref, and offers no Try again", async () => {
+    api.inviteAdminUser.mockRejectedValue(
+      httpFailure(500, "Internal server error", { "x-request-id": REF }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const panel = await openInvitePanel(user);
+    await user.type(
+      within(panel).getByLabelText("Email"),
+      "new.person@gogocash.co",
+    );
+    await sendInvite(user, panel);
+    const alert = await within(panel).findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "The server had a problem. It may have been saved.",
+    );
+    expect(alert).toHaveTextContent("HTTP 500");
+    expect(within(panel).getByText(`Ref: ${REF}`)).toBeTruthy();
+    expect(
+      within(panel).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+    expect(
+      within(panel).queryByRole("button", { name: "Check if it was saved" }),
+    ).toBeNull();
+    expect(
+      within(panel).getByRole("button", { name: "Report this problem" }),
+    ).toBeTruthy();
+  });
+
+  it("K2 an invite the server refuses with a 403 shows the grey refusal line and no buttons", async () => {
+    api.inviteAdminUser.mockRejectedValue(
+      httpFailure(403, "You cannot invite a Super Admin."),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const panel = await openInvitePanel(user);
+    await user.type(
+      within(panel).getByLabelText("Email"),
+      "new.person@gogocash.co",
+    );
+    await sendInvite(user, panel);
+    expect(await within(panel).findByText("HTTP 403")).toBeTruthy();
+    expect(panel).toHaveTextContent("You cannot invite a Super Admin.");
+    expect(
+      within(panel).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+  });
+
+  it("K3 Save countries with no clear answer reads the list again and offers Check if it was saved", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const panel = await openCountriesPanel(user, "mali.t");
+    api.updateAdminUser.mockRejectedValue(
+      httpFailure(503, "Service Unavailable"),
+    );
+    await user.click(within(panel).getByRole("checkbox", { name: "Vietnam" }));
+    await user.click(
+      within(panel).getByRole("button", { name: "Save countries" }),
+    );
+    const alert = await within(panel).findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "The server had a problem. It may have been saved.",
+    );
+    await waitFor(() => {
+      expect(
+        within(panel).getByRole("button", { name: "Check if it was saved" }),
+      ).toBeTruthy();
+    });
+    const reads = api.listAdminUsers.mock.calls.length;
+    await user.click(
+      within(panel).getByRole("button", { name: "Check if it was saved" }),
+    );
+    await waitFor(() => {
+      expect(api.listAdminUsers.mock.calls.length).toBeGreaterThan(reads);
+    });
+  });
+
+  it("K4 a countries save that conflicts says someone changed it and offers Reload, which reads the list", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const panel = await openCountriesPanel(user, "mali.t");
+    api.updateAdminUser.mockRejectedValue(
+      httpFailure(409, "This admin was updated by someone else."),
+    );
+    await user.click(within(panel).getByRole("checkbox", { name: "Vietnam" }));
+    await user.click(
+      within(panel).getByRole("button", { name: "Save countries" }),
+    );
+    const alert = await within(panel).findByRole("alert");
+    expect(alert).toHaveTextContent("Someone changed it since you opened it.");
+    expect(alert).toHaveTextContent("This admin was updated by someone else.");
+    const reads = api.listAdminUsers.mock.calls.length;
+    await user.click(kitActions(alert).getByRole("button", { name: "Reload" }));
+    await waitFor(() => {
+      expect(api.listAdminUsers.mock.calls.length).toBeGreaterThan(reads);
+    });
+  });
+
+  it("K5 a countries save that cannot read the admin first says nothing was saved and why it could not load", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const panel = await openCountriesPanel(user, "mali.t");
+    api.listAdminUsers.mockRejectedValue(
+      httpFailure(503, "Service Unavailable"),
+    );
+    await user.click(within(panel).getByRole("checkbox", { name: "Vietnam" }));
+    await user.click(
+      within(panel).getByRole("button", { name: "Save countries" }),
+    );
+    const alert = await within(panel).findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Could not read this admin's current role, so nothing was saved.",
+    );
+    expect(alert).toHaveTextContent(
+      "Could not load. The server had a problem.",
+    );
+    expect(alert).not.toHaveTextContent("may have been saved");
+    expect(api.updateAdminUser).not.toHaveBeenCalled();
+    expect(within(panel).getAllByRole("alert")).toHaveLength(1);
+  });
+
+  it("K6 a role change the server refuses with a 400 says what was not accepted, with the server's words", async () => {
+    api.updateAdminUser.mockRejectedValue(
+      httpFailure(400, "role must be one of the known roles"),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => {
+      expect(screen.getByText("mali.t")).toBeTruthy();
+    });
+    const dialog = await changeRole(user, "mali.t", "viewer");
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Not done: the server did not accept what was sent.",
+    );
+    expect(alert).toHaveTextContent("role must be one of the known roles");
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+  });
+
+  it("K7 an Undo with no clear answer shows the kit's words at the top of the page and offers Check if it was saved", async () => {
+    serveUsers(USERS);
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => {
+      expect(screen.getByText("mali.t")).toBeTruthy();
+    });
+    await changeRole(user, "mali.t", "viewer");
+    expect(await screen.findByText("mali.t is now Viewer")).toBeTruthy();
+    api.updateAdminUser.mockRejectedValue(httpFailure(504, "Gateway Timeout"));
+    const reads = api.listAdminUsers.mock.calls.length;
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("It may have been saved.");
+    expect(alert).toHaveTextContent("HTTP 504");
+    await user.click(
+      await screen.findByRole("button", { name: "Check if it was saved" }),
+    );
+    await waitFor(() => {
+      expect(api.listAdminUsers.mock.calls.length).toBeGreaterThan(reads);
+    });
+  });
+
+  it("K8 Send reset email refused with a 429 waits on its own and says so in a status, not an alert", async () => {
+    api.resetAdminPassword.mockRejectedValue(
+      httpFailure(429, "Too many requests", { "retry-after": "30" }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => {
+      expect(screen.getByText("mali.t")).toBeTruthy();
+    });
+    await user.click(screen.getByRole("button", { name: "More for mali.t" }));
+    await user.click(screen.getByRole("menuitem", { name: "Reset password" }));
+    const dialog = screen.getByRole("dialog", {
+      name: "Reset password for mali.t?",
+    });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Send reset email" }),
+    );
+    await waitFor(() => {
+      expect(dialog).toHaveTextContent("Too many requests right now.");
+    });
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+  });
+
+  it("K9 Remove admin with no clear answer says it may have been saved and reads the list again", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => {
+      expect(screen.getByText("mali.t")).toBeTruthy();
+    });
+    api.deleteAdminUser.mockRejectedValue(
+      httpFailure(0, "Couldn't reach the server."),
+    );
+    await user.click(screen.getByRole("button", { name: "More for mali.t" }));
+    await user.click(screen.getByRole("menuitem", { name: "Remove" }));
+    const dialog = screen.getByRole("dialog", { name: "Remove mali.t?" });
+    const reads = api.listAdminUsers.mock.calls.length;
+    await user.click(
+      within(dialog).getByRole("button", { name: "Remove admin" }),
+    );
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "It may have been saved.",
+    );
+    await waitFor(() => {
+      expect(api.listAdminUsers.mock.calls.length).toBeGreaterThan(reads);
+    });
+  });
+
+  it("K10 a role list that fails to load shows the kit's read words with Try again, and a 403 shows no Try again", async () => {
+    api.listAdminRoles.mockRejectedValueOnce(
+      httpFailure(503, "Service Unavailable"),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => {
+      expect(screen.getByText("mali.t")).toBeTruthy();
+    });
+    const dialog = await openRoleDialog(user, "mali.t");
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent("Could not load the roles");
+    expect(alert).toHaveTextContent(
+      "Could not load. The server had a problem.",
+    );
+    expect(
+      within(dialog).getByRole("button", { name: "Try again" }),
+    ).toBeTruthy();
+  });
+
+  it("K11 a role list the server refuses shows the grey refusal line with no Try again", async () => {
+    api.listAdminRoles.mockRejectedValue(
+      httpFailure(403, "Forbidden resource"),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => {
+      expect(screen.getByText("mali.t")).toBeTruthy();
+    });
+    const dialog = await openRoleDialog(user, "mali.t");
+    expect(await within(dialog).findByText("HTTP 403")).toBeTruthy();
+    expect(
+      within(dialog).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+  });
+
+  it("K12 a list that fails to load shows one Could not load block with the kit's line, and Try again loads it", async () => {
+    api.listAdminUsers.mockRejectedValueOnce(
+      httpFailure(503, "Service Unavailable", { "x-request-id": REF }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Could not load admin users");
+    expect(alert).toHaveTextContent(
+      "Could not load. The server had a problem.",
+    );
+    expect(screen.getByText(`Ref: ${REF}`)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("mali.t")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("K13 a refresh that fails keeps the list on screen and says the refresh failed", async () => {
+    const client = renderPageWithClient();
+    await waitFor(() => {
+      expect(screen.getByText("mali.t")).toBeTruthy();
+    });
+    api.listAdminUsers.mockRejectedValue(
+      httpFailure(503, "Service Unavailable"),
+    );
+    await readListAgain(client);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not load. The server had a problem.",
+    );
+    expect(screen.getByText("mali.t")).toBeTruthy();
+  });
+});
+
+describe("AdminUsersPage failures by role (#5710 E5 role matrix)", () => {
+  const WRITERS = [
+    ["an HQ Super Admin", "superadmin", HQ, "all"],
+    ["a region Super Admin", "superadmin", SEA, ["TH", "VN"]],
+  ] as const;
+  const READERS = [
+    ["a region Editor (API support)", "support", SEA, ["TH", "VN"], false],
+    ["an Accountant", "accountant", HQ, "all", false],
+    ["a region Viewer", "viewer", SEA, ["TH", "VN"], false],
+    [
+      "a custom role holding adminUsers:manage (PATCH and DELETE are Super Admin only)",
+      "night_shift",
+      HQ,
+      "all",
+      true,
+    ],
+  ] as const;
+
+  it.each(WRITERS)(
+    "M1 %s sees the kit's refusal for a 403 and the kit's may-have-been-saved for a 500, and neither offers Try again",
+    async (_who, apiRole, scope, countrySet) => {
+      signInAs({
+        apiRole,
+        scope,
+        countrySet: countrySet === "all" ? "all" : [...countrySet],
+        manage: true,
+      });
+      const user = userEvent.setup();
+      renderPage();
+      await waitFor(() => {
+        expect(screen.getByText("mali.t")).toBeTruthy();
+      });
+      api.updateAdminUser.mockRejectedValueOnce(
+        httpFailure(403, "This record is outside your assigned markets."),
+      );
+      let dialog = await changeRole(user, "mali.t", "viewer");
+      expect(await within(dialog).findByText("HTTP 403")).toBeTruthy();
+      expect(dialog).toHaveTextContent(
+        "This record is outside your assigned markets.",
+      );
+      expect(
+        within(dialog).queryByRole("button", { name: "Try again" }),
+      ).toBeNull();
+
+      api.updateAdminUser.mockRejectedValueOnce(
+        httpFailure(500, "Internal server error"),
+      );
+      await user.click(
+        within(dialog).getByRole("button", { name: "Save role" }),
+      );
+      const alert = await within(dialog).findByRole("alert");
+      expect(alert).toHaveTextContent(
+        "The server had a problem. It may have been saved.",
+      );
+      expect(
+        within(dialog).queryByRole("button", { name: "Try again" }),
+      ).toBeNull();
+      dialog = screen.getByRole("dialog", { name: /^Change role for/ });
+      expect(dialog).toBeTruthy();
+    },
+  );
+
+  it.each(READERS)(
+    "M2 %s gets no write control, so no write is sent and no failure line speaks",
+    async (_who, apiRole, scope, countrySet, manage) => {
+      signInAs({
+        apiRole,
+        scope,
+        countrySet: countrySet === "all" ? "all" : [...countrySet],
+        manage,
+      });
+      renderPage();
+      await waitFor(() => {
+        expect(screen.getByText("mali.t")).toBeTruthy();
+      });
+      expect(
+        screen.queryAllByRole("button", { name: INVITE_NAME }),
+      ).toHaveLength(0);
+      expect(
+        screen.queryByRole("button", { name: "More for mali.t" }),
+      ).toBeNull();
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(api.updateAdminUser).not.toHaveBeenCalled();
+      expect(api.inviteAdminUser).not.toHaveBeenCalled();
+      expect(api.deleteAdminUser).not.toHaveBeenCalled();
+      expect(api.resetAdminPassword).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ["a 403", 403],
+    ["a 503", 503],
+  ] as const)(
+    "M3 an Admin who cannot read the list sees the same Could not load block for %s whatever their role",
+    async (_what, status) => {
+      signInAs({
+        apiRole: "approver",
+        scope: HQ,
+        countrySet: "all",
+        manage: false,
+      });
+      api.listAdminUsers.mockRejectedValue(httpFailure(status, "Nope"));
+      renderPage();
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent("Could not load admin users");
+    },
+  );
 });

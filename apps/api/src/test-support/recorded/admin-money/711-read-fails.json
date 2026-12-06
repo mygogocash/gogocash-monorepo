@@ -1,0 +1,60 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/getConversionInWithdraw",
+    "body": {
+      "data": [
+        9001
+      ]
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "131",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"83-vzDfCowUMzd8EeH4grV8vtKVhMk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T16:51:00.000Z",
+      "path": "/admin/getConversionInWithdraw"
+    }
+  },
+  "effects": {
+    "wire": [],
+    "ordered": "not kept: a read route starts its reads together",
+    "rows": {},
+    "activity": [],
+    "media": [],
+    "outside": [],
+    "fx": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/getConversionInWithdraw -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "failures": [
+      {
+        "model": "Conversion",
+        "method": "find",
+        "nth": 1,
+        "call": [
+          {
+            "conversion_id": {
+              "$in": [
+                9001
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
