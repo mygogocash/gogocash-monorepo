@@ -74,6 +74,8 @@ export class FakeMergeWriteModel {
   collection: FakeTxCollection;
   failWith: unknown = undefined;
   private readonly caster: mongoose.Model<Doc>;
+  /** Whether `createIndexes()` built the unique keys since the last drop. */
+  private indexed = false;
 
   constructor(
     readonly name: string,
@@ -89,6 +91,7 @@ export class FakeMergeWriteModel {
   /** Forgets the unique keys, as `dropIndexes()` does. */
   dropIndexes(): void {
     this.rebuild([]);
+    this.indexed = false;
   }
 
   private rebuild(unique: readonly string[]): void {
@@ -150,7 +153,12 @@ export class FakeMergeWriteModel {
   async createIndexes(): Promise<void> {
     const call = this.newCall('createIndexes');
     await this.begin(call);
+    // An index that exists is left as it is (#6405 Part 6b): MongoDB does
+    // not rebuild it, and a rebuild here would drop the staged writes of a
+    // transaction that is still open.
+    if (this.indexed) return;
     this.rebuild(this.uniqueAfterIndexes);
+    this.indexed = true;
   }
 
   find(filter: Doc) {

@@ -5,6 +5,9 @@ import { adminV2MemberName } from '@gogocash/contracts';
 import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
 
 import { CommerceService } from './commerce.service';
+import { MongoCommerceCartAdapter } from './commerce-cart.mongo.adapter';
+import { MongoCatalogProductsAdapter } from './catalog-products.mongo.adapter';
+import { MongoUserReadAdapter } from '../user/user-read.mongo.adapter';
 
 /**
  * #3667 (BE-01): every admin commerce order row carries `memberName` from
@@ -74,6 +77,9 @@ describe('CommerceService memberName (#3667 BE-01)', () => {
       {} as never,
       {} as never,
       {} as never,
+      new MongoCommerceCartAdapter({} as never),
+      new MongoCatalogProductsAdapter({} as never),
+      new MongoUserReadAdapter(userModel as never),
       userModel as never,
     );
 
@@ -119,6 +125,9 @@ describe('CommerceService memberName (#3667 BE-01)', () => {
       {} as never,
       {} as never,
       {} as never,
+      new MongoCommerceCartAdapter({} as never),
+      new MongoCatalogProductsAdapter({} as never),
+      new MongoUserReadAdapter(userModel as never),
       userModel as never,
     );
 
@@ -160,6 +169,9 @@ describe('CommerceService memberName (#3667 BE-01)', () => {
       {} as never,
       {} as never,
       {} as never,
+      new MongoCommerceCartAdapter({} as never),
+      new MongoCatalogProductsAdapter({} as never),
+      new MongoUserReadAdapter(userModel as never),
       userModel as never,
     );
 

@@ -1,0 +1,56 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/create-conversion-reward",
+    "headers": {
+      "idempotency-key": "k-620",
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "reward_type": "Synthetic giveaway",
+      "reward_amount": 125.5,
+      "reward_currency": "THB",
+      "user": "64056a000000000000000001",
+      "reward_kind": "compensation",
+      "not_for_order": true,
+      "reference": "TICKET-620"
+    }
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "content-length": "231",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e7-tSzD4AW97XhsAAkFSX45d0XD+Gg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 503,
+      "message": "Giving a compensation not for an order is switched off. Nothing was credited.",
+      "code": "COMPENSATION_NOT_FOR_ORDER_OFF",
+      "timestamp": "2099-11-15T15:20:00.000Z",
+      "path": "/withdraw/create-conversion-reward"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64056a000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"reward_idempotency_key\":\"k-620\"},\"limit\":1,\"singleBatch\":true,\"autocommit\":false,\"startTransaction\":true}",
+      "find walletadjustments {\"find\":\"walletadjustments\",\"filter\":{\"user_id\":{\"$oid\":\"64056a000000000000000001\"},\"idempotency_key\":\"k-620\"},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "abortTransaction"
+    ],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/create-conversion-reward -> 503: Giving a compensation not for an order is switched off. Nothing was credited.",
+          "ServiceUnavailableException: Giving a compensation not for an order is switched off. Nothing was credited."
+        ]
+      }
+    ],
+    "board": [],
+    "outside": []
+  }
+}

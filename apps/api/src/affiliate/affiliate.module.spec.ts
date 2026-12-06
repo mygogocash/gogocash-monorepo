@@ -202,11 +202,17 @@ describe('AffiliateModule', () => {
     const feeRateStub = stubs.get(getModelToken(FeeRate.name));
     expect(feeRateStub).toBeDefined();
 
+    // #6398 Part 8: the rate refresh's Fee Structure model is the catalogue
+    // port adapter's now.
     const refresh = moduleRef.get(MultiLinkRateRefreshService) as unknown as {
       adminActivity?: unknown;
-      feeRateModel?: unknown;
+      catalogue?: { feeRates?: unknown; offerModel?: unknown };
     };
-    expect(refresh.feeRateModel).toBe(feeRateStub);
+    expect(refresh.catalogue).toBeInstanceOf(MongoAffiliateCatalogueAdapter);
+    expect(refresh.catalogue?.feeRates).toBe(feeRateStub);
+    expect(refresh.catalogue?.offerModel).toBe(
+      stubs.get(getModelToken(Offer.name)),
+    );
     expect(refresh.adminActivity?.constructor?.name).toBe(
       'AdminActivityService',
     );

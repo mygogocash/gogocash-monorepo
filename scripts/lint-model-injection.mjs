@@ -232,6 +232,9 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // through the same port. Its adapter injects Brand beside Offer.
   'affiliate/backup-partner.ts',
   'affiliate/programme-auto-live.service.ts',
+  // #6398 Part 8, PR B: the multi-link rate refresh goes through the same
+  // port. Its adapter injects FeeRate (optional) for the Manual fee flag.
+  'affiliate/multi-link-rate-refresh.service.ts',
   // #6397 Part 5, the last Part of the catalogue modules for sponsor. Every
   // sponsor service reads through a port, and the models are injected only
   // inside the sponsor adapters, so no named exception is needed.
@@ -606,6 +609,11 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // models only through MemberMergePort. The merge write, the record movers
   // and the late sweep stay out until their own Parts. No named exception.
   'admin/member-merge/member-merge-preview.service.ts',
+  // #6405 Part 6b: one file. The merge write reaches the user, merge record,
+  // withdrawal and membership rows only through MemberMergeWritePort, in
+  // TransactionPort's run. Two named exceptions below hand the run's session
+  // to the callers that still take one.
+  'admin/member-merge/member-merge-write.ts',
   // #6404 Part 7: the retained GoGoSpend erasure. The five Spend models are
   // injected only inside its adapter. No named exception.
   'user/spend-data-erasure.service.ts',
@@ -618,6 +626,11 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'withdraw/mongo-payout-shadow-histogram.store.ts',
   'withdraw/payout-shadow-histogram.module.ts',
   'withdraw/stablecoin-withdraw-fee.seed.ts',
+  // #6405 Part 20a, PR B: one file. The account-closure payout plan's
+  // member, closure-key and saved-method reads go through
+  // AccountClosurePayoutPort. Two named exceptions keep the User and
+  // Withdraw models for the daily sweep's read until Part 20b.
+  'withdraw/account-closure-payout.service.ts',
   // #6399 Part 12: one file. The member MyCashback claim reads the accounts,
   // links them and stores its email codes only through MyCashbackClaimPort;
   // MyCashbackClaimOtp, User and UserMyCashback are injected only inside its
@@ -637,18 +650,6 @@ export const EXCEPTIONS = Object.freeze([
     call: 'mongoSessionOf(tx)',
     ticket: '#6402',
     why: 'The replace writes its audit row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the transaction of the set write. The admin activity module moves behind the layer in #6402.',
-  },
-  {
-    file: 'ads/rewarded-ads-double.service.ts',
-    call: '@InjectModel(Point.name)',
-    ticket: '#6403',
-    why: 'The rewarded-ad double reads the Point ledger (the grant it doubles, an earlier double, a reversal) and hands the model to ad-double-reversal.ts. The Point ledger and apps/api/src/point/** move behind the layer in #6403 (#6395 decision 1: Part 5 moves only the permit collection).',
-  },
-  {
-    file: 'ads/ad-double-reversal.ts',
-    call: '11000',
-    ticket: '#6403',
-    why: 'The reversal writes the Point ledger itself and, outside a session, reads a concurrent writer’s duplicate key back as the row that won. The Point ledger moves behind the layer in #6403, and this read moves into its adapter.',
   },
   {
     file: 'support-inbox/support-inbox.service.ts',
@@ -827,6 +828,20 @@ export const EXCEPTIONS = Object.freeze([
     call: 'mongoSessionOf(tx)',
     ticket: '#6402',
     why: "A verify writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the link's transaction. The admin activity module moves behind the layer in #6402 Part 3.",
+  },
+  // #6405 Part 6b: the merge write keeps one sessionOf for each caller that
+  // still takes a MongoDB session.
+  {
+    file: 'admin/member-merge/member-merge-write.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6405',
+    why: "The record movers (MemberMergeMoveContext.session) still take a MongoDB session, so the moved rows commit in the merge's transaction. They move behind the layer in #6405 Part 5, PR C.",
+  },
+  {
+    file: 'admin/member-merge/member-merge-write.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6402',
+    why: "The merge writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the merge's transaction. The admin activity module moves behind the layer in #6402 Part 3.",
   },
   // #6402 Part 39: the admin/brand-grouping folder is listed; each service
   // keeps its one sessionOf for the callers that still take a session.
@@ -1079,6 +1094,19 @@ export const EXCEPTIONS = Object.freeze([
     call: 'mongoSessionOf(tx)',
     ticket: '#6402',
     why: "The coupon create, edit and archive write their Platform activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the coupon write's run. The admin activity module moves behind the layer in #6402.",
+  },
+  // #6405 Part 20a, PR B
+  {
+    file: 'withdraw/account-closure-payout.service.ts',
+    call: '@InjectModel(User.name)',
+    ticket: '#6405',
+    why: "The plan's member read is behind AccountClosurePayoutPort (Part 20a). The daily sweep still hands the model to findClosurePayoutsOfCancelledDeletions (account-closure-payout-cancel.ts), which moves in Part 20b.",
+  },
+  {
+    file: 'withdraw/account-closure-payout.service.ts',
+    call: '@InjectModel(Withdraw.name)',
+    ticket: '#6405',
+    why: "The plan's closure-key read is behind AccountClosurePayoutPort (Part 20a). The daily sweep still hands the model to findClosurePayoutsOfCancelledDeletions (account-closure-payout-cancel.ts), which moves in Part 20b.",
   },
 ]);
 

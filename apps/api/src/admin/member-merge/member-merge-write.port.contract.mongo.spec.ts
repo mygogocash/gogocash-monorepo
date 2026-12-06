@@ -15,11 +15,14 @@ import {
   Membership,
   MembershipSchema,
 } from '../membership/schemas/membership.schema';
+import { runMemberMerge } from './member-merge-write';
 import { MongoMemberMergeWriteAdapter } from './member-merge-write.mongo.adapter';
 import {
   describeMemberMergeWritePortContract,
+  type MemberMergeWriteContractHarness,
   type MemberMergeWriteStoreKind,
 } from './member-merge-write.port.contract';
+import { describeMemberMergeWriteSwitch } from './testing/member-merge-write-switch.scenarios';
 import {
   MEMBER_MERGE_ID_INDEX,
   MemberMerge,
@@ -119,7 +122,7 @@ describeLocalMongo(
       await connection?.close();
     });
 
-    describeMemberMergeWritePortContract('MongoDB', () => ({
+    const harness = (): MemberMergeWriteContractHarness => ({
       port: () => adapterOn(models),
       transactions: () => new MongoTransactionAdapter(connection),
       reset: async () => {
@@ -145,7 +148,10 @@ describeLocalMongo(
         port: adapterOn(brokenModels),
         transactions: new MongoTransactionAdapter(brokenConnection),
       }),
-    }));
+    });
+
+    describeMemberMergeWritePortContract('MongoDB', harness);
+    describeMemberMergeWriteSwitch('MongoDB', harness, runMemberMerge);
 
     describe('what only a real store shows', () => {
       it('writes the collections the merge write always wrote', () => {

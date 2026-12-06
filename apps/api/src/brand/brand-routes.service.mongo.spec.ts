@@ -1,0 +1,323 @@
+import mongoose, { type ClientSession, Types } from 'mongoose';
+
+import { MongoAdminActivityAdapter } from 'src/admin/activity/admin-activity.mongo.adapter';
+import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
+import {
+  AdminActivityEvent,
+  AdminActivityEventSchema,
+} from 'src/admin/activity/schemas/admin-activity-event.schema';
+import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
+import {
+  localMongoDatabaseUri,
+  optionalLocalMongoUri,
+} from 'src/test-support/local-mongo-uri';
+
+import { MongoBrandReadAdapter } from './brand-read.mongo.adapter';
+import { MongoBrandRoutesAdapter } from './brand-routes.mongo.adapter';
+import { MongoBrandWriteAdapter } from './brand-write.mongo.adapter';
+import { BrandService } from './brand.service';
+import { BrandRoute, BrandRouteSchema } from './schemas/brand-route.schema';
+import { Brand, BrandSchema } from './schemas/brand.schema';
+
+/**
+ * #6464 Part 8 on a REAL replica set: the route write path through
+ * `MongoBrandRoutesAdapter`, inside the integrity mutation's transaction
+ * (here `connection.transaction`, as integrity v2 runs it). The Plan's
+ * rollback rule for the route save's transaction site (`upsertRoute`, the
+ * `withIntegrityMutation` branch): a failure after the route write, at the
+ * activity append, leaves nothing committed: no route, no legacy coverage,
+ * no route mode, no offer country mirror and no activity row. The attach's
+ * route writes (`writeRoutesInSession`) roll back with their caller's run
+ * the same way. Skipped unless QA_LOCAL_MONGO_URI is a loopback URI
+ * (`npm run test:mongo`).
+ */
+const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
+const suite = baseMongoUri ? describe : describe.skip;
+
+const ACTOR = { id: '65f0c0ffee1234567890abce', label: 'Route operator' };
+
+suite(
+  'Brand route writes roll back with their run on a real Mongo (#6464 Part 8)',
+  () => {
+    jest.setTimeout(60_000);
+
+    const database = `brand_routes_service_${process.pid}_${Date.now()}`;
+    let connection: mongoose.Connection;
+    let brandModel: mongoose.Model<Brand>;
+    let offerModel: mongoose.Model<Offer>;
+    let routeModel: mongoose.Model<BrandRoute>;
+    let activityModel: mongoose.Model<AdminActivityEvent>;
+    let activity: AdminActivityService;
+    let service: BrandService;
+    let fenced = true;
+    let priorIndexesReady: string | undefined;
+
+    beforeAll(async () => {
+      priorIndexesReady = process.env.BRAND_AFFILIATE_INDEXES_READY;
+      process.env.BRAND_AFFILIATE_INDEXES_READY = 'true';
+      connection = await mongoose
+        .createConnection(localMongoDatabaseUri(baseMongoUri!, database), {
+          autoIndex: false,
+          autoCreate: false,
+        })
+        .asPromise();
+      brandModel = connection.model<Brand>(Brand.name, BrandSchema);
+      offerModel = connection.model<Offer>(Offer.name, OfferSchema);
+      routeModel = connection.model<BrandRoute>(
+        BrandRoute.name,
+        BrandRouteSchema,
+      );
+      activityModel = connection.model<AdminActivityEvent>(
+        AdminActivityEvent.name,
+        AdminActivityEventSchema,
+      );
+      // A run cannot create a collection its snapshot does not hold.
+      for (const model of [
+        brandModel,
+        offerModel,
+        routeModel,
+        activityModel,
+      ] as mongoose.Model<unknown>[]) {
+        await model.createCollection();
+      }
+      await routeModel.createIndexes();
+      activity = new AdminActivityService(
+        new MongoAdminActivityAdapter(activityModel as never),
+      );
+      const categoryIntegrity = {
+        withNormalWrite: ({
+          legacy,
+          enforced,
+        }: {
+          legacy: () => Promise<unknown>;
+          enforced: () => Promise<unknown>;
+        }) => (fenced ? enforced() : legacy()),
+        withIntegrityMutation: (
+          writer: (session: unknown) => Promise<unknown>,
+        ) => connection.transaction((session) => writer(session)),
+      };
+      const unused = {} as never;
+      service = new BrandService(
+        brandModel as never,
+        offerModel as never,
+        routeModel as never,
+        unused, // AffiliateProductImport
+        unused, // CatalogProduct
+        unused, // FeeRate
+        unused, // CatalogService
+        categoryIntegrity as never,
+        unused, // PolicyMediaAssetRegistryService
+        unused, // PolicyMediaWriteService
+        activity,
+        unused, // AffiliateProviderRegistry
+        unused, // BrandGrouping
+        unused, // ProgrammeRulesService
+        undefined, // BrandTermsVersion
+        undefined, // BrandCategoryResolver
+        new MongoBrandReadAdapter(
+          brandModel as never,
+          offerModel as never,
+          unused, // FeeRate
+          routeModel as never,
+        ),
+        new MongoBrandWriteAdapter(brandModel as never),
+        new MongoBrandRoutesAdapter(
+          routeModel as never,
+          brandModel as never,
+          offerModel as never,
+        ),
+      );
+    });
+
+    afterAll(async () => {
+      if (priorIndexesReady === undefined) {
+        delete process.env.BRAND_AFFILIATE_INDEXES_READY;
+      } else {
+        process.env.BRAND_AFFILIATE_INDEXES_READY = priorIndexesReady;
+      }
+      await connection?.dropDatabase().catch(() => undefined);
+      await connection?.close();
+    });
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+      fenced = true;
+    });
+
+    /** A legacy brand with one live program in Thailand and one in Vietnam. */
+    async function seed() {
+      const brandId = new Types.ObjectId();
+      const programId = new Types.ObjectId();
+      const otherProgramId = new Types.ObjectId();
+      await brandModel.collection.insertOne({
+        _id: brandId,
+        brand_name: `Routed ${brandId.toHexString()}`,
+        brand_slug: `routed-${brandId.toHexString()}`,
+        default_country: 'TH',
+        disabled: false,
+        route_mode: 'legacy',
+      });
+      await offerModel.collection.insertMany([
+        {
+          _id: programId,
+          brand_id: brandId,
+          offer_name: 'Main',
+          source: 'manual',
+          offer_id: `main-${programId.toHexString()}`,
+          countries: 'Thailand',
+          disabled: false,
+          status: 'live',
+        },
+        {
+          _id: otherProgramId,
+          brand_id: brandId,
+          offer_name: 'Other',
+          source: 'manual',
+          offer_id: `other-${otherProgramId.toHexString()}`,
+          countries: 'Vietnam',
+          disabled: false,
+          status: 'live',
+        },
+      ]);
+      return { brandId, programId, otherProgramId };
+    }
+
+    /** Everything the route path can write, for one brand. */
+    async function snapshot(brandId: Types.ObjectId) {
+      return {
+        brand: await brandModel.collection.findOne({ _id: brandId }),
+        offers: await offerModel.collection
+          .find({ brand_id: brandId })
+          .sort({ _id: 1 })
+          .toArray(),
+        routes: await routeModel.collection
+          .find({ brand_id: brandId })
+          .sort({ _id: 1 })
+          .toArray(),
+        activity: await activityModel.collection
+          .find({ 'metadata.brand_id': String(brandId) })
+          .toArray(),
+      };
+    }
+
+    it('a fenced route save commits the route, the legacy coverage, the route mode, the country mirror and the activity row together', async () => {
+      const { brandId, programId } = await seed();
+
+      const route = await service.upsertRoute(
+        String(brandId),
+        { integration_id: String(programId), country: 'Malaysia', priority: 2 },
+        ACTOR,
+      );
+
+      const after = await snapshot(brandId);
+      const routeId = String((route as unknown as { _id: unknown })._id);
+      expect(after.brand?.route_mode).toBe('route-priority');
+      expect(
+        after.routes.map((row) => [String(row.integration_id), row.country]),
+      ).toEqual(
+        expect.arrayContaining([
+          [String(programId), 'Thailand'],
+          [String(programId), 'Malaysia'],
+        ]),
+      );
+      expect(routeId).toBe(
+        String(after.routes.find((row) => row.country === 'Malaysia')?._id),
+      );
+      expect(
+        after.offers.find((row) => String(row._id) === String(programId))
+          ?.countries,
+      ).toBe('Thailand, Malaysia');
+      expect(
+        await activityModel.collection.countDocuments({
+          action: 'brand.route.upserted',
+          entity_id: routeId,
+        }),
+      ).toBe(1);
+      // The snapshot's activity filter finds that row, so the rollback
+      // comparison below covers the activity collection too.
+      expect(after.activity.map((row) => row.entity_id)).toEqual([routeId]);
+    });
+
+    it('a fenced route save that fails at the activity append leaves nothing committed', async () => {
+      const { brandId, programId } = await seed();
+      const before = await snapshot(brandId);
+      const failure = new Error(
+        'the activity append fails after the route write',
+      );
+      jest.spyOn(activity, 'appendRequired').mockRejectedValueOnce(failure);
+
+      await expect(
+        service.upsertRoute(
+          String(brandId),
+          {
+            integration_id: String(programId),
+            country: 'Malaysia',
+            priority: 2,
+          },
+          ACTOR,
+        ),
+      ).rejects.toBe(failure);
+
+      expect(await snapshot(brandId)).toStrictEqual(before);
+      expect(before.routes).toEqual([]);
+      expect(before.brand?.route_mode).toBe('legacy');
+    });
+
+    it("the attach's route writes roll back with their caller's run", async () => {
+      const { brandId, programId } = await seed();
+      const before = await snapshot(brandId);
+      const failure = new Error('the attach fails after its route writes');
+      const writeRoutesInSession = (
+        service as unknown as {
+          writeRoutesInSession: (
+            brandId: Types.ObjectId,
+            integrationId: Types.ObjectId,
+            countries: string[],
+            priority: number,
+            enabled: boolean,
+            session?: ClientSession,
+          ) => Promise<void>;
+        }
+      ).writeRoutesInSession.bind(service);
+
+      await expect(
+        connection.transaction(async (session) => {
+          await writeRoutesInSession(
+            brandId,
+            programId,
+            ['Thailand', 'Laos'],
+            4,
+            true,
+            session,
+          );
+          throw failure;
+        }),
+      ).rejects.toBe(failure);
+
+      expect(await snapshot(brandId)).toStrictEqual(before);
+    });
+
+    it('a legacy route save writes outside any transaction and keeps its route when the activity append then fails', async () => {
+      fenced = false;
+      const { brandId, programId } = await seed();
+      const failure = new Error('the legacy activity append fails');
+      jest.spyOn(activity, 'append').mockRejectedValueOnce(failure);
+
+      await expect(
+        service.upsertRoute(
+          String(brandId),
+          {
+            integration_id: String(programId),
+            country: 'Malaysia',
+            priority: 2,
+          },
+          ACTOR,
+        ),
+      ).rejects.toBe(failure);
+
+      const after = await snapshot(brandId);
+      expect(after.brand?.route_mode).toBe('route-priority');
+      expect(after.routes.map((row) => row.country)).toContain('Malaysia');
+    });
+  },
+);
