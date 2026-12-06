@@ -34,7 +34,9 @@ import { openTransactionSession } from './testing/open-transaction-session';
  * read, its program reads and writes, and its Involve duplicate read and
  * hold. #6464 Part 11: so do the Attach helpers' reads (the go-live state,
  * the stored member rates, the Impact program a pasted link already has)
- * and the new Impact program. The models here allow no call at all:
+ * and the new Impact program. #6464 Part 12: so do the Impact CSV bulk
+ * import's brand and program reads, its shop slug check and its commission
+ * write. The models here allow no call at all:
  * every model access throws. A read or write inside the integrity mutation
  * must join it through a token for that very session; one on the legacy
  * branch goes out with no token.
@@ -141,6 +143,16 @@ function serviceWith(options: {
   memberRates?: Record<string, unknown> | null;
   /** Part 11: the Impact program the pasted link already has (default: none). */
   impactExisting?: Record<string, unknown> | null;
+  /** Part 12: the live brands the CSV names (default: none). */
+  bulkBrands?: Record<string, unknown>[];
+  /** Part 12: their Impact programs (default: none). */
+  bulkPrograms?: Record<string, unknown>[];
+  /** Part 12: the brand's default country row (default: none stored). */
+  defaultCountry?: Record<string, unknown> | null;
+  /** Part 12: whether another brand holds the proposed slug (default: false). */
+  slugHeld?: boolean;
+  /** Part 12: what each commission write answers, in turn (default: a stored row). */
+  rateAnswers?: Array<Record<string, unknown> | null>;
 }) {
   const log: string[] = [];
   const session = openTransactionSession({
@@ -324,6 +336,44 @@ function serviceWith(options: {
       return { ...program, createdAt: CLAIMED_AT, updatedAt: CLAIMED_AT };
     },
   );
+  // Part 12: the bulk import's calls.
+  const listLiveBrandsNamed = jest.fn(async (_names: readonly string[]) => {
+    log.push('port.listLiveBrandsNamed');
+    return options.bulkBrands ?? [];
+  });
+  const listImpactProgramsOfBrands = jest.fn(
+    async (_brandIds: readonly Types.ObjectId[]) => {
+      log.push('port.listImpactProgramsOfBrands');
+      return options.bulkPrograms ?? [];
+    },
+  );
+  const findBrandDefaultCountry = jest.fn(async (_brandId: unknown) => {
+    log.push('port.findBrandDefaultCountry');
+    return options.defaultCountry === undefined
+      ? { _id: BRAND }
+      : options.defaultCountry;
+  });
+  const isShopSlugHeldByAnother = jest.fn(
+    async (_slug: string, _brandId: unknown) => {
+      log.push('port.isShopSlugHeldByAnother');
+      return options.slugHeld ?? false;
+    },
+  );
+  const rateAnswers = [...(options.rateAnswers ?? [])];
+  const setImpactProgramRates = jest.fn(
+    async (_ref: unknown, _set: Record<string, unknown>) => {
+      log.push('port.setImpactProgramRates');
+      return rateAnswers.length > 0
+        ? rateAnswers.shift()!
+        : {
+            _id: PROGRAM,
+            brand_id: BRAND,
+            source: 'impact',
+            offer_id: 640930,
+            commission_store: 3,
+          };
+    },
+  );
   const deps = {
     categoryIntegrity: {
       withNormalWrite: jest.fn(
@@ -355,6 +405,13 @@ function serviceWith(options: {
   service.offerModel = partModel('Offer', {}, log);
   service.categoryIntegrity = deps.categoryIntegrity;
   service.adminActivity = deps.adminActivity;
+  // Part 12: Fee Structure's fee stays on its own port and model (Part 14).
+  service.brandRead = {
+    findFeeStructureSystem: jest.fn(async () => ({ system: 20 })),
+  };
+  service.feeRateModel = {
+    findOne: () => ({ lean: async () => ({ system: 20 }) }),
+  };
   service.brandRoutes = {
     isProgramOfBrand,
     upsertRoute,
@@ -374,6 +431,11 @@ function serviceWith(options: {
     findProgramGoLiveState,
     findProgramMemberRates,
     findImpactProgramForLink,
+    listLiveBrandsNamed,
+    listImpactProgramsOfBrands,
+    findBrandDefaultCountry,
+    isShopSlugHeldByAnother,
+    setImpactProgramRates,
   };
   return {
     service: service as unknown as BrandService,
@@ -402,6 +464,11 @@ function serviceWith(options: {
     findProgramGoLiveState,
     findProgramMemberRates,
     findImpactProgramForLink,
+    listLiveBrandsNamed,
+    listImpactProgramsOfBrands,
+    findBrandDefaultCountry,
+    isShopSlugHeldByAnother,
+    setImpactProgramRates,
   };
 }
 
@@ -1350,5 +1417,194 @@ describe('BrandService runs the Attach helpers through BrandRoutesPort (#6464 Pa
       programId: PROGRAM,
       brandId: BRAND,
     });
+  });
+});
+
+describe('BrandService runs the Impact CSV bulk import through BrandRoutesPort (#6464 Part 12)', () => {
+  const BULK_LINK = 'https://shop.example/c/6999675/1/640930';
+  const BULK_BRAND = {
+    _id: BRAND,
+    brand_name: 'Lazada',
+    default_country: 'Vietnam',
+    shop_slug: 'lazada-old',
+  };
+  const BULK_PROGRAM = {
+    _id: PROGRAM,
+    brand_id: BRAND,
+    tracking_link: BULK_LINK,
+    offer_id: 640930,
+    fee_mode: 'auto',
+  };
+  const RATE_ROW = {
+    brand_name: ' Lazada ',
+    campaign_id: 640930,
+    tracking_link: BULK_LINK,
+    commission_type: 'percent',
+    default_rate: 4,
+  };
+  let priorIndexesReady: string | undefined;
+  let priorManualFee: string | undefined;
+
+  beforeEach(() => {
+    priorIndexesReady = process.env.BRAND_AFFILIATE_INDEXES_READY;
+    priorManualFee = process.env.PROGRAM_MANUAL_FEE_ENABLED;
+    process.env.BRAND_AFFILIATE_INDEXES_READY = 'true';
+    process.env.PROGRAM_MANUAL_FEE_ENABLED = '1';
+  });
+
+  afterEach(() => {
+    for (const [name, prior] of [
+      ['BRAND_AFFILIATE_INDEXES_READY', priorIndexesReady],
+      ['PROGRAM_MANUAL_FEE_ENABLED', priorManualFee],
+    ] as const) {
+      if (prior === undefined) delete process.env[name];
+      else process.env[name] = prior;
+    }
+  });
+
+  it('the preview reads the named brands, their Impact programs and the slug holder through the port', async () => {
+    const h = serviceWith({
+      bulkBrands: [BULK_BRAND],
+      bulkPrograms: [BULK_PROGRAM],
+      slugHeld: true,
+    });
+
+    const preview = await h.service.previewBulkImpactAttach({
+      rows: [
+        { brand_name: ' Lazada ', slug: 'Lazada-New' },
+        { brand_name: 'Nobody', slug: 'nobody' },
+      ],
+    } as never);
+
+    expect(h.listLiveBrandsNamed).toHaveBeenCalledWith(['Lazada', 'Nobody']);
+    expect(h.listImpactProgramsOfBrands).toHaveBeenCalledWith([BRAND]);
+    expect(h.isShopSlugHeldByAnother).toHaveBeenCalledWith('lazada-new', BRAND);
+    expect(h.log).toEqual([
+      'port.listLiveBrandsNamed',
+      'port.listImpactProgramsOfBrands',
+      'port.isShopSlugHeldByAnother',
+    ]);
+    expect(preview.slug_conflict.map((row) => row.reason)).toEqual([
+      'shop_slug_already_used',
+    ]);
+    expect(preview.unmatched.map((row) => row.brand_name)).toEqual(['Nobody']);
+  });
+
+  it('the preview reads no programs when no brand matches', async () => {
+    const h = serviceWith({});
+
+    const preview = await h.service.previewBulkImpactAttach({
+      rows: [{ brand_name: 'Nobody', slug: 'nobody' }],
+    } as never);
+
+    expect(h.listLiveBrandsNamed).toHaveBeenCalledWith(['Nobody']);
+    expect(h.listImpactProgramsOfBrands).not.toHaveBeenCalled();
+    expect(preview.unmatched).toHaveLength(1);
+  });
+
+  it("the commit attaches a new link with the brand's default country read through the port", async () => {
+    const h = serviceWith({
+      bulkBrands: [BULK_BRAND],
+      defaultCountry: { _id: BRAND, default_country: ' Vietnam ' },
+    });
+
+    const result = await h.service.commitBulkImpactAttach(
+      {
+        rows: [
+          {
+            brand_name: 'Lazada',
+            campaign_id: 640930,
+            tracking_link: BULK_LINK,
+          },
+        ],
+      } as never,
+      ACTOR,
+    );
+
+    expect(h.findBrandDefaultCountry).toHaveBeenCalledWith(BRAND);
+    expect(h.log.slice(0, 4)).toEqual([
+      'port.listLiveBrandsNamed',
+      'port.listImpactProgramsOfBrands',
+      'port.findBrandDefaultCountry',
+      'port.findLiveBrand',
+    ]);
+    expect(h.upsertRoute.mock.calls.map(([key]) => key.country)).toEqual([
+      'Vietnam',
+    ]);
+    expect(result.errors).toEqual([]);
+    expect(result.attached).toHaveLength(1);
+  });
+
+  it('the commit writes the rates pinned to a not-Manual program, then the partner rate alone on a Manual one', async () => {
+    const h = serviceWith({
+      bulkBrands: [BULK_BRAND],
+      bulkPrograms: [BULK_PROGRAM],
+      rateAnswers: [null],
+    });
+
+    const result = await h.service.commitBulkImpactAttach(
+      { rows: [RATE_ROW] } as never,
+      ACTOR,
+    );
+
+    expect(h.setImpactProgramRates.mock.calls).toEqual([
+      [
+        { programId: PROGRAM, brandId: BRAND, feeMode: 'not-manual' },
+        { commissions: [{ Commission: '4%' }], commission_store: 3.2 },
+      ],
+      [
+        { programId: PROGRAM, brandId: BRAND, feeMode: 'manual' },
+        { commissions: [{ Commission: '4%' }] },
+      ],
+    ]);
+    expect(result.errors).toEqual([]);
+    expect(result.commission_updated).toEqual([
+      expect.objectContaining({
+        integration_id: String(PROGRAM),
+        member_rate_kept: true,
+      }),
+    ]);
+  });
+
+  it('the commit writes once with no fee mode while the switch is off', async () => {
+    delete process.env.PROGRAM_MANUAL_FEE_ENABLED;
+    const h = serviceWith({
+      bulkBrands: [BULK_BRAND],
+      bulkPrograms: [BULK_PROGRAM],
+    });
+
+    await h.service.commitBulkImpactAttach(
+      { rows: [RATE_ROW] } as never,
+      ACTOR,
+    );
+
+    expect(h.setImpactProgramRates.mock.calls).toEqual([
+      [
+        { programId: PROGRAM, brandId: BRAND },
+        { commissions: [{ Commission: '4%' }], commission_store: 3.2 },
+      ],
+    ]);
+  });
+
+  it("puts the row in errors with the 404's message when neither write matches", async () => {
+    const h = serviceWith({
+      bulkBrands: [BULK_BRAND],
+      bulkPrograms: [BULK_PROGRAM],
+      rateAnswers: [null, null],
+    });
+
+    const result = await h.service.commitBulkImpactAttach(
+      { rows: [RATE_ROW] } as never,
+      ACTOR,
+    );
+
+    expect(h.setImpactProgramRates).toHaveBeenCalledTimes(2);
+    expect(result.commission_updated).toEqual([]);
+    expect(result.errors).toEqual([
+      expect.objectContaining({
+        row_index: 0,
+        reason: 'Impact integration not found for commission update.',
+      }),
+    ]);
   });
 });
