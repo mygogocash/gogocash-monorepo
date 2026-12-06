@@ -102,6 +102,18 @@ describe("CountUp", () => {
     expect(container.innerHTML).toBe("250");
   });
 
+  it("a figure that changes mid-count and comes back is drawn exactly, never the old digits", () => {
+    const { container, rerender } = render(<CountUp value={500} />);
+    tick(0);
+    tick(100);
+    expect(container.querySelector('[aria-hidden="true"]')).not.toBeNull();
+    rerender(<CountUp value={250} />);
+    rerender(<CountUp value={500} />);
+    expect(container.innerHTML).toBe("500");
+    tick(200);
+    expect(container.innerHTML).toBe("500");
+  });
+
   it("stops and lands when reduced motion turns on mid-count", () => {
     const { container } = render(<CountUp value="1,290.00" />);
     tick(0);
