@@ -140,9 +140,6 @@ export default function CouponsPage() {
     if (pastEnd) replace(couponsPagePatch(pageSafe));
   }, [pastEnd, pageSafe, replace]);
 
-  // The coupon the numbers panel shows. The address names it; this row is
-  // the one last listed, so a new search that no longer lists it cannot
-  // close the panel under the admin.
   const openId = address.openId;
   const pageRef = useRef<HTMLDivElement>(null);
   const viewButtons = useRef(new Map<string, HTMLButtonElement>());
@@ -167,7 +164,11 @@ export default function CouponsPage() {
     setSeenOpenId(openId);
     if (openId === null) setHeldCoupon(null);
   }
-  if (listed !== null && heldCoupon !== listed) setHeldCoupon(listed);
+  // Keep a row confirmed on this visit across searches. Cached rows remain
+  // provisional until the fresh list confirms the open coupon still exists.
+  if (listLanded && listed !== null && heldCoupon !== listed) {
+    setHeldCoupon(listed);
+  }
   const viewCoupon =
     listed ??
     (heldCoupon !== null && heldCoupon._id === openId ? heldCoupon : null);
