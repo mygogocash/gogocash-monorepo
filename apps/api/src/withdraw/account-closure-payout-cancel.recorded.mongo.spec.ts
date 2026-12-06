@@ -601,14 +601,17 @@ describeLocalMongo(
       await seed({
         users: [memberRow(1), memberRow(2)],
         withdraws: [
+          // Another member's pending closure payout, stored before the payout
+          // under reject: a compare-and-set that drops its `_id` match takes
+          // this row first (no indexes are built), and the rows show it.
+          payoutRow(2, 2, 'pending'),
           payoutRow(1, 1, 'pending'),
           halfRow(1, 1, 1, 'pending'),
           // A voided half and a released half: neither moves.
           halfRow(2, 1, 1, 'pending', { mycashback_voided_at: VOIDED }),
           halfRow(3, 1, 1, 'rejected'),
-          // Another member's closure payout and this member's own ordinary
-          // withdrawal: neither is read as the closure payout.
-          payoutRow(2, 2, 'pending'),
+          // This member's own ordinary withdrawal: not read as the closure
+          // payout.
           payoutRow(3, 1, 'pending', {
             idempotency_key: 'withdraw:ordinary-20b',
             account_closure_payout: false,
@@ -979,10 +982,9 @@ describeLocalMongo(
           memberRow(1),
           memberRow(2),
           memberRow(3, { deletion_requested_at: ASKED_AGAIN }),
-          memberRow(4, {
-            deletion_requested_at: STORED,
-            anonymized_at: ERASED,
-          }),
+          // Erased in the live shape: anonymized, the deletion cleared. Only
+          // the read's `anonymized_at: null` drops this member.
+          memberRow(4, { anonymized_at: ERASED }),
           memberRow(5),
           memberRow(6),
           memberRow(7),
