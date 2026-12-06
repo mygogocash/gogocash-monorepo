@@ -16,9 +16,12 @@ import type { Withdraw } from './schemas/withdraw.schema';
  * `WithdrawService.checkWithdraw` and `checkWithdrawMyCashback` send to work
  * out what a member may withdraw. Every withdrawal, the wallet summary and
  * the admin wallet tile pass through them. Nothing here writes, and no read
- * joins a transaction. The other member reads (`listCheckWithdrawNew`,
- * `findAll`, `detailWithdraw`) join the port in the next pull request of
- * Part 24, and Part 25 moves the service onto it.
+ * joins a transaction. Part 25a moved the service onto them.
+ *
+ * #6405 Part 25b adds the member's withdrawal history: the page, its total
+ * and its three status counts (`WithdrawService.findAll`), and one withdrawal
+ * with its owner's contact (`detailWithdraw`). `listCheckWithdrawNew` joins
+ * in a later pull request.
  *
  * Ids: a member id or MyCashback id handed in as text is one the gate has
  * already checked with `isValidObjectId`. A member's own rows are found under
@@ -81,6 +84,42 @@ export type WalletAdjustmentLeanRow = WalletAdjustment & {
 /** A MyCashback account row, plain and as stored. */
 export type MyCashbackAccountLeanRow = UserMyCashback & {
   _id: Types.ObjectId;
+};
+
+/**
+ * Which page of the member's withdrawals to read (#6405 Part 25b). `search`
+ * is the text the member typed, matched literally and in any case; an empty
+ * or absent search reads every withdrawal. `skip` and `limit` are already
+ * bounded by the caller.
+ */
+export type MemberWithdrawalPage = {
+  search?: string;
+  skip: number;
+  limit: number;
+};
+
+/**
+ * The three groups the member's history counts by status:
+ * - `pending`: the status `pending`, spelled exactly so;
+ * - `settled`: the settled set (`settledWithdrawStatusMongoMatch`);
+ * - `released`: rejected or returned by the bank
+ *   (`WITHDRAW_RELEASED_STATUSES`).
+ */
+export type MemberWithdrawalBucket = 'pending' | 'settled' | 'released';
+
+/** The owner of a withdrawal as its detail shows it: the id and contact only. */
+export type WithdrawalDetailOwner = {
+  _id: Types.ObjectId;
+  email?: string;
+  mobile?: string;
+};
+
+/**
+ * One withdrawal, plain and as stored, with `user_id` replaced by its owner's
+ * id, email and mobile, or null when no member has that id.
+ */
+export type WithdrawalDetailRow = Omit<WithdrawLeanRow, 'user_id'> & {
+  user_id: WithdrawalDetailOwner | null;
 };
 
 export abstract class WithdrawReadPort {
@@ -149,4 +188,40 @@ export abstract class WithdrawReadPort {
   abstract myCashbackReservedWithdrawals(
     accountIds: Types.ObjectId[],
   ): Promise<WithdrawLeanRow[]>;
+
+  /**
+   * One page of the member's withdrawals (#6405 Part 25b): those stored
+   * under the member id as an ObjectId whose address, account name, bank name
+   * or account number holds `search`, newest first (`createdAt`), after
+   * `skip`, at most `limit`. Plain and as stored, without the two fields the
+   * schema hides (`select: false`).
+   */
+  abstract memberWithdrawals(
+    memberId: Types.ObjectId,
+    page: MemberWithdrawalPage,
+  ): Promise<WithdrawLeanRow[]>;
+
+  /** How many withdrawals `memberWithdrawals` finds, on every page. */
+  abstract countMemberWithdrawals(
+    memberId: Types.ObjectId,
+    search?: string,
+  ): Promise<number>;
+
+  /** How many withdrawals of the member are in this status group. */
+  abstract countMemberWithdrawalsIn(
+    memberId: Types.ObjectId,
+    bucket: MemberWithdrawalBucket,
+  ): Promise<number>;
+
+  /**
+   * The withdrawal with this id, and, when `requesterId` is given, only if
+   * that member owns it (so a member cannot read another's by guessing its
+   * id); null otherwise. Both ids are hex text; one that is not an id
+   * rejects, as main's ObjectId cast does. Plain and as stored, without the
+   * two hidden fields, with its owner's contact in `user_id`.
+   */
+  abstract findWithdrawalDetail(
+    withdrawalId: string,
+    requesterId?: string,
+  ): Promise<WithdrawalDetailRow | null>;
 }

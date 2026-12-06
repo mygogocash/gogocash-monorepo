@@ -13,6 +13,10 @@ const mongoSearchSources = [
   // #6463 Part 13: the coupon search moved from the service to its adapter.
   'src/offer/offer-coupon-read.mongo.adapter.ts',
   'src/user/user.service.ts',
+  // #6405 Part 25b: the member's withdrawal history search (an address, an
+  // account name, a bank name or an account number) moved from the withdraw
+  // service to the read port's adapter.
+  'src/withdraw/withdraw-read.mongo.adapter.ts',
 ] as const;
 
 /** Services flagged by CodeQL that must route regex/search through mongo-query helpers. */
