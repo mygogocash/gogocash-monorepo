@@ -1,0 +1,49 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/point/update-quest-social/64035e000000000000000301"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "152",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"98-pXgnRFiuavSxdTFY+TPX2iLI8Ag\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/point/update-quest-social/64035e000000000000000301"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "socialrewards",
+        "filter": {
+          "_id": {
+            "$oid": "64035e000000000000000301"
+          },
+          "user_id": {
+            "$oid": "64035e000000000000000201"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": false
+      }
+    ],
+    "socialrewards": [],
+    "points": [],
+    "AnalyticsService.capture": [],
+    "QuestProvisionalScoreService.refreshPointDerivedProjection": [],
+    "warnings": [],
+    "errors": [
+      "PATCH /point/update-quest-social/64035e000000000000000301 -> 500: Failed to optimize pipeline :: caused by :: can't $divide by zero"
+    ]
+  }
+}

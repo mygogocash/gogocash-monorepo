@@ -106,6 +106,7 @@ suite('Brand switch on a real Mongo (#3981)', () => {
         brandModel as never,
         offerModel as never,
         unused, // FeeRate
+        connection.model<BrandRoute>(BrandRoute.name) as never,
       ),
       // #6464 Part 5: the brand create and media writes, over the same model.
       new MongoBrandWriteAdapter(brandModel as never),

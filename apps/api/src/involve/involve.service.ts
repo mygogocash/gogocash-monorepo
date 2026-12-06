@@ -24,25 +24,18 @@ import { UpdateInvolveDto } from './dto/update-involve.dto';
 import axios from 'axios';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import type { Cache } from 'cache-manager';
-import { InjectModel } from '@nestjs/mongoose';
-import { Offer } from '../offer/schemas/offer.schema';
-import { isValidObjectId, Model, Types } from 'mongoose';
-import { Deeplink } from './schemas/deeplink.schema';
+import { isValidObjectId, Types } from 'mongoose';
 import { requireObjectId } from 'src/common/mongo-query';
 import {
   resolveMemberRejectionFields,
   withoutPartnerRejectionNotes,
 } from 'src/common/conversion-rejection-reason';
-import { User } from 'src/user/schemas/user.schema';
 import { ResponseGenerateDeeplink } from './dto/deeplink.dto';
 import {
   assertBrandMintCircuitAllowsAttempt,
   brandMintCircuitShouldHideCatalog,
 } from './brand-mint-circuit';
 import { convertToTHB, convertToUSD } from 'src/utils/helper';
-import { Category } from 'src/offer/schemas/category.schema';
-import { Conversion } from 'src/withdraw/schemas/conversion.schema';
-import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import { resolveMaxCapEnforceFrom } from 'src/withdraw/withdraw-conversion-cap';
 import { resolvePaidOnlyWithdrawFrom } from 'src/common/confirmed-conversion';
 import { memberConversionStatusWord } from 'src/withdraw/member-conversion-status';
@@ -50,7 +43,6 @@ import {
   resolveManualActivationRetentionMs,
   resolveTrackingPeriod,
 } from 'src/offer/tracking-period.util';
-import { InvolveShop } from 'src/involve-xtra/schemas/involve-shop.schema';
 import {
   isAccesstradeTrackingLink,
   isTrustedInvolveTrackingLink,
@@ -137,7 +129,7 @@ import {
   probeInvolveTrackingHop,
   TRACKING_HOP_PROBE_CONCURRENCY,
 } from './involve-tracking-hop';
-import { offerHopPersistPort } from './involve-tracking-liveness.mongo.adapter';
+import { InvolveTrackingLivenessPort } from './involve-tracking-liveness.port';
 import { persistHopObservationAndMaybeHide } from './involve-tracking-liveness-persist';
 import { relinkMissingInvolveTrackingIdentities } from './involve-tracking-relink-apply';
 import {
@@ -646,14 +638,6 @@ export class InvolveService implements OnModuleInit {
   >();
   constructor(
     @Inject(CACHE_MANAGER) private cacheManager: Cache,
-    @InjectModel(Offer.name) private offerModel: Model<Offer>,
-    @InjectModel(Deeplink.name) private readonly deeplinkModel: Model<Deeplink>,
-    @InjectModel(User.name) private userModel: Model<User>,
-    @InjectModel(Category.name) private categoryModel: Model<Category>,
-    @InjectModel(Conversion.name) private conversionModel: Model<Conversion>,
-    @InjectModel(FeeRate.name) private feeRateModel: Model<FeeRate>,
-    @InjectModel(InvolveShop.name)
-    private readonly involveShopModel: Model<InvolveShop>,
     private readonly categoryIntegrity: CategoryIntegrityService,
     private readonly storageIndex: InvolveStorageIndexPort,
     // #6465 Part 4: the reads that only look (the category list, the
@@ -682,6 +666,11 @@ export class InvolveService implements OnModuleInit {
     // Structure read, and the tracking-hop list. Required: InvolveModule
     // provides it.
     private readonly catalogueSync: InvolveCatalogueSyncPort,
+    // #6465 Part 11: the catalogue sync's tracking-hop writes (the hop fields,
+    // and the hide of a programme whose hop is the paused page). Required:
+    // InvolveModule provides it, and InvolveTrackingLivenessService shares
+    // the same instance.
+    private readonly trackingLiveness: InvolveTrackingLivenessPort,
     @Optional() private readonly opsAlerts?: OpsAlertService,
     @Optional() private readonly mintQuota?: InvolveMintQuotaService,
     // #3112 S1: the hide audit trail. Optional only for hand-built specs.
@@ -3902,7 +3891,7 @@ export class InvolveService implements OnModuleInit {
         row.offer_name_display || row.offer_name || row.offer_id,
       );
       const persist = await persistHopObservationAndMaybeHide({
-        port: offerHopPersistPort(this.offerModel),
+        port: this.trackingLiveness,
         offerId: row._id,
         observation,
         actor,
@@ -4011,7 +4000,6 @@ export class InvolveService implements OnModuleInit {
       }
       throw new Error(error.message || 'Failed to get conversion');
     }
-    // return this.deeplinkModel.countDocuments({ offer_id: Number(offer_id) });
   }
 
   async getConversionAll(
@@ -4216,12 +4204,6 @@ export class InvolveService implements OnModuleInit {
     // #3107 D3: the cut-over the member's words read. Unset, blank or
     // invalid is off: no order waits for the partner's payment.
     const paidOnlyFrom = resolvePaidOnlyWithdrawFrom();
-    // const allConversions = await this.conversionModel
-    //   .find({
-    //     aff_sub1: { $regex: `user_id:${id}` },
-    //   })
-    //   .sort({ datetime_conversion: -1 })
-    //   .lean();
     // The rows were `any[]` when this read was an aggregate; the loops below
     // keep that typing.
     const allConversions: any[] = await this.involveRead.listMemberConversions(
@@ -4258,7 +4240,6 @@ export class InvolveService implements OnModuleInit {
       if (word !== item.conversion_status) item.conversion_status = word;
     }
     const memberConversions = withoutPartnerRejectionNotes(allConversions);
-    // const fee = await this.feeRateModel.findOne().exec();
 
     // const conversationByUser = [];
     // for (const conversion of allConversions) {

@@ -10,6 +10,7 @@ import {
   parseSupportRetentionSweepOptions,
   supportRetentionSweepRunOptions,
 } from '../../scripts/support-retention-sweep';
+import { MongoSupportCampaignInboxPurgeAdapter } from './support-campaign-inbox-purge.mongo.adapter';
 import { MongoSupportInboxMemberRecordsAdapter } from './support-inbox-member-records.mongo.adapter';
 import { SupportRetentionCron } from './support-retention.cron';
 import { MongoSupportRetentionAdapter } from './support-retention.mongo.adapter';
@@ -566,8 +567,10 @@ describe('SupportRetentionService on the retention port (#6468 Part 3)', () => {
         undefined as never,
         undefined as never,
       ),
-      fakeModel('items', [], writes, hooks, reads) as never,
-      fakeModel('cursors', [], writes, hooks, reads) as never,
+      new MongoSupportCampaignInboxPurgeAdapter(
+        fakeModel('items', [], writes, hooks, reads) as never,
+        fakeModel('cursors', [], writes, hooks, reads) as never,
+      ),
     );
     return { service, port, writes, reads, missingOrders };
   }
@@ -870,8 +873,10 @@ describe('SupportRetentionService on the retention port (#6468 Part 3)', () => {
         undefined as never,
         undefined as never,
       ),
-      fakeModel('items', [], [], {}) as never,
-      fakeModel('cursors', [], [], {}) as never,
+      new MongoSupportCampaignInboxPurgeAdapter(
+        fakeModel('items', [], [], {}) as never,
+        fakeModel('cursors', [], [], {}) as never,
+      ),
     );
     const logs = captureEveryLog();
     try {
@@ -1229,8 +1234,10 @@ function makeFakes() {
       undefined as never,
       undefined as never,
     ),
-    fakeModel('items', items, writes, hooks, reads) as never,
-    fakeModel('cursors', cursors, writes, hooks, reads) as never,
+    new MongoSupportCampaignInboxPurgeAdapter(
+      fakeModel('items', items, writes, hooks, reads) as never,
+      fakeModel('cursors', cursors, writes, hooks, reads) as never,
+    ),
   );
 
   const seedThread = (over: Row = {}) => {

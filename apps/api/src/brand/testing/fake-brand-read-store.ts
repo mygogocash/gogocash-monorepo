@@ -4,10 +4,10 @@ import { mongoTokenFor } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 
 /**
- * The brands, offers and feerates collections in memory, for the brand read
- * port contract's plain-spec leg (#6464 Parts 4, 6 and K4). The real
- * `MongoBrandReadAdapter` runs over them, so CI checks the adapter's queries
- * as well as the contract.
+ * The brands, offers, feerates and brand_routes collections in memory, for
+ * the brand read port contract's plain-spec leg (#6464 Parts 4, 6, 7 and K4).
+ * The real `MongoBrandReadAdapter` runs over them, so CI checks the adapter's
+ * queries as well as the contract.
  *
  * Values compare as MongoDB compares them, never across types: an ObjectId
  * only equals an ObjectId, a string only an equal string, and a stored list
@@ -505,7 +505,7 @@ class FakeCollection {
 
 const slugSetter: QuerySetter = (value) => value.trim().toLowerCase();
 
-/** The three collections and the transactions the contract runs on. */
+/** The four collections and the transactions the contract runs on. */
 export class FakeBrandReadStore {
   // `brand_slug` and `shop_slug` are `trim` and `lowercase` paths and
   // `default_country` is a `trim` path; `former_slugs` has no setter.
@@ -517,33 +517,39 @@ export class FakeBrandReadStore {
   });
   readonly offers = new FakeCollection();
   readonly feeRates = new FakeCollection();
+  readonly routes = new FakeCollection();
   readonly brokenBrands = this.brands.broken();
   readonly brokenOffers = this.offers.broken();
   readonly brokenFeeRates = this.feeRates.broken();
+  readonly brokenRoutes = this.routes.broken();
 
   reset(): void {
     this.brands.reset();
     this.offers.reset();
     this.feeRates.reset();
+    this.routes.reset();
   }
 
   /**
-   * One transaction that always ends in an abort: `brand` (when given) is
-   * stored inside it, `fn` gets a real MongoDB token over the fake session,
-   * then the brand is dropped and the token dies.
+   * One transaction that always ends in an abort: `brand` (when given) and
+   * `programs` (#6464 Part K5) are stored inside it, `fn` gets a real MongoDB
+   * token over the fake session, then those rows are dropped and the token
+   * dies.
    */
   async inAbortedTransaction<T>(
     brand: Row | undefined,
     fn: (tx: TransactionToken) => Promise<T>,
+    programs: Row[] = [],
   ): Promise<T> {
     const session: FakeSession = { transaction: { isActive: true } };
-    const drop = brand
-      ? this.brands.insertPending(brand, session)
-      : () => undefined;
+    const drops = [
+      ...(brand ? [this.brands.insertPending(brand, session)] : []),
+      ...programs.map((program) => this.offers.insertPending(program, session)),
+    ];
     try {
       return await fn(mongoTokenFor(session as unknown as ClientSession));
     } finally {
-      drop();
+      for (const drop of drops) drop();
       session.transaction.isActive = false;
     }
   }

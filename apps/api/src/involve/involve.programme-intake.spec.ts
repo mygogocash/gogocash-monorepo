@@ -8,6 +8,7 @@ import { MongoInvolveMintReservationAdapter } from './involve-mint-reservation.m
 import { MongoInvolveCatalogueSyncAdapter } from './involve-catalogue-sync.mongo.adapter';
 import { runOnSession } from './testing/run-on-session';
 import type { TransactionToken } from 'src/data-access/transaction.port';
+import { offerHopPersistPort } from './involve-tracking-liveness.mongo.adapter';
 
 type Row = Record<string, unknown>;
 
@@ -73,13 +74,6 @@ function setup(input: {
   };
   const service = new InvolveService(
     { get: jest.fn(), set: jest.fn() } as never,
-    offerModel as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
     categoryIntegrity as never,
     new MongoInvolveStorageIndexAdapter(offerModel as never, {} as never),
     new MongoInvolveReadAdapter(
@@ -101,6 +95,7 @@ function setup(input: {
     ),
     new MongoInvolveMintReservationAdapter({} as never),
     new MongoInvolveCatalogueSyncAdapter(offerModel as never, {} as never),
+    offerHopPersistPort(offerModel as never),
     opsAlerts as never,
     undefined,
     adminActivity as never,

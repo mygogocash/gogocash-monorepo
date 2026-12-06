@@ -1,0 +1,229 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/bank-transfer",
+    "headers": {
+      "idempotency-key": "k-110"
+    },
+    "body": {
+      "amount_net": 10,
+      "currency": "USD",
+      "account_name": "Synthetic Member",
+      "bank_name": "Synthetic Bank",
+      "account_number": "1234567890",
+      "conversion_ids": [
+        1001,
+        1002
+      ]
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "410",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"19a-NRS1Sa+Gd1dHMdRSpuIVDa0y7d0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "message": "Withdraw request created",
+      "data": {
+        "_id": "f448c0980305060402000001",
+        "status": "pending",
+        "method": "bank_transfer",
+        "currency": "USD",
+        "amount_net": 10,
+        "amount_total": 10,
+        "bank_name": "Synthetic Bank",
+        "account_number": "1234567890",
+        "account_name": "Synthetic Member",
+        "payout_correction_fields": [],
+        "createdAt": "2099-11-15T06:50:00.000Z",
+        "updatedAt": "2099-11-15T06:50:00.000Z"
+      },
+      "status": "success",
+      "reused": false
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64055a000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64055a000000000000000001\"}},\"projection\":{\"_id\":1,\"merged_into_user_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"idempotency_key\":{\"$eq\":\"k-110\",\"$type\":\"string\"},\"user_id\":{\"$oid\":\"64055a000000000000000001\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64055a000000000000000001\"},\"method\":\"on_chain_signature\",\"status\":\"pending\",\"authorization_expires_at\":{\"$lte\":{\"$date\":\"2099-11-15T06:40:00.000Z\"}}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0}}",
+      "findAndModify users {\"findAndModify\":\"users\",\"query\":{\"_id\":{\"$oid\":\"64055a000000000000000001\"},\"wallet_frozen\":{\"$ne\":true},\"merged_into_user_id\":null},\"remove\":false,\"new\":false,\"upsert\":false,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T06:50:00.000Z\"}},\"$inc\":{\"withdraw_lock_seq\":1}},\"autocommit\":false,\"startTransaction\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64055a000000000000000001\"},\"idempotency_key\":{\"$eq\":\"k-110\",\"$type\":\"string\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64055a000000000000000001\"},\"method\":\"bank_transfer\",\"status\":\"returned\",\"return_fixed_at\":null,\"parent_withdraw_id\":null},\"projection\":{\"account_number\":1,\"bank_name\":1,\"parent_withdraw_id\":1,\"return_fixed_at\":1,\"status\":1},\"autocommit\":false}",
+      "find feerates {\"find\":\"feerates\",\"filter\":{},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64055a000000000000000001\"}},\"projection\":{\"market\":1},\"limit\":1,\"singleBatch\":true}",
+      "find memberships {\"find\":\"memberships\",\"filter\":{\"user_id\":{\"$oid\":\"64055a000000000000000001\"},\"end_date\":{\"$gt\":{\"$date\":\"2099-11-15T06:50:00.000Z\"}},\"last_verified_at\":{\"$gte\":{\"$date\":\"2099-11-14T06:50:00.000Z\"}},\"provider_entitlement_id\":\"gogopass\",\"provider_environment\":\"production\",\"provider_product_id\":{\"$in\":[\"synthetic.gogopass.monthly\"]},\"source\":\"revenuecat\",\"start_date\":{\"$lte\":{\"$date\":\"2099-11-15T06:50:00.000Z\"}},\"status\":\"active\",\"tier_id\":{\"$oid\":\"6405ff000000000000000001\"}},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "insert withdraws {\"insert\":\"withdraws\",\"documents\":[{\"address\":\"\",\"account_number\":\"1234567890\",\"account_name\":\"Synthetic Member\",\"bank_name\":\"Synthetic Bank\",\"amount_total\":10,\"amount_net\":10,\"percent_fee\":0,\"status\":\"pending\",\"method\":\"bank_transfer\",\"tx_hash\":\"\",\"tx_hash_record\":\"\",\"user_id\":{\"$oid\":\"64055a000000000000000001\"},\"conversion_id\":[1001,1002],\"currency\":\"USD\",\"market\":\"TH\",\"mycashback_id\":[],\"mycashback_voided_at\":null,\"mycashback_void_reason\":null,\"mycashback_companion_amount\":0,\"idempotency_key\":\"k-110\",\"idempotency_effect_hash\":\"a25cefb9ff8548a9bea7125c1deaf4f961d716d9e407fdfef079808fdc849bff\",\"chain_record_attempts\":0,\"flagged\":false,\"payout_correction_fields\":[],\"withdraw_mode\":\"auto\",\"withdraw_fee_base\":0.5,\"withdraw_fee_discount\":0,\"withdraw_fee_final\":0.5,\"_id\":{\"$oid\":\"f448c0980305060402000001\"},\"createdAt\":{\"$date\":\"2099-11-15T06:50:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T06:50:00.000Z\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T06:50:00.000Z\"},\"actor_type\":\"customer\",\"actor_id\":\"64055a000000000000000001\",\"actor_label\":\"Synthetic Member 1\",\"action\":\"withdraw.created\",\"entity_type\":\"withdraw\",\"entity_id\":\"f448c0980305060402000001\",\"summary\":\"Bank transfer withdraw 10 USD\",\"metadata\":{\"amount_net\":10,\"currency\":\"USD\",\"method\":\"bank_transfer\",\"withdraw_fee_final\":0.5},\"_id\":{\"$oid\":\"f448c0980305060402000002\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}",
+      "commitTransaction"
+    ],
+    "rows": {
+      "users": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64055a000000000000000001"
+            },
+            "createdAt": {
+              "$date": "2099-01-01T05:00:00.000Z"
+            },
+            "email": "member.1@example.invalid",
+            "id_firebase": "synthetic-firebase-uid-1",
+            "market": "TH",
+            "updatedAt": {
+              "$date": "2099-11-15T06:50:00.000Z"
+            },
+            "username": "Synthetic Member 1",
+            "withdraw_lock_seq": 1
+          }
+        }
+      ],
+      "withdraws": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f448c0980305060402000001"
+            },
+            "account_name": "Synthetic Member",
+            "account_number": "1234567890",
+            "address": "",
+            "amount_net": 10,
+            "amount_total": 10,
+            "bank_name": "Synthetic Bank",
+            "chain_record_attempts": 0,
+            "conversion_id": [
+              1001,
+              1002
+            ],
+            "createdAt": {
+              "$date": "2099-11-15T06:50:00.000Z"
+            },
+            "currency": "USD",
+            "flagged": false,
+            "idempotency_effect_hash": "a25cefb9ff8548a9bea7125c1deaf4f961d716d9e407fdfef079808fdc849bff",
+            "idempotency_key": "k-110",
+            "market": "TH",
+            "method": "bank_transfer",
+            "mycashback_companion_amount": 0,
+            "mycashback_id": [],
+            "mycashback_void_reason": null,
+            "mycashback_voided_at": null,
+            "payout_correction_fields": [],
+            "percent_fee": 0,
+            "status": "pending",
+            "tx_hash": "",
+            "tx_hash_record": "",
+            "updatedAt": {
+              "$date": "2099-11-15T06:50:00.000Z"
+            },
+            "user_id": {
+              "$oid": "64055a000000000000000001"
+            },
+            "withdraw_fee_base": 0.5,
+            "withdraw_fee_discount": 0,
+            "withdraw_fee_final": 0.5,
+            "withdraw_mode": "auto"
+          }
+        }
+      ]
+    },
+    "admin_activity_events": [
+      {
+        "occurred_at": "2099-11-15T06:50:00.000Z",
+        "actor_type": "customer",
+        "actor_id": "64055a000000000000000001",
+        "actor_label": "Synthetic Member 1",
+        "action": "withdraw.created",
+        "entity_type": "withdraw",
+        "entity_id": "f448c0980305060402000001",
+        "summary": "Bank transfer withdraw 10 USD",
+        "metadata": {
+          "amount_net": 10,
+          "currency": "USD",
+          "method": "bank_transfer",
+          "withdraw_fee_final": 0.5
+        }
+      }
+    ],
+    "logs": [],
+    "balanceGate": [
+      [
+        "checkWithdraw",
+        "64055a000000000000000001",
+        {
+          "scope": {
+            "kind": "hq"
+          },
+          "countrySet": "all"
+        },
+        [
+          "warmInto"
+        ]
+      ],
+      [
+        "checkWithdraw",
+        "64055a000000000000000001",
+        {
+          "scope": {
+            "kind": "hq"
+          },
+          "countrySet": "all"
+        },
+        [
+          "cacheOnly"
+        ]
+      ],
+      [
+        "checkWithdraw",
+        "64055a000000000000000001",
+        {
+          "scope": {
+            "kind": "hq"
+          },
+          "countrySet": "all"
+        },
+        [
+          "cacheOnly"
+        ]
+      ]
+    ],
+    "chain": [],
+    "outside": [
+      [
+        "AnalyticsService.capture",
+        "withdraw_requested",
+        {
+          "userId": "64055a000000000000000001",
+          "platform": "api"
+        },
+        {
+          "withdraw_method": "bank_transfer",
+          "amount_band": "0-100",
+          "currency": "USD",
+          "withdrawal_id_hash": "<hash>"
+        }
+      ],
+      [
+        "OpsAlertService.dispatch",
+        {
+          "event": "ops.withdrawal.requested",
+          "occurrenceId": "f448c0980305060402000001",
+          "vars": {
+            "amount": "9.50",
+            "currency": "USD",
+            "method": "bank_transfer",
+            "reference": "f448c0980305060402000001",
+            "userRef": "000001",
+            "occurredAt": "2099-11-15T06:50:00.000Z"
+          }
+        }
+      ]
+    ]
+  }
+}
