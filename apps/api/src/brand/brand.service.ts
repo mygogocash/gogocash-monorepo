@@ -155,6 +155,7 @@ import {
   type BrandListVariantRow,
 } from './brand-read.port';
 import { BrandWritePort, type StoredBrandRow } from './brand-write.port';
+import { BrandRoutesPort } from './brand-routes.port';
 import { mongoTokenFor } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import {
@@ -530,6 +531,11 @@ export class BrandService {
     // their committed-owner read. Required like the read port; the `?` keeps
     // older hand-built constructions typed.
     private readonly brandWrite?: BrandWritePort,
+    // #6464 Part 8: the route write path (the integration check of the
+    // route save, the route upserts and the brand's route mode). Required
+    // like the other ports; the `?` keeps older hand-built constructions
+    // typed.
+    private readonly brandRoutes?: BrandRoutesPort,
   ) {}
 
   /** Fee Structure `system` % with the same 30% fallback as admin offer forms. */
@@ -707,6 +713,16 @@ export class BrandService {
    */
   private brandWriteTx(session: ClientSession): TransactionToken {
     return mongoTokenFor(session);
+  }
+
+  /**
+   * #6464 Part 8: a route write joins the caller's session-form transaction
+   * (the integrity mutation) through a token for that session, and goes out
+   * outside any transaction when there is none (the legacy branch), as the
+   * model calls spread `...(session ? { session } : {})`.
+   */
+  private routeWriteTx(session?: ClientSession): TransactionToken | null {
+    return session ? mongoTokenFor(session) : null;
   }
 
   /** Create a new parent brand. Auto-generates `brand_slug` if omitted. */
@@ -3003,10 +3019,11 @@ export class BrandService {
     const auditActor = this.requireMutationActor(actor);
     this.assertBrandAffiliateIndexesReady();
     if (!country) throw new BadRequestException('Route country is required.');
-    const integration = await this.offerModel
-      .findOne({ _id: integrationId, brand_id: brandId })
-      .lean();
-    if (!integration)
+    const integrationOfBrand = await this.brandRoutes.isProgramOfBrand(
+      brandId,
+      integrationId,
+    );
+    if (!integrationOfBrand)
       throw new NotFoundException('Affiliate integration not found.');
     return this.categoryIntegrity.withNormalWrite({
       legacy: async () => {
@@ -3078,34 +3095,16 @@ export class BrandService {
       routeMode,
       session,
     );
+    const tx = this.routeWriteTx(session);
     for (const country of countries) {
-      await this.brandRouteModel
-        .findOneAndUpdate(
-          { brand_id: brandId, integration_id: integrationId, country },
-          {
-            $set: { priority, enabled },
-            $setOnInsert: {
-              brand_id: brandId,
-              integration_id: integrationId,
-              country,
-            },
-          },
-          {
-            upsert: true,
-            returnDocument: 'after',
-            ...(session ? { session } : {}),
-          },
-        )
-        .exec();
+      await this.brandRoutes.upsertRoute(
+        { brandId, programId: integrationId, country },
+        { priority, enabled },
+        tx,
+      );
     }
     await this.syncIntegrationRouteCountries(brandId, integrationId, session);
-    await this.brandModel
-      .findByIdAndUpdate(
-        brandId,
-        { $set: { route_mode: 'route-priority' } },
-        { returnDocument: 'after', ...(session ? { session } : {}) },
-      )
-      .exec();
+    await this.brandRoutes.setRoutePriorityMode(brandId, tx);
   }
 
   /**
@@ -3214,33 +3213,15 @@ export class BrandService {
       undefined,
       session,
     );
-    const route = await this.brandRouteModel
-      .findOneAndUpdate(
-        { brand_id: brandId, integration_id: integrationId, country },
-        {
-          $set: { priority, enabled },
-          $setOnInsert: {
-            brand_id: brandId,
-            integration_id: integrationId,
-            country,
-          },
-        },
-        {
-          upsert: true,
-          returnDocument: 'after',
-          ...(session ? { session } : {}),
-        },
-      )
-      .exec();
+    const tx = this.routeWriteTx(session);
+    const route = await this.brandRoutes.upsertRoute(
+      { brandId, programId: integrationId, country },
+      { priority, enabled },
+      tx,
+    );
     if (!route) throw new ConflictException('Could not save Brand route.');
     await this.syncIntegrationRouteCountries(brandId, integrationId, session);
-    await this.brandModel
-      .findByIdAndUpdate(
-        brandId,
-        { $set: { route_mode: 'route-priority' } },
-        { returnDocument: 'after', ...(session ? { session } : {}) },
-      )
-      .exec();
+    await this.brandRoutes.setRoutePriorityMode(brandId, tx);
     return route;
   }
 

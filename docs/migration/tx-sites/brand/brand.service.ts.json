@@ -88,16 +88,13 @@
       "enclosing": "BrandService.upsertRoute > enforced",
       "via": "withIntegrityMutation",
       "ordinal": 1,
-      "models": [
-        "brandModel",
-        "brandRouteModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
         "this.adminActivity.appendRequired",
         "this.upsertRouteInSession"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
