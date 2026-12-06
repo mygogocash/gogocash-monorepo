@@ -63,9 +63,16 @@ export default function QuestListPage() {
   const { replace } = address;
   const status = parseQuestListStatus(address.params);
   const kind = parseQuestListKind(address.params);
-  const page = address.page;
   const pageSize = parseQuestListPageSize(address.params);
   const [search, setSearch] = useState("");
+  // Keep reading page 1 for a new search until the address reset lands.
+  const [pageSearch, setPageSearch] = useState(search);
+  const [seenPage, setSeenPage] = useState(address.page);
+  if (address.page !== seenPage) {
+    setSeenPage(address.page);
+    setPageSearch(search);
+  }
+  const page = pageSearch === search ? address.page : 1;
 
   useEffect(() => {
     const patch = questListViewCorrection(address.params);
@@ -75,6 +82,7 @@ export default function QuestListPage() {
   const listQ = useQuery({
     queryKey: questListQueryKey,
     queryFn: fetchAdminQuests,
+    refetchOnMount: "always",
   });
 
   const capsQ = useQuery({
@@ -101,12 +109,13 @@ export default function QuestListPage() {
     [filtered, page, pageSize],
   );
 
-  // A deep link or Back to a page the list no longer fills shows the last
-  // page, so the address names that page once the list has loaded.
-  const shownPage = listQ.isSuccess ? paged.page : page;
+  // Confirm the last page with this visit's read before correcting a deep link.
+  const listCurrent = listQ.isSuccess && listQ.isFetchedAfterMount;
   useEffect(() => {
-    if (shownPage !== page) replace(questListPagePatch(shownPage));
-  }, [page, replace, shownPage]);
+    if (listCurrent && paged.page !== page) {
+      replace(questListPagePatch(paged.page));
+    }
+  }, [listCurrent, page, paged.page, replace]);
 
   const filtersActive = Boolean(search.trim() || status || kind);
 
@@ -208,7 +217,10 @@ export default function QuestListPage() {
   );
 
   let body;
-  if (listQ.isPending) {
+  if (
+    listQ.isPending ||
+    (listQ.isSuccess && !listCurrent && paged.page !== page)
+  ) {
     body = (
       <StateBlock
         variant="loading"

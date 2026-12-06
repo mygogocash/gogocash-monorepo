@@ -1,5 +1,5 @@
-# A client-paged list names its clamped page in the address only after the list loads
+# A client-paged list waits for a fresh read before clamping a deep link
 
-- Lesson: when a redesign list pages its rows in the browser and clamps the page (for example `paginateQuestList`), write the clamped page back to the address only when the read has succeeded. Before the read, the empty list clamps every page to 1, so the correction drops a deep link's page.
-- Why: a link to page 9 of a list that has 3 pages shows page 3, but the address still said page 9. Back and a copied link then named a page that the admin did not see. A correction with no load guard sent `/quest?page=2` to `/quest` while the list loaded.
-- Source: #5707 S13 (Quest list)
+- Lesson: Refetch on mount and require both `isSuccess` and `isFetchedAfterMount` before displaying a clamped page or writing it back to the address.
+- Why: A cold list starts with zero rows, and cached rows can be too few on a revisit. Either can make a valid `/quest?page=3` appear out of range. After the fresh read, an out-of-range link can safely show and name the actual last page.
+- Source: #7164 (Quest list, #5707 S13)
