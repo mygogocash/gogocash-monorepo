@@ -37,6 +37,9 @@ import axios from 'axios';
 import { ADD_SIGN_IN_STEP_UP_ENABLED_ENV, AuthService } from './auth.service';
 import { TelegramAuthDto } from './dto/auth.dto';
 import { FIREBASE_LOGIN_FIELDS } from './social-link-policy';
+import { MongoMobileAuthHandoffAdapter } from './mobile-auth-handoff.mongo.adapter';
+import { MongoSiweNonceAdapter } from './siwe-nonce.mongo.adapter';
+import { MongoTelegramAuthReplayAdapter } from './telegram-auth-replay.mongo.adapter';
 
 const USER_ID = '507f191e810c19729de860ea';
 
@@ -113,10 +116,9 @@ function makeService(
     { get: jest.fn((key: string) => configStore[key]) } as any,
     userService as any,
     jwtService as any,
-    pointModel as any,
-    siweNonceModel as any,
-    telegramAuthReplayModel as any,
-    mobileAuthHandoffModel as any,
+    new MongoSiweNonceAdapter(siweNonceModel as any),
+    new MongoTelegramAuthReplayAdapter(telegramAuthReplayModel as any),
+    new MongoMobileAuthHandoffAdapter(mobileAuthHandoffModel as any),
     { registerVerified: jest.fn() } as any,
     {
       currentTermsTarget: jest.fn().mockResolvedValue({

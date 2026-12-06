@@ -88,10 +88,6 @@ import {
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import { BrandGrouping } from 'src/admin/brand-grouping/brand-grouping.schema';
 import {
-  holdInvolveDuplicates,
-  rowsSplitFromDuplicate,
-} from 'src/admin/brand-grouping/involve-duplicate';
-import {
   AFFILIATE_COMMERCIAL_SYNC_FIELDS,
   buildManagedAffiliateRefreshPatch,
   type ManagedAffiliateSource,
@@ -155,7 +151,11 @@ import {
   type BrandListVariantRow,
 } from './brand-read.port';
 import { BrandWritePort, type StoredBrandRow } from './brand-write.port';
-import { BrandRoutesPort } from './brand-routes.port';
+import {
+  BrandRoutesPort,
+  type NewProgramRow,
+  type StoredProgramRow,
+} from './brand-routes.port';
 import { mongoTokenFor } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import {
@@ -1400,13 +1400,14 @@ export class BrandService {
     session?: ClientSession,
   ): Promise<{
     brand: BrandLean;
-    integration: OfferDocument;
+    integration: OfferDocument | StoredProgramRow;
     /** #3112: the "Partner allows cashback" answer this attach saved. */
     cashbackAllowedSaved?: boolean;
   }> {
-    let brandQuery = this.brandModel.findOne({ _id: brandId, disabled: false });
-    if (session) brandQuery = brandQuery.session(session);
-    const brand = await brandQuery.lean();
+    // #6464 Part 10: the attach's reads and writes go through the routes
+    // port, in the caller's run when it has a session.
+    const tx = this.routeWriteTx(session);
+    const brand = await this.brandRoutes.findLiveBrand(brandId, tx);
     if (!brand) throw new NotFoundException('Brand not found.');
 
     if (dto.sync_mode === 'manual') {
@@ -1436,54 +1437,51 @@ export class BrandService {
       }
       const ownerId = new Types.ObjectId();
       const manualId = manualIntegrationNumericId(ownerId);
-      const created = await this.offerModel.create(
-        [
-          {
-            _id: ownerId,
-            offer_id: manualId,
-            merchant_id: manualId,
-            offer_name: `${brand.brand_name} - manual`,
-            offer_name_display: brand.brand_name,
-            description: brand.description ?? '',
-            ...(brand.logo ? { logo: brand.logo } : {}),
-            ...(brand.logo_circle ? { logo_circle: brand.logo_circle } : {}),
-            ...(brand.banner ? { banner: brand.banner } : {}),
-            preview_url: trackingLink,
-            currency: dto.currency?.trim().toUpperCase() || 'THB',
-            lookup_value: `${lookupStemFromBrand({ brandName: brand.brand_name, brandSlug: brand.brand_slug })}_manual_${manualId}`,
-            validation_terms: 0,
-            payment_terms: 0,
-            datetime_updated: new Date(),
-            datetime_created: new Date(),
-            marketplace_store_offer: false,
-            categories: (brand.categories ?? []).join(', '),
-            countries: countries.join(', '),
-            countries_iso: countriesToIso2Tokens(countries.join(', ')),
-            commissions: [],
-            special_commissions: [],
-            tracking_link: trackingLink,
-            commission_tracking: 'manual',
-            tracking_type: 'link',
-            directory_page: trackingLink,
-            // Paste-attached offers stay hidden until an admin flips Live.
-            disabled: true,
-            commission_store: dto.commission_store ?? 0,
-            max_cap: dto.max_cap ?? 0,
-            product_type: [],
-            source: 'manual',
-            sync_mode: 'manual',
-            affiliate_network_id: dto.affiliate_network_id?.trim() || null,
-            status: 'pending_review',
-            partner_availability: 'available',
-            partner_last_sync_state: 'never',
-            brand_id: brandId,
-            is_global: Boolean(brand.is_global),
-            default_country: brand.default_country,
-          } as unknown as Offer,
-        ],
-        session ? { session } : {},
+      const integration = await this.brandRoutes.createProgram(
+        {
+          _id: ownerId,
+          offer_id: manualId,
+          merchant_id: manualId,
+          offer_name: `${brand.brand_name} - manual`,
+          offer_name_display: brand.brand_name,
+          description: brand.description ?? '',
+          ...(brand.logo ? { logo: brand.logo } : {}),
+          ...(brand.logo_circle ? { logo_circle: brand.logo_circle } : {}),
+          ...(brand.banner ? { banner: brand.banner } : {}),
+          preview_url: trackingLink,
+          currency: dto.currency?.trim().toUpperCase() || 'THB',
+          lookup_value: `${lookupStemFromBrand({ brandName: brand.brand_name, brandSlug: brand.brand_slug })}_manual_${manualId}`,
+          validation_terms: 0,
+          payment_terms: 0,
+          datetime_updated: new Date(),
+          datetime_created: new Date(),
+          marketplace_store_offer: false,
+          categories: (brand.categories ?? []).join(', '),
+          countries: countries.join(', '),
+          countries_iso: countriesToIso2Tokens(countries.join(', ')),
+          commissions: [],
+          special_commissions: [],
+          tracking_link: trackingLink,
+          commission_tracking: 'manual',
+          tracking_type: 'link',
+          directory_page: trackingLink,
+          // Paste-attached offers stay hidden until an admin flips Live.
+          disabled: true,
+          commission_store: dto.commission_store ?? 0,
+          max_cap: dto.max_cap ?? 0,
+          product_type: [],
+          source: 'manual',
+          sync_mode: 'manual',
+          affiliate_network_id: dto.affiliate_network_id?.trim() || null,
+          status: 'pending_review',
+          partner_availability: 'available',
+          partner_last_sync_state: 'never',
+          brand_id: brandId,
+          is_global: Boolean(brand.is_global),
+          default_country: brand.default_country,
+        } as unknown as NewProgramRow,
+        tx,
       );
-      const integration = created[0]!;
       await this.writeRoutesInSession(
         brandId,
         integration._id,
@@ -1502,12 +1500,11 @@ export class BrandService {
       );
     }
     const integrationId = requireObjectId(dto.integration_id, 'integration id');
-    let candidateQuery = this.offerModel.findOne({
-      _id: integrationId,
-      source: dto.source,
-    });
-    if (session) candidateQuery = candidateQuery.session(session);
-    const candidate = await candidateQuery.lean();
+    const candidate = await this.brandRoutes.findProgramOfSource(
+      integrationId,
+      dto.source,
+      tx,
+    );
     if (!candidate) {
       throw new NotFoundException(
         'The selected partner campaign was not discovered for this provider.',
@@ -1577,12 +1574,7 @@ export class BrandService {
     // conflicts. Without one (before integrity v2) it is only a check, so
     // the duplicate is checked again after this Attach's write, below.
     if (
-      !(await holdInvolveDuplicates(
-        this.offerModel,
-        [candidate],
-        brandId,
-        session,
-      ))
+      !(await this.brandRoutes.holdInvolveDuplicates([candidate], brandId, tx))
     ) {
       throw new ConflictException(
         'Another row of the same Involve campaign is in another Brand, so this one cannot be attached here.',
@@ -1616,27 +1608,18 @@ export class BrandService {
         ? { cashback_allowed: cashbackAllowed }
         : {}),
     };
-    const updated = await this.offerModel.findOneAndUpdate(
+    // Claimed only while it is still a candidate for this brand. Saving the
+    // answer claims only a still-unanswered row (null also matches a missing
+    // field), so an answer stored meanwhile wins.
+    const updated = await this.brandRoutes.claimProgram(
       {
-        _id: integrationId,
+        programId: integrationId,
         source: dto.source,
-        sync_mode: { $ne: 'manual' },
-        partner_availability: { $ne: 'unavailable' },
-        $or: [
-          { brand_id: { $exists: false } },
-          { brand_id: null },
-          { brand_id: brandId },
-        ],
-        // Saving the answer claims only a still-unanswered row (null also
-        // matches a missing field), so an answer stored meanwhile wins.
-        ...(cashbackAllowed !== undefined ? { cashback_allowed: null } : {}),
+        brandId,
+        onlyWithoutCashbackAnswer: cashbackAllowed !== undefined,
       },
-      { $set: attachSet },
-      {
-        returnDocument: 'after',
-        runValidators: true,
-        ...(session ? { session } : {}),
-      },
+      attachSet,
+      tx,
     );
     if (!updated) {
       throw new ConflictException(
@@ -1650,38 +1633,30 @@ export class BrandService {
       // always sees the other). Look again; if so, put this row back as it
       // was read, only while it is still as this Attach left it, and
       // refuse before any route is written.
-      const split = await rowsSplitFromDuplicate(
-        this.offerModel,
+      const split = await this.brandRoutes.programsSplitFromInvolveDuplicate(
         [candidate],
         brandId,
       );
       if (split.size > 0) {
-        const $set: Record<string, unknown> = {};
-        const $unset: Record<string, 1> = {};
+        const set: Record<string, unknown> = {};
+        const unset: string[] = [];
         for (const field of Object.keys(attachSet)) {
           const value = (candidate as unknown as Record<string, unknown>)[
             field
           ];
-          if (value === undefined || value === null) $unset[field] = 1;
-          else $set[field] = value;
+          if (value === undefined || value === null) unset.push(field);
+          else set[field] = value;
         }
         // Only the exact state this Attach left (its `updatedAt`), so a
         // concurrent edit (countries, a partner sync's link) is never
         // reverted; a put-back that finds the row changed leaves it, logged.
-        const back = await this.offerModel.updateOne(
-          {
-            _id: integrationId,
-            brand_id: brandId,
-            status: 'approved',
-            disabled: false,
-            updatedAt: (updated as { updatedAt?: unknown }).updatedAt,
-          },
-          {
-            ...(Object.keys($set).length ? { $set } : {}),
-            ...(Object.keys($unset).length ? { $unset } : {}),
-          },
+        const putBack = await this.brandRoutes.restoreClaimedProgram(
+          integrationId,
+          brandId,
+          updated.updatedAt,
+          { set, unset },
         );
-        if (back.matchedCount !== 1) {
+        if (!putBack) {
           new Logger('BrandService').warn(
             `Attach put-back matched nothing at attach of offer ${String(integrationId)} to brand ${String(brandId)} (another writer changed it meanwhile); the row is left as that writer left it.`,
           );
