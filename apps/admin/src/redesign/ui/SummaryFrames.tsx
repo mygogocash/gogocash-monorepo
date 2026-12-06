@@ -157,7 +157,7 @@ export default function SummaryFrames({
   onToggle,
   typeMinWidth = 220,
 }: Props) {
-  const rise = useRiseOnce();
+  const rise = useRiseOnce(totals.length + (types?.length ?? 0));
   return (
     <div className="flex flex-col gap-4">
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(300px,100%),1fr))] items-stretch gap-4">

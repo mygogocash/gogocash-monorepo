@@ -21,10 +21,13 @@ export const RISE_MAX_ITEMS = 6;
 export const RISE_CLASS = "ggc-rise-in";
 
 const played = new Set<string>();
+/** How far each page's wave has run: the next frame's step on that path. */
+const waves = new Map<string, number>();
 
 /** Test hook: forget which pages played. */
 export function resetRiseOnce(): void {
   played.clear();
+  waves.clear();
 }
 
 /** How long the frame at `index` waits, in ms. */
@@ -33,41 +36,69 @@ export function riseDelayMs(index: number): number {
 }
 
 const subscribeNoop = () => () => {};
-const serverSnapshot = () => false;
+
+type Rise = { rise: boolean; start: number };
+const STILL: Rise = { rise: false, start: 0 };
 
 /**
- * Whether this mount plays the rise: the piece is on and this page (by its
- * path) has not played it in this session. Decided once per mount, so a
- * re-render never starts it again. The server draws the frames still and the
- * client decides as it hydrates (`useSyncExternalStore`'s server snapshot), so
- * the two never disagree. It reads the path from `window.location` rather than
- * the router, so a frame needs no router around it.
+ * Whether this mount plays the rise, and the step its first frame takes in
+ * the page's wave: the piece is on and this page (by its path) has not played
+ * it in this session. Decided once per mount, so a re-render never starts it
+ * again. Groups that mount together on one page share one wave: each claims
+ * `count` steps after the groups before it. Frames the server already drew
+ * never rise: hydration reads the server snapshot first, and a frame that was
+ * on screen must not vanish to rise back in; the page still counts as shown.
+ * It reads the path from `window.location` rather than the router, so a frame
+ * needs no router around it.
  */
-export function useRiseOnce(): boolean {
-  const [decide] = useState(() => {
-    let decided: boolean | null = null;
-    return () => {
-      decided ??=
-        isAdminDesignMixOn("motion-extras") &&
-        !played.has(window.location.pathname);
-      return decided;
+export function useRiseOnce(count: number): Rise {
+  const [snapshots] = useState(() => {
+    let hydrating = false;
+    let decided: Rise | null = null;
+    return {
+      server: (): Rise => {
+        hydrating = true;
+        return STILL;
+      },
+      client: (): Rise => {
+        if (decided) return decided;
+        const path = window.location.pathname;
+        if (
+          hydrating ||
+          !isAdminDesignMixOn("motion-extras") ||
+          played.has(path)
+        ) {
+          decided = STILL;
+          return decided;
+        }
+        const start = waves.get(path) ?? 0;
+        waves.set(path, start + count);
+        decided = { rise: true, start };
+        return decided;
+      },
     };
   });
-  const rise = useSyncExternalStore(subscribeNoop, decide, serverSnapshot);
+  const rise = useSyncExternalStore(
+    subscribeNoop,
+    snapshots.client,
+    snapshots.server,
+  );
   useEffect(() => {
-    if (rise) played.add(window.location.pathname);
-  }, [rise]);
+    if (isAdminDesignMixOn("motion-extras")) {
+      played.add(window.location.pathname);
+    }
+  }, []);
   return rise;
 }
 
 /** The class and delay of the frame at `index`, or nothing when it stays still. */
 export function riseProps(
-  rise: boolean,
+  { rise, start }: Rise,
   index: number,
 ): { className: string; style?: { animationDelay: string } } {
   if (!rise) return { className: "" };
   return {
     className: RISE_CLASS,
-    style: { animationDelay: `${riseDelayMs(index)}ms` },
+    style: { animationDelay: `${riseDelayMs(start + index)}ms` },
   };
 }
