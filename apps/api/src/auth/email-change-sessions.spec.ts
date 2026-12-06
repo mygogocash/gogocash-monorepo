@@ -85,7 +85,6 @@ function makeHarness(overrides: Record<string, unknown> = {}) {
     unused,
     unused,
     unused,
-    unused,
     undefined,
     reauthProofs as never,
   );

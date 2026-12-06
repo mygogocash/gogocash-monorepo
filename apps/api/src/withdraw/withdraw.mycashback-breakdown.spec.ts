@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 
 import { WithdrawService } from './withdraw.service';
+import { withStandInWithdrawReads } from './testing/stand-in-withdraw-reads';
 
 /**
  * The MyCashback wallet breakdown: total, withdrawn, on hold, left.
@@ -69,7 +70,7 @@ function buildService({
         lean: jest.fn().mockResolvedValue(withdrawRows ?? []),
       })),
   };
-  return { service, accountId };
+  return { service: withStandInWithdrawReads(service), accountId };
 }
 
 describe('WithdrawService.checkWithdrawMyCashback breakdown', () => {
@@ -212,6 +213,7 @@ describe('WithdrawService.checkWithdrawMyCashback breakdown', () => {
     slots.withdrawModel = {
       find: jest.fn(() => ({ lean: jest.fn().mockResolvedValue([]) })),
     };
+    withStandInWithdrawReads(service);
 
     const result = await service.checkWithdrawMyCashback(userId);
 

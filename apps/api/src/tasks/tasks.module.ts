@@ -33,9 +33,12 @@ import {
 } from 'src/point/schemas/referral-payout.schema';
 import { GoogleDriveService } from 'src/google-drive/google-drive.service';
 import { JobService } from 'src/withdraw/cronjob/job.service';
+import { WITHDRAW_CRONJOB_PORT_PROVIDER } from 'src/withdraw/cronjob/withdraw-cronjob.mongo.adapter';
 import { CountriesModule } from 'src/countries/countries.module';
 import { MarketAvailabilityModule } from 'src/market-availability/market-availability.module';
 import { WithdrawService } from 'src/withdraw/withdraw.service';
+import { MongoWithdrawReadAdapter } from 'src/withdraw/withdraw-read.mongo.adapter';
+import { WithdrawReadPort } from 'src/withdraw/withdraw-read.port';
 import { Withdraw } from 'src/withdraw/entities/withdraw.entity';
 import { WithdrawSchema } from 'src/withdraw/schemas/withdraw.schema';
 import {
@@ -191,7 +194,12 @@ import { TASKS_PORT_PROVIDER } from './tasks.mongo.adapter';
     LEASE_PORT_PROVIDER,
     GoogleDriveService,
     JobService,
+    // #6405 Part 18: JobService's Conversion reads (no MissionOrder here, so
+    // the claim months come back empty, as before).
+    WITHDRAW_CRONJOB_PORT_PROVIDER,
     WithdrawService,
+    // #6405 Part 25a: WithdrawService's balance gate reads through it.
+    { provide: WithdrawReadPort, useClass: MongoWithdrawReadAdapter },
   ],
 })
 export class TasksModule {}

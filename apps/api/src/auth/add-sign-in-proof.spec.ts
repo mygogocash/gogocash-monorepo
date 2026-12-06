@@ -308,7 +308,6 @@ function makeHarness() {
     unused,
     unused,
     unused,
-    unused,
     undefined,
     proofs,
   );
