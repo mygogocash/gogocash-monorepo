@@ -175,28 +175,39 @@ export function describePartnerRereadHealthPortContract(
       expect(withoutTimes(rows[1])).toEqual({ _id: 'optimise', ...WRITE });
     });
 
-    it('writeHealth twice at once for a partner with no row leaves one row holding one of the writes whole', async () => {
-      const other: PartnerRereadHealthWrite = {
-        consecutive_failures: 0,
-        consecutive_zero_row_runs: 5,
-        first_zero_row_at: at('2026-06-01T00:00:00.000Z'),
-        last_outcome: 'ok',
-        last_reason: null,
-        dropped_no_currency: 3,
-      };
+    it('writeHealth eight times at once for a partner with no row accepts every write and leaves one row holding one of the writes whole', async () => {
+      // Eight writers, not two: two calls rarely interleave a read-then-insert
+      // write, so it would pass. allSettled (not all) keeps a losing writer
+      // from running on into the next case's reset.
+      const writes: PartnerRereadHealthWrite[] = Array.from(
+        { length: 8 },
+        (_unused, index) => ({
+          consecutive_failures: index,
+          consecutive_zero_row_runs: index + 5,
+          first_zero_row_at: at(`2026-06-0${index + 1}T00:00:00.000Z`),
+          last_outcome: index % 2 === 0 ? 'ok' : 'failed',
+          last_reason: index % 2 === 0 ? null : `reason ${index}`,
+          dropped_no_currency: index + 3,
+        }),
+      );
 
-      await Promise.all([
-        h.port().writeHealth('impact', WRITE),
-        h.port().writeHealth('impact', other),
-      ]);
+      const settled = await Promise.allSettled(
+        writes.map((write) => h.port().writeHealth('impact', write)),
+      );
 
+      // A rejected write shows its reason (a unique-key error, say) in the diff.
+      expect(
+        settled.map((result) =>
+          result.status === 'fulfilled'
+            ? 'fulfilled'
+            : `rejected: ${String(result.reason)}`,
+        ),
+      ).toEqual(writes.map(() => 'fulfilled'));
       const rows = await h.stored();
       expect(rows).toHaveLength(1);
-      const row = withoutTimes(rows[0]);
-      expect([
-        { _id: 'impact', ...WRITE },
-        { _id: 'impact', ...other },
-      ]).toContainEqual(row);
+      expect(
+        writes.map((write) => ({ _id: 'impact', ...write })),
+      ).toContainEqual(withoutTimes(rows[0]));
     });
 
     it('writeHealth sent twice leaves the row as one write left it', async () => {

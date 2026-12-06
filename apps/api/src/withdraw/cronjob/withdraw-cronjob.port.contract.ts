@@ -137,11 +137,14 @@ export function describeWithdrawCronjobPortContract(
 
       it('answers the months of Involve rows in the statuses written at or after the time, oldest first', async () => {
         await h.storeConversions([
-          pending(41, '2026-04-02T00:00:00.000Z', {
+          // Written exactly at the time (the `$gte` edge), in a month no other
+          // row answers, so a strict start drops 2026-03.
+          pending(41, '2026-03-02T00:00:00.000Z', {
             conversion_status: 'approved',
             updatedAt: since,
           }),
-          pending(42, '2025-09-02T00:00:00.000Z', {
+          // 1 October in Bangkok, still 30 September in UTC.
+          pending(42, '2025-09-30T20:00:00.000Z', {
             conversion_status: 'paid',
             updatedAt: at('2026-06-01T00:00:00.000Z'),
           }),
@@ -177,11 +180,16 @@ export function describeWithdrawCronjobPortContract(
             }),
             datetime_conversion: '2026-02-02',
           },
+          // Conversion id 0 is no partner id (the `$gt 0` edge): its own month.
+          pending(0, '2025-12-15T00:00:00.000Z', {
+            conversion_status: 'approved',
+            updatedAt: at('2026-06-01T00:00:00.000Z'),
+          }),
         ]);
 
         await expect(
           h.port().recentFinalInvolveCohorts(['approved', 'paid'], since),
-        ).resolves.toEqual(['2025-09', '2026-04']);
+        ).resolves.toEqual(['2025-09', '2026-03', '2026-04']);
       });
 
       it('answers an empty list for a status no row holds', async () => {
@@ -211,7 +219,8 @@ export function describeWithdrawCronjobPortContract(
           pending(51, '2026-01-05T00:00:00.000Z', {
             conversion_status: 'processing',
           }),
-          pending(52, '2025-08-05T00:00:00.000Z', { conversion_status: '' }),
+          // 1 September in Bangkok, still 31 August in UTC.
+          pending(52, '2025-08-31T20:00:00.000Z', { conversion_status: '' }),
           pending(53, '2025-09-05T00:00:00.000Z', {
             conversion_status: undefined,
           }),
@@ -272,7 +281,8 @@ export function describeWithdrawCronjobPortContract(
       it('answers the months of approved Involve rows still waiting for payment at the given time', async () => {
         await h.storeConversions([
           approved(61, '2025-12-10T00:00:00.000Z'),
-          approved(62, '2025-07-10T00:00:00.000Z', {
+          // 1 August in Bangkok, still 31 July in UTC.
+          approved(62, '2025-07-31T20:00:00.000Z', {
             partner_status: 'approved',
           }),
           // A take-back inside the window at `now` keeps the row.
