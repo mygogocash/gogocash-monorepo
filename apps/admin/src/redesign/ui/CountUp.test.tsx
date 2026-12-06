@@ -1,0 +1,297 @@
+// @vitest-environment happy-dom
+import { QueryClientProvider } from "@tanstack/react-query";
+import { Activity, StrictMode } from "react";
+import { act, cleanup, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { makeQueryClient } from "@/lib/query/queryClient";
+
+import CountUp from "./CountUp";
+import SummaryFrames from "./SummaryFrames";
+
+let frames: FrameRequestCallback[] = [];
+let reduced = false;
+let motionListeners: ((event: { matches: boolean }) => void)[] = [];
+
+beforeEach(() => {
+  frames = [];
+  reduced = false;
+  motionListeners = [];
+  vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+    frames.push(cb);
+    return frames.length;
+  });
+  vi.stubGlobal("cancelAnimationFrame", () => {});
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: reduced && query.includes("reduce"),
+    media: query,
+    addEventListener: (_: string, cb: (event: { matches: boolean }) => void) =>
+      motionListeners.push(cb),
+    removeEventListener: (
+      _: string,
+      cb: (event: { matches: boolean }) => void,
+    ) => {
+      motionListeners = motionListeners.filter((l) => l !== cb);
+    },
+  }));
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+/** Run the queued frames at `now` ms. */
+function tick(now: number) {
+  const queued = frames;
+  frames = [];
+  act(() => queued.forEach((cb) => cb(now)));
+}
+
+function shownDigits(container: HTMLElement): string | null {
+  return container.querySelector('[aria-hidden="true"]')?.textContent ?? null;
+}
+
+describe("CountUp", () => {
+  it("counts up from 0 and lands on the page's exact text, which a screen reader hears all along", () => {
+    const { container } = render(<CountUp value="1,290.00" />);
+    expect(shownDigits(container)).toBe("0.00");
+    expect(container.querySelector(".sr-only")?.textContent).toBe("1,290.00");
+    tick(0);
+    tick(200);
+    const mid = shownDigits(container)!;
+    expect(mid).not.toBe("0.00");
+    expect(mid).not.toBe("1,290.00");
+    expect(mid).toMatch(/^[\d,]+\.\d\d$/);
+    tick(2000);
+    expect(container.innerHTML).toBe("1,290.00");
+  });
+
+  it("counts once: a later figure, such as the answer to a save, is drawn at once", () => {
+    const { container, rerender } = render(<CountUp value={10} />);
+    tick(0);
+    tick(5000);
+    rerender(<CountUp value="12.50" />);
+    expect(container.innerHTML).toBe("12.50");
+    expect(frames).toHaveLength(0);
+  });
+
+  it("a figure that reloads through a dash is drawn at once, not counted again", () => {
+    const { container, rerender } = render(<CountUp value={10} />);
+    tick(0);
+    tick(5000);
+    rerender(<CountUp value="—" />);
+    rerender(<CountUp value={12} />);
+    expect(container.innerHTML).toBe("12");
+    expect(frames).toHaveLength(0);
+  });
+
+  it("a count cut short by a reload through a dash is not counted again", async () => {
+    const { container, rerender } = render(<CountUp value={10} />);
+    tick(0);
+    tick(100);
+    expect(container.querySelector('[aria-hidden="true"]')).not.toBeNull();
+    rerender(<CountUp value="—" />);
+    // A reload answers in a later task, never in the one that drew the dash.
+    await act(async () => {});
+    rerender(<CountUp value={10} />);
+    expect(container.innerHTML).toBe("10");
+    tick(200);
+    expect(container.innerHTML).toBe("10");
+  });
+
+  it("a count cut short by a dash and back in the same task is not counted again", () => {
+    const { container, rerender } = render(<CountUp value={10} />);
+    tick(0);
+    tick(100);
+    rerender(<CountUp value="—" />);
+    rerender(<CountUp value={10} />);
+    expect(container.innerHTML).toBe("10");
+    tick(200);
+    expect(container.innerHTML).toBe("10");
+  });
+
+  it("a count cut short by hiding the frame is not counted again when it shows", async () => {
+    const at = (mode: "visible" | "hidden") => (
+      <Activity mode={mode}>
+        <CountUp value={10} />
+      </Activity>
+    );
+    const { container, rerender } = render(at("visible"));
+    tick(0);
+    tick(100);
+    expect(shownDigits(container)).not.toBeNull();
+    rerender(at("hidden"));
+    await act(async () => {});
+    rerender(at("visible"));
+    expect(container.textContent).toBe("10");
+    expect(shownDigits(container)).toBeNull();
+  });
+
+  it("still counts under Strict Mode, which runs the effect twice on mount", () => {
+    const { container } = render(
+      <StrictMode>
+        <CountUp value={500} />
+      </StrictMode>,
+    );
+    tick(0);
+    tick(100);
+    expect(container.querySelector('[aria-hidden="true"]')).not.toBeNull();
+    expect(container.querySelector(".sr-only")?.textContent).toBe("500");
+  });
+
+  it("a frame that loads through a dash still counts its first figure", () => {
+    const { container, rerender } = render(<CountUp value="—" />);
+    rerender(<CountUp value={32} />);
+    expect(shownDigits(container)).toBe("0");
+  });
+
+  it("a figure that changes mid-count lands on the new figure at once", () => {
+    const { container, rerender } = render(<CountUp value={500} />);
+    tick(0);
+    tick(100);
+    rerender(<CountUp value={250} />);
+    expect(container.innerHTML).toBe("250");
+    tick(200);
+    expect(container.innerHTML).toBe("250");
+  });
+
+  it("a figure that changes mid-count and comes back is drawn exactly, never the old digits", () => {
+    const { container, rerender } = render(<CountUp value={500} />);
+    tick(0);
+    tick(100);
+    expect(container.querySelector('[aria-hidden="true"]')).not.toBeNull();
+    rerender(<CountUp value={250} />);
+    rerender(<CountUp value={500} />);
+    expect(container.innerHTML).toBe("500");
+    tick(200);
+    expect(container.innerHTML).toBe("500");
+  });
+
+  it("stops and lands when reduced motion turns on mid-count", () => {
+    const { container } = render(<CountUp value="1,290.00" />);
+    tick(0);
+    tick(100);
+    expect(shownDigits(container)).not.toBeNull();
+    act(() => motionListeners.forEach((cb) => cb({ matches: true })));
+    expect(container.innerHTML).toBe("1,290.00");
+    tick(200);
+    expect(container.innerHTML).toBe("1,290.00");
+  });
+
+  it("does not count under reduced motion", () => {
+    reduced = true;
+    const { container } = render(<CountUp value="1,290.00" />);
+    expect(container.innerHTML).toBe("1,290.00");
+    expect(frames).toHaveLength(0);
+  });
+
+  it("does not count while a write runs: the re-read after a save shows at once", () => {
+    const client = makeQueryClient();
+    const mutating = vi.spyOn(client, "isMutating").mockReturnValue(0);
+    const view = (value: number) => (
+      <QueryClientProvider client={client}>
+        <CountUp value={value} />
+      </QueryClientProvider>
+    );
+    mutating.mockReturnValue(1);
+    const { container } = render(view(32));
+    expect(container.innerHTML).toBe("32");
+    expect(frames).toHaveLength(0);
+  });
+
+  it("stops and lands when a write starts mid-count", () => {
+    const client = makeQueryClient();
+    const mutating = vi.spyOn(client, "isMutating").mockReturnValue(0);
+    const { container } = render(
+      <QueryClientProvider client={client}>
+        <CountUp value={320} />
+      </QueryClientProvider>,
+    );
+    tick(0);
+    tick(100);
+    expect(shownDigits(container)).not.toBeNull();
+    mutating.mockReturnValue(1);
+    act(() => {
+      client
+        .getMutationCache()
+        .build(client, {})
+        .execute(undefined)
+        .catch(() => {});
+    });
+    expect(container.innerHTML).toBe("320");
+  });
+
+  it("a count cut short before its first frame is not counted again after a reload", async () => {
+    const { container, rerender } = render(<CountUp value={10} />);
+    expect(container.querySelector('[aria-hidden="true"]')).not.toBeNull();
+    rerender(<CountUp value="—" />);
+    await act(async () => {});
+    rerender(<CountUp value={10} />);
+    expect(container.innerHTML).toBe("10");
+  });
+
+  it("a write that stops the count before its first frame still uses up the one count", () => {
+    const client = makeQueryClient();
+    const mutating = vi.spyOn(client, "isMutating").mockReturnValue(0);
+    const view = (value: number | string) => (
+      <QueryClientProvider client={client}>
+        <CountUp value={value} />
+      </QueryClientProvider>
+    );
+    const { container, rerender } = render(view(500));
+    mutating.mockReturnValue(1);
+    act(() => {
+      client
+        .getMutationCache()
+        .build(client, {})
+        .execute(undefined)
+        .catch(() => {});
+    });
+    expect(container.innerHTML).toBe("500");
+    mutating.mockReturnValue(0);
+    rerender(view("—"));
+    rerender(view(500));
+    expect(container.innerHTML).toBe("500");
+  });
+
+  it("draws anything that is not a plain number as it is", () => {
+    render(
+      <CountUp
+        value={
+          <>
+            <b>Not loaded</b>
+          </>
+        }
+      />,
+    );
+    expect(screen.getByText("Not loaded").tagName).toBe("B");
+    cleanup();
+    const { container } = render(<CountUp value="—" />);
+    expect(container.innerHTML).toBe("—");
+  });
+});
+
+describe("SummaryFrames with CountUp", () => {
+  const totals = [{ label: "Open claims", value: 32, unit: "claims" }];
+
+  it("with motion-extras off > the number is drawn at once, untouched", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame");
+    const { container } = render(<SummaryFrames totals={totals} />);
+    expect(container.querySelector(".sr-only")).toBeNull();
+    expect(screen.getByText("32")).toBeTruthy();
+    expect(frames).toHaveLength(0);
+  });
+
+  it("with motion-extras on > the big number counts up", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,motion-extras");
+    const { container } = render(<SummaryFrames totals={totals} />);
+    expect(shownDigits(container)).toBe("0");
+    expect(container.querySelector(".sr-only")?.textContent).toBe("32");
+    tick(0);
+    tick(5000);
+    expect(screen.getByText("32")).toBeTruthy();
+    expect(container.querySelector(".sr-only")).toBeNull();
+  });
+});
