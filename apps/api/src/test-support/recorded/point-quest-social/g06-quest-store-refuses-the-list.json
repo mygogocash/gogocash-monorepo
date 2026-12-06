@@ -1,0 +1,104 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/point/get-quest-social"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "124",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7c-reSVJj0uc5k6EYrIKvTx1EA1mak\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/point/get-quest-social"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "start_date": {
+                    "$exists": false
+                  }
+                },
+                {
+                  "start_date": null
+                },
+                {
+                  "start_date": {
+                    "$lte": {
+                      "$date": "2026-11-15T05:00:00.000Z"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "$or": [
+                {
+                  "end_date": {
+                    "$exists": false
+                  }
+                },
+                {
+                  "end_date": null
+                },
+                {
+                  "end_date": {
+                    "$gte": {
+                      "$date": "2026-11-15T05:00:00.000Z"
+                    }
+                  }
+                }
+              ]
+            }
+          ],
+          "quest_type": {
+            "$in": [
+              "ggq",
+              null
+            ]
+          },
+          "publication_status": {
+            "$ne": "draft"
+          },
+          "status": {
+            "$ne": "close"
+          }
+        },
+        "limit": 1,
+        "sort": [
+          [
+            "start_date",
+            -1
+          ],
+          [
+            "_id",
+            -1
+          ]
+        ],
+        "projection": null,
+        "inTransaction": false
+      }
+    ],
+    "socialrewards": [],
+    "points": [],
+    "AnalyticsService.capture": [],
+    "QuestProvisionalScoreService.refreshPointDerivedProjection": [],
+    "warnings": [],
+    "errors": [
+      "GET /point/get-quest-social -> 500: Failed to optimize pipeline :: caused by :: can't $divide by zero"
+    ]
+  }
+}

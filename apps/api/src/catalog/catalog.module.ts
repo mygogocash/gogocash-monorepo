@@ -4,6 +4,8 @@ import { MongooseModule } from '@nestjs/mongoose';
 
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { RolesGuard } from '../admin/roles.guard';
+import { BrandReadModule } from '../brand/brand-read.module';
+import { BRAND_WRITE_PORT_PROVIDER } from '../brand/brand-write.mongo.adapter';
 import { Brand, BrandSchema } from '../brand/schemas/brand.schema';
 import { Offer, OfferSchema } from '../offer/schemas/offer.schema';
 import { AdminScopeModule } from '../admin/scope/admin-scope.module';
@@ -13,6 +15,7 @@ import { FirebaseAuthGuard } from '../auth/firebase-auth.guard';
 import { RateLimitGuard } from '../auth/rate-limit.guard';
 import { MediaModule } from '../media/media.module';
 import { User, UserSchema } from '../user/schemas/user.schema';
+import { UserDataModule } from '../user/user-data.module';
 import {
   AdminCatalogController,
   AdminCommerceController,
@@ -22,6 +25,7 @@ import {
 } from './catalog.controller';
 import { CATALOG_BANNERS_PORT_PROVIDER } from './catalog-banners.mongo.adapter';
 import { CATALOG_PRODUCTS_PORT_PROVIDER } from './catalog-products.mongo.adapter';
+import { COMMERCE_CART_PORT_PROVIDER } from './commerce-cart.mongo.adapter';
 import { CatalogMediaService } from './media.service';
 import { CatalogService } from './catalog.service';
 import { CommerceService } from './commerce.service';
@@ -52,7 +56,10 @@ import {
     AdminScopeModule,
     AdminRoleModule,
     AdminActivityModule,
+    BrandReadModule,
     MediaModule,
+    // #6464 Part K6: the order owner's market read goes through UserReadPort.
+    UserDataModule,
     MongooseModule.forFeature([
       { name: Brand.name, schema: BrandSchema },
       { name: Offer.name, schema: OfferSchema },
@@ -76,7 +83,11 @@ import {
     CatalogService,
     CATALOG_BANNERS_PORT_PROVIDER,
     CATALOG_PRODUCTS_PORT_PROVIDER,
+    // #6464 Part K5: the shop save writes the brand through BrandWritePort,
+    // over the Brand model registered in the imports above.
+    BRAND_WRITE_PORT_PROVIDER,
     CommerceService,
+    COMMERCE_CART_PORT_PROVIDER,
     CatalogMediaService,
     AuthAdminGuard,
     RolesGuard,

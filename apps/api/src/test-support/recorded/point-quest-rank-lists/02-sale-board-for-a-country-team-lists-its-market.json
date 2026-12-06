@@ -1,0 +1,308 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/point/quest-list/2026-11-01/2026-11-30"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "646",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"286-hJT/7C3sEouYi03NrGPgrrBPeeY\"",
+      "x-powered-by": "Express"
+    },
+    "body": [
+      {
+        "user_id": "64030d000000000000000201",
+        "username": "member.one",
+        "email": "member.one@gogocash.test",
+        "conversion": [
+          {
+            "currencyOld": "THB",
+            "currency": "THB",
+            "totalSaleAmount": 1370.5,
+            "items": [],
+            "rate": 1,
+            "saleAmount": 1370.5
+          }
+        ],
+        "point": 1370.5
+      },
+      {
+        "user_id": "64030d000000000000000203",
+        "username": "member.three",
+        "email": "member.three@gogocash.test",
+        "conversion": [
+          {
+            "currencyOld": "THB",
+            "currency": "THB",
+            "totalSaleAmount": 400,
+            "items": [],
+            "rate": 1,
+            "saleAmount": 400
+          }
+        ],
+        "point": 400
+      },
+      {
+        "user_id": "64030d000000000000000298",
+        "username": "",
+        "email": "",
+        "conversion": [
+          {
+            "currencyOld": "THB",
+            "currency": "THB",
+            "totalSaleAmount": 50,
+            "items": [],
+            "rate": 1,
+            "saleAmount": 50
+          }
+        ],
+        "point": 50
+      }
+    ]
+  },
+  "effects": {
+    "commands": {
+      "sent": [
+        "aggregate conversions",
+        "find users",
+        "find users",
+        "find users",
+        "find conversions",
+        "find conversions",
+        "find conversions"
+      ],
+      "commands": [
+        {
+          "op": "aggregate",
+          "collection": "conversions",
+          "pipeline": [
+            {
+              "$match": {
+                "conversion_status": {
+                  "$in": [
+                    "approved",
+                    "paid"
+                  ]
+                },
+                "user_id": {
+                  "$exists": true,
+                  "$ne": null
+                },
+                "market": {
+                  "$in": [
+                    "TH",
+                    null
+                  ]
+                },
+                "datetime_conversion": {
+                  "$gte": {
+                    "$date": "2026-11-01T00:00:00.000Z"
+                  },
+                  "$lte": {
+                    "$date": "2026-11-30T00:00:00.000Z"
+                  }
+                }
+              }
+            },
+            {
+              "$group": {
+                "_id": "$aff_sub1"
+              }
+            },
+            {
+              "$project": {
+                "user_id": {
+                  "$substr": [
+                    "$_id",
+                    8,
+                    -1
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "op": "find",
+          "collection": "conversions",
+          "filter": {
+            "$or": [
+              {
+                "user_id": {
+                  "$oid": "64030d000000000000000201"
+                },
+                "conversion_status": {
+                  "$in": [
+                    {
+                      "$regex": "^\\s*approved\\s*$",
+                      "$options": "i"
+                    },
+                    {
+                      "$regex": "^\\s*paid\\s*$",
+                      "$options": "i"
+                    }
+                  ]
+                }
+              },
+              {
+                "aff_sub1": "user_id:64030d000000000000000201",
+                "conversion_status": {
+                  "$in": [
+                    "approved",
+                    "paid"
+                  ]
+                }
+              }
+            ],
+            "datetime_conversion": {
+              "$gte": {
+                "$date": "2026-11-01T00:00:00.000Z"
+              },
+              "$lte": {
+                "$date": "2026-11-30T00:00:00.000Z"
+              }
+            }
+          },
+          "limit": null,
+          "sort": null,
+          "projection": null
+        },
+        {
+          "op": "find",
+          "collection": "conversions",
+          "filter": {
+            "$or": [
+              {
+                "user_id": {
+                  "$oid": "64030d000000000000000203"
+                },
+                "conversion_status": {
+                  "$in": [
+                    {
+                      "$regex": "^\\s*approved\\s*$",
+                      "$options": "i"
+                    },
+                    {
+                      "$regex": "^\\s*paid\\s*$",
+                      "$options": "i"
+                    }
+                  ]
+                }
+              },
+              {
+                "aff_sub1": "user_id:64030d000000000000000203",
+                "conversion_status": {
+                  "$in": [
+                    "approved",
+                    "paid"
+                  ]
+                }
+              }
+            ],
+            "datetime_conversion": {
+              "$gte": {
+                "$date": "2026-11-01T00:00:00.000Z"
+              },
+              "$lte": {
+                "$date": "2026-11-30T00:00:00.000Z"
+              }
+            }
+          },
+          "limit": null,
+          "sort": null,
+          "projection": null
+        },
+        {
+          "op": "find",
+          "collection": "conversions",
+          "filter": {
+            "$or": [
+              {
+                "user_id": {
+                  "$oid": "64030d000000000000000298"
+                },
+                "conversion_status": {
+                  "$in": [
+                    {
+                      "$regex": "^\\s*approved\\s*$",
+                      "$options": "i"
+                    },
+                    {
+                      "$regex": "^\\s*paid\\s*$",
+                      "$options": "i"
+                    }
+                  ]
+                }
+              },
+              {
+                "aff_sub1": "user_id:64030d000000000000000298",
+                "conversion_status": {
+                  "$in": [
+                    "approved",
+                    "paid"
+                  ]
+                }
+              }
+            ],
+            "datetime_conversion": {
+              "$gte": {
+                "$date": "2026-11-01T00:00:00.000Z"
+              },
+              "$lte": {
+                "$date": "2026-11-30T00:00:00.000Z"
+              }
+            }
+          },
+          "limit": null,
+          "sort": null,
+          "projection": null
+        },
+        {
+          "op": "find",
+          "collection": "users",
+          "filter": {
+            "_id": {
+              "$oid": "64030d000000000000000201"
+            }
+          },
+          "limit": 1,
+          "sort": null,
+          "projection": null
+        },
+        {
+          "op": "find",
+          "collection": "users",
+          "filter": {
+            "_id": {
+              "$oid": "64030d000000000000000203"
+            }
+          },
+          "limit": 1,
+          "sort": null,
+          "projection": null
+        },
+        {
+          "op": "find",
+          "collection": "users",
+          "filter": {
+            "_id": {
+              "$oid": "64030d000000000000000298"
+            }
+          },
+          "limit": 1,
+          "sort": null,
+          "projection": null
+        }
+      ]
+    },
+    "rows": {},
+    "QuestProvisionalScoreReadService": [],
+    "convertToTHB": [],
+    "warnings": [],
+    "errors": [
+      "Quest rank valuation skipped conversion 8024: unsupported ledger currency VND"
+    ]
+  }
+}

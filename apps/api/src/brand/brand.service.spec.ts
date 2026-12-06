@@ -16,6 +16,7 @@ import {
 } from 'src/test-support/stored-media-asset';
 import { MongoBrandReadAdapter } from './brand-read.mongo.adapter';
 import { MongoBrandWriteAdapter } from './brand-write.mongo.adapter';
+import { MongoBrandRoutesAdapter } from './brand-routes.mongo.adapter';
 import { openTransactionSession } from './testing/open-transaction-session';
 
 function makeLeanQuery<T>(value: T) {
@@ -187,9 +188,16 @@ describe('BrandService', () => {
         brandModel as never,
         offerModel as never,
         feeRateModel as never,
+        brandRouteModel as never,
       ),
       // #6464 Part 5: the brand create and media writes, over the same model.
       new MongoBrandWriteAdapter(brandModel as never),
+      // #6464 Part 8: the route write path, over the same models.
+      new MongoBrandRoutesAdapter(
+        brandRouteModel as never,
+        brandModel as never,
+        offerModel as never,
+      ),
     );
   });
 
@@ -1852,9 +1860,16 @@ describe('BrandService', () => {
           brandModel as never,
           offerModel as never,
           feeRateModel as never,
+          brandRouteModel as never,
         ),
         // #6464 Part 5: the brand create and media writes, over the same model.
         new MongoBrandWriteAdapter(brandModel as never),
+        // #6464 Part 8: the route write path, over the same models.
+        new MongoBrandRoutesAdapter(
+          brandRouteModel as never,
+          brandModel as never,
+          offerModel as never,
+        ),
       );
     }
 
@@ -4603,9 +4618,16 @@ describe('BrandService', () => {
           brandModel as never,
           offerModel as never,
           feeRateModel as never,
+          brandRouteModel as never,
         ),
         // #6464 Part 5: the brand create and media writes, over the same model.
         new MongoBrandWriteAdapter(brandModel as never),
+        // #6464 Part 8: the route write path, over the same models.
+        new MongoBrandRoutesAdapter(
+          brandRouteModel as never,
+          brandModel as never,
+          offerModel as never,
+        ),
       );
     }
 

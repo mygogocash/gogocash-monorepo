@@ -4,6 +4,8 @@ import { buildCheckoutRedirectUrls } from './commerce-checkout-urls';
 import { validateAdminOrderStatusTransition } from './commerce-order-status';
 import { escapeRegexLiteral } from '../common/escape-regex';
 import { CommerceService } from './commerce.service';
+import { MongoCommerceCartAdapter } from './commerce-cart.mongo.adapter';
+import { MongoCatalogProductsAdapter } from './catalog-products.mongo.adapter';
 
 const TEST_USER_A = '507f1f77bcf86cd799439011';
 const TEST_USER_B = '507f1f77bcf86cd799439012';
@@ -133,6 +135,8 @@ describe('CommerceService.createCheckoutSession security', () => {
       reservationModel,
       paymentAttemptModel,
       paymentProvider as never,
+      new MongoCommerceCartAdapter(cartModel as never),
+      new MongoCatalogProductsAdapter(productModel as never),
     );
 
     return { service, paymentAttemptModel, orderModel, paymentProvider };
@@ -226,6 +230,8 @@ describe('CommerceService.updateOrderStatus security', () => {
       {} as never,
       {} as never,
       { createCheckoutSession: jest.fn(), parseWebhook: jest.fn() } as never,
+      new MongoCommerceCartAdapter({} as never),
+      new MongoCatalogProductsAdapter({} as never),
     );
 
     await expect(

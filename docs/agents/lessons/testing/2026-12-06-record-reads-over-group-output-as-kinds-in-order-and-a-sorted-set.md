@@ -1,0 +1,5 @@
+# Record reads over $group output as kinds in order and a sorted set
+
+- Lesson: When a service starts one read per row of a `$group` result inside a `Promise.all`, do not record those commands as a plain list: neither the group order nor the order the driver sends the follow-up reads is fixed. Record two things instead: the kind of each command (`find users`, `find conversions`) in the order sent, which the code does fix, and the commands themselves sorted by JSON text. Add one step with a single group to pin the whole order. Keep any `$addToSet` array the answer shows to one element, and give every member a distinct total (or a tie the service breaks by id), so the answer bytes do not depend on store order either.
+- Why: `getQuestRankList` in `point.service.ts` groups approved conversions by `aff_sub1`, then reads each member and that member's conversions in one `Promise.all`. A plain command list for a four-member board could differ run to run. The 11r-3 recordings replay in local time and in UTC with the split log, and step 01a pins aggregate, User read, Conversion read for one member.
+- Source: #6403 Part 11r-3, PR A

@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { StablecoinWithdrawFeeSeed } from './stablecoin-withdraw-fee.seed';
+import { STABLECOIN_WITHDRAW_FEE_SEED_PORT_PROVIDER } from './stablecoin-withdraw-fee-seed.mongo.adapter';
 import { WithdrawService } from './withdraw.service';
 import { WithdrawController } from './withdraw.controller';
 import { JwtService } from '@nestjs/jwt';
@@ -191,6 +192,7 @@ import { QuestProvisionalScoreModule } from 'src/quest-provisional-score/quest-p
   providers: [
     WithdrawService,
     StablecoinWithdrawFeeSeed,
+    STABLECOIN_WITHDRAW_FEE_SEED_PORT_PROVIDER,
     UserContactOtpService,
     AdminMemberErasureService,
     // #6405 Part 20a: the closure plan's reads (AccountClosurePayoutPort).

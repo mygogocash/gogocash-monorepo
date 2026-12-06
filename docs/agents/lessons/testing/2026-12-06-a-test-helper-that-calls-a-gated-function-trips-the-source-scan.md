@@ -1,0 +1,5 @@
+# A test helper that calls a gated function trips the source-scan gate
+
+- Lesson: A source-scan gate spec (such as the #5862 member merge 501 gate) reads every non-spec `.ts` file under `apps/api/src` and `apps/api/scripts` and fails when one calls the gated function. It exempts only `.spec.ts` files, so a shared `testing/` scenarios or harness file that calls the function directly is counted as a caller. Inject the function from the spec instead: the helper takes the runner as a parameter (a type-only import is fine), and each spec passes the real function in. Run the full api unit suite before handing off, because the gate spec lives in another file than the one being changed and a targeted run does not reach it.
+- Why: On #6405 Part 6b the new `member-merge-write-switch.scenarios.ts` called `runMemberMerge(deps(), input(over))` in its `merge` closure. Its two contract specs passed, but `member-merge-501-gate.spec.ts` failed on shard 3 of CI with the scenarios path in `callers`. Passing `runMemberMerge` from the two contract specs as a third argument fixed it with the gate unchanged.
+- Source: PR #7915
