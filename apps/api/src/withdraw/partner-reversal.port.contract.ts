@@ -1013,6 +1013,15 @@ export function describePartnerReversalPortContract(
           expect((refused as Error).message).toBe(
             PARTNER_REVERSAL_LINE_IDENTITY_MISMATCH,
           );
+          // Before any read: on a store that fails every read, the mismatch
+          // is still the answer, never the store's own error.
+          const unread = await failureOf(() =>
+            h.brokenPort().createLineOnce(null, MEMBER, KEY, doc),
+          );
+          expect(unread).toBeInstanceOf(Error);
+          expect((unread as Error).message).toBe(
+            PARTNER_REVERSAL_LINE_IDENTITY_MISMATCH,
+          );
         }
         // The same document under its own key and owner is stored.
         await expect(
@@ -1026,6 +1035,7 @@ export function describePartnerReversalPortContract(
 
       it('in a run, refuses a document of another key with its own error, leaves the token live, and stores nothing', async () => {
         let inside: unknown = ANSWERED;
+        let unread: unknown = ANSWERED;
         await inRun(async (tx) => {
           inside = await failureOf(() =>
             port.createLineOnce(
@@ -1036,10 +1046,28 @@ export function describePartnerReversalPortContract(
             ),
           );
           await expect(port.findLine(tx, [MEMBER], KEY)).resolves.toBeNull();
+          // Before any read: on a store that fails every read, the mismatch
+          // is still the answer, and the token stays live after it.
+          unread = await failureOf(() =>
+            h
+              .brokenPort()
+              .createLineOnce(
+                tx,
+                MEMBER,
+                KEY,
+                lineDoc({ idempotency_key: OTHER_KEY }),
+              ),
+          );
+          await expect(port.findLine(tx, [MEMBER], KEY)).resolves.toBeNull();
         });
         expect((inside as Error).message).toBe(
           PARTNER_REVERSAL_LINE_IDENTITY_MISMATCH,
         );
+        expect(unread).toBeInstanceOf(Error);
+        expect((unread as Error).message).toBe(
+          PARTNER_REVERSAL_LINE_IDENTITY_MISMATCH,
+        );
+        expect(unread).not.toBeInstanceOf(DuplicateKeyError);
         expect(inside).not.toBeInstanceOf(DuplicateKeyError);
         await expect(linesOf()).resolves.toEqual([]);
       });
@@ -1109,6 +1137,120 @@ export function describePartnerReversalPortContract(
         expect(seen.noFeeStore).toBe(seen.duplicate);
         expect(seen.noMemberStore).toBe(seen.duplicate);
         expect(run).toBe(seen.duplicate);
+      });
+
+      /**
+       * Spoils the run's token, then makes each call in it. Answers what the
+       * duplicate and each call failed with; the run swallows them all, and
+       * must not run twice.
+       */
+      const afterDuplicate = async (
+        calls: Record<string, (tx: TransactionToken) => unknown>,
+      ) => {
+        let runs = 0;
+        const seen: Record<string, unknown> = {};
+        const run = await failureOf(() =>
+          inRun(async (tx) => {
+            runs += 1;
+            if (runs > 1) {
+              throw new Error('the run ran again after a duplicate key');
+            }
+            seen.duplicate = await spoil(tx);
+            for (const [call, make] of Object.entries(calls)) {
+              seen[call] = await failureOf(() => make(tx));
+            }
+            return 'swallowed';
+          }),
+        );
+        expect(runs).toBe(1);
+        expect(seen.duplicate).toBeInstanceOf(DuplicateKeyError);
+        expect(run).toBe(seen.duplicate);
+        return seen;
+      };
+
+      it('rejects findLine with the saved DuplicateKeyError, also on a port built without the line store', async () => {
+        const seen = await afterDuplicate({
+          withStore: (tx) => port.findLine(tx, [MEMBER], KEY),
+          noStore: (tx) =>
+            h.portWithout('walletAdjustments').findLine(tx, [MEMBER], KEY),
+        });
+        expect(seen.withStore).toBe(seen.duplicate);
+        expect(seen.noStore).toBe(seen.duplicate);
+      });
+
+      it('rejects createLineOnce with the saved DuplicateKeyError, also for a document of another key or owner and on a port built without the line store', async () => {
+        const seen = await afterDuplicate({
+          sameLine: (tx) =>
+            port.createLineOnce(
+              tx,
+              MEMBER,
+              OTHER_KEY,
+              lineDoc({ idempotency_key: OTHER_KEY }),
+            ),
+          otherKey: (tx) =>
+            port.createLineOnce(
+              tx,
+              MEMBER,
+              KEY,
+              lineDoc({ idempotency_key: OTHER_KEY }),
+            ),
+          otherOwner: (tx) =>
+            port.createLineOnce(
+              tx,
+              MEMBER,
+              KEY,
+              lineDoc({ user_id: OTHER_MEMBER }),
+            ),
+          noStore: (tx) =>
+            h
+              .portWithout('walletAdjustments')
+              .createLineOnce(tx, MEMBER, KEY, lineDoc()),
+          noStoreOtherKey: (tx) =>
+            h
+              .portWithout('walletAdjustments')
+              .createLineOnce(
+                tx,
+                MEMBER,
+                KEY,
+                lineDoc({ idempotency_key: OTHER_KEY }),
+              ),
+        });
+        expect(seen.sameLine).toBe(seen.duplicate);
+        expect(seen.otherKey).toBe(seen.duplicate);
+        expect(seen.otherOwner).toBe(seen.duplicate);
+        expect(seen.noStore).toBe(seen.duplicate);
+        expect(seen.noStoreOtherKey).toBe(seen.duplicate);
+      });
+
+      it('keeps the missing-store and the mismatch errors for a token that is live', async () => {
+        const seen: Record<string, unknown> = {};
+        await inRun(async (tx) => {
+          seen.findNoStore = await failureOf(() =>
+            h.portWithout('walletAdjustments').findLine(tx, [MEMBER], KEY),
+          );
+          seen.createNoStore = await failureOf(() =>
+            h
+              .portWithout('walletAdjustments')
+              .createLineOnce(tx, MEMBER, KEY, lineDoc()),
+          );
+          seen.mismatch = await failureOf(() =>
+            port.createLineOnce(
+              tx,
+              MEMBER,
+              KEY,
+              lineDoc({ idempotency_key: OTHER_KEY }),
+            ),
+          );
+        });
+        for (const [call, message] of [
+          ['findNoStore', PARTNER_REVERSAL_LINE_STORE_MISSING],
+          ['createNoStore', PARTNER_REVERSAL_LINE_STORE_MISSING],
+          ['mismatch', PARTNER_REVERSAL_LINE_IDENTITY_MISMATCH],
+        ] as const) {
+          expect(seen[call]).toBeInstanceOf(Error);
+          expect(seen[call]).not.toBeInstanceOf(DuplicateKeyError);
+          expect((seen[call] as Error).message).toBe(message);
+        }
       });
 
       it('rejects a merge-link loader taken before the duplicate with the saved error on each call, and reads nothing for it', async () => {

@@ -298,6 +298,28 @@ describeLocalMongo(
         return { opened, open };
       }
 
+      /**
+       * Whatever the winner or an assertion does, the losing run is released
+       * and joined before the test ends, so a failure leaves no run paused
+       * inside its transaction when teardown drops the database. The test's
+       * own failure is the one reported; the loser's is not allowed to hide it.
+       */
+      async function joinLoser(
+        rivalCommitted: { open: () => void },
+        loser: Promise<unknown>,
+        steps: () => Promise<void>,
+      ) {
+        try {
+          await steps();
+        } finally {
+          rivalCommitted.open();
+          await loser.then(
+            () => undefined,
+            () => undefined,
+          );
+        }
+      }
+
       it('re-runs a run whose snapshot a rival line then outdates: the rival commits, the run writes again and answers existed, and one line is stored', async () => {
         const port = adapterOver(models);
         const transactions = new MongoTransactionAdapter(connection);
@@ -320,14 +342,18 @@ describeLocalMongo(
           }
           return port.createLineOnce(tx, MEMBER, KEY, line);
         });
-        await Promise.race([snapshotTaken.opened, loser]);
-        await expect(
-          transactions.run((tx) => port.createLineOnce(tx, MEMBER, KEY, rival)),
-        ).resolves.toBe('created');
-        rivalCommitted.open();
-        await expect(loser).resolves.toBe('existed');
-        expect(firstRead).toBeNull();
-        expect(attempts).toBe(2);
+        await joinLoser(rivalCommitted, loser, async () => {
+          await Promise.race([snapshotTaken.opened, loser]);
+          await expect(
+            transactions.run((tx) =>
+              port.createLineOnce(tx, MEMBER, KEY, rival),
+            ),
+          ).resolves.toBe('created');
+          rivalCommitted.open();
+          await expect(loser).resolves.toBe('existed');
+          expect(firstRead).toBeNull();
+          expect(attempts).toBe(2);
+        });
         const stored = await raw('walletAdjustments')
           .find({ idempotency_key: KEY })
           .toArray();
@@ -356,14 +382,16 @@ describeLocalMongo(
           }
           return port.openMarker(tx, ORDER, 1, second);
         });
-        await Promise.race([snapshotTaken.opened, loser]);
-        await expect(
-          transactions.run((tx) => port.openMarker(tx, ORDER, 1, first)),
-        ).resolves.toBe('changed');
-        rivalCommitted.open();
-        await expect(loser).resolves.toBe('unchanged');
-        expect(firstRead).toEqual({ _id: ORDER, conversion_id: 9001 });
-        expect(attempts).toBe(2);
+        await joinLoser(rivalCommitted, loser, async () => {
+          await Promise.race([snapshotTaken.opened, loser]);
+          await expect(
+            transactions.run((tx) => port.openMarker(tx, ORDER, 1, first)),
+          ).resolves.toBe('changed');
+          rivalCommitted.open();
+          await expect(loser).resolves.toBe('unchanged');
+          expect(firstRead).toEqual({ _id: ORDER, conversion_id: 9001 });
+          expect(attempts).toBe(2);
+        });
         const stored = await raw('conversions').findOne({ _id: ORDER });
         expect(stored?.partner_reversal_count).toBe(1);
         expect(stored?.partner_reversal_open_at).toEqual(first);

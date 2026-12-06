@@ -243,6 +243,9 @@ export class MongoPartnerReversalAdapter extends PartnerReversalPort {
     ownerIds: readonly Types.ObjectId[],
     key: string,
   ): Promise<PartnerReversalRow | null> {
+    // A spoiled token rejects with the saved duplicate before the line store
+    // is looked for.
+    if (tx) mongoSessionOf(tx);
     return findOneIn(
       this.lineModel(),
       {
@@ -259,6 +262,9 @@ export class MongoPartnerReversalAdapter extends PartnerReversalPort {
     key: string,
     doc: PartnerReversalRow,
   ): Promise<LineWriteOutcome> {
+    // A spoiled token rejects with the saved duplicate before the line store
+    // and the document's identity are checked.
+    if (tx) mongoSessionOf(tx);
     const lines = this.lineModel();
     if (!isLineOf(doc, userId, key)) {
       throw new Error(PARTNER_REVERSAL_LINE_IDENTITY_MISMATCH);

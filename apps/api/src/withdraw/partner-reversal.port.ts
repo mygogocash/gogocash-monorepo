@@ -124,8 +124,10 @@ export abstract class PartnerReversalPort {
    * Stores `doc` once for `userId` and `key`. `doc` must be that member's
    * line with that key: `doc.user_id` is the ObjectId `userId` (not its hex
    * text) and `doc.idempotency_key` is `key`. Any other pair rejects with
-   * `PARTNER_REVERSAL_LINE_IDENTITY_MISMATCH` before any read or write, so
-   * the answer never reports a line stored for another owner or key.
+   * `PARTNER_REVERSAL_LINE_IDENTITY_MISMATCH` before any read or write (a
+   * spoiled token is checked before that, and before the missing-store
+   * check), so the answer never reports a line stored for another owner or
+   * key.
    * `'existed'` when a line with that key is already on `userId` (read
    * first), otherwise the line is created and the answer is `'created'`.
    * Outside a transaction a racing writer's duplicate key answers `'existed'`; inside one it rejects with
