@@ -1,6 +1,7 @@
 import type { ClientSession, Types } from 'mongoose';
 
 import type { AdminV2MaxCapCurrency } from '@gogocash/contracts';
+import type { BrandMainLink } from 'src/brand/schemas/brand.schema';
 import type { InvolveTrackingHopObservation } from 'src/involve/involve-tracking-hop';
 import type {
   Offer,
@@ -96,14 +97,54 @@ export type AutoReturnStampRow = {
 };
 
 /**
+ * #6398 Part 7c: a catalogue row as the backup partner reads it, the primary
+ * row and each candidate. Each read selects its own fields; a field the row
+ * does not store is absent.
+ */
+export type BackupLinkRow = {
+  _id: Types.ObjectId;
+  brand_id?: Types.ObjectId | null;
+  source?: string | null;
+  offer_id?: unknown;
+  merchant_id?: unknown;
+  offer_name?: unknown;
+  countries?: string | null;
+  countries_iso?: string[] | null;
+  is_global?: boolean;
+  tracking_link?: unknown;
+  provider_offer_id?: unknown;
+};
+
+/** A waiting Involve programme the auto-live may take live, as stored. */
+export type AutoLiveCandidateRow = {
+  _id: Types.ObjectId;
+  source?: unknown;
+  offer_id?: unknown;
+  brand_id?: Types.ObjectId | null;
+  cashback_allowed?: unknown;
+  partner_availability?: unknown;
+  tracking_link?: unknown;
+  commission_store?: unknown;
+  product_type?: unknown;
+};
+
+/** A brand's on switch and its logo and banner fields, as stored. */
+export type BrandLogoRow = { _id: Types.ObjectId; disabled?: boolean } & Record<
+  string,
+  unknown
+>;
+
+/**
  * The store behind catalogue visibility and the cap-currency guard (#6398
  * Part 7a), and, since Part 7b, the mint target read of
- * `affiliate-tracking.service.ts` and the catalogue auto-return. The helpers
+ * `affiliate-tracking.service.ts` and the catalogue auto-return, and, since
+ * Part 7c, the backup partner and the programme auto-live. The helpers
  * `catalogue-visibility.ts` and `cap-currency-guard.ts` make every store call
  * through this port; InvolveModule, OptimiseModule, AccesstradeModule and
  * AffiliateModule provide it, and InvolveService, the Optimise and
  * AccessTrade adapters, FlaggedProgrammeHoldService, AffiliateTrackingService
- * and CatalogueAutoReturnService take it by injection.
+ * CatalogueAutoReturnService, BackupPartnerResolver and
+ * ProgrammeAutoLiveService take it by injection.
  *
  * Every method rethrows a store error as the store raised it. The helpers
  * decide what a failure means: the baseline read fails closed, the baseline
@@ -287,4 +328,74 @@ export abstract class AffiliateCataloguePort {
   abstract readAutoReturnStamp(
     id: Types.ObjectId,
   ): Promise<AutoReturnStampRow | null>;
+
+  /**
+   * #6398 Part 7c. The primary row of a backup lookup: `offerId` and
+   * `merchantId` of `source`, whatever its state, and for `involve` also a
+   * row stored without a source. The read stops at `maxTimeMs`. Null when
+   * there is none.
+   */
+  abstract findBackupPrimary(input: {
+    source: string;
+    offerId: number;
+    merchantId: number;
+    maxTimeMs: number;
+  }): Promise<BackupLinkRow | null>;
+
+  /**
+   * Whether any row of `source` (for `involve` also a row stored without a
+   * source) records "Partner allows cashback: No" (`cashback_allowed: false`)
+   * under one of `programmeIds`, as its offer id or as the programme it
+   * wraps (`provider_offer_id`). The read stops at `maxTimeMs`.
+   */
+  abstract anyRowRefusesCashback(input: {
+    source: string;
+    programmeIds: readonly number[];
+    maxTimeMs: number;
+  }): Promise<boolean>;
+
+  /**
+   * At most `limit` live rows (`ACTIVE_OFFER_FILTER`) of `brandId` other than
+   * `excludeId`, whose source is one of `sources`; when `sources` holds
+   * `involve`, a row stored without a source counts as one. The read stops at
+   * `maxTimeMs`. In the store's natural order: the caller ranks them.
+   */
+  abstract findBackupCandidates(input: {
+    brandId: Types.ObjectId;
+    excludeId: Types.ObjectId;
+    sources: readonly string[];
+    limit: number;
+    maxTimeMs: number;
+  }): Promise<BackupLinkRow[]>;
+
+  /**
+   * The brand's picked main links, whatever the brand's state. The read stops
+   * at `maxTimeMs`. Null when there is no such brand.
+   */
+  abstract findBrandMainLinks(
+    brandId: Types.ObjectId,
+    maxTimeMs: number,
+  ): Promise<{ _id?: unknown; main_links?: BrandMainLink[] } | null>;
+
+  /**
+   * The waiting Involve programmes listed under `offerIds`: managed by the
+   * sync, `pending_review`, off and never reviewed by a person (a missing
+   * `reviewed_at` counts as never), by `_id`. No time limit.
+   */
+  abstract findWaitingInvolveProgrammes(
+    offerIds: readonly number[],
+  ): Promise<AutoLiveCandidateRow[]>;
+
+  /**
+   * Takes the programme live (`approved` and on), only while it is still
+   * waiting as `findWaitingInvolveProgrammes` reads it. Answers whether the
+   * row matched.
+   */
+  abstract takeWaitingProgrammeLive(id: Types.ObjectId): Promise<boolean>;
+
+  /**
+   * The brands with these ids, whatever their state, with the on switch and
+   * the logo and banner fields. No time limit.
+   */
+  abstract findBrandLogos(ids: readonly string[]): Promise<BrandLogoRow[]>;
 }

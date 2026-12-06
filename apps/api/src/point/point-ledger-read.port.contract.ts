@@ -618,12 +618,22 @@ export function describePointLedgerReadPortContract(
         conversion_id: 9003,
         createdAt: at('2026-10-15T00:00:00.000Z'),
       });
+      const onTheLastInstant = ledger(MEMBER, 'add', 19, {
+        conversion_id: 9007,
+        createdAt: outside,
+      });
+      const byOwnDateAtTheStart = ledger(MEMBER, 'add', 29, {
+        action: 'rewarded_ad',
+        createdAt: start,
+      });
       await seed({
         conversion: [
           conversion(9001, at('2026-10-05T00:00:00.000Z')),
           conversion(9002, at('2026-09-01T00:00:00.000Z')),
           conversion(9005, start),
           conversion(9006, new Date(start.getTime() - 1)),
+          conversion(9007, end),
+          conversion(9008, new Date(end.getTime() + 1)),
         ],
         // Only `conversion` is joined: a row here leaves 9004 unmatched.
         conversions: [conversion(9004, at('2026-10-05T00:00:00.000Z'))],
@@ -632,6 +642,13 @@ export function describePointLedgerReadPortContract(
           onTheFirstInstant,
           byOwnDateAtTheEnd,
           unmatchedConversion,
+          onTheLastInstant,
+          byOwnDateAtTheStart,
+          // Its conversion is 1 ms after the window.
+          ledger(MEMBER, 'add', 23, {
+            conversion_id: 9008,
+            createdAt: outside,
+          }),
           // Its conversion is outside, though its own date is inside.
           ledger(MEMBER, 'add', 7, {
             conversion_id: 9002,
@@ -671,11 +688,13 @@ export function describePointLedgerReadPortContract(
         list_of_point: byPoint(sum?.list_of_point ?? []),
         keys: Object.keys(sum ?? {}).sort(),
       }).toStrictEqual({
-        totalPoints: 117,
+        totalPoints: 165,
         list_of_point: [
           listed(unmatchedConversion),
           listed(byOwnDateAtTheEnd),
           listed(onTheFirstInstant),
+          listed(onTheLastInstant),
+          listed(byOwnDateAtTheStart),
           listed(byConversion),
         ],
         keys: ['list_of_point', 'totalPoints'],

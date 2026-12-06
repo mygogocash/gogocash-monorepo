@@ -1,18 +1,18 @@
 {
-  "file": "affiliate/programme-auto-live.service.ts",
-  "module": "affiliate",
+  "file": "point/quest-revision.mongo.adapter.ts",
+  "module": "point",
   "calls": 3,
   "inTransaction": 0,
-  "moved": false,
-  "locked": false,
+  "moved": true,
+  "locked": true,
   "models": [
     {
-      "model": "Offer",
+      "model": "Quest",
       "calls": 2,
       "passingSession": 0
     },
     {
-      "model": "Brand",
+      "model": "Offer",
       "calls": 1,
       "passingSession": 0
     }

@@ -5,6 +5,8 @@ import {
   SELF_DECLARED_DEPS_METADATA,
 } from '@nestjs/common/constants';
 import { getModelToken } from '@nestjs/mongoose';
+import { User } from 'src/user/schemas/user.schema';
+import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 
 import { PointModule } from './point.module';
 import {
@@ -13,6 +15,8 @@ import {
 } from './point-ledger-read.mongo.adapter';
 import { PointLedgerReadPort } from './point-ledger-read.port';
 import { PointService } from './point.service';
+import { Point } from './schemas/point.schema';
+import { Quest } from './schemas/quest.schema';
 import { ReferralPayout } from './schemas/referral-payout.schema';
 
 /**
@@ -54,5 +58,22 @@ describe('PointLedgerReadPort wiring', () => {
     expect(declared.map((entry) => entry.param)).not.toContain(
       getModelToken(ReferralPayout.name),
     );
+  });
+
+  it("injects each of the adapter's models by its own token", () => {
+    const declared = (Reflect.getMetadata(
+      SELF_DECLARED_DEPS_METADATA,
+      MongoPointLedgerReadAdapter,
+    ) ?? []) as Array<{ index: number; param: unknown }>;
+    const byIndex = [...declared]
+      .sort((left, right) => left.index - right.index)
+      .map((entry) => [entry.index, entry.param]);
+    expect(byIndex).toEqual([
+      [0, getModelToken(User.name)],
+      [1, getModelToken(Point.name)],
+      [2, getModelToken(Conversion.name)],
+      [3, getModelToken(ReferralPayout.name)],
+      [4, getModelToken(Quest.name)],
+    ]);
   });
 });

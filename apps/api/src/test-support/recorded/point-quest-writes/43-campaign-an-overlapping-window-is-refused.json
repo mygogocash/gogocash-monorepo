@@ -1,0 +1,97 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/point/admin-quest/6403b4000000000000000001/campaign",
+    "body": {
+      "request_key": "quest-campaign:recorded-0001",
+      "campaign_revision": 2,
+      "expected_config_revision": 3,
+      "start_date": "2026-11-30T17:00:00.000Z",
+      "end_date": "2027-01-10T16:59:59.999Z",
+      "facebook_post": "https://example.test/post",
+      "facebook_page": "https://example.test/page",
+      "line": "https://example.test/line"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "227",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e3-EKRkgFgzSJcLmpIMfcTmJpCVr/4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "Another quest \"GGQ January\" already runs during these dates. Choose dates that don't overlap.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/point/admin-quest/6403b4000000000000000001/campaign"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "6403b4000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "quest_type": 1
+        },
+        "transaction": null
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "quest_type": {
+            "$in": [
+              "ggq",
+              null
+            ]
+          },
+          "publication_status": {
+            "$ne": "draft"
+          },
+          "status": {
+            "$ne": "close"
+          },
+          "start_date": {
+            "$lte": {
+              "$date": "2027-01-10T16:59:59.999Z"
+            }
+          },
+          "end_date": {
+            "$gte": {
+              "$date": "2026-11-30T17:00:00.000Z"
+            }
+          },
+          "_id": {
+            "$ne": {
+              "$oid": "6403b4000000000000000001"
+            }
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "transaction": null
+      }
+    ],
+    "transactions": [],
+    "quests": [],
+    "offers": [],
+    "admin_activity_events": [],
+    "QuestTaskStateInspector.withTaskConfigEditFence": [],
+    "QuestMediaWriteService.execute": [],
+    "AnalyticsService.capture": [],
+    "errors": [
+      "PATCH /point/admin-quest/6403b4000000000000000001/campaign -> 409: Another quest \"GGQ January\" already runs during these dates. Choose dates that don't overlap."
+    ]
+  }
+}

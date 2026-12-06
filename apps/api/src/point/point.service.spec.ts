@@ -899,6 +899,34 @@ describe('PointService', () => {
     });
   });
 
+  describe('getMyPointSumEveryMonth', () => {
+    it('getMyPointSumEveryMonth > given a published window with no row of the member > then it answers a zero sum and an empty list', async () => {
+      questModel.find.mockReturnValue(
+        makeQuery([
+          {
+            start_date: new Date('2026-10-01T00:00:00.000Z'),
+            end_date: new Date('2026-10-31T00:00:00.000Z'),
+          },
+        ]),
+      );
+      pointModel.aggregate.mockResolvedValueOnce([]);
+
+      await expect(
+        service.getMyPointSumEveryMonth(new Types.ObjectId().toHexString()),
+      ).resolves.toStrictEqual({
+        point: [
+          {
+            start: '2026-10-01',
+            end: '2026-10-31',
+            sumPoint: 0,
+            list_of_point: [],
+          },
+        ],
+      });
+      expect(pointModel.aggregate).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('getListReferral', () => {
     const id = new Types.ObjectId().toHexString();
 
