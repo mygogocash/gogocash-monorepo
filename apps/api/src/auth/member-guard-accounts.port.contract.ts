@@ -324,6 +324,17 @@ export function describeMemberGuardAccountsPortContract(
         ).toStrictEqual(pick(verifiedEmail, LOGIN_FIELDS));
       });
 
+      it('answers a full row with every login field and nothing else', async () => {
+        // The member row stores all 10 login fields plus `password` and other
+        // fields no read projects, so a dropped login field and an added one
+        // both change the answer.
+        expect(
+          answered(
+            await harness.port().findLoginByVerifiedEmail('member@example.com'),
+          ),
+        ).toStrictEqual(pick(member, LOGIN_FIELDS));
+      });
+
       it('answers null for an address nobody proved: false, absent or null', async () => {
         const port = harness.port();
         expect(

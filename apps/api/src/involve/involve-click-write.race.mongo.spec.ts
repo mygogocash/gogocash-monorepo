@@ -46,6 +46,7 @@ import { AFFILIATE_CATALOGUE_PORT_PROVIDER } from 'src/affiliate/affiliate-catal
 import { INVOLVE_MINT_RESERVATION_PORT_PROVIDER } from './involve-mint-reservation.mongo.adapter';
 import { INVOLVE_CATALOGUE_SYNC_PORT_PROVIDER } from './involve-catalogue-sync.mongo.adapter';
 import { PartnerFeedBaseline } from 'src/affiliate/schemas/partner-feed-baseline.schema';
+import { Brand } from 'src/brand/schemas/brand.schema';
 
 /**
  * #6465 Part 6: what two calls that meet on one row leave behind, on a real
@@ -268,6 +269,7 @@ describeLocalMongo(
           { provide: CACHE_MANAGER, useValue: { get: async () => 'token' } },
           { provide: getModelToken(Offer.name), useValue: offers },
           { provide: getModelToken(PartnerFeedBaseline.name), useValue: {} },
+          { provide: getModelToken(Brand.name), useValue: {} },
           { provide: getModelToken(Deeplink.name), useValue: deeplinks },
           { provide: getModelToken(User.name), useValue: users },
           { provide: getModelToken(Category.name), useValue: categories },

@@ -37,6 +37,7 @@ import {
   ConversionSchema,
 } from 'src/withdraw/schemas/conversion.schema';
 import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
+import { Brand, BrandSchema } from 'src/brand/schemas/brand.schema';
 import {
   BrandTermsVersion,
   BrandTermsVersionSchema,
@@ -156,6 +157,10 @@ import {
         name: PartnerFeedBaseline.name,
         schema: PartnerFeedBaselineSchema,
       },
+      // #6398 Part 7c: the catalogue port's adapter injects Brand too (the
+      // backup partner's and the auto-live's brand reads), so a dropped
+      // registration fails boot.
+      { name: Brand.name, schema: BrandSchema },
       // #3114: ConversionIngestService reads a member's compensations to hold
       // a partner row for an order already compensated. @Optional(), so a
       // dropped registration would stop the hold without any boot error.

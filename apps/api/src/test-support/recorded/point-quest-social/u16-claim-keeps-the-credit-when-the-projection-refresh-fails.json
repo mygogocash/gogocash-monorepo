@@ -1,0 +1,232 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/point/update-quest-social/64035e000000000000000301"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "365",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"16d-kx7IKotT+5pmk6FiEd8cR9zvakg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "64035e000000000000000301",
+      "user_id": "64035e000000000000000201",
+      "quest_id": "64035e000000000000000101",
+      "reward_status": true,
+      "type": "facebook",
+      "action": "follow",
+      "legacy_payout_key": "legacy:quest:64035e000000000000000101:social:facebook:follow:user:64035e000000000000000201",
+      "createdAt": "2026-11-10T03:00:00.000Z",
+      "updatedAt": "2026-11-15T05:00:00.000Z",
+      "__v": 0
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "socialrewards",
+        "filter": {
+          "_id": {
+            "$oid": "64035e000000000000000301"
+          },
+          "user_id": {
+            "$oid": "64035e000000000000000201"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "$or": [
+            {
+              "reward_model": {
+                "$exists": false
+              }
+            },
+            {
+              "reward_model": "legacy_v1"
+            }
+          ],
+          "_id": {
+            "$oid": "64035e000000000000000101"
+          },
+          "legacy_payout_reconciliation_status": "ready",
+          "legacy_payout_reconciliation_version": 1
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": false
+      },
+      {
+        "op": "aggregate",
+        "collection": "socialrewards",
+        "pipeline": [
+          {
+            "$match": {
+              "quest_id": {
+                "$oid": "64035e000000000000000101"
+              },
+              "user_id": {
+                "$oid": "64035e000000000000000201"
+              },
+              "reward_status": true
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "inTransaction": false
+      },
+      {
+        "op": "findAndModify",
+        "collection": "points",
+        "filter": {
+          "idempotency_key": "legacy:quest:64035e000000000000000101:social:facebook:follow:user:64035e000000000000000201"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "user_id": {
+              "$oid": "64035e000000000000000201"
+            },
+            "point": 50,
+            "conversion_id": 0,
+            "type": "add",
+            "action": "reward_quest_social:facebook:follow:64035e000000000000000301",
+            "idempotency_key": "legacy:quest:64035e000000000000000101:social:facebook:follow:user:64035e000000000000000201",
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          }
+        },
+        "upsert": true,
+        "new": true,
+        "fields": null,
+        "sort": null,
+        "inTransaction": false
+      },
+      {
+        "op": "findAndModify",
+        "collection": "socialrewards",
+        "filter": {
+          "_id": {
+            "$oid": "64035e000000000000000301"
+          },
+          "user_id": {
+            "$oid": "64035e000000000000000201"
+          },
+          "legacy_payout_key": "legacy:quest:64035e000000000000000101:social:facebook:follow:user:64035e000000000000000201",
+          "reward_status": false
+        },
+        "update": {
+          "$set": {
+            "reward_status": true,
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "fields": null,
+        "sort": null,
+        "inTransaction": false
+      }
+    ],
+    "socialrewards": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "64035e000000000000000301"
+          },
+          "action": "follow",
+          "createdAt": {
+            "$date": "2026-11-10T03:00:00.000Z"
+          },
+          "legacy_payout_key": "legacy:quest:64035e000000000000000101:social:facebook:follow:user:64035e000000000000000201",
+          "quest_id": {
+            "$oid": "64035e000000000000000101"
+          },
+          "reward_status": true,
+          "type": "facebook",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "user_id": {
+            "$oid": "64035e000000000000000201"
+          }
+        }
+      }
+    ],
+    "points": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "<server-minted id 1>"
+          },
+          "action": "reward_quest_social:facebook:follow:64035e000000000000000301",
+          "conversion_id": 0,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "idempotency_key": "legacy:quest:64035e000000000000000101:social:facebook:follow:user:64035e000000000000000201",
+          "point": 50,
+          "type": "add",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "user_id": {
+            "$oid": "64035e000000000000000201"
+          }
+        }
+      }
+    ],
+    "AnalyticsService.capture": [
+      [
+        "points_granted",
+        {
+          "userId": "64035e000000000000000201",
+          "distinctId": "64035e000000000000000201",
+          "platform": "api"
+        },
+        {
+          "points": 50,
+          "reason": "reward_quest_social:facebook:follow:64035e000000000000000301",
+          "source": "conversion_approval"
+        }
+      ]
+    ],
+    "QuestProvisionalScoreService.refreshPointDerivedProjection": [
+      [
+        "<server-minted id 1>"
+      ]
+    ],
+    "warnings": [],
+    "errors": [
+      "quest_provisional_score_point_refresh_failed code=post_persist_refresh"
+    ]
+  }
+}

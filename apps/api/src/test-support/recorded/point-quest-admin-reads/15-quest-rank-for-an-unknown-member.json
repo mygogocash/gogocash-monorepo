@@ -1,0 +1,44 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/point/quest-rank/64030c000000000000000110"
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "cache-control": "private, no-store",
+      "content-length": "136",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"88-nV3QQJckFUi/cAXm/XC4dm2ww3M\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "User not found",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/point/quest-rank/64030c000000000000000110"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "64030c000000000000000299"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "rows": {},
+    "QuestProvisionalScoreReadService": [],
+    "warnings": [],
+    "errors": [
+      "GET /point/quest-rank/64030c000000000000000110 -> 401: User not found"
+    ]
+  }
+}

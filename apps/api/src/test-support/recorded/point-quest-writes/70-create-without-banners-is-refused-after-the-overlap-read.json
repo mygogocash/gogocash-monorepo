@@ -1,0 +1,80 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/point/create-quest",
+    "body": {
+      "request_key": "quest-campaign:recorded-0002",
+      "campaign_revision": 0,
+      "expected_config_revision": 0,
+      "name": "GGQ December",
+      "start_date": "2026-11-30T17:00:00.000Z",
+      "end_date": "2026-12-31T16:59:59.999Z"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "209",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d1-ogGF3Yhi85dfsYx+siLLuEvvk7c\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "All four quest banners are required when creating a quest: Banner EN, Banner TH, Sub banner EN, Sub banner TH.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/point/create-quest"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "quest_type": {
+            "$in": [
+              "ggq",
+              null
+            ]
+          },
+          "publication_status": {
+            "$ne": "draft"
+          },
+          "status": {
+            "$ne": "close"
+          },
+          "start_date": {
+            "$lte": {
+              "$date": "2026-12-31T16:59:59.999Z"
+            }
+          },
+          "end_date": {
+            "$gte": {
+              "$date": "2026-11-30T17:00:00.000Z"
+            }
+          },
+          "_id": {
+            "$ne": {
+              "$oid": "<server-minted id 1>"
+            }
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "transaction": null
+      }
+    ],
+    "transactions": [],
+    "quests": [],
+    "offers": [],
+    "admin_activity_events": [],
+    "QuestTaskStateInspector.withTaskConfigEditFence": [],
+    "QuestMediaWriteService.execute": [],
+    "AnalyticsService.capture": [],
+    "errors": [
+      "POST /point/create-quest -> 400: All four quest banners are required when creating a quest: Banner EN, Banner TH, Sub banner EN, Sub banner TH."
+    ]
+  }
+}
