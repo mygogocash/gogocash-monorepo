@@ -1,9 +1,9 @@
 {
-  "file": "user/spend-data-erasure.service.ts",
+  "file": "user/spend-data-erasure.mongo.adapter.ts",
   "module": "user",
   "calls": 7,
   "inTransaction": 0,
-  "moved": false,
+  "moved": true,
   "locked": false,
   "models": [
     {

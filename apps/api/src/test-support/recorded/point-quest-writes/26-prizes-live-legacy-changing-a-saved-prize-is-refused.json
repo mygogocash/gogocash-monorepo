@@ -1,0 +1,58 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/point/admin-quest/6403b4000000000000000001/rewards",
+    "body": {
+      "expected_config_revision": 3,
+      "rewards": [
+        {
+          "rank": 1,
+          "reward": 900
+        }
+      ],
+      "acknowledge_live_reward_change": true
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "251",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"fb-Tgooe5Sk863Qea+sYDcTT0BXGUE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Prize rank 1 cannot be changed once the quest has started — entrants competed for it. You can add a new prize instead.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/point/admin-quest/6403b4000000000000000001/rewards"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "6403b4000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "transaction": null
+      }
+    ],
+    "transactions": [],
+    "quests": [],
+    "offers": [],
+    "admin_activity_events": [],
+    "QuestTaskStateInspector.withTaskConfigEditFence": [],
+    "QuestMediaWriteService.execute": [],
+    "AnalyticsService.capture": [],
+    "errors": [
+      "PATCH /point/admin-quest/6403b4000000000000000001/rewards -> 400: Prize rank 1 cannot be changed once the quest has started — entrants competed for it. You can add a new prize instead."
+    ]
+  }
+}

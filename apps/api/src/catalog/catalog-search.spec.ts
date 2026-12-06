@@ -15,7 +15,7 @@ describe('CatalogService search hardening', () => {
     const service = new CatalogService(
       {} as never,
       new MongoCatalogProductsAdapter(productModel as never),
-      productModel,
+      {} as never,
       {} as never,
     );
 

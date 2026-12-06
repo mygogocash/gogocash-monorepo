@@ -1,0 +1,111 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/point/admin-quest/6403b4000000000000000099/campaign",
+    "body": {
+      "request_key": "quest-campaign:recorded-0001",
+      "campaign_revision": 2,
+      "expected_config_revision": 3,
+      "name": "GGQ December",
+      "start_date": "2026-12-31T17:00:00.000Z",
+      "end_date": "2027-01-31T16:59:59.999Z",
+      "facebook_post": "https://example.test/post",
+      "facebook_page": "https://example.test/page",
+      "line": "https://example.test/line"
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "147",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"93-64InNk5PeEGzOr4fQLkChqCjb0w\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Quest not found",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/point/admin-quest/6403b4000000000000000099/campaign"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "6403b4000000000000000099"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "quest_type": 1
+        },
+        "transaction": null
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "quest_type": {
+            "$in": [
+              "ggq",
+              null
+            ]
+          },
+          "publication_status": {
+            "$ne": "draft"
+          },
+          "status": {
+            "$ne": "close"
+          },
+          "start_date": {
+            "$lte": {
+              "$date": "2027-01-31T16:59:59.999Z"
+            }
+          },
+          "end_date": {
+            "$gte": {
+              "$date": "2026-12-31T17:00:00.000Z"
+            }
+          },
+          "_id": {
+            "$ne": {
+              "$oid": "6403b4000000000000000099"
+            }
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "transaction": null
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "6403b4000000000000000099"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "transaction": null
+      }
+    ],
+    "transactions": [],
+    "quests": [],
+    "offers": [],
+    "admin_activity_events": [],
+    "QuestTaskStateInspector.withTaskConfigEditFence": [],
+    "QuestMediaWriteService.execute": [],
+    "AnalyticsService.capture": [],
+    "errors": [
+      "PATCH /point/admin-quest/6403b4000000000000000099/campaign -> 404: Quest not found"
+    ]
+  }
+}

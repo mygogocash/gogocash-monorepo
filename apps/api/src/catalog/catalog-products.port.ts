@@ -3,7 +3,7 @@ import type { ClientSession, Types } from 'mongoose';
 import type { CatalogProduct } from './schemas/catalog-product.schema';
 
 /**
- * The catalog products' port (Neon move, #6464 Parts K2 and K3).
+ * The catalog products' port (Neon move, #6464 Parts K2, K3 and K4).
  * `CatalogService` reads the `catalog_products` collection through it for the
  * public product list (`GET /catalog/home`, `GET /catalog/products`), the
  * public product page (`GET /catalog/products/:slug`) and the admin product
@@ -12,8 +12,8 @@ import type { CatalogProduct } from './schemas/catalog-product.schema';
  * `PUT` and `DELETE /admin/catalog/products/:id`) and for the product that a
  * Brand import approval creates inside its own transaction (K3).
  * `MongoCatalogProductsAdapter` is the MongoDB side, and every adapter runs
- * `catalog-products.port.contract.ts`. The slug check before a write still
- * uses the model in the service until Part K4 moves it.
+ * `catalog-products.port.contract.ts`. The slug check before a product write
+ * reads through it too (K4).
  *
  * Rows are plain. A read returns each row as stored, unchecked: a field the
  * stored row lacks is absent (no schema default fills it), and ids stay
@@ -159,4 +159,17 @@ export abstract class CatalogProductsPort {
   abstract updateAtVersion(
     update: ProductUpdateAtVersion,
   ): Promise<CatalogProductRow | null>;
+
+  /**
+   * Whether a product other than `exceptId`, of any status, has exactly this
+   * slug (#6464 Part K4, the check before a product write). The service
+   * normalizes the slug first. With a session, the read belongs to the
+   * transaction that session is running and sees its uncommitted products;
+   * without one, it sees committed products only.
+   */
+  abstract isSlugTaken(
+    slug: string,
+    exceptId?: Types.ObjectId,
+    session?: ClientSession,
+  ): Promise<boolean>;
 }
