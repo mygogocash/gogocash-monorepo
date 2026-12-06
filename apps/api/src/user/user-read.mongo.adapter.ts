@@ -495,7 +495,7 @@ export class MongoUserReadAdapter extends UserReadPort {
    * `_id`, lean, no time limit (the ingest set none).
    */
   async findConversionOwnerMarketById(
-    id: Types.ObjectId,
+    id: Types.ObjectId | string,
   ): Promise<UserMarketRow | null> {
     const row = await this.userModel.findById(id, { market: 1 }).lean().exec();
     return row as UserMarketRow | null;

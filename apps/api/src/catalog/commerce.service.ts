@@ -12,6 +12,7 @@ import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { randomInt } from 'node:crypto';
 import { Connection, Model, QueryFilter, Types } from 'mongoose';
 import { User } from 'src/user/schemas/user.schema';
+import { UserReadPort } from 'src/user/user-read.port';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import type { AdminActor } from 'src/admin/activity/admin-activity.actor';
 import {
@@ -39,7 +40,8 @@ import { CatalogProduct } from './schemas/catalog-product.schema';
 import { CommerceOrder } from './schemas/order.schema';
 import { InventoryReservation } from './schemas/inventory-reservation.schema';
 import { PaymentAttempt } from './schemas/payment-attempt.schema';
-import { ACTIVE_CART_INDEX } from './cart-active-index.migration';
+import { CatalogProductsPort } from './catalog-products.port';
+import { CommerceCartPort } from './commerce-cart.port';
 import { buildCheckoutRedirectUrls } from './commerce-checkout-urls';
 import {
   orderHistoryEntryForStatus,
@@ -63,55 +65,6 @@ type ReservationItem = {
   quantity: number;
 };
 
-/**
- * The cart's lines without the given product and variant, as a pipeline
- * expression. It keeps a line when `String(product_id)` or `variant_sku`
- * differs, the same test the service ran in memory before #6464.
- */
-function cartItemsExcept(productId: string, variantSku: string) {
-  return {
-    $filter: {
-      input: '$items',
-      as: 'line',
-      cond: {
-        $or: [
-          {
-            $ne: [{ $toString: '$$line.product_id' }, { $literal: productId }],
-          },
-          { $ne: ['$$line.variant_sku', { $literal: variantSku }] },
-        ],
-      },
-    },
-  };
-}
-
-/** The sum of `unit_amount * quantity` over the cart's lines, in line order. */
-const CART_SUBTOTAL = {
-  $reduce: {
-    input: '$items',
-    initialValue: 0,
-    in: {
-      $add: [
-        '$$value',
-        { $multiply: ['$$this.unit_amount', '$$this.quantity'] },
-      ],
-    },
-  },
-};
-
-/** A duplicate-key error raised by the one-active-cart index, and no other. */
-function isActiveCartDuplicate(error: unknown): boolean {
-  const duplicate = error as {
-    code?: unknown;
-    keyPattern?: Record<string, unknown>;
-  };
-  return (
-    duplicate?.code === 11000 &&
-    JSON.stringify(duplicate.keyPattern ?? null) ===
-      JSON.stringify(ACTIVE_CART_INDEX.key)
-  );
-}
-
 const ORDER_NUMBER_SUFFIX_LENGTH = 6;
 const ORDER_NUMBER_SUFFIX_SPACE = 36 ** ORDER_NUMBER_SUFFIX_LENGTH;
 
@@ -129,6 +82,11 @@ export class CommerceService {
     private readonly paymentAttemptModel: Model<PaymentAttempt>,
     @Inject(COMMERCE_PAYMENT_PROVIDER)
     private readonly paymentProvider: CommercePaymentProvider,
+    // #6464 Part K6: the member's cart, the product a cart line is put for,
+    // and the order owner's market go through the data-access layer.
+    private readonly carts: CommerceCartPort,
+    private readonly products: CatalogProductsPort,
+    @Optional() private readonly users?: UserReadPort,
     @Optional()
     @InjectModel(User.name)
     private readonly userModel?: Model<User>,
@@ -144,14 +102,12 @@ export class CommerceService {
     if (isEmptyCountryAssignment(access.countrySet)) {
       throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
     }
-    if (!this.userModel) {
+    if (!this.users) {
       throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
     }
-    const user = await this.userModel
-      .findById(userId)
-      .select('market')
-      .lean()
-      .exec();
+    // Sends `findById(userId, { market: 1 })`, lean: the same command as
+    // `findById(userId).select('market')`, and Mongoose casts the id as before.
+    const user = await this.users.findConversionOwnerMarketById(userId);
     const market = typeof user?.market === 'string' ? user.market : '';
     if (!market) {
       throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
@@ -164,10 +120,10 @@ export class CommerceService {
   }
 
   async upsertCartItem(userId: string, dto: UpsertCartItemDto) {
-    const product = await this.productModel
-      .findOne(this.publishedProductFilter({ _id: dto.product_id }))
-      .lean()
-      .exec();
+    const product = await this.products.findPublishedById({
+      now: new Date(),
+      id: requireObjectId(String(dto.product_id), 'product id'),
+    });
     if (!product) throw new NotFoundException('Product not found');
 
     const variant = product.variants?.find(
@@ -201,55 +157,16 @@ export class CommerceService {
       title: product.title,
       image_url: variant.image_url || product.images?.[0],
     };
-    // Cast the line the way the cart schema casts an update (trim, uppercase,
-    // numbers): the pipeline below is not cast by Mongoose.
-    const line = new this.cartModel({ items: [item] }).toObject().items[0];
-
-    // One atomic update on the current cart: drop this product and variant's
-    // line, append the new line, and total the result. A read-then-replace of
-    // the whole array lost a line when two adds arrived together (#6464).
-    return this.cartModel
-      .findByIdAndUpdate(
-        cart._id,
-        [
-          {
-            $set: {
-              items: {
-                $concatArrays: [
-                  cartItemsExcept(dto.product_id, dto.variant_sku),
-                  [{ $literal: line }],
-                ],
-              },
-            },
-          },
-          {
-            $set: {
-              currency: { $literal: line.currency },
-              subtotal_amount: CART_SUBTOTAL,
-            },
-          },
-        ],
-        { returnDocument: 'after', updatePipeline: true },
-      )
-      .lean()
-      .exec();
+    return this.carts.putLine(
+      cart._id,
+      { productId: dto.product_id, variantSku: dto.variant_sku },
+      item,
+    );
   }
 
   async removeCartItem(userId: string, productId: string, variantSku: string) {
     const cart = await this.getOrCreateActiveCart(userId);
-    // One atomic update on the current cart, so a line another request adds
-    // at the same moment is kept (#6464).
-    return this.cartModel
-      .findByIdAndUpdate(
-        cart._id,
-        [
-          { $set: { items: cartItemsExcept(productId, variantSku) } },
-          { $set: { subtotal_amount: CART_SUBTOTAL } },
-        ],
-        { returnDocument: 'after', updatePipeline: true },
-      )
-      .lean()
-      .exec();
+    return this.carts.removeLine(cart._id, { productId, variantSku });
   }
 
   async createCheckoutSession(
@@ -803,32 +720,8 @@ export class CommerceService {
     );
   }
 
-  private async getOrCreateActiveCart(userId: string) {
-    const existing = await this.findActiveCart(userId);
-    if (existing) return existing;
-    try {
-      return await this.cartModel.create({
-        user_id: userId,
-        items: [],
-        subtotal_amount: 0,
-        currency: 'THB',
-      });
-    } catch (error) {
-      // Two first reads for one member at the same moment both insert. The
-      // partial unique index on the active cart (cart-active-index.migration)
-      // refuses the second insert; that request returns the cart that won.
-      if (!isActiveCartDuplicate(error)) throw error;
-      const winner = await this.findActiveCart(userId);
-      if (!winner) throw error;
-      return winner;
-    }
-  }
-
-  private findActiveCart(userId: string) {
-    return this.cartModel
-      .findOne({ user_id: userId, status: 'active' })
-      .lean()
-      .exec();
+  private getOrCreateActiveCart(userId: string) {
+    return this.carts.findOrCreateActive(userId);
   }
 
   private async reserveInventory(

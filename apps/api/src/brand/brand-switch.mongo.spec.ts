@@ -22,6 +22,7 @@ import {
 } from 'src/admin/brand-grouping/brand-grouping.schema';
 import { MongoBrandReadAdapter } from './brand-read.mongo.adapter';
 import { MongoBrandWriteAdapter } from './brand-write.mongo.adapter';
+import { MongoBrandRoutesAdapter } from './brand-routes.mongo.adapter';
 
 /**
  * #3981 against a REAL Mongo: the unit spec fakes the store, so only this
@@ -110,6 +111,12 @@ suite('Brand switch on a real Mongo (#3981)', () => {
       ),
       // #6464 Part 5: the brand create and media writes, over the same model.
       new MongoBrandWriteAdapter(brandModel as never),
+      // #6464 Part 8: the route write path, over the same models.
+      new MongoBrandRoutesAdapter(
+        connection.model<BrandRoute>(BrandRoute.name) as never,
+        brandModel as never,
+        offerModel as never,
+      ),
     );
   });
 
