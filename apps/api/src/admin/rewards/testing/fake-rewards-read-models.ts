@@ -21,7 +21,8 @@ import { mongoFilterMatches } from 'src/test-support/mongo-filter-match';
  *   `$sort` (MongoDB's order across types, stable), `$skip`, `$limit` and
  *   `$count` (no row for no input, as on MongoDB);
  * - expressions: `$ifNull`, `$literal`, `$switch`, `$cond`, `$and`, `$in`,
- *   `$eq`, `$gt`, `$gte`, `$lt`, `$toLower`, `$toUpper`, `$trim`,
+ *   `$eq`, `$gt`, `$gte`, `$lt`, `$lte` (#8003: so a month bound made
+ *   inclusive is answered, not refused), `$toLower`, `$toUpper`, `$trim`,
  *   `$strLenCP`, `$convert` (to a double, a string or an id), `$multiply`,
  *   `$round`, `$trunc`, `$size`, `$setDifference` and `$regexMatch`. `$round`
  *   at six places is `toFixed(6)`, which gives MongoDB's answer for every
@@ -32,7 +33,13 @@ import { mongoFilterMatches } from 'src/test-support/mongo-filter-match';
  *   answers the first row the filter matches.
  *
  * Any other stage, operator or value throws, so a pipeline that grows one
- * fails loudly instead of being answered wrong. `down` makes every read
+ * fails loudly instead of being answered wrong. Four inputs are answered
+ * differently from MongoDB 8.3.7, silently (#8003 review N2, probed on a
+ * real server): `$trim` is JavaScript's `.trim()`, so `'giveaway\u0000'`
+ * keeps its NUL here (MongoDB trims it), while `'\u3000Giveaway'` and
+ * `'\uFEFFreward'` lose their first character here (MongoDB keeps it); and
+ * `$round` of `0.0078125` to six places is `0.007813` here (`toFixed`) but
+ * `0.007812` on MongoDB (half to even). No contract row holds such a value. `down` makes every read
  * reject (a store that is down). `msPerRow` makes an aggregate whose
  * `maxTimeMS` is shorter than the reward credits' scan fail with MongoDB's
  * code 50; without `maxTimeMS` it answers.
@@ -276,11 +283,13 @@ function operator(op: string, arg: unknown, doc: Row, vars: Vars): unknown {
     }
     case '$gt':
     case '$gte':
-    case '$lt': {
+    case '$lt':
+    case '$lte': {
       const [left, right] = args();
       const order = compareValues(left, right);
       if (op === '$gt') return order > 0;
       if (op === '$gte') return order >= 0;
+      if (op === '$lte') return order <= 0;
       return order < 0;
     }
     case '$toLower':

@@ -296,6 +296,100 @@ const HISTORY_PAYOUTS: Row[] = [
   },
 ];
 
+/**
+ * #8003 M1: a scheduled payout one millisecond before and one after the
+ * range case's ends, each matching every other condition of that case.
+ */
+const S_BEFORE = id('e5');
+const S_AFTER = id('e6');
+const PAYOUTS_OUTSIDE_THE_RANGE: Row[] = [
+  {
+    _id: S_BEFORE,
+    user_id: TH_MEMBER,
+    status: 'scheduled',
+    amount_minor: 400,
+    currency: 'THB',
+    reason: 'Early',
+    admin_id: ADMIN_A,
+    admin_name: 'Alice',
+    reward_kind: 'prize',
+    pay_at: at('2026-10-24T23:59:59.999Z'),
+  },
+  {
+    _id: S_AFTER,
+    user_id: TH_MEMBER,
+    status: 'scheduled',
+    amount_minor: 600,
+    currency: 'THB',
+    reason: 'Late',
+    admin_id: ADMIN_A,
+    admin_name: 'Alice',
+    reward_kind: 'prize',
+    pay_at: at('2026-11-01T00:00:00.001Z'),
+  },
+];
+
+/**
+ * #8003 M2: one payout that was not given and one that failed, so the `all`
+ * list and each single status read a row kept through that status alone.
+ */
+const S_NOT_GIVEN = id('e7');
+const S_FAILED = id('e8');
+const NOT_GIVEN_PAYOUT: Row = {
+  _id: S_NOT_GIVEN,
+  user_id: VN_MEMBER,
+  status: 'not_given',
+  not_given_code: 'account_closed',
+  amount_minor: 250,
+  currency: 'THB',
+  reason: 'Closed before pay',
+  reference: 'REF-3',
+  admin_id: ADMIN_A,
+  admin_name: 'Alice',
+  reward_kind: 'giveaway',
+  pay_at: at('2026-10-03T00:00:00.000Z'),
+  settled_at: at('2026-10-03T00:05:00.000Z'),
+};
+const FAILED_PAYOUT: Row = {
+  _id: S_FAILED,
+  user_id: TH_MEMBER,
+  status: 'failed',
+  amount_minor: 900,
+  currency: 'THB',
+  reason: 'Store down',
+  admin_id: ADMIN_B,
+  admin_name: 'Bob',
+  reward_kind: 'prize',
+  pay_at: at('2026-09-15T00:00:00.000Z'),
+  settled_at: at('2026-09-15T00:05:00.000Z'),
+};
+
+/**
+ * #8003 L2: a reward credit a later payout paid, which carries the payout's
+ * id, its pay_at and whether it paid late. The oldest record of the list.
+ */
+const W7 = id('c7');
+const PAID_LATER_CREDIT: Row = {
+  _id: W7,
+  user_id: TH_MEMBER,
+  type: 'credit',
+  amount: 50,
+  currency: 'THB',
+  reason: 'Paid later',
+  reference: 'REF-7',
+  admin_id: ADMIN_A,
+  admin_name: 'Alice',
+  reward_kind: 'giveaway',
+  scheduled_id: id('e9'),
+  pay_at: at('2026-05-01T00:00:00.000Z'),
+  late: true,
+  createdAt: at('2026-05-01T00:07:00.000Z'),
+};
+
+/** #8003 M3: two admins whose only rewards went outside every market row. */
+const ADMIN_F = 'b'.repeat(23) + '7';
+const ADMIN_G = 'b'.repeat(23) + '8';
+
 // ---- The summary fixture: 15 October 2026 in Bangkok ----
 
 const SUMMARY_NOW = at('2026-10-15T05:00:00.000Z');
@@ -318,6 +412,16 @@ const SUMMARY_ADJUSTMENTS: Row[] = [
     currency: 'thb',
     reason: ' Giveaway ',
     createdAt: at('2026-03-01T00:00:00.000Z'),
+  },
+  // #8003 M4: no stored type and a reason of ' Reward ' (trimmed, in any
+  // case) is the old Reward preset, a prize. This month, 12.34 THB.
+  {
+    user_id: TH_MEMBER,
+    type: 'credit',
+    amount: 12.34,
+    currency: 'THB',
+    reason: ' Reward ',
+    createdAt: at('2026-10-11T00:00:00.000Z'),
   },
   // No currency is USD.
   {
@@ -546,7 +650,7 @@ export function describeRewardsReadPortContract(
         expect(sortedFacet(facet)).toEqual({
           kinds: [
             kind('THB', 'giveaway', [1, 700, 2, 5750]),
-            kind('THB', 'prize', [3, 14300, 3, 14300]),
+            kind('THB', 'prize', [4, 15534, 4, 15534]),
             kind('THB', 'untyped', [0, 0, 1, 1500]),
             kind('USD', 'compensation', [1, 2000, 1, 2000]),
           ],
@@ -564,7 +668,7 @@ export function describeRewardsReadPortContract(
         ).toEqual({
           kinds: [
             kind('THB', 'giveaway', [1, 700, 2, 5750]),
-            kind('THB', 'prize', [3, 14300, 3, 14300]),
+            kind('THB', 'prize', [4, 15534, 4, 15534]),
           ],
           members: [{ currency: 'THB', month: 3, year: 3 }],
         });
@@ -587,6 +691,69 @@ export function describeRewardsReadPortContract(
         expect(
           sortedFacet(await harness.port().rewardsSummary(PERIODS, HQ)),
         ).toEqual({ kinds: [], members: [] });
+      });
+
+      it('counts a row at the year start and the month start in their periods, and a row at the next month start in the year only, in a credit and in a conversion', async () => {
+        // #8003 L4: one row on each bound and one a millisecond inside the
+        // month's end, each in its own currency so each lands apart.
+        const before = (date: Date) => new Date(date.getTime() - 1);
+        const bounds: Array<[string, Date]> = [
+          ['YS', PERIODS.yearStart],
+          ['MB', before(PERIODS.monthStart)],
+          ['MS', PERIODS.monthStart],
+          ['NB', before(PERIODS.nextMonthStart)],
+          ['NM', PERIODS.nextMonthStart],
+        ];
+        await harness.store('users', ...MEMBERS);
+        await harness.store(
+          'walletAdjustments',
+          ...bounds.map(([code, when]) => ({
+            user_id: TH_MEMBER,
+            type: 'credit',
+            amount: 1,
+            currency: `W${code}`,
+            reward_kind: 'prize',
+            createdAt: when,
+          })),
+        );
+        await harness.store(
+          'conversions',
+          ...bounds.map(([code, when]) => ({
+            user_id: TH_MEMBER,
+            offer_name: 'reward_conversion_quest',
+            payout: 1,
+            currency: `C${code}`,
+            adv_sub3: 'quest-bound',
+            conversion_status: 'approved',
+            datetime_conversion: when,
+          })),
+        );
+        const inYear = [0, 0, 1, 100];
+        const inMonth = [1, 100, 1, 100];
+        const figures: Record<string, number[]> = {
+          MB: inYear,
+          MS: inMonth,
+          NB: inMonth,
+          NM: inYear,
+          YS: inYear,
+        };
+        const codes = Object.keys(figures);
+        expect(
+          sortedFacet(await harness.port().rewardsSummary(PERIODS, HQ)),
+        ).toEqual({
+          kinds: ['C', 'W'].flatMap((prefix) =>
+            codes.map((code) =>
+              kind(`${prefix}${code}`, 'prize', figures[code]),
+            ),
+          ),
+          members: ['C', 'W'].flatMap((prefix) =>
+            codes.map((code) => ({
+              currency: `${prefix}${code}`,
+              month: figures[code][0],
+              year: 1,
+            })),
+          ),
+        });
       });
 
       it('cuts each 2-decimal money vector to its minor units before adding it, in a credit and in a conversion (D11)', async () => {
@@ -737,6 +904,7 @@ export function describeRewardsReadPortContract(
     describe('rewardHistoryPage', () => {
       it('answers the reward credits and reward conversions, newest first, each with the fields the list shows and its member', async () => {
         await storeHistory();
+        await harness.store('walletAdjustments', PAID_LATER_CREDIT);
         const result = await page({});
         expectPlainRow(result.rows);
         expect(sourceIds(result.rows)).toEqual([
@@ -746,9 +914,28 @@ export function describeRewardsReadPortContract(
           W(W5),
           C(C2),
           C(C5),
+          W(W7),
         ]);
-        expect(result.total).toBe(6);
-        const [w1, c1, w2, , c2] = result.rows;
+        expect(result.total).toBe(7);
+        const [w1, c1, w2, , c2, , w7] = result.rows;
+        // #8003 L2: a credit a later payout paid also shows the payout's id,
+        // its pay_at and whether it paid late.
+        expect(w7).toEqual({
+          _id: W7,
+          user_id: TH_MEMBER,
+          amount: 50,
+          currency: 'THB',
+          reason: 'Paid later',
+          reference: 'REF-7',
+          given_by: 'Alice',
+          scheduled_id: id('e9'),
+          pay_at: at('2026-05-01T00:00:00.000Z'),
+          late: true,
+          given_at: at('2026-05-01T00:07:00.000Z'),
+          source: 'wallet_adjustment',
+          reward_kind: 'giveaway',
+          member: memberRow(TH_MEMBER),
+        });
         expect(w1).toEqual({
           _id: W1,
           user_id: TH_MEMBER,
@@ -866,6 +1053,9 @@ export function describeRewardsReadPortContract(
           range: { to: at('2026-08-01T00:00:00.000Z') },
         });
         expect(sourceIds(to.rows)).toEqual([C(C2), C(C5)]);
+        // #8003 M1: a scheduled payout on each side of the range, so a
+        // payout read that drops pay_at answers both.
+        await harness.store('scheduledRewards', ...PAYOUTS_OUTSIDE_THE_RANGE);
         const scheduled = await page({
           status: 'scheduled',
           range: {
@@ -874,6 +1064,27 @@ export function describeRewardsReadPortContract(
           },
         });
         expect(sourceIds(scheduled.rows)).toEqual([S(S4), S(S1)]);
+        expect(scheduled.total).toBe(2);
+        const scheduledFrom = await page({
+          status: 'scheduled',
+          range: { from: at('2026-10-25T00:00:00.000Z') },
+        });
+        expect(sourceIds(scheduledFrom.rows)).toEqual([
+          S(S4),
+          S(S1),
+          S(S_AFTER),
+        ]);
+        expect(scheduledFrom.total).toBe(3);
+        const scheduledTo = await page({
+          status: 'scheduled',
+          range: { to: at('2026-11-01T00:00:00.000Z') },
+        });
+        expect(sourceIds(scheduledTo.rows)).toEqual([
+          S(S_BEFORE),
+          S(S4),
+          S(S1),
+        ]);
+        expect(scheduledTo.total).toBe(3);
       });
 
       it('reads one type: the stored type, else the old Giveaway or Reward preset, and a quest-linked conversion is a prize', async () => {
@@ -894,6 +1105,13 @@ export function describeRewardsReadPortContract(
 
       it('reads the later payouts in one state, the next payout first, each with the fields the list shows', async () => {
         await storeHistory();
+        // #8003 M2: a payout that was not given and one that failed, each
+        // also a decoy for the other statuses.
+        await harness.store(
+          'scheduledRewards',
+          NOT_GIVEN_PAYOUT,
+          FAILED_PAYOUT,
+        );
         const scheduled = await page({ status: 'scheduled' });
         expect(sourceIds(scheduled.rows)).toEqual([S(S4), S(S1)]);
         expect(scheduled.total).toBe(2);
@@ -935,14 +1153,59 @@ export function describeRewardsReadPortContract(
             member: memberRow(VN_MEMBER),
           },
         ]);
+        await expect(page({ status: 'not_given' })).resolves.toEqual({
+          rows: [
+            {
+              _id: S_NOT_GIVEN,
+              user_id: VN_MEMBER,
+              amount_minor: 250,
+              currency: 'THB',
+              reason: 'Closed before pay',
+              reference: 'REF-3',
+              admin_name: 'Alice',
+              given_at: null,
+              source: 'scheduled_reward',
+              reward_kind: 'giveaway',
+              status: 'not_given',
+              pay_at: at('2026-10-03T00:00:00.000Z'),
+              not_given_code: 'account_closed',
+              row_time: at('2026-10-03T00:00:00.000Z'),
+              member: memberRow(VN_MEMBER),
+            },
+          ],
+          total: 1,
+        });
         await expect(page({ status: 'failed' })).resolves.toEqual({
-          rows: [],
-          total: 0,
+          rows: [
+            {
+              _id: S_FAILED,
+              user_id: TH_MEMBER,
+              amount_minor: 900,
+              currency: 'THB',
+              reason: 'Store down',
+              reference: null,
+              admin_name: 'Bob',
+              given_at: null,
+              source: 'scheduled_reward',
+              reward_kind: 'prize',
+              status: 'failed',
+              pay_at: at('2026-09-15T00:00:00.000Z'),
+              row_time: at('2026-09-15T00:00:00.000Z'),
+              member: memberRow(TH_MEMBER),
+            },
+          ],
+          total: 1,
         });
       });
 
       it('reads every record and every unpaid payout for all, newest first by the record time else pay_at', async () => {
         await storeHistory();
+        // #8003 M2: every unpaid state has a row kept through it alone.
+        await harness.store(
+          'scheduledRewards',
+          NOT_GIVEN_PAYOUT,
+          FAILED_PAYOUT,
+        );
         const all = await page({ status: 'all' });
         expect(sourceIds(all.rows)).toEqual([
           S(S1),
@@ -951,11 +1214,122 @@ export function describeRewardsReadPortContract(
           W(W1),
           C(C1),
           W(W2),
+          S(S_NOT_GIVEN),
+          S(S_FAILED),
           W(W5),
           C(C2),
           C(C5),
         ]);
-        expect(all.total).toBe(9);
+        expect(all.total).toBe(11);
+        expect(
+          all.rows
+            .filter((row) => row.source === 'scheduled_reward')
+            .map((row) => [row.status, row.not_given_code]),
+        ).toEqual([
+          ['scheduled', undefined],
+          ['scheduled', undefined],
+          ['cancelled', undefined],
+          ['not_given', 'account_closed'],
+          ['failed', undefined],
+        ]);
+      });
+
+      // #8003 L1: each order's id tie-break, with two tied pairs stored in
+      // opposite orders, so neither the order stored nor its reverse is the
+      // answer without the tie-break.
+      const tiedCredit = (rowId: Types.ObjectId, when: string): Row => ({
+        _id: rowId,
+        user_id: TH_MEMBER,
+        type: 'credit',
+        amount: 1,
+        currency: 'THB',
+        reward_kind: 'prize',
+        createdAt: at(when),
+      });
+      const tiedPayout = (
+        rowId: Types.ObjectId,
+        status: string,
+        when: string,
+      ): Row => ({
+        _id: rowId,
+        user_id: TH_MEMBER,
+        status,
+        amount_minor: 100,
+        currency: 'THB',
+        admin_id: ADMIN_A,
+        admin_name: 'Alice',
+        reward_kind: 'prize',
+        pay_at: at(when),
+      });
+
+      it('breaks a tie of given_at by id, highest first, across a credit and a conversion', async () => {
+        await harness.store('users', ...MEMBERS);
+        // Pair 1: the credit (lower id) is read before the conversion.
+        // Pair 2: two credits, the higher id stored first.
+        await harness.store(
+          'walletAdjustments',
+          tiedCredit(id('1a1'), '2026-10-10T05:00:00.000Z'),
+          tiedCredit(id('1a4'), '2026-10-09T05:00:00.000Z'),
+          tiedCredit(id('1a3'), '2026-10-09T05:00:00.000Z'),
+        );
+        await harness.store('conversions', {
+          _id: id('1a2'),
+          user_id: TH_MEMBER,
+          offer_name: 'reward_conversion_quest',
+          payout: 1,
+          conversion_status: 'approved',
+          datetime_conversion: at('2026-10-10T05:00:00.000Z'),
+        });
+        const given = await page({});
+        expect(sourceIds(given.rows)).toEqual([
+          C(id('1a2')),
+          W(id('1a1')),
+          W(id('1a4')),
+          W(id('1a3')),
+        ]);
+      });
+
+      it('breaks a tie of pay_at by id, lowest first, for scheduled payouts', async () => {
+        await harness.store('users', ...MEMBERS);
+        await harness.store(
+          'scheduledRewards',
+          tiedPayout(id('1b2'), 'scheduled', '2026-11-05T00:00:00.000Z'),
+          tiedPayout(id('1b1'), 'scheduled', '2026-11-05T00:00:00.000Z'),
+          tiedPayout(id('1b3'), 'scheduled', '2026-11-06T00:00:00.000Z'),
+          tiedPayout(id('1b4'), 'scheduled', '2026-11-06T00:00:00.000Z'),
+        );
+        const scheduled = await page({ status: 'scheduled' });
+        expect(sourceIds(scheduled.rows)).toEqual([
+          S(id('1b1')),
+          S(id('1b2')),
+          S(id('1b3')),
+          S(id('1b4')),
+        ]);
+      });
+
+      it("breaks a tie of the row's time by id, highest first, for every other status, across a record and a payout", async () => {
+        await harness.store('users', ...MEMBERS);
+        // Pair 1: the credit (lower id) is read before the payout.
+        // Pair 2: two cancelled payouts, the higher id stored first.
+        await harness.store(
+          'walletAdjustments',
+          tiedCredit(id('1c1'), '2026-10-20T00:00:00.000Z'),
+        );
+        await harness.store(
+          'scheduledRewards',
+          tiedPayout(id('1c2'), 'scheduled', '2026-10-20T00:00:00.000Z'),
+          tiedPayout(id('1c4'), 'cancelled', '2026-10-19T00:00:00.000Z'),
+          tiedPayout(id('1c3'), 'cancelled', '2026-10-19T00:00:00.000Z'),
+        );
+        const all = await page({ status: 'all' });
+        expect(sourceIds(all.rows)).toEqual([
+          S(id('1c2')),
+          W(id('1c1')),
+          S(id('1c4')),
+          S(id('1c3')),
+        ]);
+        const cancelled = await page({ status: 'cancelled' });
+        expect(sourceIds(cancelled.rows)).toEqual([S(id('1c4')), S(id('1c3'))]);
       });
 
       it("reads members of the admin's markets only: the home market also matches a member with no market or no member row", async () => {
@@ -1054,6 +1428,113 @@ export function describeRewardsReadPortContract(
         await harness.store('userAdmins', ...ADMINS);
         await harness.store('walletAdjustments', HISTORY_ADJUSTMENTS[1]);
         await expect(harness.port().rewardGivers(TH)).resolves.toEqual([]);
+        // #8003 M3: the home market also answers an admin whose only reward
+        // went to a member with no market (a credit), and one whose only
+        // reward names a member id with no member row (a conversion).
+        await harness.reset();
+        await harness.store('users', ...MEMBERS);
+        await harness.store(
+          'userAdmins',
+          ...ADMINS,
+          { _id: new Types.ObjectId(ADMIN_F), username: 'fern' },
+          { _id: new Types.ObjectId(ADMIN_G), username: 'gus' },
+        );
+        await harness.store('walletAdjustments', HISTORY_ADJUSTMENTS[1], {
+          user_id: BARE_MEMBER,
+          type: 'credit',
+          amount: 4,
+          currency: 'THB',
+          admin_id: ADMIN_F,
+          admin_name: 'Fern',
+          createdAt: at('2026-10-10T00:00:00.000Z'),
+        });
+        await harness.store('conversions', {
+          user_id: GONE_MEMBER,
+          offer_name: 'reward_conversion_quest',
+          payout: 3,
+          conversion_status: 'approved',
+          reward_idempotency_actor_id: ADMIN_G,
+          datetime_conversion: at('2026-10-10T00:00:00.000Z'),
+        });
+        await expect(harness.port().rewardGivers(TH)).resolves.toEqual([
+          { id: ADMIN_F, username: 'fern' },
+          { id: ADMIN_G, username: 'gus' },
+        ]);
+        await expect(harness.port().rewardGivers(VN)).resolves.toEqual([
+          { id: ADMIN_B, username: 'bob' },
+        ]);
+      });
+
+      it('sorts by username, then by id lowest first, when two admins share a username', async () => {
+        // #8003 L1: the username order differs from the id order, and each
+        // tied pair's rewards are stored in opposite orders.
+        const zoe1 = 'c'.repeat(23) + '1';
+        const zoe2 = 'c'.repeat(23) + '2';
+        const amy1 = 'c'.repeat(23) + '3';
+        const amy2 = 'c'.repeat(23) + '4';
+        await harness.store('users', ...MEMBERS);
+        await harness.store(
+          'userAdmins',
+          ...[zoe1, zoe2].map((adminId) => ({
+            _id: new Types.ObjectId(adminId),
+            username: 'zoe',
+          })),
+          ...[amy1, amy2].map((adminId) => ({
+            _id: new Types.ObjectId(adminId),
+            username: 'amy',
+          })),
+        );
+        await harness.store(
+          'walletAdjustments',
+          ...[zoe2, zoe1, amy1, amy2].map((adminId) => ({
+            user_id: TH_MEMBER,
+            type: 'credit',
+            amount: 1,
+            admin_id: adminId,
+            createdAt: at('2026-10-10T00:00:00.000Z'),
+          })),
+        );
+        await expect(harness.port().rewardGivers(HQ)).resolves.toEqual([
+          { id: amy1, username: 'amy' },
+          { id: amy2, username: 'amy' },
+          { id: zoe1, username: 'zoe' },
+          { id: zoe2, username: 'zoe' },
+        ]);
+      });
+
+      it('answers at most 200 admins, the first 200 by username', async () => {
+        // #8003 L3: 201 admins who each gave one reward; the username order
+        // is the reverse of the id order, so the one left out is the lowest id.
+        const admins = Array.from({ length: 201 }, (_, index) => ({
+          id: 'dd' + index.toString(16).padStart(22, '0'),
+          username: `giver-${String(200 - index).padStart(3, '0')}`,
+        }));
+        await harness.store('users', ...MEMBERS);
+        await harness.store(
+          'userAdmins',
+          ...admins.map((admin) => ({
+            _id: new Types.ObjectId(admin.id),
+            username: admin.username,
+          })),
+        );
+        await harness.store(
+          'walletAdjustments',
+          ...admins.map((admin) => ({
+            user_id: TH_MEMBER,
+            type: 'credit',
+            amount: 1,
+            admin_id: admin.id,
+            createdAt: at('2026-10-10T00:00:00.000Z'),
+          })),
+        );
+        const givers = await harness.port().rewardGivers(HQ);
+        expect(givers).toHaveLength(200);
+        expect(givers).toEqual(
+          admins
+            .slice(1)
+            .reverse()
+            .map((admin) => ({ id: admin.id, username: admin.username })),
+        );
       });
 
       it('answers an admin twice when the stored ids differ only in case, once per spelling, with the id in lower case', async () => {
