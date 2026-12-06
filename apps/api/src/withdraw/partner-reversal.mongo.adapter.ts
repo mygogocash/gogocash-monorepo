@@ -112,7 +112,8 @@ function markerOutcome(write: { matchedCount?: number }): MarkerWriteOutcome {
  * Without a token every call goes with no options at all, as main's does
  * without a session. With one, the session is the token's
  * (`mongoSessionOf`). Outside a run only main's code 11000 on the create is
- * a racing writer's line (`'existed'`). Inside a run a duplicate key spoils
+ * a racing writer's line (`'existed'`) when the owner and key line is then
+ * found, and any other duplicate rethrows. Inside a run a duplicate key spoils
  * the token (`duplicateIn`, #6557), so the caller's transaction ends even if
  * it swallows the error; every other failure leaves as the store threw it.
  * The line, fee and member models are optional, as the helper's are.
@@ -288,7 +289,15 @@ export class MongoPartnerReversalAdapter extends PartnerReversalPort {
       return 'created';
     } catch (error) {
       if ((error as { code?: unknown } | null)?.code === DUPLICATE_KEY_ERROR) {
-        return 'existed';
+        // 'existed' only when the owner and key line is there: a duplicate on
+        // another index (a document carrying another line's `_id`) leaves the
+        // key unwritten, so it leaves as the store threw it.
+        const rival = await findOneIn(
+          lines,
+          { user_id: userId, idempotency_key: key },
+          null,
+        ).lean();
+        if (rival) return 'existed';
       }
       throw error;
     }

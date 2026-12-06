@@ -15,7 +15,8 @@ import {
  * - Matching and the unique fence are `FakeCollection`'s
  *   (`ads/testing/fake-ads-store.ts`), which compares values as MongoDB
  *   does and never casts: an ObjectId matches only an equal ObjectId.
- * - The line store keeps the schema's partial unique key on `user_id` and
+ * - Every collection keeps MongoDB's unique `_id`; the line store also keeps
+ *   the schema's partial unique key on `user_id` and
  *   `idempotency_key` and answers a second line with the store's own
  *   `E11000` error (code 11000). `create` validates and casts the document
  *   through the real WalletAdjustment schema on an unconnected Mongoose,
@@ -75,15 +76,20 @@ function emptyCollection(
 ): FakeCollection {
   return new FakeCollection(
     kind,
-    kind === 'walletAdjustments'
-      ? [
-          {
-            name: 'uniq_wallet_adjustment_user_command',
-            fields: ['user_id', 'idempotency_key'],
-            partial: (doc: Doc) => nonEmptyString(doc.idempotency_key),
-          },
-        ]
-      : [],
+    [
+      // MongoDB's own unique index on `_id`, on every collection: a row with
+      // another row's `_id` is refused with code 11000, as the real store does.
+      { name: '_id_', fields: ['_id'] },
+      ...(kind === 'walletAdjustments'
+        ? [
+            {
+              name: 'uniq_wallet_adjustment_user_command',
+              fields: ['user_id', 'idempotency_key'],
+              partial: (doc: Doc) => nonEmptyString(doc.idempotency_key),
+            },
+          ]
+        : []),
+    ],
     clock,
   );
 }

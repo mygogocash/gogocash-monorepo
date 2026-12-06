@@ -880,6 +880,31 @@ export function describePartnerReversalPortContract(
         await expect(linesOf()).resolves.toEqual([rival]);
       });
 
+      it("rejects a document whose _id is another line's with the duplicate-key error, never existed, when no line has its key, and stores nothing", async () => {
+        // The line holding the _id belongs to the same member under another
+        // key, so the owner and key of the document are free: the create then
+        // meets the _id index, not the owner and key one.
+        const holder = storedLine('6405b3400000000000000e05', {
+          idempotency_key: OTHER_KEY,
+          amount: 5,
+        });
+        await h.store('walletAdjustments', holder);
+        const failure = await failureOf(() =>
+          port.createLineOnce(
+            null,
+            MEMBER,
+            KEY,
+            lineDoc({ _id: holder._id, amount: 99 }),
+          ),
+        );
+        // A port that answers 'existed' here resolves, so `failureOf` answers
+        // ANSWERED and this fails.
+        expect(failure).toBeInstanceOf(Error);
+        expect((failure as { code?: unknown }).code).toBe(11000);
+        await expect(linesOf()).resolves.toEqual([holder]);
+        await expect(port.findLine(null, [MEMBER], KEY)).resolves.toBeNull();
+      });
+
       it('stores one line when two calls write the same key at once', async () => {
         const outcomes = await Promise.all([
           port.createLineOnce(null, MEMBER, KEY, lineDoc()),

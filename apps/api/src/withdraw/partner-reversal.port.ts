@@ -41,7 +41,9 @@ export type MarkerWriteOutcome = 'changed' | 'unchanged';
  * A store failure rejects, never answers null, an empty index or
  * `'unchanged'`. The only failure turned into an answer is the one main turns
  * into an answer: outside a transaction a duplicate key on `createLineOnce`
- * is a racing writer's line (`'existed'`). Inside one, a duplicate key ends
+ * is a racing writer's line (`'existed'`) when the owner and key line is then
+ * found; a duplicate on another index (the document's `_id` is another line's)
+ * rejects as the store threw it. Inside one, a duplicate key ends
  * the caller's transaction as `DuplicateKeyError` and spoils the token
  * (#6557).
  */
@@ -130,7 +132,10 @@ export abstract class PartnerReversalPort {
    * key.
    * `'existed'` when a line with that key is already on `userId` (read
    * first), otherwise the line is created and the answer is `'created'`.
-   * Outside a transaction a racing writer's duplicate key answers `'existed'`; inside one it rejects with
+   * Outside a transaction a racing writer's duplicate key answers `'existed'`
+   * once a read finds the line with that key on `userId`; a duplicate key with
+   * no such line (the document's `_id` is another line's) rejects as the store
+   * threw it, writing nothing. Inside one a duplicate key rejects with
    * `DuplicateKeyError` and spoils the token. Any other failure rejects as
    * the store threw it. Rejects, sending nothing, when the port was built
    * without the line store.
