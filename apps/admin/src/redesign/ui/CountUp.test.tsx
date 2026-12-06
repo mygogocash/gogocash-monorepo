@@ -76,6 +76,22 @@ describe("CountUp", () => {
     expect(frames).toHaveLength(0);
   });
 
+  it("a figure that reloads through a dash is drawn at once, not counted again", () => {
+    const { container, rerender } = render(<CountUp value={10} />);
+    tick(0);
+    tick(5000);
+    rerender(<CountUp value="—" />);
+    rerender(<CountUp value={12} />);
+    expect(container.innerHTML).toBe("12");
+    expect(frames).toHaveLength(0);
+  });
+
+  it("a frame that loads through a dash still counts its first figure", () => {
+    const { container, rerender } = render(<CountUp value="—" />);
+    rerender(<CountUp value={32} />);
+    expect(shownDigits(container)).toBe("0");
+  });
+
   it("a figure that changes mid-count lands on the new figure at once", () => {
     const { container, rerender } = render(<CountUp value={500} />);
     tick(0);
