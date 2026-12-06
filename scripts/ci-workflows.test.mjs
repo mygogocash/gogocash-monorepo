@@ -532,22 +532,41 @@ test('api runtime image ships no node-tar (dev only, 19 HIGH)', () => {
    * Since main 760cec5cb8 (2026-12-06) the gogocash-api candidate scan failed
    * on 19 HIGH (CVE-2026-140230 to CVE-2026-140252, fixed in 8.0.2) against
    * tar 7.5.22 in app/node_modules/tar. The root package-lock.json marks tar
-   * dev only; the wholesale node_modules copy carries it in. Nothing under
-   * apps/api/src, apps/api/scripts or packages requires it, so the runtime
-   * deletes it after the copy, the same surgical way it deletes happy-dom.
+   * dev only. Nothing under apps/api/src, apps/api/scripts or packages needs
+   * it. Prune it before copying node_modules into the runtime stage because
+   * Railway loses runtime-stage delete whiteouts (#3872).
    * The `(\s|$)` end keeps the match to tar itself, not tar-fs or tar-stream.
    */
-  const source = read('apps/api/Dockerfile');
-  const runtime = source.slice(source.lastIndexOf('\nFROM node:26.5.1-alpine'));
-  const copy = runtime.indexOf('\nCOPY --from=build /app/node_modules ./node_modules');
-  assert.notEqual(copy, -1, 'apps/api runtime must still copy the build stage node_modules');
-  const removal = runtime.match(/^RUN rm -rf[^\n]*\.\/node_modules\/tar(\s|$)[^\n]*$/m);
-  assert.ok(removal, 'apps/api runtime must delete node_modules/tar (dev only, 19 HIGH, CVE-2026-140230 to CVE-2026-140252)');
-  assert.ok(removal.index > copy, 'the tar removal must run after the node_modules copy, or the copy brings it back');
+  const source = read('apps/api/Dockerfile')
+    .split('\n')
+    .filter((line) => !/^\s*#/.test(line))
+    .join('\n')
+    .replace(/\\\n/g, ' ');
+  const stages = source.split(/(?=^FROM )/m).filter((stage) => stage.startsWith('FROM '));
+  const build = stages.find((stage) => /^FROM .+ AS build$/m.test(stage));
+  const runtime = stages.at(-1);
+  assert.ok(build && runtime !== build, 'the Dockerfile must have separate build and runtime stages');
   assert.match(
     runtime,
-    /rm -rf[^\n]*\.\/apps\/api\/node_modules\/tar(\s|$)/,
+    /^COPY --from=build \/app\/node_modules \.\/node_modules$/m,
+    'apps/api runtime must still copy the build stage node_modules',
+  );
+  const buildAt = build.search(/^RUN npm run build -w gogocash-api(\s|$)/m);
+  assert.ok(buildAt >= 0, 'the build stage must run the api build');
+  const removal = build.match(/^RUN rm -rf[^\n]*[ \t]\/app\/node_modules\/tar(?=(\s|$))[^\n]*$/m);
+  assert.ok(
+    removal && removal.index > buildAt,
+    'the build stage must delete /app/node_modules/tar after the api build (dev only, 19 HIGH, CVE-2026-140230 to CVE-2026-140252)',
+  );
+  assert.match(
+    removal[0],
+    /[ \t]\/app\/apps\/api\/node_modules\/tar(\s|$)/,
     'the nested apps/api copy must go too, not just the hoisted one',
+  );
+  assert.doesNotMatch(
+    runtime,
+    /\brm -rf[^\n]*\bnode_modules\/tar['"]?(\s|$)/,
+    'a runtime-stage tar delete is lost on Railway; delete in the build stage only',
   );
 });
 

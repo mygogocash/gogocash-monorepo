@@ -74,6 +74,12 @@ RUN npm run build -w gogocash-api \
 # that runs in this stage needs it.
 RUN rm -rf /app/node_modules/braces /app/apps/api/node_modules/braces
 
+# tar 7.5.22 is dev only and carries 19 HIGH findings (CVE-2026-140230 to
+# CVE-2026-140252). Nothing at runtime loads it. Delete it in the build stage
+# before node_modules is copied, because Railway loses runtime-stage whiteouts
+# (#3872).
+RUN rm -rf /app/node_modules/tar /app/apps/api/node_modules/tar
+
 # Stryker (mutation testing, `npm run mutation:changed`, #6454) leaves the tree
 # here too, in the build stage for the same reason as braces. It is a root
 # devDependency that never runs in this image, but the --include=dev install
@@ -188,8 +194,8 @@ RUN apk add --no-cache --upgrade libcrypto3 libssl3 libuuid=2.42.3-r1 musl=1.2.6
 # consume it. On a developer machine the npm form is unaffected.
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 
-# Carry over the build stage's fully-resolved workspace node_modules (hoisted
-# to the monorepo root). A production `npm ci --omit=dev` here with only
+# Carry over the build stage's workspace node_modules (hoisted to the monorepo
+# root), with tar already pruned. A production `npm ci --omit=dev` here with only
 # apps/api/package.json present — not the sibling workspaces (admin/app) the
 # root lockfile references — fails to install hoisted runtime deps like
 # @nestjs/config, crashing the container with MODULE_NOT_FOUND on boot.
@@ -224,15 +230,6 @@ RUN rm -rf ./node_modules/@typescript ./node_modules/typescript \
 # runtime package depends on it. Same surgical rule as TypeScript: delete the
 # one package that carries the finding, not every devDependency.
 RUN rm -rf ./node_modules/happy-dom ./apps/api/node_modules/happy-dom
-
-# Drop node-tar from the runtime too. The root package-lock.json marks tar dev
-# only (apps/admin's firebase-tools and the root's repomix pull it in), and the
-# wholesale copy above carries it in. Trivy reported 19 HIGH against tar 7.5.22
-# on this image (CVE-2026-140230 to CVE-2026-140252, fixed in 8.0.2), which
-# blocked the preview app repin. Nothing at run time requires it: no import
-# under apps/api/src, apps/api/scripts or packages, and `npm ls tar --omit=dev`
-# is empty. Same surgical rule as TypeScript and happy-dom.
-RUN rm -rf ./node_modules/tar ./apps/api/node_modules/tar
 
 # @react-email/render is hoisted to /app/node_modules and resolves `react` from
 # THERE — not from apps/api/node_modules. npm workspaces often nest react under
