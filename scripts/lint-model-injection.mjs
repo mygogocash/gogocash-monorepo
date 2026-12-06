@@ -614,6 +614,12 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // TransactionPort's run. Two named exceptions below hand the run's session
   // to the callers that still take one.
   'admin/member-merge/member-merge-write.ts',
+  // #6405 Part 15b: one file. The release of a refused reward key reads and
+  // writes its six models only through RewardKeyReleasePort, in
+  // TransactionPort's run. One named exception below hands the run's session
+  // to the activity event, which still takes one. The rest of admin/rewards
+  // waits for its own Parts.
+  'admin/rewards/reward-key-release.service.ts',
   // #6404 Part 7: the retained GoGoSpend erasure. The five Spend models are
   // injected only inside its adapter. No named exception.
   'user/spend-data-erasure.service.ts',
@@ -831,6 +837,13 @@ export const EXCEPTIONS = Object.freeze([
     call: 'mongoSessionOf(tx)',
     ticket: '#6402',
     why: "The merge writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the merge's transaction. The admin activity module moves behind the layer in #6402 Part 3.",
+  },
+  // #6405 Part 15b
+  {
+    file: 'admin/rewards/reward-key-release.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6402',
+    why: "A release writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the release's transaction. The admin activity module moves behind the layer in #6402 Part 3.",
   },
   // #6402 Part 39: the admin/brand-grouping folder is listed; each service
   // keeps its one sessionOf for the callers that still take a session.
