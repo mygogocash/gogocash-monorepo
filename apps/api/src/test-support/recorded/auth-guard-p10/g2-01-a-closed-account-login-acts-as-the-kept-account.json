@@ -1,0 +1,251 @@
+{
+  "call": {
+    "site": "G2",
+    "members": [
+      "F_CLOSED",
+      "F_CLOSED_HEX"
+    ]
+  },
+  "output": {
+    "F_CLOSED": {
+      "allowed": true,
+      "user": {
+        "sub": "639910000000000000000040",
+        "userId": "639910000000000000000040",
+        "firebaseId": "fixture-uid-closed"
+      }
+    },
+    "F_CLOSED_HEX": {
+      "allowed": true,
+      "user": {
+        "sub": "639910000000000000000040",
+        "userId": "639910000000000000000040",
+        "firebaseId": "fixture-uid-closed-hex"
+      }
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "find",
+          "body": {
+            "find": "users",
+            "filter": {
+              "$or": [
+                {
+                  "id_firebase": "fixture-uid-closed"
+                },
+                {
+                  "id_google": "fixture-uid-closed"
+                }
+              ]
+            },
+            "projection": {
+              "_id": {
+                "$numberInt": "1"
+              },
+              "id_firebase": {
+                "$numberInt": "1"
+              },
+              "id_google": {
+                "$numberInt": "1"
+              },
+              "id_facebook": {
+                "$numberInt": "1"
+              },
+              "id_password": {
+                "$numberInt": "1"
+              },
+              "retired_password_uids": {
+                "$numberInt": "1"
+              },
+              "disabled": {
+                "$numberInt": "1"
+              },
+              "sessions_revoked_at": {
+                "$numberInt": "1"
+              },
+              "verified_phone_e164": {
+                "$numberInt": "1"
+              },
+              "provider": {
+                "$numberInt": "1"
+              },
+              "merged_into_user_id": {
+                "$numberInt": "1"
+              }
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        },
+        {
+          "command": "find",
+          "body": {
+            "find": "users",
+            "filter": {
+              "_id": {
+                "$oid": "639910000000000000000040"
+              }
+            },
+            "projection": {
+              "_id": {
+                "$numberInt": "1"
+              },
+              "merged_into_user_id": {
+                "$numberInt": "1"
+              },
+              "disabled": {
+                "$numberInt": "1"
+              },
+              "anonymized_at": {
+                "$numberInt": "1"
+              },
+              "sessions_revoked_at": {
+                "$numberInt": "1"
+              },
+              "verified_phone_e164": {
+                "$numberInt": "1"
+              },
+              "id_firebase": {
+                "$numberInt": "1"
+              },
+              "id_password": {
+                "$numberInt": "1"
+              },
+              "id_google": {
+                "$numberInt": "1"
+              },
+              "id_facebook": {
+                "$numberInt": "1"
+              },
+              "provider": {
+                "$numberInt": "1"
+              },
+              "retired_password_uids": {
+                "$numberInt": "1"
+              }
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        },
+        {
+          "command": "find",
+          "body": {
+            "find": "users",
+            "filter": {
+              "$or": [
+                {
+                  "id_firebase": "fixture-uid-closed-hex"
+                },
+                {
+                  "id_google": "fixture-uid-closed-hex"
+                }
+              ]
+            },
+            "projection": {
+              "_id": {
+                "$numberInt": "1"
+              },
+              "id_firebase": {
+                "$numberInt": "1"
+              },
+              "id_google": {
+                "$numberInt": "1"
+              },
+              "id_facebook": {
+                "$numberInt": "1"
+              },
+              "id_password": {
+                "$numberInt": "1"
+              },
+              "retired_password_uids": {
+                "$numberInt": "1"
+              },
+              "disabled": {
+                "$numberInt": "1"
+              },
+              "sessions_revoked_at": {
+                "$numberInt": "1"
+              },
+              "verified_phone_e164": {
+                "$numberInt": "1"
+              },
+              "provider": {
+                "$numberInt": "1"
+              },
+              "merged_into_user_id": {
+                "$numberInt": "1"
+              }
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        },
+        {
+          "command": "find",
+          "body": {
+            "find": "users",
+            "filter": {
+              "_id": {
+                "$oid": "639910000000000000000040"
+              }
+            },
+            "projection": {
+              "_id": {
+                "$numberInt": "1"
+              },
+              "merged_into_user_id": {
+                "$numberInt": "1"
+              },
+              "disabled": {
+                "$numberInt": "1"
+              },
+              "anonymized_at": {
+                "$numberInt": "1"
+              },
+              "sessions_revoked_at": {
+                "$numberInt": "1"
+              },
+              "verified_phone_e164": {
+                "$numberInt": "1"
+              },
+              "id_firebase": {
+                "$numberInt": "1"
+              },
+              "id_password": {
+                "$numberInt": "1"
+              },
+              "id_google": {
+                "$numberInt": "1"
+              },
+              "id_facebook": {
+                "$numberInt": "1"
+              },
+              "provider": {
+                "$numberInt": "1"
+              },
+              "retired_password_uids": {
+                "$numberInt": "1"
+              }
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        }
+      ],
+      "rows": [],
+      "logs": []
+    }
+  }
+}

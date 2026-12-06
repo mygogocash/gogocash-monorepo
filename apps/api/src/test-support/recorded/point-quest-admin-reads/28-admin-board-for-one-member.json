@@ -1,0 +1,273 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/point/admin-quest/64030c000000000000000110/leaderboard?userId=64030c000000000000000202"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "786",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"312-KOpAnhw8RN3oOU6aQuV3wulmIVQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data_source": "quest_range",
+      "source_start_date": "2026-11-01",
+      "source_end_date": "2026-11-30",
+      "quest": {
+        "_id": "64030c000000000000000110",
+        "start_date": "2026-10-31T17:00:00.000Z",
+        "end_date": "2026-11-30T16:59:59.999Z",
+        "status": "open",
+        "reward_distribution_mode": "campaign_end",
+        "reward_distribution_delay_days": 0,
+        "reward_distribution_scheduled_at": null
+      },
+      "rewards": [
+        {
+          "rank": 1,
+          "reward": 1000,
+          "currency": "THB"
+        },
+        {
+          "rank": 2,
+          "reward": 500,
+          "currency": "THB"
+        }
+      ],
+      "data": [
+        {
+          "rank": 2,
+          "user_id": "64030c000000000000000202",
+          "username": "member.two",
+          "email": "member.two@gogocash.test",
+          "point": 25,
+          "extra_point_received": 0,
+          "extra_point_referral": 0,
+          "point_social_reward": 0,
+          "bonus_over_300_received": 0,
+          "reward": 500,
+          "currency": "THB",
+          "payout_status": "unpaid",
+          "payout_conversion_id": null,
+          "payout_conversion_number": null
+        }
+      ]
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "64030c000000000000000110"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "aggregate",
+        "collection": "points",
+        "pipeline": [
+          {
+            "$match": {
+              "idempotency_key": {
+                "$gte": "quest:64030c000000000000000110:task:",
+                "$lt": "quest:64030c000000000000000110:task:￿"
+              },
+              "type": {
+                "$in": [
+                  "add",
+                  "remove"
+                ]
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": "$user_id",
+              "point": {
+                "$sum": {
+                  "$cond": [
+                    {
+                      "$eq": [
+                        "$type",
+                        "add"
+                      ]
+                    },
+                    "$point",
+                    {
+                      "$cond": [
+                        {
+                          "$eq": [
+                            "$type",
+                            "remove"
+                          ]
+                        },
+                        {
+                          "$multiply": [
+                            "$point",
+                            -1
+                          ]
+                        },
+                        0
+                      ]
+                    }
+                  ]
+                }
+              },
+              "extra_point_referral": {
+                "$sum": {
+                  "$cond": [
+                    {
+                      "$gte": [
+                        {
+                          "$indexOfCP": [
+                            "$idempotency_key",
+                            ":referrer:"
+                          ]
+                        },
+                        0
+                      ]
+                    },
+                    {
+                      "$cond": [
+                        {
+                          "$eq": [
+                            "$type",
+                            "add"
+                          ]
+                        },
+                        "$point",
+                        {
+                          "$cond": [
+                            {
+                              "$eq": [
+                                "$type",
+                                "remove"
+                              ]
+                            },
+                            {
+                              "$multiply": [
+                                "$point",
+                                -1
+                              ]
+                            },
+                            0
+                          ]
+                        }
+                      ]
+                    },
+                    0
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "$match": {
+              "point": {
+                "$gt": 0
+              }
+            }
+          },
+          {
+            "$lookup": {
+              "from": "users",
+              "localField": "_id",
+              "foreignField": "_id",
+              "as": "user"
+            }
+          },
+          {
+            "$unwind": "$user"
+          },
+          {
+            "$project": {
+              "_id": "$_id",
+              "user_id": "$_id",
+              "username": "$user.username",
+              "email": "$user.email",
+              "point": 1,
+              "conversion": {
+                "$literal": []
+              },
+              "unique_merchants": {
+                "$literal": []
+              },
+              "extra_point_received": {
+                "$literal": 0
+              },
+              "extra_point_referral": 1,
+              "point_social_reward": {
+                "$literal": 0
+              },
+              "bonus_over_300_received": {
+                "$literal": 0
+              }
+            }
+          },
+          {
+            "$sort": [
+              [
+                "point",
+                -1
+              ],
+              [
+                "_id",
+                1
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "$or": [
+            {
+              "adv_sub3": "64030c000000000000000110"
+            },
+            {
+              "user_id": {
+                "$in": [
+                  {
+                    "$oid": "64030c000000000000000201"
+                  },
+                  {
+                    "$oid": "64030c000000000000000202"
+                  }
+                ]
+              }
+            }
+          ],
+          "offer_name": "reward_conversion_quest",
+          "quest_synthetic_reward": true,
+          "conversion_status": "approved"
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "rows": {},
+    "QuestProvisionalScoreReadService": [
+      [
+        "shouldServeProjection",
+        "64030c000000000000000110"
+      ],
+      [
+        "publicMetadata",
+        "64030c000000000000000110"
+      ]
+    ],
+    "warnings": [],
+    "errors": []
+  }
+}

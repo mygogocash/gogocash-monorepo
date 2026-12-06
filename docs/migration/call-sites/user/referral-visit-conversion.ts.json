@@ -1,7 +1,7 @@
 {
   "file": "user/referral-visit-conversion.ts",
   "module": "user",
-  "calls": 3,
+  "calls": 2,
   "inTransaction": 0,
   "moved": false,
   "locked": true,
@@ -13,11 +13,6 @@
     },
     {
       "model": "userModel",
-      "calls": 1,
-      "passingSession": 0
-    },
-    {
-      "model": "visitModel",
       "calls": 1,
       "passingSession": 0
     }

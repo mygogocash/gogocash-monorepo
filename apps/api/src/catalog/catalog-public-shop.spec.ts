@@ -1,3 +1,5 @@
+import { MongoBrandReadAdapter } from '../brand/brand-read.mongo.adapter';
+import { MongoBrandWriteAdapter } from '../brand/brand-write.mongo.adapter';
 import { MongoCatalogBannersAdapter } from './catalog-banners.mongo.adapter';
 import { MongoCatalogProductsAdapter } from './catalog-products.mongo.adapter';
 import { CatalogService } from './catalog.service';
@@ -35,8 +37,12 @@ function serviceWith(brands: unknown[]) {
   return new CatalogService(
     new MongoCatalogBannersAdapter(bannerModel as never),
     new MongoCatalogProductsAdapter(productModel as never),
-    productModel as never,
-    brandModel as never,
+    new MongoBrandReadAdapter(
+      brandModel as never,
+      undefined as never,
+      undefined as never,
+    ),
+    new MongoBrandWriteAdapter(brandModel as never),
   );
 }
 

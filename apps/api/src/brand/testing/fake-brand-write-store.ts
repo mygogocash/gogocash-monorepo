@@ -13,7 +13,8 @@ import { BrandSchema } from '../schemas/brand.schema';
  *   `create([doc], { session })`; `create(doc, options)` with one document
  *   is refused (Mongoose would read the options as a second document), and
  *   so is any option but `session`. `findByIdAndUpdate(id, { $set }, options)`
- *   with `returnDocument`, `runValidators` and `session` only.
+ *   with `returnDocument`, `runValidators` and `session` only, awaited (a
+ *   document) or with `.lean().exec()` (the row as stored, #6464 Part K5).
  *   `findById(id).read(preference).exec()`.
  * - **Documents as Mongoose builds them:** a create builds the document with
  *   the brand schema on a Mongoose that has no connection, so the schema's
@@ -25,7 +26,8 @@ import { BrandSchema } from '../schemas/brand.schema';
  *   stored row with the same model, which fills in each declared default the
  *   row lacks. The adapter gets documents, and calls `toObject()` on them.
  * - **The unique keys of `brands`:** `_id`; `brand_slug` and `shop_slug`,
- *   sparse (a row without the field is not indexed). A refused write throws
+ *   sparse (a row without the field is not indexed), on a create and on an
+ *   update. A refused write throws
  *   an error with code 11000, as MongoDB does, and stores nothing.
  * - **Sessions:** a transaction keeps its writes apart until it commits; a
  *   read outside it (and every `findById`, which takes no session) does not
@@ -191,39 +193,71 @@ export function fakeBrandWriteStores(): FakeBrandWriteStores {
       }
       return many ? documents : documents[0];
     },
-    async findByIdAndUpdate(id: unknown, update: Row, options: Row = {}) {
+    findByIdAndUpdate(id: unknown, update: Row, options: Row = {}) {
       calls.push({ method: 'findByIdAndUpdate', args: [id, update, options] });
-      for (const key of Object.keys(options)) {
-        if (!UPDATE_OPTIONS.has(key)) {
-          throw new Error(`the fake brand store does not take ${key}`);
+      let lean = false;
+      const run = async () => {
+        for (const key of Object.keys(options)) {
+          if (!UPDATE_OPTIONS.has(key)) {
+            throw new Error(`the fake brand store does not take ${key}`);
+          }
         }
-      }
-      for (const key of Object.keys(update)) {
-        if (key !== '$set') {
-          throw new Error(`the fake brand store does not take ${key}`);
+        for (const key of Object.keys(update)) {
+          if (key !== '$set') {
+            throw new Error(`the fake brand store does not take ${key}`);
+          }
         }
-      }
-      const set = (update.$set ?? {}) as Row;
-      const rows = view(options.session);
-      const wanted = castId(id);
-      const index = rows.findIndex((each) => same(each._id, wanted));
-      if (index < 0) return null;
-      const before = rows[index];
-      const document = LocalBrand.hydrate(cloneRow(before));
-      for (const [path, value] of Object.entries(set)) {
-        document.set(path, value);
-      }
-      if (options.runValidators === true) {
-        await document.validate(Object.keys(set));
-      }
-      const cast = document.toObject() as unknown as Row;
-      const after = cloneRow(before);
-      for (const path of Object.keys(set)) after[path] = cloneRow(cast)[path];
-      after.updatedAt = new Date();
-      rows[index] = after;
-      return LocalBrand.hydrate(
-        cloneRow(options.returnDocument === 'after' ? after : before),
-      );
+        const set = (update.$set ?? {}) as Row;
+        const rows = view(options.session);
+        const wanted = castId(id);
+        const index = rows.findIndex((each) => same(each._id, wanted));
+        if (index < 0) return null;
+        const before = rows[index];
+        const document = LocalBrand.hydrate(cloneRow(before));
+        for (const [path, value] of Object.entries(set)) {
+          document.set(path, value);
+        }
+        if (options.runValidators === true) {
+          await document.validate(Object.keys(set));
+        }
+        const cast = cloneRow(document.toObject() as unknown as Row);
+        const after = cloneRow(before);
+        // A path the schema does not declare is dropped from the update
+        // (strict mode), so it is not stored.
+        for (const path of Object.keys(set)) {
+          if (Object.prototype.hasOwnProperty.call(cast, path)) {
+            after[path] = cast[path];
+          }
+        }
+        after.updatedAt = new Date();
+        const broken = uniqueKeyBroken(
+          rows.filter((_, other) => other !== index),
+          after,
+        );
+        if (broken) throw broken;
+        rows[index] = after;
+        const answer = cloneRow(
+          options.returnDocument === 'after' ? after : before,
+        );
+        return lean ? answer : LocalBrand.hydrate(answer);
+      };
+      // Mongoose's lazy query: awaited, it answers a document; after
+      // `.lean()`, the row as stored (#6464 Part K5).
+      const query = {
+        lean() {
+          calls.push({ method: 'lean', args: [] });
+          lean = true;
+          return query;
+        },
+        exec: () => run(),
+        then<A, B>(
+          onFulfilled?: (value: unknown) => A | PromiseLike<A>,
+          onRejected?: (reason: unknown) => B | PromiseLike<B>,
+        ) {
+          return run().then(onFulfilled, onRejected);
+        },
+      };
+      return query;
     },
     findById(id: unknown) {
       calls.push({ method: 'findById', args: [id] });
@@ -269,8 +303,20 @@ export function brokenBrandWriteStores(): { brandModel: unknown } {
       async create() {
         throw down();
       },
-      async findByIdAndUpdate() {
-        throw down();
+      findByIdAndUpdate() {
+        const query = {
+          lean: () => query,
+          exec: async () => {
+            throw down();
+          },
+          then<A, B>(
+            onFulfilled?: (value: unknown) => A | PromiseLike<A>,
+            onRejected?: (reason: unknown) => B | PromiseLike<B>,
+          ) {
+            return query.exec().then(onFulfilled, onRejected);
+          },
+        };
+        return query;
       },
       findById() {
         const query = {

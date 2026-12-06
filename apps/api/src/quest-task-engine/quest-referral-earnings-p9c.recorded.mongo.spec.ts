@@ -20,6 +20,7 @@ import {
 import { createFailingView } from 'src/test-support/mongo-port-contract';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 
+import { MongoQuestReferralEarningsAdapter } from './quest-referral-earnings.mongo.adapter';
 import { QuestReferralEarningsService } from './quest-referral-earnings.service';
 import {
   QuestTaskProgress,
@@ -289,18 +290,14 @@ describeLocalMongo(
         progress.createIndexes(),
       ]);
       service = new QuestReferralEarningsService(
-        quests as never,
-        users as never,
-        progress as never,
+        new MongoQuestReferralEarningsAdapter(quests, users, progress),
         async () => {
           startLineReads += 1;
           return startLine;
         },
       );
       serviceWithoutLine = new QuestReferralEarningsService(
-        quests as never,
-        users as never,
-        progress as never,
+        new MongoQuestReferralEarningsAdapter(quests, users, progress),
       );
     });
 
@@ -1011,9 +1008,7 @@ describeLocalMongo(
         () => {
           process.env.REFERRAL_V2_ENABLED = 'true';
           return new QuestReferralEarningsService(
-            quests as never,
-            users as never,
-            progress as never,
+            new MongoQuestReferralEarningsAdapter(quests, users, progress),
             async () => {
               startLineReads += 1;
               throw new Error('start line store down');

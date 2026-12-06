@@ -1,0 +1,242 @@
+{
+  "call": {
+    "fn": "returnRelistedInvolve",
+    "feed": [
+      {
+        "offer_id": 7301
+      }
+    ]
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "enabled": true,
+      "candidates": 1,
+      "returned": [],
+      "wouldReturn": [],
+      "kept": [
+        {
+          "offerId": "65e700000000000000000301",
+          "why": "MEMBER_RATE_MISSING"
+        }
+      ],
+      "returnedUnreviewed": []
+    }
+  },
+  "effects": {
+    "logs": [
+      {
+        "level": "log",
+        "message": "Catalogue auto-return (involve, on): candidates=1 returned=0 returned_unreviewed=0 would_return=0 kept=1 (MEMBER_RATE_MISSING=1)"
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "offer_id": {
+                    "$in": [
+                      7301
+                    ]
+                  }
+                },
+                {
+                  "provider_offer_id": {
+                    "$in": [
+                      7301
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "partner_hidden_reason": {
+                "$in": [
+                  "partner_dropped",
+                  "link_paused",
+                  "mint_failures"
+                ]
+              }
+            },
+            {
+              "$or": [
+                {
+                  "consecutive_mint_failures": {
+                    "$lt": 10
+                  }
+                },
+                {
+                  "consecutive_mint_failures": null
+                },
+                {
+                  "mint_circuit_last_failure_at": {
+                    "$lte": {
+                      "$date": "2026-12-04T21:37:00.000Z"
+                    }
+                  }
+                }
+              ]
+            }
+          ],
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "cashback_allowed": {
+            "$ne": false
+          },
+          "partner_availability": "unavailable",
+          "tracking_link": {
+            "$type": "string"
+          }
+        },
+        "limit": 200,
+        "sort": {},
+        "projection": {
+          "_id": 1,
+          "source": 1,
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "tracking_link": 1,
+          "cashback_allowed": 1,
+          "commission_store": 1,
+          "product_type": 1,
+          "partner_hidden_reason": 1,
+          "partner_hidden_was_live": 1,
+          "consecutive_mint_failures": 1,
+          "mint_circuit_last_failure_at": 1
+        },
+        "sortKeys": [
+          [
+            "tracking_hop_probed_at",
+            1
+          ],
+          [
+            "_id",
+            1
+          ]
+        ],
+        "maxTimeMS": null
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "65e700000000000000000301"
+          }
+        },
+        "update": {
+          "$set": {
+            "tracking_hop_class": "merchant",
+            "tracking_hop_probed_at": {
+              "$date": "2026-12-05T03:37:00.000Z"
+            },
+            "tracking_hop_status": 302,
+            "tracking_hop_host": "www.shop.example",
+            "tracking_hop_error": null,
+            "tracking_hop_remap_previous_offer_id": null,
+            "tracking_hop_remap_next_offer_id": null,
+            "updatedAt": {
+              "$date": "2026-12-05T03:37:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      }
+    ],
+    "offerChanges": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "65e700000000000000000301"
+          },
+          "offer_id": 7301,
+          "merchant_id": 73010,
+          "offer_name": "Hidden 7301",
+          "merchant_domains": [],
+          "is_require_approval": 0,
+          "tracking_period_mode": "auto",
+          "flow_type": "three_step",
+          "marketplace_store_offer": false,
+          "countries_iso": [],
+          "commissions": [],
+          "special_commissions": [],
+          "tracking_link": "https://invl.me/aff_m?offer_id=7301",
+          "disabled": false,
+          "commission_store": null,
+          "extra_point": 1,
+          "product_type": [],
+          "upsize_start_date": null,
+          "upsize_end_date": null,
+          "upsize_start_time": null,
+          "upsize_end_time": null,
+          "upsize_special_commission": null,
+          "upsize_max_cap": null,
+          "source": "involve",
+          "partner_availability": "unavailable",
+          "partner_last_sync_state": "never",
+          "partner_hidden_reason": "partner_dropped",
+          "partner_hidden_at": {
+            "$date": "2026-11-20T00:00:00.000Z"
+          },
+          "partner_hidden_by_type": "system",
+          "partner_hidden_by_id": "catalogue-sync:involve",
+          "partner_hidden_by_label": "Involve catalogue sync",
+          "partner_hidden_was_live": true,
+          "cashback_allowed": true,
+          "affiliate_network_id": null,
+          "deeplink_store_id": null,
+          "status": "approved",
+          "is_global": false,
+          "is_platform": false,
+          "competitor_rates": [],
+          "createdAt": {
+            "$date": "2026-12-05T03:37:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-12-05T03:37:00.000Z"
+          },
+          "tracking_hop_class": "merchant",
+          "tracking_hop_error": null,
+          "tracking_hop_host": "www.shop.example",
+          "tracking_hop_probed_at": {
+            "$date": "2026-12-05T03:37:00.000Z"
+          },
+          "tracking_hop_remap_next_offer_id": null,
+          "tracking_hop_remap_previous_offer_id": null,
+          "tracking_hop_status": 302
+        }
+      }
+    ],
+    "providerCalls": [],
+    "probeCalls": [
+      {
+        "network": "involve",
+        "url": "https://invl.me/aff_m?offer_id=7301"
+      }
+    ],
+    "rulesCalls": [],
+    "activityCalls": [],
+    "alertCalls": []
+  }
+}

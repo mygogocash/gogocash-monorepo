@@ -32,6 +32,7 @@ import {
   mintReservationRow,
   storedMintReservation,
 } from './testing/mint-reservation-rows';
+import { offerHopPersistPort } from './involve-tracking-liveness.mongo.adapter';
 
 /**
  * #6465 Part 6: what `InvolveService` does around the writes that moved
@@ -243,13 +244,6 @@ function build(options: { exact?: Array<CachedDestinationRow | null> } = {}) {
   };
   const service = new InvolveService(
     { get: jest.fn(async () => 'token'), set: jest.fn() } as never,
-    untouchable('the offer model') as never,
-    deeplinkModel as never,
-    untouchable('the user model') as never,
-    untouchable('the category model') as never,
-    untouchable('the conversion model') as never,
-    untouchable('the fee rate model') as never,
-    untouchable('the Xtra shop model') as never,
     untouchable('the category integrity service') as never,
     storageIndex as unknown as InvolveStorageIndexPort,
     involveRead as unknown as InvolveReadPort,
@@ -264,6 +258,7 @@ function build(options: { exact?: Array<CachedDestinationRow | null> } = {}) {
       untouchable('the offer model') as never,
       untouchable('the fee rate model') as never,
     ),
+    offerHopPersistPort(untouchable('the offer model') as never),
     opsAlerts as never,
     undefined,
     adminActivity as never,

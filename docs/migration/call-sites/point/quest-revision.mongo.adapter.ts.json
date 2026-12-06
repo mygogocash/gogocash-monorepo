@@ -1,0 +1,20 @@
+{
+  "file": "point/quest-revision.mongo.adapter.ts",
+  "module": "point",
+  "calls": 3,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": true,
+  "models": [
+    {
+      "model": "Quest",
+      "calls": 2,
+      "passingSession": 0
+    },
+    {
+      "model": "Offer",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}
