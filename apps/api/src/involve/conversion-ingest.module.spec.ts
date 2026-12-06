@@ -31,6 +31,11 @@ import { ConversionIngestService } from './conversion-ingest.service';
 import { InvolveModule } from './involve.module';
 import { Deeplink } from './schemas/deeplink.schema';
 import { USER_READ_PORT_PROVIDER } from 'src/user/user-read.mongo.adapter';
+import {
+  MongoPartnerReversalAdapter,
+  PARTNER_REVERSAL_PORT_PROVIDER,
+} from 'src/withdraw/partner-reversal.mongo.adapter';
+import { PartnerReversalPort } from 'src/withdraw/partner-reversal.port';
 import { UserReadPort } from 'src/user/user-read.port';
 
 // The exchange-rate lookup is the one call that leaves the process (an
@@ -64,6 +69,31 @@ describe('ConversionIngestPort wiring (#6466 Parts 4 to 7)', () => {
       provide: ConversionIngestPort,
       useClass: MongoConversionIngestAdapter,
     });
+  });
+
+  it('lists the partner reversal adapter as its port provider, with the five models it injects (#6405 Part 34b)', () => {
+    expect(metadata(MODULE_METADATA.PROVIDERS)).toContain(
+      PARTNER_REVERSAL_PORT_PROVIDER,
+    );
+    expect(PARTNER_REVERSAL_PORT_PROVIDER).toEqual({
+      provide: PartnerReversalPort,
+      useClass: MongoPartnerReversalAdapter,
+    });
+    const tokens = metadata(MODULE_METADATA.IMPORTS).flatMap(
+      (imported) =>
+        (imported as { providers?: { provide?: unknown }[] })?.providers?.map(
+          (provider) => provider.provide,
+        ) ?? [],
+    );
+    for (const model of [
+      Conversion.name,
+      Offer.name,
+      WalletAdjustment.name,
+      FeeRate.name,
+      User.name,
+    ]) {
+      expect(tokens).toContain(getModelToken(model));
+    }
   });
 
   it('registers the five models the adapter injects', () => {
