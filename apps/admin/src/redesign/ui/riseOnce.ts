@@ -1,7 +1,6 @@
 "use client";
 
-import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 import { isAdminDesignMixOn } from "@/config/adminDesignMix";
 
@@ -34,18 +33,25 @@ export function riseDelayMs(index: number): number {
 }
 
 /**
- * Whether this mount plays the rise: the piece is on and this page has not
- * played it in this session. Decided once at mount, so a re-render never
- * starts it again.
+ * Whether this mount plays the rise: the piece is on and this page (by its
+ * path) has not played it in this session. Decided once, after the first
+ * render and before paint, so the server's markup and the first client render
+ * agree, a re-render never starts it again, and nothing flashes in place
+ * before it rises. It reads the path from `window.location` rather than the
+ * router, so a frame needs no router around it.
  */
 export function useRiseOnce(): boolean {
-  const key = usePathname() ?? "";
-  const [rise] = useState(
-    () => isAdminDesignMixOn("motion-extras") && !played.has(key),
-  );
-  useEffect(() => {
-    if (rise) played.add(key);
-  }, [rise, key]);
+  const [rise, setRise] = useState(false);
+  const decided = useRef(false);
+  useLayoutEffect(() => {
+    if (decided.current) return;
+    decided.current = true;
+    if (!isAdminDesignMixOn("motion-extras")) return;
+    const key = window.location.pathname;
+    if (played.has(key)) return;
+    played.add(key);
+    setRise(true);
+  }, []);
   return rise;
 }
 

@@ -8,11 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RISE_CLASS, resetRiseOnce, riseDelayMs } from "./riseOnce";
 import SummaryFrames from "./SummaryFrames";
 
-let pathname = "/missing";
-vi.mock("next/navigation", () => ({ usePathname: () => pathname }));
-
 beforeEach(() => {
-  pathname = "/missing";
+  window.history.replaceState(null, "", "/missing");
   resetRiseOnce();
 });
 
@@ -78,7 +75,7 @@ describe("summary frames rise in once", () => {
     cleanup();
     expect(frames(draw())[0].className).not.toContain(RISE_CLASS);
     cleanup();
-    pathname = "/withdraw";
+    window.history.replaceState(null, "", "/withdraw");
     expect(frames(draw())[0].className).toContain(RISE_CLASS);
   });
 
