@@ -4,7 +4,7 @@ import { expectPlainRow } from 'src/test-support/mongo-port-contract';
 import type { BrandRoutesPort } from './brand-routes.port';
 
 /**
- * The brand routes port's contract (#6464 Part 8): what every adapter of
+ * The brand routes port's contract (#6464 Parts 8 and 9): what every adapter of
  * `BrandRoutesPort` keeps, written against the port only. It runs on a real
  * replica set (`brand-routes.port.contract.mongo.spec.ts`) and on the
  * in-memory stand-in (`brand-routes.port.contract.fake.spec.ts`, which CI
@@ -23,8 +23,33 @@ import type { BrandRoutesPort } from './brand-routes.port';
  *   new `updatedAt`; an id no brand has writes and stores nothing; in a run
  *   the change is unseen outside before the commit and gone when the run
  *   fails.
+ * - **`findRouteModeOfBrand` (Part 9):** that brand only, with its id and
+ *   route mode and no other field; a brand without a stored mode answers
+ *   its id only; null for an id between two stored ones; in a run it sees
+ *   the mode the run wrote, and outside it the stored one.
+ * - **`listLiveProgramCountries` (Part 9):** the brand's programs stored
+ *   with `disabled` false, a status other than `pending_review` and
+ *   `rejected` (or none) and an availability other than `unavailable` (or
+ *   none), each with its id and countries only; a program with no stored
+ *   `disabled` and programs of other brands are not listed; in a run it
+ *   sees countries the run wrote.
+ * - **`addRouteIfMissing` (Part 9):** a new key stores one route with the
+ *   key, the settings, the write time and `__v` 0; a stored key keeps its
+ *   settings and other fields, and only its `updatedAt` moves; other routes
+ *   are untouched; concurrent calls for one new key store one route; in a
+ *   run the write is stored on commit, unseen before it, and gone when the
+ *   run fails.
+ * - **`listEnabledRouteCountries` (Part 9):** the enabled routes of that
+ *   brand and program, each with its id and country as stored and no other
+ *   field; a disabled route and routes of another brand or program are not
+ *   listed; in a run it sees routes the run wrote.
+ * - **`mirrorProgramCountries` (Part 9):** that program of that brand only
+ *   gets the countries, their tokens and a new `updatedAt`; a program of
+ *   another brand and an id no program has write and store nothing; in a
+ *   run the change is unseen outside before the commit and gone when the
+ *   run fails.
  * - **A store failure throws:** every method rejects with the store's error
- *   against the broken store; none answers false or null.
+ *   against the broken store; none answers false, null or an empty list.
  *
  * The clock is frozen, so the write time is known on every store. A contract
  * never names a store's error class: the harness says which error is which.
@@ -69,7 +94,19 @@ const ID = {
   routeBelow: '646408c0ffee0000000000c1',
   routeAbove: '646408c0ffee0000000000c3',
   routeOtherBrand: '646408c0ffee0000000000c4',
+  routeSpaced: '646408c0ffee0000000000c5',
+  // Part 9: one decoy program for each clause of "live".
+  programNoStatus: '646408c0ffee0000000000b5',
+  programNoCountries: '646408c0ffee0000000000b6',
+  programDisabled: '646408c0ffee0000000000b7',
+  programNoDisabled: '646408c0ffee0000000000b8',
+  programPending: '646408c0ffee0000000000b9',
+  programRejected: '646408c0ffee0000000000ba',
+  programUnavailable: '646408c0ffee0000000000bb',
 };
+
+/** The settings the legacy-coverage backfill gives a route it adds. */
+const LEGACY_SETTINGS = { priority: 1000, enabled: true };
 
 /** A stored brand, written outside the port. */
 function storedBrand(id: unknown, slug: string, extra: Row = {}): Row {
@@ -532,6 +569,500 @@ export function describeBrandRoutesPortContract(
       });
     });
 
+    describe('findRouteModeOfBrand', () => {
+      const seed = async () => {
+        await h.insert({
+          brands: [
+            storedBrand(h.idOf(ID.brandBelow), 'below', {
+              route_mode: 'route-priority',
+            }),
+            storedBrand(h.idOf(ID.brand), 'wanted', { logo: 'kept' }),
+            storedBrand(h.idOf(ID.brandAbove), 'above', {
+              route_mode: 'route-priority',
+            }),
+          ],
+        });
+      };
+
+      it('answers that brand only, with its id and route mode and no other field', async () => {
+        await seed();
+
+        const answer = await h.port().findRouteModeOfBrand(id('brand'), null);
+
+        expectPlainRow(answer);
+        expect(answer).toStrictEqual({
+          _id: h.idOf(ID.brand),
+          route_mode: 'legacy',
+        });
+        await expect(
+          h.port().findRouteModeOfBrand(id('brandAbove'), null),
+        ).resolves.toStrictEqual({
+          _id: h.idOf(ID.brandAbove),
+          route_mode: 'route-priority',
+        });
+      });
+
+      it('answers a brand with no stored route mode with its id only', async () => {
+        const bare = storedBrand(h.idOf(ID.brand), 'bare');
+        delete bare.route_mode;
+        await h.insert({ brands: [bare] });
+
+        await expect(
+          h.port().findRouteModeOfBrand(id('brand'), null),
+        ).resolves.toStrictEqual({ _id: h.idOf(ID.brand) });
+      });
+
+      it('answers null for an id no brand has, between two stored ones', async () => {
+        await h.insert({
+          brands: [
+            storedBrand(h.idOf(ID.brandBelow), 'below'),
+            storedBrand(h.idOf(ID.brandAbove), 'above'),
+          ],
+        });
+
+        await expect(
+          h.port().findRouteModeOfBrand(id('brand'), null),
+        ).resolves.toBeNull();
+      });
+
+      it('in a run, sees the route mode the run wrote; outside the run, the stored one', async () => {
+        await seed();
+        let inside: unknown;
+        let outside: unknown;
+
+        await h.transactions().run(async (tx) => {
+          await h.port().setRoutePriorityMode(id('brand'), tx);
+          inside = await h.port().findRouteModeOfBrand(id('brand'), tx);
+          outside = await h.port().findRouteModeOfBrand(id('brand'), null);
+        });
+
+        expect(inside).toStrictEqual({
+          _id: h.idOf(ID.brand),
+          route_mode: 'route-priority',
+        });
+        expect(outside).toStrictEqual({
+          _id: h.idOf(ID.brand),
+          route_mode: 'legacy',
+        });
+      });
+    });
+
+    describe('listLiveProgramCountries', () => {
+      const program = (
+        key: keyof typeof ID,
+        extra: Row = {},
+        brand = ID.brand,
+      ) => ({
+        ...storedProgram(h.idOf(ID[key]), h.idOf(brand)),
+        ...extra,
+      });
+      const seed = async () => {
+        const noDisabled = program('programNoDisabled', { status: 'live' });
+        delete noDisabled.disabled;
+        const noCountries = program('programNoCountries', { status: 'live' });
+        delete noCountries.countries;
+        await h.insert({
+          offers: [
+            program('program', {
+              countries: 'Thailand, Vietnam',
+              status: 'live',
+              partner_availability: 'available',
+            }),
+            program('programNoStatus', { countries: 'Malaysia' }),
+            noCountries,
+            program('programDisabled', { disabled: true, status: 'live' }),
+            noDisabled,
+            program('programPending', { status: 'pending_review' }),
+            program('programRejected', { status: 'rejected' }),
+            program('programUnavailable', {
+              status: 'live',
+              partner_availability: 'unavailable',
+            }),
+            program('programAbove', { status: 'live' }, ID.brandAbove),
+          ],
+        });
+      };
+      const byId = (rows: Row[]) =>
+        [...rows].sort((a, b) => String(a._id).localeCompare(String(b._id)));
+
+      it("lists the brand's live programs only, each with its id and countries and no other field", async () => {
+        await seed();
+
+        const answer = await h
+          .port()
+          .listLiveProgramCountries(id('brand'), null);
+
+        expectPlainRow(answer);
+        expect(byId(answer as Row[])).toStrictEqual([
+          { _id: h.idOf(ID.program), countries: 'Thailand, Vietnam' },
+          { _id: h.idOf(ID.programNoStatus), countries: 'Malaysia' },
+          { _id: h.idOf(ID.programNoCountries) },
+        ]);
+      });
+
+      it('lists nothing for a brand with no live program', async () => {
+        await seed();
+
+        await expect(
+          h.port().listLiveProgramCountries(id('brandBetween'), null),
+        ).resolves.toEqual([]);
+      });
+
+      it('in a run, sees countries the run wrote; outside the run, the stored ones', async () => {
+        await seed();
+        let inside: Row[] = [];
+        let outside: Row[] = [];
+
+        await h.transactions().run(async (tx) => {
+          await h
+            .port()
+            .mirrorProgramCountries(
+              id('brand'),
+              id('program'),
+              { countries: 'Laos', countries_iso: ['LA'] },
+              tx,
+            );
+          inside = await h.port().listLiveProgramCountries(id('brand'), tx);
+          outside = await h.port().listLiveProgramCountries(id('brand'), null);
+        });
+
+        expect(
+          inside.find((row) => String(row._id) === ID.program)?.countries,
+        ).toBe('Laos');
+        expect(
+          outside.find((row) => String(row._id) === ID.program)?.countries,
+        ).toBe('Thailand, Vietnam');
+      });
+    });
+
+    describe('addRouteIfMissing, outside a run', () => {
+      it('stores a new route with the key and the settings, stamped with the write time, and answers nothing', async () => {
+        await seedRouteDecoys();
+        const before = await h.stored('routes');
+
+        const answer = await h
+          .port()
+          .addRouteIfMissing(keyOf('Thailand'), LEGACY_SETTINGS, null);
+
+        expect(answer).toBeUndefined();
+        const after = await h.stored('routes');
+        expect(after).toHaveLength(4);
+        const created = after.find(
+          (row) => !before.some((old) => String(old._id) === String(row._id)),
+        );
+        expect(created).toStrictEqual({
+          _id: created?._id,
+          brand_id: h.idOf(ID.brand),
+          integration_id: h.idOf(ID.program),
+          country: 'Thailand',
+          priority: 1000,
+          enabled: true,
+          createdAt: WRITTEN_AT,
+          updatedAt: WRITTEN_AT,
+          __v: 0,
+        });
+        expect(
+          after.filter((row) => String(row._id) !== String(created?._id)),
+        ).toStrictEqual(before);
+      });
+
+      it('keeps the route that has the key: its settings and other fields stay, and only its updatedAt becomes the write time', async () => {
+        await seedRouteDecoys();
+        await h.insert({
+          routes: [
+            storedRoute(
+              h.idOf(ID.route),
+              h.idOf(ID.brand),
+              h.idOf(ID.program),
+              'Thailand',
+              { priority: 50, enabled: false },
+            ),
+          ],
+        });
+        const before = await h.stored('routes');
+
+        await h
+          .port()
+          .addRouteIfMissing(keyOf('Thailand'), LEGACY_SETTINGS, null);
+
+        expect(await h.stored('routes')).toStrictEqual(
+          before.map((row) =>
+            String(row._id) === ID.route
+              ? { ...row, updatedAt: WRITTEN_AT }
+              : row,
+          ),
+        );
+      });
+
+      it('concurrent calls for one new key store one route', async () => {
+        await Promise.all(
+          Array.from({ length: 6 }, () =>
+            h
+              .port()
+              .addRouteIfMissing(keyOf('Thailand'), LEGACY_SETTINGS, null),
+          ),
+        );
+
+        const stored = await h.stored('routes');
+        expect(stored).toHaveLength(1);
+        expect(stored[0]).toMatchObject({
+          brand_id: h.idOf(ID.brand),
+          integration_id: h.idOf(ID.program),
+          country: 'Thailand',
+          priority: 1000,
+          enabled: true,
+        });
+      });
+    });
+
+    describe('addRouteIfMissing, in a run', () => {
+      it('is not seen outside the run before the run commits, and is stored when it commits', async () => {
+        let seenOutside: Row[] | undefined;
+
+        await h.transactions().run(async (tx) => {
+          await h
+            .port()
+            .addRouteIfMissing(keyOf('Thailand'), LEGACY_SETTINGS, tx);
+          seenOutside = await h.stored('routes');
+        });
+
+        expect(seenOutside).toEqual([]);
+        const stored = await h.stored('routes');
+        expect(stored).toHaveLength(1);
+        expect(stored[0]).toMatchObject({
+          brand_id: h.idOf(ID.brand),
+          integration_id: h.idOf(ID.program),
+          country: 'Thailand',
+          ...LEGACY_SETTINGS,
+        });
+      });
+
+      it('is gone when the run fails after it', async () => {
+        await seedRouteDecoys();
+        const before = await h.stored('routes');
+        const failure = new Error('the run fails after the coverage write');
+
+        const error = await rejectionOf(
+          h.transactions().run(async (tx) => {
+            await h
+              .port()
+              .addRouteIfMissing(keyOf('Thailand'), LEGACY_SETTINGS, tx);
+            await h
+              .port()
+              .addRouteIfMissing(keyOf('Vietnam'), LEGACY_SETTINGS, tx);
+            throw failure;
+          }),
+        );
+
+        expect(error).toBe(failure);
+        expect(await h.stored('routes')).toStrictEqual(before);
+      });
+    });
+
+    describe('listEnabledRouteCountries', () => {
+      const seed = async () => {
+        await seedRouteDecoys();
+        await h.insert({
+          routes: [
+            storedRoute(
+              h.idOf(ID.route),
+              h.idOf(ID.brand),
+              h.idOf(ID.program),
+              'Thailand',
+            ),
+            storedRoute(
+              h.idOf(ID.routeSpaced),
+              h.idOf(ID.brand),
+              h.idOf(ID.program),
+              ' Laos ',
+            ),
+          ],
+        });
+      };
+      const byId = (rows: Row[]) =>
+        [...rows].sort((a, b) => String(a._id).localeCompare(String(b._id)));
+
+      it('lists the enabled routes of that brand and program only, each with its id and country as stored and no other field', async () => {
+        // routeBelow (that brand and program, Vietnam) is enabled too.
+        await seed();
+
+        const answer = await h
+          .port()
+          .listEnabledRouteCountries(id('brand'), id('program'), null);
+
+        expectPlainRow(answer);
+        expect(byId(answer as Row[])).toStrictEqual([
+          { _id: h.idOf(ID.routeBelow), country: 'Vietnam' },
+          { _id: h.idOf(ID.route), country: 'Thailand' },
+          { _id: h.idOf(ID.routeSpaced), country: ' Laos ' },
+        ]);
+      });
+
+      it('does not list a disabled route', async () => {
+        await h.insert({
+          routes: [
+            storedRoute(
+              h.idOf(ID.route),
+              h.idOf(ID.brand),
+              h.idOf(ID.program),
+              'Thailand',
+              { enabled: false },
+            ),
+            storedRoute(
+              h.idOf(ID.routeAbove),
+              h.idOf(ID.brand),
+              h.idOf(ID.program),
+              'Vietnam',
+            ),
+          ],
+        });
+
+        await expect(
+          h.port().listEnabledRouteCountries(id('brand'), id('program'), null),
+        ).resolves.toStrictEqual([
+          { _id: h.idOf(ID.routeAbove), country: 'Vietnam' },
+        ]);
+      });
+
+      it('in a run, sees routes the run wrote; outside the run, the stored ones', async () => {
+        await seed();
+        let inside: Row[] = [];
+        let outside: Row[] = [];
+
+        await h.transactions().run(async (tx) => {
+          await h
+            .port()
+            .upsertRoute(keyOf('Malaysia'), { priority: 1, enabled: true }, tx);
+          inside = await h
+            .port()
+            .listEnabledRouteCountries(id('brand'), id('program'), tx);
+          outside = await h
+            .port()
+            .listEnabledRouteCountries(id('brand'), id('program'), null);
+        });
+
+        expect(inside.map((row) => row.country)).toContain('Malaysia');
+        expect(inside).toHaveLength(4);
+        expect(outside.map((row) => row.country)).not.toContain('Malaysia');
+        expect(outside).toHaveLength(3);
+      });
+    });
+
+    describe('mirrorProgramCountries', () => {
+      const MIRROR = {
+        countries: 'Thailand, Malaysia',
+        countries_iso: ['TH', 'MY'],
+      };
+      const seed = async () => {
+        await h.insert({
+          offers: [
+            storedProgram(h.idOf(ID.programBelow), h.idOf(ID.brand)),
+            {
+              ...storedProgram(h.idOf(ID.program), h.idOf(ID.brand)),
+              countries_iso: ['TH'],
+              status: 'live',
+            },
+            storedProgram(h.idOf(ID.programAbove), h.idOf(ID.brand)),
+          ],
+        });
+      };
+
+      it('sets the countries and their tokens on that program only, keeps its other fields, stamps the write time, and answers nothing', async () => {
+        await seed();
+        const before = await h.stored('offers');
+
+        const answer = await h
+          .port()
+          .mirrorProgramCountries(id('brand'), id('program'), MIRROR, null);
+
+        expect(answer).toBeUndefined();
+        expect(await h.stored('offers')).toStrictEqual([
+          before[0],
+          { ...before[1], ...MIRROR, updatedAt: WRITTEN_AT },
+          before[2],
+        ]);
+      });
+
+      it('stores an empty mirror as an empty string and an empty list', async () => {
+        await seed();
+
+        await h
+          .port()
+          .mirrorProgramCountries(
+            id('brand'),
+            id('program'),
+            { countries: '', countries_iso: [] },
+            null,
+          );
+
+        expect((await h.stored('offers'))[1]).toMatchObject({
+          countries: '',
+          countries_iso: [],
+        });
+      });
+
+      it('writes nothing for a program of another brand, nor for an id no program has', async () => {
+        await seed();
+        const before = await h.stored('offers');
+
+        await h
+          .port()
+          .mirrorProgramCountries(
+            id('brandAbove'),
+            id('program'),
+            MIRROR,
+            null,
+          );
+        await h
+          .port()
+          .mirrorProgramCountries(
+            id('brand'),
+            id('programBetween'),
+            MIRROR,
+            null,
+          );
+
+        expect(await h.stored('offers')).toStrictEqual(before);
+      });
+
+      it('in a run, is not seen outside before the run commits, and is stored when it commits', async () => {
+        await seed();
+        const before = await h.stored('offers');
+        let seenOutside: Row[] | undefined;
+
+        await h.transactions().run(async (tx) => {
+          await h
+            .port()
+            .mirrorProgramCountries(id('brand'), id('program'), MIRROR, tx);
+          seenOutside = await h.stored('offers');
+        });
+
+        expect(seenOutside).toStrictEqual(before);
+        expect((await h.stored('offers'))[1]).toMatchObject({
+          ...MIRROR,
+          updatedAt: WRITTEN_AT,
+        });
+      });
+
+      it('in a run, is gone when the run fails after it', async () => {
+        await seed();
+        const before = await h.stored('offers');
+        const failure = new Error('the run fails after the mirror write');
+
+        const error = await rejectionOf(
+          h.transactions().run(async (tx) => {
+            await h
+              .port()
+              .mirrorProgramCountries(id('brand'), id('program'), MIRROR, tx);
+            throw failure;
+          }),
+        );
+
+        expect(error).toBe(failure);
+        expect(await h.stored('offers')).toStrictEqual(before);
+      });
+    });
+
     describe('a store failure throws', () => {
       it("isProgramOfBrand rejects with the store's error, never false", async () => {
         const error = await rejectionOf(
@@ -591,6 +1122,62 @@ export function describeBrandRoutesPortContract(
           }),
         );
         expect(h.isStoreDownError(inRun)).toBe(true);
+      });
+
+      /** `call` rejects with the store's error outside a run and in one. */
+      const rejectsBothWays = async (
+        call: (port: BrandRoutesPort, tx: never) => Promise<unknown>,
+      ) => {
+        const outside = await rejectionOf(call(h.brokenPort(), null as never));
+        expect(h.isStoreDownError(outside)).toBe(true);
+
+        let inRun: unknown;
+        await rejectionOf(
+          h.transactions().run(async (tx) => {
+            try {
+              await call(h.brokenPort(), tx as never);
+            } catch (thrown) {
+              inRun = thrown;
+              throw thrown;
+            }
+          }),
+        );
+        expect(h.isStoreDownError(inRun)).toBe(true);
+      };
+
+      it("findRouteModeOfBrand rejects with the store's error, never null, outside a run and in one", async () => {
+        await rejectsBothWays((port, tx) =>
+          port.findRouteModeOfBrand(id('brand'), tx),
+        );
+      });
+
+      it("listLiveProgramCountries rejects with the store's error, never an empty list, outside a run and in one", async () => {
+        await rejectsBothWays((port, tx) =>
+          port.listLiveProgramCountries(id('brand'), tx),
+        );
+      });
+
+      it("addRouteIfMissing rejects with the store's error, outside a run and in one", async () => {
+        await rejectsBothWays((port, tx) =>
+          port.addRouteIfMissing(keyOf('Thailand'), LEGACY_SETTINGS, tx),
+        );
+      });
+
+      it("listEnabledRouteCountries rejects with the store's error, never an empty list, outside a run and in one", async () => {
+        await rejectsBothWays((port, tx) =>
+          port.listEnabledRouteCountries(id('brand'), id('program'), tx),
+        );
+      });
+
+      it("mirrorProgramCountries rejects with the store's error, outside a run and in one", async () => {
+        await rejectsBothWays((port, tx) =>
+          port.mirrorProgramCountries(
+            id('brand'),
+            id('program'),
+            { countries: 'Thailand', countries_iso: ['TH'] },
+            tx,
+          ),
+        );
       });
     });
   });

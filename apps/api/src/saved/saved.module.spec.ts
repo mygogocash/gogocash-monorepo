@@ -9,6 +9,7 @@ import { Test } from '@nestjs/testing';
 import { JwtModule } from '@nestjs/jwt';
 
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { MemberGuardAccountsModule } from 'src/auth/member-guard-accounts.module';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { LegalDocumentService } from 'src/legal-documents/legal-document.service';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
@@ -67,7 +68,7 @@ describe('SavedModule wiring', () => {
 
   it('SavedModule > given the global boot providers > then builds the controller, its guards and the service', async () => {
     const moduleRef = await Test.createTestingModule({
-      imports: [GlobalBootStandIns, SavedModule],
+      imports: [GlobalBootStandIns, MemberGuardAccountsModule, SavedModule],
     }).compile();
 
     expect(moduleRef.get(SavedController)).toBeInstanceOf(SavedController);
@@ -102,7 +103,11 @@ class FakeLegalDocumentModule {}
 describe('SavedModule Xtra port wiring (#6398 Part 8)', () => {
   it('compiles SavedModule with Offer registered for MongoInvolveXtraAdapter', async () => {
     const moduleRef = await Test.createTestingModule({
-      imports: [FakeLegalDocumentModule, SavedModule],
+      imports: [
+        FakeLegalDocumentModule,
+        MemberGuardAccountsModule,
+        SavedModule,
+      ],
     })
       .overrideProvider(getModelToken(SavedItem.name))
       .useValue({})

@@ -1,0 +1,44 @@
+{
+  "call": {
+    "apply": false
+  },
+  "output": {
+    "mode": "dry_run",
+    "scanned": 8,
+    "keyed": 6,
+    "keyed_empty": 2,
+    "skipped_changed": 0,
+    "errors": 0
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "order_number_keys": {
+            "$exists": false
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "conversion_id": 1,
+          "provider_conversion_id": 1,
+          "merchant_id": 1,
+          "offer_name": 1,
+          "adv_sub1": 1,
+          "adv_sub2": 1,
+          "adv_sub3": 1,
+          "adv_sub4": 1,
+          "adv_sub5": 1,
+          "quest_synthetic_reward": 1,
+          "reward_idempotency_key": 1,
+          "quest_payout_key": 1
+        }
+      }
+    ],
+    "conversions": []
+  }
+}

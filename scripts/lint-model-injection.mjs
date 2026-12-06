@@ -232,6 +232,9 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // through the same port. Its adapter injects Brand beside Offer.
   'affiliate/backup-partner.ts',
   'affiliate/programme-auto-live.service.ts',
+  // #6398 Part 8, PR B: the multi-link rate refresh goes through the same
+  // port. Its adapter injects FeeRate (optional) for the Manual fee flag.
+  'affiliate/multi-link-rate-refresh.service.ts',
   // #6397 Part 5, the last Part of the catalogue modules for sponsor. Every
   // sponsor service reads through a port, and the models are injected only
   // inside the sponsor adapters, so no named exception is needed.
@@ -535,6 +538,13 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // rate-limit store) waits for its own Parts. No named exception.
   'auth/otp.service.ts',
   'auth/reauth-proof.service.ts',
+  // #6399 Part 10: the member auth guard and the Telegram bot. The guard's
+  // four User reads go through MemberGuardAccountsPort and the bot's login
+  // read through TelegramMemberPort; User (owned by the user module) is
+  // injected only inside their two adapters. `auth.service.ts` waits for
+  // Part 11. No named exception.
+  'auth/firebase-auth.guard.ts',
+  'telegram-bot',
   // #6400 Part 24a: the notification folder. Its last member reads (User,
   // owned by the user module) moved into its own adapter,
   // NotificationMemberReadPort (#6402 question 2, option A). Every model is
@@ -623,6 +633,11 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'withdraw/mongo-payout-shadow-histogram.store.ts',
   'withdraw/payout-shadow-histogram.module.ts',
   'withdraw/stablecoin-withdraw-fee.seed.ts',
+  // #6405 Part 20a, PR B: one file. The account-closure payout plan's
+  // member, closure-key and saved-method reads go through
+  // AccountClosurePayoutPort. Two named exceptions keep the User and
+  // Withdraw models for the daily sweep's read until Part 20b.
+  'withdraw/account-closure-payout.service.ts',
 ]);
 
 /**
@@ -1080,6 +1095,19 @@ export const EXCEPTIONS = Object.freeze([
     call: 'mongoSessionOf(tx)',
     ticket: '#6402',
     why: "The coupon create, edit and archive write their Platform activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the coupon write's run. The admin activity module moves behind the layer in #6402.",
+  },
+  // #6405 Part 20a, PR B
+  {
+    file: 'withdraw/account-closure-payout.service.ts',
+    call: '@InjectModel(User.name)',
+    ticket: '#6405',
+    why: "The plan's member read is behind AccountClosurePayoutPort (Part 20a). The daily sweep still hands the model to findClosurePayoutsOfCancelledDeletions (account-closure-payout-cancel.ts), which moves in Part 20b.",
+  },
+  {
+    file: 'withdraw/account-closure-payout.service.ts',
+    call: '@InjectModel(Withdraw.name)',
+    ticket: '#6405',
+    why: "The plan's closure-key read is behind AccountClosurePayoutPort (Part 20a). The daily sweep still hands the model to findClosurePayoutsOfCancelledDeletions (account-closure-payout-cancel.ts), which moves in Part 20b.",
   },
 ]);
 

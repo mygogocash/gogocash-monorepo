@@ -146,13 +146,32 @@ describe("the AccessTrade adapter's catalogue port wiring (#6398 Part 7a)", () =
         PROPERTY_DEPS_METADATA,
         MongoAffiliateCatalogueAdapter,
       ),
-    ).toEqual([{ key: 'brands', type: getModelToken(Brand.name) }]);
+    ).toContainEqual({ key: 'brands', type: getModelToken(Brand.name) });
     expect(
       Reflect.getMetadata(
         OPTIONAL_PROPERTY_DEPS_METADATA,
         MongoAffiliateCatalogueAdapter,
       ) ?? [],
-    ).toEqual([]);
+    ).not.toContain('brands');
+  });
+
+  it('#6398 Part 8 > registers FeeRate, which the adapter takes as an optional property beside the required Brand', () => {
+    expect(registeredModelTokens()).toContain(getModelToken(FeeRate.name));
+    expect(
+      Reflect.getMetadata(
+        PROPERTY_DEPS_METADATA,
+        MongoAffiliateCatalogueAdapter,
+      ),
+    ).toEqual([
+      { key: 'brands', type: getModelToken(Brand.name) },
+      { key: 'feeRates', type: getModelToken(FeeRate.name) },
+    ]);
+    expect(
+      Reflect.getMetadata(
+        OPTIONAL_PROPERTY_DEPS_METADATA,
+        MongoAffiliateCatalogueAdapter,
+      ),
+    ).toEqual(['feeRates']);
   });
 
   it('settles on the Offer model through the injected adapter, whose baseline read is the PartnerFeedBaseline model', async () => {

@@ -1,5 +1,7 @@
 import mongoose, { type Connection, type Model, Types } from 'mongoose';
 
+import type { TransactionToken } from 'src/data-access/transaction.port';
+
 import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import {
@@ -18,7 +20,7 @@ import { BrandRoute, BrandRouteSchema } from './schemas/brand-route.schema';
 import { Brand, BrandSchema } from './schemas/brand.schema';
 
 /**
- * #6464 Part 8: the brand routes port on a real MongoDB replica set, with
+ * #6464 Parts 8 and 9: the brand routes port on a real MongoDB replica set, with
  * the real `MongoTransactionAdapter`. Skipped unless QA_LOCAL_MONGO_URI is a
  * loopback URI (`npm run test:mongo`).
  *
@@ -444,6 +446,188 @@ describeLocalMongo(
                 : row.op,
             ),
           ).toEqual(['findAndModify brands starts', 'commitTransaction']);
+        });
+
+        /**
+         * #6464 Part 9: `before(session)` is the model call the service sent
+         * and `after(tx)` the adapter call; each goes out the same, outside
+         * any transaction without a session or token and in the run with
+         * one, as the one command `op` on `collection`. `between` runs
+         * after the plain model call, outside the log (a reset, so both
+         * plain calls start from the same rows).
+         */
+        const pinBothWays = async (
+          op: string,
+          collection: string,
+          before: (session?: mongoose.ClientSession) => Promise<unknown>,
+          after: (tx: TransactionToken | null) => Promise<unknown>,
+          between: () => Promise<unknown> = async () => undefined,
+        ) => {
+          const shape = (rows: LoggedCommand[]) =>
+            rows.map((row) =>
+              'collection' in row
+                ? `${row.op} ${row.collection} ${row.transaction}`
+                : row.op,
+            );
+          const plainBefore = await sent(() => before());
+          await between();
+          const plainAfter = await sent(() => after(null));
+          expect(plainAfter).toEqual(plainBefore);
+          expect(shape(plainAfter)).toEqual([`${op} ${collection} none`]);
+
+          const runBefore = await sent(() =>
+            inAbortedRun((session) => before(session)),
+          );
+          const runAfter = await sent(() =>
+            transactions().run((tx) => after(tx)),
+          );
+          expect(withoutTxRows(runAfter)).toEqual(withoutTxRows(runBefore));
+          expect(shape(runAfter)).toEqual([
+            `${op} ${collection} starts`,
+            'commitTransaction',
+          ]);
+        };
+
+        it("findRouteModeOfBrand: the lean findById on brands with route_mode only, chained to the run's session when given one", async () => {
+          await connection.collection('brands').insertOne({
+            _id: BRAND,
+            brand_name: 'Wire',
+            brand_slug: 'wire',
+            route_mode: 'legacy',
+          });
+
+          await pinBothWays(
+            'find',
+            'brands',
+            (session) => {
+              let query = brands.findById(BRAND).select('route_mode');
+              if (session) query = query.session(session);
+              return query.lean();
+            },
+            (tx) => port().findRouteModeOfBrand(BRAND, tx),
+          );
+        });
+
+        it('listLiveProgramCountries: the lean find on offers by brand and the live filter, with _id and countries only', async () => {
+          await connection.collection('offers').insertOne({
+            _id: PROGRAM,
+            brand_id: BRAND,
+            offer_name: 'Wire',
+            countries: 'Thailand',
+            disabled: false,
+          });
+
+          await pinBothWays(
+            'find',
+            'offers',
+            (session) => {
+              let query = offers
+                .find({
+                  brand_id: BRAND,
+                  disabled: false,
+                  status: { $nin: ['pending_review', 'rejected'] },
+                  partner_availability: { $ne: 'unavailable' },
+                })
+                .select('_id countries');
+              if (session) query = query.session(session);
+              return query.lean();
+            },
+            (tx) => port().listLiveProgramCountries(BRAND, tx),
+          );
+        });
+
+        it('addRouteIfMissing: the $setOnInsert upsert findOneAndUpdate on brand_routes', async () => {
+          const filter = {
+            brand_id: BRAND,
+            integration_id: PROGRAM,
+            country: 'Thailand',
+          };
+
+          await pinBothWays(
+            'findAndModify',
+            'brand_routes',
+            async (session) => {
+              await routes
+                .findOneAndUpdate(
+                  filter,
+                  {
+                    $setOnInsert: {
+                      ...filter,
+                      priority: 1000,
+                      enabled: true,
+                    },
+                  },
+                  {
+                    upsert: true,
+                    returnDocument: 'after',
+                    ...(session ? { session } : {}),
+                  },
+                )
+                .exec();
+            },
+            (tx) =>
+              port().addRouteIfMissing(
+                { brandId: BRAND, programId: PROGRAM, country: 'Thailand' },
+                { priority: 1000, enabled: true },
+                tx,
+              ),
+            // Both plain calls start from no route, so each one inserts.
+            reset,
+          );
+        });
+
+        it('listEnabledRouteCountries: the lean find on brand_routes by brand, integration and enabled, with country only', async () => {
+          await connection.collection('brand_routes').insertOne({
+            brand_id: BRAND,
+            integration_id: PROGRAM,
+            country: 'Thailand',
+            priority: 1,
+            enabled: true,
+          });
+
+          await pinBothWays(
+            'find',
+            'brand_routes',
+            (session) => {
+              let query = routes
+                .find({
+                  brand_id: BRAND,
+                  integration_id: PROGRAM,
+                  enabled: true,
+                })
+                .select('country');
+              if (session) query = query.session(session);
+              return query.lean();
+            },
+            (tx) => port().listEnabledRouteCountries(BRAND, PROGRAM, tx),
+          );
+        });
+
+        it('mirrorProgramCountries: the findOneAndUpdate on offers by _id and brand_id, setting countries and countries_iso', async () => {
+          await connection.collection('offers').insertOne({
+            _id: PROGRAM,
+            brand_id: BRAND,
+            offer_name: 'Wire',
+            countries: 'Thailand',
+          });
+          const set = {
+            countries: 'Thailand, Malaysia',
+            countries_iso: ['TH', 'MY'],
+          };
+
+          await pinBothWays(
+            'findAndModify',
+            'offers',
+            (session) =>
+              Promise.resolve(
+                offers.findOneAndUpdate(
+                  { _id: PROGRAM, brand_id: BRAND },
+                  { $set: set },
+                  { returnDocument: 'after', ...(session ? { session } : {}) },
+                ),
+              ),
+            (tx) => port().mirrorProgramCountries(BRAND, PROGRAM, set, tx),
+          );
         });
       });
     });
