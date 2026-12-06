@@ -1,0 +1,108 @@
+{
+  "call": {
+    "sweepCancelledDeletions": true,
+    "fence": {
+      "lockKey": "recorded-closure-sweep",
+      "ownerToken": "owner-20b-a",
+      "counter": 3,
+      "incarnation": "incarnation-20b-a",
+      "callTimeoutMs": 5000
+    }
+  },
+  "output": {
+    "returned": {
+      "found": 2,
+      "rejected": 0,
+      "kept": 0,
+      "failed": 0
+    }
+  },
+  "effects": {
+    "withdraws": [],
+    "users": [],
+    "activity": [],
+    "gogopass": [],
+    "couponRedemptions": [],
+    "coupons": [],
+    "locks": [],
+    "logs": [
+      [
+        "warn",
+        "account_closure_payout sweep scheduler_fence_refused found=2 rejected=0 kept=0 failed=0"
+      ]
+    ],
+    "commands": [
+      {
+        "collection": "withdraws",
+        "command": {
+          "distinct": "withdraws",
+          "key": "user_id",
+          "query": {
+            "idempotency_key": "account-closure:v1",
+            "status": {
+              "$in": [
+                "pending",
+                "awaiting_payout_details"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "collection": "users",
+        "command": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$in": [
+                {
+                  "$oid": "64052b010000000000000001"
+                },
+                {
+                  "$oid": "64052b010000000000000002"
+                }
+              ]
+            },
+            "deletion_requested_at": null,
+            "anonymized_at": null
+          },
+          "projection": {
+            "_id": 1
+          }
+        }
+      },
+      {
+        "collection": "scheduler_locks",
+        "command": {
+          "update": "scheduler_locks",
+          "updates": [
+            {
+              "q": {
+                "_id": "recorded-closure-sweep",
+                "owner_token": "owner-20b-a",
+                "counter": 3,
+                "incarnation": "incarnation-20b-a"
+              },
+              "u": {
+                "$inc": {
+                  "fenced_writes": 1
+                }
+              }
+            }
+          ],
+          "ordered": true,
+          "maxTimeMS": 5000,
+          "autocommit": false,
+          "startTransaction": true
+        }
+      },
+      {
+        "collection": "$transaction",
+        "command": {
+          "abortTransaction": 1,
+          "autocommit": false
+        }
+      }
+    ]
+  }
+}
