@@ -316,6 +316,75 @@ export function describeConversionTermsStorePortContract(
       port = harness.port();
     });
 
+    describe('the conversions identity index (uniq_conversion_provider_identity)', () => {
+      const tuple = { source: 'accesstrade', provider_account: 'acct-b' };
+
+      it('refuses a second row with the whole provider tuple, and keeps only the first', async () => {
+        await harness.seed({
+          conversions: [tupleOrder(1, { provider_conversion_id: 'AT-1' })],
+        });
+
+        await expect(
+          harness.seed({
+            conversions: [tupleOrder(2, { provider_conversion_id: 'AT-1' })],
+          }),
+        ).rejects.toMatchObject({ code: 11000 });
+
+        const stored = await harness.storedConversions();
+        expect(stored.map((row) => row._id)).toStrictEqual([oid(1)]);
+      });
+
+      it('accepts a row that differs from the first in the source, the account or the provider id alone', async () => {
+        await harness.seed({
+          conversions: [
+            tupleOrder(1, { provider_conversion_id: 'AT-1' }),
+            tupleOrder(2, {
+              source: 'optimise',
+              provider_conversion_id: 'AT-1',
+            }),
+            tupleOrder(3, {
+              provider_account: 'acct-c',
+              provider_conversion_id: 'AT-1',
+            }),
+            tupleOrder(4, { provider_conversion_id: 'AT-2' }),
+          ],
+        });
+
+        const stored = await harness.storedConversions();
+        expect(stored.map((row) => row._id)).toStrictEqual([
+          oid(1),
+          oid(2),
+          oid(3),
+          oid(4),
+        ]);
+      });
+
+      it('accepts legacy rows with an account but no provider id, absent or null, as the partial index leaves them out', async () => {
+        const absent = (n: number) => {
+          const row = tupleOrder(n, tuple);
+          delete row.provider_conversion_id;
+          return row;
+        };
+
+        await harness.seed({
+          conversions: [
+            absent(1),
+            absent(2),
+            tupleOrder(3, { ...tuple, provider_conversion_id: null }),
+            tupleOrder(4, { ...tuple, provider_conversion_id: null }),
+          ],
+        });
+
+        const stored = await harness.storedConversions();
+        expect(stored.map((row) => row._id)).toStrictEqual([
+          oid(1),
+          oid(2),
+          oid(3),
+          oid(4),
+        ]);
+      });
+    });
+
     describe('readUpsizeRow', () => {
       it('answers the row at its conversion_id with only the upsize fields, as stored and plain, not another stored before it', async () => {
         const target = order(0xa1, {
@@ -835,6 +904,8 @@ export type SentCommand = {
   filter: Row;
   projection?: Row;
   update?: Row;
+  /** The options argument as the collection got it: `{}` when the adapter sent none. */
+  options: Row;
 };
 
 export type MongoConversionTermsStoreAdapterHarness =
@@ -861,6 +932,12 @@ export function describeMongoConversionTermsStoreAdapter(
 
     const keys = (row: Row | undefined) => Object.keys(row ?? {});
 
+    /** A read hands the driver its projection and nothing else: no maxTimeMS, hint, collation, sort or session. */
+    const expectOptionsAreOnlyTheProjection = (read: SentCommand) => {
+      expect(keys(read.options)).toEqual(['projection']);
+      expect(read.options.projection).toStrictEqual(read.projection);
+    };
+
     it('reads the upsize row with the filter and projection of main, keys in order', async () => {
       await harness.port().readUpsizeRow({
         source: 'accesstrade',
@@ -876,6 +953,7 @@ export function describeMongoConversionTermsStoreAdapter(
         'provider_conversion_id',
       ]);
       expect(keys(read.projection)).toEqual([...UPSIZE_FIELDS]);
+      expectOptionsAreOnlyTheProjection(read);
     });
 
     it('reads the terms row with the projection of main, keys in order', async () => {
@@ -888,6 +966,7 @@ export function describeMongoConversionTermsStoreAdapter(
         filter: { conversion_id: 7101 },
       });
       expect(keys(read.projection)).toEqual([...TERMS_FIELDS]);
+      expectOptionsAreOnlyTheProjection(read);
     });
 
     it('reads the member rate rows by offer id with the projection of main, keys in order', async () => {
@@ -904,18 +983,27 @@ export function describeMongoConversionTermsStoreAdapter(
         'source',
         'commission_store',
       ]);
+      expectOptionsAreOnlyTheProjection(read);
     });
 
     it('reads the Fee Structure with an empty filter and no projection', async () => {
       await harness.port().feeStructure();
 
       const [read] = harness.sent();
-      expect(read).toMatchObject({
-        collection: 'feerates',
-        op: 'findOne',
-        filter: {},
-      });
+      expect(read).toMatchObject({ collection: 'feerates', op: 'findOne' });
+      expect(read.filter).toStrictEqual({});
       expect(read.projection).toBeUndefined();
+      expect(read.options).toStrictEqual({});
+    });
+
+    it('sends no command when built with no FeeRate model', async () => {
+      await harness.seed({ feerates: [FEE_ROW] });
+
+      await expect(
+        harness.port({ feeRate: false }).feeStructure(),
+      ).resolves.toBeUndefined();
+
+      expect(harness.sent()).toStrictEqual([]);
     });
 
     it.each([
@@ -959,6 +1047,7 @@ export function describeMongoConversionTermsStoreAdapter(
           ...fields,
           'updatedAt',
         ]);
+        expect(sent.options).toStrictEqual({});
       },
     );
   });

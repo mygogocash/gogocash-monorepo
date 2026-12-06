@@ -34,6 +34,11 @@ type Row = Record<string, unknown>;
 
 const uri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 
+/** The options argument as the driver gets it: a copy, `{}` when there is none. */
+function optionsSent(options: Row | undefined): Row {
+  return { ...options };
+}
+
 /** Logs each findOne, find and updateOne a collection is handed, then sends it. */
 function logSent(collection: Collection, sent: SentCommand[]) {
   const name = collection.collectionName;
@@ -49,6 +54,7 @@ function logSent(collection: Collection, sent: SentCommand[]) {
       op: 'findOne',
       filter,
       ...(options?.projection ? { projection: options.projection } : {}),
+      options: optionsSent(options),
     });
     return (findOne as (...a: unknown[]) => unknown)(filter, options);
   }) as never);
@@ -61,15 +67,22 @@ function logSent(collection: Collection, sent: SentCommand[]) {
       op: 'find',
       filter,
       ...(options?.projection ? { projection: options.projection } : {}),
+      options: optionsSent(options),
     });
     return (find as (...a: unknown[]) => unknown)(filter, options);
   }) as never);
   jest.spyOn(collection, 'updateOne').mockImplementation(((
     filter: Row,
     update: Row,
-    options?: unknown,
+    options?: Row,
   ) => {
-    sent.push({ collection: name, op: 'updateOne', filter, update });
+    sent.push({
+      collection: name,
+      op: 'updateOne',
+      filter,
+      update,
+      options: optionsSent(options),
+    });
     return (updateOne as (...a: unknown[]) => unknown)(filter, update, options);
   }) as never);
 }

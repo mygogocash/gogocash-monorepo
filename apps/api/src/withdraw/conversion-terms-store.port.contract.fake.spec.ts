@@ -47,7 +47,10 @@ const UNIQUE_KEYS: Record<
   conversions: [
     {
       fields: ['source', 'provider_account', 'provider_conversion_id'],
-      when: (row) => typeof row.provider_account === 'string',
+      // The partial filter of uniq_conversion_provider_identity: both are strings.
+      when: (row) =>
+        typeof row.provider_account === 'string' &&
+        typeof row.provider_conversion_id === 'string',
     },
   ],
   offers: [{ fields: ['source', 'offer_id'] }],
@@ -74,6 +77,7 @@ function standIn(collection: Collection, sent: SentCommand[], broken: boolean) {
       op: 'findOne',
       filter,
       ...(options?.projection ? { projection: options.projection } : {}),
+      options: { ...options },
     });
     if (broken) throw storeError(2, 'the stand-in view cannot be read');
     if (options?.sort && Object.keys(options.sort).length > 0) {
@@ -91,6 +95,7 @@ function standIn(collection: Collection, sent: SentCommand[], broken: boolean) {
       op: 'find',
       filter,
       ...(options?.projection ? { projection: options.projection } : {}),
+      options: { ...options },
     });
     return {
       toArray: async () => {
@@ -106,9 +111,15 @@ function standIn(collection: Collection, sent: SentCommand[], broken: boolean) {
   jest.spyOn(collection, 'updateOne').mockImplementation((async (
     filter: Row,
     update: Row,
-    options?: { upsert?: boolean },
+    options?: { upsert?: boolean } & Row,
   ) => {
-    sent.push({ collection: name, op: 'updateOne', filter, update });
+    sent.push({
+      collection: name,
+      op: 'updateOne',
+      filter,
+      update,
+      options: { ...options },
+    });
     if (broken) throw storeError(166, 'the stand-in view takes no writes');
     const { $set, ...others } = update as { $set?: Row };
     if (Object.keys(others).length > 0 || options?.upsert) {
