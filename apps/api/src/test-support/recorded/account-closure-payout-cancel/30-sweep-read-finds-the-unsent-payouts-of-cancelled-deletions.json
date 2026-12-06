@@ -1,0 +1,71 @@
+{
+  "call": {
+    "sweepRead": true
+  },
+  "output": {
+    "returned": [
+      "64052b010000000000000001",
+      "64052b010000000000000002"
+    ]
+  },
+  "effects": {
+    "withdraws": [],
+    "users": [],
+    "activity": [],
+    "gogopass": [],
+    "couponRedemptions": [],
+    "coupons": [],
+    "locks": [],
+    "logs": [],
+    "commands": [
+      {
+        "collection": "withdraws",
+        "command": {
+          "distinct": "withdraws",
+          "key": "user_id",
+          "query": {
+            "idempotency_key": "account-closure:v1",
+            "status": {
+              "$in": [
+                "pending",
+                "awaiting_payout_details"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "collection": "users",
+        "command": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$in": [
+                {
+                  "$oid": "64052b010000000000000001"
+                },
+                {
+                  "$oid": "64052b010000000000000002"
+                },
+                {
+                  "$oid": "64052b010000000000000003"
+                },
+                {
+                  "$oid": "64052b010000000000000004"
+                },
+                {
+                  "$oid": "64052b010000000000000009"
+                }
+              ]
+            },
+            "deletion_requested_at": null,
+            "anonymized_at": null
+          },
+          "projection": {
+            "_id": 1
+          }
+        }
+      }
+    ]
+  }
+}
