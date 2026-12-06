@@ -15,6 +15,7 @@ import {
   Membership,
   MembershipSchema,
 } from '../membership/schemas/membership.schema';
+import { runMemberMerge } from './member-merge-write';
 import { MongoMemberMergeWriteAdapter } from './member-merge-write.mongo.adapter';
 import {
   describeMemberMergeWritePortContract,
@@ -150,7 +151,7 @@ describeLocalMongo(
     });
 
     describeMemberMergeWritePortContract('MongoDB', harness);
-    describeMemberMergeWriteSwitch('MongoDB', harness);
+    describeMemberMergeWriteSwitch('MongoDB', harness, runMemberMerge);
 
     describe('what only a real store shows', () => {
       it('writes the collections the merge write always wrote', () => {

@@ -6,6 +6,7 @@ import {
 } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import { MEMBER_MERGE_MEMBERSHIP_PROJECTION } from './member-merge-facts';
+import { runMemberMerge } from './member-merge-write';
 import { MongoMemberMergeWriteAdapter } from './member-merge-write.mongo.adapter';
 import {
   describeMemberMergeWritePortContract,
@@ -60,7 +61,7 @@ const harness = (): MemberMergeWriteContractHarness => {
 };
 
 describeMemberMergeWritePortContract('in-memory models', harness);
-describeMemberMergeWriteSwitch('in-memory models', harness);
+describeMemberMergeWriteSwitch('in-memory models', harness, runMemberMerge);
 
 /**
  * What the shared contract cannot see: each method sends the call

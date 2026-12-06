@@ -20,7 +20,7 @@ import { MEMBER_MERGE_MOVE_FIELDS } from '../member-merge-collection-inventory';
 import { emptyMemberMergeMoved } from '../member-merge-movers';
 import {
   MemberMergeRetryLaterException,
-  runMemberMerge,
+  type runMemberMerge,
   type MemberMergeWriteDeps,
   type MemberMergeWriteInput,
 } from '../member-merge-write';
@@ -174,9 +174,20 @@ async function settle<T>(promise: Promise<T>): Promise<T | Error> {
   }
 }
 
+/**
+ * The merge runner comes in from the spec: the #5862 501 gate
+ * (`member-merge-501-gate.spec.ts`) fails on any non-spec source that calls
+ * the write itself, and this helper is not a spec.
+ */
+type MemberMergeRunner = (
+  deps: MemberMergeWriteDeps,
+  input: MemberMergeWriteInput,
+) => ReturnType<typeof runMemberMerge>;
+
 export function describeMemberMergeWriteSwitch(
   name: string,
   harness: () => MemberMergeWriteContractHarness,
+  runMerge: MemberMergeRunner,
 ): void {
   describe(`member merge write on MemberMergeWritePort (#6405 Part 6b): ${name}`, () => {
     // Closed sorts before kept, so the locks go closed first (hex order).
@@ -272,7 +283,7 @@ export function describeMemberMergeWriteSwitch(
     });
 
     const merge = (over: Partial<MemberMergeWriteInput> = {}) =>
-      runMemberMerge(deps(), input(over));
+      runMerge(deps(), input(over));
 
     const stored = async (kind: MemberMergeWriteStoreKind) =>
       (await h.stored(kind)).map(withoutStamps);
