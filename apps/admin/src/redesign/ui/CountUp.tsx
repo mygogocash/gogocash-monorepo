@@ -121,6 +121,10 @@ function CountingFigure({
       // A count left unfinished is over: its digits must never come back if
       // the figure returns to the one it was counting to.
       if (!done) setShown(null);
+      // Once a frame has drawn, the count was seen: cut short, it still
+      // counts as the one count. Strict Mode's mount replay runs this before
+      // any frame, so it leaves the count to the second run.
+      if (started !== null) mine.landed = true;
       done = true;
       cancelAnimationFrame(frame);
       media?.removeEventListener?.("change", onMotion);
