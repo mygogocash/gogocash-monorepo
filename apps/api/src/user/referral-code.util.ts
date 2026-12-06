@@ -9,27 +9,11 @@ import {
   rawMergeLinkLoader,
   type MergeLinkRow,
 } from './merged-account';
+import { MongoReferralAdapter } from './referral.mongo.adapter';
 import { User } from './schemas/user.schema';
 
 /** Random candidates to try before giving up on allocating a free code. */
 const ALLOCATION_ATTEMPTS = 5;
-
-/** Only match a user who has no code yet — never overwrite an existing one. */
-const NO_CODE_FILTER = {
-  $or: [
-    { referral_code: { $exists: false } },
-    { referral_code: null },
-    { referral_code: '' },
-  ],
-};
-
-function isDuplicateKeyError(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    (error as { code?: number }).code === 11000
-  );
-}
 
 /**
  * Give `userId` a referral code if they don't have one yet.
@@ -48,26 +32,28 @@ function isDuplicateKeyError(error: unknown): boolean {
  * aborts the whole transaction, the retry in the same session fails with
  * NoSuchTransaction, and the caller would get '' and a dead transaction with
  * no error. Call it after the transaction commits, as registration does.
+ *
+ * #6467 Part 8: the write goes through `ReferralPort.setReferralCodeIfUnset`,
+ * on the adapter over the model the caller hands in, so the caller's
+ * signature is unchanged.
  */
 export async function ensureUserReferralCode(
   userModel: Pick<Model<User>, 'updateOne'>,
   userId: Types.ObjectId,
 ): Promise<string> {
+  const referrals = MongoReferralAdapter.over({ userModel });
   for (let attempt = 0; attempt < ALLOCATION_ATTEMPTS; attempt += 1) {
     const candidate = generateReferralCode();
     try {
-      const result = await userModel.updateOne(
-        { _id: userId, ...NO_CODE_FILTER },
-        { $set: { referral_code: candidate } },
-      );
-      return (result?.modifiedCount ?? 0) > 0 ? candidate : '';
-    } catch (error) {
-      // E11000 = another user got this exact candidate between generate and
-      // write (astronomically rare). Retry with a fresh one; anything else
-      // is not worth failing a registration over.
-      if (!isDuplicateKeyError(error)) {
-        return '';
+      const outcome = await referrals.setReferralCodeIfUnset(userId, candidate);
+      // 'duplicate' = another user got this exact candidate between generate
+      // and write (astronomically rare). Retry with a fresh one.
+      if (outcome !== 'duplicate') {
+        return outcome === 'set' ? candidate : '';
       }
+    } catch {
+      // Any other store failure is not worth failing a registration over.
+      return '';
     }
   }
   return '';

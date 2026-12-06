@@ -104,7 +104,7 @@ describeLocalMongo(
       storeBrands: (...rows) => insert('brands', rows),
       storePrograms: (...rows) => insert('offers', rows),
       storeFeeRates: (...rows) => insert('feerates', rows),
-      inAbortedTransaction: async (brand, fn) => {
+      inAbortedTransaction: async (brand, fn, programs = []) => {
         const session = await connection.startSession();
         try {
           session.startTransaction();
@@ -112,6 +112,11 @@ describeLocalMongo(
             await connection
               .collection('brands')
               .insertOne({ ...brand }, { session });
+          }
+          for (const program of programs) {
+            await connection
+              .collection('offers')
+              .insertOne({ ...program }, { session });
           }
           return await fn(mongoTokenFor(session));
         } finally {

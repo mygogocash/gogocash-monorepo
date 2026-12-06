@@ -26,5 +26,6 @@ describeBrandReadPortContract('fake store', () => ({
   storeBrands: async (...rows) => store.brands.insert(rows),
   storePrograms: async (...rows) => store.offers.insert(rows),
   storeFeeRates: async (...rows) => store.feeRates.insert(rows),
-  inAbortedTransaction: (brand, fn) => store.inAbortedTransaction(brand, fn),
+  inAbortedTransaction: (brand, fn, programs) =>
+    store.inAbortedTransaction(brand, fn, programs),
 }));

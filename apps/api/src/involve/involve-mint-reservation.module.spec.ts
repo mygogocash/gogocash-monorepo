@@ -36,21 +36,22 @@ describe('InvolveMintReservationPort wiring (#6465 Part 7b)', () => {
 
   // #6465 Part 8 (binding review N2): the service takes the port as a
   // required argument, so a later edit cannot make it optional and let the
-  // service boot without one. Index 14 follows the catalogue port (13).
-  it('is a required argument of InvolveService, at index 14', () => {
+  // service boot without one. Index 7 follows the catalogue port (6); it was
+  // 14 until #6465 Part 11 took the seven model arguments out.
+  it('is a required argument of InvolveService, at index 7', () => {
     const paramtypes = Reflect.getMetadata(
       'design:paramtypes',
       InvolveService,
     ) as unknown[];
 
-    expect(paramtypes[14]).toBe(InvolveMintReservationPort);
+    expect(paramtypes[7]).toBe(InvolveMintReservationPort);
     expect(
       paramtypes.filter((type) => type === InvolveMintReservationPort),
     ).toHaveLength(1);
     expect(
       (Reflect.getMetadata(OPTIONAL_DEPS_METADATA, InvolveService) ??
         []) as number[],
-    ).not.toContain(14);
+    ).not.toContain(7);
   });
 
   it('registers the Deeplink model the adapter injects', () => {

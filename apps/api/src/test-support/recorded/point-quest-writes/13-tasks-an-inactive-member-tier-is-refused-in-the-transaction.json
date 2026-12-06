@@ -1,0 +1,139 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/point/admin-quest/6403b4000000000000000001/tasks",
+    "body": {
+      "reward_model": "task_v2",
+      "expected_config_revision": 3,
+      "timezone": "Asia/Bangkok",
+      "audience": {
+        "kind": "membership_tiers",
+        "tier_ids": [
+          "6403b40000000000000000c1",
+          "6403b40000000000000000c2"
+        ]
+      },
+      "reward_caps": {
+        "max_awards_per_user": null,
+        "max_referrals_per_user": null
+      },
+      "tasks": [
+        {
+          "task_type": "brand_purchase",
+          "task_key": "task_seed_brand_01",
+          "offer": "6403b40000000000000000a1",
+          "points": 50,
+          "enabled": true,
+          "wording_en": "Order from Shop 1"
+        },
+        {
+          "task_type": "brand_purchase",
+          "task_key": "task_seed_brand_02",
+          "offer": "6403b40000000000000000a2",
+          "points": 60,
+          "enabled": true,
+          "wording_en": "Order from Shop 2"
+        },
+        {
+          "task_type": "brand_purchase",
+          "task_key": "task_seed_brand_03",
+          "offer": "6403b40000000000000000a3",
+          "points": 70,
+          "enabled": true,
+          "wording_en": "Order from Shop 3"
+        },
+        {
+          "task_type": "brand_purchase",
+          "task_key": "task_seed_brand_04",
+          "offer": "6403b40000000000000000a4",
+          "points": 80,
+          "enabled": true,
+          "wording_en": "Order from Shop 4"
+        },
+        {
+          "task_type": "brand_purchase",
+          "task_key": "task_seed_brand_05",
+          "offer": "6403b40000000000000000a5",
+          "points": 90,
+          "enabled": true,
+          "wording_en": "Order from Shop 5"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "194",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c2-g2iScfwVG1fSzy1LGqs14bntdJI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "A member group you chose is no longer available. Reload the list.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/point/admin-quest/6403b4000000000000000001/tasks"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "6403b4000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "transaction": null
+      },
+      {
+        "op": "find",
+        "collection": "membershiptiers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "6403b40000000000000000c1"
+              },
+              {
+                "$oid": "6403b40000000000000000c2"
+              }
+            ]
+          },
+          "is_active": true
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        },
+        "transaction": 1
+      }
+    ],
+    "transactions": [
+      {
+        "op": "abortTransaction",
+        "transaction": 1
+      }
+    ],
+    "quests": [],
+    "offers": [],
+    "admin_activity_events": [],
+    "QuestTaskStateInspector.withTaskConfigEditFence": [
+      [
+        "6403b4000000000000000001",
+        null
+      ]
+    ],
+    "QuestMediaWriteService.execute": [],
+    "AnalyticsService.capture": [],
+    "errors": [
+      "PATCH /point/admin-quest/6403b4000000000000000001/tasks -> 400: A member group you chose is no longer available. Reload the list."
+    ]
+  }
+}

@@ -1,0 +1,5 @@
+# A session dropped from the read of a load-and-save survives rollback cases
+
+- Lesson: For an adapter method that loads a row in a run and saves it (`findById(id, null, { session })` then `save({ session })`), the rollback case ("commits nothing when the run fails after the write") does not kill a mutant that drops the session from the read only, because the save still writes in the transaction. Add a contract case that edits, in one run, a row that same run inserted: a read outside the run cannot see the uncommitted row and answers null. The in-memory fake needs read isolation for it, too: a row created with an open transaction's session is seen only by reads made with that session until the commit.
+- Why: #6405 Part Q1a, PR B. In the first mutant batch on `MongoWithdrawFeeCouponsAdapter.editCoupon`, `findById(id, null, {})` survived on both the fake and the MongoDB leg. The case "reads in the run: edits a coupon the same run stored before it", together with pending-row visibility in `fake-withdraw-fee-coupons-store.ts`, killed it on both legs at `expect(written?.code).toBe('SAMERUN')`.
+- Source: #6405 Part Q1a, PR B

@@ -133,6 +133,7 @@ import {
   SpendWallet,
   SpendWalletSchema,
 } from 'src/spend-data/schemas/spend-wallet.schema';
+import { SPEND_DATA_ERASURE_PORT_PROVIDER } from './spend-data-erasure.mongo.adapter';
 import { SpendDataErasureService } from './spend-data-erasure.service';
 
 @Module({
@@ -259,6 +260,7 @@ import { SpendDataErasureService } from './spend-data-erasure.service';
     GoGoPassAccountLifecycleService,
     ReferralReconcileService,
     ReferralReconcileCron,
+    SPEND_DATA_ERASURE_PORT_PROVIDER,
     SpendDataErasureService,
   ],
   exports: [UserService, UserIdentityService],

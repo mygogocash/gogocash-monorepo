@@ -1,0 +1,43 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/point/admin-quest/64030c000000000000000199/task-deeplinks"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "153",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"99-/7Bddgq16dcrLnswVtj3QJ5sRxc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Quest not found",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/point/admin-quest/64030c000000000000000199/task-deeplinks"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "64030c000000000000000199"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "rows": {},
+    "QuestProvisionalScoreReadService": [],
+    "warnings": [],
+    "errors": [
+      "GET /point/admin-quest/64030c000000000000000199/task-deeplinks -> 404: Quest not found"
+    ]
+  }
+}

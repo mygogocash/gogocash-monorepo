@@ -39,6 +39,7 @@ import { QUEST_AUTO_CLOSE_PORT_PROVIDER } from './quest-auto-close.mongo.adapter
 import { QUEST_BRAND_POPULARITY_PORT_PROVIDER } from './quest-brand-popularity.mongo.adapter';
 import { QuestEconomicMutationPolicy } from './quest-economic-mutation-policy.service';
 import { QuestRevisionPreflightService } from './quest-revision-preflight.service';
+import { QUEST_REVISION_PORT_PROVIDER } from './quest-revision.mongo.adapter';
 import { QuestRevisionService } from './quest-revision.service';
 import { QUEST_TASK_ACTIVITY_PORT_PROVIDER } from './quest-task-activity.mongo.adapter';
 import { QUEST_TASK_CATALOG_PORT_PROVIDER } from './quest-task-catalog.mongo.adapter';
@@ -541,6 +542,7 @@ describeLocalMongo(
         providers: [
           QuestRevisionService,
           QuestRevisionPreflightService,
+          QUEST_REVISION_PORT_PROVIDER,
           QuestTaskCatalogService,
           QUEST_TASK_CATALOG_PORT_PROVIDER,
           QuestTaskInsightsService,

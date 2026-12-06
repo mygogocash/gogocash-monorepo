@@ -1,9 +1,17 @@
 import { Types } from 'mongoose';
 
+import {
+  MongoTransactionAdapter,
+  mongoTokenFor,
+} from 'src/data-access/transaction.mongo.adapter';
+import type { TransactionPort } from 'src/data-access/transaction.port';
 import { mongoFilterMatches } from 'src/test-support/mongo-filter-match';
 
 import { MongoConversionIngestAdapter } from './conversion-ingest.mongo.adapter';
-import { describeConversionIngestPortContract } from './conversion-ingest.port.contract';
+import {
+  describeConversionIngestPortContract,
+  writesOpenTogether,
+} from './conversion-ingest.port.contract';
 
 /**
  * The conversion ingest's port contract on an in-memory fake (#6466 Part 4,
@@ -49,9 +57,18 @@ import { describeConversionIngestPortContract } from './conversion-ingest.port.c
  * pointer); and `create` of one row, which refuses a second line under one
  * member's key with the store's duplicate-key code, as the collection's unique
  * index does.
+ *
+ * For the Keep writes (Part 10) `updateOne` also takes `{}` and exactly
+ * `{ session }`, a session of the fake: inside its open transaction, or at
+ * once when none is open (`FakeSession`); and its filter may hold
+ * `{ $type: 'object' }` (`fakeFilterMatches`). The real
+ * `MongoTransactionAdapter` runs over the fake's connection.
  */
 
 const STORE_DOWN = 'database unavailable';
+
+/** The one error the broken store raises, so a case can tell it from an error made from it. */
+const STORE_ERROR = new Error(STORE_DOWN);
 
 type Row = Record<string, unknown>;
 
@@ -327,6 +344,141 @@ function applyUnset(row: Row, unset: Row): void {
 }
 
 /**
+ * #6466 Part 10: a session of the fake, for the Keep writes. Its transaction
+ * keeps its writes apart until it commits: a write on it lands on a copy of
+ * the stored rows, made at the transaction's first write to them, so a read
+ * outside it does not see them, and an abort, or a callback that throws,
+ * leaves the stores as they were. A commit puts each copy in place of its
+ * rows, in the same list, which the models hold. With no open transaction a
+ * write on the session lands at once. `transaction` is the driver's open
+ * transaction, replaced on every start, which `mongoTokenFor` and
+ * `hasOpenMongoTransaction` read.
+ *
+ * A commit applies only the rows its transaction changed, each in place, so
+ * two transactions that changed different rows both keep their change, as in
+ * MongoDB. A row its transaction changed that another write changed since the
+ * copy was made is a write conflict: the commit rejects, writes nothing and
+ * leaves the stores as the other write left them (MongoDB refuses at the
+ * write and the driver runs the callback again; the fake has no retry).
+ */
+class FakeSession {
+  private staged = new Map<
+    Row[],
+    { originals: Row[]; base: Row[]; copy: Row[] }
+  >();
+  transaction: { isActive: boolean } | undefined;
+
+  /** The rows a write on this session lands on: the transaction's copy, or `rows` when none is open. */
+  target(rows: Row[]): Row[] {
+    if (this.transaction?.isActive !== true) return rows;
+    let entry = this.staged.get(rows);
+    if (!entry) {
+      entry = {
+        originals: [...rows],
+        base: rows.map(copyRow),
+        copy: rows.map(copyRow),
+      };
+      this.staged.set(rows, entry);
+    }
+    return entry.copy;
+  }
+
+  startTransaction(): void {
+    if (this.transaction?.isActive) {
+      throw new Error('the fake opens one transaction at a time');
+    }
+    this.transaction = { isActive: true };
+    this.staged = new Map();
+  }
+
+  async commitTransaction(): Promise<void> {
+    const changes: Array<{ current: Row; copy: Row }> = [];
+    for (const [rows, { originals, base, copy }] of this.staged) {
+      originals.forEach((original, index) => {
+        if (sameRow(copy[index], base[index])) return;
+        if (!rows.includes(original) || !sameRow(original, base[index])) {
+          this.close();
+          throw new Error('the fake refuses a commit: write conflict');
+        }
+        changes.push({ current: original, copy: copy[index] });
+      });
+    }
+    for (const { current, copy } of changes) {
+      for (const key of Object.keys(current)) delete current[key];
+      Object.assign(current, copy);
+    }
+    this.close();
+  }
+
+  async abortTransaction(): Promise<void> {
+    this.close();
+  }
+
+  async withTransaction(fn: () => Promise<unknown>): Promise<unknown> {
+    this.startTransaction();
+    try {
+      const result = await fn();
+      await this.commitTransaction();
+      return result;
+    } finally {
+      this.close();
+    }
+  }
+
+  async endSession(): Promise<void> {
+    this.close();
+  }
+
+  private close(): void {
+    if (this.transaction) this.transaction.isActive = false;
+    this.transaction = undefined;
+    this.staged = new Map();
+  }
+}
+
+/** The session of each `updateOne` sent with options, in order (`undefined`: none). */
+const updateSessions: unknown[] = [];
+
+/** The connection `MongoTransactionAdapter` opens its sessions on. */
+const fakeConnection = {
+  startSession: async (): Promise<FakeSession> => new FakeSession(),
+};
+
+/**
+ * Whether `filter` keeps `row`, as MongoDB reads it. `mongoFilterMatches`
+ * reads every condition but `{ $type: 'object' }`, which the note change
+ * sends (Part 10); the fake reads that one here: a value that is a plain
+ * object (not a list, a date or an id). A list is refused, as no test stores
+ * one there and MongoDB reads it element by element.
+ */
+function fakeFilterMatches(row: Row, filter: Row): boolean {
+  const rest: Row = {};
+  for (const [path, condition] of Object.entries(filter)) {
+    if (!sameRow({ v: condition }, { v: { $type: 'object' } })) {
+      rest[path] = condition;
+      continue;
+    }
+    let value: unknown = row;
+    for (const key of path.split('.')) {
+      value =
+        value !== null && typeof value === 'object'
+          ? (value as Row)[key]
+          : undefined;
+    }
+    if (Array.isArray(value)) {
+      throw new Error('the fake reads $type object on no list');
+    }
+    const isObject =
+      value !== null &&
+      typeof value === 'object' &&
+      !(value instanceof Date) &&
+      !(value instanceof Types.ObjectId);
+    if (!isObject) return false;
+  }
+  return mongoFilterMatches(row, rest);
+}
+
+/**
  * One model over one list of rows: `findOne`, `find`, `countDocuments`,
  * `exists`, `updateOne`, `findOneAndUpdate`, `findById` and `create`, and
  * nothing else. `uniqueKey` names the fields a unique index covers, for the
@@ -363,11 +515,20 @@ function fakeModel(rows: Row[], uniqueKey: readonly string[] = []) {
     // The match and the write run together when the query is awaited, with no
     // await between them, so two stamps at once land one after the other.
     updateOne: (filter: Row, update: Row, options?: unknown): FakeQuery => {
+      const given = Object.keys((options ?? {}) as Row).join();
       const keepTime =
-        options !== undefined && sameRow(options as Row, { timestamps: false });
-      if (options !== undefined && !keepTime) {
-        throw new Error('the fake reads no update options but timestamps off');
+        given === 'timestamps' &&
+        sameRow(options as Row, { timestamps: false });
+      const session = (options as { session?: unknown } | undefined)?.session;
+      if (given === 'session' && !(session instanceof FakeSession)) {
+        throw new Error('the fake writes on no session but its own');
       }
+      if (given !== '' && given !== 'session' && !keepTime) {
+        throw new Error(
+          'the fake reads no update options but timestamps off or a session',
+        );
+      }
+      if (options !== undefined) updateSessions.push(session);
       const operators = Object.keys(update);
       if (
         operators.length === 0 ||
@@ -376,7 +537,9 @@ function fakeModel(rows: Row[], uniqueKey: readonly string[] = []) {
         throw new Error('the fake writes only a $set and an $unset');
       }
       return modelQuery(() => {
-        const row = rows.find((stored) => mongoFilterMatches(stored, filter));
+        const target =
+          session instanceof FakeSession ? session.target(rows) : rows;
+        const row = target.find((stored) => fakeFilterMatches(stored, filter));
         if (!row) {
           return { acknowledged: true, matchedCount: 0, modifiedCount: 0 };
         }
@@ -604,10 +767,142 @@ describe('MongoConversionIngestAdapter on the fake store (CI)', () => {
         ...rows.map((row) => stored(row, TERMS_ID_FIELDS)),
       );
     },
-    brokenPort: () => brokenAdapter(new Error(STORE_DOWN)),
+    brokenPort: () => brokenAdapter(STORE_ERROR),
+    expectStoreFailure: (caught) => expect(caught).toBe(STORE_ERROR),
     portWithFailingTermsHistory: () =>
       fakeAdapter(stores, brokenModel(new Error(STORE_DOWN))),
+    transactions: () => new MongoTransactionAdapter(fakeConnection as never),
+    callerTransaction: async (fn) => {
+      const session = await fakeConnection.startSession();
+      try {
+        session.startTransaction();
+        try {
+          await fn(mongoTokenFor(session as never));
+        } catch (error) {
+          await session.abortTransaction();
+          throw error;
+        }
+        await session.commitTransaction();
+      } finally {
+        await session.endSession();
+      }
+    },
+    idleSession: async (fn) => {
+      const session = await fakeConnection.startSession();
+      try {
+        await fn(session as never);
+      } finally {
+        await session.endSession();
+      }
+    },
   }));
+
+  it("sends each Keep write on the caller's idle session, and on none without one (#6466 Part 10)", async () => {
+    for (const rows of Object.values(stores)) rows.length = 0;
+    updateSessions.length = 0;
+    const port = fakeAdapter(stores);
+    const session = await fakeConnection.startSession();
+    const keep = {
+      keptBy: 'Synthetic Keeper',
+      note: 'A note',
+      now: new Date(),
+    };
+    const change = {
+      by: 'Synthetic Editor',
+      note: 'Another note',
+      now: new Date(),
+      version: 0,
+      legacy: null,
+    };
+
+    await port.recordHoldKeep(7001, keep, null, session as never);
+    await port.recordHoldKeepNote(7001, change, null, session as never);
+    await port.recordHoldKeep(7001, keep, null);
+    await port.recordHoldKeepNote(7001, change, null);
+
+    expect(updateSessions).toHaveLength(4);
+    expect(updateSessions[0]).toBe(session);
+    expect(updateSessions[1]).toBe(session);
+    expect(updateSessions[2]).toBeUndefined();
+    expect(updateSessions[3]).toBeUndefined();
+    await session.endSession();
+  });
+
+  it('a commit applies only the rows its transaction changed, and refuses a row another write changed since (#6466 Part 10)', async () => {
+    for (const rows of Object.values(stores)) rows.length = 0;
+    const holdRow = (id: number): Row => ({
+      _id: new Types.ObjectId(`6466a${String(id).padStart(19, '0')}`),
+      conversion_id: 7000 + id,
+      source: 'involve',
+      conversion_status: 'quarantined',
+      flag_reason: 'unmatched_attribution',
+      raw: { partner_field: 'synthetic partner payload' },
+    });
+    const keep = (by: string) => ({
+      keptBy: by,
+      note: 'A note',
+      now: new Date('2026-11-20T05:00:00.000Z'),
+    });
+    const first = await fakeConnection.startSession();
+    const second = await fakeConnection.startSession();
+    stores.conversions.push(holdRow(1), holdRow(3));
+    const port = fakeAdapter(stores);
+    const keptOf = (conversionId: number) =>
+      (
+        stores.conversions.find(
+          (stored) => stored.conversion_id === conversionId,
+        )?.hold_keep as { by?: string } | undefined
+      )?.by;
+
+    // Different rows: both commits keep their Keep, in either order.
+    first.startTransaction();
+    second.startTransaction();
+    await port.recordHoldKeep(
+      7001,
+      keep('First'),
+      mongoTokenFor(first as never),
+    );
+    await port.recordHoldKeep(
+      7003,
+      keep('Second'),
+      mongoTokenFor(second as never),
+    );
+    await first.commitTransaction();
+    await second.commitTransaction();
+    expect(keptOf(7001)).toBe('First');
+    expect(keptOf(7003)).toBe('Second');
+
+    // The same row: the later commit refuses and writes none of its staged
+    // rows, not even the row ahead of the conflict, which an independent hold
+    // stored before 7001 shows (a commit that applied each row as it checked
+    // it would keep the Keep on 7002 and then refuse).
+    stores.conversions.length = 0;
+    stores.conversions.push(holdRow(2), holdRow(1));
+    first.startTransaction();
+    second.startTransaction();
+    await port.recordHoldKeep(
+      7001,
+      keep('First'),
+      mongoTokenFor(first as never),
+    );
+    await port.recordHoldKeep(
+      7002,
+      keep('Second'),
+      mongoTokenFor(second as never),
+    );
+    await port.recordHoldKeep(
+      7001,
+      keep('Second'),
+      mongoTokenFor(second as never),
+    );
+    await first.commitTransaction();
+    await expect(second.commitTransaction()).rejects.toThrow('write conflict');
+    expect(stores.conversions).toHaveLength(2);
+    expect(keptOf(7001)).toBe('First');
+    expect(keptOf(7002)).toBeUndefined();
+    await first.endSession();
+    await second.endSession();
+  });
 
   describe('a store error', () => {
     const MEMBER = '6466a0000000000000000901';
@@ -1112,5 +1407,82 @@ describe('MongoConversionIngestAdapter on the fake store (CI)', () => {
       ).resolves.toBe('fee_missing');
       expect(noFee.conversions[0].terms_fee_percent).toBeUndefined();
     });
+  });
+});
+
+/**
+ * `writesOpenTogether` holds every run open until all have written, and when a
+ * write fails it rolls the other runs back and settles them before it rejects,
+ * so no transaction is left open for the next test (#6466 Part 10, fix round 2).
+ */
+describe('writesOpenTogether', () => {
+  /** A transaction port that counts the runs open, and which committed. */
+  const countingPort = () => {
+    const state = { open: 0, committed: 0, rolledBack: 0 };
+    const transactions: TransactionPort = {
+      async run(fn) {
+        state.open += 1;
+        try {
+          const result = await fn({ kind: 'transaction-token' });
+          state.committed += 1;
+          return result;
+        } catch (error) {
+          state.rolledBack += 1;
+          throw error;
+        } finally {
+          state.open -= 1;
+        }
+      },
+    };
+    return { state, transactions };
+  };
+
+  it('commits neither run before both have written', async () => {
+    const { state, transactions } = countingPort();
+    const committedAtSecondWrite: number[] = [];
+    const answers = await writesOpenTogether(transactions, [
+      async () => true,
+      async () => {
+        await new Promise((resolve) => setImmediate(resolve));
+        committedAtSecondWrite.push(state.committed);
+        return false;
+      },
+    ]);
+    expect(answers).toEqual([true, false]);
+    expect(committedAtSecondWrite).toEqual([0]);
+    expect(state).toEqual({ open: 0, committed: 2, rolledBack: 0 });
+  });
+
+  it('rolls back the run that already wrote, and leaves none open, when the other write rejects', async () => {
+    const { state, transactions } = countingPort();
+    const refusal = new Error('the second write refused');
+    await expect(
+      writesOpenTogether(transactions, [
+        async () => true,
+        async () => {
+          await new Promise((resolve) => setImmediate(resolve));
+          throw refusal;
+        },
+      ]),
+    ).rejects.toBe(refusal);
+    expect(state).toEqual({ open: 0, committed: 0, rolledBack: 2 });
+  });
+
+  it('rejects with the first failure when the run itself fails before it writes', async () => {
+    const { state, transactions } = countingPort();
+    const refusal = new Error('the run refused');
+    let calls = 0;
+    const refusing: TransactionPort = {
+      async run(fn) {
+        calls += 1;
+        if (calls === 2) throw refusal;
+        return transactions.run(fn);
+      },
+    };
+    await expect(
+      writesOpenTogether(refusing, [async () => true, async () => true]),
+    ).rejects.toBe(refusal);
+    expect(state.open).toBe(0);
+    expect(state.committed).toBe(0);
   });
 });
