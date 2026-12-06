@@ -478,19 +478,30 @@ export function describeRewardKeyReleaseRunContract(
         expect(await h.stored('releases')).toEqual([]);
       });
 
-      it('a release of a key already released ends the run with DuplicateKeyError on the unique key, and nothing of the run is left (11000)', async () => {
+      it('a release of a key already released throws DuplicateKeyError itself, ends the run with it, and nothing of the run is left (11000)', async () => {
         await h.store('users', memberRow(MEMBER, 4));
         await h.port().ensureReleaseIndexes();
         const first = releaseRow(KEY, OTHER_MEMBER);
         await h.store('releases', first);
 
+        // The method's own rejection, inside the run: the port promises
+        // DuplicateKeyError, not the store's 11000 that the run would turn
+        // into one at its edge.
+        const own: unknown[] = [];
         const outcome = await rejectionOf(
           inRun(async (tx) => {
             await h.port().lockMember(MEMBER, tx);
-            await h.port().insertRelease(releaseRecord(), tx);
+            try {
+              await h.port().insertRelease(releaseRecord(), tx);
+            } catch (error) {
+              own.push(error);
+              throw error;
+            }
           }),
         );
 
+        expect(own).toHaveLength(1);
+        expect(own[0]).toBeInstanceOf(DuplicateKeyError);
         expect(outcome).toBeInstanceOf(DuplicateKeyError);
         expect(await h.stored('releases')).toEqual([first]);
         expect(await h.stored('users')).toEqual([memberRow(MEMBER, 4)]);
