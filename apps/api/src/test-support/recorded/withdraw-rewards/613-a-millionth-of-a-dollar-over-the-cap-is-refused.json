@@ -1,0 +1,74 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/create-conversion-reward",
+    "headers": {
+      "idempotency-key": "k-613",
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "reward_type": "Synthetic giveaway",
+      "reward_amount": 300.000001,
+      "reward_currency": "USD",
+      "user": "64056a000000000000000001"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "196",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c4-nkensH3NvpGrXZWYhRXRYmhGvK0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "A reward can be at most 300.00 USD. Nothing was credited.",
+      "code": "REWARD_OVER_CAP",
+      "timestamp": "2099-11-15T15:13:00.000Z",
+      "path": "/withdraw/create-conversion-reward"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64056a000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"reward_idempotency_key\":\"k-613\"},\"limit\":1,\"singleBatch\":true,\"autocommit\":false,\"startTransaction\":true}",
+      "find walletadjustments {\"find\":\"walletadjustments\",\"filter\":{\"user_id\":{\"$oid\":\"64056a000000000000000001\"},\"idempotency_key\":\"k-613\"},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "abortTransaction",
+      "update reward_key_refusals {\"update\":\"reward_key_refusals\",\"updates\":[{\"q\":{\"idempotency_key\":\"k-613\"},\"u\":{\"$setOnInsert\":{\"user_id\":{\"$oid\":\"64056a000000000000000001\"},\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"code\":\"over_cap\",\"source\":\"single\",\"createdAt\":{\"$date\":\"2099-11-15T15:13:00.000Z\"},\"__v\":0}},\"upsert\":true}],\"ordered\":true}"
+    ],
+    "rows": {
+      "reward_key_refusals": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": "(an _id the server picked for an upsert)",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "code": "over_cap",
+            "createdAt": {
+              "$date": "2099-11-15T15:13:00.000Z"
+            },
+            "idempotency_key": "k-613",
+            "source": "single",
+            "user_id": {
+              "$oid": "64056a000000000000000001"
+            }
+          }
+        }
+      ]
+    },
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/create-conversion-reward -> 400: A reward can be at most 300.00 USD. Nothing was credited.",
+          "BadRequestException: A reward can be at most 300.00 USD. Nothing was credited."
+        ]
+      }
+    ],
+    "board": [],
+    "outside": []
+  }
+}

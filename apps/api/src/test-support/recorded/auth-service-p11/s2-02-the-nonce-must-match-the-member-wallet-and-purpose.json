@@ -1,0 +1,164 @@
+{
+  "call": {
+    "site": "S2",
+    "member": "M_MINIPAY",
+    "purpose": "payout_wallet",
+    "calls": [
+      "a nonce for another member",
+      "a nonce for another purpose",
+      "a sign-in nonce",
+      "a nonce for another wallet"
+    ]
+  },
+  "output": {
+    "otherMember": {
+      "refused": {
+        "class": "BadRequestException",
+        "status": 400,
+        "response": {
+          "code": "FRESH_SIGN_IN_REQUIRED",
+          "message": "Sign in again with your usual method, then try again."
+        }
+      }
+    },
+    "otherPurpose": {
+      "refused": {
+        "class": "BadRequestException",
+        "status": 400,
+        "response": {
+          "code": "FRESH_SIGN_IN_REQUIRED",
+          "message": "Sign in again with your usual method, then try again."
+        }
+      }
+    },
+    "signInNonce": {
+      "refused": {
+        "class": "BadRequestException",
+        "status": 400,
+        "response": {
+          "code": "FRESH_SIGN_IN_REQUIRED",
+          "message": "Sign in again with your usual method, then try again."
+        }
+      }
+    },
+    "otherWallet": {
+      "refused": {
+        "class": "BadRequestException",
+        "status": 400,
+        "response": {
+          "code": "FRESH_SIGN_IN_REQUIRED",
+          "message": "Sign in again with your usual method, then try again."
+        }
+      }
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "findAndModify",
+          "body": {
+            "findAndModify": "siwenonces",
+            "query": {
+              "nonce": "p11nonceS202a",
+              "address": "0x5d5c99edf529335160ff180fa141dd4967fc00d2",
+              "user_id": {
+                "$oid": "639911000000000000000001"
+              },
+              "purpose": "payout_wallet",
+              "createdAt": {
+                "$gte": {
+                  "$date": {
+                    "$numberLong": "1907643300000"
+                  }
+                }
+              }
+            },
+            "remove": true,
+            "new": false,
+            "upsert": false
+          }
+        },
+        {
+          "command": "findAndModify",
+          "body": {
+            "findAndModify": "siwenonces",
+            "query": {
+              "nonce": "p11nonceS202b",
+              "address": "0x5d5c99edf529335160ff180fa141dd4967fc00d2",
+              "user_id": {
+                "$oid": "639911000000000000000001"
+              },
+              "purpose": "payout_wallet",
+              "createdAt": {
+                "$gte": {
+                  "$date": {
+                    "$numberLong": "1907643300000"
+                  }
+                }
+              }
+            },
+            "remove": true,
+            "new": false,
+            "upsert": false
+          }
+        },
+        {
+          "command": "findAndModify",
+          "body": {
+            "findAndModify": "siwenonces",
+            "query": {
+              "nonce": "p11nonceS202c",
+              "address": "0x5d5c99edf529335160ff180fa141dd4967fc00d2",
+              "user_id": {
+                "$oid": "639911000000000000000001"
+              },
+              "purpose": "payout_wallet",
+              "createdAt": {
+                "$gte": {
+                  "$date": {
+                    "$numberLong": "1907643300000"
+                  }
+                }
+              }
+            },
+            "remove": true,
+            "new": false,
+            "upsert": false
+          }
+        },
+        {
+          "command": "findAndModify",
+          "body": {
+            "findAndModify": "siwenonces",
+            "query": {
+              "nonce": "p11nonceS202d",
+              "address": "0x5d5c99edf529335160ff180fa141dd4967fc00d2",
+              "user_id": {
+                "$oid": "639911000000000000000001"
+              },
+              "purpose": "payout_wallet",
+              "createdAt": {
+                "$gte": {
+                  "$date": {
+                    "$numberLong": "1907643300000"
+                  }
+                }
+              }
+            },
+            "remove": true,
+            "new": false,
+            "upsert": false
+          }
+        }
+      ],
+      "rows": [],
+      "logs": [
+        "warn: Add sign-in (payout_wallet) MiniPay proof refused: nonce unknown, spent or expired",
+        "warn: Add sign-in (payout_wallet) MiniPay proof refused: nonce unknown, spent or expired",
+        "warn: Add sign-in (payout_wallet) MiniPay proof refused: nonce unknown, spent or expired",
+        "warn: Add sign-in (payout_wallet) MiniPay proof refused: nonce unknown, spent or expired"
+      ]
+    }
+  }
+}

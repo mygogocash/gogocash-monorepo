@@ -1,0 +1,15 @@
+{
+  "file": "ads/ad-double-ledger.mongo.adapter.ts",
+  "module": "ads",
+  "calls": 6,
+  "inTransaction": 2,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "Point",
+      "calls": 6,
+      "passingSession": 2
+    }
+  ]
+}

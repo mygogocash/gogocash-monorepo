@@ -1,0 +1,85 @@
+{
+  "call": {
+    "site": "R1",
+    "scope": "widget",
+    "signature": "fixture-telegram-hash-1",
+    "expiresAtSec": 1907643660
+  },
+  "output": {
+    "answer": null
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "findAndModify",
+          "body": {
+            "findAndModify": "telegramauthreplays",
+            "query": {
+              "signature_digest": "eddd7533514bc56d09c328717b747000f0639c9d2256d7673bb3689761133ea7"
+            },
+            "remove": false,
+            "new": false,
+            "upsert": true,
+            "update": {
+              "$set": {
+                "updatedAt": {
+                  "$date": {
+                    "$numberLong": "1907643600000"
+                  }
+                }
+              },
+              "$setOnInsert": {
+                "signature_digest": "eddd7533514bc56d09c328717b747000f0639c9d2256d7673bb3689761133ea7",
+                "expires_at": {
+                  "$date": {
+                    "$numberLong": "1907643960000"
+                  }
+                },
+                "createdAt": {
+                  "$date": {
+                    "$numberLong": "1907643600000"
+                  }
+                },
+                "__v": {
+                  "$numberInt": "0"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "rows": [
+        {
+          "collection": "telegramauthreplays",
+          "op": "inserted",
+          "row": {
+            "__v": {
+              "$numberInt": "0"
+            },
+            "_id": {
+              "$oid": "<new-id-1>"
+            },
+            "createdAt": {
+              "$date": {
+                "$numberLong": "1907643600000"
+              }
+            },
+            "expires_at": {
+              "$date": {
+                "$numberLong": "1907643960000"
+              }
+            },
+            "signature_digest": "eddd7533514bc56d09c328717b747000f0639c9d2256d7673bb3689761133ea7",
+            "updatedAt": {
+              "$date": {
+                "$numberLong": "1907643600000"
+              }
+            }
+          }
+        }
+      ],
+      "logs": []
+    }
+  }
+}

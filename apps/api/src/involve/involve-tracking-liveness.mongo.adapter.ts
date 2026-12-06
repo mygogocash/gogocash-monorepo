@@ -332,7 +332,11 @@ export const INVOLVE_TRACKING_LIVENESS_PORT_PROVIDER: Provider = {
   useClass: MongoInvolveTrackingLivenessAdapter,
 };
 
-/** Offer-only hop persist for callers that still hold the Offer model (e.g. InvolveService sync). */
+/**
+ * Offer-only hop persist over a given Offer model, for tests and test support.
+ * Since #6465 Part 11 no production code calls it: InvolveService takes
+ * InvolveTrackingLivenessPort from InvolveModule.
+ */
 export function offerHopPersistPort(
   offerModel: Model<Offer>,
 ): InvolveTrackingLivenessPort {

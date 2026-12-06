@@ -1,0 +1,109 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/create-conversion-reward",
+    "headers": {
+      "idempotency-key": "k-628",
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "reward_type": "Synthetic giveaway",
+      "reward_amount": 125.5,
+      "reward_currency": "THB",
+      "user": "64056a000000000000000001"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "922",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"39a-WId63iToK9vGw5QWi4oy8hXSPFM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "base_payout": 0,
+      "bonus_payout": 0,
+      "flagged": false,
+      "lifecycle_transition_version": 0,
+      "_id": "64056c00000000000000001c",
+      "conversion_id": 9000028,
+      "provider_conversion_id": "admin-reward:a1f6eb3114eb07e17221acdd3d736bc2b80b48c1d01af80b8b6787000d471c37",
+      "provider_account": "admin-reward",
+      "offer_id": 0,
+      "offer_name": "reward_conversion_quest",
+      "merchant_id": 0,
+      "adv_sub1": "Synthetic giveaway",
+      "adv_sub2": "Synthetic giveaway",
+      "adv_sub3": "",
+      "adv_sub4": "",
+      "adv_sub5": "",
+      "conversion_status": "approved",
+      "aff_sub1": "user_id:64056a000000000000000001",
+      "user_id": "64056a000000000000000001",
+      "currency": "THB",
+      "payout": 125.5,
+      "sale_amount": 0,
+      "source": "involve",
+      "quest_synthetic_reward": true,
+      "reward_idempotency_key": "k-628",
+      "reward_idempotency_effect_hash": "f3f0df5c7b2185de99c47f1dd84991089905126cac6cff6a8fdab26882274c46",
+      "reward_idempotency_actor_id": "recorder-admin",
+      "createdAt": "2099-11-10T05:00:00.000Z",
+      "updatedAt": "2099-11-10T05:00:00.000Z"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64056a000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"reward_idempotency_key\":\"k-628\"},\"limit\":1,\"singleBatch\":true,\"autocommit\":false,\"startTransaction\":true}",
+      "commitTransaction"
+    ],
+    "rows": {
+      "conversions": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "64056c00000000000000001c"
+            },
+            "adv_sub1": "Synthetic giveaway",
+            "adv_sub2": "Synthetic giveaway",
+            "adv_sub3": "",
+            "adv_sub4": "",
+            "adv_sub5": "",
+            "aff_sub1": "user_id:64056a000000000000000001",
+            "conversion_id": 9000028,
+            "conversion_status": "approved",
+            "createdAt": {
+              "$date": "2099-11-10T05:00:00.000Z"
+            },
+            "currency": "THB",
+            "merchant_id": 0,
+            "offer_id": 0,
+            "offer_name": "reward_conversion_quest",
+            "payout": 125.5,
+            "provider_account": "admin-reward",
+            "provider_conversion_id": "admin-reward:a1f6eb3114eb07e17221acdd3d736bc2b80b48c1d01af80b8b6787000d471c37",
+            "quest_synthetic_reward": true,
+            "reward_idempotency_actor_id": "recorder-admin",
+            "reward_idempotency_effect_hash": "f3f0df5c7b2185de99c47f1dd84991089905126cac6cff6a8fdab26882274c46",
+            "reward_idempotency_key": "k-628",
+            "sale_amount": 0,
+            "source": "involve",
+            "updatedAt": {
+              "$date": "2099-11-10T05:00:00.000Z"
+            },
+            "user_id": {
+              "$oid": "64056a000000000000000001"
+            }
+          }
+        }
+      ]
+    },
+    "admin_activity_events": [],
+    "logs": [],
+    "board": [],
+    "outside": []
+  }
+}

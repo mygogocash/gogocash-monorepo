@@ -1,0 +1,56 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/create-reward-list",
+    "body": {
+      "list": []
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "145",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"91-uJC3K9mzRL4P8PM1jIwoj+qBhao\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "name": "quest",
+      "data": [],
+      "_id": "f4491c780305060402000001",
+      "createdAt": "2099-11-15T13:22:00.000Z",
+      "updatedAt": "2099-11-15T13:22:00.000Z",
+      "__v": 0
+    }
+  },
+  "effects": {
+    "commands": [
+      "find rewardlists {\"find\":\"rewardlists\",\"filter\":{\"name\":\"quest\"},\"limit\":1,\"singleBatch\":true}",
+      "insert rewardlists {\"insert\":\"rewardlists\",\"documents\":[{\"name\":\"quest\",\"data\":[],\"_id\":{\"$oid\":\"f4491c780305060402000001\"},\"createdAt\":{\"$date\":\"2099-11-15T13:22:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T13:22:00.000Z\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {
+      "rewardlists": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f4491c780305060402000001"
+            },
+            "createdAt": {
+              "$date": "2099-11-15T13:22:00.000Z"
+            },
+            "data": [],
+            "name": "quest",
+            "updatedAt": {
+              "$date": "2099-11-15T13:22:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "admin_activity_events": [],
+    "logs": [],
+    "board": [],
+    "outside": []
+  }
+}

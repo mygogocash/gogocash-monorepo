@@ -10,6 +10,7 @@ import { BrandCategoryResolver } from './brand-category-resolver';
 import { MongoBrandCategoryListAdapter } from './brand-category-list.mongo.adapter';
 import { MongoBrandReadAdapter } from './brand-read.mongo.adapter';
 import { MongoBrandWriteAdapter } from './brand-write.mongo.adapter';
+import { MongoBrandRoutesAdapter } from './brand-routes.mongo.adapter';
 import { openTransactionSession } from './testing/open-transaction-session';
 
 /*
@@ -129,9 +130,16 @@ function harness(
       brandModel as never,
       offerModel as never,
       unused, // FeeRate
+      unused, // BrandRoute
     ),
     // #6464 Part 5: the brand create and media writes, over the same model.
     new MongoBrandWriteAdapter(brandModel as never),
+    // #6464 Part 8: the route write path, over the same models.
+    new MongoBrandRoutesAdapter(
+      unused, // BrandRoute
+      brandModel as never,
+      offerModel as never,
+    ),
   );
   return {
     service,

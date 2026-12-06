@@ -1,0 +1,68 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/create-conversion-reward",
+    "headers": {
+      "idempotency-key": "recorded-key-granted",
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "reward_type": "Synthetic giveaway",
+      "reward_amount": 125.5,
+      "reward_currency": "THB",
+      "user": "64056a000000000000000003"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "937",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"3a9-PjHou0xmgr9eZ6msFtn4dTXmCMw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "base_payout": 0,
+      "bonus_payout": 0,
+      "flagged": false,
+      "lifecycle_transition_version": 0,
+      "_id": "64056c000000000000000001",
+      "conversion_id": 9000001,
+      "provider_conversion_id": "admin-reward:15e35ec7db7061ffee0c1b16ef46010f140e6a07d41cc3e3e0eabb42bf6ea4e5",
+      "provider_account": "admin-reward",
+      "offer_id": 0,
+      "offer_name": "reward_conversion_quest",
+      "merchant_id": 0,
+      "adv_sub1": "Synthetic giveaway",
+      "adv_sub2": "Synthetic giveaway",
+      "adv_sub3": "",
+      "adv_sub4": "",
+      "adv_sub5": "",
+      "conversion_status": "approved",
+      "aff_sub1": "user_id:64056a000000000000000003",
+      "user_id": "64056a000000000000000003",
+      "currency": "THB",
+      "payout": 125.5,
+      "sale_amount": 0,
+      "source": "involve",
+      "quest_synthetic_reward": true,
+      "reward_idempotency_key": "recorded-key-granted",
+      "reward_idempotency_effect_hash": "5e3238b036125a79adbe3a6472e95104c1f2653ac279a021a9a7dfb0aabac34f",
+      "reward_idempotency_actor_id": "recorder-admin",
+      "createdAt": "2099-11-10T05:00:00.000Z",
+      "updatedAt": "2099-11-10T05:00:00.000Z"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64056a000000000000000003\"}},\"limit\":1,\"singleBatch\":true}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"reward_idempotency_key\":\"recorded-key-granted\"},\"limit\":1,\"singleBatch\":true,\"autocommit\":false,\"startTransaction\":true}",
+      "commitTransaction"
+    ],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [],
+    "board": [],
+    "outside": []
+  }
+}

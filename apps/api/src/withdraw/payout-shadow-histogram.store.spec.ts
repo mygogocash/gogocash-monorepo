@@ -4,6 +4,7 @@ import { MODULE_METADATA } from '@nestjs/common/constants';
 import { WithdrawModule } from './withdraw.module';
 import { PayoutShadowHistogramModule } from './payout-shadow-histogram.module';
 import { MongoPayoutShadowHistogramStore } from './mongo-payout-shadow-histogram.store';
+import { MongoPayoutShadowHistogramAdapter } from './payout-shadow-histogram.mongo.adapter';
 import {
   isPersistableShadowHit,
   MemoryPayoutShadowHistogramStore,
@@ -107,7 +108,9 @@ describe('payout shadow histogram store (#2065)', () => {
         };
       },
     };
-    const store = new MongoPayoutShadowHistogramStore(connection as never);
+    const store = new MongoPayoutShadowHistogramStore(
+      new MongoPayoutShadowHistogramAdapter(connection as never),
+    );
     await store.record({
       dto: 'CreateWithdrawDto',
       field: 'account_number',

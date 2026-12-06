@@ -6,7 +6,7 @@
       "kind": "opening",
       "file": "admin/member-merge/member-merge-write.ts",
       "enclosing": "mergeInTransaction",
-      "via": "withTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
         "memberMergeModel",
@@ -16,6 +16,13 @@
       ],
       "collections": [],
       "sessionPassedTo": [
+        "MemberMergeWritePort.claimRecord",
+        "MemberMergeWritePort.finishRecord",
+        "MemberMergeWritePort.listClosedOnKept",
+        "MemberMergeWritePort.lockMember",
+        "MemberMergeWritePort.membershipsIn",
+        "MemberMergeWritePort.pointClosedAtKept",
+        "MemberMergeWritePort.withdrawalStatusesIn",
         "claim",
         "deps.adminActivity.appendRequired",
         "lockBoth",

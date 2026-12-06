@@ -23,6 +23,7 @@ import {
 } from 'src/test-support/local-mongo-uri';
 
 import type { SaltEdgeCustomerClient } from './salt-edge-customer.client';
+import { MongoSpendDataErasureAdapter } from './spend-data-erasure.mongo.adapter';
 import { SpendDataErasureService } from './spend-data-erasure.service';
 
 /**
@@ -112,11 +113,13 @@ describeLocalMongo('SpendDataErasureService on a real MongoDB (#6834)', () => {
       },
     } as unknown as SaltEdgeCustomerClient;
     service = new SpendDataErasureService(
-      models[0] as never,
-      models[2] as never,
-      models[3] as never,
-      models[1] as never,
-      models[4] as never,
+      new MongoSpendDataErasureAdapter(
+        models[0] as never,
+        models[2] as never,
+        models[3] as never,
+        models[1] as never,
+        models[4] as never,
+      ),
       saltEdge,
     );
   });

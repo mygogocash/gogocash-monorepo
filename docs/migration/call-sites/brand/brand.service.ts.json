@@ -1,24 +1,19 @@
 {
   "file": "brand/brand.service.ts",
   "module": "brand",
-  "calls": 71,
-  "inTransaction": 17,
+  "calls": 59,
+  "inTransaction": 13,
   "moved": false,
   "locked": true,
   "models": [
     {
       "model": "Offer",
-      "calls": 34,
+      "calls": 30,
       "passingSession": 7
     },
     {
       "model": "Brand",
-      "calls": 22,
-      "passingSession": 5
-    },
-    {
-      "model": "BrandRoute",
-      "calls": 6,
+      "calls": 18,
       "passingSession": 3
     },
     {
@@ -30,6 +25,11 @@
       "model": "BrandGrouping",
       "calls": 2,
       "passingSession": 0
+    },
+    {
+      "model": "BrandRoute",
+      "calls": 2,
+      "passingSession": 1
     },
     {
       "model": "BrandTermsVersion",
