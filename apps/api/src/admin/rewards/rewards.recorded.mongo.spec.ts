@@ -59,6 +59,7 @@ import { REWARD_KEY_RELEASE_PORT_PROVIDER } from './reward-key-release.mongo.ada
 import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 import { RewardListService } from './reward-list.service';
 import { RewardsController } from './rewards.controller';
+import { REWARDS_READ_PORT_PROVIDER } from './rewards-read.mongo.adapter';
 import { RewardsService } from './rewards.service';
 import { ScheduledRewardCancelService } from './scheduled-reward-cancel.service';
 import {
@@ -142,6 +143,8 @@ import {
   controllers: [RewardsController, RewardGiveController],
   providers: [
     RewardsService,
+    // #6405 Part 15c: RewardsService reads through this port.
+    REWARDS_READ_PORT_PROVIDER,
     RewardListService,
     ScheduledRewardCancelService,
     RewardKeyReleaseService,

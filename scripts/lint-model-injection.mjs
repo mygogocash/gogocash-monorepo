@@ -669,6 +669,11 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // adapter. The member check already reads through UserReadPort. No named
   // exception.
   'user/mycashback-claim.service.ts',
+  // #6405 Part 15c: one file. The Rewards history, its summary and its
+  // Given by list read the WalletAdjustment and User models only through
+  // RewardsReadPort. The reward key store (Part 15b) stays out until its own
+  // PR. No named exception.
+  'admin/rewards/rewards.service.ts',
   // #6405 Part 34c, PR B: one file. The order number key backfill reads the
   // unkeyed rows and keys each one only through
   // ConversionOrderNumberKeysPort; its CLI builds the adapter over the
