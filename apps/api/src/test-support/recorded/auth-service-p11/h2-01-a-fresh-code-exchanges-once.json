@@ -1,0 +1,123 @@
+{
+  "call": {
+    "site": "H2",
+    "member": "M_EXCHANGE",
+    "before": "a hand-off stored a minute ago",
+    "calls": [
+      "first",
+      "the same code again"
+    ]
+  },
+  "output": {
+    "first": {
+      "answer": {
+        "_id": "639911000000000000000014",
+        "provider": "google.com",
+        "email": "exchange@example.com",
+        "market": "TH",
+        "wallet_linked": true,
+        "region": null,
+        "minted_sha256": [
+          "071f073287d1439a2b64bb2fe0d5612e8fc257a49c80f330377db773f0c1e631",
+          "1faff83a3c78b46f16c459bed4caddfdad8c27b2b8be5d72085441c245c1c84f"
+        ]
+      }
+    },
+    "again": {
+      "refused": {
+        "class": "UnauthorizedException",
+        "status": 401,
+        "response": {
+          "message": "This sign-in link is invalid or has expired. Please try again.",
+          "error": "Unauthorized",
+          "statusCode": 401
+        }
+      }
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "findAndModify",
+          "body": {
+            "findAndModify": "mobileauthhandoffs",
+            "query": {
+              "code_hash": "3703c969bca9850db3fc6f6d0f045357e4329c2a27272b8af48853071109eb43",
+              "code_challenge": "GUpe3MgvcO5Oj5303WTb-kzaQnOT9W8KOuzKWZTjCZo",
+              "state_hash": "69a660b8ef7003ad8a0cf1f2e2d5eb8b7b96c05976a41bd75c4f68817294eccd",
+              "createdAt": {
+                "$gte": {
+                  "$date": {
+                    "$numberLong": "1907643480000"
+                  }
+                }
+              }
+            },
+            "remove": true,
+            "new": false,
+            "upsert": false
+          }
+        },
+        {
+          "command": "findAndModify",
+          "body": {
+            "findAndModify": "mobileauthhandoffs",
+            "query": {
+              "code_hash": "3703c969bca9850db3fc6f6d0f045357e4329c2a27272b8af48853071109eb43",
+              "code_challenge": "GUpe3MgvcO5Oj5303WTb-kzaQnOT9W8KOuzKWZTjCZo",
+              "state_hash": "69a660b8ef7003ad8a0cf1f2e2d5eb8b7b96c05976a41bd75c4f68817294eccd",
+              "createdAt": {
+                "$gte": {
+                  "$date": {
+                    "$numberLong": "1907643480000"
+                  }
+                }
+              }
+            },
+            "remove": true,
+            "new": false,
+            "upsert": false
+          }
+        }
+      ],
+      "rows": [
+        {
+          "collection": "mobileauthhandoffs",
+          "op": "deleted",
+          "row": {
+            "__v": {
+              "$numberInt": "0"
+            },
+            "_id": {
+              "$oid": "639911000000000000000221"
+            },
+            "code_challenge": "GUpe3MgvcO5Oj5303WTb-kzaQnOT9W8KOuzKWZTjCZo",
+            "code_hash": "3703c969bca9850db3fc6f6d0f045357e4329c2a27272b8af48853071109eb43",
+            "createdAt": {
+              "$date": {
+                "$numberLong": "1907643540000"
+              }
+            },
+            "session": {
+              "_id": "639911000000000000000014",
+              "provider": "google.com",
+              "email": "exchange@example.com",
+              "market": "TH",
+              "wallet_linked": true,
+              "region": null
+            },
+            "state_hash": "69a660b8ef7003ad8a0cf1f2e2d5eb8b7b96c05976a41bd75c4f68817294eccd",
+            "updatedAt": {
+              "$date": {
+                "$numberLong": "1907643540000"
+              }
+            },
+            "user_id": "639911000000000000000014"
+          }
+        }
+      ],
+      "logs": []
+    }
+  }
+}

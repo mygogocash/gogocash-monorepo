@@ -11,6 +11,7 @@ import {
 import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 
+import { ACTIVE_OFFER_FILTER } from '../offer/active-offer-filter';
 import { BRAND_PRESENTATION_SELECT } from '../offer/home-feed-parent-gate';
 import { MARKET_DEDUPE_BRAND_SELECT } from '../offer/offer-market-dedupe';
 import { plainRows } from '../offer/offer-plain-rows';
@@ -20,10 +21,13 @@ import { countryEligibilityClause } from 'src/utils/country';
 import { FeeRate } from '../withdraw/schemas/feeRate.schema';
 import {
   BrandReadPort,
+  type BrandDetailRow,
   type BrandListPage,
   type BrandListPageQuery,
   type BrandListRow,
   type BrandListVariantRow,
+  type BrandProgramRow,
+  type BrandRouteRow,
   type BrandScopeRow,
   type CatalogBrandRow,
   type CatalogBrandsQuery,
@@ -34,6 +38,7 @@ import {
   type PublishedShopsQuery,
 } from './brand-read.port';
 import { brandSlugTakenFilter, shopSlugTakenFilter } from './brand-slug';
+import { BrandRoute } from './schemas/brand-route.schema';
 import { Brand } from './schemas/brand.schema';
 
 const CARD_BRAND_SELECT = CARD_BRAND_FIELDS.join(' ');
@@ -44,10 +49,11 @@ const BRAND_LIST_VARIANT_SELECT =
 
 /**
  * MongoDB reads for BrandService guards (#6464 Part 4), the admin brand list
- * (#6464 Part 6), public Offer surfaces (#6464 Part 21) and CatalogService's
- * shop and brand reads (#6464 Part K4). Each query keeps its original filter,
- * projection, sort, limit,
- * lean result, and use of a session or explicit execution.
+ * (#6464 Part 6), the admin brand detail and the public variant resolver
+ * (#6464 Part 7), public Offer surfaces (#6464 Part 21) and CatalogService's
+ * shop and brand reads (#6464 Parts K4 and K5). Each query keeps its
+ * original filter, projection, sort, limit, lean result, and use of a
+ * session or explicit execution.
  */
 @Injectable()
 export class MongoBrandReadAdapter extends BrandReadPort {
@@ -58,13 +64,16 @@ export class MongoBrandReadAdapter extends BrandReadPort {
     private readonly offerModel: Model<OfferDocument>,
     @InjectModel(FeeRate.name)
     private readonly feeRateModel: Model<FeeRate>,
+    @InjectModel(BrandRoute.name)
+    private readonly brandRouteModel: Model<BrandRoute>,
   ) {
     super();
   }
 
   /**
    * Bridge for callers with only the Brand model, until their modules inject
-   * BrandReadPort. The public reads touch neither Offer nor FeeRate.
+   * BrandReadPort. The public reads touch neither Offer, FeeRate nor
+   * BrandRoute.
    */
   static forPublicReads(
     brandModel: Model<Brand>,
@@ -77,6 +86,7 @@ export class MongoBrandReadAdapter extends BrandReadPort {
   > {
     return new MongoBrandReadAdapter(
       brandModel,
+      undefined as never,
       undefined as never,
       undefined as never,
     );
@@ -337,6 +347,105 @@ export class MongoBrandReadAdapter extends BrandReadPort {
     const scopeClause = countrySetInClause(countries)!;
     const eligible = await this.offerModel.distinct('brand_id', scopeClause);
     return eligible.filter((id): id is Types.ObjectId => Boolean(id));
+  }
+
+  async findCatalogBrand(
+    brandId: Types.ObjectId,
+    tx?: TransactionToken,
+  ): Promise<CatalogBrandRow | null> {
+    let query = this.brandModel.findById(brandId);
+    if (tx) query = query.session(mongoSessionOf(tx));
+    return (await query.lean().exec()) as CatalogBrandRow | null;
+  }
+
+  async listCatalogProgramCountries(
+    brandId: Types.ObjectId,
+    tx?: TransactionToken,
+  ): Promise<ProgramCountriesRow[]> {
+    let query = this.offerModel
+      .find({ brand_id: brandId })
+      .select('countries_iso countries');
+    if (tx) query = query.session(mongoSessionOf(tx));
+    return (await query.lean().exec()) as ProgramCountriesRow[];
+  }
+
+  async isShopSlugHeldByOtherBrand(
+    slug: string,
+    brandId: Types.ObjectId,
+  ): Promise<boolean> {
+    const existing = await this.brandModel
+      .findOne(
+        mongoFilter({
+          shop_slug: mongoEq(slug),
+          _id: { $ne: brandId },
+        }),
+      )
+      .lean()
+      .exec();
+    return Boolean(existing);
+  }
+
+  async findBrandDetail(
+    brandId: Types.ObjectId,
+  ): Promise<BrandDetailRow | null> {
+    return (await this.brandModel
+      .findById(brandId)
+      .lean()) as BrandDetailRow | null;
+  }
+
+  async listBrandPrograms(brandId: Types.ObjectId): Promise<BrandProgramRow[]> {
+    return (await this.offerModel
+      .find({ brand_id: brandId })
+      .lean()) as BrandProgramRow[];
+  }
+
+  async listBrandRoutes(brandId: Types.ObjectId): Promise<BrandRouteRow[]> {
+    return (await this.brandRouteModel
+      .find({ brand_id: brandId })
+      .sort({ country: 1, priority: 1, createdAt: 1 })
+      .lean()) as BrandRouteRow[];
+  }
+
+  async findEnabledBrandBySlug(slug: string): Promise<BrandDetailRow | null> {
+    return (await this.brandModel
+      .findOne({
+        disabled: false,
+        $or: [{ brand_slug: slug }, { former_slugs: slug }],
+      })
+      .lean()) as BrandDetailRow | null;
+  }
+
+  async listLiveBrandPrograms(
+    brandId: Types.ObjectId,
+  ): Promise<BrandProgramRow[]> {
+    return (await this.offerModel
+      .find({
+        brand_id: brandId,
+        ...ACTIVE_OFFER_FILTER,
+      })
+      .lean()) as BrandProgramRow[];
+  }
+
+  async listEnabledBrandRoutes(
+    brandId: Types.ObjectId,
+  ): Promise<BrandRouteRow[]> {
+    return (await this.brandRouteModel
+      .find({ brand_id: brandId, enabled: true })
+      .sort({ priority: 1, createdAt: 1 })
+      .lean()) as BrandRouteRow[];
+  }
+
+  async listLiveBrandProgramsByIds(
+    brandId: Types.ObjectId,
+    programIds: readonly Types.ObjectId[],
+  ): Promise<BrandProgramRow[]> {
+    return (await this.offerModel
+      .find({
+        _id: { $in: [...programIds] },
+        brand_id: brandId,
+        ...ACTIVE_OFFER_FILTER,
+      })
+      .lean()) as BrandProgramRow[];
   }
 }
 

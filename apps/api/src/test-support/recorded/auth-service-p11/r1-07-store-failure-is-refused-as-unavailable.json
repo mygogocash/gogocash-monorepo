@@ -1,0 +1,119 @@
+{
+  "call": {
+    "site": "R1",
+    "through": "telegramauthreplays_view",
+    "calls": [
+      "widget",
+      "line_id_token"
+    ]
+  },
+  "output": {
+    "widget": {
+      "refused": {
+        "class": "ServiceUnavailableException",
+        "status": 503,
+        "response": {
+          "message": "We couldn't check this sign-in right now. Please try again.",
+          "error": "Service Unavailable",
+          "statusCode": 503
+        }
+      }
+    },
+    "line": {
+      "refused": {
+        "class": "ServiceUnavailableException",
+        "status": 503,
+        "response": {
+          "message": "We couldn't check this sign-in right now. Please try again.",
+          "error": "Service Unavailable",
+          "statusCode": 503
+        }
+      }
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "findAndModify",
+          "body": {
+            "findAndModify": "telegramauthreplays_view",
+            "query": {
+              "signature_digest": "dc8bdd88176eede562dccb2d147eeb3d6875d47bb8015ff20715b50855139a4d"
+            },
+            "remove": false,
+            "new": false,
+            "upsert": true,
+            "update": {
+              "$set": {
+                "updatedAt": {
+                  "$date": {
+                    "$numberLong": "1907643600000"
+                  }
+                }
+              },
+              "$setOnInsert": {
+                "signature_digest": "dc8bdd88176eede562dccb2d147eeb3d6875d47bb8015ff20715b50855139a4d",
+                "expires_at": {
+                  "$date": {
+                    "$numberLong": "1907643960000"
+                  }
+                },
+                "createdAt": {
+                  "$date": {
+                    "$numberLong": "1907643600000"
+                  }
+                },
+                "__v": {
+                  "$numberInt": "0"
+                }
+              }
+            }
+          }
+        },
+        {
+          "command": "findAndModify",
+          "body": {
+            "findAndModify": "telegramauthreplays_view",
+            "query": {
+              "signature_digest": "9ce18c0160845f8e1cf719a440d477936ca6b654d9910e58f0628a7007779bf1"
+            },
+            "remove": false,
+            "new": false,
+            "upsert": true,
+            "update": {
+              "$set": {
+                "updatedAt": {
+                  "$date": {
+                    "$numberLong": "1907643600000"
+                  }
+                }
+              },
+              "$setOnInsert": {
+                "signature_digest": "9ce18c0160845f8e1cf719a440d477936ca6b654d9910e58f0628a7007779bf1",
+                "expires_at": {
+                  "$date": {
+                    "$numberLong": "1907643900000"
+                  }
+                },
+                "createdAt": {
+                  "$date": {
+                    "$numberLong": "1907643600000"
+                  }
+                },
+                "__v": {
+                  "$numberInt": "0"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "rows": [],
+      "logs": [
+        "error: Telegram replay guard unavailable (widget); refusing login",
+        "error: Telegram replay guard unavailable (line_id_token); refusing login"
+      ]
+    }
+  }
+}

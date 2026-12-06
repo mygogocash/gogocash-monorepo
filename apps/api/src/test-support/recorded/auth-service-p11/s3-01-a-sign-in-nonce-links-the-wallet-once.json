@@ -1,0 +1,135 @@
+{
+  "call": {
+    "site": "S3",
+    "member": "M_LINKER",
+    "before": "a sign-in nonce for the wallet, stored a minute ago",
+    "calls": [
+      "first",
+      "the same message again"
+    ]
+  },
+  "output": {
+    "first": {
+      "answer": {
+        "already_linked": false,
+        "linked": true,
+        "is_primary_sign_in": false,
+        "can_unlink": true
+      }
+    },
+    "again": {
+      "refused": {
+        "class": "UnauthorizedException",
+        "status": 401,
+        "response": {
+          "message": "Your wallet sign-in request expired.",
+          "error": "Unauthorized",
+          "statusCode": 401
+        }
+      }
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "findAndModify",
+          "body": {
+            "findAndModify": "siwenonces",
+            "query": {
+              "nonce": "p11nonceS301",
+              "address": "0x9ff94f0c8ab9727cdf75b9781bb3c822dd51b4bd",
+              "createdAt": {
+                "$gte": {
+                  "$date": {
+                    "$numberLong": "1907643300000"
+                  }
+                }
+              },
+              "purpose": {
+                "$exists": false
+              }
+            },
+            "remove": true,
+            "new": false,
+            "upsert": false
+          }
+        },
+        {
+          "command": "findAndModify",
+          "body": {
+            "findAndModify": "siwenonces",
+            "query": {
+              "nonce": "p11nonceS301",
+              "address": "0x9ff94f0c8ab9727cdf75b9781bb3c822dd51b4bd",
+              "createdAt": {
+                "$gte": {
+                  "$date": {
+                    "$numberLong": "1907643300000"
+                  }
+                }
+              },
+              "purpose": {
+                "$exists": false
+              }
+            },
+            "remove": true,
+            "new": false,
+            "upsert": false
+          }
+        }
+      ],
+      "rows": [
+        {
+          "collection": "users",
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "639911000000000000000003"
+            },
+            "address": "0x9ff94f0c8ab9727cdf75b9781bb3c822dd51b4bd",
+            "createdAt": {
+              "$date": {
+                "$numberLong": "1906520400000"
+              }
+            },
+            "email": "linker@example.com",
+            "email_verified": true,
+            "id_firebase": "fixture-uid-linker",
+            "provider": "google.com",
+            "updatedAt": {
+              "$date": {
+                "$numberLong": "1907643600000"
+              }
+            }
+          }
+        },
+        {
+          "collection": "siwenonces",
+          "op": "deleted",
+          "row": {
+            "__v": {
+              "$numberInt": "0"
+            },
+            "_id": {
+              "$oid": "639911000000000000000131"
+            },
+            "address": "0x9ff94f0c8ab9727cdf75b9781bb3c822dd51b4bd",
+            "createdAt": {
+              "$date": {
+                "$numberLong": "1907643540000"
+              }
+            },
+            "nonce": "p11nonceS301",
+            "updatedAt": {
+              "$date": {
+                "$numberLong": "1907643540000"
+              }
+            }
+          }
+        }
+      ],
+      "logs": []
+    }
+  }
+}

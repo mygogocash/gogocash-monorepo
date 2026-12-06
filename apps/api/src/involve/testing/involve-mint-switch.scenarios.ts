@@ -14,6 +14,7 @@ import type {
 } from '../involve-mint-reservation.port.contract';
 import { AFFILIATE_MINT_RESERVATION_RETENTION_MS } from '../schemas/affiliate-mint-reservation.schema';
 import { mintReservationIdOf, textMemberId } from './mint-reservation-rows';
+import { offerHopPersistPort } from '../involve-tracking-liveness.mongo.adapter';
 
 /**
  * #6465 Part 8: `InvolveService` sends every command of the mint
@@ -181,28 +182,13 @@ export function describeInvolveMintSwitch(
     const storageIndex = { hasDestinationIdentityIndex: jest.fn() };
 
     /**
-     * The service, over this port. Its Deeplink model hands out no
-     * collection: a lock command sent around the port throws.
+     * The service, over this port. It injects no model since #6465 Part 11
+     * (until then its Deeplink model here handed out no collection), so a
+     * lock command can only go through the port.
      */
     function serviceOver(port: InvolveMintReservationPort): Internals {
-      const links = {
-        db: {
-          collection: (collection: string) => {
-            throw new Error(
-              `InvolveService reached ${collection} itself, not through InvolveMintReservationPort`,
-            );
-          },
-        },
-      };
       const service = new InvolveService(
         { get: jest.fn(), set: jest.fn() } as never,
-        {} as never,
-        links as never,
-        {} as never,
-        {} as never,
-        {} as never,
-        {} as never,
-        {} as never,
         {} as never,
         storageIndex as never,
         involveRead as never,
@@ -211,6 +197,7 @@ export function describeInvolveMintSwitch(
         {} as never,
         port,
         new MongoInvolveCatalogueSyncAdapter({} as never, {} as never),
+        offerHopPersistPort({} as never),
       ) as unknown as Internals;
       jest.spyOn(service.logger, 'error').mockImplementation(() => undefined);
       jest.spyOn(service.logger, 'warn').mockImplementation(() => undefined);

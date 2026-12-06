@@ -1,0 +1,162 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/withdraw/payout-details",
+    "body": {
+      "account_number": "2222222222",
+      "account_name": "Synthetic Member",
+      "bank_name": "Synthetic Bank"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "189",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"bd-opejxUM6UPX48gZkHBbVnmfRev8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "message": "Payout details updated",
+      "data": {
+        "updated": 2,
+        "returned_fixed": 0,
+        "withdraw_ids": [
+          "64055b000000000000000136",
+          "64055b000000000000000137"
+        ],
+        "method_updated": false
+      },
+      "status": "success"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64055a00000000000000001f\"},\"method\":\"bank_transfer\",\"status\":\"awaiting_payout_details\"},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"autocommit\":false,\"startTransaction\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64055a00000000000000001f\"},\"method\":\"bank_transfer\",\"status\":\"returned\",\"return_fixed_at\":null,\"parent_withdraw_id\":null},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"autocommit\":false}",
+      "findAndModify withdraws {\"findAndModify\":\"withdraws\",\"query\":{\"_id\":{\"$oid\":\"64055b000000000000000136\"},\"user_id\":{\"$oid\":\"64055a00000000000000001f\"},\"method\":\"bank_transfer\",\"status\":\"awaiting_payout_details\",\"amount_net\":150,\"amount_total\":150},\"remove\":false,\"new\":true,\"upsert\":false,\"fields\":{\"return_reason\":0,\"return_evidence_file\":0},\"update\":{\"$set\":{\"account_number\":\"2222222222\",\"account_name\":\"Synthetic Member\",\"bank_name\":\"Synthetic Bank\",\"status\":\"pending\",\"payout_correction_corrected_at\":{\"$date\":\"2099-11-15T08:39:00.000Z\"},\"payout_correction_previous_account_number\":\"1111111111\",\"payout_correction_previous_account_name\":\"Synthetic Member\",\"payout_correction_previous_bank_name\":\"Synthetic Bank\",\"sla_paused_at\":null,\"sla_paused_bank_days\":3,\"updatedAt\":{\"$date\":\"2099-11-15T08:39:00.000Z\"}}},\"autocommit\":false}",
+      "findAndModify withdraws {\"findAndModify\":\"withdraws\",\"query\":{\"_id\":{\"$oid\":\"64055b000000000000000137\"},\"user_id\":{\"$oid\":\"64055a00000000000000001f\"},\"method\":\"bank_transfer\",\"status\":\"awaiting_payout_details\",\"amount_net\":120,\"amount_total\":120},\"remove\":false,\"new\":true,\"upsert\":false,\"fields\":{\"return_reason\":0,\"return_evidence_file\":0},\"update\":{\"$set\":{\"account_number\":\"2222222222\",\"account_name\":\"Synthetic Member\",\"bank_name\":\"Synthetic Bank\",\"status\":\"pending\",\"payout_correction_corrected_at\":{\"$date\":\"2099-11-15T08:39:00.000Z\"},\"payout_correction_previous_account_number\":\"1111111111\",\"payout_correction_previous_account_name\":\"Synthetic Member\",\"payout_correction_previous_bank_name\":\"Synthetic Bank\",\"sla_paused_at\":null,\"sla_paused_bank_days\":3,\"updatedAt\":{\"$date\":\"2099-11-15T08:39:00.000Z\"}}},\"autocommit\":false}",
+      "find withdrawmethods {\"find\":\"withdrawmethods\",\"filter\":{\"user_id\":{\"$oid\":\"64055a00000000000000001f\"}},\"projection\":{\"account_no\":1,\"bank_name\":1},\"autocommit\":false}",
+      "commitTransaction"
+    ],
+    "rows": {
+      "withdraws": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64055b000000000000000136"
+            },
+            "account_name": "Synthetic Member",
+            "account_number": "2222222222",
+            "address": "",
+            "amount_net": 150,
+            "amount_total": 150,
+            "bank_name": "Synthetic Bank",
+            "conversion_id": [
+              1001,
+              1002
+            ],
+            "createdAt": {
+              "$date": "2099-11-10T05:00:00.000Z"
+            },
+            "currency": "THB",
+            "market": "TH",
+            "method": "bank_transfer",
+            "mycashback_companion_amount": 0,
+            "mycashback_id": [],
+            "payout_correction_corrected_at": {
+              "$date": "2099-11-15T08:39:00.000Z"
+            },
+            "payout_correction_fields": [
+              "account_number"
+            ],
+            "payout_correction_note": "Synthetic note: the account number is wrong.",
+            "payout_correction_previous_account_name": "Synthetic Member",
+            "payout_correction_previous_account_number": "1111111111",
+            "payout_correction_previous_bank_name": "Synthetic Bank",
+            "payout_correction_requested_at": {
+              "$date": "2099-11-10T05:00:00.000Z"
+            },
+            "payout_correction_requested_by": "synthetic-admin",
+            "percent_fee": 0,
+            "sla_paused_at": null,
+            "sla_paused_bank_days": 3,
+            "status": "pending",
+            "tx_hash": "",
+            "tx_hash_record": "",
+            "updatedAt": {
+              "$date": "2099-11-15T08:39:00.000Z"
+            },
+            "user_id": {
+              "$oid": "64055a00000000000000001f"
+            },
+            "withdraw_fee_base": 20,
+            "withdraw_fee_discount": 0,
+            "withdraw_fee_final": 20
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64055b000000000000000137"
+            },
+            "account_name": "Synthetic Member",
+            "account_number": "2222222222",
+            "address": "",
+            "amount_net": 120,
+            "amount_total": 120,
+            "bank_name": "Synthetic Bank",
+            "conversion_id": [
+              1001,
+              1002
+            ],
+            "createdAt": {
+              "$date": "2099-11-10T05:00:00.000Z"
+            },
+            "currency": "THB",
+            "market": "TH",
+            "method": "bank_transfer",
+            "mycashback_companion_amount": 0,
+            "mycashback_id": [],
+            "payout_correction_corrected_at": {
+              "$date": "2099-11-15T08:39:00.000Z"
+            },
+            "payout_correction_fields": [
+              "account_number"
+            ],
+            "payout_correction_note": "Synthetic note: the account number is wrong.",
+            "payout_correction_previous_account_name": "Synthetic Member",
+            "payout_correction_previous_account_number": "1111111111",
+            "payout_correction_previous_bank_name": "Synthetic Bank",
+            "payout_correction_requested_at": {
+              "$date": "2099-11-10T05:00:00.000Z"
+            },
+            "payout_correction_requested_by": "synthetic-admin",
+            "percent_fee": 0,
+            "sla_paused_at": null,
+            "sla_paused_bank_days": 3,
+            "status": "pending",
+            "tx_hash": "",
+            "tx_hash_record": "",
+            "updatedAt": {
+              "$date": "2099-11-15T08:39:00.000Z"
+            },
+            "user_id": {
+              "$oid": "64055a00000000000000001f"
+            },
+            "withdraw_fee_base": 20,
+            "withdraw_fee_discount": 0,
+            "withdraw_fee_final": 20
+          }
+        }
+      ]
+    },
+    "admin_activity_events": [],
+    "logs": [],
+    "balanceGate": [],
+    "chain": [],
+    "outside": []
+  }
+}

@@ -3,6 +3,7 @@ import type { Types } from 'mongoose';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 
 import type { Offer } from '../offer/schemas/offer.schema';
+import type { BrandRoute } from './schemas/brand-route.schema';
 import type { Brand } from './schemas/brand.schema';
 
 /**
@@ -11,10 +12,12 @@ import type { Brand } from './schemas/brand.schema';
  * scope checks and the slug checks) reach brands, programs and the Fee
  * Structure only through it; `MongoBrandReadAdapter` is the MongoDB side,
  * and every adapter runs `brand-read.port.contract.ts`. Later Parts of #6464
- * add the brand service's other reads here; Part 6 adds the admin brand list.
+ * add the brand service's other reads here; Part 6 adds the admin brand list,
+ * Part 7 the admin brand detail and the public variant resolver.
  * `CatalogService` reads its shop and brand lists, its shop slug check, its
  * brand check before a product write and its country-team brand scope here
- * too (#6464 Part K4).
+ * too (#6464 Part K4), and the brand and programs its country-team checks
+ * and activity rows read, and the shop save's slug check (#6464 Part K5).
  *
  * Rows are plain and as stored, unchecked: a field the stored row lacks is
  * absent. Guard reads keep `ObjectId` ids and the Offer reads return text ids.
@@ -130,6 +133,27 @@ export type BrandListVariantRow = Partial<
     | 'extra_store'
   >
 > & { _id: Types.ObjectId };
+
+/**
+ * A brand as the admin brand detail and the public resolver read it
+ * (#6464 Part 7): the whole stored row, as stored. A field the row lacks is
+ * absent, whatever the schema's default.
+ */
+export type BrandDetailRow = Partial<Brand> & {
+  _id: Types.ObjectId;
+  createdAt?: Date;
+  updatedAt?: Date;
+};
+
+/** A program (offer) of a brand: the whole stored row, as stored. */
+export type BrandProgramRow = Partial<Offer> & { _id: Types.ObjectId };
+
+/** A brand's country route: the whole stored row, as stored. */
+export type BrandRouteRow = Partial<BrandRoute> & {
+  _id: Types.ObjectId;
+  createdAt?: Date;
+  updatedAt?: Date;
+};
 
 export type EnabledBrandNameRow = { id: string; brand_name: unknown };
 export type PublicBrandRow = Record<string, unknown>;
@@ -337,4 +361,106 @@ export abstract class BrandReadPort {
   abstract listBrandIdsWithProgramsIn(
     countries: readonly string[],
   ): Promise<Types.ObjectId[]>;
+
+  /**
+   * The brand with this id, disabled or not, as the whole stored row, or
+   * null when no brand has it (#6464 Part K5: the catalog's country-team
+   * check before a shop or product write, and the markets of its activity
+   * row). Nothing is filled in for a field the row lacks. With `tx` the read
+   * joins that transaction and sees its own uncommitted writes. This is the
+   * catalog's own query, which its recordings pin; `findBrandForScopeCheck`
+   * is the brand service's.
+   */
+  abstract findCatalogBrand(
+    brandId: Types.ObjectId,
+    tx?: TransactionToken,
+  ): Promise<CatalogBrandRow | null>;
+
+  /**
+   * The id, `countries_iso` and `countries` of every program (offer) of the
+   * brand, disabled or not, each field as stored and absent when not stored,
+   * in no set order (#6464 Part K5, the same catalog checks). With `tx` the
+   * read joins that transaction and sees its own uncommitted writes.
+   */
+  abstract listCatalogProgramCountries(
+    brandId: Types.ObjectId,
+    tx?: TransactionToken,
+  ): Promise<ProgramCountriesRow[]>;
+
+  /**
+   * Whether a brand other than `brandId`, disabled or not, holds this shop
+   * slug (#6464 Part K5, the catalog's shop save). The catalog normalizes the
+   * slug first. The brand being saved is always named; this is the shop
+   * save's own query, which its recordings pin (`hasShopSlugHolder` is the
+   * slug check route's).
+   */
+  abstract isShopSlugHeldByOtherBrand(
+    slug: string,
+    brandId: Types.ObjectId,
+  ): Promise<boolean>;
+
+  /**
+   * The admin brand detail (#6464 Part 7): the brand with this id, disabled
+   * or not, as a whole stored row, or null when there is none.
+   */
+  abstract findBrandDetail(
+    brandId: Types.ObjectId,
+  ): Promise<BrandDetailRow | null>;
+
+  /**
+   * The admin brand detail: every program of the brand, disabled, pending or
+   * not, as whole stored rows, in the store's own order (MongoDB: natural
+   * order).
+   */
+  abstract listBrandPrograms(
+    brandId: Types.ObjectId,
+  ): Promise<BrandProgramRow[]>;
+
+  /**
+   * The admin brand detail: every route of the brand, enabled or not, as
+   * whole stored rows, by `country` (the store's binary order), then
+   * `priority`, then `createdAt`, all ascending.
+   */
+  abstract listBrandRoutes(brandId: Types.ObjectId): Promise<BrandRouteRow[]>;
+
+  /**
+   * The public resolver (`GET /brand/resolve/:slug`): the first brand, in
+   * the store's own order, stored with `disabled: false` whose `brand_slug`
+   * is `slug` trimmed and lower-cased (as a save stores one), or whose
+   * `former_slugs` hold `slug` as given. A brand stored without `disabled`
+   * is not found. Null when there is none.
+   */
+  abstract findEnabledBrandBySlug(slug: string): Promise<BrandDetailRow | null>;
+
+  /**
+   * The public resolver: the brand's live programs (the catalogue's rule,
+   * `ACTIVE_OFFER_FILTER`: not stored with `disabled: true`, a `status` other
+   * than `pending_review` or `rejected`, a `partner_availability` other than
+   * `unavailable`, and a `cashback_allowed` other than `false`; a field not
+   * stored passes), as whole stored rows, in the store's own order (MongoDB:
+   * natural order).
+   */
+  abstract listLiveBrandPrograms(
+    brandId: Types.ObjectId,
+  ): Promise<BrandProgramRow[]>;
+
+  /**
+   * The public resolver, for a brand in route-priority mode: the brand's
+   * routes stored with `enabled: true`, as whole stored rows, by `priority`,
+   * then `createdAt`, both ascending. A route stored without `enabled` is
+   * left out.
+   */
+  abstract listEnabledBrandRoutes(
+    brandId: Types.ObjectId,
+  ): Promise<BrandRouteRow[]>;
+
+  /**
+   * The public resolver, for a brand in route-priority mode: the programs
+   * with one of `programIds` that belong to the brand and are live by the
+   * rule of `listLiveBrandPrograms`, as whole stored rows, in no set order.
+   */
+  abstract listLiveBrandProgramsByIds(
+    brandId: Types.ObjectId,
+    programIds: readonly Types.ObjectId[],
+  ): Promise<BrandProgramRow[]>;
 }
