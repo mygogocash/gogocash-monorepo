@@ -6,6 +6,8 @@
  */
 import { CommerceService } from './commerce.service';
 import type { CommercePaymentProvider } from './providers/commerce-payment.provider';
+import { MongoCommerceCartAdapter } from './commerce-cart.mongo.adapter';
+import { MongoCatalogProductsAdapter } from './catalog-products.mongo.adapter';
 
 const MEMBER = '000000000000000000646431';
 const WINNER = { _id: 'cart-winner', user_id: MEMBER, items: [] };
@@ -25,6 +27,8 @@ function serviceWith(reads: Array<typeof WINNER | null>, insertError: unknown) {
     unused,
     unused,
     {} as CommercePaymentProvider,
+    new MongoCommerceCartAdapter({ findOne, create } as never),
+    new MongoCatalogProductsAdapter(unused as never),
   );
   return { service, findOne, create };
 }
