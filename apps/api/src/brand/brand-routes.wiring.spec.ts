@@ -1,4 +1,4 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import { ConflictException, Logger, NotFoundException } from '@nestjs/common';
 import {
   MODULE_METADATA,
   OPTIONAL_DEPS_METADATA,
@@ -30,7 +30,9 @@ import { openTransactionSession } from './testing/open-transaction-session';
  * upserts and the brand's route mode, in `upsertRoute` (legacy and fenced
  * branch), `upsertRouteInSession` and `writeRoutesInSession`. #6464 Part 9:
  * so do the route coverage helpers both call (the legacy-coverage backfill
- * and the offer's country mirror). The models here allow no call at all:
+ * and the offer's country mirror). #6464 Part 10: so do the Attach's brand
+ * read, its program reads and writes, and its Involve duplicate read and
+ * hold. The models here allow no call at all:
  * every model access throws. A read or write inside the integrity mutation
  * must join it through a token for that very session; one on the legacy
  * branch goes out with no token.
@@ -62,6 +64,38 @@ function partModel(
   );
 }
 
+const CLAIMED_AT = new Date('2026-12-06T03:00:00.000Z');
+const TRACKING_LINK = 'https://invol.co/aff_m?offer_id=640820';
+/** Part 10: a live brand in route-priority mode, so no coverage backfill. */
+const ATTACH_BRAND: Record<string, unknown> = {
+  _id: BRAND,
+  brand_name: 'Lazada',
+  brand_slug: 'lazada',
+  description: 'Shop online',
+  categories: [],
+  disabled: false,
+  route_mode: 'route-priority',
+};
+/**
+ * Part 10: an approved, live Involve program already in the brand, so the
+ * Attach needs no go-live answer; it has no provider id, offer name or ISO
+ * countries stored.
+ */
+const ATTACH_CANDIDATE: Record<string, unknown> = {
+  _id: PROGRAM,
+  source: 'involve',
+  offer_id: 640820,
+  merchant_id: 640820,
+  brand_id: BRAND,
+  sync_mode: 'managed',
+  partner_availability: 'available',
+  status: 'approved',
+  disabled: false,
+  tracking_link: TRACKING_LINK,
+  countries: 'Vietnam',
+  cashback_allowed: true,
+};
+
 type UpsertRoute = BrandRoutesPort['upsertRoute'];
 type SetRoutePriorityMode = BrandRoutesPort['setRoutePriorityMode'];
 
@@ -87,6 +121,18 @@ function serviceWith(options: {
   livePrograms?: LiveProgramCountriesRow[];
   /** Part 9: the enabled routes of the program. */
   enabledRoutes?: EnabledRouteCountryRow[];
+  /** Part 10: the live brand the Attach reads (default: ATTACH_BRAND). */
+  liveBrand?: Record<string, unknown> | null;
+  /** Part 10: the candidate the Attach reads (default: ATTACH_CANDIDATE). */
+  candidate?: Record<string, unknown> | null;
+  /** Part 10: whether the duplicate hold succeeds (default: true). */
+  holds?: boolean;
+  /** Part 10: whether the claim matches (default: true). */
+  claims?: boolean;
+  /** Part 10: the rows split from their duplicate (default: none). */
+  split?: string[];
+  /** Part 10: whether the put-back matches (default: true). */
+  putBack?: boolean;
 }) {
   const log: string[] = [];
   const session = openTransactionSession({
@@ -165,6 +211,75 @@ function serviceWith(options: {
       coverageTokens.push({ call: 'mirrorProgramCountries', tx });
     },
   );
+  // Part 10: the Attach's calls, with their tokens kept apart as well.
+  const attachTokens: Array<{ call: string; tx: TransactionToken | null }> = [];
+  const findLiveBrand = jest.fn(
+    async (_brandId: unknown, tx: TransactionToken | null) => {
+      log.push('port.findLiveBrand');
+      attachTokens.push({ call: 'findLiveBrand', tx });
+      return options.liveBrand === undefined ? ATTACH_BRAND : options.liveBrand;
+    },
+  );
+  const createProgram = jest.fn(
+    async (program: Record<string, unknown>, tx: TransactionToken | null) => {
+      log.push('port.createProgram');
+      attachTokens.push({ call: 'createProgram', tx });
+      return { ...program, createdAt: CLAIMED_AT, updatedAt: CLAIMED_AT };
+    },
+  );
+  const findProgramOfSource = jest.fn(
+    async (
+      _programId: unknown,
+      _source: unknown,
+      tx: TransactionToken | null,
+    ) => {
+      log.push('port.findProgramOfSource');
+      attachTokens.push({ call: 'findProgramOfSource', tx });
+      return options.candidate === undefined
+        ? ATTACH_CANDIDATE
+        : options.candidate;
+    },
+  );
+  const holdInvolveDuplicates = jest.fn(
+    async (_rows: unknown, _brandId: unknown, tx: TransactionToken | null) => {
+      log.push('port.holdInvolveDuplicates');
+      attachTokens.push({ call: 'holdInvolveDuplicates', tx });
+      return options.holds ?? true;
+    },
+  );
+  const claimProgram = jest.fn(
+    async (
+      _claim: unknown,
+      set: Record<string, unknown>,
+      tx: TransactionToken | null,
+    ) => {
+      log.push('port.claimProgram');
+      attachTokens.push({ call: 'claimProgram', tx });
+      if (options.claims === false) return null;
+      return {
+        ...(options.candidate ?? ATTACH_CANDIDATE),
+        ...set,
+        updatedAt: CLAIMED_AT,
+      };
+    },
+  );
+  const programsSplitFromInvolveDuplicate = jest.fn(
+    async (_rows: unknown, _brandId: unknown) => {
+      log.push('port.programsSplitFromInvolveDuplicate');
+      return new Set(options.split ?? []);
+    },
+  );
+  const restoreClaimedProgram = jest.fn(
+    async (
+      _programId: unknown,
+      _brandId: unknown,
+      _claimedUpdatedAt: unknown,
+      _restore: unknown,
+    ) => {
+      log.push('port.restoreClaimedProgram');
+      return options.putBack ?? true;
+    },
+  );
   const deps = {
     categoryIntegrity: {
       withNormalWrite: jest.fn(
@@ -205,6 +320,13 @@ function serviceWith(options: {
     addRouteIfMissing,
     listEnabledRouteCountries,
     mirrorProgramCountries,
+    findLiveBrand,
+    createProgram,
+    findProgramOfSource,
+    holdInvolveDuplicates,
+    claimProgram,
+    programsSplitFromInvolveDuplicate,
+    restoreClaimedProgram,
   };
   return {
     service: service as unknown as BrandService,
@@ -221,6 +343,14 @@ function serviceWith(options: {
     addRouteIfMissing,
     listEnabledRouteCountries,
     mirrorProgramCountries,
+    attachTokens,
+    findLiveBrand,
+    createProgram,
+    findProgramOfSource,
+    holdInvolveDuplicates,
+    claimProgram,
+    programsSplitFromInvolveDuplicate,
+    restoreClaimedProgram,
   };
 }
 
@@ -619,6 +749,323 @@ describe('BrandService runs the route coverage helpers through BrandRoutesPort (
       BRAND,
       PROGRAM,
       { countries: '', countries_iso: [] },
+      expect.anything(),
+    );
+  });
+});
+
+describe('BrandService runs the Attach through BrandRoutesPort (#6464 Part 10)', () => {
+  let priorIndexesReady: string | undefined;
+
+  beforeEach(() => {
+    priorIndexesReady = process.env.BRAND_AFFILIATE_INDEXES_READY;
+    process.env.BRAND_AFFILIATE_INDEXES_READY = 'true';
+  });
+
+  afterEach(() => {
+    if (priorIndexesReady === undefined) {
+      delete process.env.BRAND_AFFILIATE_INDEXES_READY;
+    } else {
+      process.env.BRAND_AFFILIATE_INDEXES_READY = priorIndexesReady;
+    }
+  });
+
+  const MANAGED_DTO = {
+    source: 'involve',
+    sync_mode: 'managed',
+    integration_id: PROGRAM.toHexString(),
+    countries: ['Thailand'],
+  };
+
+  it("attaches a managed program on the fenced branch: every read and write in the integrity mutation's own run, no second duplicate read", async () => {
+    const h = serviceWith({});
+
+    const answer = await h.service.attachIntegration(
+      BRAND.toHexString(),
+      MANAGED_DTO as never,
+      ACTOR,
+    );
+
+    expect(h.findLiveBrand).toHaveBeenCalledWith(BRAND, expect.anything());
+    expect(h.findProgramOfSource).toHaveBeenCalledWith(
+      PROGRAM,
+      'involve',
+      expect.anything(),
+    );
+    expect(h.holdInvolveDuplicates).toHaveBeenCalledWith(
+      [ATTACH_CANDIDATE],
+      BRAND,
+      expect.anything(),
+    );
+    expect(h.claimProgram).toHaveBeenCalledWith(
+      {
+        programId: PROGRAM,
+        source: 'involve',
+        brandId: BRAND,
+        onlyWithoutCashbackAnswer: false,
+      },
+      expect.objectContaining({
+        brand_id: BRAND,
+        sync_mode: 'managed',
+        provider_external_id: '640820',
+        offer_name: 'Lazada',
+        tracking_link: TRACKING_LINK,
+        status: 'approved',
+        disabled: false,
+        countries: 'Thailand',
+        countries_iso: ['TH'],
+      }),
+      expect.anything(),
+    );
+    expect(h.attachTokens.map((each) => each.call)).toEqual([
+      'findLiveBrand',
+      'findProgramOfSource',
+      'holdInvolveDuplicates',
+      'claimProgram',
+    ]);
+    for (const { tx } of h.attachTokens) {
+      expect(tx).not.toBeNull();
+      expect(mongoSessionOf(tx!)).toBe(h.session);
+    }
+    expect(h.log).toEqual([
+      'port.findLiveBrand',
+      'port.findProgramOfSource',
+      'port.holdInvolveDuplicates',
+      'port.claimProgram',
+      'port.upsertRoute Thailand',
+      'port.listEnabledRouteCountries',
+      'port.mirrorProgramCountries',
+      'port.setRoutePriorityMode',
+      'activity.appendRequired',
+    ]);
+    expect(h.programsSplitFromInvolveDuplicate).not.toHaveBeenCalled();
+    expect(h.restoreClaimedProgram).not.toHaveBeenCalled();
+    expect(answer).toMatchObject({
+      _id: PROGRAM,
+      brand_id: BRAND,
+      status: 'approved',
+    });
+  });
+
+  it('attaches a managed program on the legacy branch with no token, then reads the duplicate again outside any run', async () => {
+    const h = serviceWith({});
+    h.deps.categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+      legacy(),
+    );
+
+    await h.service.attachIntegration(
+      BRAND.toHexString(),
+      MANAGED_DTO as never,
+      ACTOR,
+    );
+
+    expect(h.attachTokens).toEqual([
+      { call: 'findLiveBrand', tx: null },
+      { call: 'findProgramOfSource', tx: null },
+      { call: 'holdInvolveDuplicates', tx: null },
+      { call: 'claimProgram', tx: null },
+    ]);
+    expect(h.programsSplitFromInvolveDuplicate).toHaveBeenCalledWith(
+      [ATTACH_CANDIDATE],
+      BRAND,
+    );
+    expect(h.restoreClaimedProgram).not.toHaveBeenCalled();
+    expect(h.log.slice(0, 5)).toEqual([
+      'port.findLiveBrand',
+      'port.findProgramOfSource',
+      'port.holdInvolveDuplicates',
+      'port.claimProgram',
+      'port.programsSplitFromInvolveDuplicate',
+    ]);
+    expect(h.log[h.log.length - 1]).toBe('activity.append');
+  });
+
+  it('puts the program back as it was read, only as the claim left it, and answers 409 with no route, when its duplicate went to another brand meanwhile', async () => {
+    const h = serviceWith({ split: [PROGRAM.toHexString()] });
+    h.deps.categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+      legacy(),
+    );
+
+    await expect(
+      h.service.attachIntegration(
+        BRAND.toHexString(),
+        MANAGED_DTO as never,
+        ACTOR,
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+
+    expect(h.restoreClaimedProgram).toHaveBeenCalledWith(
+      PROGRAM,
+      BRAND,
+      CLAIMED_AT,
+      {
+        set: {
+          brand_id: BRAND,
+          sync_mode: 'managed',
+          tracking_link: TRACKING_LINK,
+          status: 'approved',
+          disabled: false,
+          countries: 'Vietnam',
+        },
+        unset: [
+          'provider_external_id',
+          'offer_name',
+          'offer_name_display',
+          'description',
+          'categories',
+          'lookup_value',
+          'preview_url',
+          'directory_page',
+          'is_global',
+          'default_country',
+          'countries_iso',
+        ],
+      },
+    );
+    expect(h.upsertRoute).not.toHaveBeenCalled();
+    expect(h.deps.adminActivity.append).not.toHaveBeenCalled();
+  });
+
+  it('still answers 409 when the put-back finds the program changed meanwhile', async () => {
+    const h = serviceWith({ split: [PROGRAM.toHexString()], putBack: false });
+    h.deps.categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+      legacy(),
+    );
+
+    const warn = jest
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+
+    await expect(
+      h.service.attachIntegration(
+        BRAND.toHexString(),
+        MANAGED_DTO as never,
+        ACTOR,
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+
+    expect(h.restoreClaimedProgram).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('put-back matched nothing'),
+    );
+    warn.mockRestore();
+    expect(h.upsertRoute).not.toHaveBeenCalled();
+  });
+
+  it("creates a manual program through the port in the integrity mutation's run, then writes its routes", async () => {
+    const h = serviceWith({});
+
+    await h.service.attachIntegration(
+      BRAND.toHexString(),
+      {
+        source: 'manual',
+        sync_mode: 'manual',
+        tracking_link: 'https://shop.example.com/lazada',
+        countries: ['Thailand'],
+      } as never,
+      ACTOR,
+    );
+
+    expect(h.createProgram).toHaveBeenCalledTimes(1);
+    const [program, tx] = h.createProgram.mock.calls[0];
+    expect(program).toMatchObject({
+      offer_name: 'Lazada - manual',
+      offer_name_display: 'Lazada',
+      source: 'manual',
+      sync_mode: 'manual',
+      status: 'pending_review',
+      disabled: true,
+      brand_id: BRAND,
+      tracking_link: 'https://shop.example.com/lazada',
+      countries: 'Thailand',
+      countries_iso: ['TH'],
+    });
+    expect(program._id).toBeInstanceOf(Types.ObjectId);
+    expect(mongoSessionOf(tx!)).toBe(h.session);
+    expect(h.upsertRoute.mock.calls[0][0]).toEqual({
+      brandId: BRAND,
+      programId: program._id,
+      country: 'Thailand',
+    });
+    expect(h.findProgramOfSource).not.toHaveBeenCalled();
+    expect(h.claimProgram).not.toHaveBeenCalled();
+  });
+
+  it('answers 404, and writes nothing, when the port finds no live brand', async () => {
+    const h = serviceWith({ liveBrand: null });
+
+    await expect(
+      h.service.attachIntegration(
+        BRAND.toHexString(),
+        MANAGED_DTO as never,
+        ACTOR,
+      ),
+    ).rejects.toBeInstanceOf(NotFoundException);
+
+    expect(h.findProgramOfSource).not.toHaveBeenCalled();
+    expect(h.createProgram).not.toHaveBeenCalled();
+    expect(h.claimProgram).not.toHaveBeenCalled();
+  });
+
+  it('answers 404, and writes nothing, when the port finds no program of that source', async () => {
+    const h = serviceWith({ candidate: null });
+
+    await expect(
+      h.service.attachIntegration(
+        BRAND.toHexString(),
+        MANAGED_DTO as never,
+        ACTOR,
+      ),
+    ).rejects.toBeInstanceOf(NotFoundException);
+
+    expect(h.holdInvolveDuplicates).not.toHaveBeenCalled();
+    expect(h.claimProgram).not.toHaveBeenCalled();
+  });
+
+  it('answers 409, and claims nothing, when the duplicate cannot be held', async () => {
+    const h = serviceWith({ holds: false });
+
+    await expect(
+      h.service.attachIntegration(
+        BRAND.toHexString(),
+        MANAGED_DTO as never,
+        ACTOR,
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+
+    expect(h.claimProgram).not.toHaveBeenCalled();
+    expect(h.upsertRoute).not.toHaveBeenCalled();
+  });
+
+  it('answers 409, and writes no route, when the claim matches nothing', async () => {
+    const h = serviceWith({ claims: false });
+
+    await expect(
+      h.service.attachIntegration(
+        BRAND.toHexString(),
+        MANAGED_DTO as never,
+        ACTOR,
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+
+    expect(h.upsertRoute).not.toHaveBeenCalled();
+    expect(h.deps.adminActivity.appendRequired).not.toHaveBeenCalled();
+  });
+
+  it('claims only a candidate with no stored answer when the Attach saves a cashback answer', async () => {
+    const h = serviceWith({
+      candidate: { ...ATTACH_CANDIDATE, cashback_allowed: null },
+    });
+
+    await h.service.attachIntegration(
+      BRAND.toHexString(),
+      { ...MANAGED_DTO, cashback_allowed: true } as never,
+      ACTOR,
+    );
+
+    expect(h.claimProgram).toHaveBeenCalledWith(
+      expect.objectContaining({ onlyWithoutCashbackAnswer: true }),
+      expect.objectContaining({ cashback_allowed: true }),
       expect.anything(),
     );
   });

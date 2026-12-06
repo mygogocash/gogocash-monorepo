@@ -1,6 +1,4 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { bangkokDayKey } from 'src/utils/bangkok-day';
@@ -15,9 +13,9 @@ import {
   type PartnerRereadRunOutcome,
 } from './partner-reread-health';
 import {
-  PartnerRereadHealthRecord,
-  type PartnerRereadHealthDocument,
-} from 'src/withdraw/schemas/partner-reread-health.schema';
+  PartnerRereadHealthPort,
+  type StoredFailedOrder,
+} from './partner-reread-health.port';
 
 /** The partner's name as the reader knows it. */
 const PARTNER_NAMES: Record<PartnerRereadPartner, string> = {
@@ -44,13 +42,6 @@ type StuckOrders = {
   runsAtLeast: number;
   /** Every order that failed this run, stuck or not, kept or not. */
   failedThisRun: number;
-};
-
-/** The stored list of orders whose write keeps failing, as written. */
-type StoredFailedOrder = {
-  conversion_id: string;
-  runs: number;
-  last_failed_at: Date;
 };
 
 /** The stored list, read leniently: a malformed entry is dropped. */
@@ -94,9 +85,8 @@ export class PartnerRereadHealthService {
   private readonly logger = new Logger(PartnerRereadHealthService.name);
 
   constructor(
-    @Optional()
-    @InjectModel(PartnerRereadHealthRecord.name)
-    private readonly healthModel?: Model<PartnerRereadHealthDocument>,
+    /** #6405 Part 18: the health rows live behind this port. */
+    @Optional() private readonly healthPort?: PartnerRereadHealthPort,
     @Optional() private readonly opsAlerts?: OpsAlertService,
   ) {}
 
@@ -122,7 +112,7 @@ export class PartnerRereadHealthService {
               // Review of #6559: an order this run saved has recovered.
               outcome.savedOrders ?? [],
             );
-      await this.save(
+      await this.storeHealth(
         partner,
         next.state,
         previous.failedOrders.length > 0 || orders.streaks.length > 0
@@ -176,8 +166,8 @@ export class PartnerRereadHealthService {
     failedOrders: FailedOrderStreak[];
   }> {
     const empty = { state: emptyPartnerRereadHealthState(), failedOrders: [] };
-    if (!this.healthModel) return empty;
-    const row = await this.healthModel.findById(partner).lean().exec();
+    if (!this.healthPort) return empty;
+    const row = await this.healthPort.findHealth(partner);
     if (!row) return empty;
     const failures = Number(row.consecutive_failures ?? 0);
     const zeroRuns = Number(row.consecutive_zero_row_runs ?? 0);
@@ -200,37 +190,29 @@ export class PartnerRereadHealthService {
    * `failedOrders` null leaves the stored list alone: no order failed and
    * none was stored, so a partner that never had one never gets the field.
    */
-  private async save(
+  private async storeHealth(
     partner: PartnerRereadPartner,
     state: PartnerRereadHealthState,
     failedOrders: readonly FailedOrderStreak[] | null,
   ): Promise<void> {
-    if (!this.healthModel) return;
-    await this.healthModel.updateOne(
-      { _id: partner },
-      {
-        $set: {
-          consecutive_failures: state.consecutiveFailures,
-          consecutive_zero_row_runs: state.consecutiveZeroRowRuns,
-          first_zero_row_at: state.firstZeroRowAt,
-          last_outcome: state.lastOutcome,
-          last_reason: state.lastReason,
-          dropped_no_currency: state.droppedNoCurrency,
-          ...(failedOrders
-            ? {
-                failed_orders: failedOrders.map(
-                  (streak): StoredFailedOrder => ({
-                    conversion_id: streak.conversionId,
-                    runs: streak.runs,
-                    last_failed_at: streak.lastFailedAt,
-                  }),
-                ),
-              }
-            : {}),
-        },
-      },
-      { upsert: true },
-    );
+    if (!this.healthPort) return;
+    await this.healthPort.writeHealth(partner, {
+      consecutive_failures: state.consecutiveFailures,
+      consecutive_zero_row_runs: state.consecutiveZeroRowRuns,
+      first_zero_row_at: state.firstZeroRowAt,
+      last_outcome: state.lastOutcome,
+      last_reason: state.lastReason,
+      dropped_no_currency: state.droppedNoCurrency,
+      ...(failedOrders
+        ? {
+            failed_orders: failedOrders.map((streak): StoredFailedOrder => ({
+              conversion_id: streak.conversionId,
+              runs: streak.runs,
+              last_failed_at: streak.lastFailedAt,
+            })),
+          }
+        : {}),
+    });
   }
 
   /**

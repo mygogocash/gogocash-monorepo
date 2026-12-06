@@ -15,10 +15,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { amountBand } from '@gogocash/analytics-schema';
 import { buildWithdrawUserSummary } from './admin-user-summary';
 import { cutMoney2 } from './cut-money';
-import {
-  buildMyCashbackLinkOwnerFilter,
-  resolveLinkedMyCashbackIds,
-} from 'src/user/mycashback-link';
+import { resolveLinkedMyCashbackIds } from 'src/user/mycashback-link';
 import {
   CreateManualWithdrawRequestDto,
   CreateWithdrawDto,
@@ -112,6 +109,8 @@ import {
   settledWithdrawStatusMongoMatch,
 } from './withdraw-status';
 import { withdrawSlaPauseFields } from './withdraw-sla-clock';
+import { MongoWithdrawReadAdapter } from './withdraw-read.mongo.adapter';
+import { WithdrawReadPort, type WithdrawMemberRow } from './withdraw-read.port';
 import {
   type WithdrawLedgerSums,
   groupWithdrawLedgerByCurrency,
@@ -272,11 +271,7 @@ import {
   buildUserConversionScopeFilter,
   buildWithdrawableUserConversionsFilter,
 } from './conversion-user-id.util';
-import {
-  buildConversionMaxCapExpression,
-  buildConversionOfferLookupVariables,
-  buildConversionPolicyResolvedExpression,
-} from './conversion-offer-identity.util';
+import { buildConversionOfferLookupVariables } from './conversion-offer-identity.util';
 import { buildConversionPayoutStages } from './conversion-payout-stages';
 import { lockedCashbackOf } from './cashback-lock';
 import {
@@ -666,7 +661,30 @@ export class WithdrawService {
     // when it is missing, such a prize is refused (fail closed).
     @Optional()
     private readonly prizeConfirmation?: QuestPrizeConfirmationService,
-  ) {}
+    // #6405 Part 25a: the balance gate's reads (checkWithdraw,
+    // checkWithdrawMyCashback and findUserByLinkedMyCashbackId) go through
+    // WithdrawReadPort. The withdraw, admin and tasks modules provide it.
+    // @Optional() and last only so the many specs and recorded modules that
+    // build this service without it keep working: they get the MongoDB
+    // adapter over the six models above, which sends the same commands.
+    @Optional()
+    @Inject(WithdrawReadPort)
+    withdrawReadPort?: WithdrawReadPort | null,
+  ) {
+    this.withdrawReads =
+      withdrawReadPort ??
+      new MongoWithdrawReadAdapter(
+        userModel,
+        feeRateModel,
+        conversionModel,
+        withdrawModel,
+        walletAdjustmentModel,
+        userMyCashbackModel,
+      );
+  }
+
+  /** The balance gate's reads (#6405 Part 25a). Never undefined. */
+  private readonly withdrawReads: WithdrawReadPort;
 
   /**
    * Runtime payout rails. Missing CountriesService (unit tests that
@@ -2009,10 +2027,8 @@ export class WithdrawService {
     }
 
     const [user, fee] = await Promise.all([
-      this.userModel.findOne({
-        _id: new Types.ObjectId(id),
-      }),
-      this.feeRateModel.findOne().exec(),
+      this.withdrawReads.findMember(id),
+      this.withdrawReads.findFeeRate(),
     ]);
     if (!user) {
       throw new UnauthorizedException({ message: 'User not found' });
@@ -2045,69 +2061,18 @@ export class WithdrawService {
         // customer display applies — instead of the flat global fee.max_cap.
         // #998: datetime_conversion is required so pre-disclosure rows stay
         // fee-only (no Max cap) via effectiveMaxCap below.
-        this.conversionModel.aggregate<{
-          currency?: string;
-          payout: number;
-          offer_name?: string;
-          max_cap?: number;
-          datetime_conversion?: Date | string | null;
-          createdAt?: Date | string | null;
-          conversion_id?: string | number | null;
-          // #3106 saved purchase-time terms (storedPurchaseTerms).
-          terms_fee_percent?: unknown;
-          terms_max_cap?: unknown;
-          [key: string]: unknown;
-        }>([
-          {
-            $match: buildWithdrawableUserConversionsFilter(
-              user._id,
-              paidOnlyFrom,
-            ),
-          },
-          {
-            $lookup: {
-              from: 'offers',
-              let: buildConversionOfferLookupVariables(),
-              pipeline: [
-                {
-                  $match: {
-                    $expr: {
-                      $and: [
-                        { $eq: [{ $ifNull: ['$source', 'involve'] }, '$$src'] },
-                        { $eq: ['$offer_id', '$$oid'] },
-                      ],
-                    },
-                  },
-                },
-                { $limit: 1 },
-              ],
-              as: 'offer',
-            },
-          },
-          { $unwind: { path: '$offer', preserveNullAndEmptyArrays: true } },
-          {
-            $addFields: {
-              max_cap: buildConversionMaxCapExpression(fee.max_cap),
-              catalog_policy_resolved:
-                buildConversionPolicyResolvedExpression(),
-            },
-          },
-        ]),
-        this.withdrawModel
-          .find({
-            user_id: new Types.ObjectId(user._id),
-            mycashback_id: [],
-            // Every settled spelling MUST stay in the deduction set: once a
-            // withdrawal reaches 'approved'/'paid' (or carries the legacy
-            // 'completed'), dropping it here re-credits the balance and allows a
-            // second withdrawal of the same funds (double-withdraw). The set is
-            // owned by withdraw-status.ts so it cannot drift per call site.
-            status: reservedWithdrawStatusMongoMatch(),
-          })
-          .lean(),
-        this.walletAdjustmentModel
-          .find({ user_id: new Types.ObjectId(user._id) })
-          .lean(),
+        this.withdrawReads.withdrawableConversions(
+          user._id,
+          paidOnlyFrom,
+          fee.max_cap,
+        ),
+        // Every settled spelling MUST stay in the deduction set: once a
+        // withdrawal reaches 'approved'/'paid' (or carries the legacy
+        // 'completed'), dropping it here re-credits the balance and allows a
+        // second withdrawal of the same funds (double-withdraw). The set is
+        // owned by withdraw-status.ts so it cannot drift per call site.
+        this.withdrawReads.reservedWithdrawals(user._id),
+        this.withdrawReads.walletAdjustments(user._id),
       ],
     );
 
@@ -2184,7 +2149,9 @@ export class WithdrawService {
         if (!acc[currency]) {
           acc[currency] = 0;
         }
-        acc[currency] += withdraw.amount_total || 0;
+        // The lean row as stored (#6405 Part 25a): the cast only restates the
+        // type main's schema gave it; the sum is unchanged.
+        acc[currency] += (withdraw.amount_total || 0) as number;
         return acc;
       },
       {} as Record<string, number>,
@@ -2452,20 +2419,17 @@ export class WithdrawService {
    * transaction history to an admin who had asked about somebody else's account.
    *
    * Exact and single-valued: `uniq_user_mycashback_linked_id` allows an account
-   * at most one owner. Returns the hydrated document (`findOne().exec()`, not
-   * `.lean()`) — a bare `User` drops `_id` and the document methods, which is
-   * what broke the two `user = await …` assignments at the call sites.
+   * at most one owner. The port reads the hydrated document (`findOne().exec()`,
+   * not `.lean()`) and answers its `toObject()`, which keeps `_id` and the
+   * schema defaults — a bare `User` dropped `_id`, which is what broke the two
+   * `user = await …` assignments at the call sites (#6405 Part 25a).
    *
    * Do not reintroduce a phone or email fallback. `null` means UNCLAIMED.
    */
   private async findUserByLinkedMyCashbackId(
     mycashbackId: Types.ObjectId | string,
-  ): Promise<UserDocument | null> {
-    const filter = buildMyCashbackLinkOwnerFilter(mycashbackId);
-    if (!filter) {
-      return null;
-    }
-    return this.userModel.findOne(filter).exec();
+  ): Promise<WithdrawMemberRow | null> {
+    return this.withdrawReads.findMyCashbackOwner(mycashbackId);
   }
 
   /**
@@ -2542,9 +2506,12 @@ export class WithdrawService {
       throw new BadRequestException({ message: 'User not found' });
     }
 
-    let user = await this.userModel.findOne({
-      _id: new Types.ObjectId(id),
-    });
+    // #6405 Part 25a: the owner of a MyCashback account comes back from
+    // WithdrawReadPort as a plain row; every use below reads only its fields.
+    let user: UserDocument | WithdrawMemberRow | null =
+      await this.userModel.findOne({
+        _id: new Types.ObjectId(id),
+      });
     let myCashbackOnly: {
       _id?: Types.ObjectId;
       email?: string;
@@ -3542,11 +3509,7 @@ export class WithdrawService {
   ): Promise<MyCashbackBalanceSnapshot> {
     let user =
       existingUser ??
-      (isValidObjectId(id)
-        ? await this.userModel.findOne({
-            _id: new Types.ObjectId(id),
-          })
-        : null);
+      (isValidObjectId(id) ? await this.withdrawReads.findMember(id) : null);
 
     let myCashbackDataList = [];
     // True only for "the subject is a MyCashback account that NO user holds".
@@ -3568,7 +3531,7 @@ export class WithdrawService {
     // phone/email heuristic, so a recycled Thai mobile also put a stranger's
     // identity next to that balance.
     if (!user && isValidObjectId(id)) {
-      const mcbById = await this.userMyCashbackModel.findById(id).lean();
+      const mcbById = await this.withdrawReads.findMyCashbackAccount(id);
       if (mcbById) {
         user = await this.findUserByLinkedMyCashbackId(mcbById._id);
         myCashbackAccountUnlinked = !user;
@@ -3609,9 +3572,8 @@ export class WithdrawService {
       // narrow by `user_id`.
       const linkedMyCashbackIds = resolveLinkedMyCashbackIds(user);
       if (linkedMyCashbackIds.length > 0) {
-        myCashbackDataList = await this.userMyCashbackModel
-          .find({ _id: { $in: linkedMyCashbackIds } })
-          .lean();
+        myCashbackDataList =
+          await this.withdrawReads.myCashbackAccounts(linkedMyCashbackIds);
       }
     }
 
@@ -3720,19 +3682,15 @@ export class WithdrawService {
     // deducted again in any other linked user's balance. That under-pays rather
     // than over-pays, is recoverable by hand, and only touches accounts that are
     // contested to begin with.
-    const withdrawListApproved = await this.withdrawModel
-      .find({
-        mycashback_id: {
-          $in: myCashbackObjectIds,
-        },
-        // 'paid' included so settled MyCashback withdrawals stay deducted.
-        status: reservedWithdrawStatusMongoMatch(),
-        // #810 — a companion an operator has voided stops settling. `null`
-        // matches BOTH null and a missing field in Mongo, so every row written
-        // before this field existed still settles and nothing changes for them.
-        mycashback_voided_at: null,
-      })
-      .lean();
+    //
+    // The read takes every reserved status ('paid' included, so settled
+    // MyCashback withdrawals stay deducted) and skips a companion an operator
+    // has voided (#810): `mycashback_voided_at: null` matches both null and a
+    // missing field, so every row written before that field still settles.
+    const withdrawListApproved =
+      await this.withdrawReads.myCashbackReservedWithdrawals(
+        myCashbackObjectIds,
+      );
     const totalWithdrawnUSD = withdrawListApproved.reduce((sum, w) => {
       if (w.currency === 'USD') {
         return sum + (w.amount_net || 0);

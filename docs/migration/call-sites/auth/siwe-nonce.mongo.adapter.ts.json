@@ -1,0 +1,15 @@
+{
+  "file": "auth/siwe-nonce.mongo.adapter.ts",
+  "module": "auth",
+  "calls": 4,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "SiweNonce",
+      "calls": 4,
+      "passingSession": 0
+    }
+  ]
+}

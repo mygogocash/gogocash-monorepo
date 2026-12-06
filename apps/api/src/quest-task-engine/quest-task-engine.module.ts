@@ -1,7 +1,6 @@
 import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
-import { MongooseModule, getModelToken } from '@nestjs/mongoose';
-import type { Model } from 'mongoose';
+import { MongooseModule } from '@nestjs/mongoose';
 import { AnalyticsModule } from 'src/analytics/analytics.module';
 import { MarketAvailabilityModule } from 'src/market-availability/market-availability.module';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
@@ -67,6 +66,8 @@ import { QuestTaskProgressController } from './quest-task-progress.controller';
 import { QUEST_TASK_AWARDS_PORT_PROVIDER } from './quest-task-awards.mongo.adapter';
 import { QuestTaskProgressService } from './quest-task-progress.service';
 import { QUEST_REFERRAL_EARNINGS_PORT_PROVIDER } from './quest-referral-earnings.mongo.adapter';
+import { QUEST_REFERRAL_PROGRAMME_PORT_PROVIDER } from './quest-referral-programme.mongo.adapter';
+import { QuestReferralProgrammePort } from './quest-referral-programme.port';
 import { QuestReferralEarningsService } from './quest-referral-earnings.service';
 import { QuestTaskStateInspectorService } from './quest-task-state-inspector.service';
 import { QuestTaskTransactionService } from './quest-task-transaction.service';
@@ -143,7 +144,8 @@ import { QuestOutboxDataModule } from './quest-outbox-data.module';
       { name: TermsDecision.name, schema: TermsDecisionSchema },
       { name: Membership.name, schema: MembershipSchema },
       { name: Point.name, schema: PointSchema },
-      // Read-only here, for the referral window stamp (#2598). Registered off
+      // Read-only here, for the referral window stamp (#2598), injected only
+      // by MongoQuestReferralProgrammeAdapter (#6403 Part 9d). Registered off
       // the raw model rather than by importing PointModule, which already
       // imports THIS module — the dependency would be a cycle.
       { name: ReferralProgramme.name, schema: ReferralProgrammeSchema },
@@ -206,6 +208,7 @@ import { QuestOutboxDataModule } from './quest-outbox-data.module';
     QuestTaskProgressService,
     QUEST_REFERRAL_EARNINGS_PORT_PROVIDER,
     QuestReferralEarningsService,
+    QUEST_REFERRAL_PROGRAMME_PORT_PROVIDER,
     QUEST_OUTBOX_DRAIN_PORT_PROVIDER,
     QUEST_OUTBOX_DRAIN_TRANSACTION_PORT_PROVIDER,
     QuestOutboxConsumerService,
@@ -229,37 +232,36 @@ import { QuestOutboxDataModule } from './quest-outbox-data.module';
       provide: REFERRAL_FRIEND_JOINED_NOTIFY,
       useFactory: (
         notifications: NotificationService,
-        programmeModel: Model<ReferralProgramme>,
+        programme: QuestReferralProgrammePort,
       ) =>
         buildReferralFriendJoinedNotifyHook(notifications, {
           bonusPaused: async () =>
             resolveInviterRewardSettings(
-              (await programmeModel.findOne().lean()) as never,
+              (await programme.readProgramme()) as never,
             ).referral_bonus_paused,
         }),
-      inject: [NotificationService, getModelToken(ReferralProgramme.name)],
+      inject: [NotificationService, QuestReferralProgrammePort],
     },
     {
       // The window a newly referred friend is stamped with (#2598). Reads the
-      // programme singleton directly and resolves through the shared fallback
-      // chain, so an absent or half-filled record yields the shipped 90.
+      // programme singleton (through QuestReferralProgrammePort, #6403 Part
+      // 9d) and resolves through the shared fallback chain, so an absent or
+      // half-filled record yields the shipped 90.
       provide: REFERRAL_WINDOW_DAYS_PROVIDER,
-      useFactory: (programmeModel: Model<ReferralProgramme>) => async () =>
-        resolveInviterRewardSettings(
-          (await programmeModel.findOne().lean()) as never,
-        ).friend_purchase_window_days,
-      inject: [getModelToken(ReferralProgramme.name)],
+      useFactory: (programme: QuestReferralProgrammePort) => async () =>
+        resolveInviterRewardSettings((await programme.readProgramme()) as never)
+          .friend_purchase_window_days,
+      inject: [QuestReferralProgrammePort],
     },
     {
       // #3101 — the admin Referral bonus switch, saved on every new account at
       // registration. Same singleton and fallback chain as the window above:
       // an absent record or field resolves to off.
       provide: REFERRAL_BONUS_SWITCH_PROVIDER,
-      useFactory: (programmeModel: Model<ReferralProgramme>) => async () =>
-        resolveInviterRewardSettings(
-          (await programmeModel.findOne().lean()) as never,
-        ).referral_bonus_enabled,
-      inject: [getModelToken(ReferralProgramme.name)],
+      useFactory: (programme: QuestReferralProgrammePort) => async () =>
+        resolveInviterRewardSettings((await programme.readProgramme()) as never)
+          .referral_bonus_enabled,
+      inject: [QuestReferralProgrammePort],
     },
     {
       // #2586 — when REFERRAL_V2_ENABLED was first seen on. Drawn by
@@ -267,15 +269,15 @@ import { QuestOutboxDataModule } from './quest-outbox-data.module';
       // path can keep friends who joined earlier on the old rules. A read
       // failure throws inside the outbox transaction, which retries the row.
       provide: REFERRAL_V2_START_LINE_PROVIDER,
-      useFactory: (programmeModel: Model<ReferralProgramme>) => async () =>
+      useFactory: (programme: QuestReferralProgrammePort) => async () =>
         readStoredDate(
           (
-            (await programmeModel.findOne().lean()) as {
+            (await programme.readProgramme()) as {
               referral_v2_started_at?: unknown;
             } | null
           )?.referral_v2_started_at,
         ),
-      inject: [getModelToken(ReferralProgramme.name)],
+      inject: [QuestReferralProgrammePort],
     },
     {
       provide: REFERRAL_SIGNUP_ATTACHED_ANALYTICS,
