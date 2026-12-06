@@ -70,8 +70,6 @@
 
 {"file":"apps/api/src/admin/member-merge/member-merge-write.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoMemberMergeWriteAdapter.lockMember","count":1},{"kind":"increment","enclosing":"MongoMemberMergeWriteAdapter.lockMember","count":1},{"kind":"increment","enclosing":"MongoMemberMergeWriteAdapter.pointClosedAtKept","count":1}]}
 
-{"file":"apps/api/src/admin/member-merge/member-merge-write.ts","countedUses":[{"kind":"find-and-update","enclosing":"lock","count":1},{"kind":"increment","enclosing":"lock","count":1},{"kind":"increment","enclosing":"pointClosedAtKept","count":1}]}
-
 {"file":"apps/api/src/admin/member-merge/schemas/member-merge.schema.ts","countedUses":[{"kind":"free-form-field","enclosing":"MemberMerge","count":5}]}
 
 {"file":"apps/api/src/admin/member-summary/member-summary.mongo.adapter.ts","aggregations":[{"enclosing":"MongoMemberSummaryAdapter.conversionTotals","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"in call"},{"enclosing":"MongoMemberSummaryAdapter.withdrawalTotals","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"in call"}]}

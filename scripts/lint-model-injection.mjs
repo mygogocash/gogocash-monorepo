@@ -604,6 +604,11 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // models only through MemberMergePort. The merge write, the record movers
   // and the late sweep stay out until their own Parts. No named exception.
   'admin/member-merge/member-merge-preview.service.ts',
+  // #6405 Part 6b: one file. The merge write reaches the user, merge record,
+  // withdrawal and membership rows only through MemberMergeWritePort, in
+  // TransactionPort's run. Two named exceptions below hand the run's session
+  // to the callers that still take one.
+  'admin/member-merge/member-merge-write.ts',
   // #6404 Part 7: the retained GoGoSpend erasure. The five Spend models are
   // injected only inside its adapter. No named exception.
   'user/spend-data-erasure.service.ts',
@@ -789,6 +794,20 @@ export const EXCEPTIONS = Object.freeze([
     call: 'mongoSessionOf(tx)',
     ticket: '#6402',
     why: "A coupon create or edit writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the coupon write's transaction (appendActivity). The admin activity module moves behind the layer in #6402 Part 3.",
+  },
+  // #6405 Part 6b: the merge write keeps one sessionOf for each caller that
+  // still takes a MongoDB session.
+  {
+    file: 'admin/member-merge/member-merge-write.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6405',
+    why: "The record movers (MemberMergeMoveContext.session) still take a MongoDB session, so the moved rows commit in the merge's transaction. They move behind the layer in #6405 Part 5, PR C.",
+  },
+  {
+    file: 'admin/member-merge/member-merge-write.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6402',
+    why: "The merge writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the merge's transaction. The admin activity module moves behind the layer in #6402 Part 3.",
   },
   // #6402 Part 39: the admin/brand-grouping folder is listed; each service
   // keeps its one sessionOf for the callers that still take a session.
