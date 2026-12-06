@@ -38,10 +38,12 @@ export abstract class QuestProvisionalScoreReconciliationPort {
    * Takes the lease for `ownerToken` until `expiresAt`, creating the row when
    * there is none. It is taken only when it has run out (`expires_at` at or
    * before `now`, or absent), is not backing off (`backoff_until` at or
-   * before `now`, or absent), and either has a cycle open (a high-water id)
-   * or finished its last cycle at or before `cycleCutoff` (or never). Answers
-   * the row after the take, or null when it was not taken: another run holds
-   * it, or two runs created it at once and the other one won.
+   * before `now`, or absent), and either has a cycle open (the
+   * `reconciliation_high_water_id` field is present, whatever it holds: a
+   * stored null counts as present) or finished its last cycle at or before
+   * `cycleCutoff` (or never). Answers the row after the take, or null when it
+   * was not taken: another run holds it, or two runs created it at once and
+   * the other one won.
    */
   abstract takeLease(
     ownerToken: string,
