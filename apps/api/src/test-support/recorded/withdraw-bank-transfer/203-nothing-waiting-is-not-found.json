@@ -1,0 +1,47 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/withdraw/payout-details",
+    "body": {
+      "account_number": "2222222222",
+      "account_name": "Synthetic Member",
+      "bank_name": "Synthetic Bank"
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "154",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9a-TPM9jvX+l3E5PbeP266iHbTdXRY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "No withdrawal is waiting for updated bank details.",
+      "timestamp": "2099-11-15T08:23:00.000Z",
+      "path": "/withdraw/payout-details"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64055a000000000000000016\"},\"method\":\"bank_transfer\",\"status\":\"awaiting_payout_details\"},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"autocommit\":false,\"startTransaction\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64055a000000000000000016\"},\"method\":\"bank_transfer\",\"status\":\"returned\",\"return_fixed_at\":null,\"parent_withdraw_id\":null},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"autocommit\":false}",
+      "abortTransaction"
+    ],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /withdraw/payout-details -> 404: No withdrawal is waiting for updated bank details.",
+          "NotFoundException: No withdrawal is waiting for updated bank details."
+        ]
+      }
+    ],
+    "balanceGate": [],
+    "chain": [],
+    "outside": []
+  }
+}

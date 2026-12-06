@@ -1,0 +1,47 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/create-conversion-reward",
+    "headers": {
+      "idempotency-key": "k-607",
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "reward_type": "Synthetic giveaway",
+      "reward_amount": 125.5,
+      "reward_currency": "THB",
+      "user": "64056a000000000000000001"
+    }
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "content-length": "195",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c3-hVTy/7RFG8qW/bFFxCr8rhUoP40\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 503,
+      "message": "Reward grants are disabled until their idempotency index is audited and verified.",
+      "timestamp": "2099-11-15T15:07:00.000Z",
+      "path": "/withdraw/create-conversion-reward"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/create-conversion-reward -> 503: Reward grants are disabled until their idempotency index is audited and verified.",
+          "ServiceUnavailableException: Reward grants are disabled until their idempotency index is audited and verified."
+        ]
+      }
+    ],
+    "board": [],
+    "outside": []
+  }
+}

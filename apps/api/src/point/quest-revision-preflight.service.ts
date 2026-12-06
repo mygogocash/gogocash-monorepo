@@ -1,8 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, QueryFilter, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
-import { Offer } from 'src/offer/schemas/offer.schema';
 import { PartnerRegistryService } from 'src/partner/partner-registry.service';
 
 import {
@@ -14,13 +12,8 @@ import {
   QUEST_REVISION_WINDOW_OVERLAP,
   QuestRevisionPublishPreflight,
 } from './quest-revision-readiness';
-import { Quest } from './schemas/quest.schema';
-import { normalizeQuestType, questWindowOverlapScope } from './quest-type';
-
-const ACTIVE_APPROVED_OFFER_FILTER = {
-  disabled: { $ne: true },
-  status: { $nin: ['pending_review', 'rejected'] },
-} as const;
+import { QuestRevisionPort } from './quest-revision.port';
+import { normalizeQuestType } from './quest-type';
 
 type QuestRevisionSnapshot = {
   _id?: unknown;
@@ -53,12 +46,6 @@ type QuestRevisionTaskSnapshot = {
   partner_key?: unknown;
   action_key?: unknown;
 };
-type OfferIdentity = {
-  _id?: unknown;
-  offer_id?: unknown;
-  merchant_id?: unknown;
-};
-
 function objectId(value: unknown): Types.ObjectId | null {
   const candidate =
     value && typeof value === 'object' && '_id' in value
@@ -94,15 +81,6 @@ function dateValue(value: unknown): Date {
   return new Date(Number.NaN);
 }
 
-function revisionValueClause(
-  field: string,
-  expected: number,
-): Record<string, unknown> {
-  return expected === 0
-    ? { $or: [{ [field]: 0 }, { [field]: { $exists: false } }] }
-    : { [field]: expected };
-}
-
 /**
  * Evaluates whether one persisted Quest revision snapshot is publishable.
  *
@@ -114,8 +92,7 @@ function revisionValueClause(
 @Injectable()
 export class QuestRevisionPreflightService {
   constructor(
-    @InjectModel(Quest.name) private readonly questModel: Model<Quest>,
-    @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
+    private readonly revisionPort: QuestRevisionPort,
     // Strict injection: PartnerModule is imported by PointModule for the
     // sole purpose of resolving PartnerRegistryService here. If a future
     // composition drops the import, we WANT DI to fail loudly at boot —
@@ -157,18 +134,12 @@ export class QuestRevisionPreflightService {
       sourceId &&
       expectedCampaignRevision !== null &&
       expectedConfigRevision !== null
-        ? this.questModel.exists({
-            _id: sourceId,
-            publication_status: { $ne: 'draft' },
-            $and: [
-              revisionValueClause(
-                'campaign_revision',
-                expectedCampaignRevision,
-              ),
-              revisionValueClause('config_revision', expectedConfigRevision),
-            ],
-          })
-        : Promise.resolve(null);
+        ? this.revisionPort.sourceAtRevisions(
+            sourceId,
+            expectedCampaignRevision,
+            expectedConfigRevision,
+          )
+        : Promise.resolve(false);
 
     const taskSnapshots = Array.isArray(draft.tasks)
       ? draft.tasks.filter(
@@ -196,26 +167,20 @@ export class QuestRevisionPreflightService {
     const requestedOfferIds = [...brandOfferIds.values()];
     const offerLookup =
       requestedOfferIds.length > 0
-        ? this.findActiveApprovedOffers(requestedOfferIds)
+        ? this.revisionPort.activeApprovedOfferIdentities(requestedOfferIds)
         : Promise.resolve([]);
 
     const draftId = objectId(draft._id);
     // Same narrowing as the create and revision paths: a sponsor quest may
-    // cover the same dates as the monthly campaign on purpose, so its scope is
-    // null and the lookup is skipped entirely.
-    const overlapScope = questWindowOverlapScope(
-      normalizeQuestType((draft as { quest_type?: unknown }).quest_type),
-    );
-    const overlapLookup =
-      windowIsValid && overlapScope
-        ? this.questModel.exists({
-            ...overlapScope,
-            ...(draftId ? { _id: { $ne: draftId } } : {}),
-            publication_status: { $ne: 'draft' },
-            start_date: { $lte: end },
-            end_date: { $gte: start },
-          })
-        : Promise.resolve(null);
+    // cover the same dates as the monthly campaign on purpose, so the port
+    // answers false for it and sends no lookup.
+    const overlapLookup = windowIsValid
+      ? this.revisionPort.publishedQuestOverlapping(
+          normalizeQuestType((draft as { quest_type?: unknown }).quest_type),
+          { start, end },
+          draftId,
+        )
+      : Promise.resolve(false);
 
     const [source, activeOffers, overlap] = await Promise.all([
       sourceLookup,
@@ -358,18 +323,5 @@ export class QuestRevisionPreflightService {
       }
     }
     return map;
-  }
-
-  private async findActiveApprovedOffers(
-    offerIds: Types.ObjectId[],
-  ): Promise<OfferIdentity[]> {
-    const filter: QueryFilter<Offer> = {
-      _id: { $in: offerIds },
-      ...ACTIVE_APPROVED_OFFER_FILTER,
-    };
-    return (await this.offerModel
-      .find(filter)
-      .select('_id offer_id merchant_id')
-      .lean()) as OfferIdentity[];
   }
 }

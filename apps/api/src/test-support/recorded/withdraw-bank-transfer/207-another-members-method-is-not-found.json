@@ -1,0 +1,48 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/withdraw/payout-details",
+    "body": {
+      "account_number": "2222222222",
+      "account_name": "Synthetic Member",
+      "bank_name": "Synthetic Bank",
+      "method_id": "6405500000000000000000c9"
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "129",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"81-PjNVqP0JL9GgGuWRwHlvPRUoayM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Withdraw method not found",
+      "timestamp": "2099-11-15T08:27:00.000Z",
+      "path": "/withdraw/payout-details"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64055a00000000000000001a\"},\"method\":\"bank_transfer\",\"status\":\"awaiting_payout_details\"},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"autocommit\":false,\"startTransaction\":true}",
+      "find withdrawmethods {\"find\":\"withdrawmethods\",\"filter\":{\"_id\":{\"$oid\":\"6405500000000000000000c9\"},\"user_id\":{\"$oid\":\"64055a00000000000000001a\"}},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "abortTransaction"
+    ],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /withdraw/payout-details -> 404: Withdraw method not found",
+          "NotFoundException: Withdraw method not found"
+        ]
+      }
+    ],
+    "balanceGate": [],
+    "chain": [],
+    "outside": []
+  }
+}

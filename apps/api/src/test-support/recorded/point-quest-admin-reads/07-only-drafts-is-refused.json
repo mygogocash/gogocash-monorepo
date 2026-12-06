@@ -1,0 +1,43 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/point/get-quest-all"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "162",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a2-tV/mf8nTF98irLOHACMiR28XYwE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "There are no active quests right now. Please check back later.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/point/get-quest-all"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "publication_status": {
+            "$ne": "draft"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "rows": {},
+    "QuestProvisionalScoreReadService": [],
+    "warnings": [],
+    "errors": [
+      "GET /point/get-quest-all -> 400: There are no active quests right now. Please check back later."
+    ]
+  }
+}

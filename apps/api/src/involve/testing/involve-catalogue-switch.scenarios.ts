@@ -1,13 +1,26 @@
+import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import { Logger } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
 import axios from 'axios';
 import { Types } from 'mongoose';
 
+import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
+import { AffiliateCataloguePort } from 'src/affiliate/affiliate-catalogue.port';
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
 import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
+import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
+import { CategoryIntegrityService } from 'src/policy/category-integrity.service';
+import { UserReadPort } from 'src/user/user-read.port';
 
 import { InvolveService } from '../involve.service';
-import type { InvolveCatalogueSyncPort } from '../involve-catalogue-sync.port';
+import { InvolveCatalogueSyncPort } from '../involve-catalogue-sync.port';
+import { InvolveClickWritePort } from '../involve-click-write.port';
+import { InvolveMintReservationPort } from '../involve-mint-reservation.port';
+import { InvolveReadPort } from '../involve-read.port';
+import { InvolveStorageIndexPort } from '../involve-storage-index.port';
+import { offerHopPersistPort } from '../involve-tracking-liveness.mongo.adapter';
+import { InvolveTrackingLivenessPort } from '../involve-tracking-liveness.port';
 import {
   idOf,
   type InvolveCatalogueSyncContractHarness,
@@ -27,10 +40,12 @@ import {
  * - `involve-catalogue-sync.port.contract.mongo.spec.ts`: the MongoDB adapter
  *   on a real replica set (`npm run test:mongo`).
  *
- * The service is built with an Offer and a Fee Structure model that throw
- * when the service reaches them itself. The one Offer call left in the
- * service is the tracking-hop write (`offerHopPersistPort`, Part 11), which
- * the Offer stand-in records instead. The integrity service is a stand-in:
+ * The service is built through Nest by type, as `InvolveModule` builds it,
+ * so the suite does not depend on the order of its constructor arguments.
+ * Any token the suite does not provide (main's model tokens, before #6465
+ * Part 11) gets a stand-in that throws when the service reaches it itself. The tracking-hop write goes through
+ * `InvolveTrackingLivenessPort`: the real MongoDB tracking adapter over an
+ * Offer stand-in that records each update. The integrity service is a stand-in:
  * `withNormalWrite` takes the path the test names, the session bridge
  * (`withIntegrityMutation`) throws, and `withIntegrityMutationWithTx` runs on
  * the harness's own transactions, so a run's writes commit or roll back in
@@ -87,20 +102,41 @@ class IntegrityStandIn {
   }
 }
 
-/** A model the service must not reach: every member throws. */
-function unreachableModel(name: string): unknown {
+/** What Nest and Jest read on a provided value without using it. */
+const FRAMEWORK_PROBES = new Set([
+  'constructor',
+  'then',
+  'asymmetricMatch',
+  '$$typeof',
+  'nodeType',
+  'toJSON',
+]);
+
+/**
+ * What the service gets for a token the suite does not provide: every
+ * member throws. Before #6465 Part 11 these were its seven models (the Offer
+ * model's token is `OfferModel`); since then the service asks for none.
+ */
+function unprovided(token: unknown): unknown {
+  const name = typeof token === 'function' ? token.name : String(token);
   return new Proxy(
     {},
     {
       get(_target, key) {
-        if (typeof key === 'symbol') return undefined;
+        if (typeof key === 'symbol' || FRAMEWORK_PROBES.has(key)) {
+          return undefined;
+        }
         throw new Error(
-          `InvolveService reached the ${name} model (${key}) itself, not through InvolveCatalogueSyncPort`,
+          `InvolveService reached ${name} (${key}) itself, not through a port`,
         );
       },
     },
   );
 }
+
+/** An Involve page that classifies as the paused interstitial. */
+const PAUSED_PAGE =
+  '<html><title>Shop is not available - special offer for you</title></html>';
 
 /** An answered id as its hex text (an ObjectId on MongoDB). */
 function hex(value: unknown): string {
@@ -203,6 +239,8 @@ export function describeInvolveCatalogueSwitch(
     /** Each Involve API call: its URL and the runs open when it was sent. */
     let http: Array<{ url: string; open: number }>;
     let integrity: IntegrityStandIn;
+    /** The page each tracking hop answers; any other hop answers a plain page. */
+    let hopPages: Record<string, string>;
 
     beforeEach(async () => {
       store = harness();
@@ -229,9 +267,14 @@ export function describeInvolveCatalogueSwitch(
         }
         throw new Error(`unexpected Involve call ${url}`);
       }) as never);
+      hopPages = {};
       jest.spyOn(axios, 'get').mockImplementation((async (url: string) => {
         http.push({ url, open: integrity.open });
-        return { status: 200, headers: {}, data: '<html>ok</html>' };
+        return {
+          status: 200,
+          headers: {},
+          data: hopPages[url] ?? '<html>ok</html>',
+        };
       }) as never);
     });
 
@@ -243,33 +286,41 @@ export function describeInvolveCatalogueSwitch(
       jest.restoreAllMocks();
     });
 
-    /** The service over this port, with recording stand-ins for its other collaborators. */
-    function build(port: InvolveCatalogueSyncPort = store.port()) {
+    /**
+     * The service over this port, with recording stand-ins for its other
+     * collaborators. `hopRefusal`, when given, is the error each tracking-hop
+     * write rejects with.
+     */
+    async function build(
+      port: InvolveCatalogueSyncPort = store.port(),
+      { hopRefusal }: { hopRefusal?: Error } = {},
+    ) {
       const cache = new Map<string, unknown>();
       const hopWrites: Array<{ filter: Row; update: Row }> = [];
-      const offerModel = new Proxy(
+      // The Offer model under the tracking adapter: it takes only the
+      // two-argument `updateOne` the hop writes send, and records each one.
+      const hopOffers = new Proxy(
         {},
         {
           get(_target, key) {
             if (typeof key === 'symbol') return undefined;
             if (key === 'updateOne') {
-              // The tracking-hop write, still on the model (Part 11).
               return (...args: unknown[]) => {
                 if (args.length !== 2) {
                   throw new Error(
-                    `InvolveService sent Offer.updateOne with ${args.length} arguments itself`,
+                    `the tracking adapter sent Offer.updateOne with ${args.length} arguments`,
                   );
                 }
                 hopWrites.push({
                   filter: args[0] as Row,
                   update: args[1] as Row,
                 });
-                return Promise.resolve({ matchedCount: 1 });
+                return hopRefusal
+                  ? Promise.reject(hopRefusal)
+                  : Promise.resolve({ matchedCount: 1, modifiedCount: 1 });
               };
             }
-            throw new Error(
-              `InvolveService reached the Offer model (${key}) itself, not through InvolveCatalogueSyncPort`,
-            );
+            throw new Error(`the tracking adapter reached Offer.${key}`);
           },
         },
       );
@@ -296,32 +347,37 @@ export function describeInvolveCatalogueSwitch(
         ),
       };
       const opsAlerts = { dispatch: jest.fn(async () => ({ status: 'sent' })) };
-      const service = new InvolveService(
-        {
-          get: async (key: string) => cache.get(key),
-          set: async (key: string, value: unknown) => {
-            cache.set(key, value);
+      const moduleRef = await Test.createTestingModule({
+        providers: [
+          InvolveService,
+          {
+            provide: CACHE_MANAGER,
+            useValue: {
+              get: async (key: string) => cache.get(key),
+              set: async (key: string, value: unknown) => {
+                cache.set(key, value);
+              },
+            },
           },
-        } as never,
-        offerModel as never,
-        unreachableModel('Deeplink') as never,
-        unreachableModel('User') as never,
-        unreachableModel('Category') as never,
-        unreachableModel('Conversion') as never,
-        unreachableModel('FeeRate') as never,
-        unreachableModel('InvolveShop') as never,
-        integrity as never,
-        {} as never,
-        {} as never,
-        {} as never,
-        {} as never,
-        catalogue as never,
-        {} as never,
-        port as never,
-        opsAlerts as never,
-        undefined as never,
-        activity as never,
-      );
+          { provide: CategoryIntegrityService, useValue: integrity },
+          { provide: InvolveStorageIndexPort, useValue: {} },
+          { provide: InvolveReadPort, useValue: {} },
+          { provide: UserReadPort, useValue: {} },
+          { provide: InvolveClickWritePort, useValue: {} },
+          { provide: AffiliateCataloguePort, useValue: catalogue },
+          { provide: InvolveMintReservationPort, useValue: {} },
+          { provide: InvolveCatalogueSyncPort, useValue: port },
+          {
+            provide: InvolveTrackingLivenessPort,
+            useValue: offerHopPersistPort(hopOffers as never),
+          },
+          { provide: OpsAlertService, useValue: opsAlerts },
+          { provide: AdminActivityService, useValue: activity },
+        ],
+      })
+        .useMocker(unprovided)
+        .compile();
+      const service = moduleRef.get(InvolveService);
       const { logger } = service as unknown as { logger: Logger };
       jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
       jest.spyOn(logger, 'error').mockImplementation(() => undefined);
@@ -346,6 +402,14 @@ export function describeInvolveCatalogueSwitch(
         CATALOGUE.map((row) => ({ ...row, id: String(row.id) })),
       );
 
+    /** The tracking-hop hidden alerts the run sent. */
+    const hopAlerts = (opsAlerts: { dispatch: jest.Mock }) =>
+      (opsAlerts.dispatch.mock.calls as unknown as Array<[Row]>)
+        .map(([alert]) => alert)
+        .filter(
+          (alert) => alert.event === 'ops.affiliate.tracking_hop_hidden_batch',
+        );
+
     /** Each `offer.partner_sync.updated` entry's programme id, as text. */
     const auditedIds = (activity: { append: jest.Mock }) =>
       activity.append.mock.calls
@@ -360,7 +424,7 @@ export function describeInvolveCatalogueSwitch(
         async (_path, enforced) => {
           integrity.enforced = enforced;
           await seedCatalogue();
-          const { service, activity } = build();
+          const { service, activity } = await build();
 
           await expect(service.findAll()).resolves.toBe(feed);
 
@@ -433,7 +497,7 @@ export function describeInvolveCatalogueSwitch(
         async (_path, enforced) => {
           integrity.enforced = enforced;
           await seedCatalogue();
-          const { service, catalogue } = build();
+          const { service, catalogue } = await build();
 
           await service.findAll();
 
@@ -461,7 +525,7 @@ export function describeInvolveCatalogueSwitch(
         const before = await stored();
         const failure = new Error('the run fails after its writes');
         integrity.afterWrites = failure;
-        const { service, catalogue } = build();
+        const { service, catalogue } = await build();
 
         await expect(service.findAll()).rejects.toBe(failure);
 
@@ -500,7 +564,7 @@ export function describeInvolveCatalogueSwitch(
               commissions: [{ Commission: '4%' }],
             },
           ];
-          const { service, activity } = build();
+          const { service, activity } = await build();
 
           await service.findAll();
 
@@ -544,7 +608,7 @@ export function describeInvolveCatalogueSwitch(
               commissions: [{ Commission: '4%' }],
             },
           ];
-          const { service, activity } = build();
+          const { service, activity } = await build();
 
           await service.findAll();
 
@@ -570,7 +634,7 @@ export function describeInvolveCatalogueSwitch(
               description: 'Prohibited Promotion Methods: Cashback',
             },
           ];
-          const { service, activity } = build();
+          const { service, activity } = await build();
 
           await service.findAll();
 
@@ -617,7 +681,7 @@ export function describeInvolveCatalogueSwitch(
             tracking_link: 'https://invol.co/other703',
           },
         ]);
-        const { service, hopWrites } = build();
+        const { service, hopWrites } = await build();
 
         await service.findAll();
 
@@ -628,6 +692,67 @@ export function describeInvolveCatalogueSwitch(
           LIVE,
         ]);
       });
+
+      // #6465 Part 11: the hop writes go through InvolveTrackingLivenessPort.
+      it('hides a programme whose tracking hop is the paused page through InvolveTrackingLivenessPort, and alerts once', async () => {
+        delete process.env.TRACKING_LIVENESS_PROBES_ENABLED;
+        feed = [];
+        const PAUSED = idOf(0xc5);
+        await store.seedOffers([
+          {
+            id: PAUSED,
+            source: 'involve',
+            offer_id: 705,
+            offer_name: 'Paused',
+            tracking_link: 'https://invol.co/paused705',
+          },
+        ]);
+        hopPages['https://invol.co/paused705'] = PAUSED_PAGE;
+        const { service, hopWrites, opsAlerts } = await build();
+
+        await service.findAll();
+
+        expect(hopWrites).toHaveLength(1);
+        expect(hex(hopWrites[0].filter._id)).toBe(PAUSED);
+        expect(
+          hopWrites[0].filter.tracking_liveness_skip_auto_hide,
+        ).toStrictEqual({ $ne: true });
+        expect(hopWrites[0].update.$set).toMatchObject({
+          partner_availability: 'unavailable',
+          tracking_liveness_applied_by_id: 'cron:offer-sync',
+          tracking_liveness_applied_by_label: 'monthly-findAll',
+        });
+        expect(hopAlerts(opsAlerts)).toStrictEqual([
+          expect.objectContaining({
+            vars: expect.objectContaining({ count: '1', items: 'Paused' }),
+          }),
+        ]);
+      });
+
+      it('rejects findAll with the very error the store refuses a tracking-hop write with', async () => {
+        delete process.env.TRACKING_LIVENESS_PROBES_ENABLED;
+        feed = [];
+        const LIVE = idOf(0xc6);
+        await store.seedOffers([
+          {
+            id: LIVE,
+            source: 'involve',
+            offer_id: 706,
+            offer_name: 'Refused',
+            tracking_link: 'https://invol.co/live706',
+          },
+        ]);
+        const refusal = new Error('the tracking-hop write was refused');
+        const { service, hopWrites, opsAlerts } = await build(undefined, {
+          hopRefusal: refusal,
+        });
+
+        await expect(service.findAll()).rejects.toBe(refusal);
+        expect(hopWrites.map((write) => hex(write.filter._id))).toStrictEqual([
+          LIVE,
+        ]);
+        expect(hopAlerts(opsAlerts)).toStrictEqual([]);
+      });
     });
 
     describe('syncRecentlyUpdatedOffers (the delta sync)', () => {
@@ -636,7 +761,7 @@ export function describeInvolveCatalogueSwitch(
         async (_path, enforced) => {
           integrity.enforced = enforced;
           await seedCatalogue();
-          const { service, catalogue, activity } = build();
+          const { service, catalogue, activity } = await build();
 
           await expect(service.syncRecentlyUpdatedOffers()).resolves.toBe(feed);
 
@@ -661,7 +786,7 @@ export function describeInvolveCatalogueSwitch(
         const before = await stored();
         const failure = new Error('the run fails after its writes');
         integrity.afterWrites = failure;
-        const { service } = build();
+        const { service } = await build();
 
         await expect(service.syncRecentlyUpdatedOffers()).rejects.toBe(failure);
 
@@ -691,7 +816,7 @@ export function describeInvolveCatalogueSwitch(
             status: 'active',
           },
         ]);
-        const { service } = build();
+        const { service } = await build();
 
         await expect(
           service.importOfferFromFeed(IMPORTED),
@@ -706,7 +831,7 @@ export function describeInvolveCatalogueSwitch(
         'on %s inserts the review draft through the port and answers imported',
         async (_path, enforced) => {
           integrity.enforced = enforced;
-          const { service } = build();
+          const { service } = await build();
 
           const answer = await service.importOfferFromFeed(IMPORTED);
 
@@ -748,7 +873,7 @@ export function describeInvolveCatalogueSwitch(
         integrity.enforced = true;
         const failure = new Error('the run fails after its writes');
         integrity.afterWrites = failure;
-        const { service } = build();
+        const { service } = await build();
 
         await expect(service.importOfferFromFeed(IMPORTED)).rejects.toBe(
           failure,
@@ -764,7 +889,7 @@ export function describeInvolveCatalogueSwitch(
           integrity.enforced = enforced;
           for (let round = 0; round < 3; round += 1) {
             await store.reset();
-            const { service } = build();
+            const { service } = await build();
             const answers = await Promise.all([
               service.importOfferFromFeed(IMPORTED),
               service.importOfferFromFeed(IMPORTED),
@@ -806,7 +931,7 @@ export function describeInvolveCatalogueSwitch(
               return store.port().insertImportedOffer(...args);
             },
           });
-          const { service } = build(port);
+          const { service } = await build(port);
 
           await expect(
             service.importOfferFromFeed(IMPORTED),
@@ -838,7 +963,7 @@ export function describeInvolveCatalogueSwitch(
             },
           ]);
           const before = await stored();
-          const { service } = build();
+          const { service } = await build();
 
           const error = await service.importOfferFromFeed(IMPORTED).then(
             () => 'no refusal',
@@ -870,7 +995,7 @@ export function describeInvolveCatalogueSwitch(
               return { outcome: 'duplicate', cause: refusal };
             },
           });
-          const { service } = build(port);
+          const { service } = await build(port);
 
           await expect(service.importOfferFromFeed(IMPORTED)).rejects.toBe(
             refusal,
@@ -883,7 +1008,7 @@ export function describeInvolveCatalogueSwitch(
       integrity.enforced = true;
       delete process.env.TRACKING_LIVENESS_PROBES_ENABLED;
       await seedCatalogue();
-      const { service } = build();
+      const { service } = await build();
 
       await service.findAll();
       await service.syncRecentlyUpdatedOffers();

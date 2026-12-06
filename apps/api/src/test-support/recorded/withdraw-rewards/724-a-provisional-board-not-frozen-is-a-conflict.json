@@ -1,0 +1,66 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/distribute-quest-rank",
+    "headers": {
+      "idempotency-key": "k-724",
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "quest_id": "64056b00000000000000000e",
+      "rank": 1,
+      "expected_amount": 500,
+      "expected_currency": "THB",
+      "user": "64056a000000000000000001",
+      "reason": "Synthetic rank prize, paid by hand"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "192",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c0-tQUkWiBS75LjV1qRKaKJrh1NzMw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This quest's scored board has not been frozen yet, so its ranks can still change.",
+      "timestamp": "2099-11-15T17:04:00.000Z",
+      "path": "/withdraw/distribute-quest-rank"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"$or\":[{\"quest_payout_key\":\"legacy:quest:64056b00000000000000000e:rank:1:user:64056a000000000000000001\"},{\"offer_name\":\"reward_conversion_quest\",\"quest_synthetic_reward\":true,\"conversion_status\":\"approved\",\"adv_sub3\":\"64056b00000000000000000e\",\"adv_sub5\":\"1\"},{\"offer_name\":\"reward_conversion_quest\",\"quest_synthetic_reward\":true,\"conversion_status\":\"approved\",\"adv_sub3\":\"64056b00000000000000000e\",\"user_id\":{\"$oid\":\"64056a000000000000000001\"}}]},\"limit\":1,\"singleBatch\":true}",
+      "find quests {\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"64056b00000000000000000e\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/distribute-quest-rank -> 409: This quest's scored board has not been frozen yet, so its ranks can still change.",
+          "ConflictException: This quest's scored board has not been frozen yet, so its ranks can still change."
+        ]
+      }
+    ],
+    "board": [
+      [
+        "PointService.getQuestAdminLeaderboard",
+        "64056b00000000000000000e",
+        {
+          "kind": "hq"
+        }
+      ],
+      [
+        "QuestPrizeConfirmationService.check",
+        "64056b00000000000000000e",
+        1,
+        "64056a000000000000000001"
+      ]
+    ],
+    "outside": []
+  }
+}

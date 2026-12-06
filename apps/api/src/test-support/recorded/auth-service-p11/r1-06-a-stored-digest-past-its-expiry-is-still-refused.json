@@ -1,0 +1,93 @@
+{
+  "call": {
+    "site": "R1",
+    "before": "the digest is stored with expires_at one second before NOW",
+    "scope": "widget",
+    "signature": "fixture-telegram-hash-6"
+  },
+  "output": {
+    "refused": {
+      "class": "UnauthorizedException",
+      "status": 401,
+      "response": {
+        "message": "This Telegram sign-in has already been used. Please sign in again.",
+        "error": "Unauthorized",
+        "statusCode": 401
+      }
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "findAndModify",
+          "body": {
+            "findAndModify": "telegramauthreplays",
+            "query": {
+              "signature_digest": "3aeef84c42b5e5b92b53bfc4831d5f7b5b4d5f429a209292608424606c79d6a6"
+            },
+            "remove": false,
+            "new": false,
+            "upsert": true,
+            "update": {
+              "$set": {
+                "updatedAt": {
+                  "$date": {
+                    "$numberLong": "1907643600000"
+                  }
+                }
+              },
+              "$setOnInsert": {
+                "signature_digest": "3aeef84c42b5e5b92b53bfc4831d5f7b5b4d5f429a209292608424606c79d6a6",
+                "expires_at": {
+                  "$date": {
+                    "$numberLong": "1907643960000"
+                  }
+                },
+                "createdAt": {
+                  "$date": {
+                    "$numberLong": "1907643600000"
+                  }
+                },
+                "__v": {
+                  "$numberInt": "0"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "rows": [
+        {
+          "collection": "telegramauthreplays",
+          "op": "updated",
+          "row": {
+            "__v": {
+              "$numberInt": "0"
+            },
+            "_id": {
+              "$oid": "639911000000000000000300"
+            },
+            "createdAt": {
+              "$date": {
+                "$numberLong": "1906520400000"
+              }
+            },
+            "expires_at": {
+              "$date": {
+                "$numberLong": "1907643599000"
+              }
+            },
+            "signature_digest": "3aeef84c42b5e5b92b53bfc4831d5f7b5b4d5f429a209292608424606c79d6a6",
+            "updatedAt": {
+              "$date": {
+                "$numberLong": "1907643600000"
+              }
+            }
+          }
+        }
+      ],
+      "logs": []
+    }
+  }
+}

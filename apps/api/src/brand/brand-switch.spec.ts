@@ -316,6 +316,7 @@ function setup({
       store.brandModel as never,
       store.offerModel as never,
       unused, // FeeRate
+      brandRouteModel as never,
     ),
     // #6464 Part 5: the brand create and media writes, over the same model.
     new MongoBrandWriteAdapter(store.brandModel as never),

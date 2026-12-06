@@ -39,6 +39,7 @@ import { CatalogProduct } from './schemas/catalog-product.schema';
 import { CommerceOrder } from './schemas/order.schema';
 import { InventoryReservation } from './schemas/inventory-reservation.schema';
 import { PaymentAttempt } from './schemas/payment-attempt.schema';
+import { ACTIVE_CART_INDEX } from './cart-active-index.migration';
 import { buildCheckoutRedirectUrls } from './commerce-checkout-urls';
 import {
   orderHistoryEntryForStatus,
@@ -61,6 +62,55 @@ type ReservationItem = {
   variant_sku: string;
   quantity: number;
 };
+
+/**
+ * The cart's lines without the given product and variant, as a pipeline
+ * expression. It keeps a line when `String(product_id)` or `variant_sku`
+ * differs, the same test the service ran in memory before #6464.
+ */
+function cartItemsExcept(productId: string, variantSku: string) {
+  return {
+    $filter: {
+      input: '$items',
+      as: 'line',
+      cond: {
+        $or: [
+          {
+            $ne: [{ $toString: '$$line.product_id' }, { $literal: productId }],
+          },
+          { $ne: ['$$line.variant_sku', { $literal: variantSku }] },
+        ],
+      },
+    },
+  };
+}
+
+/** The sum of `unit_amount * quantity` over the cart's lines, in line order. */
+const CART_SUBTOTAL = {
+  $reduce: {
+    input: '$items',
+    initialValue: 0,
+    in: {
+      $add: [
+        '$$value',
+        { $multiply: ['$$this.unit_amount', '$$this.quantity'] },
+      ],
+    },
+  },
+};
+
+/** A duplicate-key error raised by the one-active-cart index, and no other. */
+function isActiveCartDuplicate(error: unknown): boolean {
+  const duplicate = error as {
+    code?: unknown;
+    keyPattern?: Record<string, unknown>;
+  };
+  return (
+    duplicate?.code === 11000 &&
+    JSON.stringify(duplicate.keyPattern ?? null) ===
+      JSON.stringify(ACTIVE_CART_INDEX.key)
+  );
+}
 
 const ORDER_NUMBER_SUFFIX_LENGTH = 6;
 const ORDER_NUMBER_SUFFIX_SPACE = 36 ** ORDER_NUMBER_SUFFIX_LENGTH;
@@ -151,26 +201,35 @@ export class CommerceService {
       title: product.title,
       image_url: variant.image_url || product.images?.[0],
     };
-    const nextItems = cart.items.filter(
-      (cartItem) =>
-        String(cartItem.product_id) !== dto.product_id ||
-        cartItem.variant_sku !== dto.variant_sku,
-    );
-    nextItems.push(item);
-    const subtotal = nextItems.reduce(
-      (sum, cartItem) => sum + cartItem.unit_amount * cartItem.quantity,
-      0,
-    );
+    // Cast the line the way the cart schema casts an update (trim, uppercase,
+    // numbers): the pipeline below is not cast by Mongoose.
+    const line = new this.cartModel({ items: [item] }).toObject().items[0];
 
+    // One atomic update on the current cart: drop this product and variant's
+    // line, append the new line, and total the result. A read-then-replace of
+    // the whole array lost a line when two adds arrived together (#6464).
     return this.cartModel
       .findByIdAndUpdate(
         cart._id,
-        {
-          items: nextItems,
-          currency: item.currency,
-          subtotal_amount: subtotal,
-        },
-        { returnDocument: 'after' },
+        [
+          {
+            $set: {
+              items: {
+                $concatArrays: [
+                  cartItemsExcept(dto.product_id, dto.variant_sku),
+                  [{ $literal: line }],
+                ],
+              },
+            },
+          },
+          {
+            $set: {
+              currency: { $literal: line.currency },
+              subtotal_amount: CART_SUBTOTAL,
+            },
+          },
+        ],
+        { returnDocument: 'after', updatePipeline: true },
       )
       .lean()
       .exec();
@@ -178,20 +237,16 @@ export class CommerceService {
 
   async removeCartItem(userId: string, productId: string, variantSku: string) {
     const cart = await this.getOrCreateActiveCart(userId);
-    const nextItems = cart.items.filter(
-      (item) =>
-        String(item.product_id) !== productId ||
-        item.variant_sku !== variantSku,
-    );
-    const subtotal = nextItems.reduce(
-      (sum, item) => sum + item.unit_amount * item.quantity,
-      0,
-    );
+    // One atomic update on the current cart, so a line another request adds
+    // at the same moment is kept (#6464).
     return this.cartModel
       .findByIdAndUpdate(
         cart._id,
-        { items: nextItems, subtotal_amount: subtotal },
-        { returnDocument: 'after' },
+        [
+          { $set: { items: cartItemsExcept(productId, variantSku) } },
+          { $set: { subtotal_amount: CART_SUBTOTAL } },
+        ],
+        { returnDocument: 'after', updatePipeline: true },
       )
       .lean()
       .exec();
@@ -749,17 +804,31 @@ export class CommerceService {
   }
 
   private async getOrCreateActiveCart(userId: string) {
-    const existing = await this.cartModel
+    const existing = await this.findActiveCart(userId);
+    if (existing) return existing;
+    try {
+      return await this.cartModel.create({
+        user_id: userId,
+        items: [],
+        subtotal_amount: 0,
+        currency: 'THB',
+      });
+    } catch (error) {
+      // Two first reads for one member at the same moment both insert. The
+      // partial unique index on the active cart (cart-active-index.migration)
+      // refuses the second insert; that request returns the cart that won.
+      if (!isActiveCartDuplicate(error)) throw error;
+      const winner = await this.findActiveCart(userId);
+      if (!winner) throw error;
+      return winner;
+    }
+  }
+
+  private findActiveCart(userId: string) {
+    return this.cartModel
       .findOne({ user_id: userId, status: 'active' })
       .lean()
       .exec();
-    if (existing) return existing;
-    return this.cartModel.create({
-      user_id: userId,
-      items: [],
-      subtotal_amount: 0,
-      currency: 'THB',
-    });
   }
 
   private async reserveInventory(

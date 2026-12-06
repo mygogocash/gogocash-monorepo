@@ -9,6 +9,7 @@ import {
 } from '@gogocash/contracts';
 
 import { FeeRate } from './schemas/feeRate.schema';
+import { STABLECOIN_WITHDRAW_FEE_SEED_PORT_PROVIDER } from './stablecoin-withdraw-fee-seed.mongo.adapter';
 import {
   hasUsdRegion,
   StablecoinWithdrawFeeSeed,
@@ -29,6 +30,7 @@ describe('StablecoinWithdrawFeeSeed', () => {
     const moduleRef = await Test.createTestingModule({
       providers: [
         StablecoinWithdrawFeeSeed,
+        STABLECOIN_WITHDRAW_FEE_SEED_PORT_PROVIDER,
         {
           provide: getModelToken(FeeRate.name),
           useValue: { findOne, updateOne },

@@ -24,6 +24,7 @@ import {
   summarizeMongoCommand,
 } from 'src/test-support/recorded-service-call';
 
+import { MongoAffiliateCatalogueAdapter } from './affiliate-catalogue.mongo.adapter';
 import type { AffiliateNetworkProvider } from './affiliate-provider.interface';
 import { AffiliateProviderRegistry } from './affiliate-provider.registry';
 import { AffiliateTrackingService } from './affiliate-tracking.service';
@@ -422,21 +423,28 @@ describeLocalMongo(
       },
     } as unknown as OpsAlertService;
 
+    // #6398 Parts 7b and 7c: the four moved services read and write through
+    // the catalogue adapter, built over the same models. Nest sets its Brand
+    // model as a property; the spec sets it here.
+    const catalogue = (model: Model<Offer>) => {
+      const adapter = new MongoAffiliateCatalogueAdapter(model, {} as never);
+      Object.assign(adapter, { brands });
+      return adapter;
+    };
     const resolver = (model: Model<Offer> = offers) =>
-      new BackupPartnerResolver(model, brands, registry());
+      new BackupPartnerResolver(catalogue(model), registry());
     const tracking = (model: Model<Offer> = offers) =>
-      new AffiliateTrackingService(model, registry());
+      new AffiliateTrackingService(catalogue(model), registry());
     const autoReturn = (model: Model<Offer> = offers) =>
       new CatalogueAutoReturnService(
-        model,
+        catalogue(model),
         programmeRules,
         adminActivity,
         opsAlerts,
       );
     const autoLive = (model: Model<Offer> = offers) =>
       new ProgrammeAutoLiveService(
-        model,
-        brands,
+        catalogue(model),
         programmeRules,
         adminActivity,
       );

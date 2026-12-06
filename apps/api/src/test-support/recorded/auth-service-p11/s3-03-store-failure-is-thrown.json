@@ -1,0 +1,46 @@
+{
+  "call": {
+    "site": "S3",
+    "member": "M_LINKER",
+    "through": "siwenonces_view",
+    "before": "a sign-in nonce for the wallet"
+  },
+  "output": {
+    "refused": {
+      "class": "MongoServerError",
+      "code": 166,
+      "message": "Namespace <db>.siwenonces_view is a view, not a collection"
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "findAndModify",
+          "body": {
+            "findAndModify": "siwenonces_view",
+            "query": {
+              "nonce": "p11nonceS303",
+              "address": "0x9ff94f0c8ab9727cdf75b9781bb3c822dd51b4bd",
+              "createdAt": {
+                "$gte": {
+                  "$date": {
+                    "$numberLong": "1907643300000"
+                  }
+                }
+              },
+              "purpose": {
+                "$exists": false
+              }
+            },
+            "remove": true,
+            "new": false,
+            "upsert": false
+          }
+        }
+      ],
+      "rows": [],
+      "logs": []
+    }
+  }
+}

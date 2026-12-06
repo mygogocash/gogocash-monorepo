@@ -21,6 +21,8 @@ const REPO_ROOT = resolve(
 );
 const source = (path: string) => readFileSync(resolve(REPO_ROOT, path), "utf8");
 const SERVICE = "apps/api/src/brand/brand.service.ts";
+/** Where #6464 Part 6 moved the list's MongoDB reads (BrandReadPort). */
+const ADAPTER = "apps/api/src/brand/brand-read.mongo.adapter.ts";
 const PRESENTATION = "apps/api/src/brand/brand-presentation.ts";
 const SCHEMA = "apps/api/src/brand/schemas/brand.schema.ts";
 const CONTROLLER = "apps/api/src/brand/brand.controller.ts";
@@ -86,6 +88,21 @@ function listSource(): string {
     service.indexOf("  async list("),
     service.indexOf("  async findOne("),
   );
+}
+
+/**
+ * The body of the adapter method `BrandService.list` reads through, from its
+ * signature to the next marker. The list must still call it, so the pin never
+ * reads adapter code the list has stopped using.
+ */
+function listAdapterMethod(name: string, next: string): string {
+  expect(listSource()).toContain(`this.brandRead.${name}(`);
+  const adapter = source(ADAPTER);
+  const start = adapter.indexOf(`  async ${name}(`);
+  expect(start, `${name} not found in ${ADAPTER}`).toBeGreaterThanOrEqual(0);
+  const end = adapter.indexOf(next, start + 1);
+  expect(end, `${next} not found after ${name}`).toBeGreaterThan(start);
+  return adapter.slice(start, end);
 }
 
 /** `PATCH /brand/:id/switch` as the brand page sends it. */
@@ -214,12 +231,14 @@ describe("mock API > GET /brand (BrandController.list)", () => {
   });
 
   it("sends each variant with the list's own fields (the API's select) and the brand's presentation", async () => {
-    const service = source(SERVICE);
-    const listBody = service.slice(
-      service.indexOf("  async list("),
-      service.indexOf("  async findOne("),
-    );
-    const selected = block(listBody, /\.select\(\s*'([^']+)'/).split(/\s+/);
+    // #6464 Part 6: the list's variant read runs in the adapter, its select
+    // a named constant there.
+    const variantRead = listAdapterMethod("listBrandListVariants", "\n}\n");
+    const selectName = block(variantRead, /\.select\(\s*([A-Z_]+)\s*\)/);
+    const selected = block(
+      source(ADAPTER),
+      new RegExp(`const ${selectName} =\\s*'([^']+)';`),
+    ).split(/\s+/);
     const presented = [
       ...block(
         source(PRESENTATION),
@@ -261,9 +280,11 @@ describe("mock API > GET /brand (BrandController.list)", () => {
   });
 
   it("leaves a switched-off brand out, as the API's { disabled: false } filter, and lists it again once switched on (#5705 review round 1, M1)", async () => {
-    expect(listSource()).toContain(
-      "const filter: QueryFilter<Brand> = { disabled: false };",
-    );
+    // #6464 Part 6: the list's brand page read, filter included, runs in the
+    // adapter.
+    expect(
+      listAdapterMethod("listBrandPage", "  async listBrandListVariants("),
+    ).toContain("const filter: QueryFilter<Brand> = { disabled: false };");
     const before = await list("limit=100");
     expect(before.data.map((brand) => brand._id)).toContain(SHOPEE);
     expect((await list("search=shop&limit=8")).data.map((b) => b._id)).toEqual([

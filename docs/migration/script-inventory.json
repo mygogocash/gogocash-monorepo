@@ -1,12 +1,12 @@
 {
   "counts": {
-    "rows": 185,
-    "apiScripts": 150,
+    "rows": 186,
+    "apiScripts": 151,
     "rootScripts": 35,
-    "keepAndPort": 185,
+    "keepAndPort": 186,
     "keepAndPortReadOnly": 56,
-    "keepAndPortWriting": 129,
-    "keepAndPortWritingOnlyThroughImports": 57,
+    "keepAndPortWriting": 130,
+    "keepAndPortWritingOnlyThroughImports": 58,
     "retire": 0,
     "ask": 0
   },
@@ -1023,6 +1023,19 @@
       "reason": "Named by: API source or test, list."
     },
     {
+      "file": "apps/api/scripts/migrate-commerce-cart-active-index.ts",
+      "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
+      "writesOnlyThroughImports": true,
+      "callers": [
+        "document"
+      ],
+      "verdict": "keep-and-port",
+      "reason": "Named by: document."
+    },
+    {
       "file": "apps/api/scripts/migrate-conversion-aff-sub1-status-index.ts",
       "writes": true,
       "writesBecause": [
@@ -1728,7 +1741,6 @@
       "file": "apps/api/scripts/reconcile-quest-task-events.ts",
       "writes": true,
       "writesBecause": [
-        "write method",
         "boots the API"
       ],
       "writesOnlyThroughImports": true,
@@ -2025,10 +2037,11 @@
       "writesOnlyThroughImports": true,
       "callers": [
         "API source or test",
+        "document",
         "knowledge page"
       ],
       "verdict": "keep-and-port",
-      "reason": "Named by: API source or test, knowledge page."
+      "reason": "Named by: API source or test, document, knowledge page."
     },
     {
       "file": "apps/api/scripts/sync-payout-records.ts",
@@ -2073,10 +2086,11 @@
       "writesOnlyThroughImports": false,
       "callers": [
         "another script",
+        "document",
         "package script"
       ],
       "verdict": "keep-and-port",
-      "reason": "Named by: another script, package script."
+      "reason": "Named by: another script, document, package script."
     },
     {
       "file": "scripts/backup/mongo-r2-backup.sh",
@@ -2185,10 +2199,11 @@
       "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
-        "API source or test"
+        "API source or test",
+        "document"
       ],
       "verdict": "keep-and-port",
-      "reason": "Named by: API source or test."
+      "reason": "Named by: API source or test, document."
     },
     {
       "file": "scripts/involve-partner-row-contamination-audit.test.mjs",
