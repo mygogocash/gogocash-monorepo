@@ -8,8 +8,12 @@ import type { TransactionToken } from 'src/data-access/transaction.port';
 import { Offer } from '../offer/schemas/offer.schema';
 import {
   type BrandRouteKey,
+  type BrandRouteModeRow,
   type BrandRouteSettings,
   BrandRoutesPort,
+  type EnabledRouteCountryRow,
+  type LiveProgramCountriesRow,
+  type ProgramCountriesMirror,
   type StoredBrandRouteRow,
 } from './brand-routes.port';
 import { BrandRoute } from './schemas/brand-route.schema';
@@ -35,7 +39,7 @@ function sessionOption(tx: TransactionToken | null) {
 }
 
 /**
- * `BrandRoutesPort` on MongoDB (#6464 Part 8). Each method sends the
+ * `BrandRoutesPort` on MongoDB (#6464 Parts 8 and 9). Each method sends the
  * Mongoose call `BrandService` made before the move, and nothing else:
  *
  * - the integration check of `upsertRoute` is `offerModel.findOne({ _id,
@@ -49,8 +53,32 @@ function sessionOption(tx: TransactionToken | null) {
  *   { $set: { route_mode: 'route-priority' } }, { returnDocument: 'after',
  *   session? }).exec()`, whose answer the service never read.
  *
- * `session` is in the options only when a token is given, as the service
- * spread `...(session ? { session } : {})`. A store error is not caught.
+ * #6464 Part 9 adds the route coverage helpers' calls, each as
+ * `backfillLegacyRouteCoverageInSession` and `syncIntegrationRouteCountries`
+ * sent it:
+ *
+ * - the brand's route mode is `brandModel.findById(brandId)
+ *   .select('route_mode')[.session(session)].lean()`;
+ * - the live programs are `offerModel.find({ brand_id, disabled: false,
+ *   status: { $nin: ['pending_review', 'rejected'] }, partner_availability:
+ *   { $ne: 'unavailable' } }).select('_id countries')[.session(session)]
+ *   .lean()`;
+ * - the coverage route is `brandRouteModel.findOneAndUpdate({ brand_id,
+ *   integration_id, country }, { $setOnInsert: { brand_id, integration_id,
+ *   country, priority, enabled } }, { upsert: true, returnDocument:
+ *   'after', session? }).exec()`, whose answer the service never read;
+ * - the enabled routes are `brandRouteModel.find({ brand_id,
+ *   integration_id, enabled: true }).select('country')[.session(session)]
+ *   .lean()`;
+ * - the country mirror is `offerModel.findOneAndUpdate({ _id, brand_id },
+ *   { $set: { countries, countries_iso } }, { returnDocument: 'after',
+ *   session? })`, awaited without `.exec()`, whose answer the service never
+ *   read.
+ *
+ * `session` is in the options (or `.session()` is chained) only when a
+ * token is given, as the service spread `...(session ? { session } : {})`
+ * and chained `if (session) query = query.session(session)`. A store error
+ * is not caught.
  */
 @Injectable()
 export class MongoBrandRoutesAdapter extends BrandRoutesPort {
@@ -114,6 +142,90 @@ export class MongoBrandRoutesAdapter extends BrandRoutesPort {
         { returnDocument: 'after', ...sessionOption(tx) },
       )
       .exec();
+  }
+  async findRouteModeOfBrand(
+    brandId: Types.ObjectId,
+    tx: TransactionToken | null,
+  ): Promise<BrandRouteModeRow | null> {
+    let brandQuery = this.brandModel.findById(brandId).select('route_mode');
+    if (tx) brandQuery = brandQuery.session(mongoSessionOf(tx));
+    return (await brandQuery.lean()) as BrandRouteModeRow | null;
+  }
+
+  async listLiveProgramCountries(
+    brandId: Types.ObjectId,
+    tx: TransactionToken | null,
+  ): Promise<LiveProgramCountriesRow[]> {
+    let variantsQuery = this.offerModel
+      .find({
+        brand_id: brandId,
+        disabled: false,
+        status: { $nin: ['pending_review', 'rejected'] },
+        partner_availability: { $ne: 'unavailable' },
+      })
+      .select('_id countries');
+    if (tx) variantsQuery = variantsQuery.session(mongoSessionOf(tx));
+    return (await variantsQuery.lean()) as LiveProgramCountriesRow[];
+  }
+
+  async addRouteIfMissing(
+    key: BrandRouteKey,
+    settings: BrandRouteSettings,
+    tx: TransactionToken | null,
+  ): Promise<void> {
+    await this.brandRouteModel
+      .findOneAndUpdate(
+        {
+          brand_id: key.brandId,
+          integration_id: key.programId,
+          country: key.country,
+        },
+        {
+          $setOnInsert: {
+            brand_id: key.brandId,
+            integration_id: key.programId,
+            country: key.country,
+            priority: settings.priority,
+            enabled: settings.enabled,
+          },
+        },
+        {
+          upsert: true,
+          returnDocument: 'after',
+          ...sessionOption(tx),
+        },
+      )
+      .exec();
+  }
+
+  async listEnabledRouteCountries(
+    brandId: Types.ObjectId,
+    programId: Types.ObjectId,
+    tx: TransactionToken | null,
+  ): Promise<EnabledRouteCountryRow[]> {
+    let routesQuery = this.brandRouteModel
+      .find({ brand_id: brandId, integration_id: programId, enabled: true })
+      .select('country');
+    if (tx) routesQuery = routesQuery.session(mongoSessionOf(tx));
+    return (await routesQuery.lean()) as EnabledRouteCountryRow[];
+  }
+
+  async mirrorProgramCountries(
+    brandId: Types.ObjectId,
+    programId: Types.ObjectId,
+    mirror: ProgramCountriesMirror,
+    tx: TransactionToken | null,
+  ): Promise<void> {
+    await this.offerModel.findOneAndUpdate(
+      { _id: programId, brand_id: brandId },
+      {
+        $set: {
+          countries: mirror.countries,
+          countries_iso: mirror.countries_iso,
+        },
+      },
+      { returnDocument: 'after', ...sessionOption(tx) },
+    );
   }
 }
 

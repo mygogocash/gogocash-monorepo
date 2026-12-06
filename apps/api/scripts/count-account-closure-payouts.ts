@@ -105,6 +105,7 @@ import {
   closurePayoutSkipReasonOf,
   isAccountClosurePayoutEnabled,
 } from '../src/withdraw/account-closure-payout';
+import { MongoAccountClosurePayoutAdapter } from '../src/withdraw/account-closure-payout.mongo.adapter';
 import { AccountClosurePayoutService } from '../src/withdraw/account-closure-payout.service';
 import {
   Conversion,
@@ -504,7 +505,42 @@ export function closureCountModule(uri: string): DynamicModule {
       ]),
     ],
     providers: [
-      AccountClosurePayoutService,
+      {
+        provide: AccountClosurePayoutService,
+        useFactory: (
+          userModel: Model<User>,
+          withdrawModel: Model<Withdraw>,
+          withdrawMethodModel: Model<WithdrawMethod>,
+          withdrawService: WithdrawService,
+          marketAvailability: MarketAvailabilityService,
+          userService: UserService,
+          countries: CountriesService,
+        ): AccountClosurePayoutService =>
+          new AccountClosurePayoutService(
+            userModel,
+            withdrawModel,
+            // #6405 Part 20a: the plan's member, closure-key and method reads
+            // moved into the adapter.
+            new MongoAccountClosurePayoutAdapter(
+              userModel,
+              withdrawModel,
+              withdrawMethodModel,
+            ),
+            withdrawService,
+            marketAvailability,
+            userService,
+            countries,
+          ),
+        inject: [
+          getModelToken(User.name),
+          getModelToken(Withdraw.name),
+          getModelToken(WithdrawMethod.name),
+          WithdrawService,
+          MarketAvailabilityService,
+          UserService,
+          CountriesService,
+        ],
+      },
       WithdrawService,
       {
         provide: MarketAvailabilityService,
