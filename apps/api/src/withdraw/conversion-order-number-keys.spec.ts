@@ -8,6 +8,7 @@ import {
   runOrderNumberKeysBackfill,
   type OrderNumberKeysBackfillRow,
 } from './conversion-order-number-keys';
+import { MongoConversionOrderNumberKeysAdapter } from './conversion-order-number-keys.mongo.adapter';
 
 const LAZADA = { offer_name: 'Lazada TH', merchant_id: 77, conversion_id: 1 };
 
@@ -92,7 +93,7 @@ describe('backfill:conversion-order-number-keys (#3132)', () => {
       { _id: 'b', offer_name: 'Optimise shop', conversion_id: 2 },
     ]);
     const report = await runOrderNumberKeysBackfill(
-      { conversionModel: model },
+      { port: new MongoConversionOrderNumberKeysAdapter(model) },
       { apply: false },
     );
     expect(report).toEqual({
@@ -128,7 +129,7 @@ describe('backfill:conversion-order-number-keys (#3132)', () => {
       { _id: 'b', offer_name: 'Optimise shop', conversion_id: 2 },
     ]);
     const report = await runOrderNumberKeysBackfill(
-      { conversionModel: model },
+      { port: new MongoConversionOrderNumberKeysAdapter(model) },
       { apply: true },
     );
     // timestamps: false keeps updatedAt on the row's last real change.
@@ -151,7 +152,7 @@ describe('backfill:conversion-order-number-keys (#3132)', () => {
     const model = cursorModel([{ _id: 'a', ...LAZADA, adv_sub2: 'LZD-555' }]);
     model.updateOne.mockResolvedValue({ modifiedCount: 0 });
     const report = await runOrderNumberKeysBackfill(
-      { conversionModel: model },
+      { port: new MongoConversionOrderNumberKeysAdapter(model) },
       { apply: true },
     );
     expect(report).toMatchObject({ keyed: 0, skipped_changed: 1 });
@@ -166,7 +167,7 @@ describe('backfill:conversion-order-number-keys (#3132)', () => {
       .mockRejectedValueOnce(new Error('write conflict'))
       .mockResolvedValueOnce({ modifiedCount: 1 });
     const report = await runOrderNumberKeysBackfill(
-      { conversionModel: model },
+      { port: new MongoConversionOrderNumberKeysAdapter(model) },
       { apply: true },
     );
     expect(report).toMatchObject({ errors: 1, keyed: 1 });
