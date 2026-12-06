@@ -98,6 +98,9 @@ describe('QuestRevisionService port requests (#6403 Part 13b-2)', () => {
     end_date: new Date('2099-08-31T23:59:59.999Z'),
     reason: 'Prepare the next campaign',
   };
+  // Before the input window, so the future-window check never reads the
+  // machine clock (#7970 CR1).
+  const now = new Date('2099-07-15T00:00:00.000Z');
 
   let port: Record<keyof QuestRevisionPort, jest.Mock>;
   let catalog: { getAdminCatalog: jest.Mock };
@@ -110,6 +113,7 @@ describe('QuestRevisionService port requests (#6403 Part 13b-2)', () => {
       QUEST_REVISION_PUBLISH_READY: 'true',
       QUEST_TASK_V2_ENABLED: 'true',
     };
+    freezeClockAt(now);
     port = {
       sourceAtRevisions: jest.fn().mockResolvedValue(true),
       publishedQuestOverlapping: jest.fn().mockResolvedValue(false),
@@ -131,6 +135,10 @@ describe('QuestRevisionService port requests (#6403 Part 13b-2)', () => {
         evaluate: jest.fn().mockResolvedValue({ checked: true, blockers: [] }),
       } as unknown as QuestRevisionPreflightService,
     );
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
   });
 
   afterAll(() => {
@@ -833,6 +841,40 @@ describe('QuestRevisionService on the stand-in store (#7970)', () => {
       },
     });
     expect(jest.mocked(adapter.questById)).toHaveBeenCalledTimes(2);
+    await expect(store.storedQuests()).resolves.toStrictEqual(before);
+  });
+
+  it('publishRevision refuses with a revision conflict and stores nothing for a draft with no campaign revision at expected campaign 0', async () => {
+    // The pre-check reads the missing counter as 0, so only the
+    // compare-and-set can refuse this draft (#7970 M3).
+    const { campaign_revision: _dropped, ...draft } = publishableDraft(questId);
+    await store.seed({ quests: [draft] });
+    const before = await store.storedQuests();
+    expect(before).toHaveLength(1);
+    expect(before[0]).not.toHaveProperty('campaign_revision');
+    expect(before[0]).toMatchObject({
+      publication_status: 'draft',
+      config_revision: 5,
+    });
+
+    await expect(
+      service.publishRevision(
+        questId.toHexString(),
+        { ...publishInput, expected_campaign_revision: 0 },
+        actorId,
+      ),
+    ).rejects.toMatchObject({
+      status: 409,
+      response: {
+        code: QUEST_CONFIG_REVISION_CONFLICT,
+        message: 'Quest revision changed or started before publication.',
+      },
+    });
+    expect(jest.mocked(adapter.publishDraft).mock.calls).toHaveLength(1);
+    expect(jest.mocked(adapter.publishDraft).mock.calls[0][1]).toMatchObject({
+      campaignRevision: 0,
+      configRevision: 5,
+    });
     await expect(store.storedQuests()).resolves.toStrictEqual(before);
   });
 

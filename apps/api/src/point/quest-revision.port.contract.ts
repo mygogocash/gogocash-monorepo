@@ -668,6 +668,19 @@ export function describeQuestRevisionPortContract(
       ['another config revision', { config_revision: 1 }, {}],
       ['no campaign revision', { campaign_revision: undefined }, {}],
       ['no config revision', { config_revision: undefined }, {}],
+      // The service's pre-check reads a missing counter as 0, so expected 0 is
+      // the one missing-counter state that reaches this compare-and-set; a
+      // missing counter still misses there (#7970 M3).
+      [
+        'no campaign revision, expected campaign 0',
+        { campaign_revision: undefined },
+        { expected: { ...expected, campaignRevision: 0 } },
+      ],
+      [
+        'no config revision, expected config 0',
+        { config_revision: undefined },
+        { expected: { ...expected, configRevision: 0 } },
+      ],
       [
         'the campaign and config revisions crossed (campaign 5, config 4)',
         { campaign_revision: 5, config_revision: 4 },
@@ -709,7 +722,11 @@ export function describeQuestRevisionPortContract(
       ],
     ])(
       'publishDraft answers stale and writes nothing for %s',
-      async (_name, stored, call: { id?: Types.ObjectId }) => {
+      async (
+        _name,
+        stored,
+        call: { id?: Types.ObjectId; expected?: typeof expected },
+      ) => {
         const { port, seed, storedQuests } = harness();
         const draft = Object.fromEntries(
           Object.entries(publishableDraft(stored)).filter(
@@ -730,7 +747,11 @@ export function describeQuestRevisionPortContract(
         }
 
         await expect(
-          port().publishDraft(call.id ?? draftId, expected, publication),
+          port().publishDraft(
+            call.id ?? draftId,
+            call.expected ?? expected,
+            publication,
+          ),
         ).resolves.toBe('stale');
         await expect(storedQuests()).resolves.toStrictEqual(before);
       },
