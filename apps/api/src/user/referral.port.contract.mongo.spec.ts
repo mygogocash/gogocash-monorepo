@@ -344,7 +344,7 @@ describeMongo('MongoReferralAdapter on a real replica set', () => {
           filter: c.query,
           update: withoutClock(c.update),
           upsert: c.upsert === true,
-          new: c.new === true,
+          returnDocument: c.new === true ? 'after' : 'before',
         });
       } else if (event.commandName === 'update') {
         for (const u of c.updates as Record<string, unknown>[]) {
@@ -455,7 +455,7 @@ describeMongo('MongoReferralAdapter on a real replica set', () => {
             $addToSet: { steps_reached: 'link_opened' },
           },
           upsert: true,
-          new: false,
+          returnDocument: 'before',
         },
         {
           op: 'findAndModify',
@@ -481,7 +481,7 @@ describeMongo('MongoReferralAdapter on a real replica set', () => {
             $addToSet: { steps_reached: 'signup_started' },
           },
           upsert: true,
-          new: false,
+          returnDocument: 'before',
         },
         {
           op: 'findAndModify',
@@ -496,7 +496,7 @@ describeMongo('MongoReferralAdapter on a real replica set', () => {
             $addToSet: { steps_reached: 'signup_started' },
           },
           upsert: false,
-          new: false,
+          returnDocument: 'before',
         },
         {
           op: 'update',
