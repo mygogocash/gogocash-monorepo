@@ -676,11 +676,11 @@
 
 {"file":"apps/api/src/withdraw/conversion-user-status-index.migration.ts","rawDriverCalls":[{"enclosing":"migrateConversionUserStatusIndex","ordinal":1,"via":"collection()","target":"CONVERSION_USER_STATUS_INDEX.collection"}]}
 
-{"file":"apps/api/src/withdraw/cronjob/job.service.ts","aggregations":[{"enclosing":"JobService.listInvolvePendingCohorts","ordinal":1,"stages":["$match","$group","$sort"],"nestedStages":[],"pipeline":"in call"},{"enclosing":"JobService.listInvolveRecentFinalCohorts","ordinal":1,"stages":["$match","$group","$sort"],"nestedStages":[],"pipeline":"in call"},{"enclosing":"JobService.listInvolveCohortsMatching","ordinal":1,"stages":["$match","$group","$sort"],"nestedStages":[],"pipeline":"in call"},{"enclosing":"JobService.listOpenClaimCohorts","ordinal":1,"stages":["$match","$project","$match","$group","$sort"],"nestedStages":[],"pipeline":"in call"}]}
-
 {"file":"apps/api/src/withdraw/cronjob/partner-reread-archive.ts","rawDriverCalls":[{"enclosing":"read","ordinal":1,"via":"collection()","target":"name"}]}
 
-{"file":"apps/api/src/withdraw/cronjob/partner-reread-health.service.ts","countedUses":[{"kind":"upsert","enclosing":"PartnerRereadHealthService.save","count":1}]}
+{"file":"apps/api/src/withdraw/cronjob/partner-reread-health.mongo.adapter.ts","countedUses":[{"kind":"upsert","enclosing":"MongoPartnerRereadHealthAdapter.writeHealth","count":1}]}
+
+{"file":"apps/api/src/withdraw/cronjob/withdraw-cronjob.mongo.adapter.ts","aggregations":[{"enclosing":"MongoWithdrawCronjobAdapter.pendingInvolveCohorts","ordinal":1,"stages":["$match","$group","$sort"],"nestedStages":[],"pipeline":"in call"},{"enclosing":"MongoWithdrawCronjobAdapter.recentFinalInvolveCohorts","ordinal":1,"stages":["$match","$group","$sort"],"nestedStages":[],"pipeline":"in call"},{"enclosing":"MongoWithdrawCronjobAdapter.openClaimCohorts","ordinal":1,"stages":["$match","$project","$match","$group","$sort"],"nestedStages":[],"pipeline":"in call"},{"enclosing":"MongoWithdrawCronjobAdapter.cohortsMatching","ordinal":1,"stages":["$match","$group","$sort"],"nestedStages":[],"pipeline":"in call"}]}
 
 {"file":"apps/api/src/withdraw/payout-record-dual-write.ts","rawDriverCalls":[{"enclosing":"originIndexBuilt","ordinal":1,"via":"collection()","target":"PAYOUT_RECORDS_COLLECTION"},{"enclosing":"recordPayoutSource","ordinal":1,"via":"collection()","target":"ref.origin"},{"enclosing":"recordPayoutSource","ordinal":2,"via":"collection()","target":"PAYOUT_RECORDS_COLLECTION"}],"countedUses":[{"kind":"upsert","enclosing":"recordPayoutSource","count":1}]}
 

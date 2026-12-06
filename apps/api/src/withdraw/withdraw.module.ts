@@ -58,6 +58,8 @@ import { PartnerRereadHealthService } from './cronjob/partner-reread-health.serv
 import { PartnerArchiveUploadService } from './cronjob/partner-archive-upload.service';
 import { TasksService } from './tasksService';
 import { JobService } from './cronjob/job.service';
+import { WITHDRAW_CRONJOB_PORT_PROVIDER } from './cronjob/withdraw-cronjob.mongo.adapter';
+import { PARTNER_REREAD_HEALTH_PORT_PROVIDER } from './cronjob/partner-reread-health.mongo.adapter';
 import { Quest, QuestSchema } from 'src/point/schemas/quest.schema';
 import { Point, PointSchema } from 'src/point/schemas/point.schema';
 import {
@@ -198,7 +200,11 @@ import { QuestProvisionalScoreModule } from 'src/quest-provisional-score/quest-p
     JwtService,
     TasksService,
     JobService,
+    // #6405 Part 18: JobService's Conversion and MissionOrder reads.
+    WITHDRAW_CRONJOB_PORT_PROVIDER,
     PartnerRereadHealthService,
+    // #6405 Part 18: PartnerRereadHealthService's health rows.
+    PARTNER_REREAD_HEALTH_PORT_PROVIDER,
     PartnerArchiveUploadService,
     GoogleDriveService,
     QuestProvisionalScoreReconciliationService,
