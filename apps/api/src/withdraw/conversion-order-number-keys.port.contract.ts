@@ -1,5 +1,7 @@
 import { Types } from 'mongoose';
 
+import { expectPlainRow } from 'src/test-support/mongo-port-contract';
+
 import {
   runOrderNumberKeysBackfill,
   type OrderNumberKeysBackfillRow,
@@ -134,6 +136,7 @@ export function describeConversionOrderNumberKeysPortContract(
     describe('unkeyedRows', () => {
       it('selects only the rows whose order_number_keys is absent: a stored empty list, a stored null and stored keys are keys', async () => {
         const rows = await collect(setup.port().unkeyedRows());
+        expectPlainRow(rows);
         expect(idsOf(rows)).toEqual(
           idsOf([{ _id: LAZADA }, { _id: OPTIMISE }, { _id: NO_ORDER }]),
         );
@@ -160,6 +163,9 @@ export function describeConversionOrderNumberKeysPortContract(
         });
         await setup.seed([full]);
         const rows = await collect(setup.port().unkeyedRows());
+        // Plain rows first: a hydrated document in toStrictEqual throws a
+        // TypeError or exhausts the Jest worker before any diff is printed.
+        expectPlainRow(rows);
         expect(rows).toStrictEqual([
           {
             _id: LAZADA,
@@ -208,7 +214,9 @@ export function describeConversionOrderNumberKeysPortContract(
       it('selects nothing once every row is keyed', async () => {
         await setup.reset();
         await setup.seed(world().slice(3));
-        await expect(collect(setup.port().unkeyedRows())).resolves.toEqual([]);
+        const rows = await collect(setup.port().unkeyedRows());
+        expectPlainRow(rows);
+        expect(rows).toEqual([]);
       });
 
       it('rejects from the iteration when the store fails the read', async () => {
@@ -222,14 +230,17 @@ export function describeConversionOrderNumberKeysPortContract(
       it('keys the named unkeyed row and answers true, changing no other field (updatedAt included) and no other row', async () => {
         const before = await setup.stored();
         // OPTIMISE is the second unkeyed row: a write that lost its _id
-        // clause would key LAZADA, the first.
+        // clause would key LAZADA, the first. Three keys out of sorted order:
+        // the stored list keeps every key, in the order sent.
         await expect(
-          setup.port().keyOnce(OPTIMISE, ['OPT-34C-B002']),
+          setup
+            .port()
+            .keyOnce(OPTIMISE, ['OPT-34C-B002', 'ZZ-34C-B002', 'AA-34C-B002']),
         ).resolves.toBe(true);
         const after = await setup.stored();
         expect(storedRow(after, OPTIMISE)).toEqual({
           ...storedRow(before, OPTIMISE),
-          order_number_keys: ['OPT-34C-B002'],
+          order_number_keys: ['OPT-34C-B002', 'ZZ-34C-B002', 'AA-34C-B002'],
         });
         expect(storedRow(after, OPTIMISE)?.updatedAt).toEqual(STORED_AT);
         expect(
@@ -245,7 +256,9 @@ export function describeConversionOrderNumberKeysPortContract(
       });
 
       it('answers false and keeps the stored keys when the row was keyed after it was read', async () => {
-        const [first] = await collect(setup.port().unkeyedRows());
+        const read = await collect(setup.port().unkeyedRows());
+        expectPlainRow(read);
+        const [first] = read;
         expect(String(first._id)).toBe(String(LAZADA));
         await setup.keyMeanwhile(LAZADA, ['LZD-34C-RIVAL']);
         const before = await setup.stored();
@@ -256,7 +269,15 @@ export function describeConversionOrderNumberKeysPortContract(
         await expect(
           setup.port().keyOnce(KEYED_EMPTY, ['LZD-34C-B004']),
         ).resolves.toBe(false);
+        // So is a stored null: the guard is "absent", not "absent or null".
+        await expect(
+          setup.port().keyOnce(KEYED_NULL, ['LZD-34C-B005']),
+        ).resolves.toBe(false);
         expect(await setup.stored()).toEqual(before);
+        expect(storedRow(before, KEYED_NULL)).toHaveProperty(
+          'order_number_keys',
+          null,
+        );
         expect(storedRow(before, LAZADA)?.order_number_keys).toEqual([
           'LZD-34C-RIVAL',
         ]);
