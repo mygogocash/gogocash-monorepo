@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { act, cleanup, render } from "@testing-library/react";
+import { StrictMode, useInsertionEffect } from "react";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -38,6 +39,23 @@ function frames(container: HTMLElement): HTMLElement[] {
     ...container.querySelectorAll<HTMLElement>("[class*='rounded-ggc-2xl']"),
   ];
 }
+
+/** Next moves the URL in an insertion effect, after the new page renders. */
+function MoveUrl({ to }: { to: string }) {
+  useInsertionEffect(() => {
+    window.history.replaceState(null, "", to);
+  }, [to]);
+  return null;
+}
+
+/** Navigate to `to`: the page renders while the URL still shows the last one. */
+const visit = (to: string) =>
+  render(
+    <>
+      <MoveUrl to={to} />
+      <SummaryFrames totals={totals} />
+    </>,
+  ).container;
 
 const draw = () =>
   render(<SummaryFrames totals={totals} types={types} onToggle={() => {}} />)
@@ -78,6 +96,35 @@ describe("summary frames rise in once", () => {
     cleanup();
     window.history.replaceState(null, "", "/withdraw");
     expect(frames(draw())[0].className).toContain(RISE_CLASS);
+  });
+
+  it("back on a page through one without frames, the frames stay still", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,motion-extras");
+    expect(frames(visit("/fee"))[0].className).toContain(RISE_CLASS);
+    cleanup();
+    // The roles page draws no frames, so it never counts as played.
+    window.history.replaceState(null, "", "/roles");
+    expect(frames(visit("/fee"))[0].className).not.toContain(RISE_CLASS);
+  });
+
+  it("a first visit rises even when the page before it already played", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,motion-extras");
+    expect(frames(visit("/fee"))[0].className).toContain(RISE_CLASS);
+    cleanup();
+    expect(frames(visit("/withdraw"))[0].className).toContain(RISE_CLASS);
+  });
+
+  it("still rises under Strict Mode, which runs the effects twice on mount", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,motion-extras");
+    const { container } = render(
+      <StrictMode>
+        <SummaryFrames totals={totals} />
+      </StrictMode>,
+    );
+    expect(frames(container).map((f) => f.style.animationDelay)).toEqual([
+      "0ms",
+      "30ms",
+    ]);
   });
 
   it("two groups on one page rise as one wave, the second after the first", () => {
