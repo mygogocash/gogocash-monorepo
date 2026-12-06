@@ -1,6 +1,12 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import { isAdminDesignMixOn } from "@/config/adminDesignMix";
 
@@ -46,43 +52,40 @@ const STILL: Rise = { rise: false, start: 0 };
  * it in this session. Decided once per mount, so a re-render never starts it
  * again. Groups that mount together on one page share one wave: each claims
  * `count` steps after the groups before it. Frames the server already drew
- * never rise: hydration reads the server snapshot first, and a frame that was
- * on screen must not vanish to rise back in; the page still counts as shown.
+ * never rise: a frame that was on screen must not vanish to rise back in; the
+ * page still counts as shown.
  * It reads the path from `window.location` rather than the router, so a frame
- * needs no router around it.
+ * needs no router around it. It reads it in a layout effect, not in render:
+ * on a client navigation the new page renders while the URL still shows the
+ * last page, and Next moves the URL in an insertion effect, which runs before
+ * any layout effect of the same commit. The layout effect's state update
+ * draws again before paint, so the frames never show still first.
  */
 export function useRiseOnce(count: number): Rise {
-  const [snapshots] = useState(() => {
-    let hydrating = false;
-    let decided: Rise | null = null;
-    return {
-      server: (): Rise => {
-        hydrating = true;
-        return STILL;
-      },
-      client: (): Rise => {
-        if (decided) return decided;
-        const path = window.location.pathname;
-        if (
-          hydrating ||
-          !isAdminDesignMixOn("motion-extras") ||
-          played.has(path)
-        ) {
-          decided = STILL;
-          return decided;
-        }
+  // True only while hydrating: the server snapshot is read then, and never
+  // on a mount after it.
+  const hydrating = useSyncExternalStore(subscribeNoop, notServer, onServer);
+  const [fromServer] = useState(hydrating);
+  const decided = useRef<Rise | null>(null);
+  const [rise, setRise] = useState<Rise>(STILL);
+  useLayoutEffect(() => {
+    if (decided.current === null) {
+      const path = window.location.pathname;
+      if (
+        fromServer ||
+        !isAdminDesignMixOn("motion-extras") ||
+        played.has(path)
+      ) {
+        decided.current = STILL;
+      } else {
         const start = waves.get(path) ?? 0;
         waves.set(path, start + count);
-        decided = { rise: true, start };
-        return decided;
-      },
-    };
-  });
-  const rise = useSyncExternalStore(
-    subscribeNoop,
-    snapshots.client,
-    snapshots.server,
-  );
+        decided.current = { rise: true, start };
+      }
+    }
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the path is only current after Next's insertion effect; this draws again before paint
+    setRise(decided.current);
+  }, [count, fromServer]);
   useEffect(() => {
     if (isAdminDesignMixOn("motion-extras")) {
       played.add(window.location.pathname);
@@ -90,6 +93,9 @@ export function useRiseOnce(count: number): Rise {
   }, []);
   return rise;
 }
+
+const notServer = () => false;
+const onServer = () => true;
 
 /** The class and delay of the frame at `index`, or nothing when it stays still. */
 export function riseProps(
