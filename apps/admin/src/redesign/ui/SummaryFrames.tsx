@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { isAdminDesignMixOn } from "@/config/adminDesignMix";
 
 import CountUp from "./CountUp";
+import { riseProps, useRiseOnce } from "./riseOnce";
 
 /** The `chart-*` tokens: swatches and bar segments only, never text. */
 export type ChartColor =
@@ -156,11 +157,13 @@ export default function SummaryFrames({
   onToggle,
   typeMinWidth = 220,
 }: Props) {
+  const rise = useRiseOnce();
   return (
     <div className="flex flex-col gap-4">
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(300px,100%),1fr))] items-stretch gap-4">
-        {totals.map((total) => {
-          const frame = `${FRAME} border-ggc-line text-ggc-ink flex flex-col gap-1.5 px-6 py-5`;
+        {totals.map((total, index) => {
+          const { className: riseClass, style } = riseProps(rise, index);
+          const frame = `${FRAME} border-ggc-line text-ggc-ink flex flex-col gap-1.5 px-6 py-5${riseClass ? ` ${riseClass}` : ""}`;
           const body = (
             <>
               <span className="text-ggc-body text-ggc-ink-muted">
@@ -193,11 +196,12 @@ export default function SummaryFrames({
               title={total.open.label}
               onClick={total.open.onOpen}
               className={`${frame} ${FRAME_BUTTON}`}
+              style={style}
             >
               {body}
             </button>
           ) : (
-            <div key={total.label} className={frame}>
+            <div key={total.label} className={frame} style={style}>
               {body}
             </div>
           );
@@ -207,7 +211,11 @@ export default function SummaryFrames({
         <div
           className={`grid items-stretch gap-4 ${TYPE_COLUMNS[typeMinWidth]}`}
         >
-          {types.map((type) => {
+          {types.map((type, index) => {
+            const { className: riseClass, style } = riseProps(
+              rise,
+              totals.length + index,
+            );
             const pressed = pressedKey === type.key;
             const look = pressed
               ? "border-ggc-accent bg-ggc-accent-tint ring-1 ring-ggc-accent"
@@ -236,7 +244,7 @@ export default function SummaryFrames({
                 </span>
               </>
             );
-            const frame = `${FRAME} ${look} text-ggc-ink flex items-start gap-3 px-5 py-4 text-left`;
+            const frame = `${FRAME} ${look} text-ggc-ink flex items-start gap-3 px-5 py-4 text-left${riseClass ? ` ${riseClass}` : ""}`;
             if (type.open) {
               return (
                 <button
@@ -246,6 +254,7 @@ export default function SummaryFrames({
                   title={type.open.label}
                   onClick={type.open.onOpen}
                   className={`${frame} ${FRAME_BUTTON}`}
+                  style={style}
                 >
                   {body}
                 </button>
@@ -259,11 +268,12 @@ export default function SummaryFrames({
                 title={pressed ? type.pressedTitle : type.title}
                 onClick={() => onToggle(type.key)}
                 className={`${frame} focus-visible:outline-ggc-focus font-ggc focus-visible:outline-2 focus-visible:outline-offset-2`}
+                style={style}
               >
                 {body}
               </button>
             ) : (
-              <div key={type.key} className={frame}>
+              <div key={type.key} className={frame} style={style}>
                 {body}
               </div>
             );
