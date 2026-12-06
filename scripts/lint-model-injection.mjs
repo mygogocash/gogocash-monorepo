@@ -638,34 +638,10 @@ export const EXCEPTIONS = Object.freeze([
     why: 'The replace writes its audit row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the transaction of the set write. The admin activity module moves behind the layer in #6402.',
   },
   {
-    file: 'ads/rewarded-ads-double.service.ts',
-    call: '@InjectModel(Point.name)',
-    ticket: '#6403',
-    why: 'The rewarded-ad double reads the Point ledger (the grant it doubles, an earlier double, a reversal) and hands the model to ad-double-reversal.ts. The Point ledger and apps/api/src/point/** move behind the layer in #6403 (#6395 decision 1: Part 5 moves only the permit collection).',
-  },
-  {
-    file: 'ads/ad-double-reversal.ts',
-    call: '11000',
-    ticket: '#6403',
-    why: 'The reversal writes the Point ledger itself and, outside a session, reads a concurrent writer’s duplicate key back as the row that won. The Point ledger moves behind the layer in #6403, and this read moves into its adapter.',
-  },
-  {
     file: 'support-inbox/support-inbox.service.ts',
     call: '11000',
     ticket: '#6468',
     why: "The LINE auto-ack's record stays quiet on a duplicate key either of its writes throws (support-webhook step 81), as #6468 Part 6 left it. The inbound and echo stores read theirs in the store adapter since Part 9b; this last read moves when the auto-ack port answers that case by name.",
-  },
-  {
-    file: 'support-inbox/support-retention.service.ts',
-    call: '@InjectModel(CampaignInboxItem.name)',
-    ticket: '#6403',
-    why: 'Retention still deletes old campaign inbox items. CampaignInboxItem stays until #6403.',
-  },
-  {
-    file: 'support-inbox/support-retention.service.ts',
-    call: '@InjectModel(CampaignInboxCursor.name)',
-    ticket: '#6400',
-    why: 'Retention still deletes old campaign inbox cursors. CampaignInboxCursor stays until #6400.',
   },
   {
     file: 'tasks/legacy-reward-manifest-resolution.mongo.ts',

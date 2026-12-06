@@ -3,6 +3,7 @@ import { Types } from 'mongoose';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import { expectPlainRow } from 'src/test-support/mongo-port-contract';
 
+import { describeBrandDetailReads } from './brand-detail-read.port.contract';
 import { describeBrandListReads } from './brand-list-read.port.contract';
 import type { BrandReadPort } from './brand-read.port';
 
@@ -32,6 +33,8 @@ export interface BrandReadContractHarness {
   storePrograms(...rows: Array<Record<string, unknown>>): Promise<void>;
   /** Stores these Fee Structure rows as given, in this order. */
   storeFeeRates(...rows: Array<Record<string, unknown>>): Promise<void>;
+  /** Stores these brand routes as given, in this order (#6464 Part 7). */
+  storeRoutes(...rows: Array<Record<string, unknown>>): Promise<void>;
   /**
    * Opens a transaction, stores `brand` inside it outside the port (when
    * given), and `programs` too (#6464 Part K5), runs `fn` with its token
@@ -1208,5 +1211,7 @@ export function describeBrandReadPortContract(
         });
       });
     });
+
+    describeBrandDetailReads(h);
   });
 }

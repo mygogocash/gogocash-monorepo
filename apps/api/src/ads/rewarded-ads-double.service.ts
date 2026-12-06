@@ -1,12 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
 import type { DailyCheckinBoost } from '@gogocash/contracts';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
-import { pointLedgerKeyFilter } from 'src/point/point-ledger-idempotency';
-import { Point } from 'src/point/schemas/point.schema';
 import { bangkokDayKey, nextBangkokDayStart } from 'src/utils/bangkok-day';
 
+import { AdDoubleLedgerPort } from './ad-double-ledger.port';
 import {
   currentQuestTaskAward,
   reverseQuestTaskAdDoubleIfAwardReversed,
@@ -91,9 +89,8 @@ function positiveInteger(value: unknown): number | null {
  * in `RewardedAdsService` is the only mint; it re-resolves the grant through
  * `resolve` at mint time.
  *
- * The permits are read through `RewardedAdPermitPort` (#6395 Part 5). The
- * Point ledger is still read through its model: it moves behind the layer in
- * #6403 (a named exception in `scripts/lint-model-injection.mjs`).
+ * The permits are read through `RewardedAdPermitPort` (#6395 Part 5), and
+ * the Point ledger through `AdDoubleLedgerPort` (#6403 Part 14a).
  *
  * Exported through `RewardedAdsDoubleModule` so the Daily Rewards status can
  * report its `boost` from the same rules that pay it.
@@ -103,8 +100,7 @@ export class RewardedAdsDoubleService {
   private readonly logger = new Logger(RewardedAdsDoubleService.name);
 
   constructor(
-    @InjectModel(Point.name)
-    private readonly pointModel: Model<Point>,
+    private readonly ledger: AdDoubleLedgerPort,
     private readonly permits: RewardedAdPermitPort,
   ) {}
 
@@ -151,10 +147,7 @@ export class RewardedAdsDoubleService {
 
   /** Doubled already: the double's row exists, or a permit for it was consumed. */
   async isDoubled(identity: string): Promise<boolean> {
-    const minted = await this.pointModel
-      .findOne(pointLedgerKeyFilter(doubleRewardLedgerKey(identity)))
-      .lean()
-      .exec();
+    const minted = await this.ledger.rowByKey(doubleRewardLedgerKey(identity));
     if (minted) return true;
     return this.permits.isGrantConsumed(identity);
   }
@@ -172,22 +165,16 @@ export class RewardedAdsDoubleService {
     const dayKey = bangkokDayKey(now);
     const dayEnd = nextBangkokDayStart(now);
     const dayStart = new Date(dayEnd.getTime() - DAY_MS);
-    const rows = (await this.pointModel
-      .find({
-        user_id: member,
-        type: 'add',
-        action: {
-          $in: [
-            DOUBLEABLE_SOURCE_ACTIONS.daily_checkin,
-            DOUBLEABLE_SOURCE_ACTIONS.quest_task,
-          ],
-        },
-        createdAt: { $gte: dayStart, $lt: dayEnd },
-      })
-      .sort({ createdAt: -1 })
-      .limit(OFFER_SCAN_LIMIT)
-      .lean()
-      .exec()) as LedgerRow[];
+    const rows: LedgerRow[] = await this.ledger.grantCandidates({
+      member,
+      actions: [
+        DOUBLEABLE_SOURCE_ACTIONS.daily_checkin,
+        DOUBLEABLE_SOURCE_ACTIONS.quest_task,
+      ],
+      from: dayStart,
+      to: dayEnd,
+      limit: OFFER_SCAN_LIMIT,
+    });
 
     type Candidate = {
       offer: DoubleRewardOffer;
@@ -243,28 +230,14 @@ export class RewardedAdsDoubleService {
 
     const list = [...candidates.values()];
     const [reversed, minted, consumed] = await Promise.all([
-      this.pointModel
-        .find({
-          idempotency_key: {
-            $in: list
-              .filter((candidate) => candidate.offer.source === 'quest_task')
-              .map((candidate) => `${candidate.ledgerKey}:compensation`),
-            $type: 'string',
-          },
-        })
-        .lean()
-        .exec() as Promise<LedgerRow[]>,
-      this.pointModel
-        .find({
-          idempotency_key: {
-            $in: list.map((candidate) =>
-              doubleRewardLedgerKey(candidate.identity),
-            ),
-            $type: 'string',
-          },
-        })
-        .lean()
-        .exec() as Promise<LedgerRow[]>,
+      this.ledger.rowsByKeys(
+        list
+          .filter((candidate) => candidate.offer.source === 'quest_task')
+          .map((candidate) => `${candidate.ledgerKey}:compensation`),
+      ),
+      this.ledger.rowsByKeys(
+        list.map((candidate) => doubleRewardLedgerKey(candidate.identity)),
+      ),
       this.permits.consumedGrantKeys(
         list.map((candidate) => candidate.identity),
       ),
@@ -339,10 +312,7 @@ export class RewardedAdsDoubleService {
     | { ok: false; reason: DoubleRewardRefusal }
   > {
     const ledgerKey = dailyCheckinGrantLedgerKey(memberHex, dayKey);
-    const row = (await this.pointModel
-      .findOne(pointLedgerKeyFilter(ledgerKey))
-      .lean()
-      .exec()) as LedgerRow | null;
+    const row: LedgerRow | null = await this.ledger.rowByKey(ledgerKey);
     const basePoints = row ? positiveInteger(row.point) : null;
     if (
       !row ||
@@ -369,7 +339,7 @@ export class RewardedAdsDoubleService {
     | { ok: false; reason: DoubleRewardRefusal }
   > {
     const award = await currentQuestTaskAward({
-      pointModel: this.pointModel,
+      ledger: this.ledger,
       member,
       identity,
     });
@@ -394,7 +364,7 @@ export class RewardedAdsDoubleService {
     identity: string,
   ): Promise<{ reversed: boolean; points: number; created: boolean }> {
     return reverseQuestTaskAdDoubleIfAwardReversed({
-      pointModel: this.pointModel,
+      ledger: this.ledger,
       member,
       identity,
     });

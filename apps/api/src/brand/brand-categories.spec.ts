@@ -129,6 +129,7 @@ function harness(
       brandModel as never,
       offerModel as never,
       unused, // FeeRate
+      unused, // BrandRoute
     ),
     // #6464 Part 5: the brand create and media writes, over the same model.
     new MongoBrandWriteAdapter(brandModel as never),

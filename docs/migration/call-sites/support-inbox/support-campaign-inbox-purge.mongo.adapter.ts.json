@@ -1,9 +1,9 @@
 {
-  "file": "support-inbox/support-retention.service.ts",
+  "file": "support-inbox/support-campaign-inbox-purge.mongo.adapter.ts",
   "module": "support-inbox",
   "calls": 4,
   "inTransaction": 0,
-  "moved": false,
+  "moved": true,
   "locked": false,
   "models": [
     {

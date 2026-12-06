@@ -54,6 +54,7 @@ describe('CatalogService geo scope', () => {
         brandModel as never,
         offerModel as never,
         undefined as never,
+        undefined as never,
       ),
       new MongoBrandWriteAdapter(brandModel as never),
     );
@@ -109,6 +110,7 @@ describe('CatalogService geo scope', () => {
       new MongoBrandReadAdapter(
         brandModel as never,
         offerModel as never,
+        undefined as never,
         undefined as never,
       ),
       new MongoBrandWriteAdapter(brandModel as never),

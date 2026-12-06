@@ -48,13 +48,28 @@ export const ITEM = {
 };
 
 type CommerceSeed =
-  'empty' | 'cart' | 'partial-stock-cart' | 'paid' | 'pending';
+  | 'empty'
+  | 'cart'
+  | 'partial-stock-cart'
+  | 'paid'
+  | 'pending'
+  | 'paid-variant'
+  | 'pending-variant';
 
 export async function reseedCatalog(
   db: Connection,
-  commerce: CommerceSeed = 'empty',
+  seed: CommerceSeed = 'empty',
 ) {
   const c = (key: keyof typeof COLLECTION) => db.collection(COLLECTION[key]);
+  // The variant seeds give the product a variant whose SKU is also its
+  // default SKU, so stock settles on the variant and the default bucket stays.
+  const variant = seed === 'paid-variant' || seed === 'pending-variant';
+  const commerce =
+    seed === 'paid-variant'
+      ? 'paid'
+      : seed === 'pending-variant'
+        ? 'pending'
+        : seed;
   const prior = new Date('2099-04-04T04:00:00.000Z');
   const older = new Date('2099-04-03T04:00:00.000Z');
   const future = new Date('2099-04-06T04:00:00.000Z');
@@ -203,7 +218,20 @@ export async function reseedCatalog(
         currency: ITEM.currency,
         images: [],
         inventory_quantity: 3,
-        reserved_quantity: commerce === 'pending' ? 2 : 0,
+        reserved_quantity: commerce === 'pending' && !variant ? 2 : 0,
+        ...(variant && {
+          variants: [
+            {
+              sku: SKU,
+              attributes: {},
+              price_amount: ITEM.unit_amount,
+              currency: ITEM.currency,
+              inventory_quantity: 3,
+              reserved_quantity: commerce === 'pending' ? 2 : 0,
+              active: true,
+            },
+          ],
+        }),
         published_at: prior,
         createdAt: prior,
         updatedAt: prior,

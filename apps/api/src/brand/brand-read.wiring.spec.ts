@@ -1,4 +1,4 @@
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import {
   MODULE_METADATA,
   OPTIONAL_DEPS_METADATA,
@@ -46,6 +46,8 @@ type Guards = {
   ): Promise<void>;
   assertExistingBrandMutable(id: string, access: unknown): Promise<void>;
   list: BrandService['list'];
+  findOne: BrandService['findOne'];
+  resolveVariant: BrandService['resolveVariant'];
 };
 
 function serviceWith(port: Partial<BrandReadPort>): Guards {
@@ -56,6 +58,7 @@ function serviceWith(port: Partial<BrandReadPort>): Guards {
   service.brandModel = noModel('Brand');
   service.offerModel = noModel('Offer');
   service.feeRateModel = noModel('FeeRate');
+  service.brandRouteModel = noModel('BrandRoute');
   service.brandRead = port;
   return service as unknown as Guards;
 }
@@ -312,6 +315,153 @@ describe('BrandService lists brands through BrandReadPort (#6464 Part 6)', () =>
     });
 
     await expect(service.list(dto({}), hq as never)).rejects.toThrow(
+      'store down',
+    );
+  });
+});
+
+describe('BrandService reads the brand detail and resolves variants through BrandReadPort (#6464 Part 7)', () => {
+  const brandId = new Types.ObjectId();
+  const thProgram = new Types.ObjectId();
+  const vnProgram = new Types.ObjectId();
+  const brand = {
+    _id: brandId,
+    brand_name: 'Klook',
+    brand_slug: 'klook',
+    is_global: false,
+    default_country: 'Thailand',
+    disabled: false,
+  };
+
+  it('reads the brand by its id, then its programs and routes, and answers them', async () => {
+    const route = {
+      _id: new Types.ObjectId(),
+      brand_id: brandId,
+      integration_id: thProgram,
+      country: 'TH',
+      priority: 1,
+      enabled: true,
+    };
+    const port = {
+      findBrandDetail: jest.fn().mockResolvedValue(brand),
+      listBrandPrograms: jest.fn().mockResolvedValue([
+        {
+          _id: thProgram,
+          brand_id: brandId,
+          offer_name: 'Klook TH',
+          countries_iso: ['TH'],
+        },
+      ]),
+      listBrandRoutes: jest.fn().mockResolvedValue([route]),
+    };
+    const service = serviceWith(port);
+
+    const result = await service.findOne(String(brandId));
+
+    expect(port.findBrandDetail).toHaveBeenCalledWith(brandId);
+    expect(port.listBrandPrograms).toHaveBeenCalledWith(brandId);
+    expect(port.listBrandRoutes).toHaveBeenCalledWith(brandId);
+    expect(result).toMatchObject({ _id: brandId, brand_name: 'Klook' });
+    expect(result.variants).toEqual([
+      expect.objectContaining({ _id: thProgram, offer_name: 'Klook TH' }),
+    ]);
+    expect(result.routes).toEqual([route]);
+  });
+
+  it('stops at a missing brand, and reads nothing for an invalid id', async () => {
+    const port = {
+      findBrandDetail: jest.fn().mockResolvedValue(null),
+      listBrandPrograms: jest.fn(),
+      listBrandRoutes: jest.fn(),
+    };
+    const service = serviceWith(port);
+
+    await expect(service.findOne(String(brandId))).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    await expect(service.findOne('not-an-id')).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    expect(port.findBrandDetail).toHaveBeenCalledTimes(1);
+    expect(port.listBrandPrograms).not.toHaveBeenCalled();
+    expect(port.listBrandRoutes).not.toHaveBeenCalled();
+  });
+
+  it("resolves a legacy brand by its slug from the brand's live programs, in the requested country", async () => {
+    const port = {
+      findEnabledBrandBySlug: jest
+        .fn()
+        .mockResolvedValue({ ...brand, route_mode: 'legacy' }),
+      listLiveBrandPrograms: jest.fn().mockResolvedValue([
+        { _id: thProgram, brand_id: brandId, countries_iso: ['TH'] },
+        { _id: vnProgram, brand_id: brandId, countries_iso: ['VN'] },
+      ]),
+      listEnabledBrandRoutes: jest.fn(),
+      listLiveBrandProgramsByIds: jest.fn(),
+    };
+    const service = serviceWith(port);
+
+    const result = await service.resolveVariant('klook', 'Vietnam');
+
+    expect(port.findEnabledBrandBySlug).toHaveBeenCalledWith('klook');
+    expect(port.listLiveBrandPrograms).toHaveBeenCalledWith(brandId);
+    expect(result.variant).toMatchObject({ _id: vnProgram });
+    expect(port.listEnabledBrandRoutes).not.toHaveBeenCalled();
+    expect(port.listLiveBrandProgramsByIds).not.toHaveBeenCalled();
+  });
+
+  it('resolves a route-priority brand through its enabled routes and the live programs they name', async () => {
+    const port = {
+      findEnabledBrandBySlug: jest
+        .fn()
+        .mockResolvedValue({ ...brand, route_mode: 'route-priority' }),
+      listLiveBrandPrograms: jest.fn(),
+      listEnabledBrandRoutes: jest.fn().mockResolvedValue([
+        {
+          _id: new Types.ObjectId(),
+          brand_id: brandId,
+          integration_id: vnProgram,
+          country: 'VN',
+          priority: 1,
+          enabled: true,
+        },
+        {
+          _id: new Types.ObjectId(),
+          brand_id: brandId,
+          integration_id: thProgram,
+          country: 'TH',
+          priority: 2,
+          enabled: true,
+        },
+      ]),
+      listLiveBrandProgramsByIds: jest
+        .fn()
+        .mockResolvedValue([{ _id: thProgram, brand_id: brandId }]),
+    };
+    const service = serviceWith(port);
+
+    const result = await service.resolveVariant('klook', 'TH');
+
+    expect(port.listEnabledBrandRoutes).toHaveBeenCalledWith(brandId);
+    expect(port.listLiveBrandProgramsByIds).toHaveBeenCalledWith(brandId, [
+      thProgram,
+    ]);
+    expect(result.variant).toMatchObject({ _id: thProgram });
+    expect(port.listLiveBrandPrograms).not.toHaveBeenCalled();
+  });
+
+  it('propagates a port failure instead of answering not found', async () => {
+    const service = serviceWith({
+      findEnabledBrandBySlug: jest
+        .fn()
+        .mockRejectedValue(new Error('store down')),
+      findBrandDetail: jest.fn().mockRejectedValue(new Error('store down')),
+    });
+
+    await expect(service.resolveVariant('klook', 'TH')).rejects.toThrow(
+      'store down',
+    );
+    await expect(service.findOne(String(brandId))).rejects.toThrow(
       'store down',
     );
   });
