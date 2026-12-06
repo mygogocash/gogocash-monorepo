@@ -200,6 +200,17 @@ async function store(broken: boolean) {
     const harness = () => ({
       port: (options?: { feeRate?: boolean }) => adapter(clean, options),
       brokenPort: () => adapter(broken),
+      // A failing view: a read fails its $divide by zero (BadValue, code 2);
+      // a write is refused as the namespace is a view (code 166). Each is
+      // the driver's own MongoServerError.
+      storeError: (kind: 'read' | 'write') =>
+        kind === 'read'
+          ? { name: 'MongoServerError', code: 2, codeName: 'BadValue' }
+          : {
+              name: 'MongoServerError',
+              code: 166,
+              message: expect.stringContaining('is a view, not a collection'),
+            },
       offerModel: () => clean.models.offer as never,
       reset: () => clean.reset(),
       seed: (rows: ConversionTermsStoreSeed) => clean.seed(rows),

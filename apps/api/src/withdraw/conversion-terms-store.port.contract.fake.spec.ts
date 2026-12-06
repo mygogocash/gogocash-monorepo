@@ -35,9 +35,17 @@ function bsonCopy<T extends Row>(row: T): T {
   return mongo.BSON.deserialize(mongo.BSON.serialize(row)) as T;
 }
 
+/** The name the stand-in's own errors carry, so a re-made error shows. */
+const STAND_IN_ERROR = 'StandInStoreError';
+
 function storeError(code: number, message: string): Error {
-  return Object.assign(new Error(message), { code });
+  const error = Object.assign(new Error(message), { code });
+  error.name = STAND_IN_ERROR;
+  return error;
 }
+
+const BROKEN_READ = 'the stand-in view cannot be read';
+const BROKEN_WRITE = 'the stand-in view takes no writes';
 
 /** The unique keys of each schema that the seeds can meet (`_id` aside). */
 const UNIQUE_KEYS: Record<
@@ -79,7 +87,7 @@ function standIn(collection: Collection, sent: SentCommand[], broken: boolean) {
       ...(options?.projection ? { projection: options.projection } : {}),
       options: { ...options },
     });
-    if (broken) throw storeError(2, 'the stand-in view cannot be read');
+    if (broken) throw storeError(2, BROKEN_READ);
     if (options?.sort && Object.keys(options.sort).length > 0) {
       throw new Error('the stand-in serves unsorted reads only');
     }
@@ -99,7 +107,7 @@ function standIn(collection: Collection, sent: SentCommand[], broken: boolean) {
     });
     return {
       toArray: async () => {
-        if (broken) throw storeError(2, 'the stand-in view cannot be read');
+        if (broken) throw storeError(2, BROKEN_READ);
         if (options?.sort && Object.keys(options.sort).length > 0) {
           throw new Error('the stand-in serves unsorted reads only');
         }
@@ -120,7 +128,7 @@ function standIn(collection: Collection, sent: SentCommand[], broken: boolean) {
       update,
       options: { ...options },
     });
-    if (broken) throw storeError(166, 'the stand-in view takes no writes');
+    if (broken) throw storeError(166, BROKEN_WRITE);
     const { $set, ...others } = update as { $set?: Row };
     if (Object.keys(others).length > 0 || options?.upsert) {
       throw new Error(
@@ -236,6 +244,10 @@ describe('conversion terms store on in-memory collections', () => {
   const harness = () => ({
     port: (options?: { feeRate?: boolean }) => adapter(clean, options),
     brokenPort: () => adapter(broken),
+    storeError: (kind: 'read' | 'write') =>
+      kind === 'read'
+        ? { name: STAND_IN_ERROR, code: 2, message: BROKEN_READ }
+        : { name: STAND_IN_ERROR, code: 166, message: BROKEN_WRITE },
     offerModel: () => clean.models.offer as never,
     reset: async () => {
       clean.reset();

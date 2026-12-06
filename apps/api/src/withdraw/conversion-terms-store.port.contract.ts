@@ -47,6 +47,13 @@ export type ConversionTermsStoreHarness = {
    * each write with code 166.
    */
   brokenPort(): ConversionTermsStorePort;
+  /**
+   * The fields of the error the broken store itself rejects a read or a
+   * write with (its `name` and `code`, and its `message` where the store
+   * fixes one), so a case can show the adapter hands that error on unchanged
+   * and not a new one that copies its code.
+   */
+  storeError(kind: 'read' | 'write'): Row;
   /** The Offer model of the healthy store, for the stamps' offer cap read. */
   offerModel(): OfferMaxCapReader;
   reset(): Promise<void>;
@@ -64,11 +71,14 @@ const SEEDED_AT = new Date('2026-11-17T04:30:00.000Z');
 const PURCHASED_AT = new Date('2026-10-11T05:00:00.000Z'); // 12:00 Bangkok
 const OLD_STAMP_AT = new Date('2026-11-01T02:00:00.000Z');
 const NOW = new Date('2026-11-17T05:30:00.000Z');
+/** A second writer's clock in the races: one minute after NOW. */
+const LATER = new Date('2026-11-17T05:31:00.000Z');
 
 /**
  * A stored order with every field either stamp reads set to its own value,
  * and fields neither reads (`payout`, `user_id`, `conversion_status`,
- * `locked_cashback`) that a projection must leave out.
+ * `locked_cashback`) that a projection must leave out. Stored `pending`
+ * unless a case says otherwise; the reads answer an order in any status.
  */
 function order(n: number, over: Row = {}): Row {
   return {
@@ -184,6 +194,16 @@ function offer(n: number, over: Row = {}): Row {
     upsize_end_time: '18:00',
     ...over,
   };
+}
+
+/**
+ * A legacy offer stored with no `source` field at all, which the stamps
+ * read as an Involve offer (`source ?? 'involve'`).
+ */
+function legacyOffer(n: number, over: Row = {}): Row {
+  const row = offer(n, over);
+  delete row.source;
+  return row;
 }
 
 const FEE_ROW: Row = {
@@ -427,6 +447,26 @@ export function describeConversionTermsStorePortContract(
         expect(row).toStrictEqual(only(target, UPSIZE_FIELDS));
       });
 
+      it('answers the row at its address in any status: approved and rejected as well as pending', async () => {
+        const approved = order(0xa5, { conversion_status: 'approved' });
+        const rejected = tupleOrder(0xa6, { conversion_status: 'rejected' });
+        await harness.seed({ conversions: [approved, rejected] });
+
+        const rows = [
+          await port.readUpsizeRow({ conversion_id: 7100 + 0xa5 }),
+          await port.readUpsizeRow({
+            source: 'accesstrade',
+            provider_account: 'acct-b',
+            provider_conversion_id: `AT-${0xa6}`,
+          }),
+        ];
+
+        expect(rows).toStrictEqual([
+          only(approved, UPSIZE_FIELDS),
+          only(rejected, UPSIZE_FIELDS),
+        ]);
+      });
+
       it('answers a value stored as text as text (a lean read, no cast)', async () => {
         const target = order(0xa2, {
           datetime_conversion: '2026-10-11T05:00:00.000Z',
@@ -451,7 +491,7 @@ export function describeConversionTermsStorePortContract(
       it('rejects with the store error when the store is down', async () => {
         await expect(
           harness.brokenPort().readUpsizeRow({ conversion_id: 7101 }),
-        ).rejects.toMatchObject({ code: 2 });
+        ).rejects.toMatchObject(harness.storeError('read'));
       });
     });
 
@@ -500,6 +540,26 @@ export function describeConversionTermsStorePortContract(
         expect(row).toStrictEqual(only(target, TERMS_FIELDS));
       });
 
+      it('answers the row at its address in any status: approved and rejected as well as pending', async () => {
+        const approved = order(0xca, { conversion_status: 'approved' });
+        const rejected = tupleOrder(0xcb, { conversion_status: 'rejected' });
+        await harness.seed({ conversions: [approved, rejected] });
+
+        const rows = [
+          await port.readTermsRow({ conversion_id: 7100 + 0xca }),
+          await port.readTermsRow({
+            source: 'accesstrade',
+            provider_account: 'acct-b',
+            provider_conversion_id: `AT-${0xcb}`,
+          }),
+        ];
+
+        expect(rows).toStrictEqual([
+          only(approved, TERMS_FIELDS),
+          only(rejected, TERMS_FIELDS),
+        ]);
+      });
+
       it('answers a value stored as text as text (a lean read, no cast)', async () => {
         await harness.seed({
           conversions: [order(0xc2, { createdAt: '2026-11-17T04:30:00.000Z' })],
@@ -521,7 +581,7 @@ export function describeConversionTermsStorePortContract(
       it('rejects with the store error when the store is down', async () => {
         await expect(
           harness.brokenPort().readTermsRow({ conversion_id: 7101 }),
-        ).rejects.toMatchObject({ code: 2 });
+        ).rejects.toMatchObject(harness.storeError('read'));
       });
     });
 
@@ -549,7 +609,7 @@ export function describeConversionTermsStorePortContract(
 
       it('rejects with the store error when the store is down', async () => {
         await expect(harness.brokenPort().feeStructure()).rejects.toMatchObject(
-          { code: 2 },
+          harness.storeError('read'),
         );
       });
     });
@@ -578,6 +638,31 @@ export function describeConversionTermsStorePortContract(
         ).toStrictEqual([only(involve, fields), only(optimise, fields)]);
       });
 
+      it('answers a legacy offer stored with no source, one with a null source, and a member rate stored as text, each as stored', async () => {
+        const noSource = legacyOffer(0x20, { commission_store: '6%' });
+        const nullSource = offer(0x21, {
+          offer_id: 13,
+          source: null,
+          commission_store: 7,
+        });
+        await harness.seed({
+          offers: [
+            legacyOffer(0x22, { offer_id: 11, commission_store: 9 }),
+            noSource,
+            offer(0x23, { offer_id: 14, source: null, commission_store: 8 }),
+            nullSource,
+          ],
+        });
+
+        const fields = ['_id', 'offer_id', 'source', 'commission_store'];
+        await expect(port.memberRateRows(10)).resolves.toStrictEqual([
+          only(noSource, fields),
+        ]);
+        await expect(port.memberRateRows(13)).resolves.toStrictEqual([
+          only(nullSource, fields),
+        ]);
+      });
+
       it('answers an empty list for an id no offer has', async () => {
         await harness.seed({ offers: [offer(5)] });
 
@@ -587,7 +672,7 @@ export function describeConversionTermsStorePortContract(
       it('rejects with the store error when the store is down', async () => {
         await expect(
           harness.brokenPort().memberRateRows(10),
-        ).rejects.toMatchObject({ code: 2 });
+        ).rejects.toMatchObject(harness.storeError('read'));
       });
     });
 
@@ -692,7 +777,7 @@ export function describeConversionTermsStorePortContract(
       it('rejects with the store error when the store is down', async () => {
         await expect(
           stamp(harness.brokenPort(), oid(0xd9), 610),
-        ).rejects.toMatchObject({ code: 166 });
+        ).rejects.toMatchObject(harness.storeError('write'));
       });
     });
 
@@ -750,24 +835,40 @@ export function describeConversionTermsStorePortContract(
     });
 
     describe('the stamps on the port', () => {
-      const upsize = (p: ConversionTermsStorePort, row: Row) =>
+      // The terms stamp's Max cap reads UPSIZE_MAX_CAP_ENFORCE_FROM from the
+      // process: cleared for each case and put back after it, so a shell
+      // that exports it cannot change the cap these cases expect.
+      let savedUpsizeEnforceFrom: string | undefined;
+      beforeEach(() => {
+        savedUpsizeEnforceFrom = process.env.UPSIZE_MAX_CAP_ENFORCE_FROM;
+        delete process.env.UPSIZE_MAX_CAP_ENFORCE_FROM;
+      });
+      afterEach(() => {
+        if (savedUpsizeEnforceFrom === undefined) {
+          delete process.env.UPSIZE_MAX_CAP_ENFORCE_FROM;
+        } else {
+          process.env.UPSIZE_MAX_CAP_ENFORCE_FROM = savedUpsizeEnforceFrom;
+        }
+      });
+
+      const upsize = (p: ConversionTermsStorePort, row: Row, at = NOW) =>
         stampUpsizeMaxCapSnapshot(
           {
             store: p,
             offerModel: harness.offerModel(),
             enforceFrom: ENFORCE_FROM,
-            now: () => NOW,
+            now: () => at,
           },
           payloadOf(row),
         );
-      const terms = (p: ConversionTermsStorePort, row: Row) =>
+      const terms = (p: ConversionTermsStorePort, row: Row, at = NOW) =>
         stampPurchaseTermsSnapshot(
           {
             store: p,
             offerModel: harness.offerModel(),
             cutoff: CUTOFF,
             historyFrom: null,
-            now: () => NOW,
+            now: () => at,
           },
           payloadOf(row),
           { firstStoredFrom: INGEST_STARTED },
@@ -793,24 +894,29 @@ export function describeConversionTermsStorePortContract(
         const target = order(0xe2);
         await harness.seed({ conversions: [target], offers: [offer(7)] });
         const gate = twoPartyGate();
+        // Each writer stamps its own time, so a second write is never a no-op.
+        let answers: string[];
         try {
-          const answers = await Promise.all([
+          answers = await Promise.all([
             upsize(
               heldAtTheWrite(harness.port(), 'stampUpsizeOnce', gate),
               target,
+              NOW,
             ),
             upsize(
               heldAtTheWrite(harness.port(), 'stampUpsizeOnce', gate),
               target,
+              LATER,
             ),
           ]);
-          expect([...answers].sort()).toEqual(['already_decided', 'stamped']);
         } finally {
           gate.close();
         }
+        expect([...answers].sort()).toEqual(['already_decided', 'stamped']);
         expect(await storedRow(harness, oid(0xe2))).toMatchObject({
           upsize_window_matched: true,
           upsize_max_cap_snapshot: 900,
+          upsize_snapshot_at: answers[0] === 'stamped' ? NOW : LATER,
         });
       });
 
@@ -846,24 +952,77 @@ export function describeConversionTermsStorePortContract(
           feerates: [FEE_ROW],
         });
         const gate = twoPartyGate();
+        // Each writer stamps its own time, so a second write is never a no-op.
+        let answers: string[];
         try {
-          const answers = await Promise.all([
+          answers = await Promise.all([
             terms(
               heldAtTheWrite(harness.port(), 'stampTermsOnce', gate),
               target,
+              NOW,
             ),
             terms(
               heldAtTheWrite(harness.port(), 'stampTermsOnce', gate),
               target,
+              LATER,
             ),
           ]);
-          expect([...answers].sort()).toEqual(['already_decided', 'stamped']);
         } finally {
           gate.close();
         }
+        expect([...answers].sort()).toEqual(['already_decided', 'stamped']);
         expect(await storedRow(harness, oid(0xe4))).toMatchObject({
           terms_fee_percent: 30,
           terms_max_cap: 500,
+          terms_snapshot_at: answers[0] === 'stamped' ? NOW : LATER,
+        });
+      });
+
+      it('both stamps save a new purchase stored as approved, as they save a pending one', async () => {
+        const forUpsize = order(0xea, { conversion_status: 'approved' });
+        const forTerms = order(0xeb, { conversion_status: 'approved' });
+        await harness.seed({
+          conversions: [forUpsize, forTerms],
+          offers: [offer(14)],
+          feerates: [FEE_ROW],
+        });
+
+        await expect(upsize(port, forUpsize)).resolves.toBe('stamped');
+        await expect(terms(port, forTerms)).resolves.toBe('stamped');
+
+        expect(await storedRow(harness, oid(0xea))).toMatchObject({
+          conversion_status: 'approved',
+          upsize_window_matched: true,
+          upsize_max_cap_snapshot: 900,
+          upsize_snapshot_at: NOW,
+        });
+        expect(await storedRow(harness, oid(0xeb))).toMatchObject({
+          conversion_status: 'approved',
+          terms_fee_percent: 30,
+          terms_max_cap: 500,
+          terms_member_rate: 2.5,
+          terms_snapshot_at: NOW,
+        });
+      });
+
+      it('the terms stamp saves the member rate of a legacy offer stored with no source, read from its text, and not an Optimise rate of the same id', async () => {
+        const target = order(0xec);
+        await harness.seed({
+          conversions: [target],
+          offers: [
+            offer(15, { source: 'optimise', commission_store: 4 }),
+            legacyOffer(16, { commission_store: '6%' }),
+          ],
+          feerates: [FEE_ROW],
+        });
+
+        await expect(terms(port, target)).resolves.toBe('stamped');
+
+        expect(await storedRow(harness, oid(0xec))).toMatchObject({
+          terms_fee_percent: 30,
+          terms_max_cap: 500,
+          terms_member_rate: 6,
+          terms_snapshot_at: NOW,
         });
       });
 
@@ -886,11 +1045,9 @@ export function describeConversionTermsStorePortContract(
         const target = order(0xe6);
         await expect(
           upsize(harness.brokenPort(), target),
-        ).rejects.toMatchObject({ code: 2 });
+        ).rejects.toMatchObject(harness.storeError('read'));
         await expect(terms(harness.brokenPort(), target)).rejects.toMatchObject(
-          {
-            code: 2,
-          },
+          harness.storeError('read'),
         );
       });
     });
@@ -952,38 +1109,62 @@ export function describeMongoConversionTermsStoreAdapter(
         'provider_account',
         'provider_conversion_id',
       ]);
+      expect(read.filter).toStrictEqual({
+        source: 'accesstrade',
+        provider_account: 'acct-b',
+        provider_conversion_id: 'AT-1',
+      });
       expect(keys(read.projection)).toEqual([...UPSIZE_FIELDS]);
       expectOptionsAreOnlyTheProjection(read);
     });
 
-    it('reads the terms row with the projection of main, keys in order', async () => {
+    it('reads the terms row with the filter and projection of main, keys in order', async () => {
       await harness.port().readTermsRow({ conversion_id: 7101 });
 
       const [read] = harness.sent();
-      expect(read).toMatchObject({
-        collection: 'conversions',
-        op: 'findOne',
-        filter: { conversion_id: 7101 },
-      });
+      expect(read).toMatchObject({ collection: 'conversions', op: 'findOne' });
+      // Exactly main's filter: an added clause (a status, say) fails here.
+      expect(read.filter).toStrictEqual({ conversion_id: 7101 });
       expect(keys(read.projection)).toEqual([...TERMS_FIELDS]);
       expectOptionsAreOnlyTheProjection(read);
     });
 
-    it('reads the member rate rows by offer id with the projection of main, keys in order', async () => {
+    it('reads the member rate rows by offer id with the filter and projection of main, keys in order', async () => {
       await harness.port().memberRateRows(10);
 
       const [read] = harness.sent();
-      expect(read).toMatchObject({
-        collection: 'offers',
-        op: 'find',
-        filter: { offer_id: 10 },
-      });
+      expect(read).toMatchObject({ collection: 'offers', op: 'find' });
+      // Exactly main's filter: an added clause (a source, say) fails here.
+      expect(read.filter).toStrictEqual({ offer_id: 10 });
       expect(keys(read.projection)).toEqual([
         'offer_id',
         'source',
         'commission_store',
       ]);
       expectOptionsAreOnlyTheProjection(read);
+    });
+
+    it('answers the member rate rows in the order the read of main answers them, as the stamp takes the first that matches', async () => {
+      // A legacy row with no source and an Involve row both match an Involve
+      // purchase, with different rates: the order decides the saved rate.
+      await harness.seed({
+        offers: [
+          legacyOffer(0x30, { commission_store: 6 }),
+          offer(0x31, { source: 'optimise', commission_store: 4 }),
+          offer(0x32, { commission_store: 2.5 }),
+        ],
+      });
+      const mains = await harness
+        .offerModel()
+        .find({ offer_id: 10 }, { offer_id: 1, source: 1, commission_store: 1 })
+        .lean();
+      expect(
+        mains.map((row) => String((row as Row).commission_store)).sort(),
+      ).toEqual(['2.5', '4', '6']);
+
+      await expect(harness.port().memberRateRows(10)).resolves.toStrictEqual(
+        mains,
+      );
     });
 
     it('reads the Fee Structure with an empty filter and no projection', async () => {
