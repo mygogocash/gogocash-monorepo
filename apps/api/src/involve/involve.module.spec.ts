@@ -1,4 +1,9 @@
-import { MODULE_METADATA } from '@nestjs/common/constants';
+import { CACHE_MANAGER } from '@nestjs/cache-manager';
+import {
+  MODULE_METADATA,
+  OPTIONAL_DEPS_METADATA,
+  SELF_DECLARED_DEPS_METADATA,
+} from '@nestjs/common/constants';
 import { getModelToken } from '@nestjs/mongoose';
 
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
@@ -14,6 +19,7 @@ import { UserDataModule } from 'src/user/user-data.module';
 import { INVOLVE_TRACKING_LIVENESS_PORT_PROVIDER } from './involve-tracking-liveness.mongo.adapter';
 import { InvolveTrackingLivenessPort } from './involve-tracking-liveness.port';
 import { InvolveModule } from './involve.module';
+import { InvolveService } from './involve.service';
 import { InvolveMintQuotaService } from './involve-mint-quota.service';
 import { InvolveTrackingLivenessRun } from './schemas/involve-tracking-liveness-run.schema';
 import { PartnerFeedBaseline } from 'src/affiliate/schemas/partner-feed-baseline.schema';
@@ -212,6 +218,28 @@ describe('InvolveModule wiring', () => {
           (p as { provide?: unknown }).provide === InvolveTrackingLivenessPort,
       ),
     ).toBe(true);
+  });
+
+  // #6465 Part 11: InvolveService writes the catalogue sync's tracking hops
+  // through the port, and injects no model: the cache is its one token.
+  it('makes InvolveTrackingLivenessPort a required argument of InvolveService, at index 9, and injects no model into it', () => {
+    const paramtypes = Reflect.getMetadata(
+      'design:paramtypes',
+      InvolveService,
+    ) as unknown[];
+    expect(paramtypes[9]).toBe(InvolveTrackingLivenessPort);
+    expect(
+      paramtypes.filter((type) => type === InvolveTrackingLivenessPort),
+    ).toHaveLength(1);
+    expect(
+      (Reflect.getMetadata(OPTIONAL_DEPS_METADATA, InvolveService) ??
+        []) as number[],
+    ).not.toContain(9);
+    const declared = (
+      (Reflect.getMetadata(SELF_DECLARED_DEPS_METADATA, InvolveService) ??
+        []) as Array<{ param: unknown }>
+    ).map((entry) => entry.param);
+    expect(declared).toStrictEqual([CACHE_MANAGER]);
   });
 
   it('registers FlaggedProgrammeHoldService, the read behind the flagged-programme hold', () => {

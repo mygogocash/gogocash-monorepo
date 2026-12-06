@@ -10,6 +10,7 @@ import { SpendTx } from 'src/spend-data/schemas/spend-tx.schema';
 import { SpendWallet } from 'src/spend-data/schemas/spend-wallet.schema';
 
 import { SaltEdgeCustomerClient } from './salt-edge-customer.client';
+import { SPEND_DATA_ERASURE_PORT_PROVIDER } from './spend-data-erasure.mongo.adapter';
 import { SpendDataErasureService } from './spend-data-erasure.service';
 
 /**
@@ -86,6 +87,7 @@ describe('SpendDataErasureService.purgeForUser: Salt Edge erasure and the five S
     const moduleRef = await Test.createTestingModule({
       providers: [
         SpendDataErasureService,
+        SPEND_DATA_ERASURE_PORT_PROVIDER,
         { provide: getModelToken(SpendImportJob.name), useValue: jobModel },
         { provide: getModelToken(SpendWallet.name), useValue: walletModel },
         {

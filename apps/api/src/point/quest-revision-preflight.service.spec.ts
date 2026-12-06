@@ -17,6 +17,7 @@ import {
   QUEST_REVISION_WINDOW_OVERLAP,
 } from './quest-revision-readiness';
 import { QuestRevisionPreflightService } from './quest-revision-preflight.service';
+import { QUEST_REVISION_PORT_PROVIDER } from './quest-revision.mongo.adapter';
 import { Quest } from './schemas/quest.schema';
 
 function query(result: unknown) {
@@ -47,6 +48,7 @@ describe('QuestRevisionPreflightService', () => {
     const module = await Test.createTestingModule({
       providers: [
         QuestRevisionPreflightService,
+        QUEST_REVISION_PORT_PROVIDER,
         { provide: getModelToken(Quest.name), useValue: questModel },
         { provide: getModelToken(Offer.name), useValue: offerModel },
         { provide: PartnerRegistryService, useValue: partnerRegistry },

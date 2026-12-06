@@ -39,6 +39,7 @@ import {
 } from 'src/test-support/recorded-service-call';
 
 import { SaltEdgeCustomerClient } from './salt-edge-customer.client';
+import { SPEND_DATA_ERASURE_PORT_PROVIDER } from './spend-data-erasure.mongo.adapter';
 import { SpendDataErasureService } from './spend-data-erasure.service';
 
 /**
@@ -150,6 +151,7 @@ function erasureProviders(
 ): Provider[] {
   return [
     SpendDataErasureService,
+    SPEND_DATA_ERASURE_PORT_PROVIDER,
     ...MODELS.map(({ name }) => ({
       provide: getModelToken(name),
       useValue: models[name],

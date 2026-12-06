@@ -1,0 +1,441 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/point/my-quest-list/2026-11-01/2026-11-30"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "362",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"16a-5a9LoiW056WLRpPZ6jqAQy83ick\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "64030d000000000000000201",
+      "user_id": "64030d000000000000000201",
+      "username": "member.one",
+      "email": "member.one@gogocash.test",
+      "point": 370,
+      "unique_merchants": [
+        301
+      ],
+      "conversion": [
+        {
+          "currencyOld": "THB",
+          "currency": "THB",
+          "totalSaleAmount": 280,
+          "items": [],
+          "rate": 1,
+          "saleAmount": 280,
+          "merchant_id": 301
+        }
+      ],
+      "extra_point_received": 40,
+      "bonus_over_300_received": 50,
+      "rank": 1
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "64030d000000000000000201"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "quest_type": {
+            "$in": [
+              "ggq",
+              null
+            ]
+          },
+          "publication_status": {
+            "$ne": "draft"
+          },
+          "start_date": {
+            "$lte": {
+              "$date": "2026-11-01T16:59:59.999Z"
+            }
+          },
+          "end_date": {
+            "$gte": {
+              "$date": "2026-11-29T17:00:00.000Z"
+            }
+          }
+        },
+        "limit": 1,
+        "sort": [
+          [
+            "start_date",
+            -1
+          ],
+          [
+            "_id",
+            -1
+          ]
+        ],
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "quest_type": {
+            "$in": [
+              "ggq",
+              null
+            ]
+          },
+          "publication_status": {
+            "$ne": "draft"
+          },
+          "start_date": {
+            "$lte": {
+              "$date": "2026-11-01T16:59:59.999Z"
+            }
+          },
+          "end_date": {
+            "$gte": {
+              "$date": "2026-11-29T17:00:00.000Z"
+            }
+          }
+        },
+        "limit": 1,
+        "sort": [
+          [
+            "start_date",
+            -1
+          ],
+          [
+            "_id",
+            -1
+          ]
+        ],
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "extra_point": {
+            "$gt": 1
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "merchant_id": 1,
+          "extra_point": 1
+        }
+      },
+      {
+        "op": "aggregate",
+        "collection": "points",
+        "pipeline": [
+          {
+            "$match": {
+              "action": "referral",
+              "type": "add",
+              "createdAt": {
+                "$gte": {
+                  "$date": "2026-11-01T00:00:00.000Z"
+                },
+                "$lte": {
+                  "$date": "2026-11-30T00:00:00.000Z"
+                }
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": "$user_id",
+              "totalExtraPoints": {
+                "$sum": "$point"
+              }
+            }
+          },
+          {
+            "$lookup": {
+              "from": "users",
+              "localField": "_id",
+              "foreignField": "_id",
+              "as": "user"
+            }
+          },
+          {
+            "$unwind": "$user"
+          }
+        ]
+      },
+      {
+        "op": "aggregate",
+        "collection": "points",
+        "pipeline": [
+          {
+            "$match": {
+              "type": "add",
+              "conversion_id": {
+                "$ne": null
+              },
+              "action": {
+                "$ne": "purchase_balance_only"
+              }
+            }
+          },
+          {
+            "$lookup": {
+              "from": "users",
+              "localField": "user_id",
+              "foreignField": "_id",
+              "as": "user_id"
+            }
+          },
+          {
+            "$unwind": "$user_id"
+          },
+          {
+            "$lookup": {
+              "from": "conversions",
+              "localField": "conversion_id",
+              "foreignField": "conversion_id",
+              "as": "conversion_id"
+            }
+          },
+          {
+            "$unwind": {
+              "path": "$conversion_id"
+            }
+          },
+          {
+            "$match": {
+              "$or": [
+                {
+                  "conversion_id.datetime_conversion": {
+                    "$gte": {
+                      "$date": "2026-11-01T00:00:00.000Z"
+                    },
+                    "$lte": {
+                      "$date": "2026-11-30T00:00:00.000Z"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "$group": {
+              "_id": "$user_id._id",
+              "user_id": {
+                "$first": "$user_id._id"
+              },
+              "username": {
+                "$first": "$user_id.username"
+              },
+              "email": {
+                "$first": "$user_id.email"
+              },
+              "point": {
+                "$sum": "$point"
+              },
+              "unique_merchants": {
+                "$addToSet": "$conversion_id.merchant_id"
+              },
+              "conversion": {
+                "$addToSet": {
+                  "currencyOld": "$conversion_id.currency",
+                  "currency": "THB",
+                  "totalSaleAmount": "$point",
+                  "items": [],
+                  "rate": 1,
+                  "saleAmount": "$point",
+                  "merchant_id": "$conversion_id.merchant_id"
+                }
+              }
+            }
+          },
+          {
+            "$addFields": {
+              "extra_point_received": {
+                "$sum": [
+                  {
+                    "$cond": [
+                      {
+                        "$in": [
+                          301,
+                          "$unique_merchants"
+                        ]
+                      },
+                      40,
+                      0
+                    ]
+                  },
+                  {
+                    "$cond": [
+                      {
+                        "$in": [
+                          302,
+                          "$unique_merchants"
+                        ]
+                      },
+                      30,
+                      0
+                    ]
+                  }
+                ]
+              },
+              "point": {
+                "$add": [
+                  "$point",
+                  {
+                    "$sum": [
+                      {
+                        "$cond": [
+                          {
+                            "$in": [
+                              301,
+                              "$unique_merchants"
+                            ]
+                          },
+                          40,
+                          0
+                        ]
+                      },
+                      {
+                        "$cond": [
+                          {
+                            "$in": [
+                              302,
+                              "$unique_merchants"
+                            ]
+                          },
+                          30,
+                          0
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "$addFields": {
+              "point": {
+                "$cond": {
+                  "if": {
+                    "$gte": [
+                      "$point",
+                      300
+                    ]
+                  },
+                  "then": {
+                    "$add": [
+                      "$point",
+                      50
+                    ]
+                  },
+                  "else": "$point"
+                }
+              },
+              "bonus_over_300_received": {
+                "$cond": {
+                  "if": {
+                    "$gte": [
+                      "$point",
+                      300
+                    ]
+                  },
+                  "then": 50,
+                  "else": 0
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "op": "aggregate",
+        "collection": "points",
+        "pipeline": [
+          {
+            "$match": {
+              "action": {
+                "$regex": "^reward_quest_social"
+              },
+              "type": "add",
+              "updatedAt": {
+                "$gte": {
+                  "$date": "2026-11-01T00:00:00.000Z"
+                },
+                "$lte": {
+                  "$date": "2026-11-30T00:00:00.000Z"
+                }
+              }
+            }
+          },
+          {
+            "$lookup": {
+              "from": "users",
+              "localField": "user_id",
+              "foreignField": "_id",
+              "as": "user_id"
+            }
+          },
+          {
+            "$unwind": "$user_id"
+          },
+          {
+            "$group": {
+              "_id": "$user_id._id",
+              "user_id": {
+                "$first": "$user_id._id"
+              },
+              "username": {
+                "$first": "$user_id.username"
+              },
+              "email": {
+                "$first": "$user_id.email"
+              },
+              "totalAddPointSocial": {
+                "$sum": "$point"
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "rows": {},
+    "QuestProvisionalScoreReadService": [
+      [
+        "shouldServeProjection",
+        "64030d000000000000000101"
+      ]
+    ],
+    "convertToTHB": [],
+    "warnings": [],
+    "errors": []
+  }
+}

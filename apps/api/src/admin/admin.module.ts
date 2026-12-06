@@ -141,6 +141,7 @@ import { CommissionManagementService } from './commission-management/commission-
 import { COMMISSION_MANAGEMENT_PORT_PROVIDER } from './commission-management/commission-management.mongo.adapter';
 import { WithdrawFeeCouponsController } from './withdraw-fee-coupons/withdraw-fee-coupons.controller';
 import { WithdrawFeeCouponsService } from './withdraw-fee-coupons/withdraw-fee-coupons.service';
+import { WITHDRAW_FEE_COUPONS_PORT_PROVIDER } from './withdraw-fee-coupons/withdraw-fee-coupons.mongo.adapter';
 import { AdminActivityModule } from './activity/admin-activity.module';
 import { AdminScopeModule } from './scope/admin-scope.module';
 import { AdminRoleModule } from './roles/admin-role.module';
@@ -199,6 +200,7 @@ import { ADMIN_GOGOPASS_PORT_PROVIDER } from './gogopass/admin-gogopass.mongo.ad
 import { AdminGoGoPassService } from './gogopass/admin-gogopass.service';
 import { MemberMergeController } from './member-merge/member-merge.controller';
 import { MEMBER_MERGE_PORT_PROVIDER } from './member-merge/member-merge.mongo.adapter';
+import { MEMBER_MERGE_WRITE_PORT_PROVIDER } from './member-merge/member-merge-write.mongo.adapter';
 import { MemberMergePreviewService } from './member-merge/member-merge-preview.service';
 import { MemberMergeLateSweepCron } from './member-merge/member-merge-late-sweep.cron';
 import {
@@ -804,6 +806,11 @@ import {
     // port (Offer and FeeRate models).
     COMMISSION_MANAGEMENT_PORT_PROVIDER,
     WithdrawFeeCouponsService,
+    // #6405 Part Q1a, PR B: the withdrawal fee coupons' port (the
+    // WithdrawFeeCoupon model, and the redemption and Withdraw models for the
+    // summary); a create and an edit run in TRANSACTION_PORT_PROVIDER, listed
+    // above.
+    WITHDRAW_FEE_COUPONS_PORT_PROVIDER,
     StuckReservationAdminService,
     // #6402 Part 32: the stuck mint reservations and their cached links' port
     // (the Deeplink model and its connection's raw reservation collection);
@@ -840,6 +847,10 @@ import {
     // and UserAdmin models). Nothing injects it until Part 6 moves the
     // preview service onto it.
     MEMBER_MERGE_PORT_PROVIDER,
+    // #6405 Part 5, PR B: the merge write's port (User, MemberMerge, Withdraw
+    // and Membership models), beside TRANSACTION_PORT_PROVIDER, listed above.
+    // Nothing injects it until Part 6 moves the write onto it.
+    MEMBER_MERGE_WRITE_PORT_PROVIDER,
     // #4336 slice B2 review M1: worker only; runs whatever MEMBER_MERGE_ENABLED
     // says (founder, 6 Nov 2026).
     MemberMergeLateSweepCron,

@@ -2,11 +2,13 @@ import { Injectable, type Provider } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { Model, Types } from 'mongoose';
 
+import { mongoSetUpdate } from 'src/common/mongo-query';
 import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 
 import {
   type BrandMediaFields,
+  type BrandShopFields,
   BrandWritePort,
   type NewBrandFields,
   type StoredBrandRow,
@@ -40,11 +42,14 @@ function plainBrand(document: unknown): StoredBrandRow {
  * - the media update's owner commit is `findByIdAndUpdate(id, { $set },
  *   { returnDocument: 'after', runValidators: true, session })`, hydrated;
  * - the committed-owner read is a hydrated `findById(id).read('primary')
- *   .exec()`.
+ *   .exec()`;
+ * - the catalog's shop save (#6464 Part K5) is `findByIdAndUpdate(id,
+ *   { $set }, { returnDocument: 'after' }).lean().exec()`, as
+ *   `CatalogService.updateShop` sent it: no session, no validators, lean.
  *
- * Each answer is the document Mongoose answered, as `toObject()` (the
- * created document itself, never a read-back, so its keys keep the order
- * Mongoose built them in). A store error is not caught: a duplicate key
+ * Each answer but the shop save's is the document Mongoose answered, as
+ * `toObject()` (the created document itself, never a read-back, so its keys
+ * keep the order Mongoose built them in); the shop save's is the lean row. A store error is not caught: a duplicate key
  * leaves as the store's own error, which the session-form callers hand on
  * (see the port).
  */
@@ -84,6 +89,18 @@ export class MongoBrandWriteAdapter extends BrandWritePort {
       },
     );
     return updated ? plainBrand(updated) : null;
+  }
+
+  async setShopFields(
+    brandId: Types.ObjectId,
+    fields: BrandShopFields,
+  ): Promise<StoredBrandRow | null> {
+    return (await this.brandModel
+      .findByIdAndUpdate(brandId, mongoSetUpdate(fields), {
+        returnDocument: 'after',
+      })
+      .lean()
+      .exec()) as StoredBrandRow | null;
   }
 
   async committedBrand(
