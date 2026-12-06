@@ -3,10 +3,12 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
+
 import { FrameIcon } from "../frame/frameIcons";
 import Button, { IconButton } from "./Button";
 import KeepFocus from "./KeepFocus";
-import { DROP_IN } from "./interactiveMotion";
+import { DROP_IN, doneTickClass } from "./interactiveMotion";
 
 /** "Saved", "Export done", or what was saved: "Shopee TH - CPS saved". */
 export type ToastMessage = {
@@ -125,7 +127,8 @@ export default function Toast({ message, onClose }: ToastProps) {
           <FrameIcon
             name="check"
             size={20}
-            className="text-ggc-accent mt-0.5 shrink-0"
+            key={`tick-${box.key}`}
+            className={`text-ggc-accent mt-0.5 shrink-0${doneTickClass(isAdminDesignMixOn("motion-extras"))}`}
           />
           <span key={box.key} className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="text-ggc-body text-ggc-ink font-bold">
