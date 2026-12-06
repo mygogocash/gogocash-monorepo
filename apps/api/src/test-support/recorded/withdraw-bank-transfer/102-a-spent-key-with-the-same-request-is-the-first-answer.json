@@ -1,0 +1,60 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/bank-transfer",
+    "headers": {
+      "idempotency-key": "bank-key-spent"
+    },
+    "body": {
+      "amount_net": 200,
+      "currency": "THB",
+      "account_name": "Synthetic Member",
+      "bank_name": "Synthetic Bank",
+      "account_number": "1234567890",
+      "conversion_ids": [
+        1001,
+        1002
+      ]
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "411",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"19b-DsSF+2NE4rX4klzJJsYHftY8b14\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "message": "Withdraw request created",
+      "data": {
+        "_id": "64055b000000000000000050",
+        "status": "pending",
+        "method": "bank_transfer",
+        "currency": "THB",
+        "amount_net": 200,
+        "amount_total": 200,
+        "bank_name": "Synthetic Bank",
+        "account_number": "1234567890",
+        "account_name": "Synthetic Member",
+        "payout_correction_fields": [],
+        "createdAt": "2099-11-10T05:00:00.000Z",
+        "updatedAt": "2099-11-10T05:00:00.000Z"
+      },
+      "status": "success",
+      "reused": true
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64055a000000000000000008\"}},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"idempotency_key\":{\"$eq\":\"bank-key-spent\",\"$type\":\"string\"},\"user_id\":{\"$oid\":\"64055a000000000000000008\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [],
+    "balanceGate": [],
+    "chain": [],
+    "outside": []
+  }
+}

@@ -410,6 +410,12 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // TransactionPort.run; their activity event is the one named exception
   // below.
   'admin/withdraw-fee-coupons',
+  // #6405 Part Q1b: the admin MyCashback claim. The link codes, the
+  // MyCashback accounts a contact names and the member links are behind
+  // AdminMyCashbackClaimPort; the three models are injected only inside the
+  // adapter. A verify runs on TransactionPort.run; its activity event is the
+  // one named exception below.
+  'admin/mycashback-claim',
   // #6402 Part 16: the admin session service (refresh chains, the account
   // generation). The admin rows and the refresh chains are behind
   // AdminSessionPort; UserAdmin and AdminRefreshChain are injected only
@@ -627,34 +633,10 @@ export const EXCEPTIONS = Object.freeze([
     why: 'The replace writes its audit row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the transaction of the set write. The admin activity module moves behind the layer in #6402.',
   },
   {
-    file: 'ads/rewarded-ads-double.service.ts',
-    call: '@InjectModel(Point.name)',
-    ticket: '#6403',
-    why: 'The rewarded-ad double reads the Point ledger (the grant it doubles, an earlier double, a reversal) and hands the model to ad-double-reversal.ts. The Point ledger and apps/api/src/point/** move behind the layer in #6403 (#6395 decision 1: Part 5 moves only the permit collection).',
-  },
-  {
-    file: 'ads/ad-double-reversal.ts',
-    call: '11000',
-    ticket: '#6403',
-    why: 'The reversal writes the Point ledger itself and, outside a session, reads a concurrent writer’s duplicate key back as the row that won. The Point ledger moves behind the layer in #6403, and this read moves into its adapter.',
-  },
-  {
     file: 'support-inbox/support-inbox.service.ts',
     call: '11000',
     ticket: '#6468',
     why: "The LINE auto-ack's record stays quiet on a duplicate key either of its writes throws (support-webhook step 81), as #6468 Part 6 left it. The inbound and echo stores read theirs in the store adapter since Part 9b; this last read moves when the auto-ack port answers that case by name.",
-  },
-  {
-    file: 'support-inbox/support-retention.service.ts',
-    call: '@InjectModel(CampaignInboxItem.name)',
-    ticket: '#6403',
-    why: 'Retention still deletes old campaign inbox items. CampaignInboxItem stays until #6403.',
-  },
-  {
-    file: 'support-inbox/support-retention.service.ts',
-    call: '@InjectModel(CampaignInboxCursor.name)',
-    ticket: '#6400',
-    why: 'Retention still deletes old campaign inbox cursors. CampaignInboxCursor stays until #6400.',
   },
   {
     file: 'tasks/legacy-reward-manifest-resolution.mongo.ts',
@@ -709,7 +691,7 @@ export const EXCEPTIONS = Object.freeze([
     file: 'involve/conversion-ingest.service.ts',
     call: '@InjectModel(Conversion.name)',
     ticket: '#6466',
-    why: 'The ingest still writes conversions itself under a session: keep and keep-note move in Part 10, and the fence and transaction cluster (the transaction it opens and the session forms of the cashback lock and the take-back line) in Part 11. The helper-wrapped writes and the legacy whole-row upsert, without a session, are behind ConversionIngestPort (Part 9).',
+    why: 'The ingest still writes conversions itself under a session in the fence and transaction cluster (the transaction it opens and the session forms of the cashback lock and the take-back line), which moves in Part 11. The helper-wrapped writes and the legacy whole-row upsert, without a session, are behind ConversionIngestPort (Part 9), and so are the Keep and its note change (Part 10).',
   },
   {
     file: 'involve/conversion-ingest.service.ts',
@@ -820,6 +802,13 @@ export const EXCEPTIONS = Object.freeze([
     call: 'mongoSessionOf(tx)',
     ticket: '#6402',
     why: "A coupon create or edit writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the coupon write's transaction (appendActivity). The admin activity module moves behind the layer in #6402 Part 3.",
+  },
+  // #6405 Part Q1b
+  {
+    file: 'admin/mycashback-claim/admin-mycashback-claim.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6402',
+    why: "A verify writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the link's transaction. The admin activity module moves behind the layer in #6402 Part 3.",
   },
   // #6402 Part 39: the admin/brand-grouping folder is listed; each service
   // keeps its one sessionOf for the callers that still take a session.

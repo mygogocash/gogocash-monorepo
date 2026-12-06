@@ -16,6 +16,8 @@
 
 {"file":"apps/api/src/admin/admin-invite.mongo.adapter.ts","countedUses":[{"kind":"collation","enclosing":"MongoAdminInviteAdapter.findAdminByEmail","count":1},{"kind":"collation","enclosing":"MongoAdminInviteAdapter.retireInviteTokens","count":1},{"kind":"find-and-update","enclosing":"MongoAdminInviteAdapter.acquireInviteLease","count":1},{"kind":"find-and-update","enclosing":"MongoAdminInviteAdapter.consumeResetToken","count":1},{"kind":"find-and-update","enclosing":"MongoAdminInviteAdapter.promoteInviteToken","count":1},{"kind":"increment","enclosing":"MongoAdminInviteAdapter.resetAdminPassword","count":1},{"kind":"upsert","enclosing":"MongoAdminInviteAdapter.acquireInviteLease","count":2}]}
 
+{"file":"apps/api/src/admin/admin-money.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoAdminMoneyAdapter.setFeeRate","count":1},{"kind":"upsert","enclosing":"MongoAdminMoneyAdapter.setFeeRate","count":1}]}
+
 {"file":"apps/api/src/admin/admin-mycashback-users.mongo.adapter.ts","aggregations":[{"enclosing":"MongoAdminMyCashbackUsersAdapter.listMyCashbackUsersByBalance","ordinal":1,"stages":["$match","$addFields","$sort","$skip","$limit","$project"],"nestedStages":[],"pipeline":"in call"}],"countedUses":[{"kind":"distinct","enclosing":"MongoAdminMyCashbackUsersAdapter.listLinkedMyCashbackIds","count":1},{"kind":"pattern-match","enclosing":"myCashbackUsersQuery","count":5}]}
 
 {"file":"apps/api/src/admin/admin-offer-review.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoAdminOfferReviewAdapter.approveOffer","count":2},{"kind":"find-and-update","enclosing":"MongoAdminOfferReviewAdapter.changeOfferMarket","count":1},{"kind":"find-and-update","enclosing":"MongoAdminOfferReviewAdapter.rejectOffer","count":1}]}
@@ -92,7 +94,7 @@
 
 {"file":"apps/api/src/admin/money-operations/schemas/admin-money-operation.schema.ts","expiryIndexes":[{"enclosing":"(module)","ordinal":1,"on":"AdminMoneyOperationPreviewSchema","fields":["expires_at"],"time":"0","resolvedTime":"0","partialFilter":""}],"countedUses":[{"kind":"free-form-field","enclosing":"AdminMoneyOperation","count":4},{"kind":"free-form-field","enclosing":"AdminMoneyOperationPreview","count":1}]}
 
-{"file":"apps/api/src/admin/mycashback-claim/admin-mycashback-claim.service.ts","countedUses":[{"kind":"collation","enclosing":"AdminMyCashbackClaimService.resolveCandidates","count":1},{"kind":"find-and-update","enclosing":"AdminMyCashbackClaimService.requestClaim","count":1},{"kind":"upsert","enclosing":"AdminMyCashbackClaimService.requestClaim","count":1}]}
+{"file":"apps/api/src/admin/mycashback-claim/admin-mycashback-claim.mongo.adapter.ts","countedUses":[{"kind":"collation","enclosing":"MongoAdminMyCashbackClaimAdapter.findAccountsByEmail","count":1},{"kind":"find-and-update","enclosing":"MongoAdminMyCashbackClaimAdapter.storeCode","count":1},{"kind":"upsert","enclosing":"MongoAdminMyCashbackClaimAdapter.storeCode","count":1}]}
 
 {"file":"apps/api/src/admin/notifications/admin-notification.mongo.adapter.ts","rawDriverCalls":[{"enclosing":"MongoAdminNotificationAdapter.ensureReadIndex","ordinal":1,"via":"collection kept","target":""},{"enclosing":"MongoAdminNotificationAdapter.reservations","ordinal":1,"via":"collection()","target":"AFFILIATE_MINT_RESERVATION_COLLECTION"},{"enclosing":"MongoAdminNotificationAdapter.markRead","ordinal":1,"via":"collection kept","target":""}],"countedUses":[{"kind":"bulk-write","enclosing":"MongoAdminNotificationAdapter.markRead","count":2},{"kind":"upsert","enclosing":"MongoAdminNotificationAdapter.markRead","count":2}]}
 
@@ -170,7 +172,7 @@
 
 {"file":"apps/api/src/admin/withdraw-reservation-release.ts","countedUses":[{"kind":"find-and-update","enclosing":"releaseWithdrawReservation","count":2},{"kind":"increment","enclosing":"releaseWithdrawReservation","count":1}]}
 
-{"file":"apps/api/src/ads/ad-double-reversal.ts","countedUses":[{"kind":"upsert","enclosing":"reverseQuestTaskAdDouble","count":2}]}
+{"file":"apps/api/src/ads/ad-double-ledger.mongo.adapter.ts","countedUses":[{"kind":"upsert","enclosing":"MongoAdDoubleLedgerAdapter.insertReversal","count":2}]}
 
 {"file":"apps/api/src/ads/rewarded-ad-permit.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoRewardedAdPermitAdapter.consumeDailyBonus","count":1},{"kind":"find-and-update","enclosing":"MongoRewardedAdPermitAdapter.consumeDouble","count":1}]}
 
@@ -223,6 +225,8 @@
 {"file":"apps/api/src/brand/brand-write.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoBrandWriteAdapter.setBrandMedia","count":1},{"kind":"find-and-update","enclosing":"MongoBrandWriteAdapter.setShopFields","count":1}]}
 
 {"file":"apps/api/src/brand/brand.service.ts","countedUses":[{"kind":"find-and-update","enclosing":"BrandService.attachIntegrationInSession","count":1},{"kind":"find-and-update","enclosing":"BrandService.backfillLegacyRouteCoverageInSession","count":1},{"kind":"find-and-update","enclosing":"BrandService.commitBulkImpactAttach","count":2},{"kind":"find-and-update","enclosing":"BrandService.persist","count":1},{"kind":"find-and-update","enclosing":"BrandService.reviewProductImportInSession","count":2},{"kind":"find-and-update","enclosing":"BrandService.softDelete","count":1},{"kind":"find-and-update","enclosing":"BrandService.stageProductImport","count":1},{"kind":"find-and-update","enclosing":"BrandService.switchOff","count":1},{"kind":"find-and-update","enclosing":"BrandService.switchOn","count":1},{"kind":"find-and-update","enclosing":"BrandService.syncIntegrationRouteCountries","count":1},{"kind":"find-and-update","enclosing":"BrandService.update","count":2},{"kind":"find-and-update","enclosing":"BrandService.updateIntegration","count":1},{"kind":"find-and-update","enclosing":"BrandService.upsertRouteInSession","count":2},{"kind":"find-and-update","enclosing":"BrandService.writeRoutesInSession","count":2},{"kind":"upsert","enclosing":"BrandService.backfillLegacyRouteCoverageInSession","count":2},{"kind":"upsert","enclosing":"BrandService.stageProductImport","count":2},{"kind":"upsert","enclosing":"BrandService.upsertRouteInSession","count":2},{"kind":"upsert","enclosing":"BrandService.writeRoutesInSession","count":2}]}
+
+{"file":"apps/api/src/catalog/cart-active-index.migration.ts","aggregations":[{"enclosing":"findDuplicateActiveCarts","ordinal":1,"stages":["$match","$sort","$group","$match","$sort"],"nestedStages":[],"pipeline":"in call"}],"rawDriverCalls":[{"enclosing":"findDuplicateActiveCarts","ordinal":1,"via":"collection()","target":"ACTIVE_CART_INDEX.collection"},{"enclosing":"migrateActiveCartIndex","ordinal":1,"via":"collection()","target":"ACTIVE_CART_INDEX.collection"}]}
 
 {"file":"apps/api/src/catalog/catalog-banners.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoCatalogBannersAdapter.update","count":1}]}
 
