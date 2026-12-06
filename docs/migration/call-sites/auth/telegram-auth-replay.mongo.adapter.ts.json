@@ -1,0 +1,15 @@
+{
+  "file": "auth/telegram-auth-replay.mongo.adapter.ts",
+  "module": "auth",
+  "calls": 1,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "TelegramAuthReplay",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

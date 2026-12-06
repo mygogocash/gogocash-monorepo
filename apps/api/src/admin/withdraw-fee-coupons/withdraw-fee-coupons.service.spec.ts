@@ -3,6 +3,8 @@ import { Test } from '@nestjs/testing';
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
 import { WithdrawFeeCouponsService } from './withdraw-fee-coupons.service';
+import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
+import { WITHDRAW_FEE_COUPONS_PORT_PROVIDER } from './withdraw-fee-coupons.mongo.adapter';
 import { WithdrawFeeCoupon } from 'src/withdraw/schemas/withdraw-fee-coupon.schema';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import {
@@ -53,6 +55,10 @@ describe('WithdrawFeeCouponsService', () => {
     const moduleRef = await Test.createTestingModule({
       providers: [
         WithdrawFeeCouponsService,
+        // #6405 Part Q1a, PR B: the model and the connection below are
+        // reached through the port's MongoDB adapter and TransactionPort.
+        WITHDRAW_FEE_COUPONS_PORT_PROVIDER,
+        TRANSACTION_PORT_PROVIDER,
         {
           provide: getModelToken(WithdrawFeeCoupon.name),
           useValue: {

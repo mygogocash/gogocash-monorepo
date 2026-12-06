@@ -1,6 +1,7 @@
 import { HttpException } from '@nestjs/common';
 import mongoose, { type Connection, type Model, Types } from 'mongoose';
 
+import { MongoAdminActivityAdapter } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -150,7 +151,9 @@ describeLocalMongo(
         unused as never, // involveService
         unused as never, // pointService
         connection as never,
-        new AdminActivityService(activityModel as never),
+        new AdminActivityService(
+          new MongoAdminActivityAdapter(activityModel as never),
+        ),
         unused as never, // notifications
         unused as never, // opsAlerts
         unused as never, // revenueCatOptions

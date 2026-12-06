@@ -27,6 +27,8 @@ import { OfferModule } from './offer.module';
 import { OfferService } from './offer.service';
 import { SpecificPageBannerMarketIndexReporter } from './specific-page-banner-market-index.reporter';
 import { exactCommandLog } from './testing/exact-command-log';
+import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
+import { MemberGuardAccountsModule } from 'src/auth/member-guard-accounts.module';
 
 /**
  * #6463 Part 12: the member's missing-order claims, recorded on the real
@@ -514,7 +516,11 @@ describeLocalMongo(
     // own reads are not in the step's commands.
     let quiet: Connection | undefined;
     const started = useRecordedApp('offer-missing-order', baseMongoUri!, {
-      modules: [OfferMissingOrderRecordedModule],
+      modules: [
+        AdminGuardAccountsModule,
+        MemberGuardAccountsModule,
+        OfferMissingOrderRecordedModule,
+      ],
       guards: [FirebaseAuthGuard, TermsAcceptanceGuard],
       user: caller,
       mongo: { monitorCommands: true },

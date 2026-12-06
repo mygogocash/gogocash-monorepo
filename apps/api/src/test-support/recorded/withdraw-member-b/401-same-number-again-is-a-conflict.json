@@ -1,0 +1,47 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/methods",
+    "body": {
+      "account_no": "1111111111",
+      "account_name": "Synthetic New Holder",
+      "bank_name": "Synthetic Bank",
+      "bank_code": "000",
+      "is_default": false
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "168",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a8-6F7OvyL8/XKJEqnUQ+8Hbhvq0yw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This payout method is already saved.",
+      "code": "WITHDRAW_METHOD_DUPLICATE",
+      "timestamp": "2099-11-15T11:41:00.000Z",
+      "path": "/withdraw/methods"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64052b000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64052b000000000000000001\"}},\"projection\":{\"_id\":1,\"merged_into_user_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "find withdrawmethods {\"find\":\"withdrawmethods\",\"filter\":{\"account_no\":{\"$eq\":\"1111111111\"},\"user_id\":{\"$oid\":\"64052b000000000000000001\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/methods -> 409: This payout method is already saved.",
+          "ConflictException: This payout method is already saved."
+        ]
+      }
+    ],
+    "balanceGate": []
+  }
+}

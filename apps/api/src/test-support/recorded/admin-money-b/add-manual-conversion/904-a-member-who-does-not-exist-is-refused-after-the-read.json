@@ -1,0 +1,53 @@
+{
+  "call": {
+    "method": "AdminService.addManualConversion",
+    "input": {
+      "offer_id": 7001,
+      "user": "640531b00300000000000009",
+      "sale_amount": 1000,
+      "payout": 40,
+      "order_id": "SYN-ORDER-1",
+      "remark": "  Matched the partner export  "
+    },
+    "actor": {
+      "id": "recorder-admin",
+      "label": "recorder@example.invalid"
+    },
+    "access": {
+      "scope": {
+        "kind": "hq"
+      },
+      "countrySet": "all"
+    }
+  },
+  "output": {
+    "threw": "BadRequestException",
+    "status": 400,
+    "response": {
+      "message": "That member does not exist.",
+      "error": "Bad Request",
+      "statusCode": 400
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "640531b00300000000000009"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "calls": [],
+    "logs": [],
+    "failures": []
+  }
+}

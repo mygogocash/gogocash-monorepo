@@ -1,4 +1,5 @@
 import { Types } from 'mongoose';
+import { MongoBrandReadAdapter } from 'src/brand/brand-read.mongo.adapter';
 
 import { MongoOfferSearchCatalogueReadAdapter } from './offer-search-catalogue-read.mongo.adapter';
 import { describeOfferSearchCatalogueReadPortContract } from './offer-search-catalogue-read.port.contract';
@@ -38,7 +39,9 @@ describe('MongoOfferSearchCatalogueReadAdapter on the fake stores (CI)', () => {
       (over.blacklist ?? blacklist.model) as never,
       (over.boosts ?? boosts.model) as never,
       (over.featured ?? featured.model) as never,
-      (over.brands ?? brands.model) as never,
+      MongoBrandReadAdapter.forPublicReads(
+        (over.brands ?? brands.model) as never,
+      ),
     );
 
   const clear = () => {

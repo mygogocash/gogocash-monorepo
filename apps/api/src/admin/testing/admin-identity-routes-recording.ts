@@ -28,6 +28,7 @@ import type {
 } from 'src/test-support/recorded-response';
 import { UserService } from 'src/user/user.service';
 import { JobService } from 'src/withdraw/cronjob/job.service';
+import { ADMIN_ACTIVITY_PORT_PROVIDER } from '../activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -53,6 +54,7 @@ import {
   AdminRoleRecordSchema,
 } from '../roles/admin-role.schema';
 import { AdminRoleService } from '../roles/admin-role.service';
+import { ADMIN_ROLES_PORT_PROVIDER } from '../roles/admin-roles.mongo.adapter';
 import {
   AdminInviteState,
   AdminInviteStateSchema,
@@ -60,6 +62,7 @@ import {
 import { AdminToken, AdminTokenSchema } from '../schemas/admin-token.schema';
 import { AdminRegion, AdminRegionSchema } from '../scope/admin-region.schema';
 import { AdminScopeService } from '../scope/admin-scope.service';
+import { ADMIN_SCOPE_PORT_PROVIDER } from '../scope/admin-scope.mongo.adapter';
 import { ADMIN_SESSION_PORT_PROVIDER } from '../session/admin-session.mongo.adapter';
 import {
   ADMIN_ACCESS_TOKEN_TYPE,
@@ -92,6 +95,7 @@ import {
   type Install,
   type StepOptions,
 } from './admin-identity-recording';
+import { ADMIN_GUARD_ACCOUNTS_PORT_PROVIDER } from 'src/admin/user-admin/admin-guard-accounts.mongo.adapter';
 
 export const catalogRoleId = 'catalog_reader';
 const rosterLock = 'admin_security_locks';
@@ -286,17 +290,23 @@ const unusedDependencies = [
     AdminService,
     UserAdminService,
     AdminActivityService,
+    ADMIN_ACTIVITY_PORT_PROVIDER,
     AdminInviteService,
     AdminLoginLockout,
     AdminRoleService,
     AdminScopeService,
+    ADMIN_SCOPE_PORT_PROVIDER,
     AdminSessionService,
     BrandedEmailRenderer,
     MongoRateLimitHitStore,
     ADMIN_ACCOUNTS_PORT_PROVIDER,
+    // #6402 Part 15: the auth guard reads the stored identity through its port.
+    ADMIN_GUARD_ACCOUNTS_PORT_PROVIDER,
     ADMIN_INVITE_PORT_PROVIDER,
     ADMIN_LOGIN_LOCKOUT_PORT_PROVIDER,
     ADMIN_SESSION_PORT_PROVIDER,
+    // #6402 Part 18: the role catalog behind its port.
+    ADMIN_ROLES_PORT_PROVIDER,
     TRANSACTION_PORT_PROVIDER,
     {
       provide: ConfigService,

@@ -6,48 +6,40 @@
       "kind": "wrapper-caller",
       "file": "involve/involve.service.ts",
       "enclosing": "InvolveService.findAll > enforced",
-      "via": "withIntegrityMutation",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 1,
-      "models": [
-        "feeRateModel",
-        "offerModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
         "this.persistInvolveCommercialData"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
       "file": "involve/involve.service.ts",
       "enclosing": "InvolveService.importOfferFromFeed > enforced",
-      "via": "withIntegrityMutation",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 1,
-      "models": [
-        "offerModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "insert"
+        "this.catalogueSync.insertImportedOffer"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
       "file": "involve/involve.service.ts",
       "enclosing": "InvolveService.syncRecentlyUpdatedOffers > enforced",
-      "via": "withIntegrityMutation",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 1,
-      "models": [
-        "feeRateModel",
-        "offerModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
         "this.persistInvolveCommercialData"
       ],
-      "unresolved": false
+      "unresolved": true
     }
   ]
 }

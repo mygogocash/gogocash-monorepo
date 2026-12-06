@@ -13,9 +13,12 @@
   },
   "scripts": {
     "test": "vitest run",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "oxlint --deny-warnings .",
+    "lint:ci": "oxlint --deny-warnings ."
   },
   "devDependencies": {
+    "oxlint": "^1.94.0",
     "typescript": "^7.0.2",
     "vitest": "^4.1.12"
   }

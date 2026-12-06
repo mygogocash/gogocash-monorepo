@@ -1,5 +1,10 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "options": {
+    // Type-aware rules run through oxlint-tsgolint, which builds the program
+    // from tsconfig.json (#7420).
+    "typeAware": true
+  },
   "ignorePatterns": ["dist/**", "coverage/**", "node_modules/**"],
   "rules": {
     "no-unused-vars": [
@@ -12,6 +17,30 @@
     ],
     "unicorn/no-thenable": "off",
     "unicorn/no-single-promise-in-promise-methods": "off",
-    "unicorn/no-useless-fallback-in-spread": "off"
+    "unicorn/no-useless-fallback-in-spread": "off",
+    "typescript/no-floating-promises": "error",
+    // checksConditionals is off because the api compiles with
+    // strictNullChecks: false. TypeScript then drops `| undefined` from a
+    // Map.get() result, so a check for a promise that is already running, such
+    // as `if (inFlight) return inFlight;`, reads as a test of a promise that is
+    // always truthy. Turn it back on once the api compiles with
+    // strictNullChecks: true.
+    "typescript/no-misused-promises": [
+      "error",
+      { "checksConditionals": false }
+    ],
+    "typescript/await-thenable": "error",
+    // Type-aware rules in oxlint's correctness category are on by default once
+    // typeAware is set. These have findings on main, so they stay off until
+    // their own Part of #7420 fixes or lists them. no-useless-default-assignment
+    // also needs strictNullChecks.
+    "typescript/no-base-to-string": "off",
+    "typescript/no-duplicate-type-constituents": "off",
+    "typescript/no-misused-spread": "off",
+    "typescript/no-redundant-type-constituents": "off",
+    "typescript/no-useless-default-assignment": "off",
+    "typescript/require-array-sort-compare": "off",
+    "typescript/restrict-template-expressions": "off",
+    "typescript/unbound-method": "off"
   }
 }

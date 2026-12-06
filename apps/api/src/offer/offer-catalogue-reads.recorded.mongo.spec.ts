@@ -1,4 +1,5 @@
 import { HttpException } from '@nestjs/common';
+import { MongoBrandReadAdapter } from 'src/brand/brand-read.mongo.adapter';
 import mongoose, { Types, type Connection, type Model } from 'mongoose';
 
 import { Brand, BrandSchema } from 'src/brand/schemas/brand.schema';
@@ -13,6 +14,7 @@ import {
   recordedServiceCalls,
 } from 'src/test-support/recorded-service-call';
 
+import { MongoBrandNameLookupAdapter } from './brand-name-lookup.mongo.adapter';
 import { MongoOfferCatalogueReadAdapter } from './offer-catalogue-read.mongo.adapter';
 import { MongoOfferCategoryReadAdapter } from './offer-category-read.mongo.adapter';
 import { MongoOfferCouponReadAdapter } from './offer-coupon-read.mongo.adapter';
@@ -416,9 +418,10 @@ describeLocalMongo(
 
     /**
      * The service over these models. `Object.create` skips the constructor:
-     * the reads need only the ports and the two foreign models below. The
-     * service holds no offer or category model here, so a read that skipped
-     * its port would fail.
+     * the reads need only the ports. The service holds no offer, category,
+     * quest or brand model here, so a read that skipped its port would fail
+     * (the quest and the claim form's brand names moved behind the ports in
+     * #6463 Part 18).
      */
     function serviceOver(models: {
       offers?: unknown;
@@ -427,8 +430,15 @@ describeLocalMongo(
     }): OfferService {
       const service = Object.create(OfferService.prototype) as OfferService;
       Object.assign(service as unknown as Row, {
+        // No step here reads a member's links.
         catalogueRead: new MongoOfferCatalogueReadAdapter(
           (models.offers ?? offers) as never,
+          (models.quests ?? quests) as never,
+          {} as never,
+        ),
+        // The claim form's linked brand names (#6463 Part 18).
+        brandNames: new MongoBrandNameLookupAdapter(
+          MongoBrandReadAdapter.forPublicReads(brands as never),
         ),
         categoryRead: new MongoOfferCategoryReadAdapter(
           (models.categories ?? categories) as never,
@@ -446,11 +456,9 @@ describeLocalMongo(
           {} as never,
           {} as never,
           (models.offers ?? offers) as never,
-          brands as never,
+          MongoBrandReadAdapter.forPublicReads(brands as never),
           {} as never,
         ),
-        questModel: models.quests ?? quests,
-        brandModel: brands,
         couponModel: coupons,
       });
       return service;

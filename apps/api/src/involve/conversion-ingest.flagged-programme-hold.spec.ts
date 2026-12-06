@@ -19,6 +19,8 @@ import { FlaggedProgrammeHoldService } from './flagged-programme-hold.service';
 import { Deeplink } from './schemas/deeplink.schema';
 import { AFFILIATE_CATALOGUE_PORT_PROVIDER } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
 import { PartnerFeedBaseline } from 'src/affiliate/schemas/partner-feed-baseline.schema';
+import { Brand } from 'src/brand/schemas/brand.schema';
+import { USER_READ_PORT_PROVIDER } from 'src/user/user-read.mongo.adapter';
 
 /*
  * #3118 item 5 (founder decision, 30 Oct 2026): a purchase through a link a
@@ -134,6 +136,7 @@ describe('ConversionIngestService holds an order on a programme marked "Partner 
     };
     const providers: unknown[] = [
       ConversionIngestService,
+      USER_READ_PORT_PROVIDER,
       CONVERSION_INGEST_PORT_PROVIDER,
       // #6466 Part 7: the adapter also takes the activation and
       // wallet-adjustment models. The service is given neither here, as
@@ -196,6 +199,7 @@ describe('ConversionIngestService holds an order on a programme marked "Partner 
       providers.push(
         FlaggedProgrammeHoldService,
         AFFILIATE_CATALOGUE_PORT_PROVIDER,
+        { provide: getModelToken(Brand.name), useValue: {} },
         { provide: getModelToken(PartnerFeedBaseline.name), useValue: {} },
       );
     }

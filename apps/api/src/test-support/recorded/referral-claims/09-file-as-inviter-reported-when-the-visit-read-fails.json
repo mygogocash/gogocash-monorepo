@@ -1,0 +1,186 @@
+{
+  "call": {
+    "method": "POST",
+    "path": "/user/referral-claim",
+    "body": {
+      "method": "user_id",
+      "value": "646702000000000000000002"
+    },
+    "member": "646702000000000000000001",
+    "visitStore": "referral_failing_visits"
+  },
+  "output": {
+    "answer": {
+      "filed": true,
+      "reason": null
+    },
+    "server": [
+      {
+        "command": "find",
+        "collection": "referral_failing_visits",
+        "ok": false,
+        "code": 2,
+        "codeName": "BadValue",
+        "message": "Failed to optimize pipeline :: caused by :: can't $divide by zero"
+      }
+    ]
+  },
+  "effects": {
+    "users": [],
+    "referralclaims": [
+      {
+        "op": "inserted",
+        "row": {
+          "claimant_id": {
+            "$oid": "646702000000000000000002"
+          },
+          "named_by": "user_id",
+          "evidence": "inviter_reported",
+          "masked": "•••0002",
+          "inviter_id": {
+            "$oid": "646702000000000000000001"
+          },
+          "status": "pending",
+          "createdAt": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "referralcodeentries": [],
+    "quest_outbox": [],
+    "terms_acceptances": [],
+    "terms_decisions": [],
+    "quest_account_transitions": [],
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "646702000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "referred_by": 1
+        },
+        "phase": "outside transaction"
+      },
+      {
+        "op": "find",
+        "collection": "referralclaims",
+        "filter": {
+          "claimant_id": {
+            "$oid": "646702000000000000000002"
+          },
+          "status": "pending"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        },
+        "phase": "outside transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "646702000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "referred_by": 1,
+          "merged_into_user_id": 1
+        },
+        "phase": "outside transaction"
+      },
+      {
+        "concurrent": [
+          {
+            "op": "find",
+            "collection": "referral_failing_visits",
+            "filter": {
+              "converted_user_id": {
+                "$oid": "646702000000000000000002"
+              }
+            },
+            "limit": null,
+            "sort": null,
+            "projection": {
+              "referral_code": 1,
+              "converted_at": 1,
+              "first_seen_at": 1
+            },
+            "phase": "outside transaction"
+          },
+          {
+            "op": "find",
+            "collection": "users",
+            "filter": {
+              "_id": {
+                "$oid": "646702000000000000000001"
+              }
+            },
+            "limit": 1,
+            "sort": null,
+            "projection": {
+              "referral_code": 1
+            },
+            "phase": "outside transaction"
+          },
+          {
+            "op": "find",
+            "collection": "users",
+            "filter": {
+              "_id": {
+                "$oid": "646702000000000000000002"
+              }
+            },
+            "limit": 1,
+            "sort": null,
+            "projection": {
+              "createdAt": 1
+            },
+            "phase": "outside transaction"
+          }
+        ]
+      },
+      {
+        "op": "insert",
+        "collection": "referralclaims",
+        "document": {
+          "claimant_id": {
+            "$oid": "646702000000000000000002"
+          },
+          "named_by": "user_id",
+          "evidence": "inviter_reported",
+          "masked": "•••0002",
+          "inviter_id": {
+            "$oid": "646702000000000000000001"
+          },
+          "status": "pending",
+          "createdAt": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          },
+          "__v": 0
+        },
+        "phase": "outside transaction"
+      }
+    ]
+  }
+}

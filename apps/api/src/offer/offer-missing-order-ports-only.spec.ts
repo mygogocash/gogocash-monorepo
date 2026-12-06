@@ -13,12 +13,13 @@ import { OfferService } from './offer.service';
 /**
  * #6463 Part 12: the member's missing-order claims are filed and listed
  * through `MissingOrderClaimPort` and through nothing else. The service here
- * holds no claim model, no offer model and no tap model, so a call that
- * skipped its port fails on the missing model (a bypass that sent the same
- * query and answered the same JSON could not be told apart by any recording).
- * The member model and the conversion model stand in for the two named
- * exceptions (`User`, #6399, and `Conversion`, #6405): the member's own row
- * and the conversions that already hold an order are still read from them.
+ * holds no model at all, so a call that skipped its port fails on the missing
+ * model (a bypass that sent the same query and answered the same JSON could
+ * not be told apart by any recording). #6463 Part 18 moved the last two reads
+ * behind the port: the member's own row (`findClaimMember`) and the
+ * conversions that may already hold the order (`findTrackedOrderCandidates`).
+ * Each is built at its call and sent when `Promise.all` takes it, as the
+ * service's own queries were, so their stand-ins count when they are sent.
  */
 const USER = new Types.ObjectId('64c000000000000000000001');
 const OFFER = new Types.ObjectId('64c000000000000000000011');
@@ -26,6 +27,14 @@ const hex = (id: Types.ObjectId) => id.toHexString();
 const DAY = 24 * 60 * 60 * 1000;
 
 type PortStub = { [Method in keyof MissingOrderClaimPort]: jest.Mock };
+
+/** The member row the port answers unless a test gives another. */
+const MEMBER_ROW = {
+  _id: hex(USER),
+  username: 'Claim Seeker',
+  email: 'seeker@example.com',
+  mobile: '+66812345678',
+};
 
 function claimPort(overrides: Partial<PortStub> = {}): PortStub {
   return {
@@ -35,6 +44,10 @@ function claimPort(overrides: Partial<PortStub> = {}): PortStub {
       offer_id: 501,
       offer_name: 'Alpha Shop',
     }),
+    // `serviceOver` answers these two unless a test gives its own: each a
+    // read sent when its answer is first asked for.
+    findClaimMember: jest.fn(),
+    findTrackedOrderCandidates: jest.fn(),
     findClaimTapSnapshot: jest.fn().mockResolvedValue(undefined),
     hasOpenClaimForOrder: jest.fn().mockResolvedValue(false),
     createMissingOrderClaim: jest.fn().mockResolvedValue({
@@ -53,21 +66,26 @@ function claimPort(overrides: Partial<PortStub> = {}): PortStub {
   };
 }
 
-/** A query chain that is awaited like a Mongoose query and counts its starts. */
-function query(answer: unknown) {
-  const started = jest.fn();
-  const chain: Record<string, unknown> = {};
-  for (const method of ['select', 'limit', 'lean']) {
-    chain[method] = () => chain;
-  }
-  chain.then = (
-    onFulfilled: (value: unknown) => unknown,
-    onRejected: (reason: unknown) => unknown,
-  ) => {
-    started();
-    return Promise.resolve(answer).then(onFulfilled, onRejected);
+/**
+ * A read sent when its answer is first asked for, as the port's member and
+ * conversion reads are: `sent` counts the send, and the answer is made once.
+ */
+function sentWhenAsked(answer: unknown) {
+  const sent = jest.fn();
+  let answered: Promise<unknown> | undefined;
+  const read = {
+    then(
+      onFulfilled?: (value: unknown) => unknown,
+      onRejected?: (reason: unknown) => unknown,
+    ) {
+      if (!answered) {
+        sent();
+        answered = Promise.resolve(answer);
+      }
+      return answered.then(onFulfilled, onRejected);
+    },
   };
-  return { chain, started };
+  return { read, sent };
 }
 
 type ServiceStubs = {
@@ -78,33 +96,26 @@ type ServiceStubs = {
 
 function serviceOver(stubs: ServiceStubs = {}) {
   const port = stubs.port ?? claimPort();
-  const memberQuery = query(
-    stubs.member === undefined
-      ? {
-          _id: USER,
-          username: 'Claim Seeker',
-          email: 'seeker@example.com',
-          mobile: '+66812345678',
-        }
-      : stubs.member,
+  const member = sentWhenAsked(
+    stubs.member === undefined ? MEMBER_ROW : stubs.member,
   );
-  const conversionQuery = query(stubs.conversions ?? []);
-  const userModel = { findOne: jest.fn(() => memberQuery.chain) };
-  const conversionModel = { find: jest.fn(() => conversionQuery.chain) };
+  const conversions = sentWhenAsked(stubs.conversions ?? []);
+  if (!port.findClaimMember.getMockImplementation()) {
+    port.findClaimMember.mockImplementation(() => member.read);
+  }
+  if (!port.findTrackedOrderCandidates.getMockImplementation()) {
+    port.findTrackedOrderCandidates.mockImplementation(() => conversions.read);
+  }
   const service = Object.create(OfferService.prototype) as OfferService;
   Object.assign(service as unknown as Record<string, unknown>, {
     missingOrders: port as unknown as MissingOrderClaimPort,
-    userModel,
-    conversionModel,
     logger: { log: jest.fn(), warn: jest.fn(), error: jest.fn() },
   });
   return {
     service,
     port,
-    userModel,
-    conversionModel,
-    memberStarted: memberQuery.started,
-    conversionStarted: conversionQuery.started,
+    memberStarted: member.sent,
+    conversionStarted: conversions.sent,
   };
 }
 
@@ -151,7 +162,14 @@ describe('OfferService.saveMissingOrder files a claim through the claims port (#
 
     expect(order).toEqual(['offer', 'claims', 'tap', 'create']);
     expect(port.findClaimOffer).toHaveBeenCalledWith(hex(OFFER));
+    expect(port.findClaimMember).toHaveBeenCalledTimes(1);
+    expect(port.findClaimMember).toHaveBeenCalledWith(hex(USER));
     expect(port.hasOpenClaimForOrder).toHaveBeenCalledWith(
+      hex(USER),
+      'ORD-1001',
+    );
+    expect(port.findTrackedOrderCandidates).toHaveBeenCalledTimes(1);
+    expect(port.findTrackedOrderCandidates).toHaveBeenCalledWith(
       hex(USER),
       'ORD-1001',
     );
@@ -358,7 +376,7 @@ describe('OfferService.saveMissingOrder files a claim through the claims port (#
 
   it('skips both lookups for an order number no conversion can carry', async () => {
     const port = claimPort();
-    const { service, conversionModel } = serviceOver({ port });
+    const { service } = serviceOver({ port });
 
     await service.saveMissingOrder(
       hex(USER),
@@ -367,7 +385,7 @@ describe('OfferService.saveMissingOrder files a claim through the claims port (#
     );
 
     expect(port.hasOpenClaimForOrder).not.toHaveBeenCalled();
-    expect(conversionModel.find).not.toHaveBeenCalled();
+    expect(port.findTrackedOrderCandidates).not.toHaveBeenCalled();
     expect(port.createMissingOrderClaim).toHaveBeenCalledTimes(1);
   });
 
@@ -375,7 +393,9 @@ describe('OfferService.saveMissingOrder files a claim through the claims port (#
     const failure = new Error('port failed');
     for (const method of [
       'findClaimOffer',
+      'findClaimMember',
       'hasOpenClaimForOrder',
+      'findTrackedOrderCandidates',
       'findClaimTapSnapshot',
     ] as const) {
       const port = claimPort({
@@ -407,7 +427,7 @@ describe('OfferService.saveMissingOrder files a claim through the claims port (#
     ).rejects.toBe(duplicate);
   });
 
-  it('starts no offer read when building the member query throws, and no member read when the offer call throws', async () => {
+  it('starts no offer read when the member read throws at its call, and sends no member read when the offer call throws', async () => {
     const boom = new Error('built and thrown');
     const portWithThrowingOffer = claimPort({
       findClaimOffer: jest.fn(() => {
@@ -416,7 +436,7 @@ describe('OfferService.saveMissingOrder files a claim through the claims port (#
     });
     const first = serviceOver({ port: portWithThrowingOffer });
     const second = serviceOver();
-    (second.userModel.findOne as jest.Mock).mockImplementation(() => {
+    second.port.findClaimMember.mockImplementation(() => {
       throw boom;
     });
 
@@ -441,7 +461,12 @@ describe('OfferService.saveMissingOrder files a claim through the claims port (#
     );
 
     expect(port.findClaimOffer).toHaveBeenCalledWith(hex(OFFER));
+    expect(port.findClaimMember).toHaveBeenCalledWith(hex(USER));
     expect(port.hasOpenClaimForOrder).toHaveBeenCalledWith(
+      hex(USER),
+      'ORD-1001',
+    );
+    expect(port.findTrackedOrderCandidates).toHaveBeenCalledWith(
       hex(USER),
       'ORD-1001',
     );
@@ -469,6 +494,10 @@ describe('OfferService.saveMissingOrder files a claim through the claims port (#
         hex(USER),
         normalized,
       );
+      expect(port.findTrackedOrderCandidates).toHaveBeenCalledWith(
+        hex(USER),
+        normalized,
+      );
     },
   );
 
@@ -493,11 +522,11 @@ describe('OfferService.saveMissingOrder files a claim through the claims port (#
     );
   });
 
-  it('starts no open-claim read when the conversion query throws while it is built', async () => {
+  it('starts no open-claim read when the conversion read throws at its call', async () => {
     const boom = new Error('built and thrown');
     const port = claimPort();
-    const { service, conversionModel } = serviceOver({ port });
-    conversionModel.find.mockImplementation(() => {
+    const { service } = serviceOver({ port });
+    port.findTrackedOrderCandidates.mockImplementation(() => {
       throw boom;
     });
 
@@ -506,6 +535,47 @@ describe('OfferService.saveMissingOrder files a claim through the claims port (#
     ).rejects.toBe(boom);
 
     expect(port.hasOpenClaimForOrder).not.toHaveBeenCalled();
+  });
+
+  it('sends the offer read before the member read built ahead of it, and the open claim read before the conversion read listed ahead of it (#6463 Part 18)', async () => {
+    const events: string[] = [];
+    const port = claimPort({
+      findClaimOffer: jest.fn(() => {
+        events.push('offer read sent');
+        return Promise.resolve({
+          _id: hex(OFFER),
+          source: 'involve',
+          offer_id: 501,
+          offer_name: 'Alpha Shop',
+        });
+      }),
+      hasOpenClaimForOrder: jest.fn(() => {
+        events.push('open claim read sent');
+        return Promise.resolve(false);
+      }),
+    });
+    const { service, memberStarted, conversionStarted } = serviceOver({
+      port,
+    });
+    memberStarted.mockImplementation(() => events.push('member read sent'));
+    conversionStarted.mockImplementation(() =>
+      events.push('conversion read sent'),
+    );
+
+    await service.saveMissingOrder(hex(USER), payload(), []);
+
+    expect(events).toEqual([
+      'offer read sent',
+      'member read sent',
+      'open claim read sent',
+      'conversion read sent',
+    ]);
+    expect(port.findClaimMember.mock.invocationCallOrder[0]).toBeLessThan(
+      port.findClaimOffer.mock.invocationCallOrder[0],
+    );
+    expect(
+      port.findTrackedOrderCandidates.mock.invocationCallOrder[0],
+    ).toBeLessThan(port.hasOpenClaimForOrder.mock.invocationCallOrder[0]);
   });
 
   it('logs nothing of its own for a filed claim', async () => {

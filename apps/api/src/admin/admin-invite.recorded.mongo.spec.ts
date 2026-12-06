@@ -11,6 +11,7 @@ import { EmailService } from 'src/email/email.service';
 import { optionalLocalMongoUri } from 'src/test-support/local-mongo-uri';
 import type { EffectSource } from 'src/test-support/recorded-response';
 
+import { ADMIN_ACTIVITY_PORT_PROVIDER } from './activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from './activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -343,6 +344,7 @@ const lockoutStandIn = {
     ADMIN_INVITE_PORT_PROVIDER,
     TRANSACTION_PORT_PROVIDER,
     AdminActivityService,
+    ADMIN_ACTIVITY_PORT_PROVIDER,
     BrandedEmailRenderer,
     { provide: ConfigService, useValue: { get: (key: string) => config[key] } },
     { provide: EmailService, useValue: emailStandIn },

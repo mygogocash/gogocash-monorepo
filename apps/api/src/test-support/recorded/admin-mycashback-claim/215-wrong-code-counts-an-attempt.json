@@ -1,0 +1,101 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/mycashback-claim/verify",
+    "body": {
+      "userId": "640501000000000000000001",
+      "channel": "email",
+      "target": "claim-one@example.invalid",
+      "code": "654321"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "122",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7a-hz22e24zOPWw7YvBv/9rTJh+IJw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Invalid code",
+      "timestamp": "2026-11-15T08:35:00.000Z",
+      "path": "/admin/mycashback-claim/verify"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "transaction": "none",
+        "command": "{\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "transaction": "none",
+        "command": "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640501000000000000000001\"}},\"projection\":{\"market\":1,\"country\":1,\"disabled\":1,\"anonymized_at\":1,\"deletion_requested_at\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "find",
+        "collection": "mycashbackclaimotps",
+        "transaction": "none",
+        "command": "{\"find\":\"mycashbackclaimotps\",\"filter\":{\"userId\":{\"$oid\":\"640501000000000000000001\"},\"channel\":\"email\",\"target\":\"claim-one@example.invalid\"},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "update",
+        "collection": "mycashbackclaimotps",
+        "transaction": "none",
+        "command": "{\"update\":\"mycashbackclaimotps\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"640503000000000000000001\"}},\"u\":{\"$set\":{\"attempts\":1,\"updatedAt\":{\"$date\":\"2026-11-15T08:35:00.000Z\"}}}}],\"ordered\":true}"
+      }
+    ],
+    "rows": {
+      "mycashbackclaimotps": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640503000000000000000001"
+            },
+            "attempts": 1,
+            "channel": "email",
+            "conflictedMyCashbackIds": [],
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "deliveryEmail": "claim-one@example.invalid",
+            "expiresAt": {
+              "$date": "2026-11-15T08:40:00.000Z"
+            },
+            "linkedMyCashbackIds": [],
+            "otpHash": "<bcrypt of the synthetic code 123456>",
+            "target": "claim-one@example.invalid",
+            "updatedAt": {
+              "$date": "2026-11-15T08:35:00.000Z"
+            },
+            "userId": {
+              "$oid": "640501000000000000000001"
+            },
+            "verified": false,
+            "verifiedAt": null
+          }
+        }
+      ]
+    },
+    "activity": [],
+    "emails": [],
+    "codeHashes": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/mycashback-claim/verify -> 400: Invalid code",
+          "BadRequestException: Invalid code"
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

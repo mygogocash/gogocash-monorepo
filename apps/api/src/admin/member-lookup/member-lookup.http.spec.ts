@@ -20,6 +20,7 @@ import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { RolesGuard } from '../roles.guard';
 import { AdminRegion } from '../scope/admin-region.schema';
 import { AdminScopeService } from '../scope/admin-scope.service';
+import { ADMIN_SCOPE_PORT_PROVIDER } from '../scope/admin-scope.mongo.adapter';
 import { UserAdmin } from '../user-admin/schemas/user-admin.schema';
 import { MemberLookupController } from './member-lookup.controller';
 import { MemberLookupService } from './member-lookup.service';
@@ -101,6 +102,7 @@ async function makeApp() {
       RateLimitGuard,
       MemberLookupService,
       AdminScopeService,
+      ADMIN_SCOPE_PORT_PROVIDER,
       { provide: getModelToken(User.name), useValue: userModel },
       {
         provide: UserReadPort,

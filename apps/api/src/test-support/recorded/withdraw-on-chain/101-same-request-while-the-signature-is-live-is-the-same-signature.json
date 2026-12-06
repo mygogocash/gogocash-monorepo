@@ -1,0 +1,66 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/signature",
+    "body": {
+      "userid": "64054a00000000000000000b",
+      "userAddress": "0xabababababababababababababababababababab",
+      "totalCashbackAmount": "12.5",
+      "conversionIdHashes": [
+        "1001",
+        "1002"
+      ],
+      "expireAt": "4098408360",
+      "chain": 42220
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "132",
+      "content-type": "text/html; charset=utf-8",
+      "etag": "W/\"84-Z+rzVspT4tSK5R4GBcLANxQLDc0\"",
+      "x-powered-by": "Express"
+    },
+    "body": "0xababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab"
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64054a00000000000000000b\"}},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64054a00000000000000000b\"},\"idempotency_key\":{\"$eq\":\"signature:806f7bc0f2e5060b70bec5fccf79617cf246b6df02e4946fae8645f984ed2de2\",\"$type\":\"string\"}},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64054a00000000000000000b\"},\"method\":\"on_chain_signature\",\"status\":\"pending\",\"authorization_expires_at\":{\"$lte\":{\"$date\":\"2099-11-15T06:31:00.000Z\"}}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0}}",
+      "findAndModify users {\"findAndModify\":\"users\",\"query\":{\"_id\":{\"$oid\":\"64054a00000000000000000b\"},\"wallet_frozen\":{\"$ne\":true},\"merged_into_user_id\":null},\"remove\":false,\"new\":false,\"upsert\":false,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T06:41:00.000Z\"}},\"$inc\":{\"withdraw_lock_seq\":1}},\"autocommit\":false,\"startTransaction\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64054a00000000000000000b\"},\"idempotency_key\":\"signature:806f7bc0f2e5060b70bec5fccf79617cf246b6df02e4946fae8645f984ed2de2\"},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "commitTransaction"
+    ],
+    "rows": {
+      "users": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64054a00000000000000000b"
+            },
+            "address": "0xabababababababababababababababababababab",
+            "createdAt": {
+              "$date": "2099-01-01T05:00:00.000Z"
+            },
+            "email": "member.11@example.invalid",
+            "id_firebase": "minipay:0xabababababababababababababababababababab",
+            "market": "TH",
+            "updatedAt": {
+              "$date": "2099-11-15T06:41:00.000Z"
+            },
+            "username": "Synthetic Member 11",
+            "withdraw_lock_seq": 1
+          }
+        }
+      ]
+    },
+    "admin_activity_events": [],
+    "logs": [],
+    "balanceGate": [],
+    "chain": [],
+    "outside": []
+  }
+}

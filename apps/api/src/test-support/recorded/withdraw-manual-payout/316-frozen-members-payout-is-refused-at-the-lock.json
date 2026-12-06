@@ -1,0 +1,59 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/withdraw/64053b000000000000000017/mark-paid",
+    "body": {
+      "tx_hash": "0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1",
+      "acknowledged_chain": "CELO",
+      "acknowledged_currency": "USDT",
+      "acknowledged_amount": 9.5,
+      "acknowledged_recipient": "0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "182",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b6-/ti5epdopgN/hhaGK11VX9HlLhk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "Your wallet is frozen. Contact support before withdrawing.",
+      "timestamp": "2099-11-15T10:16:00.000Z",
+      "path": "/withdraw/64053b000000000000000017/mark-paid"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64053a00000000000000007b\"}},\"projection\":{\"market\":1,\"email\":1},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$oid\":\"64053b000000000000000017\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify users {\"findAndModify\":\"users\",\"query\":{\"_id\":{\"$oid\":\"64053a00000000000000007b\"},\"wallet_frozen\":{\"$ne\":true},\"merged_into_user_id\":null},\"remove\":false,\"new\":false,\"upsert\":false,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T10:16:00.000Z\"}},\"$inc\":{\"withdraw_lock_seq\":1}},\"autocommit\":false,\"startTransaction\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64053a00000000000000007b\"}},\"projection\":{\"_id\":1,\"merged_into_user_id\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64053a00000000000000007b\"}},\"projection\":{\"_id\":1,\"wallet_frozen\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "abortTransaction"
+    ],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /withdraw/64053b000000000000000017/mark-paid -> 403: Your wallet is frozen. Contact support before withdrawing.",
+          "WithdrawBlockedError: Your wallet is frozen. Contact support before withdrawing."
+        ]
+      }
+    ],
+    "balanceGate": [],
+    "receipts": [
+      [
+        "requireSuccessfulPayoutReceipt",
+        42220,
+        "0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1",
+        null
+      ]
+    ],
+    "outside": []
+  }
+}

@@ -28,6 +28,8 @@ import {
 
 import { GototrackModule } from './gototrack.module';
 import { GototrackUserSettingsSchema } from './schemas/gototrack-user-settings.schema';
+import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
+import { MemberGuardAccountsModule } from 'src/auth/member-guard-accounts.module';
 
 /**
  * #6398 Part 6. What members and the GoGoTrack agent see from every gototrack
@@ -160,7 +162,11 @@ describeLocalMongo(
       'gototrack',
       baseMongoUri!,
       {
-        modules: [GototrackRecordedModule],
+        modules: [
+          AdminGuardAccountsModule,
+          MemberGuardAccountsModule,
+          GototrackRecordedModule,
+        ],
         standIns: [[AnalyticsModule, AnalyticsStandInModule]],
         guards: [FirebaseAuthGuard, TermsAcceptanceGuard],
         user: caller,

@@ -36,7 +36,8 @@ import { OFFER_STORAGE_PORT_PROVIDER } from './offer-storage.mongo.adapter';
 import { MISSING_ORDER_CLAIM_MAX_AGE_DAYS } from './offer.service';
 import { OfferService } from './offer.service';
 import { Offer } from './schemas/offer.schema';
-import { Brand } from 'src/brand/schemas/brand.schema';
+import { MongoBrandReadAdapter } from 'src/brand/brand-read.mongo.adapter';
+import { BrandReadPort } from 'src/brand/brand-read.port';
 import { Category } from './schemas/category.schema';
 import { Coupon } from './schemas/coupon.schema';
 import { FavoriteOffer } from './schemas/favorite-offer.schema';
@@ -54,6 +55,7 @@ import { User } from 'src/user/schemas/user.schema';
 import { UserReadPort } from 'src/user/user-read.port';
 import { StoredMediaService } from 'src/media/stored-media.service';
 import { Quest } from 'src/point/schemas/quest.schema';
+import { activeQuestFilter } from 'src/point/quest-active-filter';
 import { FeaturedSearchTerm } from 'src/admin/search/schemas/featured-term.schema';
 import { SearchBoostRule } from 'src/admin/search/schemas/boost-rule.schema';
 import { SearchBlacklist } from 'src/admin/search/schemas/blacklist.schema';
@@ -456,7 +458,10 @@ describe('OfferService', () => {
           useValue: { providerFor: () => null },
         },
         { provide: getModelToken(Offer.name), useValue: offerModel },
-        { provide: getModelToken(Brand.name), useValue: brandModel },
+        {
+          provide: BrandReadPort,
+          useValue: MongoBrandReadAdapter.forPublicReads(brandModel as never),
+        },
         { provide: getModelToken(Deeplink.name), useValue: deeplinkModel },
         { provide: getModelToken(User.name), useValue: userModel },
         { provide: getModelToken(Category.name), useValue: categoryModel },
@@ -4673,6 +4678,26 @@ describe('OfferService', () => {
       });
     });
 
+    it('getOfferExtraPoint > given a request > then it reads the live GoGoQuest at the time of the request, the latest start first (#6463 Part 18)', async () => {
+      questModel.findOne.mockReturnValue(makeQuery(null));
+
+      const before = Date.now();
+      await service.getOfferExtraPoint();
+      const after = Date.now();
+
+      expect(questModel.findOne).toHaveBeenCalledTimes(1);
+      const [filter] = questModel.findOne.mock.calls[0];
+      // The start bound is the time the catalogue port was asked at.
+      const at = filter.$and[0].$or[2].start_date.$lte;
+      expect(at).toBeInstanceOf(Date);
+      expect(at.getTime()).toBeGreaterThanOrEqual(before);
+      expect(at.getTime()).toBeLessThanOrEqual(after);
+      expect(filter).toEqual(activeQuestFilter(at, { questType: 'ggq' }));
+      const query = questModel.findOne.mock.results[0].value;
+      expect(query.sort).toHaveBeenCalledWith({ start_date: -1, _id: -1 });
+      expect(query.lean).toHaveBeenCalledTimes(1);
+    });
+
     it('getOfferExtraPoint > given a task_v2 referral/spend-only quest > then it returns no brand bonuses and never falls back globally', async () => {
       questModel.findOne.mockReturnValue(
         makeQuery({
@@ -4789,10 +4814,12 @@ describe('OfferService', () => {
         limit: 10,
       });
 
+      // The links port answers plain rows, its ids as hex (#6463 Part 18):
+      // the same JSON as the stored ObjectId.
       expect(result).toEqual([
         {
           offer_id: 7,
-          user_id: userId,
+          user_id: userId.toHexString(),
           offer_name: 'Shopee',
           share_restricted: false,
         },
@@ -5189,10 +5216,18 @@ describe('OfferService', () => {
         limit: 10,
       });
 
+      // The links port answers plain rows, its ids as hex (#6463 Part 18):
+      // the same JSON as the stored ObjectId.
+      const asHex = { user_id: userId.toHexString() };
       expect(result).toEqual([
-        { ...rows[0], offer_name: 'Shopee', share_restricted: false },
-        { ...rows[1], offer_name: undefined, share_restricted: false },
-        { ...rows[2], offer_name: 'Lazada', share_restricted: false },
+        { ...rows[0], ...asHex, offer_name: 'Shopee', share_restricted: false },
+        {
+          ...rows[1],
+          ...asHex,
+          offer_name: undefined,
+          share_restricted: false,
+        },
+        { ...rows[2], ...asHex, offer_name: 'Lazada', share_restricted: false },
       ]);
       // Same keys as the per-row version: offer_name is present even when no
       // offer matched, so the serialized JSON is unchanged.

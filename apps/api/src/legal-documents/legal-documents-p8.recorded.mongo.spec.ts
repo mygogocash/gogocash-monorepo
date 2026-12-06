@@ -28,6 +28,8 @@ import { changedRowsIn } from 'src/test-support/recorded-rows';
 import { recordedServiceCalls } from 'src/test-support/recorded-service-call';
 
 import { LegalDocumentModule } from './legal-document.module';
+import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
+import { MemberGuardAccountsModule } from 'src/auth/member-guard-accounts.module';
 
 /**
  * #6396 Part 8. The four remaining model calls are the User update, the
@@ -152,6 +154,8 @@ describeLocalMongo(
         imports: [
           MongooseModule.forRoot(uri, { monitorCommands: true }),
           LegalDocumentModule,
+          AdminGuardAccountsModule,
+          MemberGuardAccountsModule,
         ],
       })
         .overrideGuard(FirebaseAuthGuard)

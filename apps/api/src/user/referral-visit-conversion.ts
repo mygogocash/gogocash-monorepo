@@ -1,6 +1,8 @@
 import { Types, isValidObjectId } from 'mongoose';
 
 import { bangkokDayKey } from '../ads/rewarded-ads-day';
+import { MongoReferralAdapter } from './referral.mongo.adapter';
+import type { ReferralPort } from './referral.port';
 import type { ReferralVisitDevice } from './referral-device';
 import { resolveReferralViewId } from './referral-view-id';
 
@@ -41,6 +43,12 @@ import { resolveReferralViewId } from './referral-view-id';
  */
 
 export interface ReferralVisitConversionDeps {
+  /**
+   * #6467 Part 7: the view's anonymous rows are converted through this
+   * port. Without one, the helper writes through the MongoDB adapter over
+   * `visitModel`, which sends the same command.
+   */
+  referrals?: Pick<ReferralPort, 'convertAnonymousVisitsOfView'> | null;
   visitModel: {
     updateMany(
       filter: Record<string, unknown>,
@@ -103,29 +111,22 @@ export async function convertReferralVisitToMember(
   if (!viewId) return;
 
   const now = input.now ?? new Date();
+  const referrals =
+    deps.referrals ?? new MongoReferralAdapter(deps.visitModel as never);
   try {
     const memberId = new Types.ObjectId(userId);
     const joinedAt = await accountCreatedAt(deps, memberId);
     if (!joinedAt) return;
 
-    const converted = await deps.visitModel.updateMany(
-      {
-        converted_user_id: { $exists: false },
-        // At or before, not strictly before: the link was open as the account
-        // was made. A row without a first-seen time never matches, which is
-        // the safe side of not knowing.
-        first_seen_at: { $lte: joinedAt },
-        view_id: viewId,
-      },
-      {
-        $addToSet: { steps_reached: 'signup_completed' },
-        $set: {
-          converted_at: now,
-          converted_user_id: memberId,
-        },
-        $unset: { expires_at: '' },
-      },
-    );
+    // At or before, not strictly before: the link was open as the account
+    // was made. A row without a first-seen time never matches, which is the
+    // safe side of not knowing.
+    const converted = await referrals.convertAnonymousVisitsOfView({
+      at: now,
+      joinedAt,
+      memberId,
+      viewId,
+    });
 
     /*
      * One account, one count — however many invitations this person happened to
@@ -133,7 +134,7 @@ export async function convertReferralVisitToMember(
      * double count there is permanent, and somebody who clicked three friends'
      * links did not create three accounts.
      */
-    if (!Number(converted?.modifiedCount ?? 0)) return;
+    if (!converted) return;
 
     await deps.funnelModel.updateOne(
       {

@@ -8,27 +8,67 @@ import {
   SELF_DECLARED_DEPS_METADATA,
 } from '@nestjs/common/constants';
 import { JwtModule } from '@nestjs/jwt';
-import { getModelToken } from '@nestjs/mongoose';
+import { Test } from '@nestjs/testing';
+import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
+import { Types } from 'mongoose';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { NotificationService } from 'src/notification/notification.service';
 import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 import { TransactionPort } from 'src/data-access/transaction.port';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { Point } from 'src/point/schemas/point.schema';
 import { Quest } from 'src/point/schemas/quest.schema';
+import { ReferralProgramme } from 'src/point/schemas/referral-programme.schema';
+import { User } from 'src/user/schemas/user.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 
+import { MongoConversionLifecycleAdapter } from './conversion-lifecycle.mongo.adapter';
+import { ConversionLifecyclePort } from './conversion-lifecycle.port';
+import { QuestConversionLifecycleService } from './conversion-lifecycle.service';
 import { MongoQuestConfigFenceAdapter } from './quest-config-fence.mongo.adapter';
 import {
   QUEST_CONFIG_TRANSACTION_PORT,
   QuestConfigFencePort,
 } from './quest-config-fence.port';
+import { QuestOutboxConsumerService } from './quest-outbox-consumer.service';
+import { MongoQuestOutboxDrainAdapter } from './quest-outbox-drain.mongo.adapter';
+import {
+  QUEST_OUTBOX_DRAIN_TRANSACTION_PORT,
+  QuestOutboxDrainPort,
+} from './quest-outbox-drain.port';
+import { QuestOutboxPort } from './quest-outbox.port';
+import { MongoQuestReconciliationAdapter } from './quest-reconciliation.mongo.adapter';
+import { QuestReconciliationPort } from './quest-reconciliation.port';
+import { QuestReconciliationService } from './quest-reconciliation.service';
+import {
+  MongoQuestReferralEarningsAdapter,
+  QUEST_REFERRAL_EARNINGS_PORT_PROVIDER,
+} from './quest-referral-earnings.mongo.adapter';
+import { QuestReferralEarningsPort } from './quest-referral-earnings.port';
+import { QuestReferralEarningsService } from './quest-referral-earnings.service';
+import {
+  MongoQuestReferralProgrammeAdapter,
+  QUEST_REFERRAL_PROGRAMME_PORT_PROVIDER,
+} from './quest-referral-programme.mongo.adapter';
+import { fakeQuestReferralProgrammeStore } from './quest-referral-programme.fake';
+import { QuestReferralProgrammePort } from './quest-referral-programme.port';
 import { QuestRevisionFenceService } from './quest-revision-fence.service';
 import { QuestTaskEngineModule } from './quest-task-engine.module';
+import { QuestTaskProgressService } from './quest-task-progress.service';
 import { QuestTaskStateInspectorService } from './quest-task-state-inspector.service';
 import { QuestTaskTransactionService } from './quest-task-transaction.service';
+import {
+  REFERRAL_BONUS_SWITCH_PROVIDER,
+  REFERRAL_FRIEND_JOINED_NOTIFY,
+  REFERRAL_WINDOW_DAYS_PROVIDER,
+} from './account-registration.service';
+import { REFERRAL_V2_START_LINE_PROVIDER } from './referral-v2';
 import { QuestAccountTransition } from './schemas/quest-account-transition.schema';
+import { QuestConversionQuarantine } from './schemas/quest-conversion-quarantine.schema';
 import { QuestConversionTransition } from './schemas/quest-conversion-transition.schema';
+import { QuestEventIngestion } from './schemas/quest-event-ingestion.schema';
+import { QuestOutbox } from './schemas/quest-outbox.schema';
 import { QuestSourceConfigFence } from './schemas/quest-source-config-fence.schema';
 import { QuestTaskProgress } from './schemas/quest-task-progress.schema';
 
@@ -64,8 +104,8 @@ describe('QuestTaskEngineModule auth wiring', () => {
 
   /**
    * #3106 — QuestReconciliationService locks the cashback of an order a
-   * verified resolution approves. It reads the order through the Conversion
-   * model and an Off Max cap's live global limit through the FeeRate model,
+   * verified resolution approves. Its adapter (#6403 Part 3c-2) reads the
+   * order through the Conversion model and an Off Max cap's live global limit through the FeeRate model,
    * so both must be registered here.
    */
   it('registers the Conversion and FeeRate models for the cashback lock after a verified resolution', () => {
@@ -152,5 +192,407 @@ describe('QuestTaskEngineModule config fence wiring', () => {
         Reflect.getMetadata(OPTIONAL_DEPS_METADATA, service) ?? [],
       ).toEqual([]);
     }
+  });
+});
+
+describe('QuestTaskEngineModule outbox drain wiring (#6403 Part 3c-1)', () => {
+  it('provides the Mongo drain adapter and the native-session drain transaction', () => {
+    const providers: unknown[] = Reflect.getMetadata(
+      MODULE_METADATA.PROVIDERS,
+      QuestTaskEngineModule,
+    );
+    expect(providers).toContainEqual({
+      provide: QuestOutboxDrainPort,
+      useClass: MongoQuestOutboxDrainAdapter,
+    });
+    expect(providers).toContainEqual({
+      provide: QUEST_OUTBOX_DRAIN_TRANSACTION_PORT,
+      useClass: MongoTransactionAdapter,
+    });
+  });
+
+  it('injects each registered model into its own drain adapter slot', () => {
+    const tokens = [QuestOutbox, QuestEventIngestion, Point].map(({ name }) =>
+      getModelToken(name),
+    );
+    expect(declaredDependencies(MongoQuestOutboxDrainAdapter)).toEqual(
+      tokens.map((param, index) => ({ index, param })),
+    );
+    const imports: Array<{ providers?: Array<{ provide?: unknown }> }> =
+      Reflect.getMetadata(MODULE_METADATA.IMPORTS, QuestTaskEngineModule);
+    const registered = imports.flatMap((entry) =>
+      (entry?.providers ?? []).map((provider) => provider?.provide),
+    );
+    expect(registered).toEqual(expect.arrayContaining(tokens));
+  });
+
+  it('requires the drain port and the native-session transaction in the consumer, and no model', () => {
+    const params: unknown[] = Reflect.getMetadata(
+      'design:paramtypes',
+      QuestOutboxConsumerService,
+    );
+    expect(params.slice(0, 4)).toEqual([
+      TransactionPort,
+      QuestOutboxDrainPort,
+      QuestTaskProgressService,
+      QuestTaskTransactionService,
+    ]);
+    expect(params).toHaveLength(6);
+    expect(declaredDependencies(QuestOutboxConsumerService)).toEqual([
+      { index: 0, param: QUEST_OUTBOX_DRAIN_TRANSACTION_PORT },
+    ]);
+    // Only the mail dependency is optional; neither port is.
+    expect(
+      Reflect.getMetadata(OPTIONAL_DEPS_METADATA, QuestOutboxConsumerService),
+    ).toEqual([5]);
+  });
+});
+
+describe('QuestTaskEngineModule reconciliation wiring (#6403 Part 3c-2)', () => {
+  it('provides the Mongo reconciliation adapter', () => {
+    const providers: unknown[] = Reflect.getMetadata(
+      MODULE_METADATA.PROVIDERS,
+      QuestTaskEngineModule,
+    );
+    expect(providers).toContainEqual({
+      provide: QuestReconciliationPort,
+      useClass: MongoQuestReconciliationAdapter,
+    });
+  });
+
+  it('injects the connection and each registered model into its own reconciliation adapter slot', () => {
+    const models = [
+      QuestAccountTransition,
+      QuestConversionTransition,
+      QuestConversionQuarantine,
+      Conversion,
+      FeeRate,
+    ].map(({ name }) => getModelToken(name));
+    expect(declaredDependencies(MongoQuestReconciliationAdapter)).toEqual(
+      [getConnectionToken(), ...models].map((param, index) => ({
+        index,
+        param,
+      })),
+    );
+    const imports: Array<{ providers?: Array<{ provide?: unknown }> }> =
+      Reflect.getMetadata(MODULE_METADATA.IMPORTS, QuestTaskEngineModule);
+    const registered = imports.flatMap((entry) =>
+      (entry?.providers ?? []).map((provider) => provider?.provide),
+    );
+    expect(registered).toEqual(expect.arrayContaining(models));
+  });
+
+  it('requires the reconciliation port in the service, and no model or connection', () => {
+    const params: unknown[] = Reflect.getMetadata(
+      'design:paramtypes',
+      QuestReconciliationService,
+    );
+    expect(params).toEqual([
+      QuestReconciliationPort,
+      QuestOutboxPort,
+      QuestConversionLifecycleService,
+      QuestTaskTransactionService,
+    ]);
+    expect(declaredDependencies(QuestReconciliationService)).toEqual([
+      { index: 1, param: QuestOutboxPort },
+    ]);
+  });
+});
+
+describe('QuestTaskEngineModule conversion lifecycle wiring (#6403 Part 9b)', () => {
+  it('provides the Mongo lifecycle adapter over the conversion, journal and quarantine models and the connection', () => {
+    const providers: unknown[] = Reflect.getMetadata(
+      MODULE_METADATA.PROVIDERS,
+      QuestTaskEngineModule,
+    );
+    expect(providers).toContainEqual({
+      provide: ConversionLifecyclePort,
+      useClass: MongoConversionLifecycleAdapter,
+    });
+    expect(declaredDependencies(MongoConversionLifecycleAdapter)).toEqual([
+      { index: 0, param: getModelToken(Conversion.name) },
+      { index: 1, param: getModelToken(QuestConversionTransition.name) },
+      { index: 2, param: getModelToken(QuestConversionQuarantine.name) },
+      { index: 3, param: getModelToken(QuestOutbox.name) },
+      { index: 4, param: getConnectionToken() },
+    ]);
+  });
+
+  it('requires the lifecycle port in the service, right after the connection, and no model', () => {
+    const paramtypes: unknown[] = Reflect.getMetadata(
+      'design:paramtypes',
+      QuestConversionLifecycleService,
+    );
+    expect(paramtypes[1]).toBe(ConversionLifecyclePort);
+    // #6403 Part 9b, remainder: the connection is the service's only
+    // injected token; it still opens the lifecycle transaction.
+    expect(declaredDependencies(QuestConversionLifecycleService)).toEqual([
+      { index: 0, param: getConnectionToken() },
+    ]);
+    expect(
+      Reflect.getMetadata(
+        OPTIONAL_DEPS_METADATA,
+        QuestConversionLifecycleService,
+      ) ?? [],
+    ).not.toContain(1);
+  });
+});
+
+describe('QuestTaskEngineModule referral earnings wiring (#6403 Part 9c, PR B)', () => {
+  const models = [Quest, User, QuestTaskProgress].map(({ name }) =>
+    getModelToken(name),
+  );
+
+  it('provides the Mongo referral earnings adapter over the Quest, User and QuestTaskProgress models', () => {
+    const providers: unknown[] = Reflect.getMetadata(
+      MODULE_METADATA.PROVIDERS,
+      QuestTaskEngineModule,
+    );
+    expect(providers).toContainEqual({
+      provide: QuestReferralEarningsPort,
+      useClass: MongoQuestReferralEarningsAdapter,
+    });
+    expect(declaredDependencies(MongoQuestReferralEarningsAdapter)).toEqual(
+      models.map((param, index) => ({ index, param })),
+    );
+    const imports: Array<{ providers?: Array<{ provide?: unknown }> }> =
+      Reflect.getMetadata(MODULE_METADATA.IMPORTS, QuestTaskEngineModule);
+    const registered = imports.flatMap((entry) =>
+      (entry?.providers ?? []).map((provider) => provider?.provide),
+    );
+    expect(registered).toEqual(expect.arrayContaining(models));
+  });
+
+  it('requires the referral earnings port in the service, and no model', () => {
+    const params: unknown[] = Reflect.getMetadata(
+      'design:paramtypes',
+      QuestReferralEarningsService,
+    );
+    expect(params[0]).toBe(QuestReferralEarningsPort);
+    expect(params).toHaveLength(2);
+    expect(declaredDependencies(QuestReferralEarningsService)).toEqual([
+      { index: 1, param: REFERRAL_V2_START_LINE_PROVIDER },
+    ]);
+    expect(
+      Reflect.getMetadata(
+        OPTIONAL_DEPS_METADATA,
+        QuestReferralEarningsService,
+      ) ?? [],
+    ).toEqual([1]);
+  });
+
+  it('hands the service the adapter, each model in its own slot', async () => {
+    const [quest, user, progress] = models.map((token) => ({ token }));
+    const moduleRef = await Test.createTestingModule({
+      providers: [
+        QUEST_REFERRAL_EARNINGS_PORT_PROVIDER,
+        QuestReferralEarningsService,
+        { provide: models[0], useValue: quest },
+        { provide: models[1], useValue: user },
+        { provide: models[2], useValue: progress },
+      ],
+    }).compile();
+
+    const port = moduleRef.get(QuestReferralEarningsPort);
+    expect(port).toBeInstanceOf(MongoQuestReferralEarningsAdapter);
+    expect(port).toMatchObject({
+      questModel: quest,
+      userModel: user,
+      progressModel: progress,
+    });
+    expect(
+      (
+        moduleRef.get(QuestReferralEarningsService) as unknown as {
+          store: unknown;
+        }
+      ).store,
+    ).toBe(port);
+    await moduleRef.close();
+  });
+});
+
+describe('QuestTaskEngineModule referral programme wiring (#6403 Part 9d, PR B)', () => {
+  const programmeModel = getModelToken(ReferralProgramme.name);
+  const readers = [
+    REFERRAL_FRIEND_JOINED_NOTIFY,
+    REFERRAL_WINDOW_DAYS_PROVIDER,
+    REFERRAL_BONUS_SWITCH_PROVIDER,
+    REFERRAL_V2_START_LINE_PROVIDER,
+  ];
+  const providers = (): Array<{ provide?: unknown; inject?: unknown[] }> =>
+    Reflect.getMetadata(MODULE_METADATA.PROVIDERS, QuestTaskEngineModule);
+
+  it('injects the programme port, and no model, into the four programme readers', () => {
+    const injects = readers.map(
+      (token) => providers().find((entry) => entry?.provide === token)?.inject,
+    );
+    expect(injects).toEqual([
+      [NotificationService, QuestReferralProgrammePort],
+      [QuestReferralProgrammePort],
+      [QuestReferralProgrammePort],
+      [QuestReferralProgrammePort],
+    ]);
+    expect(
+      providers().filter((entry) => entry?.inject?.includes(programmeModel)),
+    ).toEqual([]);
+  });
+
+  it('provides the Mongo programme adapter over the registered ReferralProgramme model', () => {
+    expect(providers()).toContainEqual({
+      provide: QuestReferralProgrammePort,
+      useClass: MongoQuestReferralProgrammeAdapter,
+    });
+    expect(declaredDependencies(MongoQuestReferralProgrammeAdapter)).toEqual([
+      { index: 0, param: programmeModel },
+    ]);
+    const imports: Array<{ providers?: Array<{ provide?: unknown }> }> =
+      Reflect.getMetadata(MODULE_METADATA.IMPORTS, QuestTaskEngineModule);
+    const registered = imports.flatMap((entry) =>
+      (entry?.providers ?? []).map((provider) => provider?.provide),
+    );
+    expect(registered).toContain(programmeModel);
+  });
+
+  it('hands the adapter the model in its slot', async () => {
+    const model = { token: programmeModel };
+    const moduleRef = await Test.createTestingModule({
+      providers: [
+        QUEST_REFERRAL_PROGRAMME_PORT_PROVIDER,
+        { provide: programmeModel, useValue: model },
+      ],
+    }).compile();
+
+    const port = moduleRef.get(QuestReferralProgrammePort);
+    expect(port).toBeInstanceOf(MongoQuestReferralProgrammeAdapter);
+    expect(port).toMatchObject({ programmeModel: model });
+    await moduleRef.close();
+  });
+});
+
+/*
+ * The four programme readers as the module declares them, over the real
+ * adapter on the in-memory programme store (#6403 Part 9d, PR B). The Part 9d
+ * recordings pin the same answers on real MongoDB.
+ */
+describe('QuestTaskEngineModule programme readers over the in-memory store (#6403 Part 9d, PR B)', () => {
+  type Reader = () => Promise<unknown>;
+  const clean = fakeQuestReferralProgrammeStore();
+  const broken = fakeQuestReferralProgrammeStore(true);
+  const LINE = new Date('2026-10-01T03:00:00.000Z');
+  const record = {
+    _id: new Types.ObjectId('000000000000000000000030'),
+    singleton_key: 'referral-programme',
+    friend_purchase_window_days: 30,
+    referral_bonus_enabled: true,
+    referral_bonus_paused: false,
+    referral_v2_started_at: LINE,
+  };
+
+  afterAll(async () => {
+    await clean.close();
+    await broken.close();
+  });
+  beforeEach(() => clean.reset());
+
+  const factory = (token: symbol) =>
+    (
+      Reflect.getMetadata(
+        MODULE_METADATA.PROVIDERS,
+        QuestTaskEngineModule,
+      ) as Array<{
+        provide?: unknown;
+        useFactory?: (...deps: unknown[]) => unknown;
+      }>
+    ).find((entry) => entry?.provide === token)!.useFactory!;
+
+  function readers(store: typeof clean) {
+    const port = new MongoQuestReferralProgrammeAdapter(store.model);
+    const dispatched: Array<{ vars?: unknown }> = [];
+    const hook = factory(REFERRAL_FRIEND_JOINED_NOTIFY)(
+      {
+        dispatch: async (input: { vars?: unknown }) => {
+          dispatched.push(input);
+          return 'sent';
+        },
+      },
+      port,
+    ) as (input: {
+      userId: string;
+      idempotencyKey: string;
+      friendBonusEligible: boolean | null;
+    }) => Promise<unknown>;
+    return {
+      notifyVars: async () => {
+        await hook({
+          userId: 'inviter-1',
+          idempotencyKey: 'friend-joined:1',
+          friendBonusEligible: true,
+        });
+        return dispatched[dispatched.length - 1]?.vars;
+      },
+      window: factory(REFERRAL_WINDOW_DAYS_PROVIDER)(port) as Reader,
+      bonusSwitch: factory(REFERRAL_BONUS_SWITCH_PROVIDER)(port) as Reader,
+      startLine: factory(REFERRAL_V2_START_LINE_PROVIDER)(port) as Reader,
+    };
+  }
+
+  it('answers the stored record', async () => {
+    await clean.seed([record]);
+    const read = readers(clean);
+
+    expect(await read.notifyVars()).toEqual({ inviterReward: 'cash' });
+    expect(await read.window()).toBe(30);
+    expect(await read.bonusSwitch()).toBe(true);
+    expect(await read.startLine()).toEqual(LINE);
+  });
+
+  it('promises nothing for a programme on hold', async () => {
+    await clean.seed([{ ...record, referral_bonus_paused: true }]);
+
+    expect(await readers(clean).notifyVars()).toEqual({});
+  });
+
+  it('answers the fallbacks for an empty store', async () => {
+    const read = readers(clean);
+
+    expect(await read.notifyVars()).toEqual({ inviterReward: 'cash' });
+    expect(await read.window()).toBe(90);
+    expect(await read.bonusSwitch()).toBe(false);
+    expect(await read.startLine()).toBeNull();
+  });
+
+  it('rejects a refused read with the store error, and the hook sends the message that promises nothing', async () => {
+    const read = readers(broken);
+
+    expect(await read.notifyVars()).toEqual({});
+    await expect(read.window()).rejects.toMatchObject({ code: 2 });
+    await expect(read.bonusSwitch()).rejects.toMatchObject({ code: 2 });
+    await expect(read.startLine()).rejects.toMatchObject({ code: 2 });
+  });
+
+  it('reads the store again on each call of each reader', async () => {
+    await clean.seed([record]);
+    const read = readers(clean);
+    const findOne = jest.spyOn(clean.model.collection, 'findOne');
+    const calls: Array<[string, () => Promise<unknown>]> = [
+      ['notify', read.notifyVars],
+      ['window', read.window],
+      ['switch', read.bonusSwitch],
+      ['start line', read.startLine],
+    ];
+    const counts: Record<string, number> = {};
+    for (const [label, call] of calls) {
+      const before = findOne.mock.calls.length;
+      await call();
+      await call();
+      counts[label] = findOne.mock.calls.length - before;
+    }
+
+    expect(counts).toEqual({
+      notify: 2,
+      window: 2,
+      switch: 2,
+      'start line': 2,
+    });
   });
 });

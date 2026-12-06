@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { MongooseModule, getModelToken } from '@nestjs/mongoose';
 import mongoose, { Types, type Connection } from 'mongoose';
 
+import { ADMIN_ACTIVITY_PORT_PROVIDER } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -584,6 +585,7 @@ function attachClosureHandlers(
   providers: [
     UserService,
     AdminActivityService,
+    ADMIN_ACTIVITY_PORT_PROVIDER,
     analyticsProvider,
     ...sharedProviders,
   ],
@@ -609,6 +611,7 @@ class UserP7bRoutesRecordedModule {
   providers: [
     UserService,
     AdminActivityService,
+    ADMIN_ACTIVITY_PORT_PROVIDER,
     analyticsProvider,
     ...sharedProviders,
   ],
@@ -629,7 +632,12 @@ class UserP7bRoutesWithoutOptionalModule {
     ]),
   ],
   controllers: [UserController],
-  providers: [UserService, AdminActivityService, ...sharedProviders],
+  providers: [
+    UserService,
+    AdminActivityService,
+    ADMIN_ACTIVITY_PORT_PROVIDER,
+    ...sharedProviders,
+  ],
 })
 class UserP7bRoutesWithoutClaimModule {
   constructor(private readonly userService: UserService) {
@@ -690,6 +698,11 @@ const MEMBER_PENDING_DECOY = memberId(40);
 const MEMBER_STORED_NULL_REQUEST = memberId(41);
 /** Pending closure whose row has no `anonymized_at` key. */
 const MEMBER_PENDING_NO_ANONYMIZED_KEY = memberId(42);
+/**
+ * #6399 Part 8b, PR A: links two accounts in the reverse of their stored
+ * order, so the answer shows whether it follows the store or the links.
+ */
+const MEMBER_REVERSED_LINKS = memberId(43);
 const MEMBER_OTHER = memberId(90);
 const MISSING_MEMBER = memberId(99);
 
@@ -2089,6 +2102,30 @@ describeLocalMongo(
         name: '808-my-mycashback-throws-500-when-bearer-is-not-an-id',
         req: get('/user/balance/me/mycashback'),
         as: asMember('not-an-id'),
+      },
+      {
+        // #6399 Part 8b, PR A. The links name MCB_3 before MCB_2; the store
+        // holds MCB_2 first. The answer lists the rows in the order the read
+        // returns them, and each currency's total keeps the other fields of
+        // the last row's entry, so `sumBalance.THB.currency` is MCB_3's "".
+        // `uniq_user_mycashback_linked_id` lets one member hold an account,
+        // so MEMBER_TWO_LINKS gives its links up for this step.
+        name: '809-my-mycashback-reversed-links-answer-in-store-order',
+        req: get('/user/balance/me/mycashback'),
+        as: asMember(MEMBER_REVERSED_LINKS),
+        edit: (w) => ({
+          ...w,
+          users: [
+            ...w.users.map((u) =>
+              u._id === MEMBER_TWO_LINKS
+                ? { ...u, mycashback_linked_ids: [] }
+                : u,
+            ),
+            member(MEMBER_REVERSED_LINKS, 43, {
+              mycashback_linked_ids: [MCB_3, MCB_2],
+            }),
+          ],
+        }),
       },
 
       // -------------------------------------------------------------------

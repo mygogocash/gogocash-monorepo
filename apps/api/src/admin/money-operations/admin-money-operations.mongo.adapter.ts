@@ -1,0 +1,362 @@
+import { Injectable, type Provider } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import type { Model } from 'mongoose';
+
+import { ORDER_NUMBER_KEY_FIELDS } from 'src/admin/rewards/compensation-order';
+import { MissionOrder } from 'src/offer/schemas/missing-order.schema';
+import { Conversion } from 'src/withdraw/schemas/conversion.schema';
+
+import {
+  AdminMoneyOperationsPort,
+  type MoneyOperationClaimRow,
+  type MoneyOperationConversionRow,
+  type MoneyOperationOutcome,
+  type MoneyOperationPage,
+  type MoneyOperationPreviewRow,
+  type MoneyOperationRunRow,
+  type NewMoneyOperationPreview,
+  type NewMoneyOperationRun,
+} from './admin-money-operations.port';
+import {
+  AdminMoneyOperation,
+  AdminMoneyOperationPreview,
+} from './schemas/admin-money-operation.schema';
+
+const QUARANTINED = 'quarantined';
+
+/** Main's `listHeldConversions` projection. */
+const HELD_FIELDS = {
+  conversion_id: 1,
+  offer_id: 1,
+  offer_name: 1,
+  user_id: 1,
+  aff_sub1: 1,
+  payout: 1,
+  // #3484 S2b (S2a r2 L12): the status word and the sale amount were missing,
+  // so every row read `not_quarantined` and "No longer held".
+  conversion_status: 1,
+  sale_amount: 1,
+  currency: 1,
+  market: 1,
+  flag_reason: 1,
+  ingest_fx_pending: 1,
+  createdAt: 1,
+  datetime_conversion: 1,
+  hold_release: 1,
+  // #5218: the Keep record, which `kept` reads first.
+  hold_keep: 1,
+  raw: 1,
+  // #5185: the first link is judged by the order's network and merchant.
+  merchant_id: 1,
+  source: 1,
+};
+
+/** Main's `readClaimIndex` projection. */
+const CLAIM_FIELDS =
+  '_id user_id order_id orderId status offer_snapshot createdAt';
+
+/** Main's `listUnclaimedConversions` projection. */
+const UNCLAIMED_FIELDS = [
+  ...new Set([
+    'conversion_id',
+    'source',
+    'offer_id',
+    'offer_name',
+    'market',
+    'payout',
+    'sale_amount',
+    'currency',
+    'datetime_conversion',
+    'ingest_fx_pending',
+    'createdAt',
+    'raw.original_conversion_status',
+    ...ORDER_NUMBER_KEY_FIELDS,
+  ]),
+].join(' ');
+
+/**
+ * Main's own duplicate test (`isDuplicateKeyError` in
+ * `admin-money-operations.service.ts`): exactly code 11000.
+ */
+function isDuplicateKeyError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    (error as { code?: unknown }).code === 11000
+  );
+}
+
+/**
+ * #6405 Part 3: `AdminMoneyOperationsPort` on MongoDB, the only file that
+ * holds the run journal and preview models. Each method sends the call
+ * `AdminMoneyOperationsService` sent on main, with the same filter, update
+ * and read mode. Part 4b adds the conversion and missing-order claim reads.
+ */
+@Injectable()
+export class MongoAdminMoneyOperationsAdapter extends AdminMoneyOperationsPort {
+  constructor(
+    @InjectModel(AdminMoneyOperation.name)
+    private readonly operationModel: Model<AdminMoneyOperation>,
+    @InjectModel(AdminMoneyOperationPreview.name)
+    private readonly previewModel: Model<AdminMoneyOperationPreview>,
+    /** #6405 Part 4b: the conversion and claim reads. */
+    @InjectModel(Conversion.name)
+    private readonly conversionModel: Model<Conversion>,
+    @InjectModel(MissionOrder.name)
+    private readonly claimModel: Model<MissionOrder>,
+  ) {
+    super();
+  }
+
+  /** Main: `ensureIndexReady`. */
+  async ensureIndexes(): Promise<void> {
+    await Promise.all([
+      this.operationModel.createIndexes(),
+      this.previewModel.createIndexes(),
+    ]);
+  }
+
+  /** Main: `savePreview`. */
+  async insertPreview(row: NewMoneyOperationPreview): Promise<void> {
+    await this.previewModel.create({
+      token: row.token,
+      kind: row.kind,
+      actor_id: row.actor_id,
+      params_key: row.params_key,
+      state_hash: row.state_hash,
+      summary: row.summary,
+      expires_at: row.expires_at,
+    });
+  }
+
+  /** Main: `requirePreview`. */
+  async findPreview(token: string): Promise<MoneyOperationPreviewRow | null> {
+    return (await this.previewModel
+      .findOne({ token } as never)
+      .lean()
+      .exec()) as unknown as MoneyOperationPreviewRow | null;
+  }
+
+  /** Main: `runApply` (the replay lookup and the raced re-read) and `replay`. */
+  async findRun(idempotencyKey: string): Promise<MoneyOperationRunRow | null> {
+    return (await this.operationModel
+      .findOne({ idempotency_key: idempotencyKey } as never)
+      .lean()
+      .exec()) as unknown as MoneyOperationRunRow | null;
+  }
+
+  /** Main: `abandonStaleLock`. */
+  async findRunningRun(lockKey: string): Promise<MoneyOperationRunRow | null> {
+    return (await this.operationModel
+      .findOne({ lock_key: lockKey, status: 'running' } as never)
+      .lean()
+      .exec()) as unknown as MoneyOperationRunRow | null;
+  }
+
+  /** Main: `runApply`, the create and its duplicate catch. */
+  async startRun(row: NewMoneyOperationRun): Promise<'started' | 'duplicate'> {
+    try {
+      await this.operationModel.create({
+        idempotency_key: row.idempotency_key,
+        operation: row.operation,
+        lock_key: row.lock_key,
+        status: 'running',
+        actor_id: row.actor_id,
+        actor_label: row.actor_label,
+        reason: row.reason,
+        params_key: row.params_key,
+        preview_token: row.preview_token,
+        started_at: row.started_at,
+      });
+      return 'started';
+    } catch (error) {
+      if (!isDuplicateKeyError(error)) throw error;
+      return 'duplicate';
+    }
+  }
+
+  /** Main: `rereadInvolveIds`. */
+  async pushRunProgress(
+    idempotencyKey: string,
+    entry: Record<string, unknown>,
+  ): Promise<void> {
+    await this.operationModel
+      .updateOne({ idempotency_key: idempotencyKey } as never, {
+        $push: { progress: entry },
+      })
+      .exec();
+  }
+
+  /** Main: `finishRun`, the first update. */
+  async finishRun(
+    idempotencyKey: string,
+    outcome: MoneyOperationOutcome,
+  ): Promise<'finished' | 'not_running'> {
+    const finished = await this.operationModel
+      .updateOne(
+        { idempotency_key: idempotencyKey, status: 'running' } as never,
+        { $set: outcome },
+      )
+      .exec();
+    return finished.matchedCount !== 0 ? 'finished' : 'not_running';
+  }
+
+  /** Main: `finishRun`, the second update. */
+  async recordLateOutcome(
+    idempotencyKey: string,
+    outcome: MoneyOperationOutcome,
+  ): Promise<void> {
+    await this.operationModel
+      .updateOne(
+        { idempotency_key: idempotencyKey, status: 'abandoned' } as never,
+        { $set: { late_outcome: outcome } },
+      )
+      .exec();
+  }
+
+  /** Main: `abandonStaleRuns`. */
+  async abandonStaleRun(
+    idempotencyKey: string,
+    startedBefore: Date,
+    now: Date,
+  ): Promise<void> {
+    await this.operationModel
+      .updateMany(
+        {
+          idempotency_key: idempotencyKey,
+          status: 'running',
+          started_at: { $lt: startedBefore },
+        } as never,
+        {
+          $set: {
+            status: 'abandoned',
+            finished_at: now,
+            error: 'lock expired',
+          },
+        },
+      )
+      .exec();
+  }
+
+  // ---------------------------------------------------------------------------
+  // #6405 Part 4b: the conversion and missing-order claim reads
+  // ---------------------------------------------------------------------------
+
+  /** Main: `listHeldConversions`. */
+  async findHeldConversions(
+    reasons: readonly string[],
+    limit: number,
+  ): Promise<MoneyOperationConversionRow[]> {
+    return (await this.conversionModel
+      .find({
+        conversion_status: QUARANTINED,
+        flag_reason: { $in: [...reasons] },
+      } as never)
+      .select(HELD_FIELDS)
+      .sort({ createdAt: 1 })
+      .limit(limit)
+      .lean()
+      .exec()) as unknown as MoneyOperationConversionRow[];
+  }
+
+  /** Main: `listUnclaimedConversions`, the page and its count. */
+  async findHeldConversionPage(
+    flagReason: string,
+    page: MoneyOperationPage,
+  ): Promise<{ rows: MoneyOperationConversionRow[]; total: number }> {
+    const filter = {
+      conversion_status: QUARANTINED,
+      flag_reason: flagReason,
+    };
+    const [found, total] = await Promise.all([
+      this.conversionModel
+        .find(filter as never)
+        .select(UNCLAIMED_FIELDS)
+        .sort({ createdAt: 1, _id: 1 })
+        .skip(page.skip)
+        .limit(page.limit)
+        .lean()
+        .exec(),
+      this.conversionModel.countDocuments(filter as never).exec(),
+    ]);
+    return {
+      rows: found as unknown as MoneyOperationConversionRow[],
+      total,
+    };
+  }
+
+  /** Main: `readClaimIndex`. */
+  async findOpenClaims(
+    limit: number,
+    maxTimeMs: number,
+  ): Promise<MoneyOperationClaimRow[]> {
+    return (await this.claimModel
+      .find({ status: { $ne: 'rejected' } } as never)
+      .select(CLAIM_FIELDS)
+      .limit(limit)
+      .maxTimeMS(maxTimeMs)
+      .lean()
+      .exec()) as unknown as MoneyOperationClaimRow[];
+  }
+
+  /** Main: `claimFence`. */
+  async findInvolveConversionOrderKeys(
+    conversionId: string,
+  ): Promise<MoneyOperationConversionRow | null> {
+    return (await this.conversionModel
+      .findOne({
+        conversion_id: conversionId,
+        source: { $in: ['involve', null] },
+      } as never)
+      .select(ORDER_NUMBER_KEY_FIELDS.join(' '))
+      .lean()
+      .exec()) as unknown as MoneyOperationConversionRow | null;
+  }
+
+  /** Main: `involveStatusOf`. */
+  async findInvolveConversionStatus(
+    conversionId: number,
+  ): Promise<{ conversion_status?: unknown } | null> {
+    return (await this.conversionModel
+      .findOne(
+        {
+          conversion_id: conversionId,
+          // Involve rows only; legacy Involve rows have no `source`.
+          source: { $in: ['involve', null] },
+        } as never,
+        { conversion_status: 1, _id: 0 },
+      )
+      .lean()
+      .exec()) as { conversion_status?: unknown } | null;
+  }
+
+  /** Main: `cohortStatsForSource`. */
+  async countConversionsMadeBetween(filter: {
+    source: string;
+    from: Date;
+    to: Date;
+    offerId?: number;
+  }): Promise<number> {
+    const match: Record<string, unknown> = {
+      source: filter.source,
+      datetime_conversion: { $gte: filter.from, $lte: filter.to },
+    };
+    if (filter.offerId !== undefined) match.offer_id = filter.offerId;
+    return this.conversionModel.countDocuments(match).exec();
+  }
+
+  /** Main: `loadConversion`. */
+  async findConversion(
+    conversionId: string,
+  ): Promise<MoneyOperationConversionRow | null> {
+    return (await this.conversionModel
+      .findOne({ conversion_id: conversionId } as never)
+      .lean()
+      .exec()) as unknown as MoneyOperationConversionRow | null;
+  }
+}
+
+export const ADMIN_MONEY_OPERATIONS_PORT_PROVIDER: Provider = {
+  provide: AdminMoneyOperationsPort,
+  useClass: MongoAdminMoneyOperationsAdapter,
+};

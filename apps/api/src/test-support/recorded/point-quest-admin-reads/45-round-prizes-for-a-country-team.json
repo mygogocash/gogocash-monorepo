@@ -1,0 +1,70 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/point/get-quest-all/2026-11-01/2026-11-30"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "579",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"243-aAp/eOWFZa43aD+ZamRJugWXb18\"",
+      "x-powered-by": "Express"
+    },
+    "body": [
+      {
+        "_id": "64030c000000000000000633",
+        "conversion_id": 7133,
+        "user_id": "64030c000000000000000203",
+        "offer_name": "reward_conversion_quest",
+        "adv_sub2": "Reward Quest 2026-11-01 - 2026-11-30",
+        "conversion_status": "approved",
+        "currency": "THB",
+        "payout": 500,
+        "createdAt": "2026-12-01T01:00:00.000Z"
+      },
+      {
+        "_id": "64030c000000000000000631",
+        "conversion_id": 7131,
+        "user_id": "64030c000000000000000201",
+        "offer_name": "reward_conversion_quest",
+        "adv_sub2": "Reward Quest 2026-11-01 - 2026-11-30",
+        "conversion_status": "approved",
+        "currency": "THB",
+        "payout": 500,
+        "market": "TH",
+        "createdAt": "2026-12-01T03:00:00.000Z"
+      }
+    ]
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "offer_name": "reward_conversion_quest",
+          "adv_sub2": "Reward Quest 2026-11-01 - 2026-11-30",
+          "market": {
+            "$in": [
+              "TH",
+              null
+            ]
+          }
+        },
+        "limit": null,
+        "sort": [
+          [
+            "createdAt",
+            1
+          ]
+        ],
+        "projection": null
+      }
+    ],
+    "rows": {},
+    "QuestProvisionalScoreReadService": [],
+    "warnings": [],
+    "errors": []
+  }
+}

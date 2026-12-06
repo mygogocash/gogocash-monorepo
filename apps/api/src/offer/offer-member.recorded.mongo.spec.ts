@@ -23,6 +23,8 @@ import { LandingRailMarketIndexReporter } from './landing-rail-market-index.repo
 import { OfferModule } from './offer.module';
 import { OfferService } from './offer.service';
 import { SpecificPageBannerMarketIndexReporter } from './specific-page-banner-market-index.reporter';
+import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
+import { MemberGuardAccountsModule } from 'src/auth/member-guard-accounts.module';
 
 /**
  * #6463 Part 2: member offers, favorites, missing orders and public coupons,
@@ -299,7 +301,11 @@ describeLocalMongo(
       throw new Error('recorded app is not started');
     };
     const started = useRecordedApp('offer-member-public', baseMongoUri!, {
-      modules: [OfferMemberRecordedModule],
+      modules: [
+        AdminGuardAccountsModule,
+        MemberGuardAccountsModule,
+        OfferMemberRecordedModule,
+      ],
       guards: [],
       user: {},
       mongo: { monitorCommands: true },
@@ -389,7 +395,11 @@ describeLocalMongo(
       throw new Error('recorded app is not started');
     };
     const started = useRecordedApp('offer-member', baseMongoUri!, {
-      modules: [OfferMemberRecordedModule],
+      modules: [
+        AdminGuardAccountsModule,
+        MemberGuardAccountsModule,
+        OfferMemberRecordedModule,
+      ],
       guards: [FirebaseAuthGuard, TermsAcceptanceGuard],
       user: caller,
       mongo: { monitorCommands: true },

@@ -14,6 +14,7 @@ import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 
+import { MemberGuardAccountsModule } from 'src/auth/member-guard-accounts.module';
 import { LegalDocumentService } from 'src/legal-documents/legal-document.service';
 import { PdpaModule } from 'src/pdpa/pdpa.module';
 import { UserModule } from 'src/user/user.module';
@@ -100,7 +101,11 @@ describe('PlayIntegrityModule wiring', () => {
 
   async function compile(imports: unknown[], controllers: unknown[] = []) {
     return Test.createTestingModule({
-      imports: [GlobalLegalDocumentStandIn, ...imports] as never[],
+      imports: [
+        GlobalLegalDocumentStandIn,
+        MemberGuardAccountsModule,
+        ...imports,
+      ] as never[],
       controllers: controllers as never[],
     })
       .overrideProvider(getModelToken(PlayIntegrityChallenge.name))

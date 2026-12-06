@@ -27,6 +27,8 @@ import { Membership } from '../membership/schemas/membership.schema';
 import { RolesGuard } from '../roles.guard';
 import { AdminRegion } from '../scope/admin-region.schema';
 import { AdminScopeService } from '../scope/admin-scope.service';
+import { ADMIN_SCOPE_PORT_PROVIDER } from '../scope/admin-scope.mongo.adapter';
+import { MongoAdminGuardAccountsAdapter } from '../user-admin/admin-guard-accounts.mongo.adapter';
 import { UserAdmin } from '../user-admin/schemas/user-admin.schema';
 import { AdminGoGoPassController } from './admin-gogopass.controller';
 import { ADMIN_GOGOPASS_PORT_PROVIDER } from './admin-gogopass.mongo.adapter';
@@ -101,7 +103,7 @@ async function makeApp(models: GoGoPassModels) {
   const realGuard = new AuthAdminGuard(
     {} as JwtService,
     new Reflector(),
-    {} as Connection,
+    new MongoAdminGuardAccountsAdapter({} as Connection),
   );
   const moduleRef = await Test.createTestingModule({
     controllers: [AdminGoGoPassController],
@@ -111,6 +113,7 @@ async function makeApp(models: GoGoPassModels) {
       AdminGoGoPassService,
       ADMIN_GOGOPASS_PORT_PROVIDER,
       AdminScopeService,
+      ADMIN_SCOPE_PORT_PROVIDER,
       { provide: getModelToken(Membership.name), useValue: models.memberships },
       { provide: getModelToken(User.name), useValue: models.users },
       {

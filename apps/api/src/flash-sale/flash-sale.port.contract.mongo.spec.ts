@@ -1,6 +1,7 @@
 import { Types, type Connection, type Model } from 'mongoose';
 import mongoose from 'mongoose';
 
+import { MongoAdminActivityAdapter } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -327,7 +328,9 @@ describeLocalMongo('MongoFlashSaleAdapter on a real MongoDB (#6396)', () => {
         is_global: true,
         countries_iso: ['VN'],
       } as never);
-      activity = new AdminActivityService(activityModel);
+      activity = new AdminActivityService(
+        new MongoAdminActivityAdapter(activityModel),
+      );
       service = new FlashSaleAdminService(
         adapter(),
         new MongoTransactionAdapter(connection),

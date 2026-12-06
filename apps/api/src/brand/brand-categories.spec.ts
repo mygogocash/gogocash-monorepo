@@ -7,6 +7,11 @@ import { ADMIN_V2_UNKNOWN_CATEGORY_MESSAGE } from '@gogocash/contracts';
 
 import { BrandService } from './brand.service';
 import { BrandCategoryResolver } from './brand-category-resolver';
+import { MongoBrandCategoryListAdapter } from './brand-category-list.mongo.adapter';
+import { MongoBrandReadAdapter } from './brand-read.mongo.adapter';
+import { MongoBrandWriteAdapter } from './brand-write.mongo.adapter';
+import { MongoBrandRoutesAdapter } from './brand-routes.mongo.adapter';
+import { openTransactionSession } from './testing/open-transaction-session';
 
 /*
  * #4365 (BE-26): Create brand takes categories from the category list
@@ -80,7 +85,7 @@ function harness(
   const offerModel = { updateMany: jest.fn() };
   // The durable media write: uploads the files, then runs `commit` in its
   // transaction with the stored assets.
-  const session = { id: 'media-write-session' };
+  const session = openTransactionSession({ id: 'media-write-session' });
   const policyMediaWrite = {
     execute: jest.fn(
       async (input: {
@@ -117,7 +122,24 @@ function harness(
     // No provider: the service's own resolver has no category model.
     options.categories === null
       ? undefined
-      : new BrandCategoryResolver(categoryModel as never),
+      : new BrandCategoryResolver(
+          new MongoBrandCategoryListAdapter(categoryModel as never),
+        ),
+    // #6464 Part 4: the guards read through the port, over the same models.
+    new MongoBrandReadAdapter(
+      brandModel as never,
+      offerModel as never,
+      unused, // FeeRate
+      unused, // BrandRoute
+    ),
+    // #6464 Part 5: the brand create and media writes, over the same model.
+    new MongoBrandWriteAdapter(brandModel as never),
+    // #6464 Part 8: the route write path, over the same models.
+    new MongoBrandRoutesAdapter(
+      unused, // BrandRoute
+      brandModel as never,
+      offerModel as never,
+    ),
   );
   return {
     service,

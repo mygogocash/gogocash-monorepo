@@ -9,6 +9,8 @@ import { APP_INTERCEPTOR } from '@nestjs/core';
 import { Types, type Connection } from 'mongoose';
 import { map } from 'rxjs/operators';
 
+import request from 'supertest';
+
 import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { CountriesService } from 'src/countries/countries.service';
@@ -18,6 +20,10 @@ import {
   CATEGORY_INTEGRITY_STATE_KEY,
 } from 'src/policy/policy-integrity-fence.service';
 import { CategoryIntegrityService } from 'src/policy/category-integrity.service';
+import { PolicyMediaWriteService } from 'src/policy/policy-media-write.service';
+import { StoredMediaService } from 'src/media/stored-media.service';
+import type { TransactionPort } from 'src/data-access/transaction.port';
+import type { PolicyMediaWritePort } from 'src/policy/policy-media-write.port';
 import { createFailingView } from 'src/test-support/mongo-port-contract';
 import { optionalLocalMongoUri } from 'src/test-support/local-mongo-uri';
 import { changedRowsIn } from 'src/test-support/recorded-rows';
@@ -27,8 +33,17 @@ import {
 } from 'src/test-support/recorded-response';
 
 import { BrandCountriesService } from './brand-countries.service';
+import { BrandReadPort } from './brand-read.port';
 import { BrandModule } from './brand.module';
 import { brandCountryCommands } from './testing/recorded-brand-country-commands';
+import {
+  BRAND_MEDIA_ORIGIN,
+  brandMediaCalls,
+  brandMediaCommands,
+  brandMediaForm,
+  brandMediaStandIn,
+  pinnedUuids,
+} from './testing/recorded-brand-media';
 import {
   A,
   B,
@@ -37,9 +52,11 @@ import {
   hex,
   reseedBrandRecordings,
 } from './testing/recorded-brand-rows';
+import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
+import { MemberGuardAccountsModule } from 'src/auth/member-guard-accounts.module';
 
 /**
- * #6464 Parts 1a, 1b and 3, one replay of recorded/brand/.
+ * #6464 Parts 1a, 1b, 3 and 5, one replay of recorded/brand/.
  * RolesGuard runs. AuthAdminGuard is replaced: a signed admin token is a JWT,
  * and the secret scan refuses one in a recording.
  * An upsert reply lists fields in an order that changes between processes.
@@ -757,14 +774,33 @@ describeLocalMongo(
       scope: hqScope,
     };
     const commands = brandCountryCommands(() => connection());
+    // #6464 Part 5: the media write's commands, rows and image store calls,
+    // recorded only in its own steps (undefined elsewhere, so the earlier
+    // recordings keep their bytes).
+    let recordMediaWrite = false;
+    const mediaCommands = brandMediaCommands(() => connection());
+    const mediaRows = Object.fromEntries(
+      [
+        'policy_media_write_commands',
+        'policy_media_asset_registry',
+        'policy_media_cleanup',
+        'policy_integrity_states',
+      ].map((name) => [name, changedRowsIn(() => connection(), name)]),
+    );
     const started = useRecordedApp('brand', baseMongoUri!, {
-      modules: [BrandRecordedModule],
+      modules: [
+        AdminGuardAccountsModule,
+        MemberGuardAccountsModule,
+        BrandRecordedModule,
+      ],
       guards: [AuthAdminGuard],
       get user() {
         return recordCountryCommands ? countryCaller : caller;
       },
       mongo: { monitorCommands: true },
       bootstrapWork: [[CountriesService.prototype, 'seedCompiledCountries']],
+      // No step before Part 5's reaches the image store.
+      providers: [[StoredMediaService, brandMediaStandIn]],
       env: { BRAND_AFFILIATE_INDEXES_READY: 'true' },
       effects: {
         countryCommands: {
@@ -782,6 +818,32 @@ describeLocalMongo(
           () => connection(),
           'admin_activity_events',
         ),
+        mediaWrite: {
+          begin: async () => {
+            if (!recordMediaWrite) return;
+            for (const source of Object.values(mediaRows)) {
+              await source.begin();
+            }
+            brandMediaCalls.source.begin();
+            mediaCommands.begin();
+          },
+          end: async () => {
+            if (!recordMediaWrite) return undefined;
+            const sent = mediaCommands.end();
+            const rows: Record<string, unknown> = {};
+            for (const [name, source] of Object.entries(mediaRows)) {
+              rows[name] = await source.end();
+            }
+            // A store error names the database, which is new on every run.
+            return JSON.parse(
+              JSON.stringify({
+                commands: sent,
+                media: brandMediaCalls.source.end(),
+                rows,
+              }).replace(/recorded_brand_\d+_\d+\./g, '<recorded database>.'),
+            ) as unknown;
+          },
+        },
       },
     });
     connection = started.connection;
@@ -1115,6 +1177,392 @@ describeLocalMongo(
       ] as const)('%s', async (name, _id, update) => {
         await playCountryRace(name, hex(_id), true, () =>
           connection().collection('brands').updateOne({ _id }, update),
+        );
+      });
+    });
+
+    describe('brand create and media writes (#6464 Part 5)', () => {
+      // Every write here runs in the enforced world (the ready v2 marker),
+      // except step 246, which takes the marker away first. The media write
+      // checks readiness through a cache the frozen clock never expires, so
+      // each step refreshes it after the marker is stored.
+      const marker = () => connection().collection('policy_integrity_states');
+      const integrity = () => started.nestApp().get(CategoryIntegrityService);
+      type ModelMethod = (...args: unknown[]) => unknown;
+      const brandModel = () =>
+        connection().model('Brand') as unknown as Record<string, ModelMethod>;
+      const uuids = pinnedUuids();
+      const savedEnv = new Map<string, string | undefined>();
+      const RIVAL = new Types.ObjectId('646400000000000000000505');
+
+      beforeAll(async () => {
+        // The production readiness check inventories these exact indexes.
+        for (const name of [
+          'Category',
+          'Offer',
+          'Policy',
+          'PolicyCategorySource',
+          'PolicyIntegrityState',
+          'PolicyLifecycleCommand',
+          'PolicyMediaWriteCommand',
+          'PolicyMediaCleanup',
+          'PolicyMediaAssetRegistry',
+        ]) {
+          const model = connection().model(name);
+          await model.createCollection();
+          await model.createIndexes();
+        }
+        uuids.install();
+        // The brand presentation trusts only the configured media origin.
+        for (const [key, value] of [
+          ['R2_PUBLIC_BASE_URL', BRAND_MEDIA_ORIGIN],
+          ['R2_TRUSTED_EXTRA_ORIGINS', undefined],
+        ] as const) {
+          savedEnv.set(key, process.env[key]);
+          if (value === undefined) delete process.env[key];
+          else process.env[key] = value;
+        }
+      });
+
+      afterAll(() => {
+        uuids.restore();
+        for (const [key, value] of savedEnv) {
+          if (value === undefined) delete process.env[key];
+          else process.env[key] = value;
+        }
+      });
+
+      beforeEach(async () => {
+        for (const name of [
+          'policy_media_write_commands',
+          'policy_media_asset_registry',
+          'policy_media_cleanup',
+        ]) {
+          await connection().collection(name).deleteMany({});
+        }
+        await marker().insertOne({
+          _id: A.absent,
+          key: CATEGORY_INTEGRITY_STATE_KEY,
+          status: 'ready',
+          migration_version: CATEGORY_INTEGRITY_MIGRATION_VERSION,
+          write_epoch: 0,
+        });
+        await integrity().assertReady(true);
+      });
+
+      afterEach(async () => {
+        await marker().deleteOne({ _id: A.absent });
+      });
+
+      async function playMedia(name: string, req: RecordedRequest) {
+        recordMediaWrite = true;
+        try {
+          uuids.reset();
+          await play(name, req);
+        } finally {
+          mediaCommands.end();
+          recordMediaWrite = false;
+        }
+      }
+
+      /** Runs `install`'s spies for one step and takes them away after. */
+      async function withSpies(
+        install: () => Array<{ mockRestore(): void }>,
+        go: () => Promise<void>,
+      ) {
+        const spies = install();
+        try {
+          await go();
+        } finally {
+          for (const spy of spies) spy.mockRestore();
+        }
+      }
+
+      /** A brand that takes `slug` first, through the same connection. */
+      const rivalBrand = (slug: string) => () =>
+        connection().collection('brands').insertOne({
+          _id: RIVAL,
+          brand_name: 'Rival Shop',
+          brand_slug: slug,
+          default_country: 'Thailand',
+          is_global: false,
+          disabled: false,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        });
+
+      /** The next `Brand.create` runs `before` first (after the slug check). */
+      const beforeBrandCreate = (before: () => Promise<unknown>) => () => {
+        const model = brandModel();
+        const original = model.create.bind(model);
+        return [
+          jest
+            .spyOn(model, 'create')
+            .mockImplementationOnce(async (...args: unknown[]) => {
+              await before();
+              return original(...args);
+            }),
+        ];
+      };
+
+      /**
+       * The next brand slug check sends its read and answers "free" whatever
+       * it found: a check that misses a brand stored before the transaction,
+       * so the insert itself meets the unique index.
+       */
+      const slugCheckMisses = () => {
+        const port = started.nestApp().get(BrandReadPort);
+        const original = port.isBrandSlugTaken.bind(port);
+        return [
+          jest
+            .spyOn(port, 'isBrandSlugTaken')
+            .mockImplementationOnce(async (...args) => {
+              await original(...args);
+              return false;
+            }),
+        ];
+      };
+
+      /** The next `Brand.create` writes, then fails inside its transaction. */
+      const failAfterBrandCreate = () => {
+        const model = brandModel();
+        const original = model.create.bind(model);
+        return [
+          jest
+            .spyOn(model, 'create')
+            .mockImplementationOnce(async (...args: unknown[]) => {
+              await original(...args);
+              throw new Error('recorded failure after the brand write');
+            }),
+        ];
+      };
+
+      /**
+       * The next `Brand.findByIdAndUpdate` keeps its query; its send runs
+       * `before` first, or fails after the write (`failAfter`).
+       */
+      const aroundBrandUpdate =
+        (options: { before?: () => Promise<unknown>; failAfter?: boolean }) =>
+        () => {
+          const model = brandModel();
+          const original = model.findByIdAndUpdate.bind(model);
+          return [
+            jest
+              .spyOn(model, 'findByIdAndUpdate')
+              .mockImplementationOnce((...args: unknown[]) => {
+                const query = original(...args) as {
+                  exec: () => Promise<unknown>;
+                };
+                const exec = query.exec.bind(query);
+                query.exec = async () => {
+                  if (options.before) await options.before();
+                  const answer = await exec();
+                  if (options.failAfter) {
+                    throw new Error('recorded failure after the brand write');
+                  }
+                  return answer;
+                };
+                return query;
+              }),
+          ];
+        };
+
+      /**
+       * The media write's commit transaction commits, and its answer is
+       * lost on the way back (the commit's run throws after it resolved),
+       * so the write reads its command and then the committed owner.
+       */
+      const loseCommitAnswer = () => {
+        const service = started
+          .nestApp()
+          .get(PolicyMediaWriteService) as unknown as {
+          commands: PolicyMediaWritePort;
+          transactions: TransactionPort;
+        };
+        let committed = false;
+        let lost = false;
+        const markCommitted = service.commands.markCommitted.bind(
+          service.commands,
+        );
+        const run = service.transactions.run.bind(service.transactions);
+        return [
+          jest
+            .spyOn(service.commands, 'markCommitted')
+            .mockImplementation(async (...args) => {
+              const marked = await markCommitted(...args);
+              committed = Boolean(marked);
+              return marked;
+            }),
+          jest
+            .spyOn(service.transactions, 'run')
+            .mockImplementation(async (fn) => {
+              committed = false;
+              const answer = await run(fn);
+              if (committed && !lost) {
+                lost = true;
+                throw new Error('recorded lost answer after the commit');
+              }
+              return answer;
+            }),
+        ];
+      };
+
+      const createForm = (
+        fields: Record<string, string>,
+        files: string[],
+      ): RecordedRequest =>
+        brandMediaForm(
+          '/brand',
+          fields,
+          files.map((field) => ({ field, name: `${field}.png` })),
+        );
+
+      const mediaForm = (files: string[], key?: string): RecordedRequest =>
+        brandMediaForm(
+          `/brand/${mediaId}/media`,
+          {},
+          files.map((field) => ({ field, name: `${field}.png` })),
+          key ? { 'idempotency-key': key } : {},
+        );
+
+      it('243-create-enforced-commits-in-the-transaction', async () => {
+        await playMedia(
+          '243-create-enforced-commits-in-the-transaction',
+          send('POST', '/brand', {
+            brand_name: 'Enforced Create',
+            shop_slug: 'enforced-shop',
+            default_country: 'Thailand',
+          }),
+        );
+      });
+
+      it('244-create-enforced-rolls-back-after-the-brand-write', async () => {
+        await withSpies(failAfterBrandCreate, () =>
+          playMedia(
+            '244-create-enforced-rolls-back-after-the-brand-write',
+            send('POST', '/brand', { brand_name: 'Rolled Back' }),
+          ),
+        );
+      });
+
+      it('245-create-enforced-slug-race-retries-into-the-slug-check', async () => {
+        await withSpies(beforeBrandCreate(rivalBrand('race-shop')), () =>
+          playMedia(
+            '245-create-enforced-slug-race-retries-into-the-slug-check',
+            send('POST', '/brand', { brand_name: 'Race Shop' }),
+          ),
+        );
+      });
+
+      it('246-create-legacy-duplicate-slug-race', async () => {
+        await marker().deleteOne({ _id: A.absent });
+        await withSpies(beforeBrandCreate(rivalBrand('legacy-race')), () =>
+          playMedia(
+            '246-create-legacy-duplicate-slug-race',
+            send('POST', '/brand', { brand_name: 'Legacy Race' }),
+          ),
+        );
+      });
+
+      it('247-create-with-three-files-commits', async () => {
+        await playMedia(
+          '247-create-with-three-files-commits',
+          createForm(
+            {
+              brand_name: 'Media Create',
+              shop_slug: 'media-create-shop',
+              default_country: 'Thailand',
+            },
+            ['logo', 'logo_circle', 'banner'],
+          ),
+        );
+      });
+
+      it('248-create-with-logo-rolls-back-after-the-brand-write', async () => {
+        await withSpies(failAfterBrandCreate, () =>
+          playMedia(
+            '248-create-with-logo-rolls-back-after-the-brand-write',
+            createForm({ brand_name: 'Media Rolled Back' }, ['logo']),
+          ),
+        );
+      });
+
+      it('249-create-with-logo-slug-race-retries-into-the-slug-check', async () => {
+        await withSpies(beforeBrandCreate(rivalBrand('media-race')), () =>
+          playMedia(
+            '249-create-with-logo-slug-race-retries-into-the-slug-check',
+            createForm({ brand_name: 'Media Race' }, ['logo']),
+          ),
+        );
+      });
+
+      it('250-create-with-logo-lost-commit-answer-reads-the-brand', async () => {
+        await withSpies(loseCommitAnswer, () =>
+          playMedia(
+            '250-create-with-logo-lost-commit-answer-reads-the-brand',
+            createForm({ brand_name: 'Media Lost Answer' }, ['logo']),
+          ),
+        );
+      });
+
+      it('251-media-three-files-commits', async () => {
+        await playMedia(
+          '251-media-three-files-commits',
+          mediaForm(['logo', 'logo_circle', 'banner'], 'recorded-media-251'),
+        );
+      });
+
+      it('252-media-committed-key-replays-the-brand', async () => {
+        // The first save, not recorded; the step is the retry of it.
+        const first = mediaForm(['logo'], 'recorded-media-252');
+        const sent = await request(started.server())
+          .post(first.path)
+          .set(first.headers!)
+          .send(first.body as string);
+        expect(sent.status).toBe(201);
+        await playMedia('252-media-committed-key-replays-the-brand', first);
+      });
+
+      it('253-media-logo-rolls-back-after-the-brand-write', async () => {
+        await withSpies(aroundBrandUpdate({ failAfter: true }), () =>
+          playMedia(
+            '253-media-logo-rolls-back-after-the-brand-write',
+            mediaForm(['logo']),
+          ),
+        );
+      });
+
+      it('254-media-brand-deleted-before-the-commit', async () => {
+        await withSpies(
+          aroundBrandUpdate({
+            before: () =>
+              connection().collection('brands').deleteOne({ _id: B.media }),
+          }),
+          () =>
+            playMedia(
+              '254-media-brand-deleted-before-the-commit',
+              mediaForm(['logo']),
+            ),
+        );
+      });
+
+      it('255-create-enforced-duplicate-key-when-the-check-misses', async () => {
+        await rivalBrand('missed-shop')();
+        await withSpies(slugCheckMisses, () =>
+          playMedia(
+            '255-create-enforced-duplicate-key-when-the-check-misses',
+            send('POST', '/brand', { brand_name: 'Missed Shop' }),
+          ),
+        );
+      });
+
+      it('256-create-with-logo-duplicate-key-when-the-check-misses', async () => {
+        await rivalBrand('missed-media')();
+        await withSpies(slugCheckMisses, () =>
+          playMedia(
+            '256-create-with-logo-duplicate-key-when-the-check-misses',
+            createForm({ brand_name: 'Missed Media' }, ['logo']),
+          ),
         );
       });
     });

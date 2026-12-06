@@ -24,26 +24,18 @@ import { UpdateInvolveDto } from './dto/update-involve.dto';
 import axios from 'axios';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import type { Cache } from 'cache-manager';
-import { InjectModel } from '@nestjs/mongoose';
-import { Offer } from '../offer/schemas/offer.schema';
-import { isValidObjectId, Model, Types } from 'mongoose';
-import type { Collection } from 'mongoose';
-import { Deeplink } from './schemas/deeplink.schema';
+import { isValidObjectId, Types } from 'mongoose';
 import { requireObjectId } from 'src/common/mongo-query';
 import {
   resolveMemberRejectionFields,
   withoutPartnerRejectionNotes,
 } from 'src/common/conversion-rejection-reason';
-import { User } from 'src/user/schemas/user.schema';
 import { ResponseGenerateDeeplink } from './dto/deeplink.dto';
 import {
   assertBrandMintCircuitAllowsAttempt,
   brandMintCircuitShouldHideCatalog,
 } from './brand-mint-circuit';
 import { convertToTHB, convertToUSD } from 'src/utils/helper';
-import { Category } from 'src/offer/schemas/category.schema';
-import { Conversion } from 'src/withdraw/schemas/conversion.schema';
-import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import { resolveMaxCapEnforceFrom } from 'src/withdraw/withdraw-conversion-cap';
 import { resolvePaidOnlyWithdrawFrom } from 'src/common/confirmed-conversion';
 import { memberConversionStatusWord } from 'src/withdraw/member-conversion-status';
@@ -51,8 +43,6 @@ import {
   resolveManualActivationRetentionMs,
   resolveTrackingPeriod,
 } from 'src/offer/tracking-period.util';
-import { InvolveShop } from 'src/involve-xtra/schemas/involve-shop.schema';
-import { STUCK_RESERVATION_GRACE_MS } from 'src/ops-alert/stuck-mint-reservation-alert.service';
 import {
   isAccesstradeTrackingLink,
   isTrustedInvolveTrackingLink,
@@ -62,20 +52,22 @@ import type {
   CatalogueSyncOptions,
   OfferLookupOptions,
 } from 'src/affiliate/affiliate-provider.interface';
-import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
 import {
   assertInvolveCardAllowsCashback,
   assertInvolveWrappedProgrammeAllowsCashback,
   involveProgrammeForbidsCashback,
 } from 'src/offer/cashback-allowed';
 import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
-import {
-  AFFILIATE_MINT_RESERVATION_COLLECTION,
-  AFFILIATE_MINT_RESERVATION_RETENTION_MS,
-  AffiliateMintReservation,
-  type AffiliateMintReservationFailureCode,
-  type AffiliateMintReservationStatus,
+import type {
+  AffiliateMintReservationFailureCode,
+  AffiliateMintReservationStatus,
 } from './schemas/affiliate-mint-reservation.schema';
+import {
+  InvolveMintReservationPort,
+  type MintReservationHolder,
+  type MintReservationIdentity,
+  type MintReservationRow,
+} from './involve-mint-reservation.port';
 import { CategoryIntegrityService } from 'src/policy/category-integrity.service';
 import {
   buildManagedAffiliateSyncUpdate,
@@ -114,10 +106,12 @@ import {
 import {
   flagManualMemberRateAfterPartnerSync,
   type ManualFeeFlagInput,
-  manualFeeFlagPercent,
   mayFlagManualMemberRate,
   PROGRAM_FEE_FLAG_FIELDS,
 } from 'src/offer/program-fee-mode';
+import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
+import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import type { TransactionToken } from 'src/data-access/transaction.port';
 import { AffiliateCataloguePort } from 'src/affiliate/affiliate-catalogue.port';
 import {
   dispatchCatalogueShortListAlert,
@@ -135,9 +129,13 @@ import {
   probeInvolveTrackingHop,
   TRACKING_HOP_PROBE_CONCURRENCY,
 } from './involve-tracking-hop';
-import { offerHopPersistPort } from './involve-tracking-liveness.mongo.adapter';
+import { InvolveTrackingLivenessPort } from './involve-tracking-liveness.port';
 import { persistHopObservationAndMaybeHide } from './involve-tracking-liveness-persist';
 import { relinkMissingInvolveTrackingIdentities } from './involve-tracking-relink-apply';
+import {
+  InvolveCatalogueSyncPort,
+  type ImportedOfferInsert,
+} from './involve-catalogue-sync.port';
 import { isTrackingLivenessProbesEnabled } from './involve-tracking-liveness-gate';
 import { dispatchTrackingHopHiddenAlert } from 'src/ops-alert/tracking-hop-hidden-alert';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
@@ -223,7 +221,8 @@ const AFFILIATE_SOURCE = 'involve';
 // successes. The lease moves with it — the worst bounded sequence at 20s per
 // request approaches the old 60s lease, and a lease that expires mid-sequence
 // reopens the double-mint window it exists to close.
-const MINT_LEASE_MS = 120_000;
+// The lease is MINT_RESERVATION_LEASE_MS, in involve-mint-reservation.port.ts
+// since #6465 Part 8.
 // Exported so the offer-index budget can assert it covers a full paged read.
 // A whole-read deadline smaller than one page's allowance can never be met.
 export const PROVIDER_TIMEOUT_MS = 20_000;
@@ -244,7 +243,6 @@ const INVOLVE_TOKEN_CACHE_TTL_MS = 110 * 60 * 1000;
 const RESERVATION_POLL_MS = 25;
 const RESERVATION_WAIT_MS = PROVIDER_TIMEOUT_MS + 5_000;
 const PROVIDER_RESULT_PERSIST_ATTEMPTS = 3;
-const PROVIDER_REJECTION_RETRY_COOLDOWN_MS = 30_000;
 /**
  * #2153 — recorded as `provider_status_code` when the provider answered 200 and
  * our own tracking-host allowlist refused the payload. Honest about what the
@@ -439,13 +437,29 @@ function reservationId(identity: DestinationIdentity): string {
   );
 }
 
-function isDuplicateKeyError(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'code' in error &&
-    (error as { code?: unknown }).code === 11000
-  );
+/**
+ * #6465 Part 8: the identity as `InvolveMintReservationPort` takes it, the
+ * member's id as hex. The adapter stores it as the ObjectId the service
+ * stored.
+ */
+function mintReservationIdentity(
+  identity: DestinationIdentity,
+): MintReservationIdentity {
+  return {
+    source: identity.source,
+    userId: identity.user_id.toHexString(),
+    offerId: identity.offer_id,
+    merchantId: identity.merchant_id,
+    destinationHash: identity.destination_hash,
+    destinationUrl: identity.destination_url,
+  };
+}
+
+function mintReservationHolder(
+  ownerToken: string,
+  attemptToken: string,
+): MintReservationHolder {
+  return { ownerToken, attemptToken };
 }
 
 /**
@@ -593,6 +607,21 @@ function providerRejectionException(
  */
 export type InvolveMintOptions = { shopNowPage?: boolean };
 
+/**
+ * #6465 Part 10: the error a catalogue run leaves with. In a run the port
+ * reports a unique key that refuses a write as `DuplicateKeyError`, and
+ * `TransactionPort.run` wraps a raw one the same way (#6557). Before the
+ * move the session bridge (`withIntegrityMutation`) handed the sync the
+ * store's own error, so the cause leaves, the very object the store threw
+ * (the exception filter logs the same line). Any other error leaves as it
+ * came.
+ */
+function storeErrorOf(error: unknown): unknown {
+  return error instanceof DuplicateKeyError && error.cause !== undefined
+    ? error.cause
+    : error;
+}
+
 @Injectable()
 export class InvolveService implements OnModuleInit {
   private readonly logger = new Logger(InvolveService.name);
@@ -609,14 +638,6 @@ export class InvolveService implements OnModuleInit {
   >();
   constructor(
     @Inject(CACHE_MANAGER) private cacheManager: Cache,
-    @InjectModel(Offer.name) private offerModel: Model<Offer>,
-    @InjectModel(Deeplink.name) private readonly deeplinkModel: Model<Deeplink>,
-    @InjectModel(User.name) private userModel: Model<User>,
-    @InjectModel(Category.name) private categoryModel: Model<Category>,
-    @InjectModel(Conversion.name) private conversionModel: Model<Conversion>,
-    @InjectModel(FeeRate.name) private feeRateModel: Model<FeeRate>,
-    @InjectModel(InvolveShop.name)
-    private readonly involveShopModel: Model<InvolveShop>,
     private readonly categoryIntegrity: CategoryIntegrityService,
     private readonly storageIndex: InvolveStorageIndexPort,
     // #6465 Part 4: the reads that only look (the category list, the
@@ -635,6 +656,21 @@ export class InvolveService implements OnModuleInit {
     // InvolveModule provides it, and involve.catalogue-port.di.spec checks
     // the service cannot boot without it.
     private readonly affiliateCatalogue: AffiliateCataloguePort,
+    // #6465 Part 8: the distributed mint reservation, the lock that lets one
+    // member mint one link for one offer and destination at a time. Every
+    // command on affiliate_mint_reservations goes through it. Required:
+    // InvolveModule provides it.
+    private readonly mintReservations: InvolveMintReservationPort,
+    // #6465 Part 10: the catalogue sync's store calls: the single-offer
+    // import, the commercial write with its identity relink and its Fee
+    // Structure read, and the tracking-hop list. Required: InvolveModule
+    // provides it.
+    private readonly catalogueSync: InvolveCatalogueSyncPort,
+    // #6465 Part 11: the catalogue sync's tracking-hop writes (the hop fields,
+    // and the hide of a programme whose hop is the paused page). Required:
+    // InvolveModule provides it, and InvolveTrackingLivenessService shares
+    // the same instance.
+    private readonly trackingLiveness: InvolveTrackingLivenessPort,
     @Optional() private readonly opsAlerts?: OpsAlertService,
     @Optional() private readonly mintQuota?: InvolveMintQuotaService,
     // #3112 S1: the hide audit trail. Optional only for hand-built specs.
@@ -1596,12 +1632,6 @@ export class InvolveService implements OnModuleInit {
     return legacy;
   }
 
-  private mintReservationCollection(): Collection<AffiliateMintReservation> {
-    return this.deeplinkModel.db.collection<AffiliateMintReservation>(
-      AFFILIATE_MINT_RESERVATION_COLLECTION,
-    );
-  }
-
   private logAffiliateMintReservationDiagnostic(input: {
     level: 'warn' | 'error';
     identity: DestinationIdentity;
@@ -1654,101 +1684,77 @@ export class InvolveService implements OnModuleInit {
   }
 
   private assertReservationMatches(
-    reservation: AffiliateMintReservation,
+    reservation: MintReservationRow,
     identity: DestinationIdentity,
   ): void {
+    const collision = () =>
+      new ServiceUnavailableException(
+        'Affiliate mint reservation identity collision',
+      );
+    if (reservation.source !== identity.source) throw collision();
+    // #6465 Part 8: the port answers the member's id as lower-case hex, and
+    // as no string when the store holds none it can name (null, missing, or
+    // text). Main called `user_id.equals(...)` there, which threw a
+    // TypeError, so the response is a 500, not the 503 below.
+    if (typeof reservation.user_id !== 'string') {
+      throw new TypeError(
+        'A stored mint reservation has no member id the store can compare',
+      );
+    }
     if (
-      reservation.source !== identity.source ||
-      !reservation.user_id.equals(identity.user_id) ||
+      reservation.user_id !== identity.user_id.toHexString() ||
       reservation.offer_id !== identity.offer_id ||
       reservation.merchant_id !== identity.merchant_id ||
       reservation.destination_hash !== identity.destination_hash ||
       reservation.destination_url !== identity.destination_url
     ) {
-      throw new ServiceUnavailableException(
-        'Affiliate mint reservation identity collision',
-      );
+      throw collision();
     }
-  }
-
-  private newReservation(
-    identity: DestinationIdentity,
-    ownerToken: string,
-    attemptToken: string,
-    now = new Date(),
-  ): AffiliateMintReservation {
-    return {
-      _id: reservationId(identity),
-      source: identity.source,
-      user_id: identity.user_id,
-      offer_id: identity.offer_id,
-      merchant_id: identity.merchant_id,
-      destination_hash: identity.destination_hash,
-      destination_url: identity.destination_url,
-      status: 'reserved',
-      owner_token: ownerToken,
-      attempt_token: attemptToken,
-      lease_expires_at: new Date(now.getTime() + MINT_LEASE_MS),
-      expires_at: new Date(
-        now.getTime() + AFFILIATE_MINT_RESERVATION_RETENTION_MS,
-      ),
-      created_at: now,
-      updated_at: now,
-    };
   }
 
   private async acquireMintReservation(
     identity: DestinationIdentity,
     ownerToken: string,
     attemptToken: string,
-  ): Promise<AffiliateMintReservation> {
-    const collection = this.mintReservationCollection();
-    const candidate = this.newReservation(identity, ownerToken, attemptToken);
+  ): Promise<MintReservationRow> {
+    const id = reservationId(identity);
+    // #6465 Part 8: the port answers 'duplicate' when the reservation is
+    // taken, and throws the store's error otherwise, which stays the 503.
+    // The winner is read after, outside that mapping, as before: a failed
+    // winner read escapes as the store's own error.
+    let acquired: Awaited<ReturnType<InvolveMintReservationPort['acquire']>>;
     try {
-      await collection.insertOne(candidate);
-      return candidate;
-    } catch (error) {
-      if (!isDuplicateKeyError(error)) {
-        throw new ServiceUnavailableException(
-          'Affiliate mint reservation is temporarily unavailable',
-        );
-      }
-      const existing = await collection.findOne({ _id: candidate._id });
-      if (!existing) {
-        throw new ServiceUnavailableException(
-          'Affiliate mint reservation conflict',
-        );
-      }
-      this.assertReservationMatches(existing, identity);
-      return existing;
+      acquired = await this.mintReservations.acquire(
+        id,
+        mintReservationIdentity(identity),
+        mintReservationHolder(ownerToken, attemptToken),
+        new Date(),
+      );
+    } catch {
+      throw new ServiceUnavailableException(
+        'Affiliate mint reservation is temporarily unavailable',
+      );
     }
+    if (acquired.outcome === 'inserted') return acquired.row;
+    const existing = await this.mintReservations.findById(id);
+    if (!existing) {
+      throw new ServiceUnavailableException(
+        'Affiliate mint reservation conflict',
+      );
+    }
+    this.assertReservationMatches(existing, identity);
+    return existing;
   }
 
   private async reclaimExpiredUnstartedReservation(
     identity: DestinationIdentity,
     ownerToken: string,
     attemptToken: string,
-  ): Promise<AffiliateMintReservation | null> {
-    const now = new Date();
-    const reclaimed = await this.mintReservationCollection().findOneAndUpdate(
-      {
-        _id: reservationId(identity),
-        status: 'reserved',
-        lease_expires_at: { $lte: now },
-        provider_started_at: { $exists: false },
-      },
-      {
-        $set: {
-          owner_token: ownerToken,
-          attempt_token: attemptToken,
-          lease_expires_at: new Date(now.getTime() + MINT_LEASE_MS),
-          expires_at: new Date(
-            now.getTime() + AFFILIATE_MINT_RESERVATION_RETENTION_MS,
-          ),
-          updated_at: now,
-        },
-      },
-      { returnDocument: 'after' },
+  ): Promise<MintReservationRow | null> {
+    const reclaimed = await this.mintReservations.reclaimExpiredUnstarted(
+      reservationId(identity),
+      mintReservationHolder(ownerToken, attemptToken),
+      new Date(),
     );
     if (reclaimed) this.assertReservationMatches(reclaimed, identity);
     return reclaimed;
@@ -1758,31 +1764,11 @@ export class InvolveService implements OnModuleInit {
     identity: DestinationIdentity,
     ownerToken: string,
     attemptToken: string,
-  ): Promise<AffiliateMintReservation | null> {
-    const now = new Date();
-    const reclaimed = await this.mintReservationCollection().findOneAndUpdate(
-      {
-        _id: reservationId(identity),
-        status: 'pre_mint_failed',
-        provider_started_at: { $exists: false },
-      },
-      {
-        $set: {
-          status: 'reserved',
-          owner_token: ownerToken,
-          attempt_token: attemptToken,
-          lease_expires_at: new Date(now.getTime() + MINT_LEASE_MS),
-          expires_at: new Date(
-            now.getTime() + AFFILIATE_MINT_RESERVATION_RETENTION_MS,
-          ),
-          updated_at: now,
-        },
-        $unset: {
-          pre_mint_failed_at: '',
-          failure_code: '',
-        },
-      },
-      { returnDocument: 'after' },
+  ): Promise<MintReservationRow | null> {
+    const reclaimed = await this.mintReservations.reclaimPreMintFailed(
+      reservationId(identity),
+      mintReservationHolder(ownerToken, attemptToken),
+      new Date(),
     );
     if (reclaimed) this.assertReservationMatches(reclaimed, identity);
     return reclaimed;
@@ -1793,28 +1779,11 @@ export class InvolveService implements OnModuleInit {
     ownerToken: string,
     attemptToken: string,
   ): Promise<boolean> {
-    const now = new Date();
-    const result = await this.mintReservationCollection().updateOne(
-      {
-        _id: reservationId(identity),
-        status: 'reserved',
-        owner_token: ownerToken,
-        attempt_token: attemptToken,
-        provider_started_at: { $exists: false },
-      },
-      {
-        $set: {
-          status: 'pre_mint_failed',
-          pre_mint_failed_at: now,
-          failure_code: 'upstream_auth_failed',
-          expires_at: new Date(
-            now.getTime() + AFFILIATE_MINT_RESERVATION_RETENTION_MS,
-          ),
-          updated_at: now,
-        },
-      },
+    return this.mintReservations.markPreMintFailed(
+      reservationId(identity),
+      mintReservationHolder(ownerToken, attemptToken),
+      new Date(),
     );
-    return result.matchedCount === 1;
   }
 
   private async markProviderStarted(
@@ -1822,27 +1791,11 @@ export class InvolveService implements OnModuleInit {
     ownerToken: string,
     attemptToken: string,
   ): Promise<boolean> {
-    const now = new Date();
-    const result = await this.mintReservationCollection().updateOne(
-      {
-        _id: reservationId(identity),
-        status: 'reserved',
-        owner_token: ownerToken,
-        attempt_token: attemptToken,
-        lease_expires_at: { $gt: now },
-        provider_started_at: { $exists: false },
-      },
-      {
-        $set: {
-          status: 'provider_started',
-          provider_started_at: now,
-          lease_expires_at: new Date(now.getTime() + MINT_LEASE_MS),
-          updated_at: now,
-        },
-        $unset: { expires_at: '' },
-      },
+    return this.mintReservations.markProviderStarted(
+      reservationId(identity),
+      mintReservationHolder(ownerToken, attemptToken),
+      new Date(),
     );
-    return result.matchedCount === 1;
   }
 
   /**
@@ -1913,64 +1866,23 @@ export class InvolveService implements OnModuleInit {
       statusCode,
     ),
   ): Promise<boolean> {
-    const now = new Date();
-    const result = await this.mintReservationCollection().updateOne(
-      {
-        _id: reservationId(identity),
-        status: 'provider_started',
-        owner_token: ownerToken,
-        attempt_token: attemptToken,
-      },
-      {
-        $set: {
-          status: 'provider_rejected',
-          provider_rejected_at: now,
-          provider_status_code: statusCode,
-          failure_code: failureCode,
-          lease_expires_at: new Date(
-            now.getTime() + PROVIDER_REJECTION_RETRY_COOLDOWN_MS,
-          ),
-          expires_at: new Date(
-            now.getTime() + AFFILIATE_MINT_RESERVATION_RETENTION_MS,
-          ),
-          updated_at: now,
-        },
-      },
+    return this.mintReservations.markProviderRejected(
+      reservationId(identity),
+      mintReservationHolder(ownerToken, attemptToken),
+      { statusCode, failureCode },
+      new Date(),
     );
-    return result.matchedCount === 1;
   }
 
   private async reclaimProviderRejectedReservation(
     identity: DestinationIdentity,
     ownerToken: string,
     attemptToken: string,
-  ): Promise<AffiliateMintReservation | null> {
-    const now = new Date();
-    const reclaimed = await this.mintReservationCollection().findOneAndUpdate(
-      {
-        _id: reservationId(identity),
-        status: 'provider_rejected',
-        lease_expires_at: { $lte: now },
-      },
-      {
-        $set: {
-          status: 'reserved',
-          owner_token: ownerToken,
-          attempt_token: attemptToken,
-          lease_expires_at: new Date(now.getTime() + MINT_LEASE_MS),
-          expires_at: new Date(
-            now.getTime() + AFFILIATE_MINT_RESERVATION_RETENTION_MS,
-          ),
-          updated_at: now,
-        },
-        $unset: {
-          provider_started_at: '',
-          provider_rejected_at: '',
-          provider_status_code: '',
-          failure_code: '',
-        },
-      },
-      { returnDocument: 'after' },
+  ): Promise<MintReservationRow | null> {
+    const reclaimed = await this.mintReservations.reclaimProviderRejected(
+      reservationId(identity),
+      mintReservationHolder(ownerToken, attemptToken),
+      new Date(),
     );
     if (reclaimed) this.assertReservationMatches(reclaimed, identity);
     return reclaimed;
@@ -1986,7 +1898,7 @@ export class InvolveService implements OnModuleInit {
     identity: DestinationIdentity,
     ownerToken: string,
     attemptToken: string,
-  ): Promise<AffiliateMintReservation | null> {
+  ): Promise<MintReservationRow | null> {
     if (!(await this.hasDestinationIdentityIndex())) return null;
     // #6465 Part 5b: the same exact-link read, through InvolveReadPort. Only
     // whether a row is there is used; the reclaim below is unchanged.
@@ -1995,34 +1907,13 @@ export class InvolveService implements OnModuleInit {
     );
     if (cached) return null;
 
-    const now = new Date();
-    const stuckCutoff = new Date(now.getTime() - STUCK_RESERVATION_GRACE_MS);
-    const reclaimed = await this.mintReservationCollection().findOneAndUpdate(
-      {
-        _id: reservationId(identity),
-        status: 'provider_started',
-        lease_expires_at: { $lte: stuckCutoff },
-        tracked_deeplink: { $exists: false },
-        provider_status_code: { $exists: false },
-      },
-      {
-        $set: {
-          status: 'reserved',
-          owner_token: ownerToken,
-          attempt_token: attemptToken,
-          lease_expires_at: new Date(now.getTime() + MINT_LEASE_MS),
-          expires_at: new Date(
-            now.getTime() + AFFILIATE_MINT_RESERVATION_RETENTION_MS,
-          ),
-          updated_at: now,
-        },
-        $unset: {
-          provider_started_at: '',
-          ops_alerted_at: '',
-        },
-      },
-      { returnDocument: 'after' },
-    );
+    // #6465 Part 8: the port applies the stuck grace to `now`.
+    const reclaimed =
+      await this.mintReservations.reclaimExpiredUncertainProviderStarted(
+        reservationId(identity),
+        mintReservationHolder(ownerToken, attemptToken),
+        new Date(),
+      );
     if (reclaimed) this.assertReservationMatches(reclaimed, identity);
     return reclaimed;
   }
@@ -2032,7 +1923,7 @@ export class InvolveService implements OnModuleInit {
     ownerToken: string,
     attemptToken: string,
     trackedDeeplink: string,
-  ): Promise<AffiliateMintReservation> {
+  ): Promise<MintReservationRow> {
     let terminalErrorClass: AffiliateMintDiagnosticErrorClass =
       'reservation_cas_miss';
     for (
@@ -2040,27 +1931,14 @@ export class InvolveService implements OnModuleInit {
       attempt < PROVIDER_RESULT_PERSIST_ATTEMPTS;
       attempt++
     ) {
-      const now = new Date();
-      let result: AffiliateMintReservation | null;
+      let result: MintReservationRow | null;
       try {
-        result = await this.mintReservationCollection().findOneAndUpdate(
-          {
-            _id: reservationId(identity),
-            status: 'provider_started',
-            owner_token: ownerToken,
-            attempt_token: attemptToken,
-            lease_expires_at: { $gt: now },
-          },
-          {
-            $set: {
-              status: 'provider_succeeded',
-              tracked_deeplink: trackedDeeplink,
-              provider_succeeded_at: now,
-              updated_at: now,
-            },
-            $unset: { expires_at: '' },
-          },
-          { returnDocument: 'after' },
+        // Each attempt reads the clock once, as before.
+        result = await this.mintReservations.persistProviderResult(
+          reservationId(identity),
+          mintReservationHolder(ownerToken, attemptToken),
+          trackedDeeplink,
+          new Date(),
         );
       } catch {
         // Retry only the durable result write. Never repeat the provider call.
@@ -2093,8 +1971,8 @@ export class InvolveService implements OnModuleInit {
     createInvolveDto: CreateAffiliateDto,
     userId: string,
     identity: DestinationIdentity,
-    reservation: AffiliateMintReservation,
-    fence?: { ownerToken: string; attemptToken: string },
+    reservation: MintReservationRow,
+    fence?: MintReservationHolder,
   ): Promise<DeeplinkCacheRow> {
     this.assertReservationMatches(reservation, identity);
     if (
@@ -2120,17 +1998,11 @@ export class InvolveService implements OnModuleInit {
     const trackedDeeplink = trustedInvolveTrackingDestination(
       reservation.tracked_deeplink,
     );
-    const durableReservation = await this.mintReservationCollection().findOne({
-      _id: reservationId(identity),
-      status: { $in: ['provider_succeeded', 'committed'] },
-      tracked_deeplink: trackedDeeplink,
-      ...(fence
-        ? {
-            owner_token: fence.ownerToken,
-            attempt_token: fence.attemptToken,
-          }
-        : {}),
-    });
+    const durableReservation = await this.mintReservations.findDurableResult(
+      reservationId(identity),
+      trackedDeeplink,
+      fence ?? null,
+    );
     if (!durableReservation) {
       this.logAffiliateMintReservationDiagnostic({
         level: 'error',
@@ -2197,24 +2069,14 @@ export class InvolveService implements OnModuleInit {
     trackedDeeplink: string,
     reservationStatus: AffiliateMintReservationStatus,
   ): Promise<void> {
-    let result: { matchedCount: number };
+    let committed: boolean;
     try {
-      result = await this.mintReservationCollection().updateOne(
-        {
-          _id: reservationId(identity),
-          status: { $in: ['provider_succeeded', 'committed'] },
-          tracked_deeplink: trackedDeeplink,
-        },
-        {
-          $set: {
-            status: 'committed',
-            committed_at: new Date(),
-            updated_at: new Date(),
-            expires_at: new Date(
-              Date.now() + AFFILIATE_MINT_RESERVATION_RETENTION_MS,
-            ),
-          },
-        },
+      // #6465 Part 8: one `now` for `committed_at`, `updated_at` and the
+      // retention, where three clock reads gave them before.
+      committed = await this.mintReservations.markReservationCommitted(
+        reservationId(identity),
+        trackedDeeplink,
+        new Date(),
       );
     } catch {
       this.logAffiliateMintReservationDiagnostic({
@@ -2226,7 +2088,7 @@ export class InvolveService implements OnModuleInit {
       });
       return;
     }
-    if (result.matchedCount !== 1) {
+    if (!committed) {
       this.logAffiliateMintReservationDiagnostic({
         level: 'error',
         identity,
@@ -2245,29 +2107,11 @@ export class InvolveService implements OnModuleInit {
       const trackedDeeplink = trustedInvolveTrackingDestination(
         cached.deeplink,
       );
-      const now = new Date();
-      await this.mintReservationCollection().updateOne(
-        {
-          _id: reservationId(identity),
-          status: 'provider_succeeded',
-          source: identity.source,
-          user_id: identity.user_id,
-          offer_id: identity.offer_id,
-          merchant_id: identity.merchant_id,
-          destination_hash: identity.destination_hash,
-          destination_url: identity.destination_url,
-          tracked_deeplink: trackedDeeplink,
-        },
-        {
-          $set: {
-            status: 'committed',
-            committed_at: now,
-            updated_at: now,
-            expires_at: new Date(
-              now.getTime() + AFFILIATE_MINT_RESERVATION_RETENTION_MS,
-            ),
-          },
-        },
+      await this.mintReservations.reconcileProviderSucceededFromCache(
+        reservationId(identity),
+        mintReservationIdentity(identity),
+        trackedDeeplink,
+        new Date(),
       );
     } catch {
       // A valid durable cache row remains authoritative. Retry this bounded,
@@ -2660,9 +2504,9 @@ export class InvolveService implements OnModuleInit {
       }
 
       await new Promise((resolve) => setTimeout(resolve, RESERVATION_POLL_MS));
-      const refreshed = await this.mintReservationCollection().findOne({
-        _id: reservationId(identity),
-      });
+      const refreshed = await this.mintReservations.findById(
+        reservationId(identity),
+      );
       if (!refreshed) {
         throw new ServiceUnavailableException(
           'Affiliate mint reservation disappeared',
@@ -3326,14 +3170,18 @@ export class InvolveService implements OnModuleInit {
     const manualFeeFlags: ManualFeeFlagInput[] = [];
     const persisted = await this.categoryIntegrity.withNormalWrite({
       legacy: () =>
-        this.persistInvolveCommercialData(offers, undefined, persistOptions),
+        this.persistInvolveCommercialData(offers, null, persistOptions),
       enforced: () =>
-        this.categoryIntegrity.withIntegrityMutation((session) =>
-          this.persistInvolveCommercialData(offers, session, {
-            ...persistOptions,
-            manualFeeFlags,
+        this.categoryIntegrity
+          .withIntegrityMutationWithTx((tx) =>
+            this.persistInvolveCommercialData(offers, tx, {
+              ...persistOptions,
+              manualFeeFlags,
+            }),
+          )
+          .catch((error: unknown) => {
+            throw storeErrorOf(error);
           }),
-        ),
     });
     await this.appendManualFeeFlags(manualFeeFlags);
     await this.reportHeldCurrencies(heldCurrencies);
@@ -3479,34 +3327,32 @@ export class InvolveService implements OnModuleInit {
 
     // Insert-only: `$set` is folded into `$setOnInsert`, so an upsert that
     // matches a row created since the lookup above changes nothing on it.
-    const insertOnly = {
-      $setOnInsert: { ...update.$setOnInsert, ...update.$set },
-    };
-    const insert = (session?: import('mongoose').ClientSession) =>
-      this.offerModel.updateOne(
-        { source: { $in: ['involve', null] }, offer_id: offerId },
-        insertOnly,
-        { upsert: true, ...(session ? { session } : {}) },
-      );
-    let inserted: boolean;
+    const fields = { ...update.$setOnInsert, ...update.$set };
+    let answer: ImportedOfferInsert;
     try {
-      const result = await this.categoryIntegrity.withNormalWrite({
-        legacy: () => insert(),
+      answer = await this.categoryIntegrity.withNormalWrite({
+        legacy: () =>
+          this.catalogueSync.insertImportedOffer(offerId, fields, null),
         enforced: () =>
-          this.categoryIntegrity.withIntegrityMutation((session) =>
-            insert(session),
+          this.categoryIntegrity.withIntegrityMutationWithTx((tx) =>
+            this.catalogueSync.insertImportedOffer(offerId, fields, tx),
           ),
       });
-      inserted = (result?.upsertedCount ?? 0) > 0;
     } catch (error) {
+      // In a run, a unique key that refuses the insert ends the run with
+      // `DuplicateKeyError`; its cause is the store's own error.
+      if (!(error instanceof DuplicateKeyError)) throw error;
+      answer = { outcome: 'duplicate', cause: storeErrorOf(error) };
+    }
+    if (typeof answer === 'object') {
       // Two admins importing the same offer: the unique (source, offer_id)
       // index lets exactly one insert win. The loser reports the winner's row.
-      if ((error as { code?: unknown })?.code === 11000) {
-        const winner = await this.findImportedInvolveOffer(offerId);
-        if (winner) return { outcome: 'already_in_admin', offer: winner };
-      }
-      throw error;
+      // With no winner stored, the store's own refusal leaves, as before.
+      const winner = await this.findImportedInvolveOffer(offerId);
+      if (winner) return { outcome: 'already_in_admin', offer: winner };
+      throw answer.cause;
     }
+    const inserted = answer === 'inserted';
 
     const created = await this.findImportedInvolveOffer(offerId);
     if (!created) {
@@ -3523,29 +3369,14 @@ export class InvolveService implements OnModuleInit {
   private async findImportedInvolveOffer(
     offerId: number,
   ): Promise<InvolveOfferImportResult['offer'] | null> {
-    const row = await this.offerModel
-      .findOne(
-        {
-          source: { $in: ['involve', null] },
-          $or: [{ offer_id: offerId }, { provider_offer_id: offerId }],
-        },
-        {
-          _id: 1,
-          offer_id: 1,
-          status: 1,
-          offer_name_display: 1,
-          offer_name: 1,
-          partner_display_name: 1,
-        },
-      )
-      .lean<{
-        _id: Types.ObjectId;
-        offer_id?: number;
-        status?: string | null;
-        offer_name_display?: string;
-        offer_name?: string;
-        partner_display_name?: string;
-      }>();
+    const row = (await this.catalogueSync.findImportedOffer(offerId)) as {
+      _id: unknown;
+      offer_id?: number;
+      status?: string | null;
+      offer_name_display?: string;
+      offer_name?: string;
+      partner_display_name?: string;
+    } | null;
     if (!row) return null;
     const name =
       [row.offer_name_display, row.offer_name, row.partner_display_name]
@@ -3655,18 +3486,22 @@ export class InvolveService implements OnModuleInit {
     const heldCurrencies: HeldCapCurrency[] = [];
     const persisted = await this.categoryIntegrity.withNormalWrite({
       legacy: () =>
-        this.persistInvolveCommercialData(deltaOffers, undefined, {
+        this.persistInvolveCommercialData(deltaOffers, null, {
           markMissingUnavailable: false,
           heldCurrencies,
         }),
       enforced: () =>
-        this.categoryIntegrity.withIntegrityMutation((session) =>
-          this.persistInvolveCommercialData(deltaOffers, session, {
-            markMissingUnavailable: false,
-            manualFeeFlags,
-            heldCurrencies,
+        this.categoryIntegrity
+          .withIntegrityMutationWithTx((tx) =>
+            this.persistInvolveCommercialData(deltaOffers, tx, {
+              markMissingUnavailable: false,
+              manualFeeFlags,
+              heldCurrencies,
+            }),
+          )
+          .catch((error: unknown) => {
+            throw storeErrorOf(error);
           }),
-        ),
     });
     await this.appendManualFeeFlags(manualFeeFlags);
     await this.reportHeldCurrencies(heldCurrencies);
@@ -3730,7 +3565,8 @@ export class InvolveService implements OnModuleInit {
    */
   private async persistInvolveCommercialData(
     offers: readonly Record<string, unknown>[],
-    session?: import('mongoose').ClientSession,
+    // #6465 Part 10: the integrity run's token, or null on the legacy path.
+    tx: TransactionToken | null,
     options?: {
       markMissingUnavailable?: boolean;
       /** #3112 S1: false when the read stopped before the last page. */
@@ -3773,42 +3609,43 @@ export class InvolveService implements OnModuleInit {
       feedRows.push(mapped);
     }
 
-    const catalog = await this.offerModel
-      .find({
-        source: { $in: ['involve', null] },
-        disabled: { $ne: true },
-        status: { $nin: ['pending_review', 'rejected'] },
-      })
-      .select(
-        'offer_id merchant_id offer_name preview_url tracking_link provider_offer_id provider_merchant_id partner_availability',
-      )
-      .lean<
-        Array<{
-          _id: Types.ObjectId;
-          offer_id?: number;
-          merchant_id?: number;
-          offer_name?: string;
-          preview_url?: string;
-          tracking_link?: string;
-          provider_offer_id?: number;
-          provider_merchant_id?: number;
-          partner_availability?: string;
-        }>
-      >();
+    // The catalogue is read outside the run, as before (no token).
+    const catalog = (await this.catalogueSync.listSyncCatalogue()) as Array<{
+      _id: Types.ObjectId;
+      offer_id?: number;
+      merchant_id?: number;
+      offer_name?: string;
+      preview_url?: string;
+      tracking_link?: string;
+      provider_offer_id?: number;
+      provider_merchant_id?: number;
+      partner_availability?: string;
+    }>;
 
     const claimedFeedOfferIds = await relinkMissingInvolveTrackingIdentities(
-      this.offerModel,
+      {
+        // The relink's one write, by the row's id as read, in this run.
+        updateOne: (filter, update) =>
+          this.catalogueSync.relinkTrackingIdentity(
+            filter._id,
+            update.$set as Record<string, unknown>,
+            tx,
+          ),
+      },
       catalog,
       feedRows,
       now,
-      session,
+      // No session: the writer above carries the run's token.
+      undefined,
       // A sync never revives a hidden row. The relink still repairs the link and
       // claims the id, but leaves availability alone.
       async () => false,
     );
 
     const ids: number[] = [];
-    const writeOptions = session ? { session } : {};
+    // The cap-currency guard, the hide sweep and the activity row still take
+    // a `ClientSession` (#6398, #6402): the run's own, through the bridge.
+    const session = this.sessionOf(tx);
     const syncActor = catalogueSyncActor('involve');
     const commercialSelect = [
       ...new Set([
@@ -3828,7 +3665,7 @@ export class InvolveService implements OnModuleInit {
     ].join(' ');
     // #4969: Fee Structure's fee for the Manual fee flag, once per run, and
     // only while PROGRAM_MANUAL_FEE_ENABLED=1.
-    const manualFeePercent = await manualFeeFlagPercent(this.feeRateModel);
+    const manualFeePercent = await this.catalogueSync.manualFeePercent();
     for (const mapped of feedRows) {
       const offerId = Number(mapped.offer_id);
       const built = buildManagedAffiliateSyncUpdate(
@@ -3844,17 +3681,11 @@ export class InvolveService implements OnModuleInit {
       ids.push(offerId);
       if (claimedFeedOfferIds.has(offerId)) {
         // Brand already exists; refresh commercial fields on that card only.
-        const claimedFilter: Record<string, unknown> = {
-          source: { $in: ['involve', null] },
-          $or: [{ offer_id: offerId }, { provider_offer_id: offerId }],
-        };
-        const claimedQuery = this.offerModel
-          .findOne(claimedFilter)
-          .select(commercialSelect);
-        if (session) claimedQuery.session(session);
-        const beforeClaimed = (await claimedQuery
-          .lean()
-          .exec()) as unknown as Record<string, unknown> | null;
+        const beforeClaimed = (await this.catalogueSync.readClaimedProgramme(
+          offerId,
+          commercialSelect,
+          tx ?? undefined,
+        )) as Record<string, unknown> | null;
         // #5438: a capped program keeps its currency (cap-currency-guard.ts).
         const claimedCurrency = planCapCurrencyWrite(
           guardMode,
@@ -3863,12 +3694,11 @@ export class InvolveService implements OnModuleInit {
         );
         // The write takes the row the guard read: the either-id filter can
         // match two rows, and the guard decided for this one.
-        await this.offerModel.updateOne(
-          beforeClaimed?._id == null
-            ? claimedFilter
-            : { ...claimedFilter, _id: beforeClaimed._id },
-          { $set: claimedCurrency.$set },
-          writeOptions,
+        await this.catalogueSync.writeClaimedProgramme(
+          offerId,
+          beforeClaimed?._id,
+          claimedCurrency.$set,
+          tx,
         );
         const claimedPatch = {
           ...claimedCurrency.$set,
@@ -3901,17 +3731,11 @@ export class InvolveService implements OnModuleInit {
       // (programme-intake-rules.ts). Off, or a programme already stored:
       // exactly as before. A skipped insert still refreshes a stored row.
       const intake = involveProgrammeIntake(mapped);
-      const refreshFilter: Record<string, unknown> = {
-        source: { $in: ['involve', null] },
-        offer_id: offerId,
-      };
-      const refreshQuery = this.offerModel
-        .findOne(refreshFilter)
-        .select(commercialSelect);
-      if (session) refreshQuery.session(session);
-      const beforeRefresh = (await refreshQuery
-        .lean()
-        .exec()) as unknown as Record<string, unknown> | null;
+      const beforeRefresh = (await this.catalogueSync.readRefreshProgramme(
+        offerId,
+        commercialSelect,
+        tx ?? undefined,
+      )) as Record<string, unknown> | null;
       // #5438: a capped program keeps its currency (cap-currency-guard.ts).
       const refreshCurrency = planCapCurrencyWrite(
         guardMode,
@@ -3922,13 +3746,14 @@ export class InvolveService implements OnModuleInit {
         withCapCurrencyPlan(update, refreshCurrency),
         intake,
       );
-      const written = await this.offerModel.updateOne(
-        refreshFilter,
+      const written = await this.catalogueSync.refreshProgramme(
+        offerId,
         intakeUpdate,
-        { upsert: intake.insert, ...writeOptions },
+        intake.insert,
+        tx,
       );
       // #3982: refresh of a stored programme — record commercial before/after.
-      if (beforeRefresh && written.upsertedId == null) {
+      if (beforeRefresh && written.insertedId == null) {
         const refreshPatch = {
           ...(intakeUpdate.$set ?? {}),
           ...(await settleCapCurrency(
@@ -3962,7 +3787,7 @@ export class InvolveService implements OnModuleInit {
       if (
         intake.insert &&
         intake.cashbackAllowed !== null &&
-        written.upsertedId != null
+        written.insertedId != null
       ) {
         const actor = catalogueSyncActor('involve');
         // #4419: the market this insert seeded (seedInsertCountries), so an admin
@@ -3976,7 +3801,7 @@ export class InvolveService implements OnModuleInit {
             actor_label: actor.label,
             action: 'offer.cashback_allowed.updated',
             entity_type: 'offer',
-            entity_id: String(written.upsertedId),
+            entity_id: written.insertedId,
             summary: `Set "Partner allows cashback" to ${intake.cashbackAllowed ? 'Yes' : 'No'} from the partner terms`,
             metadata: {
               cashback_allowed_before: null,
@@ -4024,6 +3849,17 @@ export class InvolveService implements OnModuleInit {
   }
 
   /**
+   * #6465 Part 10: the one session bridge of the catalogue sync. The
+   * cap-currency guard (`settleCapCurrency`), the hide sweep
+   * (`hideProgrammesMissingFromFeed`) and the cashback answer's activity row
+   * (`appendRequired`) still take a `ClientSession`; inside a run they get
+   * the run's own. Outside one, none.
+   */
+  private sessionOf(tx: TransactionToken | null) {
+    return tx ? mongoSessionOf(tx) : undefined;
+  }
+
+  /**
    * Involve can still list a campaign while the tracking hop is a pause
    * interstitial. Mark those catalog cards unavailable so Shop Now cannot
    * send a member there. Never unhides: a sync no longer revives a hidden row,
@@ -4031,22 +3867,14 @@ export class InvolveService implements OnModuleInit {
    */
   private async hidePausedInvolveTrackingHops() {
     if (!isTrackingLivenessProbesEnabled()) return;
-    const rows = await this.offerModel
-      .find({
-        source: { $in: ['involve', null] },
-        tracking_link: { $type: 'string' },
-        ...ACTIVE_OFFER_FILTER,
-      })
-      .select('_id offer_id offer_name offer_name_display tracking_link')
-      .lean<
-        Array<{
-          _id: Types.ObjectId;
-          offer_id?: number;
-          offer_name?: string;
-          offer_name_display?: string;
-          tracking_link?: string;
-        }>
-      >();
+    const rows =
+      (await this.catalogueSync.listTrackedLiveProgrammes()) as Array<{
+        _id: Types.ObjectId;
+        offer_id?: number;
+        offer_name?: string;
+        offer_name_display?: string;
+        tracking_link?: string;
+      }>;
 
     let hidden = 0;
     const hiddenNames: string[] = [];
@@ -4063,7 +3891,7 @@ export class InvolveService implements OnModuleInit {
         row.offer_name_display || row.offer_name || row.offer_id,
       );
       const persist = await persistHopObservationAndMaybeHide({
-        port: offerHopPersistPort(this.offerModel),
+        port: this.trackingLiveness,
         offerId: row._id,
         observation,
         actor,
@@ -4172,7 +4000,6 @@ export class InvolveService implements OnModuleInit {
       }
       throw new Error(error.message || 'Failed to get conversion');
     }
-    // return this.deeplinkModel.countDocuments({ offer_id: Number(offer_id) });
   }
 
   async getConversionAll(
@@ -4377,12 +4204,6 @@ export class InvolveService implements OnModuleInit {
     // #3107 D3: the cut-over the member's words read. Unset, blank or
     // invalid is off: no order waits for the partner's payment.
     const paidOnlyFrom = resolvePaidOnlyWithdrawFrom();
-    // const allConversions = await this.conversionModel
-    //   .find({
-    //     aff_sub1: { $regex: `user_id:${id}` },
-    //   })
-    //   .sort({ datetime_conversion: -1 })
-    //   .lean();
     // The rows were `any[]` when this read was an aggregate; the loops below
     // keep that typing.
     const allConversions: any[] = await this.involveRead.listMemberConversions(
@@ -4419,7 +4240,6 @@ export class InvolveService implements OnModuleInit {
       if (word !== item.conversion_status) item.conversion_status = word;
     }
     const memberConversions = withoutPartnerRejectionNotes(allConversions);
-    // const fee = await this.feeRateModel.findOne().exec();
 
     // const conversationByUser = [];
     // for (const conversion of allConversions) {

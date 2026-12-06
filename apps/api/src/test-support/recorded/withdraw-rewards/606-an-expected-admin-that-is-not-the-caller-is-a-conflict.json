@@ -1,0 +1,48 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/create-conversion-reward",
+    "headers": {
+      "idempotency-key": "k-606",
+      "x-expected-admin-id": "another-admin"
+    },
+    "body": {
+      "reward_type": "Synthetic giveaway",
+      "reward_amount": 125.5,
+      "reward_currency": "THB",
+      "user": "64056a000000000000000001"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "249",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"f9-nz/X2jX3+KQBcYgBHMBbdMPaGZo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "The signed-in admin changed after this reward was reviewed. Review it again before submitting.",
+      "code": "ADMIN_ACTOR_PRECONDITION_FAILED",
+      "timestamp": "2099-11-15T15:06:00.000Z",
+      "path": "/withdraw/create-conversion-reward"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/create-conversion-reward -> 409: The signed-in admin changed after this reward was reviewed. Review it again before submitting.",
+          "ConflictException: The signed-in admin changed after this reward was reviewed. Review it again before submitting."
+        ]
+      }
+    ],
+    "board": [],
+    "outside": []
+  }
+}

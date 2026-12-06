@@ -1,7 +1,7 @@
 {
   "file": "offer/offer-catalogue-read.mongo.adapter.ts",
   "module": "offer",
-  "calls": 7,
+  "calls": 9,
   "inTransaction": 0,
   "moved": true,
   "locked": false,
@@ -9,6 +9,16 @@
     {
       "model": "Offer",
       "calls": 7,
+      "passingSession": 0
+    },
+    {
+      "model": "Deeplink",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "Quest",
+      "calls": 1,
       "passingSession": 0
     }
   ]

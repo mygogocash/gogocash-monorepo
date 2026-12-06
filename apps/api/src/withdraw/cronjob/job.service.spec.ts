@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common/constants';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { JobService } from './job.service';
+import { MongoWithdrawCronjobAdapter } from './withdraw-cronjob.mongo.adapter';
 import {
   awaitingPartnerPaymentMongoMatch,
   openNotPendingConversionMongoMatch,
@@ -487,8 +488,10 @@ describe('JobService conversion source writes', () => {
         {} as never,
         undefined,
         undefined,
-        conversionModel as never,
-        missionOrderModel as never,
+        new MongoWithdrawCronjobAdapter(
+          conversionModel as never,
+          missionOrderModel as never,
+        ),
         setup.opsAlerts as never,
       );
       const fetchedCohorts = () =>
@@ -2155,7 +2158,6 @@ describe('JobService conversion source writes', () => {
           {} as never,
           optimiseService as never,
           accesstradeService as never,
-          undefined,
           undefined,
           undefined,
           impactService as never,

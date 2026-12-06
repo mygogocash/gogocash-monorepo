@@ -20,6 +20,8 @@ import { ProductAccessPort } from './product-access.port';
 import { ProductAccessService } from './product-access.service';
 import { ProductAccessGrant } from './schemas/product-access-grant.schema';
 import { ProductAccess } from './schemas/product-access.schema';
+import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
+import { MemberGuardAccountsModule } from 'src/auth/member-guard-accounts.module';
 
 @Global()
 @Module({
@@ -55,7 +57,12 @@ class FakeUserDataModule {}
 describe('ProductAccessModule DI compilation', () => {
   it('resolves ProductAccessPort to MongoProductAccessAdapter and the services without a database', async () => {
     const moduleRef = await Test.createTestingModule({
-      imports: [FakeConnectionModule, ProductAccessModule],
+      imports: [
+        FakeConnectionModule,
+        AdminGuardAccountsModule,
+        MemberGuardAccountsModule,
+        ProductAccessModule,
+      ],
     })
       .overrideModule(AdminScopeModule)
       .useModule(FakeAdminScopeModule)

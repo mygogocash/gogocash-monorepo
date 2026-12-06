@@ -1,0 +1,43 @@
+{
+  "call": "dailyCheckinBoost:claimed",
+  "output": {
+    "ok": true,
+    "value": null
+  },
+  "effects": {
+    "commands": [],
+    "rows": {
+      "points": [
+        {
+          "_id": {
+            "$oid": "670000000000000000000001"
+          },
+          "action": "daily_checkin",
+          "conversion_id": {
+            "$numberInt": "0"
+          },
+          "createdAt": {
+            "$date": {
+              "$numberLong": "1796178600000"
+            }
+          },
+          "idempotency_key": "daily_checkin:6500000000000000000000a1:2026-12-02",
+          "point": {
+            "$numberInt": "35"
+          },
+          "type": "add",
+          "updatedAt": {
+            "$date": {
+              "$numberLong": "1796178600000"
+            }
+          },
+          "user_id": {
+            "$oid": "6500000000000000000000a1"
+          }
+        }
+      ],
+      "rewarded_ad_permits": []
+    },
+    "warnings": []
+  }
+}

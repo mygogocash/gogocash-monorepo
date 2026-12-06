@@ -10,6 +10,7 @@ import { MongoMediaAdapter } from './media.mongo.adapter';
 import { MediaPort } from './media.port';
 import { MediaOriginalArchive } from './schemas/media-original-archive.schema';
 import { StoredMediaService } from './stored-media.service';
+import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
 
 @Global()
 @Module({
@@ -21,7 +22,7 @@ class FakeConnectionModule {}
 describe('MediaModule DI compilation', () => {
   it('resolves MediaPort to MongoMediaAdapter and MediaOriginalArchiveService without a database', async () => {
     const moduleRef = await Test.createTestingModule({
-      imports: [FakeConnectionModule, MediaModule],
+      imports: [FakeConnectionModule, AdminGuardAccountsModule, MediaModule],
     })
       .overrideProvider(getModelToken(MediaOriginalArchive.name))
       .useValue({})

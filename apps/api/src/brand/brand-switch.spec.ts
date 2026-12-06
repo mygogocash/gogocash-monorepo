@@ -13,6 +13,9 @@ import {
 
 import { BrandService } from './brand.service';
 import { BrandSchema } from './schemas/brand.schema';
+import { MongoBrandReadAdapter } from './brand-read.mongo.adapter';
+import { MongoBrandWriteAdapter } from './brand-write.mongo.adapter';
+import { MongoBrandRoutesAdapter } from './brand-routes.mongo.adapter';
 
 /*
  * #3981: switch a brand off with a recorded reason, keep its programs, and
@@ -307,6 +310,23 @@ function setup({
     unused, // AffiliateProviderRegistry
     brandGroupingModel as never,
     unused, // ProgrammeRulesService
+    undefined, // BrandTermsVersion
+    undefined, // BrandCategoryResolver
+    // #6464 Part 4: the guards read through the port, over the same models.
+    new MongoBrandReadAdapter(
+      store.brandModel as never,
+      store.offerModel as never,
+      unused, // FeeRate
+      brandRouteModel as never,
+    ),
+    // #6464 Part 5: the brand create and media writes, over the same model.
+    new MongoBrandWriteAdapter(store.brandModel as never),
+    // #6464 Part 8: the route write path, over the same models.
+    new MongoBrandRoutesAdapter(
+      brandRouteModel as never,
+      store.brandModel as never,
+      store.offerModel as never,
+    ),
   );
   return { service, adminActivity, categoryIntegrity, events, ...store };
 }

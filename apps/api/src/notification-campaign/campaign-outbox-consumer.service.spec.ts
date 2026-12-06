@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import { MongoCampaignMemberReadAdapter } from './campaign-member-read.mongo.adapter';
 import { CampaignOutboxConsumerService } from './campaign-outbox-consumer.service';
 import { CampaignRecipientSchema } from './schemas/campaign-recipient.schema';
 import { EmailDeliveryError } from 'src/email/email-delivery-error';
@@ -251,7 +252,7 @@ function harness(options: {
     outbox as never,
     campaignData as never,
     recipients as never,
-    userModel as never,
+    new MongoCampaignMemberReadAdapter(userModel as never),
     preferences as never,
     deliveries as never,
     dispatcher as never,

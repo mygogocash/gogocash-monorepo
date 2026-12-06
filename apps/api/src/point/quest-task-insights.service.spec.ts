@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { Types } from 'mongoose';
 import { MongoQuestTaskActivityAdapter } from './quest-task-activity.mongo.adapter';
+import { MongoQuestTaskInsightsAdapter } from './quest-task-insights.mongo.adapter';
 import { QuestTaskInsightsService } from './quest-task-insights.service';
 
 const questId = new Types.ObjectId().toHexString();
@@ -29,8 +30,10 @@ describe('QuestTaskInsightsService', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     service = new QuestTaskInsightsService(
-      activityModel as never,
-      questModel as never,
+      new MongoQuestTaskInsightsAdapter(
+        activityModel as never,
+        questModel as never,
+      ),
       catalogService as never,
       // #6403 Part 2a: the roll-up reads the stand-in through the real adapter.
       new MongoQuestTaskActivityAdapter(activityModel as never),

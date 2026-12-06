@@ -1,7 +1,7 @@
 {
   "file": "offer/offer-search-catalogue-read.mongo.adapter.ts",
   "module": "offer",
-  "calls": 5,
+  "calls": 4,
   "inTransaction": 0,
   "moved": true,
   "locked": false,
@@ -9,11 +9,6 @@
     {
       "model": "FeaturedSearchTerm",
       "calls": 2,
-      "passingSession": 0
-    },
-    {
-      "model": "Brand",
-      "calls": 1,
       "passingSession": 0
     },
     {

@@ -4,6 +4,7 @@ import { DuplicateKeyError } from './duplicate-key.error';
 import {
   MongoTransactionAdapter,
   duplicateIn,
+  hasOpenMongoTransaction,
   isMongoDuplicateKey,
   mongoSessionOf,
   mongoTokenFor,
@@ -422,6 +423,17 @@ describe('mongoTokenFor (#6402)', () => {
     expect(() => mongoTokenFor(unmarked)).toThrow(
       'not a MongoDB transaction token',
     );
+  });
+
+  it('tells an open transaction from an idle session before any token is asked for (#6402 Part 3)', () => {
+    const opened = openCallerSession();
+    expect(hasOpenMongoTransaction(opened.session)).toBe(true);
+    opened.stop();
+    expect(hasOpenMongoTransaction(opened.session)).toBe(false);
+    opened.next();
+    expect(hasOpenMongoTransaction(opened.session)).toBe(true);
+    const unmarked = { inTransaction: () => true } as ClientSession;
+    expect(hasOpenMongoTransaction(unmarked)).toBe(false);
   });
 
   it('poisons a bridged token, and the duplicate still wins after the transaction ends', () => {

@@ -1,0 +1,76 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/bank-transfer",
+    "headers": {
+      "idempotency-key": "k-137"
+    },
+    "body": {
+      "amount_net": 200,
+      "currency": "THB",
+      "account_name": "Synthetic Member",
+      "bank_name": "Synthetic Bank",
+      "account_number": "1234567890",
+      "conversion_ids": [
+        1001,
+        1002
+      ]
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "271",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"10f-+/ZPqi3V/hdMk/ztVAd/EQYnReI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "Your bank returned the last transfer to this account. Update your bank details in the GoGoCash app, or withdraw to a different account.",
+      "code": "PAYOUT_ACCOUNT_RETURNED",
+      "timestamp": "2099-11-15T07:17:00.000Z",
+      "path": "/withdraw/bank-transfer"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64055a000000000000000007\"}},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64055a000000000000000007\"}},\"projection\":{\"_id\":1,\"merged_into_user_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"idempotency_key\":{\"$eq\":\"k-137\",\"$type\":\"string\"},\"user_id\":{\"$oid\":\"64055a000000000000000007\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64055a000000000000000007\"},\"method\":\"on_chain_signature\",\"status\":\"pending\",\"authorization_expires_at\":{\"$lte\":{\"$date\":\"2099-11-15T07:07:00.000Z\"}}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0}}",
+      "findAndModify users {\"findAndModify\":\"users\",\"query\":{\"_id\":{\"$oid\":\"64055a000000000000000007\"},\"wallet_frozen\":{\"$ne\":true},\"merged_into_user_id\":null},\"remove\":false,\"new\":false,\"upsert\":false,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T07:17:00.000Z\"}},\"$inc\":{\"withdraw_lock_seq\":1}},\"autocommit\":false,\"startTransaction\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64055a000000000000000007\"},\"idempotency_key\":{\"$eq\":\"k-137\",\"$type\":\"string\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64055a000000000000000007\"},\"method\":\"bank_transfer\",\"status\":\"returned\",\"return_fixed_at\":null,\"parent_withdraw_id\":null},\"projection\":{\"account_number\":1,\"bank_name\":1,\"parent_withdraw_id\":1,\"return_fixed_at\":1,\"status\":1},\"autocommit\":false}",
+      "abortTransaction"
+    ],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/bank-transfer -> 409: Your bank returned the last transfer to this account. Update your bank details in the GoGoCash app, or withdraw to a different account.",
+          "ConflictException: Your bank returned the last transfer to this account. Update your bank details in the GoGoCash app, or withdraw to a different account."
+        ]
+      }
+    ],
+    "balanceGate": [
+      [
+        "checkWithdraw",
+        "64055a000000000000000007",
+        {
+          "scope": {
+            "kind": "hq"
+          },
+          "countrySet": "all"
+        },
+        [
+          "warmInto"
+        ]
+      ]
+    ],
+    "chain": [],
+    "outside": []
+  }
+}

@@ -1,0 +1,122 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/withdraw-fee-coupons?page=1.5&limit=2.5"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "906",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"38a-p2yiGzbTwQUPEUVMmar56e+5c0A\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "13a008000000000000000007",
+          "name": "Promo (a.b) 7+",
+          "discount_mode": "percent",
+          "discount_value": 7,
+          "currency": "THB",
+          "start_at": "2099-11-01T00:00:00.000Z",
+          "end_at": "2099-12-31T00:00:00.000Z",
+          "disabled": false,
+          "quantity_used": 0,
+          "unlimited_quantity": true,
+          "usage_per_user": 1,
+          "createdAt": "2099-11-01T12:00:00.000Z",
+          "updatedAt": "2099-11-01T12:00:00.000Z",
+          "code": "DOTTED7"
+        },
+        {
+          "_id": "13a008000000000000000006",
+          "name": "Switched off twenty",
+          "description": "Synthetic description 6",
+          "discount_mode": "percent",
+          "discount_value": 20,
+          "currency": "THB",
+          "start_at": "2099-11-01T00:00:00.000Z",
+          "end_at": "2099-12-31T00:00:00.000Z",
+          "disabled": true,
+          "quantity": 50,
+          "quantity_used": 0,
+          "unlimited_quantity": false,
+          "usage_per_user": 1,
+          "applies_to": [
+            "bank_transfer"
+          ],
+          "min_withdraw_amount": 100,
+          "createdAt": "2099-11-01T11:00:00.000Z",
+          "updatedAt": "2099-11-01T11:00:00.000Z",
+          "__v": 0,
+          "code": "OFF20"
+        }
+      ],
+      "total": 8,
+      "page": 1.5,
+      "limit": 2.5
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "withdraw_fee_coupons",
+        "pipeline": [
+          {
+            "$match": {}
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "withdraw_fee_coupons",
+        "filter": {},
+        "limit": 2.5,
+        "sort": [
+          [
+            "createdAt",
+            -1
+          ]
+        ],
+        "projection": null,
+        "skip": 1.25,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "aggregate withdraw_fee_coupons {\"aggregate\":\"withdraw_fee_coupons\",\"pipeline\":[{\"$match\":{}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}",
+      "find withdraw_fee_coupons {\"find\":\"withdraw_fee_coupons\",\"filter\":{},\"sort\":{\"createdAt\":-1},\"skip\":1.25,\"limit\":2.5}"
+    ],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": []
+  }
+}

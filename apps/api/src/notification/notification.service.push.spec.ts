@@ -23,6 +23,7 @@ import type {
   PushDispatchSummary,
   PushDispatcherService,
 } from './push-dispatcher.service';
+import { MongoNotificationMemberReadAdapter } from './notification-member-read.mongo.adapter';
 
 /**
  * The push branch of `NotificationService.dispatch`.
@@ -97,7 +98,7 @@ function buildHarness(
   // branch is stubbed out wholesale so a template render cannot colour these
   // assertions.
   const service = new NotificationService(
-    userModel as never,
+    new MongoNotificationMemberReadAdapter(userModel as never),
     asPreferencePort(preferences),
     asDeliveryPort(deliveries),
     {} as never,

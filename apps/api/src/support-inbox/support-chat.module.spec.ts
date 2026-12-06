@@ -1,5 +1,7 @@
 import {
   MODULE_METADATA,
+  OPTIONAL_DEPS_METADATA,
+  PARAMTYPES_METADATA,
   SELF_DECLARED_DEPS_METADATA,
 } from '@nestjs/common/constants';
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
@@ -10,14 +12,22 @@ import { TermsAcceptanceGuard } from '../legal-documents/terms-acceptance.guard'
 import { NotificationModule } from '../notification/notification.module';
 import { NotificationPreferenceService } from '../notification/notification-preference.service';
 import { PushDispatcherService } from '../notification/push-dispatcher.service';
+import { CampaignInboxCursor } from '../notification-campaign/schemas/campaign-inbox-cursor.schema';
+import { CampaignInboxItem } from '../notification-campaign/schemas/campaign-inbox-item.schema';
 import { MissionOrder } from '../offer/schemas/missing-order.schema';
 import { User } from '../user/schemas/user.schema';
 import { Conversion } from '../withdraw/schemas/conversion.schema';
+import { Withdraw } from '../withdraw/schemas/withdraw.schema';
 
 import { AdminSupportInboxNotesController } from './admin-support-inbox-notes.controller';
 import { AdminSupportInboxController } from './admin-support-inbox.controller';
 import { SupportMessage } from './schemas/support-message.schema';
 import { SupportThread } from './schemas/support-thread.schema';
+import {
+  MongoSupportCampaignInboxPurgeAdapter,
+  SUPPORT_CAMPAIGN_INBOX_PURGE_PORT_PROVIDER,
+} from './support-campaign-inbox-purge.mongo.adapter';
+import { SupportCampaignInboxPurgePort } from './support-campaign-inbox-purge.port';
 import { SupportChatContextService } from './support-chat-context.service';
 import { SupportChatController } from './support-chat.controller';
 import { MongoSupportChatAdapter } from './support-chat.mongo.adapter';
@@ -25,6 +35,16 @@ import { SupportChatPort } from './support-chat.port';
 import { SupportChatService } from './support-chat.service';
 import { MongoSupportInboxListAdapter } from './support-inbox-list.mongo.adapter';
 import { SupportInboxListPort } from './support-inbox-list.port';
+import {
+  MongoSupportInboxMemberRecordsAdapter,
+  SUPPORT_INBOX_MEMBER_RECORDS_PORT_PROVIDER,
+} from './support-inbox-member-records.mongo.adapter';
+import { SupportInboxMemberRecordsPort } from './support-inbox-member-records.port';
+import {
+  MongoSupportInboxMemberAdapter,
+  SUPPORT_INBOX_MEMBER_PORT_PROVIDER,
+} from './support-inbox-member.mongo.adapter';
+import { SupportInboxMemberPort } from './support-inbox-member.port';
 import { MongoSupportInboxNotesAdapter } from './support-inbox-notes.mongo.adapter';
 import { SupportInboxNotesPort } from './support-inbox-notes.port';
 import { SupportInboxNotesService } from './support-inbox-notes.service';
@@ -48,6 +68,8 @@ import { SupportRetentionService } from './support-retention.service';
 import { SupportWakePushService } from './support-wake-push';
 import { MongoSupportWakePushAdapter } from './support-wake-push.mongo.adapter';
 import { SupportWakePushPort } from './support-wake-push.port';
+import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
+import { MemberGuardAccountsModule } from 'src/auth/member-guard-accounts.module';
 
 /**
  * S10 boot guard: the in-app chat wiring must resolve in Nest, and the new
@@ -196,14 +218,11 @@ describe('SupportInboxModule wiring (S10)', () => {
   });
 
   // #6468 Part 5: every thread and message call of the chat service goes
-  // through the port, so the service injects one model only: the member's, a
-  // read that stays until #6399. A thread or message model coming back would
-  // be a call that bypasses the port, and the lint's named exception for it is
-  // gone.
-  it('injects the user model, and no thread or message model, into the chat service', () => {
-    expect(injectedTokensOf(SupportChatService)).toEqual([
-      getModelToken(User.name),
-    ]);
+  // through the port. #6468 Part 10a: so does its member read, so the service
+  // injects no model at all. A model coming back would be a call that
+  // bypasses a port, and the lint's named exceptions for them are gone.
+  it('injects no model into the chat service', () => {
+    expect(injectedTokensOf(SupportChatService)).toEqual([]);
   });
 
   // #6468 Part 6: the LINE auto-ack adapter has three model parameters, in
@@ -276,7 +295,11 @@ describe('SupportInboxModule wiring (S10)', () => {
       modelNames: () => [],
     };
     const moduleRef = await Test.createTestingModule({
-      imports: [SupportInboxModule],
+      imports: [
+        AdminGuardAccountsModule,
+        MemberGuardAccountsModule,
+        SupportInboxModule,
+      ],
     })
       .overrideGuard(TermsAcceptanceGuard)
       .useValue({ canActivate: () => true })
@@ -369,14 +392,14 @@ describe('SupportInboxModule wiring (S10)', () => {
         }
       ).chatPort,
     ).toBe(moduleRef.get(SupportChatPort));
-    // #6468 Part 5: the service holds the member model as `users` and no
-    // thread or message model at all.
+    // #6468 Part 5: the service holds no thread or message model at all.
+    // #6468 Part 10a: nor the member model.
     const serviceModels = moduleRef.get(SupportChatService) as unknown as {
       threads?: unknown;
       messages?: unknown;
       users?: unknown;
     };
-    expect(serviceModels.users).toEqual({ __model: User.name });
+    expect(serviceModels.users).toBeUndefined();
     expect(serviceModels.threads).toBeUndefined();
     expect(serviceModels.messages).toBeUndefined();
     // #6468 Part 6: the LINE auto-ack reaches the thread, the ack message and
@@ -491,17 +514,94 @@ describe('SupportInboxModule wiring (S10)', () => {
     expect(inbox9b.store).toBe(moduleRef.get(SupportInboxStorePort));
     expect(inbox9b.threads).toBeUndefined();
     expect(inbox9b.messages).toBeUndefined();
-    expect(inbox9b.users).toEqual({ __model: User.name });
-    expect(inbox9b.conversions).toEqual({ __model: Conversion.name });
-    expect(inbox9b.missingOrders).toEqual({ __model: MissionOrder.name });
+    expect(inbox9b.users).toBeUndefined();
+    // #6468 Part 10b: nor the conversion and missing-order models.
+    expect(inbox9b.conversions).toBeUndefined();
+    expect(inbox9b.missingOrders).toBeUndefined();
+    // #6468 Part 10a: the four services read members through the member
+    // port, each holds that one adapter and no member model, and the adapter
+    // holds the member model as `users`.
+    const memberPort = moduleRef.get(SupportInboxMemberPort);
+    expect(memberPort).toBeInstanceOf(MongoSupportInboxMemberAdapter);
+    expect((memberPort as unknown as { users?: unknown }).users).toEqual({
+      __model: User.name,
+    });
+    for (const service of [
+      SupportInboxService,
+      SupportChatService,
+      SupportWakePushService,
+      SupportInboxNotesService,
+    ]) {
+      const held = moduleRef.get(service as never) as unknown as {
+        members?: unknown;
+        users?: unknown;
+      };
+      expect([service.name, held.members]).toEqual([service.name, memberPort]);
+      expect([service.name, held.users]).toEqual([service.name, undefined]);
+    }
+    // #6468 Part 10b: the three services read the members' claims,
+    // withdrawals and conversions through the member-records port, each holds
+    // that one adapter and none of those models, and the adapter holds each
+    // model under its own name: not exchanged, and not one model twice.
+    const recordsPort = moduleRef.get(SupportInboxMemberRecordsPort);
+    expect(recordsPort).toBeInstanceOf(MongoSupportInboxMemberRecordsAdapter);
+    const recordModels = recordsPort as unknown as {
+      missingOrders?: unknown;
+      withdraws?: unknown;
+      conversions?: unknown;
+    };
+    expect(recordModels.missingOrders).toEqual({ __model: MissionOrder.name });
+    expect(recordModels.withdraws).toEqual({ __model: Withdraw.name });
+    expect(recordModels.conversions).toEqual({ __model: Conversion.name });
+    for (const service of [
+      SupportInboxService,
+      SupportChatContextService,
+      SupportRetentionService,
+    ]) {
+      const held = moduleRef.get(service as never) as unknown as {
+        records?: unknown;
+        missingOrders?: unknown;
+        withdraws?: unknown;
+        conversions?: unknown;
+      };
+      expect([service.name, held.records]).toEqual([service.name, recordsPort]);
+      expect([
+        service.name,
+        held.missingOrders,
+        held.withdraws,
+        held.conversions,
+      ]).toEqual([service.name, undefined, undefined, undefined]);
+    }
+    // #6468 Part 10c: the retention sweep purges the "GoGoCash updates" items
+    // and read cursors through the purge port; the adapter holds the item
+    // model as `items` and the cursor model as `cursors` (not exchanged, and
+    // not one model twice), and the service holds neither model.
+    const purgePort = moduleRef.get(SupportCampaignInboxPurgePort);
+    expect(purgePort).toBeInstanceOf(MongoSupportCampaignInboxPurgeAdapter);
+    const purgeModels = purgePort as unknown as {
+      items?: unknown;
+      cursors?: unknown;
+    };
+    expect(purgeModels.items).toEqual({ __model: CampaignInboxItem.name });
+    expect(purgeModels.cursors).toEqual({ __model: CampaignInboxCursor.name });
+    const retentionHeld = moduleRef.get(SupportRetentionService) as unknown as {
+      campaignInbox?: unknown;
+      campaignItems?: unknown;
+      campaignCursors?: unknown;
+    };
+    expect(retentionHeld.campaignInbox).toBe(purgePort);
+    expect([
+      retentionHeld.campaignItems,
+      retentionHeld.campaignCursors,
+    ]).toEqual([undefined, undefined]);
     await moduleRef.close();
   });
 
   // #6468 Part 9b: the store adapter takes the thread model first and the
-  // message model second; the inbox service takes only the member,
-  // conversion and missing-order models (named exceptions until #6399,
-  // #6466 and #6403), no chat or message model.
-  it('injects the thread model first and the message model second into the store adapter, and only the three named-exception models into the inbox service', () => {
+  // message model second; the inbox service takes no chat, message or
+  // (#6468 Part 10a) member model, and (#6468 Part 10b) no conversion or
+  // missing-order model.
+  it('injects the thread model first and the message model second into the store adapter, and no model into the inbox service', () => {
     expect(injectedTokensOf(MongoSupportInboxStoreAdapter)).toEqual([
       getModelToken(SupportThread.name),
       getModelToken(SupportMessage.name),
@@ -509,13 +609,118 @@ describe('SupportInboxModule wiring (S10)', () => {
     const registered = registeredModelTokens();
     expect(registered).toContain(getModelToken(SupportThread.name));
     expect(registered).toContain(getModelToken(SupportMessage.name));
-    expect(injectedTokensOf(SupportInboxService)).toEqual([
-      getModelToken(User.name),
-      getModelToken(Conversion.name),
-      getModelToken(MissionOrder.name),
-    ]);
+    expect(injectedTokensOf(SupportInboxService)).toEqual([]);
     expect(providersOf(SupportInboxModule)).toContain(
       SUPPORT_INBOX_STORE_PORT_PROVIDER,
     );
+  });
+
+  // #6468 Part 10a: the member adapter injects the member model alone; the
+  // four services take the port as a required argument and no member model.
+  it('injects only the member model into the member adapter, and the port, never optional, into the four services', () => {
+    expect(injectedTokensOf(MongoSupportInboxMemberAdapter)).toEqual([
+      getModelToken(User.name),
+    ]);
+    expect(registeredModelTokens()).toContain(getModelToken(User.name));
+    expect(providersOf(SupportInboxModule)).toContain(
+      SUPPORT_INBOX_MEMBER_PORT_PROVIDER,
+    );
+    for (const service of [
+      SupportInboxService,
+      SupportChatService,
+      SupportWakePushService,
+      SupportInboxNotesService,
+    ]) {
+      const paramTypes = Reflect.getMetadata(
+        PARAMTYPES_METADATA,
+        service,
+      ) as unknown[];
+      const slot = paramTypes.indexOf(SupportInboxMemberPort);
+      expect([service.name, slot]).not.toEqual([service.name, -1]);
+      const optional =
+        (Reflect.getMetadata(OPTIONAL_DEPS_METADATA, service) as
+          number[] | undefined) ?? [];
+      expect([service.name, optional.includes(slot)]).toEqual([
+        service.name,
+        false,
+      ]);
+      expect(injectedTokensOf(service)).not.toContain(getModelToken(User.name));
+    }
+  });
+
+  // #6468 Part 10b: the member-records adapter has three model parameters,
+  // in this order: the missing-order claim, the withdrawal and the
+  // conversion. A pair exchanged, or one model twice, reads a context card or
+  // the snapshot from the wrong collection, and every other test builds the
+  // adapter by hand, so only this and the held-model check above can see it.
+  // The three services take the port as a required argument and none of
+  // those models.
+  it('injects the claim, withdrawal and conversion models, in that order, into the member-records adapter, and the port, never optional, into the three services', () => {
+    expect(injectedTokensOf(MongoSupportInboxMemberRecordsAdapter)).toEqual([
+      getModelToken(MissionOrder.name),
+      getModelToken(Withdraw.name),
+      getModelToken(Conversion.name),
+    ]);
+    const registered = registeredModelTokens();
+    expect(registered).toContain(getModelToken(MissionOrder.name));
+    expect(registered).toContain(getModelToken(Withdraw.name));
+    expect(registered).toContain(getModelToken(Conversion.name));
+    expect(providersOf(SupportInboxModule)).toContain(
+      SUPPORT_INBOX_MEMBER_RECORDS_PORT_PROVIDER,
+    );
+    for (const service of [
+      SupportInboxService,
+      SupportChatContextService,
+      SupportRetentionService,
+    ]) {
+      const paramTypes = Reflect.getMetadata(
+        PARAMTYPES_METADATA,
+        service,
+      ) as unknown[];
+      const slot = paramTypes.indexOf(SupportInboxMemberRecordsPort);
+      expect([service.name, slot]).not.toEqual([service.name, -1]);
+      const optional =
+        (Reflect.getMetadata(OPTIONAL_DEPS_METADATA, service) as
+          number[] | undefined) ?? [];
+      expect([service.name, optional.includes(slot)]).toEqual([
+        service.name,
+        false,
+      ]);
+      for (const model of [MissionOrder.name, Withdraw.name, Conversion.name]) {
+        expect([service.name, injectedTokensOf(service)]).not.toEqual([
+          service.name,
+          expect.arrayContaining([getModelToken(model)]),
+        ]);
+      }
+    }
+  });
+  // #6468 Part 10c: the purge adapter has two model parameters, in this
+  // order: the "GoGoCash updates" item and the read cursor. Exchanged, or one
+  // model twice, the sweep would purge cursors by the item rule (or the other
+  // way round), and every other test builds the adapter by hand, so only this
+  // and the held-model check above can see it. The retention service takes
+  // the port as a required argument and injects no model at all.
+  it('injects the item model first and the cursor model second into the purge adapter, and the port, never optional, into the retention service', () => {
+    expect(injectedTokensOf(MongoSupportCampaignInboxPurgeAdapter)).toEqual([
+      getModelToken(CampaignInboxItem.name),
+      getModelToken(CampaignInboxCursor.name),
+    ]);
+    const registered = registeredModelTokens();
+    expect(registered).toContain(getModelToken(CampaignInboxItem.name));
+    expect(registered).toContain(getModelToken(CampaignInboxCursor.name));
+    expect(providersOf(SupportInboxModule)).toContain(
+      SUPPORT_CAMPAIGN_INBOX_PURGE_PORT_PROVIDER,
+    );
+    const paramTypes = Reflect.getMetadata(
+      PARAMTYPES_METADATA,
+      SupportRetentionService,
+    ) as unknown[];
+    const slot = paramTypes.indexOf(SupportCampaignInboxPurgePort);
+    expect(slot).not.toBe(-1);
+    const optional =
+      (Reflect.getMetadata(OPTIONAL_DEPS_METADATA, SupportRetentionService) as
+        number[] | undefined) ?? [];
+    expect(optional).not.toContain(slot);
+    expect(injectedTokensOf(SupportRetentionService)).toEqual([]);
   });
 });

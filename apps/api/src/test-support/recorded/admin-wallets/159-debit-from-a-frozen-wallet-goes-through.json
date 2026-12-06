@@ -1,0 +1,132 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/wallets/640511000000000000000002/adjust",
+    "headers": {
+      "idempotency-key": "step-key-0001"
+    },
+    "body": {
+      "type": "debit",
+      "amount": 5,
+      "currency": "THB",
+      "reason": "Synthetic reason the admin typed"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "439",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1b7-7/lYSOQX3zi4d2odJ6HwybJf3qQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "user_id": "640511000000000000000002",
+      "type": "debit",
+      "amount": 5,
+      "currency": "THB",
+      "reason": "Synthetic reason the admin typed",
+      "admin_id": "recorder-admin",
+      "admin_name": "recorder@example.invalid",
+      "idempotency_key": "step-key-0001",
+      "idempotency_effect_hash": "3f4b5410b30a0514d8528d0589ca0b64eef1d37e236bdf14dd1529dd3c3caf96",
+      "_id": "f448cc140305060402000001",
+      "createdAt": "2099-11-15T07:39:00.000Z",
+      "updatedAt": "2099-11-15T07:39:00.000Z",
+      "__v": 0
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2099-11-15T07:39:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "wallet.adjusted",
+        "entity_type": "user",
+        "entity_id": "640511000000000000000002",
+        "summary": "Wallet debit 5 THB",
+        "metadata": {
+          "adjustment_id": "f448cc140305060402000001",
+          "type": "debit",
+          "amount": 5,
+          "currency": "THB",
+          "reason": "Synthetic reason the admin typed"
+        }
+      }
+    ],
+    "balance_reads": [
+      [
+        "checkWithdraw",
+        "640511000000000000000002"
+      ]
+    ],
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640511000000000000000002\"}},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify users {\"findAndModify\":\"users\",\"query\":{\"_id\":{\"$oid\":\"640511000000000000000002\"},\"merged_into_user_id\":null},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T07:39:00.000Z\"}},\"$inc\":{\"withdraw_lock_seq\":1}},\"autocommit\":false,\"startTransaction\":true}",
+      "find walletadjustments {\"find\":\"walletadjustments\",\"filter\":{\"user_id\":{\"$oid\":\"640511000000000000000002\"},\"idempotency_key\":\"step-key-0001\"},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "insert walletadjustments {\"insert\":\"walletadjustments\",\"documents\":[{\"user_id\":{\"$oid\":\"640511000000000000000002\"},\"type\":\"debit\",\"amount\":5,\"currency\":\"THB\",\"reason\":\"Synthetic reason the admin typed\",\"admin_id\":\"recorder-admin\",\"admin_name\":\"recorder@example.invalid\",\"idempotency_key\":\"step-key-0001\",\"idempotency_effect_hash\":\"3f4b5410b30a0514d8528d0589ca0b64eef1d37e236bdf14dd1529dd3c3caf96\",\"_id\":{\"$oid\":\"f448cc140305060402000001\"},\"createdAt\":{\"$date\":\"2099-11-15T07:39:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T07:39:00.000Z\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T07:39:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"wallet.adjusted\",\"entity_type\":\"user\",\"entity_id\":\"640511000000000000000002\",\"summary\":\"Wallet debit 5 THB\",\"metadata\":{\"adjustment_id\":\"f448cc140305060402000001\",\"type\":\"debit\",\"amount\":5,\"currency\":\"THB\",\"reason\":\"Synthetic reason the admin typed\"},\"_id\":{\"$oid\":\"f448cc140305060402000002\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}",
+      "commitTransaction"
+    ],
+    "payout_records": [],
+    "rows": {
+      "users": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640511000000000000000002"
+            },
+            "country": "VN",
+            "createdAt": {
+              "$date": "2026-11-01T03:02:00.000Z"
+            },
+            "email": "member.two@example.invalid",
+            "id_firebase": "recorded-firebase-2",
+            "market": "VN",
+            "updatedAt": {
+              "$date": "2099-11-15T07:39:00.000Z"
+            },
+            "username": "Synthetic Two",
+            "wallet_frozen": true,
+            "wallet_frozen_at": {
+              "$date": "2026-11-01T11:20:00.000Z"
+            },
+            "wallet_frozen_by": "admin-who-froze",
+            "withdraw_lock_seq": 1
+          }
+        }
+      ],
+      "walletadjustments": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f448cc140305060402000001"
+            },
+            "admin_id": "recorder-admin",
+            "admin_name": "recorder@example.invalid",
+            "amount": 5,
+            "createdAt": {
+              "$date": "2099-11-15T07:39:00.000Z"
+            },
+            "currency": "THB",
+            "idempotency_effect_hash": "3f4b5410b30a0514d8528d0589ca0b64eef1d37e236bdf14dd1529dd3c3caf96",
+            "idempotency_key": "step-key-0001",
+            "reason": "Synthetic reason the admin typed",
+            "type": "debit",
+            "updatedAt": {
+              "$date": "2099-11-15T07:39:00.000Z"
+            },
+            "user_id": {
+              "$oid": "640511000000000000000002"
+            }
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

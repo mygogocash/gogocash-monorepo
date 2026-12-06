@@ -16,25 +16,20 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
 import {
-  marketScopeFilter,
   requireAdminGeoAccess,
   type AdminGeoAccess,
 } from '../admin/scope/admin-geo-scope';
 import {
   closedAccountsOf,
-  MERGED_LIST_PROJECTION,
   MergedAccountUnresolvedError,
-  rawMergeLinkLoader,
   resolveMergedUserId,
   storedObjectId,
-  type MergedListRow,
 } from '../user/merged-account';
-import { User } from '../user/schemas/user.schema';
 
+import { SupportInboxMemberPort } from './support-inbox-member.port';
 import {
   SupportInboxNotesPort,
   type StoredMemberNote,
@@ -100,9 +95,9 @@ export class SupportInboxNotesService {
 
   constructor(
     private readonly notesPort: SupportInboxNotesPort,
-    // Member reads stay on the model. #6399 owns moving `User`.
-    @InjectModel(User.name)
-    private readonly users: Model<User>,
+    // #6468 Part 10a: the member reads (merge links, the member in the
+    // admin's markets, its closed accounts) go through it.
+    private readonly members: SupportInboxMemberPort,
   ) {}
 
   /** `GET members/:userId/notes`: newest first. */
@@ -268,7 +263,9 @@ export class SupportInboxNotesService {
     if (!asked) throw memberNotFound();
     let kept: Types.ObjectId;
     try {
-      kept = await resolveMergedUserId(asked, rawMergeLinkLoader(this.users));
+      kept = await resolveMergedUserId(asked, (id) =>
+        this.members.readMergeLink(id),
+      );
     } catch (error) {
       if (!(error instanceof MergedAccountUnresolvedError)) throw error;
       this.logger.warn(
@@ -276,22 +273,15 @@ export class SupportInboxNotesService {
       );
       throw memberNotFound();
     }
-    const member = (await this.users
-      .findOne({
-        _id: kept,
-        anonymized_at: null,
-        ...(marketScopeFilter(access.countrySet) ?? {}),
-      })
-      .select({ _id: 1, merged_account_ids: 1 })
-      .lean()) as { _id: unknown; merged_account_ids?: unknown } | null;
+    const member = await this.members.findLiveMemberInMarkets({
+      memberId: kept,
+      countrySet: access.countrySet,
+    });
     if (!member) throw memberNotFound();
     const closed = await closedAccountsOf(
       { _id: kept, merged_account_ids: member.merged_account_ids },
       // By `_id` only, at most MERGE_CHAIN_MAX_HOPS levels (#4336 MR2-1).
-      async (ids) =>
-        (await this.users.find({ _id: { $in: ids } }, MERGED_LIST_PROJECTION, {
-          lean: true,
-        })) as unknown as MergedListRow[],
+      async (ids) => this.members.readClosedAccounts(ids),
     );
     const accounts = [kept];
     for (const row of closed) {

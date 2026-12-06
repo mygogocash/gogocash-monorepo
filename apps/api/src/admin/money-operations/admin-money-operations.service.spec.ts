@@ -15,12 +15,14 @@ import {
 } from 'src/involve/postback-attribution';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { JobService } from 'src/withdraw/cronjob/job.service';
+import { MongoWithdrawCronjobAdapter } from 'src/withdraw/cronjob/withdraw-cronjob.mongo.adapter';
 
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import {
   AdminMoneyOperationsService,
   MONEY_OPERATIONS_HQ_ONLY,
 } from './admin-money-operations.service';
+import { MongoAdminMoneyOperationsAdapter } from './admin-money-operations.mongo.adapter';
 
 /**
  * #2889 — the safety properties of the admin money operations, proven against
@@ -443,7 +445,7 @@ function build(
     {} as never,
     undefined,
     undefined,
-    jobConversionModel as never,
+    new MongoWithdrawCronjobAdapter(jobConversionModel as never),
   );
   const reconcile = jest.spyOn(jobService, 'reconcileInvolveHistoricalCohorts');
   const syncConversion = jest.spyOn(jobService, 'syncConversion');
@@ -453,8 +455,12 @@ function build(
   };
 
   const service = new AdminMoneyOperationsService(
-    operations as never,
-    previews as never,
+    new MongoAdminMoneyOperationsAdapter(
+      operations as never,
+      previews as never,
+      conversionModel as never,
+      {} as never,
+    ),
     conversionModel as never,
     deeplinkModel as never,
     emptyCollection as never,
@@ -466,7 +472,6 @@ function build(
     conversionIngest as never,
     jobService,
     adminActivity as never,
-    {} as never,
   );
 
   return {

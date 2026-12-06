@@ -1,0 +1,55 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/preview-fee",
+    "body": {
+      "amount": 500,
+      "currency": "THB",
+      "method": "bank_transfer",
+      "coupon_code": "WAIVE"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "252",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"fc-/n1H03S/rUfg0uk8ttYn3oiZasA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "ok": true,
+      "available_balance": 1000,
+      "min_withdraw": 100,
+      "base_fee": 20,
+      "discount": 20,
+      "final_fee": 0,
+      "you_will_receive": 500,
+      "remaining_cashback": 500,
+      "currency": "THB",
+      "coupon": {
+        "code": "WAIVE",
+        "name": "Synthetic coupon WAIVE",
+        "id": "64050e000000000000000003"
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      "aggregate withdraw_fee_coupon_redemptions {\"aggregate\":\"withdraw_fee_coupon_redemptions\",\"pipeline\":[{\"$match\":{\"coupon_id\":{\"$oid\":\"64050e000000000000000003\"},\"user_id\":{\"$oid\":\"64052b000000000000000001\"}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find feerates {\"find\":\"feerates\",\"filter\":{},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64052b000000000000000001\"}},\"projection\":{\"market\":1},\"limit\":1,\"singleBatch\":true}",
+      "find withdraw_fee_coupons {\"find\":\"withdraw_fee_coupons\",\"filter\":{\"code\":\"WAIVE\"},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "balanceGate": [
+      [
+        "checkWithdraw",
+        "64052b000000000000000001",
+        null,
+        null
+      ]
+    ]
+  }
+}

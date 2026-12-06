@@ -1,4 +1,5 @@
 import { QuestAutoCloseCron } from './quest-auto-close.cron';
+import { MongoQuestAutoCloseAdapter } from './quest-auto-close.mongo.adapter';
 
 /**
  * The sweep that would have closed July 2026. Behaviour is asserted through
@@ -27,7 +28,9 @@ describe('QuestAutoCloseCron', () => {
 
   const build = (quests: unknown[], closeQuest: jest.Mock) =>
     new QuestAutoCloseCron(
-      { find: () => ({ lean: () => Promise.resolve(quests) }) } as never,
+      new MongoQuestAutoCloseAdapter({
+        find: () => ({ lean: () => Promise.resolve(quests) }),
+      } as never),
       { closeQuest } as never,
     );
 
@@ -147,11 +150,11 @@ describe('QuestAutoCloseCron', () => {
   /** A failed tick must never take the API process down with it. */
   it('given the query throws > does not rethrow', async () => {
     const cron = new QuestAutoCloseCron(
-      {
+      new MongoQuestAutoCloseAdapter({
         find: () => ({
           lean: () => Promise.reject(new Error('mongo down')),
         }),
-      } as never,
+      } as never),
       { closeQuest: jest.fn() } as never,
     );
 

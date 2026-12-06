@@ -1,0 +1,5 @@
+# Let an agent resolve only a low bot thread, and only after a push
+
+- Lesson: A script that lets an agent resolve a bot review thread refuses while the PR head is still the commit the finding was made on, and always refuses for a security finding, a blocking finding, a finding whose severity it cannot read and a thread a person started. Those get a reply and stay open until the main session (or, for security, the founder) has checked the fix.
+- Why: The bot gate skips resolved threads whatever the head, so an interrupted or careless fix round could hide a finding it never fixed, and security is judged from a word list, so a blocking security finding worded outside it would be buried by any push.
+- Source: #7344 (CodeRabbit architecture note on bots-verdict.mjs --resolve; Greptile security P2 "Agents can bury mislabeled security findings"); see [gogocash-card-delivery skill, section 3a "Bot review gate"](../../../../.claude/skills/gogocash-card-delivery/SKILL.md) and [the scripts README](../../../../.claude/skills/gogocash-card-delivery/scripts/README.md).

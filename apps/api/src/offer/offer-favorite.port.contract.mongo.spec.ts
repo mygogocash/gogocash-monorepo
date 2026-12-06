@@ -490,6 +490,8 @@ describeLocalMongo(
           const commands = await commandsOf(() =>
             new MongoOfferCatalogueReadAdapter(
               offers,
+              {} as never,
+              {} as never,
             ).findNamesByProviderOfferIds([511, 512]),
           );
 

@@ -1,0 +1,68 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/withdraw-summary"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "340",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"154-RECFJYQ/oCDDpxHsH04i3ZRE3FY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "pending": {
+        "count": 4,
+        "totalThb": 512.29,
+        "approx": false,
+        "oldestAt": "2026-11-01T06:00:00.000Z"
+      },
+      "transferred": {
+        "count": 4,
+        "totalThb": 937.61,
+        "approx": true
+      },
+      "byMethod": [
+        {
+          "key": "bank",
+          "count": 0,
+          "totalThb": 0,
+          "approx": false
+        },
+        {
+          "key": "promptpay",
+          "count": 2,
+          "totalThb": 203.55,
+          "approx": false
+        },
+        {
+          "key": "crypto",
+          "count": 2,
+          "totalThb": 734.06,
+          "approx": true
+        }
+      ]
+    }
+  },
+  "effects": {
+    "wire": [
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"parent_withdraw_id\":null,\"status\":{\"$in\":[\"pending\",\"approved\",\"paid\",\"completed\"]}},\"projection\":{\"_id\":1,\"status\":1,\"method\":1,\"amount_total\":1,\"percent_fee\":1,\"withdraw_fee_final\":1,\"currency\":1,\"bank_name\":1,\"createdAt\":1}}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"parent_withdraw_id\":{\"$in\":[{\"$oid\":\"6405031a0200000000000006\"},{\"$oid\":\"6405031a0200000000000004\"},{\"$oid\":\"6405031a020000000000000a\"},{\"$oid\":\"6405031a0200000000000009\"},{\"$oid\":\"6405031a0200000000000010\"},{\"$oid\":\"6405031a020000000000000f\"},{\"$oid\":\"6405031a020000000000000d\"},{\"$oid\":\"6405031a0200000000000001\"}]},\"mycashback_voided_at\":null},\"projection\":{\"parent_withdraw_id\":1,\"amount_total\":1,\"status\":1}}"
+    ],
+    "ordered": "not kept: a read route starts its reads together",
+    "rows": {},
+    "activity": [],
+    "media": [],
+    "outside": [],
+    "fx": [
+      [
+        "convertToTHB",
+        "USD",
+        1
+      ]
+    ],
+    "logs": [],
+    "failures": []
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/wallets/12345/adjustments"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "132",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"84-9M/EjhJfzt1Tlnc96sFvuszmFAM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "User 12345 not found",
+      "timestamp": "2099-11-15T05:47:00.000Z",
+      "path": "/admin/wallets/12345/adjustments"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "balance_reads": [],
+    "commands": [],
+    "payout_records": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/wallets/12345/adjustments -> 404: User 12345 not found",
+          "NotFoundException: User 12345 not found"
+        ]
+      }
+    ]
+  }
+}

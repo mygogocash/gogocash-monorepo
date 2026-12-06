@@ -1,0 +1,5 @@
+# A move keeps main's error class, not only its refusal
+
+- Lesson: When a move keeps main's refusal of a row, keep the error class the refusal threw, and assert the class, not only that the call rejects. If main threw a `TypeError` (a 500 through the global filter), a new `ServiceUnavailableException` (a 503) is a response change even though the refusal and the command stream match. Either keep the class or get the change accepted by the owner in writing before the PR text declares it.
+- Why: In #6465 Part 8 (#7383) the switched `assertReservationMatches` compared hex text, so a stored text, null or missing member id was refused with the identity-collision 503 where main's `user_id.equals(...)` threw a `TypeError`. The scenarios pinned the 503 and the first pass found no decision accepting the 500-to-503 change. The service now throws a `TypeError` for a member id the port did not answer as a string, after the source check as on main; `involve-mint-switch.scenarios.ts` pins the class (`TypeError`, not `HttpException`) for text and null, and the 503 for a wrong source.
+- Source: #6465 Part 8, #7383 fix round 2

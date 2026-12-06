@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { Types } from 'mongoose';
 
+import { MongoSupportInboxMemberRecordsAdapter } from './support-inbox-member-records.mongo.adapter';
 import { SupportInboxService } from './support-inbox.service';
 import { MongoSupportInboxListAdapter } from './support-inbox-list.mongo.adapter';
 import { MongoSupportInboxSendAdapter } from './support-inbox-send.mongo.adapter';
@@ -11,6 +12,7 @@ import {
   FACEBOOK_MESSAGES_URL,
   LINE_PUSH_URL,
 } from './support-provider-client';
+import { MongoSupportInboxMemberAdapter } from './support-inbox-member.mongo.adapter';
 
 describe('SupportInboxService', () => {
   const lineSecret = 'line-secret';
@@ -371,9 +373,12 @@ function makeService(seed?: {
   };
 
   const service = new SupportInboxService(
-    userModel as never,
-    conversionModel as never,
-    missingOrderModel as never,
+    new MongoSupportInboxMemberAdapter(userModel as never),
+    new MongoSupportInboxMemberRecordsAdapter(
+      missingOrderModel as never,
+      undefined as never,
+      conversionModel as never,
+    ),
     new MongoSupportLineAutoAckAdapter(
       threadModel as never,
       messageModel as never,

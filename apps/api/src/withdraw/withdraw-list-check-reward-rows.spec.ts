@@ -8,6 +8,7 @@ import {
 
 import { toMemberListCheck } from './member-withdraw';
 import { WithdrawService } from './withdraw.service';
+import { withStandInWithdrawReads } from './testing/stand-in-withdraw-reads';
 
 /**
  * #3483 step 4: the member page's All conversions shows every reward —
@@ -138,32 +139,34 @@ function buildService(
     ),
   };
   const unused = {};
-  const service = new WithdrawService(
-    { findOne: jest.fn().mockResolvedValue(user) } as never,
-    { find: jest.fn(() => rows([])) } as never,
-    {
-      findOne: jest.fn(() => ({ exec: jest.fn().mockResolvedValue(FEE) })),
-    } as never,
-    unused as never,
-    conversionModel as never,
-    unused as never,
-    unused as never,
-    { find: jest.fn(() => rows([])) } as never,
-    { find: jest.fn(() => rows([])) } as never,
-    unused as never,
-    unused as never,
-    unused as never,
-    unused as never,
-    { find: jest.fn(() => rows(adjustments)) } as never,
-    unused as never,
-    unused as never,
-    unused as never,
-    adminActivity as never,
-    unused as never,
-    unused as never,
-    unused as never,
-    unused as never,
-    unused as never,
+  const service = withStandInWithdrawReads(
+    new WithdrawService(
+      { findOne: jest.fn().mockResolvedValue(user) } as never,
+      { find: jest.fn(() => rows([])) } as never,
+      {
+        findOne: jest.fn(() => ({ exec: jest.fn().mockResolvedValue(FEE) })),
+      } as never,
+      unused as never,
+      conversionModel as never,
+      unused as never,
+      unused as never,
+      { find: jest.fn(() => rows([])) } as never,
+      { find: jest.fn(() => rows([])) } as never,
+      unused as never,
+      unused as never,
+      unused as never,
+      unused as never,
+      { find: jest.fn(() => rows(adjustments)) } as never,
+      unused as never,
+      unused as never,
+      unused as never,
+      adminActivity as never,
+      unused as never,
+      unused as never,
+      unused as never,
+      unused as never,
+      unused as never,
+    ),
   );
   return { service, adminActivity };
 }

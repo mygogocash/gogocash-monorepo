@@ -1,13 +1,18 @@
 import { Injectable, Optional, type Provider } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { type Model, Types } from 'mongoose';
+import { type ClientSession, type Model, Types } from 'mongoose';
 
 import {
   ORDER_NUMBER_KEY_FIELDS,
   orderCompensationKeysFilter,
 } from 'src/admin/rewards/compensation-order';
 import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
-import { approvedConversionStatusMongoMatch } from 'src/common/conversion-status';
+import {
+  approvedConversionStatusMongoMatch,
+  RELEASABLE_QUARANTINE_REASONS,
+} from 'src/common/conversion-status';
+import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import type { TransactionToken } from 'src/data-access/transaction.port';
 import {
   GototrackActivationEvent,
   MANUAL_OFFER_ACTIVATION_SOURCE,
@@ -41,6 +46,8 @@ import {
   type CatalogueMerchant,
   ConversionIngestPort,
   type FirstMint,
+  type HoldKeepNoteWrite,
+  type HoldKeepWrite,
   type MintIdentity,
   type MintNetwork,
   type OrderCompensation,
@@ -51,9 +58,14 @@ import {
   type StoredActivationRow,
   type StoredConversionRow,
 } from './conversion-ingest.port';
-import { HOLD_KEEP_FIELD } from './hold-keep-record';
+import {
+  HOLD_KEEP_FIELD,
+  type HoldKeepNoteChange,
+  type HoldKeepRecord,
+  NOT_KEPT_FILTER,
+} from './hold-keep-record';
 import { HOLD_RELEASE_FIELD } from './hold-release-receipt';
-import { stampProviderShop } from './involve-shopee-shop';
+import { providerShopFieldsOf } from './involve-shopee-shop';
 import {
   CAP_CURRENCY_HOLD_FIELD,
   PROGRAMME_HOLD_FIELD,
@@ -152,9 +164,8 @@ const CLAIM_ATTACH_SELECTION = `attribution_source user_id ${CLAIM_ATTACH_RAW_FI
  * clock where it did. An activation comes back as the read gave it; a
  * compensation comes back as its id's text and its stored creation time.
  *
- * The helper-wrapped writes (Part 9) call the withdraw/ rules and
- * `stampProviderShop` unchanged, with the models the service handed them and
- * in the same shape: the Conversion and Offer models, the Fee Structure, the
+ * The helper-wrapped writes (Part 9) call the withdraw/ rules unchanged, with
+ * the models the service handed them and in the same shape: the Conversion and Offer models, the Fee Structure, the
  * brand-terms history and the line store each `?? null` when this adapter was
  * built without it, the User model always, and never a session (the forms in
  * the write fence's transaction stay in the service until #6466 Part 11). So
@@ -164,6 +175,14 @@ const CLAIM_ATTACH_SELECTION = `attribution_source user_id ${CLAIM_ATTACH_RAW_FI
  * as the update (Mongoose wraps it in a `$set`, adds the timestamps and, on an
  * insert, the schema defaults), `upsert: true` and `returnDocument: 'after'`,
  * no `.exec()`, and the answer not read; no duplicate key is caught.
+ *
+ * The Keep writes (Part 10) are the service's two `updateOne` calls: the same
+ * filters in the same key order, the same `$set`, no `.exec()`, and the
+ * answer read as the service read it (`matchedCount === 1`). The options are
+ * the token's session, else the caller's idle session, else none (`{}`), as
+ * the service sent its own session or none. The token is read before
+ * anything else, so a dead one throws before any command. The conversion id
+ * goes to the store as the caller held it, as for the reads.
  */
 @Injectable()
 export class MongoConversionIngestAdapter extends ConversionIngestPort {
@@ -573,10 +592,36 @@ export class MongoConversionIngestAdapter extends ConversionIngestPort {
     );
   }
 
+  /**
+   * The Shopee shop stamp (#2835), sent here since #6398 Part 10a; it was the
+   * one store call of `involve-shopee-shop.ts`, which keeps the parser. The
+   * same `updateOne` as there: the conversion id, an Involve source (`null`
+   * matches a missing one too) and a shop id that is null or missing, so a
+   * re-read, a retry or a racing writer never changes or clears what was
+   * written; a `$set` of the parsed fields; and `timestamps: false`, so
+   * `updatedAt` stays and a stamp on a settled order cannot reopen the #3110
+   * re-read windows. Nothing is read or written for a payload the parser
+   * refuses or one with no conversion id. No session: it never ran in a
+   * transaction. A store failure reaches the caller as it came.
+   */
   async stampProviderShop(
     conversion: StoredConversionRow,
   ): Promise<ProviderShopOutcome> {
-    return stampProviderShop(this.conversionModel as never, conversion);
+    const fields = providerShopFieldsOf(conversion);
+    const conversionId = conversion.conversion_id;
+    if (!fields || conversionId === undefined || conversionId === null) {
+      return 'skipped';
+    }
+    const result = (await this.conversionModel.updateOne(
+      {
+        conversion_id: conversionId,
+        source: { $in: ['involve', null] },
+        provider_shop_id: null,
+      } as never,
+      { $set: fields },
+      { timestamps: false },
+    )) as { modifiedCount?: number } | null;
+    return (result?.modifiedCount ?? 0) > 0 ? 'stamped' : 'already_set';
   }
 
   async lockConfirmedCashback(
@@ -619,6 +664,115 @@ export class MongoConversionIngestAdapter extends ConversionIngestPort {
       notice,
     );
   }
+
+  async recordHoldKeep(
+    conversionId: unknown,
+    keep: HoldKeepWrite,
+    tx: TransactionToken | null,
+    idleSession?: ClientSession,
+  ): Promise<boolean> {
+    const options = keepWriteOptions(tx, idleSession);
+    const result = await this.conversionModel.updateOne(
+      {
+        ...openHoldFilter(conversionId),
+        ...NOT_KEPT_FILTER,
+      } as never,
+      {
+        $set: {
+          [HOLD_KEEP_FIELD]: {
+            at: keep.now,
+            by: keep.keptBy,
+            note: keep.note,
+          } satisfies HoldKeepRecord,
+          'raw.hold_kept_at': keep.now.toISOString(),
+          'raw.hold_kept_by': keep.keptBy,
+          'raw.hold_kept_note': keep.note,
+        },
+      } as never,
+      options,
+    );
+    return result.matchedCount === 1;
+  }
+
+  async recordHoldKeepNote(
+    conversionId: unknown,
+    change: HoldKeepNoteWrite,
+    tx: TransactionToken | null,
+    idleSession?: ClientSession,
+  ): Promise<boolean> {
+    const options = keepWriteOptions(tx, idleSession);
+    const noteChange: HoldKeepNoteChange = {
+      note: change.note,
+      by: change.by,
+      at: change.now,
+    };
+    const openHold = openHoldFilter(conversionId);
+    const write = change.legacy
+      ? {
+          filter: {
+            ...openHold,
+            [HOLD_KEEP_FIELD]: { $exists: false },
+            'raw.hold_kept_at': { $exists: true },
+          },
+          update: {
+            $set: {
+              [HOLD_KEEP_FIELD]: {
+                ...change.legacy,
+                note_change: noteChange,
+                version: 1,
+              },
+            },
+          },
+        }
+      : {
+          filter: {
+            ...openHold,
+            [HOLD_KEEP_FIELD]: { $type: 'object' },
+            [`${HOLD_KEEP_FIELD}.version`]:
+              change.version === 0 ? { $exists: false } : change.version,
+          },
+          update: {
+            $set: {
+              [`${HOLD_KEEP_FIELD}.note_change`]: noteChange,
+              [`${HOLD_KEEP_FIELD}.version`]: change.version + 1,
+            },
+          },
+        };
+    const result = await this.conversionModel.updateOne(
+      write.filter as never,
+      write.update as never,
+      options,
+    );
+    return result.matchedCount === 1;
+  }
+}
+
+/**
+ * The guard both Keep writes start from: the row is an open hold of
+ * `conversionId` (held, a reason the reviewed release accepts, no release
+ * receipt), in the service's key order. Built fresh on every call, because
+ * Mongoose changes the object it is given.
+ */
+function openHoldFilter(conversionId: unknown): Record<string, unknown> {
+  return {
+    conversion_id: conversionId,
+    conversion_status: QUARANTINE_STATUS,
+    flag_reason: { $in: [...RELEASABLE_QUARANTINE_REASONS] },
+    [HOLD_RELEASE_FIELD]: { $exists: false },
+  };
+}
+
+/**
+ * The options of a Keep write: the token's session (read first, so a dead
+ * token throws before any command), else the caller's idle session, else
+ * none.
+ */
+function keepWriteOptions(
+  tx: TransactionToken | null,
+  idleSession: ClientSession | undefined,
+): { session?: ClientSession } {
+  if (tx) return { session: mongoSessionOf(tx) };
+  return idleSession ? { session: idleSession } : {};
 }
 
 /** The conversion ingest's port, on MongoDB, for the involve module. */

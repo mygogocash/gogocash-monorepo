@@ -1,0 +1,25 @@
+{
+  "file": "admin/mycashback-claim/admin-mycashback-claim.mongo.adapter.ts",
+  "module": "admin/mycashback-claim",
+  "calls": 9,
+  "inTransaction": 2,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "MyCashbackClaimOtp",
+      "calls": 5,
+      "passingSession": 0
+    },
+    {
+      "model": "User",
+      "calls": 2,
+      "passingSession": 2
+    },
+    {
+      "model": "UserMyCashback",
+      "calls": 2,
+      "passingSession": 0
+    }
+  ]
+}
