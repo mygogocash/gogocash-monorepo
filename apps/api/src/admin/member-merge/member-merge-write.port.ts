@@ -17,8 +17,8 @@ import type { MemberMerge } from './schemas/member-merge.schema';
  * (`member-merge-write.ts`, `POST /admin/member-merges`), #6405 Part 5, PR B.
  * `MongoMemberMergeWriteAdapter` is the MongoDB side, and every adapter runs
  * `member-merge-write.port.contract.ts`. It sits beside `MemberMergePort`
- * (the compare sheet's reads). Nothing calls it yet: Part 6 moves the write
- * onto it and onto `TransactionPort`.
+ * (the compare sheet's reads). Since Part 6b the write runs on it and on
+ * `TransactionPort`.
  *
  * The transaction is `TransactionPort.run`'s. Each method that takes a
  * `TransactionToken` reads or writes inside that run, so its writes commit
@@ -72,7 +72,8 @@ export type MemberMergeFinish = {
   result: Omit<AdminV2MemberMergeResponse, 'duplicate'>;
   audit: NonNullable<MemberMerge['audit']>;
   movedIds: Record<string, string[]>;
-  removedIds: Record<string, string[]>;
+  /** Only the collections a mover removed rows from (`MemberMergeTrail.removedIds`). */
+  removedIds: Partial<Record<string, string[]>>;
   movedIdsTruncated: string[];
 };
 

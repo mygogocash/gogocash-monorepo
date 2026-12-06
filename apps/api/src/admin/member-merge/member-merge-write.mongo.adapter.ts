@@ -29,9 +29,8 @@ import type { MemberMergeWithdrawalStatusRow } from './member-merge.port';
 import { MemberMerge } from './schemas/member-merge.schema';
 
 /**
- * The `users` fields the write reads from the rows it locks. A copy of
- * `member-merge-write.ts`'s `LOCKED_USER_PROJECTION`, which leaves the write
- * when Part 6 moves it onto this port.
+ * The `users` fields the write reads from the rows it locks. The only copy
+ * since #6405 Part 6b moved the write onto this port.
  */
 const LOCKED_USER_PROJECTION = {
   _id: 1,
@@ -59,8 +58,8 @@ function isWriteConflict(error: unknown): boolean {
  * update and options in the same key order, in the same chain order,
  * `.lean()` where main read lean, and the session of the run's token
  * (`mongoSessionOf`) exactly where main passed its session. The member ids
- * the port takes become ObjectIds where main held ObjectIds. The write moves
- * onto it in Part 6.
+ * the port takes become ObjectIds where main held ObjectIds. The write runs
+ * on it since Part 6b.
  *
  * Main's two `catch` blocks move here: a WriteConflict on the claim or a
  * lock becomes `MemberMergeBusyError` (main's 503s), which is not a
