@@ -1,0 +1,625 @@
+import { Types } from 'mongoose';
+
+import { expectPlainRow } from 'src/test-support/mongo-port-contract';
+
+import {
+  RECONCILIATION_LEASE_KEY,
+  type QuestProvisionalScoreReconciliationPort,
+} from './quest-provisional-score-reconciliation.port';
+
+type Row = Record<string, unknown>;
+
+export type QuestProvisionalScoreReconciliationContractHarness = {
+  port(): QuestProvisionalScoreReconciliationPort;
+  /** The port over a store that refuses every write. */
+  brokenPort(): QuestProvisionalScoreReconciliationPort;
+  /** Empties the lease collection; its unique `lease_key` key stays. */
+  reset(): Promise<void>;
+  /** Stores rows as given, outside the port. */
+  store(rows: Row[]): Promise<void>;
+  /** Every stored row as stored, in any order. */
+  stored(): Promise<Row[]>;
+  /** True for the broken store's own refusal. */
+  isStoreDownError(error: unknown): boolean;
+};
+
+const at = (iso: string) => new Date(iso);
+const plus = (date: Date, ms: number) => new Date(date.getTime() + ms);
+
+const NOW = at('2026-07-01T00:10:00.000Z');
+const EXPIRES = at('2026-07-01T00:15:00.000Z');
+const CUTOFF = at('2026-06-30T23:55:00.000Z');
+const LEASE_ID = new Types.ObjectId('64b00000000000000000c001');
+const OTHER_ID = new Types.ObjectId('64b00000000000000000c002');
+const HIGH_WATER = new Types.ObjectId('64b00000000000000000a00f');
+const NEW_HIGH_WATER = new Types.ObjectId('64b00000000000000000a0ff');
+const CURSOR = new Types.ObjectId('64b00000000000000000a003');
+const NEW_CURSOR = new Types.ObjectId('64b00000000000000000a004');
+
+/**
+ * Another lease in the same collection (the point gap scan's), held by a run
+ * whose token is the one this contract's runs use, and run out: no write of
+ * this port may touch it.
+ */
+const OTHER_LEASE: Row = {
+  _id: OTHER_ID,
+  lease_key: 'quest-provisional-score:point-gap:v1',
+  owner_token: 'run-a',
+  expires_at: at('2026-06-01T00:00:00.000Z'),
+  backoff_attempts: 4,
+  last_error_code: 'kept',
+};
+
+/** The re-pull's lease row, held by `owner_token`, with a cycle open. */
+function lease(fields: Row = {}): Row {
+  return {
+    _id: LEASE_ID,
+    lease_key: RECONCILIATION_LEASE_KEY,
+    owner_token: 'run-a',
+    expires_at: plus(NOW, 60_000),
+    reconciliation_high_water_id: HIGH_WATER,
+    reconciliation_cursor_id: CURSOR,
+    last_reconciliation_at: at('2026-06-30T12:00:00.000Z'),
+    backoff_until: plus(NOW, -60_000),
+    backoff_attempts: 2,
+    last_error_code: 'authoritative_sync_failed',
+    fenced_writes: 3,
+    ...fields,
+  };
+}
+
+function without(row: Row, ...keys: string[]): Row {
+  const rest = { ...row };
+  for (const key of keys) delete rest[key];
+  return rest;
+}
+
+/**
+ * A row without the fields the store writes itself: its times and the
+ * version key Mongoose sets when an upsert creates a row.
+ */
+function withoutTimes(row: Row | null | undefined): Row | null | undefined {
+  if (!row) return row;
+  return without(row, 'createdAt', 'updatedAt', '__v');
+}
+
+async function refusal(run: () => Promise<unknown>): Promise<unknown> {
+  return run().then(
+    () => {
+      throw new Error('the broken store answered');
+    },
+    (error: unknown) => error,
+  );
+}
+
+/**
+ * #6405 Part 19a: what every `QuestProvisionalScoreReconciliationPort`
+ * adapter keeps: one lease row under its key, taken only when free, and
+ * written only by the run that holds it.
+ */
+export function describeQuestProvisionalScoreReconciliationPortContract(
+  name: string,
+  harness: () => QuestProvisionalScoreReconciliationContractHarness,
+): void {
+  describe(`QuestProvisionalScoreReconciliationPort contract (${name})`, () => {
+    let h: QuestProvisionalScoreReconciliationContractHarness;
+
+    beforeEach(async () => {
+      h = harness();
+      await h.reset();
+    });
+
+    /** The re-pull's lease row, and asserts the other lease is unchanged. */
+    async function storedLeases(): Promise<Row[]> {
+      const rows = await h.stored();
+      const others = rows.filter(
+        (row) => row.lease_key !== RECONCILIATION_LEASE_KEY,
+      );
+      expect(others.map((row) => withoutTimes(row))).toEqual(
+        others.length ? [OTHER_LEASE] : [],
+      );
+      return rows.filter((row) => row.lease_key === RECONCILIATION_LEASE_KEY);
+    }
+
+    async function storedLease(): Promise<Row | undefined> {
+      const rows = await storedLeases();
+      expect(rows.length).toBeLessThanOrEqual(1);
+      return rows[0];
+    }
+
+    describe('takeLease', () => {
+      it('takeLease creates the lease for the token when there is none, and answers it', async () => {
+        await h.store([OTHER_LEASE]);
+
+        const taken = await h.port().takeLease('run-b', NOW, EXPIRES, CUTOFF);
+
+        expectPlainRow(taken);
+        const row = await storedLease();
+        expect(without(withoutTimes(row)!, '_id')).toEqual({
+          lease_key: RECONCILIATION_LEASE_KEY,
+          owner_token: 'run-b',
+          expires_at: EXPIRES,
+          backoff_attempts: 0,
+        });
+        expect(row!._id).toBeInstanceOf(Types.ObjectId);
+        expect(row!.createdAt).toBeInstanceOf(Date);
+        expect(withoutTimes(taken)).toEqual(withoutTimes(row));
+        expect((await h.stored()).length).toBe(2);
+      });
+
+      it('takeLease takes a lease that ran out at the time, keeps its cycle fields and answers them', async () => {
+        const seed = lease({ expires_at: NOW, backoff_until: NOW });
+        await h.store([seed, OTHER_LEASE]);
+
+        const taken = await h.port().takeLease('run-b', NOW, EXPIRES, CUTOFF);
+
+        const expected = { ...seed, owner_token: 'run-b', expires_at: EXPIRES };
+        expectPlainRow(taken);
+        expect(withoutTimes(taken)).toEqual(expected);
+        expect(withoutTimes(await storedLease())).toEqual(expected);
+      });
+
+      it('takeLease takes a lease that stores no expiry, no backoff time and no last cycle', async () => {
+        const seed = without(
+          lease(),
+          'expires_at',
+          'backoff_until',
+          'reconciliation_high_water_id',
+          'reconciliation_cursor_id',
+          'last_reconciliation_at',
+        );
+        await h.store([seed]);
+
+        const taken = await h.port().takeLease('run-b', NOW, EXPIRES, CUTOFF);
+
+        expect(withoutTimes(taken)).toEqual({
+          ...seed,
+          owner_token: 'run-b',
+          expires_at: EXPIRES,
+        });
+      });
+
+      it('takeLease answers null and changes nothing while another run holds the lease', async () => {
+        const seed = lease({ expires_at: plus(NOW, 1) });
+        await h.store([seed, OTHER_LEASE]);
+
+        await expect(
+          h.port().takeLease('run-b', NOW, EXPIRES, CUTOFF),
+        ).resolves.toBeNull();
+
+        expect(await storedLease()).toEqual(seed);
+      });
+
+      it('takeLease answers null while the lease backs off, and takes it once the backoff time is reached', async () => {
+        const backingOff = lease({
+          expires_at: plus(NOW, -60_000),
+          backoff_until: plus(NOW, 1),
+        });
+        await h.store([backingOff]);
+
+        await expect(
+          h.port().takeLease('run-b', NOW, EXPIRES, CUTOFF),
+        ).resolves.toBeNull();
+        expect(await storedLease()).toEqual(backingOff);
+
+        await h.reset();
+        await h.store([{ ...backingOff, backoff_until: NOW }]);
+        const taken = await h.port().takeLease('run-c', NOW, EXPIRES, CUTOFF);
+        expect(taken).toMatchObject({ owner_token: 'run-c' });
+      });
+
+      it('takeLease answers null for a finished cycle until the cycle interval has passed', async () => {
+        const finished = without(
+          lease({
+            expires_at: plus(NOW, -60_000),
+            last_reconciliation_at: plus(CUTOFF, 1),
+          }),
+          'reconciliation_high_water_id',
+          'reconciliation_cursor_id',
+        );
+        await h.store([finished]);
+
+        await expect(
+          h.port().takeLease('run-b', NOW, EXPIRES, CUTOFF),
+        ).resolves.toBeNull();
+        expect(await storedLease()).toEqual(finished);
+
+        await h.reset();
+        await h.store([{ ...finished, last_reconciliation_at: CUTOFF }]);
+        const taken = await h.port().takeLease('run-c', NOW, EXPIRES, CUTOFF);
+        expect(taken).toMatchObject({ owner_token: 'run-c' });
+      });
+
+      it('takeLease takes a lease with a cycle open whatever the time of its last cycle', async () => {
+        await h.store([
+          lease({ expires_at: plus(NOW, -1), last_reconciliation_at: NOW }),
+        ]);
+
+        const taken = await h.port().takeLease('run-b', NOW, EXPIRES, CUTOFF);
+
+        expect(taken).toMatchObject({
+          owner_token: 'run-b',
+          reconciliation_high_water_id: HIGH_WATER,
+          last_reconciliation_at: NOW,
+        });
+      });
+
+      it('takeLease eight times at once with no lease row lets exactly one run take it', async () => {
+        await h.store([OTHER_LEASE]);
+        const tokens = Array.from({ length: 8 }, (_unused, i) => `run-${i}`);
+
+        const settled = await Promise.allSettled(
+          tokens.map((token) =>
+            h.port().takeLease(token, NOW, EXPIRES, CUTOFF),
+          ),
+        );
+
+        // A rejected take shows its reason (a raw duplicate key, say).
+        expect(
+          settled.map((result) =>
+            result.status === 'fulfilled'
+              ? 'fulfilled'
+              : `rejected: ${String(result.reason)}`,
+          ),
+        ).toEqual(tokens.map(() => 'fulfilled'));
+        const answers = settled.map((result) =>
+          result.status === 'fulfilled' ? result.value : undefined,
+        );
+        const winners = answers.filter((answer) => answer !== null);
+        expect(winners).toHaveLength(1);
+        const row = await storedLease();
+        expect(tokens).toContain(row!.owner_token);
+        expect(winners[0]!.owner_token).toBe(row!.owner_token);
+      });
+
+      it('takeLease eight times at once on a lease that ran out lets exactly one run take it', async () => {
+        const seed = lease({ expires_at: plus(NOW, -1) });
+        await h.store([seed]);
+        const tokens = Array.from({ length: 8 }, (_unused, i) => `run-${i}`);
+
+        const settled = await Promise.allSettled(
+          tokens.map((token) =>
+            h.port().takeLease(token, NOW, EXPIRES, CUTOFF),
+          ),
+        );
+
+        expect(
+          settled.map((result) =>
+            result.status === 'fulfilled'
+              ? 'fulfilled'
+              : `rejected: ${String(result.reason)}`,
+          ),
+        ).toEqual(tokens.map(() => 'fulfilled'));
+        const winners = settled
+          .map((result) =>
+            result.status === 'fulfilled' ? result.value : undefined,
+          )
+          .filter((answer) => answer !== null);
+        expect(winners).toHaveLength(1);
+        const row = await storedLease();
+        expect(withoutTimes(row)).toEqual({
+          ...seed,
+          owner_token: winners[0]!.owner_token,
+          expires_at: EXPIRES,
+        });
+      });
+
+      it('takeLease sent twice by one run takes the lease once, and the second answers null', async () => {
+        await h.store([lease({ expires_at: plus(NOW, -1) })]);
+        const port = h.port();
+
+        const first = await port.takeLease('run-b', NOW, EXPIRES, CUTOFF);
+        const once = withoutTimes(await storedLease());
+        const second = await port.takeLease('run-b', NOW, EXPIRES, CUTOFF);
+
+        expect(first).toMatchObject({ owner_token: 'run-b' });
+        expect(second).toBeNull();
+        expect(withoutTimes(await storedLease())).toEqual(once);
+      });
+
+      it('takeLease propagates a refused write', async () => {
+        const error = await refusal(() =>
+          h.brokenPort().takeLease('run-b', NOW, EXPIRES, CUTOFF),
+        );
+        expect(h.isStoreDownError(error)).toBe(true);
+      });
+    });
+
+    describe('startCycle', () => {
+      it('startCycle opens a cycle to the high-water id on the lease of the token, even one that ran out', async () => {
+        const seed = lease({ expires_at: plus(NOW, -1) });
+        await h.store([seed, OTHER_LEASE]);
+
+        await expect(
+          h.port().startCycle('run-a', NEW_HIGH_WATER, EXPIRES),
+        ).resolves.toBe(true);
+
+        expect(withoutTimes(await storedLease())).toEqual({
+          ...without(
+            seed,
+            'reconciliation_cursor_id',
+            'backoff_until',
+            'last_error_code',
+          ),
+          reconciliation_high_water_id: NEW_HIGH_WATER,
+          expires_at: EXPIRES,
+          backoff_attempts: 0,
+        });
+      });
+
+      it('startCycle answers false and changes nothing on a lease another run holds, or with no lease', async () => {
+        const seed = lease();
+        await h.store([seed, OTHER_LEASE]);
+
+        await expect(
+          h.port().startCycle('run-b', NEW_HIGH_WATER, EXPIRES),
+        ).resolves.toBe(false);
+        expect(await storedLease()).toEqual(seed);
+
+        await h.reset();
+        await expect(
+          h.port().startCycle('run-a', NEW_HIGH_WATER, EXPIRES),
+        ).resolves.toBe(false);
+        expect(await h.stored()).toEqual([]);
+      });
+
+      it('startCycle propagates a refused write', async () => {
+        const error = await refusal(() =>
+          h.brokenPort().startCycle('run-a', NEW_HIGH_WATER, EXPIRES),
+        );
+        expect(h.isStoreDownError(error)).toBe(true);
+      });
+    });
+
+    describe('renewLease', () => {
+      it('renewLease moves only the expiry of the lease of the token while it runs', async () => {
+        const seed = lease({ expires_at: plus(NOW, 1) });
+        await h.store([seed, OTHER_LEASE]);
+
+        await expect(h.port().renewLease('run-a', NOW, EXPIRES)).resolves.toBe(
+          true,
+        );
+
+        expect(withoutTimes(await storedLease())).toEqual({
+          ...seed,
+          expires_at: EXPIRES,
+        });
+      });
+
+      it('renewLease answers false and changes nothing once the lease has run out', async () => {
+        for (const expiresAt of [NOW, plus(NOW, -1)]) {
+          await h.reset();
+          const seed = lease({ expires_at: expiresAt });
+          await h.store([seed]);
+
+          await expect(
+            h.port().renewLease('run-a', NOW, EXPIRES),
+          ).resolves.toBe(false);
+          expect(await storedLease()).toEqual(seed);
+        }
+      });
+
+      it('renewLease answers false and changes nothing on a lease another run holds', async () => {
+        const seed = lease({ expires_at: plus(NOW, 60_000) });
+        await h.store([seed, OTHER_LEASE]);
+
+        await expect(h.port().renewLease('run-b', NOW, EXPIRES)).resolves.toBe(
+          false,
+        );
+        expect(await storedLease()).toEqual(seed);
+      });
+
+      it('renewLease propagates a refused write', async () => {
+        const error = await refusal(() =>
+          h.brokenPort().renewLease('run-a', NOW, EXPIRES),
+        );
+        expect(h.isStoreDownError(error)).toBe(true);
+      });
+    });
+
+    describe('checkpoint', () => {
+      it('checkpoint saves the cursor on the lease of the token, keeps its high-water id and clears its backoff', async () => {
+        const seed = lease({ expires_at: plus(NOW, -1) });
+        await h.store([seed, OTHER_LEASE]);
+
+        await expect(
+          h.port().checkpoint('run-a', NEW_CURSOR, EXPIRES),
+        ).resolves.toBe(true);
+
+        expect(withoutTimes(await storedLease())).toEqual({
+          ...without(seed, 'backoff_until', 'last_error_code'),
+          reconciliation_cursor_id: NEW_CURSOR,
+          expires_at: EXPIRES,
+          backoff_attempts: 0,
+        });
+      });
+
+      it('checkpoint answers false and changes nothing on a lease another run holds', async () => {
+        const seed = lease();
+        await h.store([seed, OTHER_LEASE]);
+
+        await expect(
+          h.port().checkpoint('run-b', NEW_CURSOR, EXPIRES),
+        ).resolves.toBe(false);
+        expect(await storedLease()).toEqual(seed);
+      });
+
+      it('checkpoint sent twice leaves the lease as one checkpoint left it', async () => {
+        await h.store([lease()]);
+        const port = h.port();
+        await port.checkpoint('run-a', NEW_CURSOR, EXPIRES);
+        const once = withoutTimes(await storedLease());
+
+        await expect(
+          port.checkpoint('run-a', NEW_CURSOR, EXPIRES),
+        ).resolves.toBe(true);
+
+        expect(withoutTimes(await storedLease())).toEqual(once);
+      });
+
+      it('checkpoint propagates a refused write', async () => {
+        const error = await refusal(() =>
+          h.brokenPort().checkpoint('run-a', NEW_CURSOR, EXPIRES),
+        );
+        expect(h.isStoreDownError(error)).toBe(true);
+      });
+    });
+
+    describe('completeCycle', () => {
+      it('completeCycle closes the cycle at the time and gives the lease back', async () => {
+        const seed = lease();
+        await h.store([seed, OTHER_LEASE]);
+
+        await h.port().completeCycle('run-a', NOW);
+
+        expect(withoutTimes(await storedLease())).toEqual({
+          ...without(
+            seed,
+            'reconciliation_cursor_id',
+            'reconciliation_high_water_id',
+            'backoff_until',
+            'last_error_code',
+          ),
+          last_reconciliation_at: NOW,
+          expires_at: NOW,
+          backoff_attempts: 0,
+        });
+      });
+
+      it('completeCycle changes nothing on a lease another run holds', async () => {
+        const seed = lease();
+        await h.store([seed, OTHER_LEASE]);
+
+        await h.port().completeCycle('run-b', NOW);
+
+        expect(await storedLease()).toEqual(seed);
+      });
+
+      it('completeCycle sent twice leaves the lease as one left it', async () => {
+        await h.store([lease()]);
+        const port = h.port();
+        await port.completeCycle('run-a', NOW);
+        const once = withoutTimes(await storedLease());
+
+        await port.completeCycle('run-a', NOW);
+
+        expect(withoutTimes(await storedLease())).toEqual(once);
+      });
+
+      it('completeCycle propagates a refused write', async () => {
+        const error = await refusal(() =>
+          h.brokenPort().completeCycle('run-a', NOW),
+        );
+        expect(h.isStoreDownError(error)).toBe(true);
+      });
+    });
+
+    describe('releaseLease', () => {
+      it('releaseLease gives the lease back at the time and keeps the cycle open', async () => {
+        const seed = lease();
+        await h.store([seed, OTHER_LEASE]);
+
+        await h.port().releaseLease('run-a', NOW);
+
+        expect(withoutTimes(await storedLease())).toEqual({
+          ...seed,
+          expires_at: NOW,
+        });
+      });
+
+      it('releaseLease changes nothing on a lease another run holds', async () => {
+        const seed = lease();
+        await h.store([seed, OTHER_LEASE]);
+
+        await h.port().releaseLease('run-b', NOW);
+
+        expect(await storedLease()).toEqual(seed);
+      });
+
+      it('releaseLease propagates a refused write', async () => {
+        const error = await refusal(() =>
+          h.brokenPort().releaseLease('run-a', NOW),
+        );
+        expect(h.isStoreDownError(error)).toBe(true);
+      });
+    });
+
+    describe('markGraceClosedIncomplete', () => {
+      it('markGraceClosedIncomplete gives the lease back with grace_closed_incomplete and keeps the cycle where it stopped', async () => {
+        const seed = lease();
+        await h.store([seed, OTHER_LEASE]);
+
+        await h.port().markGraceClosedIncomplete('run-a', NOW);
+
+        expect(withoutTimes(await storedLease())).toEqual({
+          ...seed,
+          expires_at: NOW,
+          last_error_code: 'grace_closed_incomplete',
+        });
+      });
+
+      it('markGraceClosedIncomplete changes nothing on a lease another run holds', async () => {
+        const seed = lease();
+        await h.store([seed, OTHER_LEASE]);
+
+        await h.port().markGraceClosedIncomplete('run-b', NOW);
+
+        expect(await storedLease()).toEqual(seed);
+      });
+
+      it('markGraceClosedIncomplete propagates a refused write', async () => {
+        const error = await refusal(() =>
+          h.brokenPort().markGraceClosedIncomplete('run-a', NOW),
+        );
+        expect(h.isStoreDownError(error)).toBe(true);
+      });
+    });
+
+    describe('a lease another run took over', () => {
+      it('after another run takes the lease that ran out, the first run renews, starts, checkpoints, completes, releases and marks nothing', async () => {
+        await h.store([lease({ expires_at: NOW }), OTHER_LEASE]);
+        const port = h.port();
+        await expect(
+          port.takeLease('run-b', NOW, EXPIRES, CUTOFF),
+        ).resolves.toMatchObject({ owner_token: 'run-b' });
+        const taken = withoutTimes(await storedLease());
+
+        const answers = [
+          await port.renewLease('run-a', plus(NOW, -1_000), EXPIRES),
+          await port.startCycle('run-a', NEW_HIGH_WATER, EXPIRES),
+          await port.checkpoint('run-a', NEW_CURSOR, EXPIRES),
+        ];
+        await port.completeCycle('run-a', NOW);
+        await port.releaseLease('run-a', NOW);
+        await port.markGraceClosedIncomplete('run-a', NOW);
+
+        expect(answers).toEqual([false, false, false]);
+        expect(withoutTimes(await storedLease())).toEqual(taken);
+      });
+
+      it('a renewal by the holder and a take by another run at once leave the lease with exactly one of them', async () => {
+        // The holder's clock is a second behind: to it the lease still runs,
+        // while to the other run it ran out. Five rounds, each from the start.
+        for (let round = 0; round < 5; round += 1) {
+          await h.reset();
+          const seed = lease({ expires_at: NOW });
+          await h.store([seed]);
+          const port = h.port();
+          const renewedUntil = plus(EXPIRES, 1_000);
+
+          const [renewed, taken] = await Promise.all([
+            port.renewLease('run-a', plus(NOW, -1_000), renewedUntil),
+            port.takeLease('run-b', NOW, EXPIRES, CUTOFF),
+          ]);
+
+          expect([renewed, taken !== null].filter(Boolean)).toHaveLength(1);
+          expect(withoutTimes(await storedLease())).toEqual(
+            renewed
+              ? { ...seed, expires_at: renewedUntil }
+              : { ...seed, owner_token: 'run-b', expires_at: EXPIRES },
+          );
+        }
+      });
+    });
+  });
+}

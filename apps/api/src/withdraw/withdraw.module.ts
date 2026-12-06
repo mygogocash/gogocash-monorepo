@@ -97,6 +97,7 @@ import {
   QuestProvisionalScoreLeaseSchema,
 } from 'src/quest-provisional-score/schemas/quest-provisional-score-lease.schema';
 import { QuestProvisionalScoreReconciliationService } from './quest-provisional-score-reconciliation.service';
+import { QUEST_PROVISIONAL_SCORE_RECONCILIATION_PORT_PROVIDER } from './quest-provisional-score-reconciliation.mongo.adapter';
 import {
   GoGoPassBenefitRedemption,
   GoGoPassBenefitRedemptionSchema,
@@ -215,6 +216,8 @@ import { QuestProvisionalScoreModule } from 'src/quest-provisional-score/quest-p
     PartnerArchiveUploadService,
     GoogleDriveService,
     QuestProvisionalScoreReconciliationService,
+    // #6405 Part 19a: the quest score re-pull's lease.
+    QUEST_PROVISIONAL_SCORE_RECONCILIATION_PORT_PROVIDER,
     ReauthProofService,
   ],
   exports: [WithdrawService],
