@@ -472,6 +472,10 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // progress, name and awaiting-phone reads go through
   // QuestReferralEarningsPort.
   'quest-task-engine/quest-referral-earnings.service.ts',
+  // #6403 Part 9d, PR B: the module wiring. The programme reads of the four
+  // referral provider factories (the friend-joined hold, the window, the
+  // bonus switch and the V2 start line) go through QuestReferralProgrammePort.
+  'quest-task-engine/quest-task-engine.module.ts',
   // #6403 Part 6: the provisional-score engine. Quest, Conversion, Point and
   // Offer are owned by other modules and injected only inside the engine
   // adapter. The read service, the worker and the prize confirmation stay

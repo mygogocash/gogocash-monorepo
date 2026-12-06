@@ -32,6 +32,8 @@ import {
   REFERRAL_WINDOW_DAYS_PROVIDER,
   type ReferralFriendJoinedNotifyHook,
 } from './account-registration.service';
+import { MongoQuestReferralProgrammeAdapter } from './quest-referral-programme.mongo.adapter';
+import { QuestReferralProgrammePort } from './quest-referral-programme.port';
 import { QuestTaskEngineModule } from './quest-task-engine.module';
 import { REFERRAL_V2_START_LINE_PROVIDER } from './referral-v2';
 
@@ -217,6 +219,10 @@ describeLocalMongo(
       return new Map<unknown, unknown>([
         [getModelToken(ReferralProgramme.name), programmes],
         [NotificationService, notifications],
+        [
+          QuestReferralProgrammePort,
+          new MongoQuestReferralProgrammeAdapter(programmes),
+        ],
       ]);
     }
 

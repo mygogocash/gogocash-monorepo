@@ -11,11 +11,13 @@ import { JwtModule } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { NotificationService } from 'src/notification/notification.service';
 import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 import { TransactionPort } from 'src/data-access/transaction.port';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { Point } from 'src/point/schemas/point.schema';
 import { Quest } from 'src/point/schemas/quest.schema';
+import { ReferralProgramme } from 'src/point/schemas/referral-programme.schema';
 import { User } from 'src/user/schemas/user.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
@@ -44,11 +46,21 @@ import {
 } from './quest-referral-earnings.mongo.adapter';
 import { QuestReferralEarningsPort } from './quest-referral-earnings.port';
 import { QuestReferralEarningsService } from './quest-referral-earnings.service';
+import {
+  MongoQuestReferralProgrammeAdapter,
+  QUEST_REFERRAL_PROGRAMME_PORT_PROVIDER,
+} from './quest-referral-programme.mongo.adapter';
+import { QuestReferralProgrammePort } from './quest-referral-programme.port';
 import { QuestRevisionFenceService } from './quest-revision-fence.service';
 import { QuestTaskEngineModule } from './quest-task-engine.module';
 import { QuestTaskProgressService } from './quest-task-progress.service';
 import { QuestTaskStateInspectorService } from './quest-task-state-inspector.service';
 import { QuestTaskTransactionService } from './quest-task-transaction.service';
+import {
+  REFERRAL_BONUS_SWITCH_PROVIDER,
+  REFERRAL_FRIEND_JOINED_NOTIFY,
+  REFERRAL_WINDOW_DAYS_PROVIDER,
+} from './account-registration.service';
 import { REFERRAL_V2_START_LINE_PROVIDER } from './referral-v2';
 import { QuestAccountTransition } from './schemas/quest-account-transition.schema';
 import { QuestConversionQuarantine } from './schemas/quest-conversion-quarantine.schema';
@@ -393,6 +405,64 @@ describe('QuestTaskEngineModule referral earnings wiring (#6403 Part 9c, PR B)',
         }
       ).store,
     ).toBe(port);
+    await moduleRef.close();
+  });
+});
+
+describe('QuestTaskEngineModule referral programme wiring (#6403 Part 9d, PR B)', () => {
+  const programmeModel = getModelToken(ReferralProgramme.name);
+  const readers = [
+    REFERRAL_FRIEND_JOINED_NOTIFY,
+    REFERRAL_WINDOW_DAYS_PROVIDER,
+    REFERRAL_BONUS_SWITCH_PROVIDER,
+    REFERRAL_V2_START_LINE_PROVIDER,
+  ];
+  const providers = (): Array<{ provide?: unknown; inject?: unknown[] }> =>
+    Reflect.getMetadata(MODULE_METADATA.PROVIDERS, QuestTaskEngineModule);
+
+  it('injects the programme port, and no model, into the four programme readers', () => {
+    const injects = readers.map(
+      (token) => providers().find((entry) => entry?.provide === token)?.inject,
+    );
+    expect(injects).toEqual([
+      [NotificationService, QuestReferralProgrammePort],
+      [QuestReferralProgrammePort],
+      [QuestReferralProgrammePort],
+      [QuestReferralProgrammePort],
+    ]);
+    expect(
+      providers().filter((entry) => entry?.inject?.includes(programmeModel)),
+    ).toEqual([]);
+  });
+
+  it('provides the Mongo programme adapter over the registered ReferralProgramme model', () => {
+    expect(providers()).toContainEqual({
+      provide: QuestReferralProgrammePort,
+      useClass: MongoQuestReferralProgrammeAdapter,
+    });
+    expect(declaredDependencies(MongoQuestReferralProgrammeAdapter)).toEqual([
+      { index: 0, param: programmeModel },
+    ]);
+    const imports: Array<{ providers?: Array<{ provide?: unknown }> }> =
+      Reflect.getMetadata(MODULE_METADATA.IMPORTS, QuestTaskEngineModule);
+    const registered = imports.flatMap((entry) =>
+      (entry?.providers ?? []).map((provider) => provider?.provide),
+    );
+    expect(registered).toContain(programmeModel);
+  });
+
+  it('hands the adapter the model in its slot', async () => {
+    const model = { token: programmeModel };
+    const moduleRef = await Test.createTestingModule({
+      providers: [
+        QUEST_REFERRAL_PROGRAMME_PORT_PROVIDER,
+        { provide: programmeModel, useValue: model },
+      ],
+    }).compile();
+
+    const port = moduleRef.get(QuestReferralProgrammePort);
+    expect(port).toBeInstanceOf(MongoQuestReferralProgrammeAdapter);
+    expect(port).toMatchObject({ programmeModel: model });
     await moduleRef.close();
   });
 });
