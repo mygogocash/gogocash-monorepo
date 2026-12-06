@@ -38,8 +38,8 @@
       "find quests {\"find\":\"quests\",\"filter\":{\"status\":\"close\",\"legacy_payout_reconciliation_status\":\"ready\",\"legacy_payout_reconciliation_version\":1,\"legacy_rank_payout_completed_at\":{\"$exists\":false}}}",
       "update conversions {\"update\":\"conversions\",\"updates\":[{\"q\":{\"quest_payout_key\":\"legacy:quest:64056b000000000000000001:rank:1:user:64056a000000000000000007\"},\"u\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T11:57:00.000Z\"}},\"$setOnInsert\":{\"conversion_id\":-256280290265750,\"provider_conversion_id\":\"legacy:quest:64056b000000000000000001:rank:1:user:64056a000000000000000007\",\"provider_account\":\"legacy-quest\",\"quest_payout_key\":\"legacy:quest:64056b000000000000000001:rank:1:user:64056a000000000000000007\",\"offer_id\":0,\"offer_name\":\"reward_conversion_quest\",\"merchant_id\":0,\"aff_sub2\":\"\",\"aff_sub3\":\"\",\"aff_sub4\":\"\",\"aff_sub5\":\"\",\"adv_sub1\":\"2099-10-01 - 2099-10-31\",\"adv_sub2\":\"Reward Quest 2099-10-01 - 2099-10-31\",\"adv_sub3\":\"64056b000000000000000001\",\"adv_sub4\":\"0\",\"adv_sub5\":\"1\",\"conversion_status\":\"approved\",\"datetime_conversion\":{\"$date\":\"2099-11-15T11:57:00.000Z\"},\"affiliate_remarks\":\"\",\"base_payout\":0,\"bonus_payout\":0,\"aff_sub1\":\"user_id:64056a000000000000000007\",\"user_id\":{\"$oid\":\"64056a000000000000000007\"},\"currency\":\"THB\",\"payout\":500,\"sale_amount\":0,\"source\":\"involve\",\"quest_synthetic_reward\":true,\"__v\":0,\"createdAt\":{\"$date\":\"2099-11-15T11:57:00.000Z\"},\"flagged\":false,\"lifecycle_transition_version\":0}},\"upsert\":true}],\"ordered\":true}",
       "update conversions {\"update\":\"conversions\",\"updates\":[{\"q\":{\"quest_payout_key\":\"legacy:quest:64056b000000000000000001:rank:2:user:64056a000000000000000008\"},\"u\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T11:57:00.000Z\"}},\"$setOnInsert\":{\"conversion_id\":-95183890777507,\"provider_conversion_id\":\"legacy:quest:64056b000000000000000001:rank:2:user:64056a000000000000000008\",\"provider_account\":\"legacy-quest\",\"quest_payout_key\":\"legacy:quest:64056b000000000000000001:rank:2:user:64056a000000000000000008\",\"offer_id\":0,\"offer_name\":\"reward_conversion_quest\",\"merchant_id\":0,\"aff_sub2\":\"\",\"aff_sub3\":\"\",\"aff_sub4\":\"\",\"aff_sub5\":\"\",\"adv_sub1\":\"2099-10-01 - 2099-10-31\",\"adv_sub2\":\"Reward Quest 2099-10-01 - 2099-10-31\",\"adv_sub3\":\"64056b000000000000000001\",\"adv_sub4\":\"0\",\"adv_sub5\":\"2\",\"conversion_status\":\"approved\",\"datetime_conversion\":{\"$date\":\"2099-11-15T11:57:00.000Z\"},\"affiliate_remarks\":\"\",\"base_payout\":0,\"bonus_payout\":0,\"aff_sub1\":\"user_id:64056a000000000000000008\",\"user_id\":{\"$oid\":\"64056a000000000000000008\"},\"currency\":\"THB\",\"payout\":250,\"sale_amount\":0,\"source\":\"involve\",\"quest_synthetic_reward\":true,\"__v\":0,\"createdAt\":{\"$date\":\"2099-11-15T11:57:00.000Z\"},\"flagged\":false,\"lifecycle_transition_version\":0}},\"upsert\":true}],\"ordered\":true}",
-      "update legacyrewardmanifests {\"update\":\"legacyrewardmanifests\",\"updates\":[{\"q\":{\"manifest_key\":\"legacy:quest:64056b000000000000000001:manifest:rank\",\"manifest_hash\":\"2ac8ecbd31864136628ab1ebf5ba147934747cc93ea07e50d660c9998cbcd1a8\",\"quest_config_checksum\":\"32a2f14bd2257121fc07906462a8c44fe32bf891bf24c363d4810fa8314ad4b8\",\"status\":{\"$in\":[\"ready\",\"completed\"]}},\"u\":{\"$set\":{\"status\":\"completed\",\"completed_at\":{\"$date\":\"2099-11-15T11:57:00.000Z\"}}}}],\"ordered\":true}",
-      "findAndModify quests {\"findAndModify\":\"quests\",\"query\":{\"_id\":{\"$oid\":\"64056b000000000000000001\"},\"legacy_payout_reconciliation_status\":\"ready\",\"legacy_payout_reconciliation_version\":1,\"legacy_payout_config_checksum\":\"32a2f14bd2257121fc07906462a8c44fe32bf891bf24c363d4810fa8314ad4b8\",\"legacy_rank_payout_completed_at\":{\"$exists\":false}},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"legacy_rank_payout_completed_at\":{\"$date\":\"2099-11-15T11:57:00.000Z\"},\"reward_status\":true,\"updatedAt\":{\"$date\":\"2099-11-15T11:57:00.000Z\"}}}}"
+      "update legacyrewardmanifests {\"update\":\"legacyrewardmanifests\",\"updates\":[{\"q\":{\"manifest_key\":\"legacy:quest:64056b000000000000000001:manifest:rank\",\"manifest_hash\":\"7c3a5ca8fab06f39ee1abfca90ff5013778d6b772faad84ca970a012c274e721\",\"quest_config_checksum\":\"0cab9651f479c74a68c270aa9e5e2a9c2bd4f707d24ede3489e703b6a6e726cd\",\"status\":{\"$in\":[\"ready\",\"completed\"]}},\"u\":{\"$set\":{\"status\":\"completed\",\"completed_at\":{\"$date\":\"2099-11-15T11:57:00.000Z\"}}}}],\"ordered\":true}",
+      "findAndModify quests {\"findAndModify\":\"quests\",\"query\":{\"_id\":{\"$oid\":\"64056b000000000000000001\"},\"legacy_payout_reconciliation_status\":\"ready\",\"legacy_payout_reconciliation_version\":1,\"legacy_payout_config_checksum\":\"0cab9651f479c74a68c270aa9e5e2a9c2bd4f707d24ede3489e703b6a6e726cd\",\"legacy_rank_payout_completed_at\":{\"$exists\":false}},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"legacy_rank_payout_completed_at\":{\"$date\":\"2099-11-15T11:57:00.000Z\"},\"reward_status\":true,\"updatedAt\":{\"$date\":\"2099-11-15T11:57:00.000Z\"}}}}"
     ],
     "rows": {
       "conversions": [
@@ -152,11 +152,11 @@
               "$date": "2099-01-01T05:00:00.000Z"
             },
             "end_date": {
-              "$date": "2099-10-31T05:00:00.000Z"
+              "$date": "2099-10-31T12:00:00.000Z"
             },
             "facebook_page": "",
             "facebook_post": "",
-            "legacy_payout_config_checksum": "32a2f14bd2257121fc07906462a8c44fe32bf891bf24c363d4810fa8314ad4b8",
+            "legacy_payout_config_checksum": "0cab9651f479c74a68c270aa9e5e2a9c2bd4f707d24ede3489e703b6a6e726cd",
             "legacy_payout_reconciliation_status": "ready",
             "legacy_payout_reconciliation_version": 1,
             "legacy_rank_payout_completed_at": {
@@ -187,7 +187,7 @@
               }
             ],
             "start_date": {
-              "$date": "2099-10-01T05:00:00.000Z"
+              "$date": "2099-10-01T12:00:00.000Z"
             },
             "status": "close",
             "sub_banner_en": "",
@@ -210,9 +210,9 @@
             "completed_at": {
               "$date": "2099-11-15T11:57:00.000Z"
             },
-            "manifest_hash": "2ac8ecbd31864136628ab1ebf5ba147934747cc93ea07e50d660c9998cbcd1a8",
+            "manifest_hash": "7c3a5ca8fab06f39ee1abfca90ff5013778d6b772faad84ca970a012c274e721",
             "manifest_key": "legacy:quest:64056b000000000000000001:manifest:rank",
-            "quest_config_checksum": "32a2f14bd2257121fc07906462a8c44fe32bf891bf24c363d4810fa8314ad4b8",
+            "quest_config_checksum": "0cab9651f479c74a68c270aa9e5e2a9c2bd4f707d24ede3489e703b6a6e726cd",
             "quest_id": "64056b000000000000000001",
             "recipients": [
               {

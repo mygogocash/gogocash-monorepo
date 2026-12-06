@@ -172,8 +172,9 @@ import { WithdrawService } from './withdraw.service';
  * refused.
  *
  * TIME. The legacy payout writes the quest's dates as local calendar days
- * (`toLocaleDateString`), so every quest date here is 05:00 UTC, the same
- * day in UTC and in Bangkok, and the recordings replay in both.
+ * (`toLocaleDateString`), so every quest start and end date here is 12:00
+ * UTC, the same calendar day from UTC-11 to UTC+11 (Los Angeles, UTC and
+ * Bangkok included), and the recordings replay in each.
  */
 
 /** The raw collection the legacy payout reads its manifest from. */
@@ -461,8 +462,8 @@ function quest(n: number, extra: Row = {}): Row {
     audience: { kind: 'all' },
     reward_caps: {},
     tasks: [],
-    start_date: at('2099-10-01T05:00:00.000Z'),
-    end_date: at('2099-10-31T05:00:00.000Z'),
+    start_date: at('2099-10-01T12:00:00.000Z'),
+    end_date: at('2099-10-31T12:00:00.000Z'),
     status: 'close',
     reward_status: false,
     reward_distribution_mode: 'campaign_end',
@@ -566,7 +567,7 @@ function manifest(
 const LEGACY = legacyQuest(1);
 /** What `legacyQuestPayoutConfigChecksum` makes of quest 1 as seeded. */
 const LEGACY_CHECKSUM =
-  '32a2f14bd2257121fc07906462a8c44fe32bf891bf24c363d4810fa8314ad4b8';
+  '0cab9651f479c74a68c270aa9e5e2a9c2bd4f707d24ede3489e703b6a6e726cd';
 const LEGACY_MANIFEST = manifest(LEGACY, WINNERS(1));
 
 /** A legacy prize conversion already written for quest 1's `r`. */
@@ -732,10 +733,10 @@ const PRIZE_QUEST_REWARDS = [
 const QUESTS: Row[] = [
   quest(PRIZE_QUEST, { rewards: PRIZE_QUEST_REWARDS }),
   // 11: still running at the step clock.
-  quest(11, { status: 'open', end_date: at('2099-11-30T05:00:00.000Z') }),
+  quest(11, { status: 'open', end_date: at('2099-11-30T12:00:00.000Z') }),
   // 12: ended two days before the clock; the late approvals still settle.
   quest(12, {
-    end_date: at('2099-11-13T05:00:00.000Z'),
+    end_date: at('2099-11-13T12:00:00.000Z'),
     reward_distribution_delay_days: 7,
   }),
   // 13: ended, but its stored payout date is after the clock.
