@@ -1,0 +1,64 @@
+{
+  "call": {
+    "site": "R1",
+    "before": "the same widget signature was redeemed once",
+    "scope": "widget",
+    "signature": "fixture-telegram-hash-2"
+  },
+  "output": {
+    "refused": {
+      "class": "UnauthorizedException",
+      "status": 401,
+      "response": {
+        "message": "This Telegram sign-in has already been used. Please sign in again.",
+        "error": "Unauthorized",
+        "statusCode": 401
+      }
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "findAndModify",
+          "body": {
+            "findAndModify": "telegramauthreplays",
+            "query": {
+              "signature_digest": "98d8ad0bd15a9c71c8a1d71c9c50efb759bf876a2591970733c8296dac79d6e5"
+            },
+            "remove": false,
+            "new": false,
+            "upsert": true,
+            "update": {
+              "$set": {
+                "updatedAt": {
+                  "$date": {
+                    "$numberLong": "1907643600000"
+                  }
+                }
+              },
+              "$setOnInsert": {
+                "signature_digest": "98d8ad0bd15a9c71c8a1d71c9c50efb759bf876a2591970733c8296dac79d6e5",
+                "expires_at": {
+                  "$date": {
+                    "$numberLong": "1907644020000"
+                  }
+                },
+                "createdAt": {
+                  "$date": {
+                    "$numberLong": "1907643600000"
+                  }
+                },
+                "__v": {
+                  "$numberInt": "0"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "rows": [],
+      "logs": []
+    }
+  }
+}

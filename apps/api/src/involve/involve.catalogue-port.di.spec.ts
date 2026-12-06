@@ -34,7 +34,7 @@ import { InvolveService } from './involve.service';
  * `@InjectModel`, a dropped provider or a model fallback fails here, in PR CI.
  */
 const NOW = new Date('2026-11-28T05:00:00.000Z');
-const PORT_INDEX = 13;
+const PORT_INDEX = 6;
 
 function standIns(calls: string[]) {
   const offers = {

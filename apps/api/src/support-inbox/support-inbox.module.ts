@@ -47,6 +47,7 @@ import {
   SupportThread,
   SupportThreadSchema,
 } from './schemas/support-thread.schema';
+import { SUPPORT_CAMPAIGN_INBOX_PURGE_PORT_PROVIDER } from './support-campaign-inbox-purge.mongo.adapter';
 import { SupportChatContextService } from './support-chat-context.service';
 import { SupportChatController } from './support-chat.controller';
 import { SUPPORT_CHAT_PORT_PROVIDER } from './support-chat.mongo.adapter';
@@ -91,7 +92,8 @@ import { SupportWebhookController } from './support-webhook.controller';
       // S10: ownership-checked withdrawal context cards (read-only).
       { name: Withdraw.name, schema: WithdrawSchema },
       // S14: the retention sweep also purges 12-month-old "GoGoCash updates"
-      // items and read cursors (schemas only; no campaign module import).
+      // items and read cursors (schemas only; no campaign module import),
+      // through the purge adapter since #6468 Part 10c.
       { name: CampaignInboxItem.name, schema: CampaignInboxItemSchema },
       { name: CampaignInboxCursor.name, schema: CampaignInboxCursorSchema },
       // #4273 slice 2: notes for admins about a member, and saved replies.
@@ -123,6 +125,8 @@ import { SupportWebhookController } from './support-webhook.controller';
     SUPPORT_INBOX_MEMBER_PORT_PROVIDER,
     // #6468 Part 10b: the members' claims, withdrawals and conversions.
     SUPPORT_INBOX_MEMBER_RECORDS_PORT_PROVIDER,
+    // #6468 Part 10c: the retention sweep's "GoGoCash updates" purge.
+    SUPPORT_CAMPAIGN_INBOX_PURGE_PORT_PROVIDER,
     SupportInboxService,
     SupportInboxNotesService,
     SupportChatService,

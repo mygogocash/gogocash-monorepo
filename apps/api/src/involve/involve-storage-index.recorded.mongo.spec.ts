@@ -25,6 +25,7 @@ import { Deeplink, DeeplinkSchema } from './schemas/deeplink.schema';
 import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
 import { MongoInvolveCatalogueSyncAdapter } from './involve-catalogue-sync.mongo.adapter';
 import { MongoInvolveMintReservationAdapter } from './involve-mint-reservation.mongo.adapter';
+import { offerHopPersistPort } from './involve-tracking-liveness.mongo.adapter';
 
 /**
  * #6465 Part 3. The six storage-index routines of `InvolveService` answer no
@@ -314,13 +315,6 @@ describeLocalMongo(
     function service(models: Models = real): InvolveService {
       return new InvolveService(
         { get: jest.fn(), set: jest.fn() } as never,
-        models.offers as never,
-        models.deeplinks as never,
-        {} as never,
-        {} as never,
-        {} as never,
-        {} as never,
-        {} as never,
         {} as never,
         new MongoInvolveStorageIndexAdapter(models.offers, models.deeplinks),
         new MongoInvolveReadAdapter(
@@ -342,6 +336,7 @@ describeLocalMongo(
           models.offers as never,
           {} as never,
         ),
+        offerHopPersistPort(models.offers as never),
       );
     }
 

@@ -79,10 +79,17 @@ import {
 } from 'src/quest-task-engine/conversion-lifecycle.service';
 import {
   ConversionIngestPort,
+  type HoldKeepNoteWrite,
+  type HoldKeepWrite,
   isMintNetwork,
   type MintIdentity,
   RELEASE_RECORD_FIELDS,
 } from './conversion-ingest.port';
+import {
+  hasOpenMongoTransaction,
+  mongoTokenFor,
+} from 'src/data-access/transaction.mongo.adapter';
+import type { TransactionToken } from 'src/data-access/transaction.port';
 import {
   applyAttributionQuarantine,
   applyCapCurrencyHold,
@@ -135,7 +142,6 @@ import {
   isReleasableOriginalConversionStatus,
   isReleasableQuarantineReason,
   isRejectedConversionStatus,
-  RELEASABLE_QUARANTINE_REASONS,
   type ReleasableQuarantineOriginalStatus,
 } from 'src/common/conversion-status';
 import {
@@ -172,10 +178,6 @@ import { FlaggedProgrammeHoldService } from './flagged-programme-hold.service';
 import {
   HOLD_KEEP_FIELD,
   isHoldKept,
-  NOT_KEPT_FILTER,
-  type HoldKeepNoteChange,
-  type HoldKeepRecord,
-  type LegacyHoldKeep,
   withoutLegacyKeepStamp,
 } from './hold-keep-record';
 import { PROVIDER_SHOP_FIELDS } from './involve-shopee-shop';
@@ -297,6 +299,24 @@ type ReleaseRowCheck =
       restored_status?: string;
       stamp?: 'original_status_not_releasable' | 'integrity_hold';
     };
+
+/**
+ * #6466 Part 10: the port arguments for a Keep write the caller sent on
+ * `session` (admin money operations, which still opens MongoDB sessions,
+ * #6405). An open transaction becomes a token for it, so the write commits
+ * and aborts with the caller; a session with no open transaction (the caller
+ * holds one outside its transaction) goes to the port as the idle session, so
+ * the write is sent on it at once, as it was; no session is no token. Asked
+ * first, because `mongoTokenFor` refuses a session with no open transaction
+ * (#7389).
+ */
+function keepWriteSession(
+  session: ClientSession | undefined,
+): [tx: TransactionToken | null, idleSession?: ClientSession] {
+  if (!session) return [null];
+  if (hasOpenMongoTransaction(session)) return [mongoTokenFor(session)];
+  return [null, session];
+}
 
 /** The release's answer for a row check that refused. */
 function releaseRefusalResult(
@@ -4877,36 +4897,20 @@ export class ConversionIngestService {
    * before it gets here (`already_kept`); this is the write's own fence. The
    * record goes in `hold_keep` (hold-keep-record.ts), which no partner write
    * touches, so a postback replay that replaces `raw` keeps it; the stamp in
-   * `raw` is a forensic copy. Returns whether it matched.
+   * `raw` is a forensic copy. Returns whether it matched. The write is the
+   * port's (`recordHoldKeep`, #6466 Part 10); `session` reaches it through
+   * `keepWriteSession`.
    */
   async recordQuarantineKeep(
     conversionId: string,
-    keep: { keptBy: string; note: string; now: Date },
+    keep: HoldKeepWrite,
     session?: ClientSession,
   ): Promise<boolean> {
-    const result = await this.conversionModel.updateOne(
-      {
-        conversion_id: conversionId,
-        conversion_status: QUARANTINE_STATUS,
-        flag_reason: { $in: [...RELEASABLE_QUARANTINE_REASONS] },
-        [HOLD_RELEASE_FIELD]: { $exists: false },
-        ...NOT_KEPT_FILTER,
-      } as never,
-      {
-        $set: {
-          [HOLD_KEEP_FIELD]: {
-            at: keep.now,
-            by: keep.keptBy,
-            note: keep.note,
-          } satisfies HoldKeepRecord,
-          'raw.hold_kept_at': keep.now.toISOString(),
-          'raw.hold_kept_by': keep.keptBy,
-          'raw.hold_kept_note': keep.note,
-        },
-      } as never,
-      session ? { session } : {},
+    return this.store.recordHoldKeep(
+      conversionId,
+      keep,
+      ...keepWriteSession(session),
     );
-    return result.matchedCount === 1;
   }
 
   /**
@@ -4919,68 +4923,19 @@ export class ConversionIngestService {
    * read (compare and set), so of two changes at once only one matches. A row
    * kept before #5218 has no record: its first Keep (`legacy`, from the stamp)
    * is copied into a new record with the change, on a row that still has no
-   * record. Returns whether it matched.
+   * record. Returns whether it matched. The write is the port's
+   * (`recordHoldKeepNote`, #6466 Part 10).
    */
   async recordQuarantineKeepNote(
     conversionId: string,
-    change: {
-      by: string;
-      note: string;
-      now: Date;
-      /** The `hold_keep.version` read with the row (0 before any change). */
-      version: number;
-      legacy: LegacyHoldKeep | null;
-    },
+    change: HoldKeepNoteWrite,
     session?: ClientSession,
   ): Promise<boolean> {
-    const noteChange: HoldKeepNoteChange = {
-      note: change.note,
-      by: change.by,
-      at: change.now,
-    };
-    const openHold = {
-      conversion_id: conversionId,
-      conversion_status: QUARANTINE_STATUS,
-      flag_reason: { $in: [...RELEASABLE_QUARANTINE_REASONS] },
-      [HOLD_RELEASE_FIELD]: { $exists: false },
-    };
-    const write = change.legacy
-      ? {
-          filter: {
-            ...openHold,
-            [HOLD_KEEP_FIELD]: { $exists: false },
-            'raw.hold_kept_at': { $exists: true },
-          },
-          update: {
-            $set: {
-              [HOLD_KEEP_FIELD]: {
-                ...change.legacy,
-                note_change: noteChange,
-                version: 1,
-              },
-            },
-          },
-        }
-      : {
-          filter: {
-            ...openHold,
-            [HOLD_KEEP_FIELD]: { $type: 'object' },
-            [`${HOLD_KEEP_FIELD}.version`]:
-              change.version === 0 ? { $exists: false } : change.version,
-          },
-          update: {
-            $set: {
-              [`${HOLD_KEEP_FIELD}.note_change`]: noteChange,
-              [`${HOLD_KEEP_FIELD}.version`]: change.version + 1,
-            },
-          },
-        };
-    const result = await this.conversionModel.updateOne(
-      write.filter as never,
-      write.update as never,
-      session ? { session } : {},
+    return this.store.recordHoldKeepNote(
+      conversionId,
+      change,
+      ...keepWriteSession(session),
     );
-    return result.matchedCount === 1;
   }
 
   /**

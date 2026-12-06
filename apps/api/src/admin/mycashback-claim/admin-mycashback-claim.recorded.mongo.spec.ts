@@ -51,6 +51,8 @@ import {
 } from '../member-activity/testing/recorded-effects';
 import { without } from '../search/testing/search-recording-kit';
 import { AdminOfferRoutesRecordedModule } from '../testing/offer-routes-recording';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import { MongoAdminMyCashbackClaimAdapter } from './admin-mycashback-claim.mongo.adapter';
 import { AdminMyCashbackClaimService } from './admin-mycashback-claim.service';
 
 /**
@@ -467,14 +469,16 @@ describeLocalMongo(
         const connection = booted();
         const users = connection.model<User>(User.name);
         real = new AdminMyCashbackClaimService(
-          connection.model(MyCashbackClaimOtp.name) as never,
-          users,
-          connection.model<UserMyCashback>(UserMyCashback.name),
+          new MongoAdminMyCashbackClaimAdapter(
+            connection.model(MyCashbackClaimOtp.name) as never,
+            users,
+            connection.model<UserMyCashback>(UserMyCashback.name),
+          ),
           emailService as unknown as EmailService,
           app().get(AdminActivityService, {
             strict: false,
           }) as AdminActivityService,
-          connection,
+          new MongoTransactionAdapter(connection),
           new MongoUserReadAdapter(users as never),
         );
       }

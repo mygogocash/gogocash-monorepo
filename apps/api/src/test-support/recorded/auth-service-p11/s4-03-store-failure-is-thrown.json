@@ -1,0 +1,51 @@
+{
+  "call": {
+    "site": "S4",
+    "through": "siwenonces_view",
+    "address": "0x5d5c99EdF529335160FF180fA141Dd4967fc00D2"
+  },
+  "output": {
+    "refused": {
+      "class": "MongoServerError",
+      "code": 166,
+      "message": "Namespace <db>.siwenonces_view is a view, not a collection"
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "insert",
+          "body": {
+            "insert": "siwenonces_view",
+            "documents": [
+              {
+                "nonce": "<nonce>",
+                "address": "0x5d5c99edf529335160ff180fa141dd4967fc00d2",
+                "_id": {
+                  "$oid": "<new-id-1>"
+                },
+                "createdAt": {
+                  "$date": {
+                    "$numberLong": "1907643600000"
+                  }
+                },
+                "updatedAt": {
+                  "$date": {
+                    "$numberLong": "1907643600000"
+                  }
+                },
+                "__v": {
+                  "$numberInt": "0"
+                }
+              }
+            ],
+            "ordered": true
+          }
+        }
+      ],
+      "rows": [],
+      "logs": []
+    }
+  }
+}
