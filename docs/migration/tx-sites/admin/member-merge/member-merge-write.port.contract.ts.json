@@ -1,0 +1,130 @@
+{
+  "file": "admin/member-merge/member-merge-write.port.contract.ts",
+  "wrappers": [
+    {
+      "name": "expectMethodRejectsInRun",
+      "file": "admin/member-merge/member-merge-write.port.contract.ts",
+      "reach": "function"
+    }
+  ],
+  "sites": [
+    {
+      "kind": "wrapper",
+      "file": "admin/member-merge/member-merge-write.port.contract.ts",
+      "enclosing": "expectMethodRejectsInRun",
+      "via": "TransactionPort.run",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "answers.push",
+        "call"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/member-merge/member-merge-write.port.contract.ts",
+      "enclosing": "describeMemberMergeWritePortContract",
+      "via": "run",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "broken.port.claimRecord"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/member-merge/member-merge-write.port.contract.ts",
+      "enclosing": "describeMemberMergeWritePortContract",
+      "via": "expectMethodRejectsInRun",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "broken.port.lockMember"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/member-merge/member-merge-write.port.contract.ts",
+      "enclosing": "describeMemberMergeWritePortContract",
+      "via": "expectMethodRejectsInRun",
+      "ordinal": 2,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "broken.port.withdrawalStatusesIn"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/member-merge/member-merge-write.port.contract.ts",
+      "enclosing": "describeMemberMergeWritePortContract",
+      "via": "expectMethodRejectsInRun",
+      "ordinal": 3,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "broken.port.membershipsIn"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/member-merge/member-merge-write.port.contract.ts",
+      "enclosing": "describeMemberMergeWritePortContract",
+      "via": "expectMethodRejectsInRun",
+      "ordinal": 4,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "broken.port.keptNameRowIn"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/member-merge/member-merge-write.port.contract.ts",
+      "enclosing": "describeMemberMergeWritePortContract",
+      "via": "expectMethodRejectsInRun",
+      "ordinal": 5,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "broken.port.pointClosedAtKept"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/member-merge/member-merge-write.port.contract.ts",
+      "enclosing": "describeMemberMergeWritePortContract",
+      "via": "expectMethodRejectsInRun",
+      "ordinal": 6,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "broken.port.listClosedOnKept"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/member-merge/member-merge-write.port.contract.ts",
+      "enclosing": "describeMemberMergeWritePortContract",
+      "via": "expectMethodRejectsInRun",
+      "ordinal": 7,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "broken.port.finishRecord"
+      ],
+      "unresolved": true
+    }
+  ]
+}

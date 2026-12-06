@@ -42,6 +42,7 @@ import {
   SupportThread,
   SupportThreadSchema,
 } from '../src/support-inbox/schemas/support-thread.schema';
+import { MongoSupportCampaignInboxPurgeAdapter } from '../src/support-inbox/support-campaign-inbox-purge.mongo.adapter';
 import { MongoSupportInboxMemberRecordsAdapter } from '../src/support-inbox/support-inbox-member-records.mongo.adapter';
 import { MongoSupportRetentionAdapter } from '../src/support-inbox/support-retention.mongo.adapter';
 import {
@@ -110,8 +111,12 @@ async function main() {
       undefined as never,
       undefined as never,
     ),
-    modelFor(CampaignInboxItem.name, CampaignInboxItemSchema) as never,
-    modelFor(CampaignInboxCursor.name, CampaignInboxCursorSchema) as never,
+    // #6468 Part 10c: the "GoGoCash updates" purge, on the two models the
+    // script already registered.
+    new MongoSupportCampaignInboxPurgeAdapter(
+      modelFor(CampaignInboxItem.name, CampaignInboxItemSchema) as never,
+      modelFor(CampaignInboxCursor.name, CampaignInboxCursorSchema) as never,
+    ),
   );
   try {
     const report = await service.sweep(

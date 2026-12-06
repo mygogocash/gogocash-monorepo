@@ -348,6 +348,77 @@ export function describeCatalogProductsPortContract(
       });
     });
 
+    describe('findPublishedById', () => {
+      it('answers the published product with that id, and no other', async () => {
+        await h.storeProducts(live(1), live(2));
+
+        await expect(
+          port().findPublishedById({ now: NOW, id: id(2) }),
+        ).resolves.toEqual(live(2));
+      });
+
+      it('answers null for a product that is not published or whose schedule does not hold at now, its bounds included', async () => {
+        await h.storeProducts(
+          live(1),
+          product(2, { status: 'draft' }),
+          product(3),
+          live(4, { scheduled_start_at: at(1) }),
+          live(5, { scheduled_end_at: at(-1) }),
+          live(6, { scheduled_start_at: null }),
+          live(7, { scheduled_start_at: NOW }),
+          live(8, { scheduled_end_at: NOW }),
+        );
+
+        for (const n of [2, 3, 4, 5, 6]) {
+          await expect(
+            port().findPublishedById({ now: NOW, id: id(n) }),
+          ).resolves.toBeNull();
+        }
+        expect(
+          (await port().findPublishedById({ now: NOW, id: id(7) }))?._id,
+        ).toEqual(id(7));
+        expect(
+          (await port().findPublishedById({ now: NOW, id: id(8) }))?._id,
+        ).toEqual(id(8));
+      });
+
+      it('answers null for an id no product has', async () => {
+        await h.storeProducts(live(1));
+
+        await expect(
+          port().findPublishedById({ now: NOW, id: id(1) }),
+        ).resolves.toMatchObject({ _id: id(1) });
+        await expect(
+          port().findPublishedById({ now: NOW, id: id(9) }),
+        ).resolves.toBeNull();
+      });
+
+      it('answers the row as stored, every field kept and no default filled in, as a plain row', async () => {
+        const full = fullProduct(2, { legacy_field: 'kept' });
+        const bare = live(3);
+        await h.storeProducts(full, bare);
+
+        const fullRow = await port().findPublishedById({ now: NOW, id: id(2) });
+        const bareRow = await port().findPublishedById({ now: NOW, id: id(3) });
+
+        expect(fullRow).toEqual(full);
+        expect(bareRow).toEqual(bare);
+        expect(Object.keys(bareRow!).sort()).toEqual(Object.keys(bare).sort());
+        expectPlainRow([fullRow, bareRow]);
+      });
+
+      it('throws when the store fails', async () => {
+        await h.storeProducts(live(2));
+
+        await expect(
+          port().findPublishedById({ now: NOW, id: id(2) }),
+        ).resolves.toMatchObject({ _id: id(2) });
+        await expect(
+          h.brokenPort().findPublishedById({ now: NOW, id: id(2) }),
+        ).rejects.toThrow();
+      });
+    });
+
     describe('listForAdmin', () => {
       it('reads products of every status and schedule, the most recently updated first, and stops at the limit', async () => {
         const updated = (day: number) =>

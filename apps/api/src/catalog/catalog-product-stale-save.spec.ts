@@ -8,6 +8,7 @@ import { BadRequestException, ConflictException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import { MongoBrandReadAdapter } from '../brand/brand-read.mongo.adapter';
+import { MongoBrandWriteAdapter } from '../brand/brand-write.mongo.adapter';
 import { MongoCatalogProductsAdapter } from './catalog-products.mongo.adapter';
 import { CatalogService } from './catalog.service';
 import type { UpdateCatalogProductDto } from './dto/catalog.dto';
@@ -163,9 +164,9 @@ function serviceFor() {
       brandModel as never,
       undefined as never,
       undefined as never,
+      undefined as never,
     ),
-    brandModel as never,
-    undefined,
+    new MongoBrandWriteAdapter(brandModel as never),
     adminActivity as never,
   );
   const save = (body: AdminV2CatalogProductStockSave) =>

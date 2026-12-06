@@ -1,0 +1,137 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/point/get-quest-social"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "494",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1ee-TH0vMz8kUpS/T22GPVh1S38IN8E\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "quest": {
+        "_id": "64035e000000000000000101",
+        "quest_type": "ggq",
+        "description_en": "Recorded quest 01 for the social rewards",
+        "timezone": "Asia/Bangkok",
+        "start_date": "2026-10-31T17:00:00.000Z",
+        "end_date": "2026-11-30T16:59:59.999Z",
+        "status": "open",
+        "facebook_post": "https://facebook.gogocash.test/page/posts/1",
+        "facebook_page": "https://facebook.gogocash.test/page",
+        "line": "",
+        "tasks": [],
+        "rewards": [
+          {
+            "rank": 1,
+            "reward": 1000,
+            "currency": "THB"
+          },
+          {
+            "rank": 2,
+            "reward": 500,
+            "currency": "THB"
+          }
+        ]
+      },
+      "socialRewards": []
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "start_date": {
+                    "$exists": false
+                  }
+                },
+                {
+                  "start_date": null
+                },
+                {
+                  "start_date": {
+                    "$lte": {
+                      "$date": "2026-11-15T05:00:00.000Z"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "$or": [
+                {
+                  "end_date": {
+                    "$exists": false
+                  }
+                },
+                {
+                  "end_date": null
+                },
+                {
+                  "end_date": {
+                    "$gte": {
+                      "$date": "2026-11-15T05:00:00.000Z"
+                    }
+                  }
+                }
+              ]
+            }
+          ],
+          "quest_type": {
+            "$in": [
+              "ggq",
+              null
+            ]
+          },
+          "publication_status": {
+            "$ne": "draft"
+          },
+          "status": {
+            "$ne": "close"
+          }
+        },
+        "limit": 1,
+        "sort": [
+          [
+            "start_date",
+            -1
+          ],
+          [
+            "_id",
+            -1
+          ]
+        ],
+        "projection": null,
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "socialrewards",
+        "filter": {
+          "user_id": {
+            "$oid": "64035e000000000000000201"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "inTransaction": false
+      }
+    ],
+    "socialrewards": [],
+    "points": [],
+    "AnalyticsService.capture": [],
+    "QuestProvisionalScoreService.refreshPointDerivedProjection": [],
+    "warnings": [],
+    "errors": []
+  }
+}

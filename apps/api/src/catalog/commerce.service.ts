@@ -12,6 +12,7 @@ import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { randomInt } from 'node:crypto';
 import { Connection, Model, QueryFilter, Types } from 'mongoose';
 import { User } from 'src/user/schemas/user.schema';
+import { UserReadPort } from 'src/user/user-read.port';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import type { AdminActor } from 'src/admin/activity/admin-activity.actor';
 import {
@@ -39,6 +40,8 @@ import { CatalogProduct } from './schemas/catalog-product.schema';
 import { CommerceOrder } from './schemas/order.schema';
 import { InventoryReservation } from './schemas/inventory-reservation.schema';
 import { PaymentAttempt } from './schemas/payment-attempt.schema';
+import { CatalogProductsPort } from './catalog-products.port';
+import { CommerceCartPort } from './commerce-cart.port';
 import { buildCheckoutRedirectUrls } from './commerce-checkout-urls';
 import {
   orderHistoryEntryForStatus,
@@ -79,6 +82,11 @@ export class CommerceService {
     private readonly paymentAttemptModel: Model<PaymentAttempt>,
     @Inject(COMMERCE_PAYMENT_PROVIDER)
     private readonly paymentProvider: CommercePaymentProvider,
+    // #6464 Part K6: the member's cart, the product a cart line is put for,
+    // and the order owner's market go through the data-access layer.
+    private readonly carts: CommerceCartPort,
+    private readonly products: CatalogProductsPort,
+    @Optional() private readonly users?: UserReadPort,
     @Optional()
     @InjectModel(User.name)
     private readonly userModel?: Model<User>,
@@ -94,14 +102,12 @@ export class CommerceService {
     if (isEmptyCountryAssignment(access.countrySet)) {
       throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
     }
-    if (!this.userModel) {
+    if (!this.users) {
       throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
     }
-    const user = await this.userModel
-      .findById(userId)
-      .select('market')
-      .lean()
-      .exec();
+    // Sends `findById(userId, { market: 1 })`, lean: the same command as
+    // `findById(userId).select('market')`, and Mongoose casts the id as before.
+    const user = await this.users.findConversionOwnerMarketById(userId);
     const market = typeof user?.market === 'string' ? user.market : '';
     if (!market) {
       throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
@@ -114,10 +120,10 @@ export class CommerceService {
   }
 
   async upsertCartItem(userId: string, dto: UpsertCartItemDto) {
-    const product = await this.productModel
-      .findOne(this.publishedProductFilter({ _id: dto.product_id }))
-      .lean()
-      .exec();
+    const product = await this.products.findPublishedById({
+      now: new Date(),
+      id: requireObjectId(String(dto.product_id), 'product id'),
+    });
     if (!product) throw new NotFoundException('Product not found');
 
     const variant = product.variants?.find(
@@ -151,50 +157,16 @@ export class CommerceService {
       title: product.title,
       image_url: variant.image_url || product.images?.[0],
     };
-    const nextItems = cart.items.filter(
-      (cartItem) =>
-        String(cartItem.product_id) !== dto.product_id ||
-        cartItem.variant_sku !== dto.variant_sku,
+    return this.carts.putLine(
+      cart._id,
+      { productId: dto.product_id, variantSku: dto.variant_sku },
+      item,
     );
-    nextItems.push(item);
-    const subtotal = nextItems.reduce(
-      (sum, cartItem) => sum + cartItem.unit_amount * cartItem.quantity,
-      0,
-    );
-
-    return this.cartModel
-      .findByIdAndUpdate(
-        cart._id,
-        {
-          items: nextItems,
-          currency: item.currency,
-          subtotal_amount: subtotal,
-        },
-        { returnDocument: 'after' },
-      )
-      .lean()
-      .exec();
   }
 
   async removeCartItem(userId: string, productId: string, variantSku: string) {
     const cart = await this.getOrCreateActiveCart(userId);
-    const nextItems = cart.items.filter(
-      (item) =>
-        String(item.product_id) !== productId ||
-        item.variant_sku !== variantSku,
-    );
-    const subtotal = nextItems.reduce(
-      (sum, item) => sum + item.unit_amount * item.quantity,
-      0,
-    );
-    return this.cartModel
-      .findByIdAndUpdate(
-        cart._id,
-        { items: nextItems, subtotal_amount: subtotal },
-        { returnDocument: 'after' },
-      )
-      .lean()
-      .exec();
+    return this.carts.removeLine(cart._id, { productId, variantSku });
   }
 
   async createCheckoutSession(
@@ -748,18 +720,8 @@ export class CommerceService {
     );
   }
 
-  private async getOrCreateActiveCart(userId: string) {
-    const existing = await this.cartModel
-      .findOne({ user_id: userId, status: 'active' })
-      .lean()
-      .exec();
-    if (existing) return existing;
-    return this.cartModel.create({
-      user_id: userId,
-      items: [],
-      subtotal_amount: 0,
-      currency: 'THB',
-    });
+  private getOrCreateActiveCart(userId: string) {
+    return this.carts.findOrCreateActive(userId);
   }
 
   private async reserveInventory(

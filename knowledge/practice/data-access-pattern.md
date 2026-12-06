@@ -250,12 +250,12 @@ The reason for the rule: Postgres has no live document to save, and an
 explicit update is one `UPDATE ... WHERE` on both stores.
 
 **Named results, not error codes.** Outside an adapter, no code reads a
-store's error code; the lint refuses 11000 and 11001 there. The one exception
-is Point-ledger code under the #6403 lint exception:
-`ads/ad-double-reversal.ts:163` still reads 11000. Test support under a
-`testing/` folder may use the codes, since an in-memory stand-in for MongoDB
-raises MongoDB's own error. Outside a transaction, a write that a unique index
-refuses comes back as a named result:
+store's error code; the lint refuses 11000 and 11001 there, except where
+`scripts/lint-model-injection.mjs` names an exception. (The Point reversal's
+11000 read moved into `MongoAdDoubleLedgerAdapter` in #6403 Part 14a.) Test
+support under a `testing/` folder may use the codes, since an in-memory
+stand-in for MongoDB raises MongoDB's own error. Outside a transaction, a
+write that a unique index refuses comes back as a named result:
 
 - `CountriesPort.insert` answers `'inserted' | 'duplicate'`;
 - `RewardedAdPermitPort.issue` answers `'issued' | 'duplicate'`;
@@ -470,9 +470,10 @@ No new lint is needed: in a listed module the lint already refuses
   named exception `{ file, call, ticket, why }`. It excuses exactly one
   reference, and an exception nothing uses is a finding.
 - **Exceptions today:** `floating-widget` `mongoSessionOf(tx)` for its audit
-  row (#6402), `ads` `Point` (#6403), and the 11000 in
-  `ads/ad-double-reversal.ts` (#6403). `countries` read `AdminRegion` through
-  an exception until #6395 moved that one update into `MongoCountriesAdapter`.
+  row (#6402). `ads` read `Point` and its 11000 through exceptions until #6403
+  Part 14a moved them behind `AdDoubleLedgerPort`. `countries` read
+  `AdminRegion` through an exception until #6395 moved that one update into
+  `MongoCountriesAdapter`.
 
 The lint's tests are in
 [lint-model-injection.test.mjs](../../scripts/lint-model-injection.test.mjs).

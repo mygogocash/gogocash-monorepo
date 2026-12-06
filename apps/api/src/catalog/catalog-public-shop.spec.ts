@@ -1,4 +1,5 @@
 import { MongoBrandReadAdapter } from '../brand/brand-read.mongo.adapter';
+import { MongoBrandWriteAdapter } from '../brand/brand-write.mongo.adapter';
 import { MongoCatalogBannersAdapter } from './catalog-banners.mongo.adapter';
 import { MongoCatalogProductsAdapter } from './catalog-products.mongo.adapter';
 import { CatalogService } from './catalog.service';
@@ -40,8 +41,9 @@ function serviceWith(brands: unknown[]) {
       brandModel as never,
       undefined as never,
       undefined as never,
+      undefined as never,
     ),
-    brandModel as never,
+    new MongoBrandWriteAdapter(brandModel as never),
   );
 }
 
