@@ -53,12 +53,6 @@
         {
           "kind": "hq"
         }
-      ],
-      [
-        "QuestPrizeConfirmationService.check",
-        "64056b00000000000000000e",
-        1,
-        "64056a000000000000000001"
       ]
     ],
     "outside": []

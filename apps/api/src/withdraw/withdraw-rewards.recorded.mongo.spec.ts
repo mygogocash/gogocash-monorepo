@@ -152,7 +152,9 @@ import { WithdrawService } from './withdraw.service';
  *   check): each step answers its own outcome (`confirmation`), typed from
  *   the real return type, or rejects as a failed order-state read does; the
  *   stand-in refuses an outcome the step's seeded quest could not produce
- *   (`confirmationProblem`); `board` keeps each call.
+ *   (`confirmationProblem`); `board` keeps each call. A step with
+ *   `noConfirmationService` takes the service away for that step (the caller's
+ *   own `check_unavailable`), and puts it back after.
  * - `NotificationService.dispatch`, `OpsAlertService.dispatch` and
  *   `AnalyticsService.capture` keep their calls in `outside`.
  * - Everything these routes never reach (the other models of the service,
@@ -254,8 +256,9 @@ function confirmationProblem(
         ? null
         : 'the reads behind this answer need a frozen quest';
     case 'check_unavailable':
-      // The caller's answer when the service is absent, whatever the quest.
-      return null;
+      // Only the caller answers this, when the service is absent
+      // (`noConfirmationService`); the real `check` never does.
+      return 'the real check never answers check_unavailable: use noConfirmationService';
     default:
       return `${reason} is not a reason the service gives`;
   }
@@ -845,6 +848,12 @@ type Opts = Seeds & {
   env?: Record<string, string | undefined>;
   board?: Board;
   confirmation?: Confirmation;
+  /**
+   * The service has no `QuestPrizeConfirmationService` for this step (the
+   * optional constructor argument is absent), the only case where the caller
+   * itself answers `check_unavailable`. Put back after the step.
+   */
+  noConfirmationService?: boolean;
   fail?: Fail;
   around?: (handles: Handles) => Around;
 };
@@ -1532,7 +1541,11 @@ const PRIZE_STEPS: Step[] = [
   [
     '726-a-provisional-check-unavailable-is-a-conflict',
     prize('k-726', { quest_id: qid(14) }),
-    { confirmation: { confirmed: false, reason: 'check_unavailable' } },
+    // The caller answers `check_unavailable` only when it has no
+    // confirmation service (`withdraw.service.ts`, the `: { confirmed:
+    // false, reason: 'check_unavailable' }` branch), so the step takes the
+    // service away, not the stand-in's answer.
+    { noConfirmationService: true },
   ],
   [
     '727-a-provisional-board-not-served-is-a-conflict',
@@ -1658,7 +1671,7 @@ describeLocalMongo(
       () => [...seeded(), PAYOUT_RECORDS, activity()],
     );
 
-    const { replay, connection } = useRecordedApp(
+    const { replay, connection, nestApp } = useRecordedApp(
       'withdraw-rewards',
       baseMongoUri!,
       {
@@ -1788,6 +1801,12 @@ describeLocalMongo(
       board.set(opts.board ?? BOARD);
       confirmation.set(opts.confirmation ?? { confirmed: true });
       const as: Row = { ...structuredClone(ADMIN), ...(opts.as ?? {}) };
+      const withdrawService = nestApp().get(WithdrawService) as unknown as {
+        prizeConfirmation?: unknown;
+      };
+      const confirmationService = withdrawService.prizeConfirmation;
+      if (opts.noConfirmationService)
+        withdrawService.prizeConfirmation = undefined;
       const fail = opts.fail;
       const spy = fail
         ? fail.how === 'call'
@@ -1811,6 +1830,7 @@ describeLocalMongo(
         );
       } finally {
         spy?.mockRestore();
+        withdrawService.prizeConfirmation = confirmationService;
       }
     });
   },
