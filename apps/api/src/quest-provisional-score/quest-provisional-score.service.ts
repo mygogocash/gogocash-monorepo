@@ -44,6 +44,7 @@ import {
 import { resolveEconomicsEpoch } from './quest-economics-snapshot';
 import {
   isPricedBrandTask,
+  questPaysTaskBrandsOnly,
   resolveMerchantBonusPoints,
 } from './quest-merchant-bonus-overlay';
 import { normalizeHiddenBackupOfferIds } from '../point/quest-hidden-backup-brands';
@@ -1038,7 +1039,7 @@ export class QuestProvisionalScoreService {
         .hidden_backup_offer_ids,
     );
     const offers =
-      uncovered.length === 0
+      uncovered.length === 0 || questPaysTaskBrandsOnly(quest)
         ? []
         : ((await this.engine.findOffers(
             {

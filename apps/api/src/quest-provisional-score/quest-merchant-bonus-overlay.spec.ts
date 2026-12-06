@@ -1,4 +1,6 @@
 import {
+  TASK_BRANDS_ONLY_FROM,
+  questPaysTaskBrandsOnly,
   mergeMerchantPriceCatalogue,
   resolveMerchantBonusPoints,
 } from './quest-merchant-bonus-overlay';
@@ -196,5 +198,33 @@ describe('mergeMerchantPriceCatalogue', () => {
     mergeMerchantPriceCatalogue(tasks, OFFERS);
     expect(tasks).toEqual([{ merchant_id: 1, extra_point: 70 }]);
     expect(OFFERS).toHaveLength(3);
+  });
+});
+
+describe('questPaysTaskBrandsOnly', () => {
+  it('starts at 1 Jan 2027 00:00 Bangkok', () => {
+    expect(TASK_BRANDS_ONLY_FROM.toISOString()).toBe(
+      '2026-12-31T17:00:00.000Z',
+    );
+  });
+
+  it.each([
+    ['the January 2027 GGQ start', new Date('2026-12-31T17:00:00.000Z'), true],
+    ['a minute after', new Date('2026-12-31T17:01:00.000Z'), true],
+    ['an ISO string start', '2027-02-01T00:00:00+07:00', true],
+    ['one millisecond before', new Date('2026-12-31T16:59:59.999Z'), false],
+    [
+      'the December 2026 GGQ start',
+      new Date('2026-11-30T17:00:00.000Z'),
+      false,
+    ],
+    ['no start date', undefined, false],
+    ['an unreadable start date', 'not a date', false],
+  ])('given %s > then %s', (_label, start_date, expected) => {
+    expect(questPaysTaskBrandsOnly({ start_date })).toBe(expected);
+  });
+
+  it('given no quest > then false', () => {
+    expect(questPaysTaskBrandsOnly(null)).toBe(false);
   });
 });

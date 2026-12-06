@@ -98,7 +98,10 @@ import {
   QuestTaskStateInspector,
 } from './quest-task.contract';
 import { normalizeHiddenBackupOfferIds } from './quest-hidden-backup-brands';
-import { mergeMerchantPriceCatalogue } from '../quest-provisional-score/quest-merchant-bonus-overlay';
+import {
+  mergeMerchantPriceCatalogue,
+  questPaysTaskBrandsOnly,
+} from '../quest-provisional-score/quest-merchant-bonus-overlay';
 import { assertSamePointLedgerEffect } from './point-ledger-idempotency';
 import {
   ADMIN_POINT_GRANT_CONVERSION_ID,
@@ -2821,6 +2824,12 @@ export class PointService {
     if (questStatus !== 'open') {
       return;
     }
+    // A quest that pays its own task brands only reads no brand's
+    // extra_point, so copying task points onto brands would only leave stale
+    // numbers behind. Earlier quests keep the copy they were run with.
+    if (questPaysTaskBrandsOnly(quest)) {
+      return;
+    }
 
     const previousActiveOfferIds = (quest.tasks ?? [])
       .filter(
@@ -2890,6 +2899,12 @@ export class PointService {
 
     // task_v2 never takes the Offer fallback, with or without stored tasks.
     if (effectiveQuestRewardModel((quest as any)?.reward_model) === 'task_v2') {
+      return questTasks;
+    }
+
+    // From the January 2027 GGQ, extra points come only from that month's
+    // task brands: a brand's own extra_point never pays.
+    if (questPaysTaskBrandsOnly(quest as any)) {
       return questTasks;
     }
 

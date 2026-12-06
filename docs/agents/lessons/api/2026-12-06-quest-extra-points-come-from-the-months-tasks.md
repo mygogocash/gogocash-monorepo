@@ -1,0 +1,5 @@
+# Quest extra points come from that month's task brands, switched by quest start date
+
+- Lesson: From the January 2027 GGQ, extra points come only from the quest's own task brands, once per brand per month; a brand's `extra_point` field pays nothing. The switch is `questPaysTaskBrandsOnly(quest)` (quest `start_date` on or after `TASK_BRANDS_ONLY_FROM`, 1 Jan 2027 00:00 Bangkok) in `quest-merchant-bonus-overlay.ts`. Every place that prices or shows extra-point brands must check it: the legacy board (`getQuestExtraPointTasksForRange`), the live board (`merchantBonuses`), the task-to-brand copy (`mirrorActiveQuestExtraPoints`), the public task catalogue and `GET /offer/extra-point`.
+- Why: The old overlay also paid any brand with its own `extra_point` above 1, so a brand left over from an earlier month, or one removed mid-month by a save that was cut off, kept paying, and the live December 2026 catalogue showed 5 such backup brands next to its 10 tasks. Switching by start date keeps every running and closed month, and every frozen payout manifest, scored exactly as before.
+- Source: claude/ggq-extra-points-tasks-only (product rule from L, 6 Dec 2026)
