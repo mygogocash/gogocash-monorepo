@@ -698,7 +698,9 @@
 
 {"file":"apps/api/src/withdraw/payout-shadow-histogram.mongo.adapter.ts","rawDriverCalls":[{"enclosing":"MongoPayoutShadowHistogramAdapter.col","ordinal":1,"via":"collection()","target":"PAYOUT_SHADOW_COLLECTION"}],"expiryIndexes":[{"enclosing":"MongoPayoutShadowHistogramAdapter.ensureIndexes","ordinal":1,"on":"this.col()","fields":["expiresAt"],"time":"0","resolvedTime":"0","partialFilter":""}],"countedUses":[{"kind":"increment","enclosing":"MongoPayoutShadowHistogramAdapter.countRejection","count":1},{"kind":"upsert","enclosing":"MongoPayoutShadowHistogramAdapter.countRejection","count":2}]}
 
-{"file":"apps/api/src/withdraw/quest-provisional-score-reconciliation.service.ts","countedUses":[{"kind":"find-and-update","enclosing":"QuestProvisionalScoreReconciliationService.acquireLease","count":1},{"kind":"increment","enclosing":"QuestProvisionalScoreReconciliationService.leaseFence","count":1},{"kind":"upsert","enclosing":"QuestProvisionalScoreReconciliationService.acquireLease","count":2}]}
+{"file":"apps/api/src/withdraw/quest-provisional-score-reconciliation.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoQuestProvisionalScoreReconciliationAdapter.takeLease","count":1},{"kind":"upsert","enclosing":"MongoQuestProvisionalScoreReconciliationAdapter.takeLease","count":2}]}
+
+{"file":"apps/api/src/withdraw/quest-provisional-score-reconciliation.service.ts","countedUses":[{"kind":"increment","enclosing":"QuestProvisionalScoreReconciliationService.leaseFence","count":1}]}
 
 {"file":"apps/api/src/withdraw/reward-conversion-idempotency-index.migration.ts","aggregations":[{"enclosing":"auditRewardConversionIdempotencyIndex","ordinal":1,"stages":["$match","$group","$match","$sort"],"nestedStages":[],"pipeline":"in call"}],"rawDriverCalls":[{"enclosing":"auditRewardConversionIdempotencyIndex","ordinal":1,"via":"collection()","target":"REWARD_CONVERSION_IDEMPOTENCY_INDEX.collection"},{"enclosing":"migrateRewardConversionIdempotencyIndex","ordinal":1,"via":"collection()","target":"REWARD_CONVERSION_IDEMPOTENCY_INDEX.collection"}]}
 
