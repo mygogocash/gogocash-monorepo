@@ -92,7 +92,6 @@ function CountingFigure({
     const land = () => {
       if (done) return;
       done = true;
-      mine.landed = true;
       cancelAnimationFrame(frame);
       setShown(null);
     };
@@ -119,6 +118,9 @@ function CountingFigure({
       if (writing()) land();
     });
     return () => {
+      // A count left unfinished is over: its digits must never come back if
+      // the figure returns to the one it was counting to.
+      if (!done) setShown(null);
       done = true;
       cancelAnimationFrame(frame);
       media?.removeEventListener?.("change", onMotion);
