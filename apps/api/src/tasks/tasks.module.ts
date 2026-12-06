@@ -37,6 +37,8 @@ import { WITHDRAW_CRONJOB_PORT_PROVIDER } from 'src/withdraw/cronjob/withdraw-cr
 import { CountriesModule } from 'src/countries/countries.module';
 import { MarketAvailabilityModule } from 'src/market-availability/market-availability.module';
 import { WithdrawService } from 'src/withdraw/withdraw.service';
+import { MongoWithdrawReadAdapter } from 'src/withdraw/withdraw-read.mongo.adapter';
+import { WithdrawReadPort } from 'src/withdraw/withdraw-read.port';
 import { Withdraw } from 'src/withdraw/entities/withdraw.entity';
 import { WithdrawSchema } from 'src/withdraw/schemas/withdraw.schema';
 import {
@@ -196,6 +198,8 @@ import { TASKS_PORT_PROVIDER } from './tasks.mongo.adapter';
     // the claim months come back empty, as before).
     WITHDRAW_CRONJOB_PORT_PROVIDER,
     WithdrawService,
+    // #6405 Part 25a: WithdrawService's balance gate reads through it.
+    { provide: WithdrawReadPort, useClass: MongoWithdrawReadAdapter },
   ],
 })
 export class TasksModule {}

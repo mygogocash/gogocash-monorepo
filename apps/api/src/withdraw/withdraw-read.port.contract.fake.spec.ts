@@ -12,6 +12,7 @@ import {
   fakeWithdrawReadModels,
   type FakeWithdrawReadModels,
 } from './testing/fake-withdraw-read-models';
+import { describeWithdrawReadSwitch } from './testing/withdraw-read-switch.scenarios';
 import { upsizeMaxCapEnforceFromEnv } from './upsize-max-cap';
 import { MongoWithdrawReadAdapter } from './withdraw-read.mongo.adapter';
 import { describeWithdrawReadPortContract } from './withdraw-read.port.contract';
@@ -90,7 +91,7 @@ const KINDS = [
   'myCashbackAccounts',
 ] as const;
 
-describeWithdrawReadPortContract('in-memory models', () => {
+const inMemoryHarness = () => {
   let models = fakeWithdrawReadModels();
   return {
     port: () => adapterOn(models),
@@ -108,7 +109,12 @@ describeWithdrawReadPortContract('in-memory models', () => {
     // The evaluator has no `$switch`: the upsize branch is pinned below.
     runsUpsizeCap: false,
   };
-});
+};
+
+describeWithdrawReadPortContract('in-memory models', inMemoryHarness);
+
+// #6405 Part 25a: the balance gate run on this leg's port.
+describeWithdrawReadSwitch('in-memory models', inMemoryHarness);
 
 /**
  * What the shared contract cannot see: each method sends main's call shape

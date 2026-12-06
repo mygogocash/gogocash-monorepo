@@ -3,6 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import { Types } from 'mongoose';
 
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { MemberGuardAccountsModule } from 'src/auth/member-guard-accounts.module';
 import envConfig from 'src/config/env.config';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 import { optionalLocalMongoUri } from 'src/test-support/local-mongo-uri';
@@ -88,7 +89,7 @@ describeLocalMongo('notification activity, recorded responses (#6400)', () => {
     'notification-activity',
     baseMongoUri!,
     {
-      modules: [NotificationActivityRecordedModule],
+      modules: [MemberGuardAccountsModule, NotificationActivityRecordedModule],
       guards: [FirebaseAuthGuard, TermsAcceptanceGuard],
       user: { sub: MEMBER.toHexString() },
       env: {

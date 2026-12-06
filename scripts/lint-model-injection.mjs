@@ -538,6 +538,13 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // rate-limit store) waits for its own Parts. No named exception.
   'auth/otp.service.ts',
   'auth/reauth-proof.service.ts',
+  // #6399 Part 10: the member auth guard and the Telegram bot. The guard's
+  // four User reads go through MemberGuardAccountsPort and the bot's login
+  // read through TelegramMemberPort; User (owned by the user module) is
+  // injected only inside their two adapters. `auth.service.ts` waits for
+  // Part 11. No named exception.
+  'auth/firebase-auth.guard.ts',
+  'telegram-bot',
   // #6400 Part 24a: the notification folder. Its last member reads (User,
   // owned by the user module) moved into its own adapter,
   // NotificationMemberReadPort (#6402 question 2, option A). Every model is
