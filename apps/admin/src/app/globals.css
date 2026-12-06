@@ -1203,6 +1203,26 @@ span.flatpickr-weekday,
   animation: page-enter-fade 0.25s ease-out forwards;
 }
 
+/* Page changes on the kit's timing (`motion-extras` piece, L's review,
+   6 Dec 2026, item E): the customer app's base glide, 220 ms on ease-glide,
+   rising the same 8px. Under reduced motion nothing slides: a 120 ms
+   linear fade only. Pinned by src/components/PageTransition.test.tsx. */
+.page-transition-enter-kit {
+  animation: page-enter var(--duration-ggc-glide) var(--easing-ggc-glide) both;
+}
+.page-transition-enter-fade-kit {
+  animation: page-enter-fade var(--duration-ggc-glide) var(--easing-ggc-glide)
+    both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .page-transition-enter-kit,
+  .page-transition-enter-fade-kit {
+    animation-name: page-enter-fade;
+    animation-duration: var(--duration-ggc-micro);
+    animation-timing-function: linear;
+  }
+}
+
 .task {
   transition: all 0.2s ease; /* Smooth transition for visual effects */
 }

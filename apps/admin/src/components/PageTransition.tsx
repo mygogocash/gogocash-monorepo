@@ -3,6 +3,8 @@
 import React from "react";
 import { usePathname } from "next/navigation";
 
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
+
 type PageTransitionProps = {
   children: React.ReactNode;
   /** "slide" = fade + slight slide up (default), "fade" = opacity only */
@@ -16,8 +18,19 @@ export default function PageTransition({
   className = "",
 }: PageTransitionProps) {
   const pathname = usePathname();
+  // With the `motion-extras` piece on (L's review, 6 Dec 2026, item E) a page
+  // arrives on the kit's glide, the customer app's base timing, and only fades
+  // when the system asks for reduced motion. Off, the classic 0.3 s entrance
+  // stays exactly as it was.
+  const kit = isAdminDesignMixOn("motion-extras");
   const animationClass =
-    variant === "fade" ? "page-transition-enter-fade" : "page-transition-enter";
+    variant === "fade"
+      ? kit
+        ? "page-transition-enter-fade-kit"
+        : "page-transition-enter-fade"
+      : kit
+        ? "page-transition-enter-kit"
+        : "page-transition-enter";
 
   return (
     <div
