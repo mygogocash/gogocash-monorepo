@@ -472,6 +472,10 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // progress, name and awaiting-phone reads go through
   // QuestReferralEarningsPort.
   'quest-task-engine/quest-referral-earnings.service.ts',
+  // #6403 Part 9d, PR B: the module wiring. The programme reads of the four
+  // referral provider factories (the friend-joined hold, the window, the
+  // bonus switch and the V2 start line) go through QuestReferralProgrammePort.
+  'quest-task-engine/quest-task-engine.module.ts',
   // #6403 Part 6: the provisional-score engine. Quest, Conversion, Point and
   // Offer are owned by other modules and injected only inside the engine
   // adapter. The read service, the worker and the prize confirmation stay
@@ -538,6 +542,21 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // rate-limit store) waits for its own Parts. No named exception.
   'auth/otp.service.ts',
   'auth/reauth-proof.service.ts',
+  // #6399 Part 10: the member auth guard and the Telegram bot. The guard's
+  // four User reads go through MemberGuardAccountsPort and the bot's login
+  // read through TelegramMemberPort; User (owned by the user module) is
+  // injected only inside their two adapters. `auth.service.ts` waits for
+  // Part 11. No named exception.
+  'auth/firebase-auth.guard.ts',
+  'telegram-bot',
+  // #6399 Part 11: the sign-in service. AuthService reaches its three
+  // single-use stores only through SiweNoncePort, TelegramAuthReplayPort and
+  // MobileAuthHandoffPort; SiweNonce, TelegramAuthReplay and
+  // MobileAuthHandoff are injected only inside their three adapters, and the
+  // duplicate-key read moved into the replay adapter. The unused Point
+  // injection is gone. The rate-limit store waits for its own Part. No named
+  // exception.
+  'auth/auth.service.ts',
   // #6400 Part 24a: the notification folder. Its last member reads (User,
   // owned by the user module) moved into its own adapter,
   // NotificationMemberReadPort (#6402 question 2, option A). Every model is
@@ -626,6 +645,18 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'withdraw/mongo-payout-shadow-histogram.store.ts',
   'withdraw/payout-shadow-histogram.module.ts',
   'withdraw/stablecoin-withdraw-fee.seed.ts',
+  // #6405 Part 20a, PR B: one file. The account-closure payout plan's
+  // member, closure-key and saved-method reads go through
+  // AccountClosurePayoutPort. Two named exceptions keep the User and
+  // Withdraw models for the daily sweep's read until Part 20b.
+  'withdraw/account-closure-payout.service.ts',
+  // #6405 Part 18: two files. The withdraw cronjob reads Conversion and
+  // MissionOrder only through WithdrawCronjobPort, and the partner re-read
+  // health reads and writes its rows only through PartnerRereadHealthPort
+  // (each model is injected only inside its adapter). The archive upload
+  // waits for its own PR. No named exception.
+  'withdraw/cronjob/job.service.ts',
+  'withdraw/cronjob/partner-reread-health.service.ts',
   // #6467 Part 6: the funnel writes. The visit steps, the member steps, the
   // day tally, the link opens and the typed codes are written only through
   // ReferralPort; their models are injected only inside the adapter. The
@@ -1092,6 +1123,19 @@ export const EXCEPTIONS = Object.freeze([
     call: 'mongoSessionOf(tx)',
     ticket: '#6402',
     why: "The coupon create, edit and archive write their Platform activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the coupon write's run. The admin activity module moves behind the layer in #6402.",
+  },
+  // #6405 Part 20a, PR B
+  {
+    file: 'withdraw/account-closure-payout.service.ts',
+    call: '@InjectModel(User.name)',
+    ticket: '#6405',
+    why: "The plan's member read is behind AccountClosurePayoutPort (Part 20a). The daily sweep still hands the model to findClosurePayoutsOfCancelledDeletions (account-closure-payout-cancel.ts), which moves in Part 20b.",
+  },
+  {
+    file: 'withdraw/account-closure-payout.service.ts',
+    call: '@InjectModel(Withdraw.name)',
+    ticket: '#6405',
+    why: "The plan's closure-key read is behind AccountClosurePayoutPort (Part 20a). The daily sweep still hands the model to findClosurePayoutsOfCancelledDeletions (account-closure-payout-cancel.ts), which moves in Part 20b.",
   },
 ]);
 

@@ -21,6 +21,7 @@ import {
   foldFailedOrders,
 } from './cronjob/partner-reread-health';
 import { PartnerRereadHealthService } from './cronjob/partner-reread-health.service';
+import { MongoPartnerRereadHealthAdapter } from './cronjob/partner-reread-health.mongo.adapter';
 import { QuestProvisionalScoreReconciliationService } from './quest-provisional-score-reconciliation.service';
 import { TasksService } from './tasksService';
 
@@ -837,7 +838,7 @@ describe('the partner pull jobs and the write fence (#6358 Part 2 A4)', () => {
         {} as never,
         undefined,
         new PartnerRereadHealthService(
-          healthModel as never,
+          new MongoPartnerRereadHealthAdapter(healthModel as never),
           opsAlerts as never,
         ),
       );
@@ -884,7 +885,7 @@ describe('the partner pull jobs and the write fence (#6358 Part 2 A4)', () => {
         ),
       };
       const health = new PartnerRereadHealthService(
-        healthModel as never,
+        new MongoPartnerRereadHealthAdapter(healthModel as never),
         { dispatch: jest.fn(async () => ({ status: 'sent' })) } as never,
       );
       const recordRun = jest.spyOn(health, 'recordRun');
@@ -1080,7 +1081,7 @@ describe('the partner pull jobs and the write fence (#6358 Part 2 A4)', () => {
         dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
       };
       const service = new PartnerRereadHealthService(
-        healthModel as never,
+        new MongoPartnerRereadHealthAdapter(healthModel as never),
         opsAlerts as never,
       );
       return { service, healthModel, opsAlerts };
