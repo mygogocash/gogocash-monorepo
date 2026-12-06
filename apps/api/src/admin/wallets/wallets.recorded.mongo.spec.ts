@@ -111,6 +111,14 @@ import { WalletsService } from './wallets.service';
  * minor-unit edges: an amount with a third decimal, the smallest credit, the
  * largest amount, a debit equal to the balance, one a cent over it, one
  * within the 1e-6 the check allows, and a balance whose sum is not exact.
+ *
+ * #6405 Part 17c, PR A: the steps with a letter after 144 to 154 record the
+ * gaps of the three compensation refusals (`admin/rewards/compensation-order.ts`)
+ * before their four reads move behind `CompensationOrderPort`: the sort of the
+ * earlier-compensation read, the legacy `aff_sub1` scope of the tracked-order
+ * read, more rejected-status and claim cases, decoys of another member, and a
+ * failure of each read inside the write's transaction. Their rows are seeded by
+ * the step (`extra`), so every earlier step seeds and records what it did.
  */
 
 /** A balance `checkWithdraw` answers, or a store failure. */
@@ -687,6 +695,11 @@ type Opts = {
   seam?: { model: string; method: string; nth: number; rival: Rival };
   /** The payout record collection has its origin index (apply mode). */
   payoutIndex?: boolean;
+  /**
+   * Rows this step seeds after the shared ones (#6405 Part 17c, PR A). A
+   * step without it seeds exactly the shared rows.
+   */
+  extra?: Partial<Record<SeedName, Row[]>>;
 };
 type Step = [name: string, req: RecordedRequest, opts?: Opts];
 
@@ -1246,6 +1259,315 @@ const ADJUST_REWARD_STEPS: Step[] = [
   ],
 ];
 
+/* ---------- #6405 Part 17c, PR A: the gaps of the three refusals ---------- */
+
+/**
+ * An earlier compensation of `orderKey` for member `owner`, written at `when`.
+ * The rows a step adds come after the shared seeds, so a read with no sort
+ * meets them in the order the step lists them.
+ */
+const earlierCompensation = (
+  n: number,
+  owner: number,
+  orderKey: string,
+  when: Date,
+): Row => ({
+  ...keyed(
+    n,
+    owner,
+    `comp-key-${String(n).padStart(4, '0')}`,
+    {
+      type: 'credit',
+      amount: 20,
+      currency: 'THB',
+      reason: 'Synthetic missing order',
+      reward_kind: 'compensation',
+    },
+    0,
+  ),
+  compensation_order: {
+    partner: 'involve',
+    shop_offer_id: 7001,
+    shop_merchant_id: 501,
+    shop_name: 'Synthetic Partner Shop',
+    order_number: orderKey,
+    order_number_key: orderKey,
+  },
+  createdAt: when,
+  updatedAt: when,
+});
+
+/** A partner row of member `owner`: an open (pending) order unless `fields` say otherwise. */
+const partnerRow = (n: number, owner: number, fields: Row): Row => ({
+  ...plainConversion(n, owner, n),
+  conversion_status: 'pending',
+  ...fields,
+});
+
+/** A legacy partner row: no `user_id`, only the `aff_sub1` tag of member `owner`. */
+const legacyPartnerRow = (n: number, owner: number, fields: Row): Row => ({
+  ...without(partnerRow(n, owner, fields), 'user_id'),
+  aff_sub1: `user_id:${m(owner)}`,
+});
+
+/** A missing-order claim of member `owner`. */
+const claimRow = (n: number, owner: number, fields: Row): Row => ({
+  _id: claim(n),
+  user_id: member(owner),
+  ...fields,
+});
+
+/** Member 1 asks for a compensation of `orderNumber` at shop 7001. */
+const compensate = (orderNumber: string): RecordedRequest =>
+  adjust(m(1), credit(20, { ...ORDER, order_number: orderNumber }));
+
+const COMPENSATION_GAP_STEPS: Step[] = [
+  [
+    // Listed newest first, with an older compensation of another order: only
+    // the sort on createdAt and the order filter name 11 November.
+    '144a-two-earlier-compensations-name-the-earliest-bangkok-day',
+    compensate('ORD-6001'),
+    {
+      extra: {
+        adjustments: [
+          earlierCompensation(
+            40,
+            1,
+            'ORD-6001',
+            new Date('2026-11-20T05:00:00.000Z'),
+          ),
+          // 18:00 UTC on 10 November is 01:00 on 11 November in Bangkok.
+          earlierCompensation(
+            41,
+            1,
+            'ORD-6001',
+            new Date('2026-11-10T18:00:00.000Z'),
+          ),
+          earlierCompensation(
+            42,
+            1,
+            'ORD-6099',
+            new Date('2026-11-01T01:00:00.000Z'),
+          ),
+        ],
+      },
+    },
+  ],
+  [
+    '144b-another-members-compensation-of-the-order-does-not-refuse',
+    compensate('ORD-6002'),
+    {
+      extra: {
+        adjustments: [
+          earlierCompensation(
+            43,
+            9,
+            'ORD-6002',
+            new Date('2026-11-12T05:00:00.000Z'),
+          ),
+        ],
+      },
+    },
+  ],
+  [
+    // Compensated, tracked and claimed: the first check answers, and the
+    // two later reads are never sent.
+    '144c-order-hit-by-all-three-checks-is-refused-by-the-first',
+    compensate('ORD-6003'),
+    {
+      extra: {
+        adjustments: [
+          earlierCompensation(
+            44,
+            1,
+            'ORD-6003',
+            new Date('2026-11-13T05:00:00.000Z'),
+          ),
+        ],
+        conversions: [partnerRow(140, 1, { adv_sub1: 'ORD-6003' })],
+        claims: [claimRow(10, 1, { order_id: 'ORD-6003', status: 'pending' })],
+      },
+    },
+  ],
+  [
+    '145a-legacy-partner-row-tagged-only-by-aff-sub1-is-refused',
+    compensate('ORD-6004'),
+    {
+      extra: {
+        conversions: [legacyPartnerRow(141, 1, { adv_sub1: 'ORD-6004' })],
+      },
+    },
+  ],
+  [
+    // Member 9's rows of the order, one by user_id and one by the legacy tag.
+    '145b-another-members-partner-rows-of-the-order-do-not-refuse',
+    compensate('ORD-6005'),
+    {
+      extra: {
+        conversions: [
+          partnerRow(142, 9, { adv_sub1: 'ORD-6005' }),
+          legacyPartnerRow(143, 9, { adv_sub1: 'ORD-6005' }),
+        ],
+      },
+    },
+  ],
+  [
+    '145c-paid-partner-row-is-refused-as-approved',
+    compensate('ORD-6006'),
+    {
+      extra: {
+        conversions: [
+          partnerRow(144, 1, {
+            adv_sub1: 'ORD-6006',
+            conversion_status: 'Paid',
+          }),
+        ],
+      },
+    },
+  ],
+  [
+    '145d-partner-row-with-no-status-is-refused',
+    compensate('ORD-6007'),
+    {
+      extra: {
+        conversions: [
+          without(
+            partnerRow(145, 1, { adv_sub1: 'ORD-6007' }),
+            'conversion_status',
+          ),
+        ],
+      },
+    },
+  ],
+  [
+    '145e-order-in-a-part-of-adv-sub3-with-spaces-is-refused',
+    compensate('ORD-6008'),
+    {
+      extra: {
+        conversions: [
+          partnerRow(146, 1, { adv_sub3: 'Synthetic label |  ORD-6008 ' }),
+        ],
+      },
+    },
+  ],
+  [
+    // The read returns the quest reward row; it names no order, so it is
+    // not the partner's.
+    '145f-quest-reward-row-naming-the-order-does-not-refuse',
+    compensate('ORD-6009'),
+    {
+      extra: {
+        conversions: [
+          partnerRow(147, 1, {
+            adv_sub1: 'ORD-6009',
+            quest_synthetic_reward: true,
+          }),
+        ],
+      },
+    },
+  ],
+  [
+    '145g-order-tracked-and-claimed-is-refused-as-tracked',
+    compensate('ORD-6010'),
+    {
+      extra: {
+        conversions: [partnerRow(148, 1, { adv_sub1: 'ORD-6010' })],
+        claims: [claimRow(11, 1, { order_id: 'ORD-6010', status: 'pending' })],
+      },
+    },
+  ],
+  [
+    '146a-order-declined-in-capitals-is-compensated',
+    compensate('ORD-6011'),
+    {
+      extra: {
+        conversions: [
+          partnerRow(149, 1, {
+            adv_sub1: 'ORD-6011',
+            conversion_status: ' DECLINED ',
+          }),
+        ],
+      },
+    },
+  ],
+  [
+    '146b-reversed-and-open-rows-of-one-order-are-refused-by-the-open-row',
+    compensate('ORD-6012'),
+    {
+      extra: {
+        conversions: [
+          partnerRow(150, 1, {
+            adv_sub1: 'ORD-6012',
+            conversion_status: 'reversed',
+          }),
+          partnerRow(151, 1, { adv_sub2: 'ORD-6012' }),
+        ],
+      },
+    },
+  ],
+  [
+    '147a-claim-under-the-legacy-order-id-field-is-refused',
+    compensate('ORD-6013'),
+    {
+      extra: {
+        claims: [claimRow(12, 1, { orderId: 'ORD-6013', status: 'approved' })],
+      },
+    },
+  ],
+  [
+    '147b-claim-with-no-status-is-refused-as-open',
+    compensate('ORD-6014'),
+    { extra: { claims: [claimRow(13, 1, { order_id: 'ORD-6014' })] } },
+  ],
+  [
+    // The claim filter compares `rejected` exactly.
+    '147c-claim-rejected-in-capitals-still-refuses',
+    compensate('ORD-6015'),
+    {
+      extra: {
+        claims: [claimRow(14, 1, { order_id: 'ORD-6015', status: 'Rejected' })],
+      },
+    },
+  ],
+  [
+    '147d-another-members-open-claim-does-not-refuse',
+    compensate('ORD-6016'),
+    {
+      extra: {
+        claims: [claimRow(15, 9, { order_id: 'ORD-6016', status: 'pending' })],
+      },
+    },
+  ],
+  [
+    '147e-claim-with-spaces-around-the-number-is-refused',
+    compensate('ORD-6017'),
+    {
+      extra: {
+        claims: [
+          claimRow(16, 1, { order_id: '  ord-6017  ', status: 'pending' }),
+        ],
+      },
+    },
+  ],
+  [
+    // The first wallet adjustment read is the command's key replay; the
+    // second is the earlier-compensation check.
+    '154a-earlier-compensation-read-fails-and-the-write-rolls-back',
+    adjust(m(1), credit(20, ORDER)),
+    failing(WalletAdjustment.name, 'findOne', [2]),
+  ],
+  [
+    '154b-tracked-order-read-fails-and-the-write-rolls-back',
+    adjust(m(1), credit(20, ORDER)),
+    failing(Conversion.name, 'find', [1]),
+  ],
+  [
+    '154c-claim-read-fails-and-the-write-rolls-back',
+    adjust(m(1), credit(20, ORDER)),
+    failing(MissionOrder.name, 'findOne', [1]),
+  ],
+];
+
 const ADJUST_STATE_STEPS: Step[] = [
   [
     '155-credit-to-the-admins-own-member-account-is-refused',
@@ -1682,6 +2004,7 @@ const STEPS: Step[] = [
   ...FREEZE_STEPS,
   ...ADJUST_BODY_STEPS,
   ...ADJUST_REWARD_STEPS,
+  ...COMPENSATION_GAP_STEPS,
   ...ADJUST_STATE_STEPS,
   ...ADJUST_MONEY_STEPS,
   ...CASHBACK_STEPS,
@@ -1777,8 +2100,13 @@ describeLocalMongo('admin wallets, recorded responses (#6405 Part 11)', () => {
 
   it.each(STEPS)('%s', async (name, req, opts = {}) => {
     setStepClock(name, STEP_CLOCK);
-    for (const seed of Object.values(SEEDS)) {
-      await replaceRows(side, collectionOf(seed.model), seed.rows);
+    for (const [key, seed] of Object.entries(SEEDS) as Array<
+      [SeedName, (typeof SEEDS)[SeedName]]
+    >) {
+      await replaceRows(side, collectionOf(seed.model), [
+        ...seed.rows,
+        ...(opts.extra?.[key] ?? []),
+      ]);
     }
     await replaceRows(side, activity(), ACTIVITY);
     await side

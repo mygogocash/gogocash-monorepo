@@ -472,6 +472,10 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // progress, name and awaiting-phone reads go through
   // QuestReferralEarningsPort.
   'quest-task-engine/quest-referral-earnings.service.ts',
+  // #6403 Part 9d, PR B: the module wiring. The programme reads of the four
+  // referral provider factories (the friend-joined hold, the window, the
+  // bonus switch and the V2 start line) go through QuestReferralProgrammePort.
+  'quest-task-engine/quest-task-engine.module.ts',
   // #6403 Part 6: the provisional-score engine. Quest, Conversion, Point and
   // Offer are owned by other modules and injected only inside the engine
   // adapter. The read service, the worker and the prize confirmation stay
@@ -545,6 +549,14 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // Part 11. No named exception.
   'auth/firebase-auth.guard.ts',
   'telegram-bot',
+  // #6399 Part 11: the sign-in service. AuthService reaches its three
+  // single-use stores only through SiweNoncePort, TelegramAuthReplayPort and
+  // MobileAuthHandoffPort; SiweNonce, TelegramAuthReplay and
+  // MobileAuthHandoff are injected only inside their three adapters, and the
+  // duplicate-key read moved into the replay adapter. The unused Point
+  // injection is gone. The rate-limit store waits for its own Part. No named
+  // exception.
+  'auth/auth.service.ts',
   // #6400 Part 24a: the notification folder. Its last member reads (User,
   // owned by the user module) moved into its own adapter,
   // NotificationMemberReadPort (#6402 question 2, option A). Every model is
@@ -638,6 +650,13 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // AccountClosurePayoutPort. Two named exceptions keep the User and
   // Withdraw models for the daily sweep's read until Part 20b.
   'withdraw/account-closure-payout.service.ts',
+  // #6405 Part 18: two files. The withdraw cronjob reads Conversion and
+  // MissionOrder only through WithdrawCronjobPort, and the partner re-read
+  // health reads and writes its rows only through PartnerRereadHealthPort
+  // (each model is injected only inside its adapter). The archive upload
+  // waits for its own PR. No named exception.
+  'withdraw/cronjob/job.service.ts',
+  'withdraw/cronjob/partner-reread-health.service.ts',
   // #6405 Part 34c, PR B: one file. The order number key backfill reads the
   // unkeyed rows and keys each one only through
   // ConversionOrderNumberKeysPort; its CLI builds the adapter over the

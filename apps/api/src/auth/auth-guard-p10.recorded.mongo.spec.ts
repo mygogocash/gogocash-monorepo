@@ -64,6 +64,9 @@ import { RateLimitGuard } from './rate-limit.guard';
 import { MobileAuthHandoff } from './schemas/mobile-auth-handoff.schema';
 import { SiweNonce } from './schemas/siwe-nonce.schema';
 import { TelegramAuthReplay } from './schemas/telegram-auth-replay.schema';
+import { SIWE_NONCE_PORT_PROVIDER } from './siwe-nonce.mongo.adapter';
+import { TELEGRAM_AUTH_REPLAY_PORT_PROVIDER } from './telegram-auth-replay.mongo.adapter';
+import { MOBILE_AUTH_HANDOFF_PORT_PROVIDER } from './mobile-auth-handoff.mongo.adapter';
 
 /**
  * #6399 Part 10, PR A: what `FirebaseAuthGuard` sends and answers today, on a
@@ -1451,6 +1454,9 @@ describeMongo('FirebaseAuthGuard before the Part 10 move', () => {
           AuthService,
           { provide: getModelToken(User.name), useValue: users },
           MEMBER_GUARD_ACCOUNTS_PORT_PROVIDER,
+          SIWE_NONCE_PORT_PROVIDER,
+          TELEGRAM_AUTH_REPLAY_PORT_PROVIDER,
+          MOBILE_AUTH_HANDOFF_PORT_PROVIDER,
           ...[
             DataExportClaim,
             NotificationDelivery,

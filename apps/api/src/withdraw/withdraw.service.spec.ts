@@ -76,6 +76,8 @@ import {
   RewardKeyRelease,
 } from 'src/admin/rewards/schemas/reward-key.schema';
 import { fakeRewardKeyStore } from 'src/test-support/reward-key-store';
+import { standInWithdrawReadPort } from './testing/stand-in-withdraw-reads';
+import { WithdrawReadPort } from './withdraw-read.port';
 
 const revenueCatOptions = {
   acceptedEnvironment: 'production',
@@ -354,6 +356,19 @@ async function buildService(): Promise<Mocks> {
   const moduleRef: TestingModule = await Test.createTestingModule({
     providers: [
       WithdrawService,
+      // #6405 Part 25a: the balance gate reads through the port, over the
+      // stand-in models below.
+      {
+        provide: WithdrawReadPort,
+        useValue: standInWithdrawReadPort({
+          userModel,
+          feeRateModel,
+          conversionModel,
+          withdrawModel,
+          walletAdjustmentModel,
+          userMyCashbackModel,
+        }),
+      },
       { provide: getModelToken(User.name), useValue: userModel },
       { provide: getModelToken(Withdraw.name), useValue: withdrawModel },
       { provide: getModelToken(FeeRate.name), useValue: feeRateModel },

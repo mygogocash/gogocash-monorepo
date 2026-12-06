@@ -49,9 +49,11 @@ import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { bangkokDayKey } from 'src/utils/bangkok-day';
 
 import { JobService } from './cronjob/job.service';
+import { MongoWithdrawCronjobAdapter } from './cronjob/withdraw-cronjob.mongo.adapter';
 import { QuestProvisionalScoreReconciliationService } from './quest-provisional-score-reconciliation.service';
 import { Conversion, ConversionSchema } from './schemas/conversion.schema';
 import { PartnerRereadHealthService } from './cronjob/partner-reread-health.service';
+import { MongoPartnerRereadHealthAdapter } from './cronjob/partner-reread-health.mongo.adapter';
 import { FeeRate, FeeRateSchema } from './schemas/feeRate.schema';
 import {
   PARTNER_REREAD_HEALTH_COLLECTION,
@@ -505,7 +507,7 @@ describeLocalMongo(
         {} as never,
         undefined,
         undefined,
-        conversions as never,
+        new MongoWithdrawCronjobAdapter(conversions as never),
       );
       // The partner health as production wires it, with the ops email
       // recorded instead of sent.
@@ -516,7 +518,10 @@ describeLocalMongo(
         jobs,
         {} as never,
         undefined,
-        new PartnerRereadHealthService(health as never, opsAlerts as never),
+        new PartnerRereadHealthService(
+          new MongoPartnerRereadHealthAdapter(health as never),
+          opsAlerts as never,
+        ),
       );
       const rePull = () =>
         new QuestProvisionalScoreReconciliationService(
