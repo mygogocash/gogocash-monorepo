@@ -122,6 +122,34 @@ describeLocalMongo(
       port: () => adapterOn(connection),
       brokenPort: () => adapterOn(failingDb),
       slowPort: () => adapterOn(slowDb),
+      recordingPort: () => {
+        const sent: Array<number | undefined> = [];
+        modelCount += 1;
+        const wallet = connection.model(
+          `${WalletAdjustment.name}_${modelCount}`,
+          WalletAdjustmentSchema,
+          COLLECTIONS.walletAdjustments,
+        ) as unknown as Model<WalletAdjustment>;
+        const aggregate = wallet.aggregate.bind(wallet);
+        wallet.aggregate = ((
+          pipeline: never,
+          options?: { maxTimeMS?: number },
+        ) => {
+          sent.push(options?.maxTimeMS);
+          return aggregate(pipeline, options);
+        }) as typeof wallet.aggregate;
+        return {
+          port: new MongoRewardsReadAdapter(
+            wallet,
+            connection.model(
+              `${User.name}_${modelCount}`,
+              UserSchema,
+              COLLECTIONS.users,
+            ) as unknown as Model<User>,
+          ),
+          maxTimeMSSent: () => sent,
+        };
+      },
       async reset() {
         for (const name of Object.values(COLLECTIONS)) {
           await connection.db!.collection(name).deleteMany({});

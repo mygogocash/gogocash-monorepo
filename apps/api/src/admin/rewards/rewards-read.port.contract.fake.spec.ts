@@ -47,6 +47,22 @@ describeRewardsReadPortContract('in-memory models', () => {
     port: () => adapterOn(() => db),
     brokenPort: () => adapterOn(() => db, { down: true }),
     slowPort: () => adapterOn(() => slowDb, { msPerRow: 1_000 }),
+    recordingPort: () => {
+      const sent: Array<number | undefined> = [];
+      const wallet = fakeWalletAdjustmentModel(db);
+      const aggregate = wallet.aggregate;
+      wallet.aggregate = (pipeline, options) => {
+        sent.push(options?.maxTimeMS);
+        return aggregate(pipeline, options);
+      };
+      return {
+        port: new MongoRewardsReadAdapter(
+          wallet as never,
+          fakeUserModel(db) as never,
+        ),
+        maxTimeMSSent: () => sent,
+      };
+    },
     async reset() {
       db = emptyRewardsDb();
     },

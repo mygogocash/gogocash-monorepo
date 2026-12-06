@@ -48,6 +48,15 @@ export interface RewardsReadContractHarness {
    * (six rows, a second each), so a read bounded at 5 seconds stops.
    */
   slowPort(): RewardsReadPort;
+  /**
+   * A port over the stores `reset` empties, and the `maxTimeMS` of every
+   * aggregate it sends to the store (`undefined` for an aggregate with none),
+   * in the order sent.
+   */
+  recordingPort(): {
+    port: RewardsReadPort;
+    maxTimeMSSent(): Array<number | undefined>;
+  };
   /** Empties every store. */
   reset(): Promise<void>;
   /** Writes rows exactly as given, outside the port, in the order given. */
@@ -635,6 +644,45 @@ export function describeRewardsReadPortContract(
         ).toHaveLength(Object.keys(TODAY_DIFFERS).length);
       });
 
+      it('cuts each amount before adding them, so two 0.019 add to 2 minor units, not 3, in a credit and in a conversion (D11)', async () => {
+        // Cut first: 1.9 -> 1, twice, is 2. Add first and cut after: 3.8 -> 3.
+        await harness.store(
+          'walletAdjustments',
+          ...[0, 1].map(() => ({
+            user_id: TH_MEMBER,
+            type: 'credit',
+            amount: 0.019,
+            currency: 'WSUM',
+            reward_kind: 'prize',
+            createdAt: at('2026-10-10T00:00:00.000Z'),
+          })),
+        );
+        await harness.store(
+          'conversions',
+          ...[0, 1].map(() => ({
+            user_id: TH_MEMBER,
+            offer_name: 'reward_conversion_quest',
+            payout: 0.019,
+            currency: 'CSUM',
+            conversion_status: 'approved',
+            datetime_conversion: at('2026-10-10T00:00:00.000Z'),
+          })),
+        );
+        const { kinds } = sortedFacet(
+          await harness.port().rewardsSummary(PERIODS, HQ),
+        );
+        expect(kinds).toEqual([
+          kind('CSUM', 'untyped', [2, 2, 2, 2]),
+          kind('WSUM', 'prize', [2, 2, 2, 2]),
+        ]);
+      });
+
+      it('sends REWARD_SUMMARY_MAX_TIME_MS (5000) as the aggregate maxTimeMS', async () => {
+        const { port, maxTimeMSSent } = harness.recordingPort();
+        await port.rewardsSummary(PERIODS, HQ);
+        expect(maxTimeMSSent()).toEqual([5_000]);
+      });
+
       it('gives up and rejects once the read has run for REWARD_SUMMARY_MAX_TIME_MS', async () => {
         const error = await harness
           .slowPort()
@@ -942,6 +990,17 @@ export function describeRewardsReadPortContract(
         });
       });
 
+      it('sends REWARDS_READ_MAX_TIME_MS (5000) as the aggregate maxTimeMS', async () => {
+        const { port, maxTimeMSSent } = harness.recordingPort();
+        await port.rewardHistoryPage({
+          status: 'given',
+          page: 1,
+          limit: 20,
+          countrySet: HQ,
+        });
+        expect(maxTimeMSSent()).toEqual([5_000]);
+      });
+
       it('gives up and rejects once the read has run for REWARDS_READ_MAX_TIME_MS', async () => {
         const error = await harness
           .slowPort()
@@ -995,6 +1054,36 @@ export function describeRewardsReadPortContract(
         await harness.store('userAdmins', ...ADMINS);
         await harness.store('walletAdjustments', HISTORY_ADJUSTMENTS[1]);
         await expect(harness.port().rewardGivers(TH)).resolves.toEqual([]);
+      });
+
+      it('answers an admin twice when the stored ids differ only in case, once per spelling, with the id in lower case', async () => {
+        await harness.store('users', ...MEMBERS);
+        await harness.store('userAdmins', ...ADMINS);
+        await harness.store('walletAdjustments', {
+          user_id: TH_MEMBER,
+          type: 'credit',
+          amount: 1,
+          admin_id: ADMIN_A.toUpperCase(),
+          createdAt: at('2026-10-10T00:00:00.000Z'),
+        });
+        await harness.store('conversions', {
+          user_id: TH_MEMBER,
+          offer_name: 'reward_conversion_quest',
+          payout: 1,
+          conversion_status: 'approved',
+          reward_idempotency_actor_id: ADMIN_A,
+          datetime_conversion: at('2026-10-10T00:00:00.000Z'),
+        });
+        await expect(harness.port().rewardGivers(HQ)).resolves.toEqual([
+          { id: ADMIN_A, username: 'alice@gogocash.test' },
+          { id: ADMIN_A, username: 'alice@gogocash.test' },
+        ]);
+      });
+
+      it('sends REWARDS_READ_MAX_TIME_MS (5000) as the aggregate maxTimeMS', async () => {
+        const { port, maxTimeMSSent } = harness.recordingPort();
+        await port.rewardGivers(HQ);
+        expect(maxTimeMSSent()).toEqual([5_000]);
       });
 
       it('gives up and rejects once the read has run for REWARDS_READ_MAX_TIME_MS', async () => {

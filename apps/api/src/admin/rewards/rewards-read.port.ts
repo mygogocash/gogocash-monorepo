@@ -18,7 +18,11 @@ import type {
 
 /** The filters of one Rewards history page, already checked by the service. */
 export type RewardHistoryPageQuery = {
-  /** `given` reads the two record shapes; another status the later payouts. */
+  /**
+   * `given` reads wallet credits and reward conversions only. `all` reads both
+   * of them and the payouts in `UNPAID_PAYOUT_STATUSES`. Any other status reads
+   * only the payouts in that status.
+   */
   status: AdminV2RewardHistoryStatus;
   /** 1-based page and its size. */
   page: number;
@@ -89,9 +93,10 @@ export abstract class RewardsReadPort {
 
   /**
    * The admins who gave a reward credit or a reward conversion to a member
-   * of the admin's markets, once each, sorted by username then id, at most
-   * 200, only those that still have an account. Stops after
-   * `REWARDS_READ_MAX_TIME_MS` and rejects.
+   * of the admin's markets, once per stored ID string, sorted by username then
+   * id, at most 200, only those that still have an account. IDs that differ
+   * only in case are grouped separately, so one admin can appear twice, once
+   * per spelling. Stops after `REWARDS_READ_MAX_TIME_MS` and rejects.
    */
   abstract rewardGivers(countrySet: AdminCountrySet): Promise<RewardGiverRow[]>;
 }
