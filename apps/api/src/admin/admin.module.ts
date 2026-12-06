@@ -80,6 +80,7 @@ import {
 import { WalletsController } from './wallets/wallets.controller';
 import { WalletsService } from './wallets/wallets.service';
 import { RewardsController } from './rewards/rewards.controller';
+import { REWARDS_READ_PORT_PROVIDER } from './rewards/rewards-read.mongo.adapter';
 import { RewardsService } from './rewards/rewards.service';
 import { RewardGiveController } from './rewards/reward-give.controller';
 import { RewardListService } from './rewards/reward-list.service';
@@ -87,6 +88,7 @@ import { ScheduledRewardPayoutService } from './rewards/scheduled-reward-payout.
 import { ScheduledRewardPayoutCron } from './rewards/scheduled-reward-payout.cron';
 import { ScheduledRewardCancelService } from './rewards/scheduled-reward-cancel.service';
 import { RewardKeyReleaseService } from './rewards/reward-key-release.service';
+import { REWARD_KEY_RELEASE_PORT_PROVIDER } from './rewards/reward-key-release.mongo.adapter';
 
 // Phase 3A: Missing Orders
 import { MissingOrdersController } from './missing-orders/missing-orders.controller';
@@ -766,6 +768,9 @@ import {
     TRANSACTIONS_PORT_PROVIDER,
     WalletsService,
     RewardsService,
+    // #6405 Part 15c: the rewards reads port (WalletAdjustment and User
+    // models).
+    REWARDS_READ_PORT_PROVIDER,
     RewardListService,
     // #3504 S2: pays later reward payouts on the stack that owns crons.
     ScheduledRewardPayoutService,
@@ -774,6 +779,10 @@ import {
     ScheduledRewardCancelService,
     // #5484: a money approver releases a refused reward key that never paid.
     RewardKeyReleaseService,
+    // #6405 Part 15b: the release's port (RewardKeyRefusal, RewardKeyRelease,
+    // User, Conversion, WalletAdjustment and ScheduledReward models); a
+    // release runs in TRANSACTION_PORT_PROVIDER, listed below.
+    REWARD_KEY_RELEASE_PORT_PROVIDER,
     MissingOrdersService,
     // #6402 Part 33: the missing-order claims' port (MissionOrder, Offer,
     // User, Conversion and FeeRate models). Each hand-off and note runs in
