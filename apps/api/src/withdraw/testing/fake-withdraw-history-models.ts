@@ -29,7 +29,11 @@ import type { WithdrawHistoryStoreKind } from '../withdraw-history-read.port.con
  *   as MongoDB runs them. A sort takes one field: descending puts a missing
  *   field last.
  * - `populate` replaces the path with the referenced row's `_id` and the
- *   selected fields it holds, or with null when no row has that id.
+ *   selected fields it holds, or with null when no row has that id. The
+ *   stored value is cast to the referenced model's `_id` type first, as real
+ *   populate casts it: a 24-hex string names the row it spells, and text that
+ *   is no id rejects with Mongoose's own `CastError`. A stored null or a
+ *   missing path stays as it is.
  * - Rows otherwise come back in the order they were stored.
  * - `failWith` makes every read of that model fail with that value when it
  *   runs.
@@ -193,14 +197,26 @@ export class FakeWithdrawHistoryModel {
     return query;
   }
 
+  /**
+   * `value` cast to this model's `_id` type by Mongoose's own query cast, so
+   * a value that is no id rejects with the `CastError` real populate raises.
+   */
+  private castId(value: unknown): Types.ObjectId {
+    const cast = this.caster.find({ _id: value } as Row).cast(this.caster) as {
+      _id: Types.ObjectId;
+    };
+    return cast._id;
+  }
+
   private populateOne(pathName: string, select: string, id: unknown): unknown {
     const target = this.refs[pathName];
     if (!target) throw new Error(`the fake has no ref for ${pathName}`);
     const model = this.byName(target);
     if (model.failWith !== undefined) throw model.failWith;
-    if (!(id instanceof Types.ObjectId)) return id;
+    if (id === undefined || id === null) return id;
+    const ownerId = model.castId(id);
     const found = model.docs.find(
-      (doc) => doc._id instanceof Types.ObjectId && doc._id.equals(id),
+      (doc) => doc._id instanceof Types.ObjectId && doc._id.equals(ownerId),
     );
     if (!found) return null;
     const fields = select.split(/\s+/).filter(Boolean);

@@ -520,13 +520,67 @@ export function describeWithdrawHistoryReadPortContract(
         expect(row?.user_id).toBeNull();
       });
 
+      it('answers the owner a hex-text user_id spells, as populate casts the stored id', async () => {
+        await harness.store('users', member(MEMBER_ID), member(OTHER_ID));
+        await harness.store(
+          'withdraws',
+          withdrawal(1, { user_id: OTHER_HEX }),
+          withdrawal(2, { user_id: MEMBER_HEX }),
+        );
+
+        const row = await port.findWithdrawalDetail(hexOfRow(1));
+
+        expectPlainRow(row);
+        expectPlainRow(row?.user_id);
+        expect(row?._id).toEqual(idOf(ROW, 0x301));
+        expect(row?.user_id).toEqual({
+          _id: OTHER_ID,
+          email: `member-${OTHER_HEX.slice(-4)}@example.invalid`,
+          mobile: `+6600000${OTHER_HEX.slice(-4)}`,
+        });
+      });
+
+      it('answers the owner as null when the hex text of user_id names no member', async () => {
+        await harness.store('users', member(MEMBER_ID), member(OTHER_ID));
+        await harness.store(
+          'withdraws',
+          withdrawal(1, { user_id: NOBODY_ID.toHexString() }),
+        );
+
+        const row = await port.findWithdrawalDetail(hexOfRow(1));
+
+        expect(row?._id).toEqual(idOf(ROW, 0x301));
+        expect(row?.user_id).toBeNull();
+      });
+
+      it('rejects with the CastError when user_id holds text that is no id, never the text as the owner', async () => {
+        await harness.store('users', member(MEMBER_ID));
+        await harness.store(
+          'withdraws',
+          withdrawal(1, { user_id: 'not-hex-owner' }),
+        );
+
+        await expect(
+          port.findWithdrawalDetail(hexOfRow(1)),
+        ).rejects.toMatchObject({
+          name: 'CastError',
+          kind: 'ObjectId',
+          path: '_id',
+          value: 'not-hex-owner',
+        });
+      });
+
       it('rejects an id that is not an id, as the ObjectId cast does', async () => {
+        const castFailure = {
+          name: 'BSONError',
+          message: expect.stringMatching(/24 character hex string/),
+        };
         await expect(
           port.findWithdrawalDetail('not-an-id', MEMBER_HEX),
-        ).rejects.toThrow();
+        ).rejects.toMatchObject(castFailure);
         await expect(
           port.findWithdrawalDetail(hexOfRow(1), 'not-an-id'),
-        ).rejects.toThrow();
+        ).rejects.toMatchObject(castFailure);
       });
 
       it('rejects on a failing store instead of answering null', async () => {

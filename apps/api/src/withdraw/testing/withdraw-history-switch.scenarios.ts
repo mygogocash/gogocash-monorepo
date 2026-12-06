@@ -25,7 +25,12 @@ import { WithdrawService } from '../withdraw.service';
  */
 type Row = Record<string, unknown>;
 
-type PortCall = { method: string; args: unknown[] };
+type PortCall = {
+  method: string;
+  args: unknown[];
+  /** Set when the port call rejected: the rejection exactly as the service saw it. */
+  rejected?: { reason: unknown };
+};
 
 const MEMBER = 1;
 const ROW = 2;
@@ -193,8 +198,14 @@ function spied(port: WithdrawReadPort): {
         return value;
       }
       return (...args: unknown[]) => {
-        calls.push({ method: prop, args });
-        return (value as (...a: unknown[]) => unknown).apply(target, args);
+        const call: PortCall = { method: prop, args };
+        calls.push(call);
+        return Promise.resolve(
+          (value as (...a: unknown[]) => unknown).apply(target, args),
+        ).catch((reason: unknown) => {
+          call.rejected = { reason };
+          throw reason;
+        });
       };
     },
   });
@@ -212,13 +223,19 @@ const callsOf = (calls: PortCall[]) =>
   calls.map((call) => [call.method, ...call.args.map(asText)]);
 const oid = (id: Types.ObjectId) => `ObjectId(${id.toHexString()})`;
 
+/** The calls of `method` that the port rejected, with the rejection each made. */
+const rejectedCalls = (calls: PortCall[], method: string): PortCall[] =>
+  calls.filter((call) => call.method === method && call.rejected);
+
 /**
- * The store's own failure reached the caller: an error, not a refusal the
- * service answers for a missing row, and not a model the service should no
+ * The store's own failure reached the caller: the very error the failing port
+ * call rejected with (`toBe`, so a service that wraps it, replaces it or
+ * answers a refusal for it fails), and not a model the service should no
  * longer call.
  */
-const expectStoreFailure = (failure: unknown): void => {
-  expect(failure).toBeInstanceOf(Error);
+const expectStoreFailure = (failure: unknown, failed: PortCall): void => {
+  expect(failed.rejected?.reason).toBeInstanceOf(Error);
+  expect(failure).toBe(failed.rejected?.reason);
   expect(failure).not.toBeInstanceOf(HttpException);
   expect(String(failure)).not.toMatch(/not through WithdrawReadPort/);
 };
@@ -241,14 +258,27 @@ export function describeWithdrawHistorySwitch(
       return serviceOver(watched.port);
     };
 
-    /** The working port, with only `method` answering the store failure. */
-    const portBrokenAt = (method: keyof WithdrawReadPort): WithdrawReadPort => {
+    /**
+     * The working port, with only `method` answering the store failure: every
+     * call of it, or only the calls whose arguments `only` accepts.
+     */
+    const portBrokenAt = (
+      method: keyof WithdrawReadPort,
+      only: (args: unknown[]) => boolean = () => true,
+    ): WithdrawReadPort => {
       const broken = harness.brokenPort();
-      return new Proxy(harness.port(), {
-        get: (target, prop, receiver) =>
-          prop === method
-            ? (broken[method] as (...args: unknown[]) => unknown).bind(broken)
-            : Reflect.get(target, prop, receiver),
+      const working = harness.port();
+      return new Proxy(working, {
+        get: (target, prop, receiver) => {
+          if (prop !== method) return Reflect.get(target, prop, receiver);
+          return (...args: unknown[]) => {
+            const source = only(args) ? broken : working;
+            return (source[method] as (...a: unknown[]) => unknown).apply(
+              source,
+              args,
+            );
+          };
+        },
       });
     };
 
@@ -425,7 +455,7 @@ export function describeWithdrawHistorySwitch(
         expect(callsOf(calls)).toEqual([['findMember', UNKNOWN_HEX]]);
       });
 
-      it('rejects an id that is not an id with the cast error, never a refusal', async () => {
+      it('rejects an id that is not an id with the ObjectId cast failure, never a refusal', async () => {
         await storeHistory();
 
         const failure = await service
@@ -435,7 +465,14 @@ export function describeWithdrawHistorySwitch(
             (error: unknown) => error,
           );
 
-        expectStoreFailure(failure);
+        // The port call's own rejection, and the cast failure the id makes.
+        const [failed] = rejectedCalls(calls, 'findMember');
+        expect(failure).toBe(failed?.rejected?.reason);
+        expect(failure).toMatchObject({
+          name: 'BSONError',
+          message: expect.stringMatching(/24 character hex string/),
+        });
+        expect(failure).not.toBeInstanceOf(HttpException);
         expect(calls.map((call) => call.method)).toEqual(['findMember']);
       });
 
@@ -447,15 +484,13 @@ export function describeWithdrawHistorySwitch(
             (error: unknown) => error,
           );
 
-        expectStoreFailure(failure);
+        // The member read is the first, and the one that failed.
+        expect(callsOf(calls)).toEqual([['findMember', MEMBER_HEX]]);
+        expectStoreFailure(failure, calls[0]);
       });
 
-      it.each([
-        'memberWithdrawals',
-        'countMemberWithdrawals',
-        'countMemberWithdrawalsIn',
-      ] as const)(
-        'rejects with the store failure when only %s fails, never a page with a gap',
+      it.each(['memberWithdrawals', 'countMemberWithdrawals'] as const)(
+        'rejects with the store failure itself when only %s fails, never a page with a gap',
         async (method) => {
           await storeHistory();
 
@@ -466,7 +501,54 @@ export function describeWithdrawHistorySwitch(
               (error: unknown) => error,
             );
 
-          expectStoreFailure(failure);
+          const failed = rejectedCalls(calls, method);
+          expect(failed).toHaveLength(1);
+          expectStoreFailure(failure, failed[0]);
+          // No other read failed, and no count was read after the page failed.
+          expect(calls.filter((call) => call.rejected)).toEqual(failed);
+          expect(
+            calls.filter((call) => call.method === 'countMemberWithdrawalsIn'),
+          ).toEqual([]);
+        },
+      );
+
+      it.each(['pending', 'settled', 'released'] as const)(
+        'rejects with the store failure itself when only the %s count fails after the reads before it succeeded, never a count of 0',
+        async (bucket) => {
+          await storeHistory();
+          const buckets = ['pending', 'settled', 'released'];
+
+          const failure = await serviceOn(
+            portBrokenAt(
+              'countMemberWithdrawalsIn',
+              (args) => args[1] === bucket,
+            ),
+          )
+            .findAll(params(), MEMBER_HEX)
+            .then(
+              () => 'answered',
+              (error: unknown) => error,
+            );
+
+          // The member, page and total reads, and each count before this
+          // bucket's, were asked and answered; this bucket's is the last
+          // read, and the only one that failed.
+          expect(callsOf(calls)).toEqual([
+            ['findMember', MEMBER_HEX],
+            ['memberWithdrawals', oid(MEMBER_ID), { skip: 0, limit: 10 }],
+            ['countMemberWithdrawals', oid(MEMBER_ID), undefined],
+            ...buckets
+              .slice(0, buckets.indexOf(bucket) + 1)
+              .map((name) => [
+                'countMemberWithdrawalsIn',
+                oid(MEMBER_ID),
+                name,
+              ]),
+          ]);
+          const failed = calls.filter((call) => call.rejected);
+          expect(failed).toHaveLength(1);
+          expect(failed[0]).toBe(calls[calls.length - 1]);
+          expectStoreFailure(failure, failed[0]);
         },
       );
     });
@@ -532,7 +614,10 @@ export function describeWithdrawHistorySwitch(
             (error: unknown) => error,
           );
 
-        expectStoreFailure(failure);
+        expect(callsOf(calls)).toEqual([
+          ['findWithdrawalDetail', rowHex(2), MEMBER_HEX],
+        ]);
+        expectStoreFailure(failure, calls[0]);
       });
     });
 
