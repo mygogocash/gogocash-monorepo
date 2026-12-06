@@ -155,11 +155,15 @@ describe('MongoWithdrawReadAdapter history: the calls main sends', () => {
         filter: mainQuery('kiwi'),
       },
     ]);
-    expect(
-      (await run((adapter) => adapter.countMemberWithdrawals(MEMBER_ID))).map(
-        (call) => call.filter,
-      ),
-    ).toEqual([mainQuery()]);
+    for (const search of [undefined, '']) {
+      expect(
+        (
+          await run((adapter) =>
+            adapter.countMemberWithdrawals(MEMBER_ID, search),
+          )
+        ).map((call) => call.filter),
+      ).toEqual([mainQuery()]);
+    }
   });
 
   it('countMemberWithdrawalsIn counts each group by main status clause', async () => {

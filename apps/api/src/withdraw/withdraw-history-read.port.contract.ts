@@ -290,6 +290,13 @@ export function describeWithdrawHistoryReadPortContract(
           withdrawal(1, { bank_name: '' }),
           withdrawal(2),
           withdrawal(3, { user_id: OTHER_ID }),
+          // None of the four searched fields: an empty search that adds a
+          // match-any-text clause would leave this row out.
+          withdrawal(4, {
+            bank_name: undefined,
+            account_name: undefined,
+            account_number: undefined,
+          }),
         );
 
         for (const search of [undefined, '']) {
@@ -297,7 +304,7 @@ export function describeWithdrawHistoryReadPortContract(
             port
               .memberWithdrawals(MEMBER_ID, { ...FIRST_PAGE, search })
               .then(idsOf),
-          ).resolves.toEqual([hexOfRow(2), hexOfRow(1)]);
+          ).resolves.toEqual([hexOfRow(4), hexOfRow(2), hexOfRow(1)]);
         }
       });
 
@@ -322,11 +329,18 @@ export function describeWithdrawHistoryReadPortContract(
           ...[1, 2, 3, 4, 5].map((n) => withdrawal(n)),
           withdrawal(6, { user_id: OTHER_ID }),
           withdrawal(7, { user_id: MEMBER_HEX }),
+          // None of the four searched fields: a total that turns an empty
+          // search into a match-any-text clause would not count this row.
+          withdrawal(8, {
+            bank_name: undefined,
+            account_name: undefined,
+            account_number: undefined,
+          }),
         );
 
-        await expect(port.countMemberWithdrawals(MEMBER_ID)).resolves.toBe(5);
+        await expect(port.countMemberWithdrawals(MEMBER_ID)).resolves.toBe(6);
         await expect(port.countMemberWithdrawals(MEMBER_ID, '')).resolves.toBe(
-          5,
+          6,
         );
       });
 

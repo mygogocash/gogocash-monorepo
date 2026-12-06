@@ -196,7 +196,13 @@ describeLocalMongo(
             limit: 10,
           });
           await port.memberWithdrawals(member, { skip: 0, limit: 10 });
+          await port.memberWithdrawals(member, {
+            search: '',
+            skip: 0,
+            limit: 10,
+          });
           await port.countMemberWithdrawals(member, 'a.c');
+          await port.countMemberWithdrawals(member, '');
           await port.countMemberWithdrawalsIn(member, 'pending');
           await port.countMemberWithdrawalsIn(member, 'settled');
           await port.countMemberWithdrawalsIn(member, 'released');
@@ -276,10 +282,26 @@ describeLocalMongo(
             },
             query: `{"user_id":${oid(member)}}`,
           },
+          // An empty search adds no clause, on the page as on the total.
+          {
+            command: 'find withdraws',
+            options: {
+              ...hidesReturnFields,
+              sort: { createdAt: -1 },
+              skip: 0,
+              limit: 10,
+            },
+            query: `{"user_id":${oid(member)}}`,
+          },
           {
             command: 'aggregate withdraws',
             options: { cursor: {} },
             query: counted(`{${search},"user_id":${oid(member)}}`),
+          },
+          {
+            command: 'aggregate withdraws',
+            options: { cursor: {} },
+            query: counted(`{"user_id":${oid(member)}}`),
           },
           {
             command: 'aggregate withdraws',
