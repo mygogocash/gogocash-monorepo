@@ -27,8 +27,11 @@ import {
 import {
   parseOrderNumberKeysBackfillOptions,
   runOrderNumberKeysBackfill,
-  type OrderNumberKeysBackfillConversionModel,
 } from '../src/withdraw/conversion-order-number-keys';
+import {
+  MongoConversionOrderNumberKeysAdapter,
+  type OrderNumberKeysBackfillConversionModel,
+} from '../src/withdraw/conversion-order-number-keys.mongo.adapter';
 
 const log = (message: string) =>
   console.log(`[backfill-conversion-order-number-keys] ${message}`);
@@ -81,8 +84,9 @@ async function main() {
 
     const report = await runOrderNumberKeysBackfill(
       {
-        conversionModel:
+        port: new MongoConversionOrderNumberKeysAdapter(
           conversionModel as unknown as OrderNumberKeysBackfillConversionModel,
+        ),
       },
       options,
     );

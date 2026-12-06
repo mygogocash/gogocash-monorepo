@@ -14,9 +14,12 @@ import {
 
 import {
   runOrderNumberKeysBackfill,
-  type OrderNumberKeysBackfillConversionModel,
   type OrderNumberKeysBackfillReport,
 } from './conversion-order-number-keys';
+import {
+  MongoConversionOrderNumberKeysAdapter,
+  type OrderNumberKeysBackfillConversionModel,
+} from './conversion-order-number-keys.mongo.adapter';
 import { Conversion, ConversionSchema } from './schemas/conversion.schema';
 
 /**
@@ -292,7 +295,11 @@ describeLocalMongo(
       await replay(
         '01-dry-run-reads-the-unkeyed-rows-and-writes-nothing',
         DRY_RUN,
-        () => runOrderNumberKeysBackfill({ conversionModel: model }, DRY_RUN),
+        () =>
+          runOrderNumberKeysBackfill(
+            { port: new MongoConversionOrderNumberKeysAdapter(model) },
+            DRY_RUN,
+          ),
       );
     });
 
@@ -300,7 +307,11 @@ describeLocalMongo(
       await replay(
         '02-apply-keys-each-unkeyed-row-once-and-keeps-updated-at',
         APPLY,
-        () => runOrderNumberKeysBackfill({ conversionModel: model }, APPLY),
+        () =>
+          runOrderNumberKeysBackfill(
+            { port: new MongoConversionOrderNumberKeysAdapter(model) },
+            APPLY,
+          ),
       );
     });
 
@@ -308,9 +319,16 @@ describeLocalMongo(
       await replay(
         '03-a-finished-backfill-selects-nothing',
         APPLY,
-        () => runOrderNumberKeysBackfill({ conversionModel: model }, APPLY),
+        () =>
+          runOrderNumberKeysBackfill(
+            { port: new MongoConversionOrderNumberKeysAdapter(model) },
+            APPLY,
+          ),
         async () => {
-          await runOrderNumberKeysBackfill({ conversionModel: model }, APPLY);
+          await runOrderNumberKeysBackfill(
+            { port: new MongoConversionOrderNumberKeysAdapter(model) },
+            APPLY,
+          );
         },
       );
     });
@@ -340,7 +358,7 @@ describeLocalMongo(
         APPLY,
         async () => {
           const report = await runOrderNumberKeysBackfill(
-            { conversionModel: raced },
+            { port: new MongoConversionOrderNumberKeysAdapter(raced) },
             APPLY,
           );
           expect(rivalWrote).toBe(true);
@@ -353,7 +371,11 @@ describeLocalMongo(
       await replay(
         '05-a-refused-write-is-counted-and-the-cursor-goes-on',
         APPLY,
-        () => runOrderNumberKeysBackfill({ conversionModel: model }, APPLY),
+        () =>
+          runOrderNumberKeysBackfill(
+            { port: new MongoConversionOrderNumberKeysAdapter(model) },
+            APPLY,
+          ),
         () => refuseKeyWrites(SUB3).then(() => undefined),
       );
     });
@@ -364,11 +386,11 @@ describeLocalMongo(
         APPLY,
         async () => {
           const retry = await runOrderNumberKeysBackfill(
-            { conversionModel: model },
+            { port: new MongoConversionOrderNumberKeysAdapter(model) },
             APPLY,
           );
           const again = await runOrderNumberKeysBackfill(
-            { conversionModel: model },
+            { port: new MongoConversionOrderNumberKeysAdapter(model) },
             APPLY,
           );
           return { retry, again };
@@ -377,7 +399,7 @@ describeLocalMongo(
           // The first run, with the third row refused, before the step.
           await refuseKeyWrites(SUB3);
           const first = await runOrderNumberKeysBackfill(
-            { conversionModel: model },
+            { port: new MongoConversionOrderNumberKeysAdapter(model) },
             APPLY,
           );
           expect(first.errors).toBe(1);
@@ -396,7 +418,10 @@ describeLocalMongo(
         APPLY,
         async () => {
           await expect(
-            runOrderNumberKeysBackfill({ conversionModel: broken }, APPLY),
+            runOrderNumberKeysBackfill(
+              { port: new MongoConversionOrderNumberKeysAdapter(broken) },
+              APPLY,
+            ),
           ).rejects.toBe(fault);
           return { error: fault.message };
         },
@@ -421,7 +446,10 @@ describeLocalMongo(
       };
       connection.getClient().on('commandStarted', listen);
       try {
-        await runOrderNumberKeysBackfill({ conversionModel: model }, APPLY);
+        await runOrderNumberKeysBackfill(
+          { port: new MongoConversionOrderNumberKeysAdapter(model) },
+          APPLY,
+        );
       } finally {
         connection.getClient().off('commandStarted', listen);
       }
@@ -495,12 +523,12 @@ describeLocalMongo(
       });
       await replay('08-two-runs-at-once-key-each-row-once', APPLY, async () => {
         const first = runOrderNumberKeysBackfill(
-          { conversionModel: firstWorker },
+          { port: new MongoConversionOrderNumberKeysAdapter(firstWorker) },
           APPLY,
         ).finally(() => firstDone());
         await firstAtWrite;
         const second = runOrderNumberKeysBackfill(
-          { conversionModel: secondWorker },
+          { port: new MongoConversionOrderNumberKeysAdapter(secondWorker) },
           APPLY,
         );
         const reports: {

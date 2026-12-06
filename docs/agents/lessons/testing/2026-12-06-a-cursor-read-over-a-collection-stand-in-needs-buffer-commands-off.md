@@ -1,0 +1,5 @@
+# A cursor read over a collection stand-in needs bufferCommands off
+
+- Lesson: When a port contract's in-memory leg spies `find` on a real Mongoose model's collection to answer an adapter's `find(...).lean().cursor()`, register the model on a cloned schema with `schema.set('bufferCommands', false)` (and `autoCreate` off). Mongoose's `QueryCursor` checks `collection._shouldBufferCommands()` before it calls `collection.find`, and on a connection that never opened it queues the call instead. The spy never runs, and the run hangs with no failing assertion. `findOne`, `find().exec()` and `updateOne` go through the spied method and do not hang, so a stand-in that worked for them can still hang on a cursor.
+- Why: On #6405 Part 34c, PR B, the order number key backfill's fake leg ran 17/17 in seconds with `bufferCommands` off. With only that line removed, the same spec gave no result in more than 10 minutes. `mongoose/lib/cursor/queryCursor.js` (9.12.3) pushes `_getRawCursor` onto `collection.queue` while commands buffer.
+- Source: #6405 Part 34c, PR B

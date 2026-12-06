@@ -1,7 +1,6 @@
-import {
-  ORDER_NUMBER_KEY_FIELDS,
-  orderNumberKeysOf,
-} from 'src/admin/rewards/compensation-order';
+import { orderNumberKeysOf } from 'src/admin/rewards/compensation-order';
+
+import type { ConversionOrderNumberKeysPort } from './conversion-order-number-keys.port';
 
 /**
  * #3132: the order-number keys of a partner row once a write lands. Mongo
@@ -32,6 +31,8 @@ export function orderNumberKeysAfterWrite(
  * ingest keyed after the read is skipped. It runs with `timestamps: false`, so
  * `updatedAt` keeps the row's last real change. It never reads or writes a
  * status, an amount or a payout. Idempotent: a finished run selects nothing.
+ * It reads and writes only through `ConversionOrderNumberKeysPort` (#6405
+ * Part 34c); the CLI builds the MongoDB adapter over its Conversion model.
  */
 export type OrderNumberKeysBackfillOptions = { apply: boolean };
 
@@ -52,18 +53,6 @@ export type OrderNumberKeysBackfillRow = { _id: unknown } & Record<
   unknown
 >;
 
-export type OrderNumberKeysBackfillConversionModel = {
-  find(
-    filter: Record<string, unknown>,
-    projection: Record<string, 1>,
-  ): { lean(): { cursor(): AsyncIterable<OrderNumberKeysBackfillRow> } };
-  updateOne(
-    filter: Record<string, unknown>,
-    update: { $set: { order_number_keys: string[] } },
-    options?: { timestamps?: boolean },
-  ): Promise<{ modifiedCount?: number }>;
-};
-
 export type OrderNumberKeysBackfillReport = {
   mode: 'apply' | 'dry_run';
   scanned: number;
@@ -77,7 +66,7 @@ export type OrderNumberKeysBackfillReport = {
 };
 
 export async function runOrderNumberKeysBackfill(
-  deps: { conversionModel: OrderNumberKeysBackfillConversionModel },
+  deps: { port: ConversionOrderNumberKeysPort },
   options: OrderNumberKeysBackfillOptions,
 ): Promise<OrderNumberKeysBackfillReport> {
   const report: OrderNumberKeysBackfillReport = {
@@ -88,18 +77,14 @@ export async function runOrderNumberKeysBackfill(
     skipped_changed: 0,
     errors: 0,
   };
-  const projection: Record<string, 1> = { _id: 1 };
-  for (const field of ORDER_NUMBER_KEY_FIELDS) projection[field] = 1;
   const count = (keys: string[]) => {
     if (keys.length > 0) report.keyed += 1;
     else report.keyed_empty += 1;
   };
 
-  const cursor = deps.conversionModel
-    .find(ORDER_NUMBER_KEYS_BACKFILL_FILTER, projection)
-    .lean()
-    .cursor();
-  for await (const row of cursor) {
+  // A failure of the read itself is not a row's: it ends the run.
+  const rows = deps.port.unkeyedRows();
+  for await (const row of rows) {
     report.scanned += 1;
     const keys = orderNumberKeysOf(row);
     if (!options.apply) {
@@ -107,14 +92,9 @@ export async function runOrderNumberKeysBackfill(
       continue;
     }
     try {
-      // timestamps: false: a key is bookkeeping, so updatedAt keeps the row's
-      // last real change (the schema sets timestamps on every update).
-      const result = await deps.conversionModel.updateOne(
-        { _id: row._id, order_number_keys: { $exists: false } },
-        { $set: { order_number_keys: keys } },
-        { timestamps: false },
-      );
-      if (result.modifiedCount === 1) count(keys);
+      // Guarded on the field still being absent, with timestamps off: false
+      // when the ingest keyed the row after the read.
+      if (await deps.port.keyOnce(row._id, keys)) count(keys);
       else report.skipped_changed += 1;
     } catch {
       // Counted, and the CLI exits non-zero when any write failed.

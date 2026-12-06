@@ -638,6 +638,11 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // AccountClosurePayoutPort. Two named exceptions keep the User and
   // Withdraw models for the daily sweep's read until Part 20b.
   'withdraw/account-closure-payout.service.ts',
+  // #6405 Part 34c, PR B: one file. The order number key backfill reads the
+  // unkeyed rows and keys each one only through
+  // ConversionOrderNumberKeysPort; its CLI builds the adapter over the
+  // Conversion model. No named exception.
+  'withdraw/conversion-order-number-keys.ts',
 ]);
 
 /**
