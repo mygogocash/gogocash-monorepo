@@ -1337,6 +1337,32 @@ dialog.admin-native-dialog::backdrop {
   }
 }
 
+/* The Live pulse (`motion-extras` piece, the owner's review, 6 Dec 2026, item D): the
+   dot of a pill for something happening now (Live, Running, Showing) sends
+   out a soft ring, the customer app's current-step ring (its statusPulse,
+   1.6 s). The only repeating motion besides loading. Under reduced motion the
+   ring is gone and the dot stays still. */
+@keyframes ggc-live-pulse {
+  from {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(2.6);
+  }
+}
+.ggc-live-pulse {
+  animation: ggc-live-pulse calc(var(--duration-ggc-small) * 8)
+    var(--easing-ggc-glide) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ggc-live-pulse {
+    display: none;
+    animation: none;
+  }
+}
+
 /* list-motion:start — #5709 M4 list and loading motion (redesign/ui/listMotion.tsx) */
 @keyframes ggc-shimmer-sweep {
   from {

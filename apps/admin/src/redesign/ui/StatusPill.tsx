@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
+
 import { FrameIcon, type FrameIconName } from "../frame/frameIcons";
 import {
   STATUS_TONE_CLASSES,
@@ -38,6 +40,20 @@ type Props = (
   slim?: boolean;
 };
 
+/**
+ * States that are happening right now. With the `motion-extras` piece on
+ * (the owner's review, 6 Dec 2026, item D) their pill carries a dot with a soft pulse,
+ * the customer app's current-step ring, so a live row stands out in a list.
+ */
+export const LIVE_NOW: ReadonlySet<StatusName> = new Set<StatusName>([
+  "Live",
+  "Running",
+  "Showing",
+]);
+
+/** The pulsing ring's class: the `ggc-live-pulse` keyframes in globals.css. */
+export const LIVE_PULSE = "ggc-live-pulse";
+
 const PILL =
   "inline-flex w-fit items-center whitespace-nowrap rounded-ggc-pill text-ggc-caption font-medium";
 
@@ -49,11 +65,22 @@ export default function StatusPill(props: Props) {
   const { sub, dot = false, icon, toneClass, slim = false } = props;
   const label = props.status ?? props.label;
   const tone = props.status ? STATUS_TONES[props.status] : props.tone;
+  const pulse =
+    props.status !== undefined &&
+    LIVE_NOW.has(props.status) &&
+    isAdminDesignMixOn("motion-extras");
   const pill = (
     <span
-      className={`${PILL} ${slim ? "px-[7px] py-px" : "px-2 py-0.5"} ${dot ? "gap-1.5" : icon ? "gap-1" : ""} ${toneClass ?? STATUS_TONE_CLASSES[tone]}`}
+      className={`${PILL} ${slim ? "px-[7px] py-px" : "px-2 py-0.5"} ${dot || pulse ? "gap-1.5" : icon ? "gap-1" : ""} ${toneClass ?? STATUS_TONE_CLASSES[tone]}`}
     >
-      {dot ? (
+      {pulse ? (
+        <span aria-hidden="true" className="relative h-1.5 w-1.5 shrink-0">
+          <span
+            className={`rounded-ggc-pill absolute inset-0 bg-current ${LIVE_PULSE}`}
+          />
+          <span className="rounded-ggc-pill absolute inset-0 bg-current" />
+        </span>
+      ) : dot ? (
         <span
           aria-hidden="true"
           className="rounded-ggc-pill h-1.5 w-1.5 shrink-0 bg-current"
