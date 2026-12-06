@@ -1,0 +1,312 @@
+{
+  "call": {
+    "helper": "applyPartnerReversal",
+    "session": false,
+    "stores": "all",
+    "switch": "on",
+    "conversion": {
+      "conversion_id": 3402,
+      "source": "involve",
+      "conversion_status": "rejected",
+      "rejection_reason_type": "cancelled_or_returned"
+    },
+    "context": {
+      "adapter": "authoritative_pull",
+      "authoritative": true,
+      "partnerWord": "rejected"
+    }
+  },
+  "output": {
+    "returned": {
+      "refuseNotice": true,
+      "outcome": "take_back_recorded",
+      "episode": 1,
+      "amount": 50,
+      "currency": "THB"
+    }
+  },
+  "effects": {
+    "conversions": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "6405b4020000000000000001"
+          },
+          "conversion_id": 3402,
+          "source": "involve",
+          "offer_id": 10,
+          "offer_name": "Lazada TH - CPS",
+          "user_id": {
+            "$oid": "6405b4010000000000000001"
+          },
+          "aff_sub1": "user_id:6405b4010000000000000001",
+          "conversion_status": "approved",
+          "currency": "THB",
+          "payout": 170,
+          "terms_fee_percent": 20,
+          "terms_max_cap": 50,
+          "datetime_conversion": {
+            "$date": "2026-10-20T00:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-10-20T00:05:00.000Z"
+          },
+          "partner_reversal_count": 1,
+          "partner_reversal_open_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "lines": [
+      {
+        "op": "inserted",
+        "row": {
+          "user_id": {
+            "$oid": "6405b4010000000000000002"
+          },
+          "type": "debit",
+          "amount": 50,
+          "currency": "THB",
+          "reason": "Lazada notice: Order was cancelled or returned",
+          "partner_reversal": {
+            "kind": "take_back",
+            "conversion_object_id": {
+              "$oid": "6405b4020000000000000001"
+            },
+            "conversion_id": "3402",
+            "source": "involve",
+            "episode": 1,
+            "partner_status": "rejected",
+            "reason_type": "cancelled_or_returned",
+            "brand": "Lazada"
+          },
+          "admin_id": "system:partner-reversal",
+          "admin_name": "Partner notice (automatic)",
+          "idempotency_key": "partner-reversal:6405b4020000000000000001:1:take_back",
+          "idempotency_effect_hash": "<sha256 e27a935d>",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "collection": "conversions",
+        "command": {
+          "find": "conversions",
+          "filter": {
+            "conversion_id": 3402
+          },
+          "limit": 1,
+          "singleBatch": true
+        }
+      },
+      {
+        "collection": "users",
+        "command": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "6405b4010000000000000001"
+            }
+          },
+          "projection": {
+            "_id": 1,
+            "merged_into_user_id": 1
+          },
+          "limit": 1,
+          "singleBatch": true
+        }
+      },
+      {
+        "collection": "users",
+        "command": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "6405b4010000000000000002"
+            }
+          },
+          "projection": {
+            "_id": 1,
+            "merged_into_user_id": 1
+          },
+          "limit": 1,
+          "singleBatch": true
+        }
+      },
+      {
+        "collection": "walletadjustments",
+        "command": {
+          "find": "walletadjustments",
+          "filter": {
+            "user_id": {
+              "$in": [
+                {
+                  "$oid": "6405b4010000000000000002"
+                },
+                {
+                  "$oid": "6405b4010000000000000001"
+                }
+              ]
+            },
+            "idempotency_key": "partner-reversal:6405b4020000000000000001:1:take_back"
+          },
+          "limit": 1,
+          "singleBatch": true
+        }
+      },
+      {
+        "collection": "feerates",
+        "command": {
+          "find": "feerates",
+          "filter": {},
+          "limit": 1,
+          "singleBatch": true
+        }
+      },
+      {
+        "collection": "offers",
+        "command": {
+          "find": "offers",
+          "filter": {
+            "offer_id": {
+              "$in": [
+                10
+              ]
+            }
+          },
+          "projection": {
+            "offer_id": 1,
+            "source": 1,
+            "max_cap": 1,
+            "upsize_max_cap": 1,
+            "upsize_start_date": 1,
+            "upsize_end_date": 1,
+            "upsize_start_time": 1,
+            "upsize_end_time": 1
+          }
+        }
+      },
+      {
+        "collection": "walletadjustments",
+        "command": {
+          "find": "walletadjustments",
+          "filter": {
+            "user_id": {
+              "$in": [
+                {
+                  "$oid": "6405b4010000000000000002"
+                },
+                {
+                  "$oid": "6405b4010000000000000001"
+                }
+              ]
+            },
+            "idempotency_key": "partner-reversal:6405b4020000000000000001:1:take_back"
+          },
+          "limit": 1,
+          "singleBatch": true
+        }
+      },
+      {
+        "collection": "walletadjustments",
+        "command": {
+          "find": "walletadjustments",
+          "filter": {
+            "user_id": {
+              "$oid": "6405b4010000000000000002"
+            },
+            "idempotency_key": "partner-reversal:6405b4020000000000000001:1:take_back"
+          },
+          "limit": 1,
+          "singleBatch": true
+        }
+      },
+      {
+        "collection": "walletadjustments",
+        "command": {
+          "insert": "walletadjustments",
+          "documents": [
+            {
+              "user_id": {
+                "$oid": "6405b4010000000000000002"
+              },
+              "type": "debit",
+              "amount": 50,
+              "currency": "THB",
+              "reason": "Lazada notice: Order was cancelled or returned",
+              "partner_reversal": {
+                "kind": "take_back",
+                "conversion_object_id": {
+                  "$oid": "6405b4020000000000000001"
+                },
+                "conversion_id": "3402",
+                "source": "involve",
+                "episode": 1,
+                "partner_status": "rejected",
+                "reason_type": "cancelled_or_returned",
+                "brand": "Lazada"
+              },
+              "admin_id": "system:partner-reversal",
+              "admin_name": "Partner notice (automatic)",
+              "idempotency_key": "partner-reversal:6405b4020000000000000001:1:take_back",
+              "idempotency_effect_hash": "<sha256 e27a935d>",
+              "_id": "<new id 1>",
+              "createdAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              },
+              "updatedAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              },
+              "__v": 0
+            }
+          ],
+          "ordered": true
+        }
+      },
+      {
+        "collection": "conversions",
+        "command": {
+          "update": "conversions",
+          "updates": [
+            {
+              "q": {
+                "_id": {
+                  "$oid": "6405b4020000000000000001"
+                },
+                "partner_reversal_open_at": {
+                  "$exists": false
+                },
+                "partner_reversal_count": {
+                  "$exists": false
+                }
+              },
+              "u": {
+                "$set": {
+                  "partner_reversal_open_at": {
+                    "$date": "2026-11-15T05:00:00.000Z"
+                  },
+                  "partner_reversal_count": 1,
+                  "updatedAt": {
+                    "$date": "2026-11-15T05:00:00.000Z"
+                  }
+                }
+              }
+            }
+          ],
+          "ordered": true
+        }
+      }
+    ]
+  }
+}

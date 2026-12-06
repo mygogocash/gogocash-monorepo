@@ -34,6 +34,7 @@ import {
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { CategoryIntegrityModule } from 'src/policy/category-integrity.module';
 import { PROGRAMME_RULES_PORT_PROVIDER } from 'src/programme-rules/programme-rules.mongo.adapter';
+import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 import { ProgrammeRulesService } from 'src/programme-rules/programme-rules.service';
 import {
   ProgrammeRulesRecord,
@@ -85,6 +86,7 @@ import { ADMIN_MYCASHBACK_USERS_PORT_PROVIDER } from '../admin-mycashback-users.
 import { ADMIN_OFFER_REVIEW_PORT_PROVIDER } from '../admin-offer-review.mongo.adapter';
 import { ADMIN_OFFER_SAVE_PORT_PROVIDER } from '../admin-offer-save.mongo.adapter';
 import { ADMIN_TOP_BRANDS_PORT_PROVIDER } from '../admin-top-brands.mongo.adapter';
+import { ADMIN_ACCOUNTS_PORT_PROVIDER } from '../user-admin/admin-accounts.mongo.adapter';
 import { AdminService } from '../admin.service';
 import { ClosedBetaInviteService } from '../closed-beta-invite.service';
 import { AdminMyCashbackClaimService } from '../mycashback-claim/admin-mycashback-claim.service';
@@ -97,6 +99,7 @@ import {
   UserAdmin,
   UserAdminSchema,
 } from '../user-admin/schemas/user-admin.schema';
+import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
 
 /**
  * #6402 Part 36: the root admin controller, booted for the recordings of its
@@ -145,6 +148,8 @@ const refusing = (token: Type<unknown>, name: string): Provider => ({
 
 @Module({
   imports: [
+    // #6402 Part 15: the admin auth guard's port, global as AppModule has it.
+    AdminGuardAccountsModule,
     AdminScopeModule,
     AdminActivityModule,
     AdminRoleModule,
@@ -201,6 +206,10 @@ const refusing = (token: Type<unknown>, name: string): Provider => ({
     ADMIN_CATEGORY_PORT_PROVIDER,
     ADMIN_DEEP_LINK_LIST_PORT_PROVIDER,
     ADMIN_MYCASHBACK_USERS_PORT_PROVIDER,
+    // #6402 Part 19: AdminService takes the accounts port and the
+    // transaction runner, as AdminModule provides them.
+    ADMIN_ACCOUNTS_PORT_PROVIDER,
+    TRANSACTION_PORT_PROVIDER,
     RolesGuard,
     ProgrammeRulesService,
     PROGRAMME_RULES_PORT_PROVIDER,

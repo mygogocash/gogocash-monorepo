@@ -1,3 +1,5 @@
+import { MongoReferralAdapter } from './referral.mongo.adapter';
+import type { ReferralPort } from './referral.port';
 import { resolveReferralViewId } from './referral-view-id';
 
 /*
@@ -15,6 +17,15 @@ import { resolveReferralViewId } from './referral-view-id';
  */
 
 export interface ReferralViewForgetDeps {
+  /**
+   * #6467 Parts 4 and 7: the summary reads, and the forget deletes, a
+   * view's anonymous rows through this port. Without one, each goes through
+   * the MongoDB adapter over `visitModel`, which sends the same command.
+   */
+  referrals?: Pick<
+    ReferralPort,
+    'findAnonymousVisitsOfView' | 'deleteAnonymousVisitsOfView'
+  > | null;
   visitModel: {
     deleteMany(filter: Record<string, unknown>): Promise<unknown>;
     find(filter: Record<string, unknown>): {
@@ -43,10 +54,6 @@ function viewIdFor(consentId?: string | null): string {
   );
 }
 
-function anonymousRowsOf(viewId: string): Record<string, unknown> {
-  return { converted_user_id: { $exists: false }, view_id: viewId };
-}
-
 /**
  * Never throws.
  *
@@ -61,8 +68,11 @@ export async function summariseReferralView(
   const viewId = viewIdFor(input.consentId);
   if (!viewId) return empty;
 
+  const referrals =
+    deps.referrals ?? new MongoReferralAdapter(deps.visitModel as never);
+
   try {
-    const rows = await deps.visitModel.find(anonymousRowsOf(viewId)).lean();
+    const rows = await referrals.findAnonymousVisitsOfView(viewId);
     if (!Array.isArray(rows) || rows.length === 0) return empty;
 
     /*
@@ -97,11 +107,11 @@ export async function forgetReferralView(
   const viewId = viewIdFor(input.consentId);
   if (!viewId) return { deleted: 0 };
 
+  const referrals =
+    deps.referrals ?? new MongoReferralAdapter(deps.visitModel as never);
+
   try {
-    const result = (await deps.visitModel.deleteMany(
-      anonymousRowsOf(viewId),
-    )) as { deletedCount?: number } | null;
-    return { deleted: Number(result?.deletedCount ?? 0) };
+    return { deleted: await referrals.deleteAnonymousVisitsOfView(viewId) };
   } catch {
     return { deleted: 0 };
   }

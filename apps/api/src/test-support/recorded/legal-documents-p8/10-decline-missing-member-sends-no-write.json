@@ -1,0 +1,88 @@
+{
+  "call": {
+    "method": "POST",
+    "path": "/legal-documents/terms/declines",
+    "member": "000000000000000000000001",
+    "payload": {
+      "version": "9.9",
+      "contentSha256": "1111111111111111111111111111111111111111111111111111111111111111"
+    }
+  },
+  "output": {
+    "status": 404,
+    "body": {
+      "statusCode": 404,
+      "message": "User not found",
+      "timestamp": "2026-11-29T05:00:00.000Z",
+      "path": "/legal-documents/terms/declines"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "find",
+        "fields": {
+          "find": "legal_document_revisions",
+          "filter": {
+            "type": "terms_of_service",
+            "slug": {
+              "$not": {
+                "$regex": "-(th|vn|ph|la)$",
+                "$options": ""
+              }
+            },
+            "publication_status": {
+              "$in": [
+                "published",
+                "scheduled"
+              ]
+            },
+            "effective_at": {
+              "$lte": {
+                "$date": "2026-11-29T05:00:00.000Z"
+              }
+            }
+          },
+          "sort": {
+            "$sort": [
+              [
+                "effective_at",
+                -1
+              ],
+              [
+                "_id",
+                -1
+              ]
+            ]
+          },
+          "projection": {
+            "version": 1,
+            "content_sha256": 1,
+            "effective_at": 1
+          },
+          "limit": 1,
+          "singleBatch": true
+        }
+      },
+      {
+        "commandName": "find",
+        "fields": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "000000000000000000000001"
+            }
+          },
+          "projection": {
+            "_id": 1
+          },
+          "limit": 1,
+          "singleBatch": true
+        }
+      }
+    ],
+    "users": [],
+    "terms_acceptances": [],
+    "terms_decisions": []
+  }
+}

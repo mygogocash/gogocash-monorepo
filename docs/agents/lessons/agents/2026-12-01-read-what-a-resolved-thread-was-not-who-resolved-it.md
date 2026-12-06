@@ -1,0 +1,5 @@
+# Read what a resolved review thread was, not who resolved it
+
+- Lesson: A merge gate that trusts resolved review threads still reads each resolved thread, and sends the PR to the strict review when it is one no agent may resolve: a security finding, a thread a person or another app started, or one whose severity cannot be read. A resolved low or blocking bot finding keeps the normal flow.
+- Why: The refusal to resolve such threads lived only in the script the fix agent is told to run. The agent holds the same token and can resolve any thread directly, and every agent and the main session resolve under one login, so the resolver's name cannot tell a buried finding from a checked one.
+- Source: #7344 (Greptile security P2 "Injected agent buries security findings", option A chosen by the coordinator); see [gogocash-card-delivery skill, section 3a "Bot review gate"](../../../../.claude/skills/gogocash-card-delivery/SKILL.md) and [the scripts README](../../../../.claude/skills/gogocash-card-delivery/scripts/README.md).

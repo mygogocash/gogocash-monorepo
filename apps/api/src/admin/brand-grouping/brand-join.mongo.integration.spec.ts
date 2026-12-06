@@ -20,6 +20,9 @@ import { BrandGroupingService } from './brand-grouping.service';
 import { MongoBrandJoinAdapter } from './brand-join.mongo.adapter';
 import { BrandJoin, BrandJoinSchema } from './brand-join.schema';
 import { BrandJoinService } from './brand-join.service';
+import { MongoBrandReadAdapter } from '../../brand/brand-read.mongo.adapter';
+import { MongoBrandWriteAdapter } from '../../brand/brand-write.mongo.adapter';
+import { MongoBrandRoutesAdapter } from '../../brand/brand-routes.mongo.adapter';
 
 const mongoTestUri = process.env.MONGO_TEST_URI;
 const describeWithMongo = mongoTestUri ? describe : describe.skip;
@@ -251,6 +254,23 @@ describeWithMongo('brand join real-Mongo (#5486 slice C)', () => {
       groupingModel as never,
       // Going live needs a rules record; this spec is not about rules.
       { assertGoLiveAllowed: async () => undefined } as never,
+      undefined, // BrandTermsVersion
+      undefined, // BrandCategoryResolver
+      // #6464 Part 4: the guards read through the port, over the same models.
+      new MongoBrandReadAdapter(
+        brandModel as never,
+        offerModel as never,
+        unused, // FeeRate
+        routeModel as never,
+      ),
+      // #6464 Part 5: the brand create and media writes, over the same model.
+      new MongoBrandWriteAdapter(brandModel as never),
+      // #6464 Part 8: the route write path, over the same models.
+      new MongoBrandRoutesAdapter(
+        routeModel as never,
+        brandModel as never,
+        offerModel as never,
+      ),
     );
   });
 
@@ -1404,6 +1424,22 @@ describeWithMongo('brand join real-Mongo (#5486 slice C)', () => {
       unused,
       connection.model(BrandGrouping.name) as never,
       { assertGoLiveAllowed: async () => undefined } as never,
+      undefined,
+      undefined,
+      new MongoBrandReadAdapter(
+        connection.model(Brand.name) as never,
+        raced as never,
+        unused,
+        connection.model(BrandRoute.name) as never,
+      ),
+      // #6464 Part 5: the brand create and media writes, over the same model.
+      new MongoBrandWriteAdapter(connection.model(Brand.name) as never),
+      // #6464 Part 8: the route write path, over the same models.
+      new MongoBrandRoutesAdapter(
+        connection.model(BrandRoute.name) as never,
+        connection.model(Brand.name) as never,
+        raced as never,
+      ),
     );
 
     await expect(

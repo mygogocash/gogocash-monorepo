@@ -4,9 +4,17 @@ import { captureEveryLog } from 'src/test-support/capture-every-log';
 import { TAP_SNAPSHOT_SOURCE_FIELDS } from 'src/tracking-tap/tap-snapshot';
 
 import { MongoMissingOrderClaimAdapter } from './missing-order-claim.mongo.adapter';
-import { CLAIM_OFFER_FIELDS } from './missing-order-claim.port';
+import {
+  CLAIM_MEMBER_FIELDS,
+  CLAIM_OFFER_FIELDS,
+} from './missing-order-claim.port';
 import { describeMissingOrderClaimPortContract } from './missing-order-claim.port.contract';
-import { claimedOrderFilter } from './missing-order-tracked-order';
+import {
+  MISSING_ORDER_TRACKED_LOOKUP_LIMIT,
+  TRACKED_ORDER_PROJECTION,
+  claimedOrderFilter,
+  trackedOrderFilter,
+} from './missing-order-tracked-order';
 import {
   BROKEN_CLAIM_STORE_MESSAGE,
   brokenClaimStores,
@@ -18,13 +26,20 @@ import {
  * file. `missing-order-claim.port.contract.mongo.spec.ts` runs the same suite
  * on a real MongoDB and skips in CI.
  *
- * The real adapter runs over four models that have only the calls it sends
+ * The real adapter runs over five models that have only the calls it sends
  * (see `testing/fake-missing-order-store.ts`): an option added to a call is a
  * missing method and fails. The claims keep the unique `dedupe_key`, as the
  * real collection does.
  */
 
-const ID_FIELDS = ['_id', 'user_id', 'offer_id', 'tap_id', 'brand_id'] as const;
+const ID_FIELDS = [
+  '_id',
+  'user_id',
+  'offer_id',
+  'tap_id',
+  'brand_id',
+  'merged_into_user_id',
+] as const;
 const HEX_ID = /^[a-f0-9]{24}$/i;
 
 /** A row as the store keeps it: a hex id is an ObjectId. */
@@ -82,6 +97,7 @@ describe('MongoMissingOrderClaimAdapter on the fake stores (CI)', () => {
       stores.offerModel as never,
       stores.userModel as never,
       stores.trackingTapModel as never,
+      stores.conversionModel as never,
     );
   const brokenAdapter = () => {
     const broken = brokenClaimStores();
@@ -90,6 +106,7 @@ describe('MongoMissingOrderClaimAdapter on the fake stores (CI)', () => {
       broken.offerModel as never,
       broken.userModel as never,
       broken.trackingTapModel as never,
+      broken.conversionModel as never,
     );
   };
 
@@ -101,6 +118,8 @@ describe('MongoMissingOrderClaimAdapter on the fake stores (CI)', () => {
     insertOffers: async (rows) => stores.insertOffers(rows.map(stored)),
     insertUsers: async (rows) => stores.insertUsers(rows.map(stored)),
     insertTaps: async (rows) => stores.insertTaps(rows.map(stored)),
+    insertConversions: async (rows) =>
+      stores.insertConversions(rows.map(stored)),
     idAt,
     brokenPort: brokenAdapter,
     isStoreDownError: (error) =>
@@ -147,6 +166,42 @@ describe('MongoMissingOrderClaimAdapter on the fake stores (CI)', () => {
       ]);
     });
 
+    it('keeps the member fields a claim reads in the order the service has always selected them', () => {
+      expect(CLAIM_MEMBER_FIELDS.join(' ')).toBe(
+        'username name email mobile phone merged_into_user_id',
+      );
+    });
+
+    it('reads the member of a claim with one lean findOne of the id as an ObjectId and the six fields, and nothing else', async () => {
+      await adapter().findClaimMember(idAt(1));
+
+      expect(stores.calls).toEqual([
+        {
+          model: 'User',
+          method: 'findOne',
+          filter: { _id: oid(1) },
+          select: 'username name email mobile phone merged_into_user_id',
+          lean: true,
+        },
+      ]);
+    });
+
+    it("reads the member's conversions that may hold the order with one lean find: the tracked-order filter, the guard's fields and the lookup limit", async () => {
+      await adapter().findTrackedOrderCandidates(member, 'ORD-1');
+
+      expect(stores.calls).toEqual([
+        {
+          model: 'Conversion',
+          method: 'find',
+          filter: trackedOrderFilter(oid(1), 'ORD-1'),
+          select: TRACKED_ORDER_PROJECTION,
+          limit: MISSING_ORDER_TRACKED_LOOKUP_LIMIT,
+          lean: true,
+        },
+      ]);
+      expect(MISSING_ORDER_TRACKED_LOOKUP_LIMIT).toBe(20);
+    });
+
     it('reads the tap with one lean findOne, newest first, the snapshot fields and a half-second limit, as the helper always did', async () => {
       const purchaseDate = new Date('2026-11-05T00:00:00.000Z');
 
@@ -174,6 +229,37 @@ describe('MongoMissingOrderClaimAdapter on the fake stores (CI)', () => {
           lean: true,
         },
       ]);
+    });
+
+    it.each([
+      ['not a number', Number.NaN],
+      ['positive infinity', Number.POSITIVE_INFINITY],
+      ['negative infinity', Number.NEGATIVE_INFINITY],
+    ])(
+      'sends no tap read for a provider id of %s (#6398 Part 9a)',
+      async (_name, providerOfferId) => {
+        await adapter().findClaimTapSnapshot({
+          userId: member,
+          partner: 'involve',
+          providerOfferId,
+          purchaseDate: new Date('2026-11-05T00:00:00.000Z'),
+        });
+
+        expect(stores.calls).toEqual([]);
+      },
+    );
+
+    it('rejects a member id that is not an id and sends no tap read first (#6398 Part 9a)', async () => {
+      await expect(
+        adapter().findClaimTapSnapshot({
+          userId: 'not-an-object-id',
+          partner: 'involve',
+          providerOfferId: 501,
+          purchaseDate: new Date('2026-11-05T00:00:00.000Z'),
+        }),
+      ).rejects.toThrow();
+
+      expect(stores.calls).toEqual([]);
     });
 
     it('stores a claim with one constructor and one save, the ids built as ids and nothing read before it', async () => {
@@ -547,6 +633,7 @@ describe('MongoMissingOrderClaimAdapter on the fake stores (CI)', () => {
         stores.offerModel as never,
         brokenClaimStores().userModel as never,
         stores.trackingTapModel as never,
+        stores.conversionModel as never,
       );
 
       await expect(
@@ -609,6 +696,7 @@ describe('MongoMissingOrderClaimAdapter on the fake stores (CI)', () => {
         (models.offerModel ?? {}) as never,
         (models.userModel ?? {}) as never,
         (models.trackingTapModel ?? {}) as never,
+        (models.conversionModel ?? {}) as never,
       );
 
     /**
@@ -640,6 +728,46 @@ describe('MongoMissingOrderClaimAdapter on the fake stores (CI)', () => {
       ).toBe(true);
     });
 
+    it('throws at the call, not as a rejection, from the member read (#6463 Part 18)', () => {
+      const port = portOver({ userModel: { findOne: throwing } });
+
+      expect(throwsAtTheCall(() => port.findClaimMember(idAt(1)))).toBe(true);
+    });
+
+    it('throws at the call, not as a rejection, from the conversion read (#6463 Part 18)', () => {
+      const port = portOver({ conversionModel: { find: throwing } });
+
+      expect(
+        throwsAtTheCall(() =>
+          port.findTrackedOrderCandidates(idAt(1), 'ORD-1'),
+        ),
+      ).toBe(true);
+    });
+
+    it('throws at the call for a member id that is not an id, before either read is built', () => {
+      const built: string[] = [];
+      const port = portOver({
+        userModel: {
+          findOne: () => {
+            built.push('User');
+            return {};
+          },
+        },
+        conversionModel: {
+          find: () => {
+            built.push('Conversion');
+            return {};
+          },
+        },
+      });
+
+      expect(() => port.findClaimMember('not-an-object-id')).toThrow();
+      expect(() =>
+        port.findTrackedOrderCandidates('not-an-object-id', 'ORD-1'),
+      ).toThrow();
+      expect(built).toEqual([]);
+    });
+
     it('answers undefined, as the helper always did, when the tap model throws while its query is built', async () => {
       const port = portOver({ trackingTapModel: { findOne: throwing } });
 
@@ -654,6 +782,93 @@ describe('MongoMissingOrderClaimAdapter on the fake stores (CI)', () => {
     });
   });
 
+  describe('the member read and the conversion read are sent when their answer is first asked for (#6463 Part 18)', () => {
+    // The service builds each of them before a read that is sent at its call,
+    // and hands both to one Promise.all. Sent at the call, the member read or
+    // the conversion read would reach the store before the read beside it,
+    // which main's own queries never did, and the recorded command logs hold
+    // that order. One `setImmediate` turn passes before "nothing sent" is
+    // read, so a read sent a microtask after the call is seen too.
+    beforeEach(() => stores.clear());
+    const turn = () =>
+      new Promise<void>((resolve) => {
+        setImmediate(resolve);
+      });
+    type Port = ReturnType<typeof adapter>;
+
+    it.each<[string, (port: Port) => Promise<unknown>, string]>([
+      ['the member read', (port) => port.findClaimMember(idAt(1)), 'User'],
+      [
+        'the conversion read',
+        (port) => port.findTrackedOrderCandidates(idAt(1), 'ORD-1'),
+        'Conversion',
+      ],
+    ])(
+      '%s is built at the call, sent when first asked for, and sent once however often it is asked for',
+      async (_name, read, model) => {
+        const answer = read(adapter());
+        await turn();
+
+        expect(stores.calls.map((call) => call.model)).toEqual([model]);
+        expect(stores.started).toEqual([]);
+
+        await answer;
+        await answer;
+        expect(stores.started.map((call) => call.model)).toEqual([model]);
+      },
+    );
+
+    it('sends the offer read before the member read built ahead of it, when one Promise.all takes both', async () => {
+      const port = adapter();
+      const memberRead = port.findClaimMember(idAt(1));
+
+      await Promise.all([port.findClaimOffer(idAt(11)), memberRead]);
+
+      expect(stores.started.map((call) => call.model)).toEqual([
+        'Offer',
+        'User',
+      ]);
+    });
+
+    it('sends the open claim read before the conversion read listed ahead of it, when one Promise.all takes both', async () => {
+      const port = adapter();
+
+      await Promise.all([
+        port.findTrackedOrderCandidates(idAt(1), 'ORD-1'),
+        port.hasOpenClaimForOrder(idAt(1), 'ORD-1'),
+      ]);
+
+      expect(stores.started.map((call) => call.model)).toEqual([
+        'MissionOrder',
+        'Conversion',
+      ]);
+    });
+
+    it('answers the rows as plain rows with hex ids, and the store failure as it is', async () => {
+      stores.insertUsers([
+        { _id: oid(1), username: 'm', merged_into_user_id: oid(3) },
+      ]);
+      stores.insertConversions([
+        { _id: oid(401), user_id: oid(1), adv_sub2: 'ORD-1' },
+      ]);
+
+      await expect(adapter().findClaimMember(idAt(1))).resolves.toEqual({
+        _id: idAt(1),
+        username: 'm',
+        merged_into_user_id: idAt(3),
+      });
+      await expect(
+        adapter().findTrackedOrderCandidates(idAt(1), 'ORD-1'),
+      ).resolves.toEqual([{ _id: idAt(401), adv_sub2: 'ORD-1' }]);
+      await expect(brokenAdapter().findClaimMember(idAt(1))).rejects.toThrow(
+        BROKEN_CLAIM_STORE_MESSAGE,
+      );
+      await expect(
+        brokenAdapter().findTrackedOrderCandidates(idAt(1), 'ORD-1'),
+      ).rejects.toThrow(BROKEN_CLAIM_STORE_MESSAGE);
+    });
+  });
+
   describe('logging', () => {
     it('logs nothing, on success or on a store failure: no Nest level, no console and no stream', async () => {
       const capture = captureEveryLog();
@@ -661,6 +876,8 @@ describe('MongoMissingOrderClaimAdapter on the fake stores (CI)', () => {
         for (const port of [adapter(), brokenAdapter()]) {
           const attempts = [
             () => port.findClaimOffer(idAt(11)),
+            () => port.findClaimMember(idAt(1)),
+            () => port.findTrackedOrderCandidates(idAt(1), 'ORD-1'),
             () =>
               port.findClaimTapSnapshot({
                 userId: idAt(1),

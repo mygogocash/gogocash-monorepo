@@ -1,0 +1,56 @@
+{
+  "call": {
+    "method": "scheduledReconcile"
+  },
+  "output": {
+    "ok": {
+      "$undefined": true
+    }
+  },
+  "effects": {
+    "readiness": [
+      [
+        "assertReady"
+      ]
+    ],
+    "lifecycle": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "quest_reconciliation_cursors",
+        "filter": {
+          "_id": "quest-task-v2:outbox-reconciliation:v1",
+          "$or": [
+            {
+              "lease_expires_at": {
+                "$lte": {
+                  "$date": "2026-07-17T05:33:00.000Z"
+                }
+              }
+            },
+            {
+              "lease_expires_at": {
+                "$exists": false
+              }
+            }
+          ]
+        },
+        "update": {
+          "$set": {
+            "owner_token": "00000000-0000-4000-8000-000000000001",
+            "lease_expires_at": {
+              "$date": "2026-07-17T05:38:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "new": true,
+        "sort": null,
+        "fields": null,
+        "inTransaction": false
+      }
+    ],
+    "rows": {}
+  }
+}

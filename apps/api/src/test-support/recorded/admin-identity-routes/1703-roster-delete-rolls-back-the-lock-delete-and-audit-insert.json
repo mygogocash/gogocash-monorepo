@@ -1,0 +1,171 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/admin/13a086000000000000000003",
+    "headers": {
+      "authorization": "Bearer <token signed with the recorded secret {\"alg\":\"HS256\",\"typ\":\"JWT\"}.{\"sub\":\"13a086000000000000000001\",\"typ\":\"admin_access\",\"session_channel\":\"web\",\"session_version\":0,\"iat\":4098504180,\"exp\":4098505080}>"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "132",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"84-2r3dRbwJd5YZ9baEp9sMEpKBPUI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-11-16T09:23:00.000Z",
+      "path": "/admin/13a086000000000000000003"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "13a086000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "email": 1,
+          "username": 1,
+          "role": 1,
+          "session_version": 1,
+          "scope": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "13a086000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "email": 1,
+          "username": 1,
+          "role": 1,
+          "session_version": 1,
+          "scope": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "admin_security_locks",
+        "filter": {
+          "_id": "superadmin-roster"
+        },
+        "update": {
+          "$inc": {
+            "sequence": 1
+          }
+        },
+        "upsert": true,
+        "new": false,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "13a086000000000000000003"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "password": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "13a086000000000000000003"
+          },
+          "role": "viewer"
+        },
+        "upsert": false,
+        "new": false,
+        "session": "in the transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2099-11-16T09:23:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "13a086000000000000000001",
+          "actor_label": "Root",
+          "action": "admin_user.deleted",
+          "entity_type": "admin_user",
+          "entity_id": "13a086000000000000000003",
+          "summary": "Deleted admin user <address viewer>",
+          "metadata": {
+            "email": "<address viewer>",
+            "role": "viewer"
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "wire": [
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}",
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"13a086000000000000000001\"}},\"projection\":{\"email\":1,\"username\":1,\"role\":1,\"session_version\":1,\"scope\":1},\"limit\":1,\"singleBatch\":true}",
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"13a086000000000000000001\"}},\"projection\":{\"email\":1,\"username\":1,\"role\":1,\"session_version\":1,\"scope\":1},\"limit\":1,\"singleBatch\":true}",
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"13a086000000000000000003\"}},\"projection\":{\"password\":0},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "findAndModify admin_security_locks {\"findAndModify\":\"admin_security_locks\",\"query\":{\"_id\":\"superadmin-roster\"},\"remove\":false,\"new\":false,\"upsert\":true,\"update\":{\"$inc\":{\"sequence\":1}},\"autocommit\":false,\"startTransaction\":true}",
+      "findAndModify useradmins {\"findAndModify\":\"useradmins\",\"query\":{\"_id\":{\"$oid\":\"13a086000000000000000003\"},\"role\":\"viewer\"},\"remove\":true,\"new\":false,\"upsert\":false,\"fields\":{\"password\":0},\"autocommit\":false}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-16T09:23:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"13a086000000000000000001\",\"actor_label\":\"Root\",\"action\":\"admin_user.deleted\",\"entity_type\":\"admin_user\",\"entity_id\":\"13a086000000000000000003\",\"summary\":\"Deleted admin user <address viewer>\",\"metadata\":{\"email\":\"<address viewer>\",\"role\":\"viewer\"},\"_id\":{\"$oid\":\"f44a35f401030a0103000001\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "DELETE /admin/13a086000000000000000003 -> 500: Synthetic failure after the audit insert",
+          "Error: Synthetic failure after the audit insert"
+        ]
+      }
+    ],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "email": []
+  }
+}

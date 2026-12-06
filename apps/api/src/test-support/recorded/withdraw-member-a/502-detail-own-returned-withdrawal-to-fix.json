@@ -1,0 +1,44 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/withdraw/detail/640524000000000000000007"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "478",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1de-5WbATbUsVBz75l/VSBgZ+/Igej0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "640524000000000000000007",
+      "status": "returned",
+      "method": "bank",
+      "currency": "THB",
+      "amount_net": 285,
+      "amount_total": 300,
+      "bank_name": "Siam Example Bank",
+      "account_number": "0000000002",
+      "account_name": "Member One",
+      "payout_correction_fields": [
+        "account_number"
+      ],
+      "payout_correction_note": "The account number did not match",
+      "return_fixed_at": null,
+      "payout_correction_expires_at": "2026-11-30T00:00:00.000Z",
+      "createdAt": "2026-10-07T06:00:00.000Z",
+      "updatedAt": "2026-10-07T07:00:00.000Z"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"640522000000000000000001\"}]}},\"projection\":{\"email\":1,\"mobile\":1}}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$oid\":\"640524000000000000000007\"},\"user_id\":{\"$oid\":\"640522000000000000000001\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "fx": [],
+    "outside": []
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/withdraw?limit=51"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "139",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8b-/m2F0wL5NPct+3ia/yV9EFC2GQg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "limit must not be greater than 50",
+      "timestamp": "2099-11-15T11:46:00.000Z",
+      "path": "/withdraw?limit=[redacted]"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /withdraw?limit=[redacted] -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "fx": [],
+    "outside": []
+  }
+}

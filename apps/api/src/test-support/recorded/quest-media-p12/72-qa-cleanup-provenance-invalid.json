@@ -1,0 +1,38 @@
+{
+  "call": {
+    "at": "2026-11-29T06:12:00.000Z",
+    "operation": "cleanupAcceptance",
+    "request_key": "synthetic-media-p12",
+    "quest_id": "640312000000000000000001",
+    "qa_marker": "synthetic-qa-marker",
+    "cleanup_nonce": "synthetic-cleanup-nonce"
+  },
+  "output": {
+    "error": {
+      "status": 409,
+      "body": {
+        "message": "QA command media provenance is invalid",
+        "error": "Conflict",
+        "statusCode": 409
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"find\":\"quest_media_write_commands\",\"filter\":{\"request_key\":{\"$eq\":\"synthetic-media-p12\"},\"quest_id\":{\"$eq\":{\"$oid\":\"640312000000000000000001\"}},\"status\":\"committed\",\"qa_marker\":{\"$eq\":\"synthetic-qa-marker\"}},\"limit\":1,\"singleBatch\":true}"
+      }
+    ],
+    "rows": {
+      "quests": [],
+      "quest_media_write_commands": [],
+      "quest_media_cleanup": []
+    },
+    "media": [],
+    "fence": [],
+    "logs": []
+  }
+}

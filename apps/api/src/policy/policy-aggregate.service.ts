@@ -12,7 +12,7 @@ import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { Cron } from '@nestjs/schedule';
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { createHash, randomUUID } from 'node:crypto';
-import { ClientSession, Connection, Model, QueryFilter, Types } from 'mongoose';
+import { ClientSession, Connection, Model, Types } from 'mongoose';
 
 import { requireTrimmedString } from 'src/common/mongo-query';
 import { readMulterUploadBuffer } from 'src/common/multer-upload-buffer';
@@ -140,29 +140,11 @@ function stable(value: unknown): unknown {
   return value;
 }
 
-function plain(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== 'object') return {};
-  const candidate = value as { toObject?: () => Record<string, unknown> };
-  return candidate.toObject ? candidate.toObject() : { ...(value as object) };
-}
-
 function serializable(value: Record<string, unknown>) {
   const out = { ...value };
   if (out._id != null) out._id = String(out._id);
   if (out.category_id != null) out.category_id = String(out.category_id);
   return out;
-}
-
-function activeCategoryFilter(
-  extra: QueryFilter<Category>,
-): QueryFilter<Category> {
-  return {
-    ...extra,
-    $or: [
-      { lifecycle_status: 'active' },
-      { lifecycle_status: { $exists: false } },
-    ],
-  };
 }
 
 function commandOwnedAsset(
@@ -209,14 +191,6 @@ function attemptOf(row: {
     request_key: row.request_key,
     payload_hash: row.payload_hash,
     attempt_token: row.attempt_token,
-  };
-}
-
-function fenceFilter(fence: AttemptFence) {
-  return {
-    request_key: fence.request_key,
-    payload_hash: fence.payload_hash,
-    attempt_token: fence.attempt_token,
   };
 }
 
@@ -767,24 +741,14 @@ export class PolicyAggregateService {
       await session.withTransaction(async () => {
         planned = undefined;
         await this.categoryIntegrity.fenceReady(session);
-        const updated = await this.commandModel
-          .findOneAndUpdate(
-            {
-              ...fenceFilter(fence),
-              status: 'processing',
-              'planned_asset.object_key': { $exists: false },
-              upload_state: { $exists: false },
-            },
-            {
-              $set: {
-                planned_asset: preparedAsset,
-                upload_state: 'planned',
-                lease_expires_at: new Date(Date.now() + COMMAND_LEASE_MS),
-              },
-            },
-            { returnDocument: 'after', session },
-          )
-          .lean();
+        const updated = await this.store.planUpload(
+          fence,
+          {
+            asset: preparedAsset,
+            lease_expires_at: new Date(Date.now() + COMMAND_LEASE_MS),
+          },
+          this.sessionToken(session),
+        );
         if (!updated) return;
         await this.mediaRegistry.registerCommandOwnedInSession(
           preparedAsset,
@@ -803,25 +767,14 @@ export class PolicyAggregateService {
       { ...prepared, asset: preparedAsset },
       COMMAND_UPLOAD_TIMEOUT_MS,
     );
-    const confirmed = await this.categoryIntegrity.withIntegrityMutation(
-      (session) =>
-        this.commandModel
-          .findOneAndUpdate(
-            {
-              ...fenceFilter(fence),
-              status: 'processing',
-              upload_state: 'planned',
-              'planned_asset.object_key': preparedAsset.object_key,
-            },
-            {
-              $set: {
-                upload_state: 'confirmed',
-                lease_expires_at: new Date(Date.now() + COMMAND_LEASE_MS),
-              },
-            },
-            { returnDocument: 'after', session },
-          )
-          .lean(),
+    const confirmed = await this.categoryIntegrity.withIntegrityMutationWithTx(
+      (tx) =>
+        this.store.confirmUpload(
+          fence,
+          { object_key: preparedAsset.object_key },
+          new Date(Date.now() + COMMAND_LEASE_MS),
+          tx,
+        ),
     );
     if (!confirmed) {
       throw new ConflictException(
@@ -854,22 +807,11 @@ export class PolicyAggregateService {
         postCommitCleanup.length = 0;
         response = undefined;
         await this.categoryIntegrity.fenceReady(session);
-        const ownedCommand = await this.commandModel
-          .findOne({
-            ...fenceFilter(fence),
-            status: 'processing',
-            ...(uploadedAsset
-              ? {
-                  upload_state: 'confirmed',
-                  'planned_asset.object_key': uploadedAsset.object_key,
-                }
-              : {
-                  'planned_asset.object_key': { $exists: false },
-                  upload_state: { $exists: false },
-                }),
-          })
-          .session(session)
-          .lean();
+        const tx = this.sessionToken(session);
+        const upload = uploadedAsset
+          ? { object_key: uploadedAsset.object_key }
+          : null;
+        const ownedCommand = await this.store.ownedCommand(fence, upload, tx);
         if (!ownedCommand) {
           throw new ConflictException('Policy save attempt is no longer owned');
         }
@@ -881,20 +823,20 @@ export class PolicyAggregateService {
         }
 
         const currentCategory = dto.category_id
-          ? await this.categoryModel
-              .findOne(activeCategoryFilter({ _id: fence.category_id }))
-              .session(session)
-              .lean()
+          ? await this.store.activeCategoryInRun(
+              fence.category_id.toHexString(),
+              tx,
+            )
           : null;
         const duplicateCategory = await this.findDuplicateCategory(
           nameNormalized,
           dto.category_id ? fence.category_id : undefined,
-          this.commitToken(session),
+          tx,
         );
         await this.assertSourceIdentityAvailable(
           nameNormalized,
           dto.category_id ? fence.category_id : undefined,
-          this.commitToken(session),
+          tx,
         );
         if (dto.category_id && !currentCategory) {
           throw new NotFoundException('Category not found or inactive');
@@ -905,91 +847,55 @@ export class PolicyAggregateService {
           );
         }
 
-        const currentPolicy = await this.policyModel
-          .findOne({ category_id: fence.category_id })
-          .session(session)
-          .lean();
+        const categoryId = fence.category_id.toHexString();
+        const currentPolicy = await this.store.categoryPolicyInRun(
+          categoryId,
+          tx,
+        );
         const policyUpdate = buildPolicyUpdate(policyDto, {
           existingPolicy: Boolean(currentPolicy),
           requireBanner: !dto.category_id,
         });
         const previousAsset = commandOwnedAsset(currentCategory?.banner_asset);
-        let savedCategory: unknown;
-        if (!dto.category_id) {
-          const created = await this.categoryModel.create(
-            [
+        const banner = uploadedAsset
+          ? { url: uploadedAsset.url, asset: uploadedAsset }
+          : null;
+        const savedCategory = dto.category_id
+          ? await this.store.editCategory(
+              categoryId,
               {
-                _id: fence.category_id,
                 name,
                 name_normalized: nameNormalized,
                 icon_key: dto.icon_key,
-                lifecycle_status: 'active',
-                revision: 1,
-                ...(uploadedAsset
-                  ? {
-                      banner: uploadedAsset.url,
-                      banner_asset: uploadedAsset,
-                    }
-                  : {}),
+                banner,
               },
-            ],
-            { session },
-          );
-          savedCategory = created[0];
-        } else {
-          const set: Record<string, unknown> = {
-            name,
-            name_normalized: nameNormalized,
-            icon_key: dto.icon_key,
-            lifecycle_status: 'active',
-          };
-          if (uploadedAsset) {
-            set.banner = uploadedAsset.url;
-            set.banner_asset = uploadedAsset;
-          }
-          savedCategory = await this.categoryModel
-            .findOneAndUpdate(
-              activeCategoryFilter({ _id: fence.category_id }),
-              { $set: set, $inc: { revision: 1 } },
-              { returnDocument: 'after', session },
+              tx,
             )
-            .lean();
-        }
+          : await this.store.createCategory(
+              {
+                category_id: categoryId,
+                name,
+                name_normalized: nameNormalized,
+                icon_key: dto.icon_key,
+                banner,
+              },
+              tx,
+            );
         if (!savedCategory) {
           throw new NotFoundException('Category not found or inactive');
         }
 
-        const savedPolicy = await this.policyModel
-          .findOneAndUpdate({ category_id: fence.category_id }, policyUpdate, {
-            upsert: true,
-            returnDocument: 'after',
-            setDefaultsOnInsert: true,
-            session,
-          })
-          .lean();
-        await this.sourceModel
-          .findOneAndUpdate(
-            {
-              category_id: fence.category_id,
-              source: 'policy-admin',
-              source_key: nameNormalized,
-            },
-            {
-              $set: {
-                request_key: dto.request_key,
-                active: true,
-              },
-              $setOnInsert: {
-                category_id: fence.category_id,
-                source: 'policy-admin',
-                source_key: nameNormalized,
-                tombstoned: false,
-                revision: 1,
-              },
-            },
-            { upsert: true, returnDocument: 'after', session },
-          )
-          .lean();
+        const savedPolicy = await this.store.savePolicy(
+          categoryId,
+          policyUpdate,
+          tx,
+        );
+        await this.store.saveSource(
+          categoryId,
+          nameNormalized,
+          dto.request_key,
+          tx,
+        );
 
         if (
           uploadedAsset &&
@@ -1013,36 +919,15 @@ export class PolicyAggregateService {
 
         response = {
           request_key: dto.request_key,
-          category: serializable(plain(savedCategory)),
-          policy: serializable(plain(savedPolicy)),
+          category: serializable(savedCategory),
+          policy: serializable(savedPolicy),
         };
-        const committed = await this.commandModel
-          .findOneAndUpdate(
-            {
-              ...fenceFilter(fence),
-              status: 'processing',
-              ...(uploadedAsset
-                ? {
-                    upload_state: 'confirmed',
-                    'planned_asset.object_key': uploadedAsset.object_key,
-                  }
-                : {}),
-            },
-            {
-              $set: {
-                status: 'committed',
-                response,
-              },
-              $unset: {
-                lease_expires_at: 1,
-                compensation_token: 1,
-                compensation_claimed_at: 1,
-                last_error: 1,
-              },
-            },
-            { returnDocument: 'after', session },
-          )
-          .lean();
+        const committed = await this.store.commitCommand(
+          fence,
+          upload,
+          response,
+          tx,
+        );
         if (!committed) {
           throw new ConflictException(
             'Policy save attempt was lost before commit',
@@ -1113,13 +998,14 @@ export class PolicyAggregateService {
   }
 
   /**
-   * The one bridge to the port: `commitAggregate` still opens its own
-   * session, so its duplicate-name and source-identity checks get a token for
-   * the transaction it opened. The token dies when that transaction ends.
-   * #6462 Part 13 moves `commitAggregate` onto the transaction port and
-   * deletes this.
+   * The one bridge to the port: `journalAndPut` (its upload plan, #6462
+   * Part 12C) and `commitAggregate` still open their own session, so the
+   * port calls inside them (their reads and writes, the duplicate-name and
+   * source-identity checks) get a token for the transaction attempt they
+   * opened. The token dies when that attempt ends. #6462 Part 13 moves both
+   * onto the transaction port and deletes this.
    */
-  private commitToken(session: ClientSession): TransactionToken {
+  private sessionToken(session: ClientSession): TransactionToken {
     return mongoTokenFor(session);
   }
 

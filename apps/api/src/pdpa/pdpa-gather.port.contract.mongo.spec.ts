@@ -145,6 +145,12 @@ describeLocalMongo('MongoPdpaGatherAdapter on a real replica set', () => {
     for (const [section, name, schema] of SECTIONS) {
       const model = connection.model(name, schema) as unknown as Model<unknown>;
       await model.createCollection();
+      if (
+        section === 'goGoPassMemberships' ||
+        section === 'goGoPassEnrollmentPermits'
+      ) {
+        await model.createIndexes();
+      }
       models.set(section, model);
       const failing = `${model.collection.name}_failing`;
       await createFailingView(connection, model.collection.name, failing);

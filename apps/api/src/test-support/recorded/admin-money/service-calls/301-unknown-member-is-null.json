@@ -1,0 +1,43 @@
+{
+  "call": {
+    "method": "getConversionInvolveAll",
+    "args": [
+      2,
+      5
+    ]
+  },
+  "output": {
+    "answer": {
+      "status": 200,
+      "data": {
+        "data": [
+          {
+            "conversion_id": 7001,
+            "offer_name": "Synthetic Partner Offer 1",
+            "conversion_status": "pending",
+            "datetime_conversion": "2026-11-01T06:00:00.000Z",
+            "aff_sub1": "6405031a0100000000000062",
+            "user": null
+          }
+        ],
+        "count": 1
+      }
+    }
+  },
+  "effects": {
+    "wire": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"6405031a0100000000000062\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "involve": [
+      [
+        "getConversionAll",
+        {
+          "page": 2,
+          "limit": 5
+        },
+        null
+      ]
+    ],
+    "logs": []
+  }
+}

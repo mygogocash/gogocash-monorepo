@@ -5,6 +5,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { MemberGuardAccountsModule } from 'src/auth/member-guard-accounts.module';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { ExploreService } from 'src/involve-xtra/explore.service';
 import { INVOLVE_XTRA_PORT_PROVIDER } from 'src/involve-xtra/involve-xtra.mongo.adapter';
@@ -40,7 +41,11 @@ class FakeLegalDocumentModule {}
 describe('GolinkModule', () => {
   it('wires the resolver into the preview controller', async () => {
     const moduleRef = await Test.createTestingModule({
-      imports: [FakeLegalDocumentModule, GolinkModule],
+      imports: [
+        FakeLegalDocumentModule,
+        MemberGuardAccountsModule,
+        GolinkModule,
+      ],
     })
       .overrideProvider(getModelToken(Offer.name))
       .useValue({})

@@ -1,0 +1,43 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/referral-bonus-percent"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "130",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"82-57PflQVKZ9CZPhkj+EST3v5j+to\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T08:28:00.000Z",
+      "path": "/admin/referral-bonus-percent"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "calls": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/referral-bonus-percent -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "failures": [
+      {
+        "model": "FeeRate",
+        "method": "findOne",
+        "nth": 1,
+        "call": []
+      }
+    ]
+  }
+}

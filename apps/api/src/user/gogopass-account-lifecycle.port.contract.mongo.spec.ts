@@ -86,6 +86,14 @@ describeLocalMongo(
       await memberships.createCollection();
       await permits.createCollection();
       await billing.createCollection();
+      // The schemas' own indexes, the unique fences among them. Production
+      // builds them by migration (`autoIndex: false`), and every GoGoPass
+      // write checks for them first and fails closed without them
+      // (`gogopass-index.contract.ts`), so a seed must be a row they let
+      // production hold.
+      await memberships.createIndexes();
+      await permits.createIndexes();
+      await billing.createIndexes();
       await createFailingView(
         connection,
         memberships.collection.name,

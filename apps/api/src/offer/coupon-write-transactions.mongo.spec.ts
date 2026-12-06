@@ -1,5 +1,6 @@
 import mongoose, { Types } from 'mongoose';
 
+import { MongoAdminActivityAdapter } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -152,11 +153,9 @@ suite('Coupon write transactions on a real replica set (#6463 Part 15)', () => {
     jest.restoreAllMocks();
   });
 
-  /** OfferService built positionally: offers first, coupons sixth. */
+  /** OfferService built positionally, with no model (#6463 Part 18). */
   function makeService(activity: unknown): OfferService {
-    const positional = Array.from({ length: 23 }, () => ({}) as never);
-    positional[0] = offerModel as never;
-    positional[5] = couponModel as never;
+    const positional = Array.from({ length: 6 }, () => ({}) as never);
     const service = new (
       OfferService as unknown as new (...args: never[]) => OfferService
     )(...positional);
@@ -173,7 +172,9 @@ suite('Coupon write transactions on a real replica set (#6463 Part 15)', () => {
 
   /** The real activity writer, its calls counted. */
   function realActivity(): Appender {
-    const real = new AdminActivityService(activityModel);
+    const real = new AdminActivityService(
+      new MongoAdminActivityAdapter(activityModel),
+    );
     return {
       appendRequired: jest.fn((entry: unknown, session: unknown) =>
         real.appendRequired(entry as never, session as never),
@@ -184,7 +185,9 @@ suite('Coupon write transactions on a real replica set (#6463 Part 15)', () => {
 
   /** Writes the event row in the given session, then throws `error`. */
   function insertsThenThrows(error: Error): Appender {
-    const real = new AdminActivityService(activityModel);
+    const real = new AdminActivityService(
+      new MongoAdminActivityAdapter(activityModel),
+    );
     return {
       appendRequired: jest.fn(async (entry: unknown, session: unknown) => {
         await real.appendRequired(entry as never, session as never);

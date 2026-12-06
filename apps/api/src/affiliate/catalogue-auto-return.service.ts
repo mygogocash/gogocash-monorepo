@@ -1,46 +1,36 @@
 import { HttpException, Injectable, Logger, Optional } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import type { Types } from 'mongoose';
 
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   AFFILIATE_MEMBER_TAG_UNAVAILABLE_CODE,
   goLiveLinkCanCarryMemberTag,
 } from 'src/affiliate/member-tag';
-import {
-  BRAND_MINT_CIRCUIT_COOLDOWN_MS,
-  BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD,
-  brandMintCircuitState,
-} from 'src/involve/brand-mint-circuit';
-import { appliedByFields } from 'src/involve/involve-tracking-liveness-persist';
+import { brandMintCircuitState } from 'src/involve/brand-mint-circuit';
 import { isTrackingLivenessProbesEnabled } from 'src/involve/involve-tracking-liveness-gate';
 import {
   mapPool,
   probeInvolveTrackingHop,
-  trackingHopPersistFields,
   TRACKING_HOP_PROBE_CONCURRENCY,
   type InvolveTrackingHopObservation,
 } from 'src/involve/involve-tracking-hop';
-import {
-  CASHBACK_ALLOWED_CLAUSE,
-  CASHBACK_ALLOWED_UNANSWERED,
-} from 'src/offer/cashback-allowed';
+import { CASHBACK_ALLOWED_UNANSWERED } from 'src/offer/cashback-allowed';
 import { hasMemberRate, MEMBER_RATE_MISSING } from 'src/offer/member-rate-rule';
 import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
-import {
-  Offer,
-  type PartnerHiddenReason,
-} from 'src/offer/schemas/offer.schema';
+import type { PartnerHiddenReason } from 'src/offer/schemas/offer.schema';
 import { probeOptimiseTrackingHop } from 'src/optimise/optimise-tracking-hop';
 import { dispatchCatalogueVisibilityAlert } from 'src/ops-alert/catalogue-visibility-alert';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { ProgrammeRulesService } from 'src/programme-rules/programme-rules.service';
 
 import {
+  AffiliateCataloguePort,
+  type AutoReturnCandidateRow,
+} from './affiliate-catalogue.port';
+import {
   auditCatalogueVisibility,
   AUTO_RETURN_HIDDEN_REASONS,
   catalogueRowName,
-  PARTNER_HIDDEN_CLEARED,
   type CatalogueActor,
   type CatalogueVisibilityRow,
 } from './catalogue-visibility';
@@ -91,36 +81,13 @@ export type AutoReturnReport = {
   returnedUnreviewed: string[];
 };
 
-type Candidate = {
-  _id: Types.ObjectId;
-  source?: string | null;
-  offer_id?: number;
-  offer_name?: string;
-  offer_name_display?: string;
-  tracking_link?: string;
-  cashback_allowed?: boolean | null;
-  commission_store?: unknown;
-  product_type?: unknown;
-  partner_hidden_reason?: PartnerHiddenReason | null;
-  partner_hidden_was_live?: boolean | null;
-  consecutive_mint_failures?: number | null;
-  mint_circuit_last_failure_at?: Date | null;
-};
+type Candidate = AutoReturnCandidateRow;
 
 /**
  * Involve and Optimise hop observations share the persist shape. Optimise never
  * sets a remap class; its `merchant` / `unknown` values are Involve-compatible.
  */
 type TrackingHopObservation = InvolveTrackingHopObservation;
-
-function liveRowFilter(network: AutoReturnNetwork) {
-  return {
-    source: network === 'involve' ? { $in: ['involve', null] } : 'optimise',
-    disabled: { $ne: true },
-    status: { $nin: ['pending_review', 'rejected'] },
-    ...CASHBACK_ALLOWED_CLAUSE,
-  };
-}
 
 /**
  * Involve can also return a closed mint-circuit hide. Optimise has no mint
@@ -149,30 +116,6 @@ async function probeTrackingHop(
     error: hop.error,
     remap_previous_offer_id: null,
     remap_next_offer_id: null,
-  };
-}
-
-/**
- * The mint circuit's hide may be undone only while the circuit is not open:
- * fewer failures than the threshold (a missing count is none), or half-open,
- * with the cooldown passed since the last failure. The Mongo twin of
- * `brandMintCircuitState`; keep the two in step.
- */
-function mintCircuitNotOpen(now: Date) {
-  return {
-    $or: [
-      {
-        consecutive_mint_failures: {
-          $lt: BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD,
-        },
-      },
-      { consecutive_mint_failures: null },
-      {
-        mint_circuit_last_failure_at: {
-          $lte: new Date(now.getTime() - BRAND_MINT_CIRCUIT_COOLDOWN_MS),
-        },
-      },
-    ],
   };
 }
 
@@ -225,7 +168,8 @@ export class CatalogueAutoReturnService {
   private readonly logger = new Logger(CatalogueAutoReturnService.name);
 
   constructor(
-    @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
+    // #6398 Part 7b: every store call goes through the catalogue port.
+    private readonly catalogue: AffiliateCataloguePort,
     private readonly programmeRules: ProgrammeRulesService,
     @Optional() private readonly adminActivity?: AdminActivityService,
     @Optional() private readonly opsAlerts?: OpsAlertService,
@@ -286,35 +230,15 @@ export class CatalogueAutoReturnService {
     const ids = feedOfferIds(feedRows);
     if (ids.length === 0) return;
     const actor = autoReturnActor(network);
-    const liveRow = liveRowFilter(network);
     const reasons = returnableReasons(network);
-    const andClauses: Record<string, unknown>[] = [
-      {
-        $or: [{ offer_id: { $in: ids } }, { provider_offer_id: { $in: ids } }],
-      },
-      { partner_hidden_reason: { $in: [...reasons] } },
-    ];
-    // Involve only: a mint-circuit hide waits for the circuit to close.
-    if (network === 'involve') {
-      andClauses.push(mintCircuitNotOpen(now));
-    }
-    const filter = {
-      ...liveRow,
-      partner_availability: 'unavailable',
-      tracking_link: { $type: 'string' },
-      $and: andClauses,
-    };
-    const selected = (await this.offerModel
-      .find(filter as never)
-      .select(
-        '_id source offer_id offer_name offer_name_display tracking_link cashback_allowed commission_store product_type partner_hidden_reason partner_hidden_was_live consecutive_mint_failures mint_circuit_last_failure_at',
-      )
-      // Oldest hop probe first, missing first, before the limit: a row kept
-      // every run cannot starve the rest of the list.
-      .sort({ tracking_hop_probed_at: 1, _id: 1 })
-      .limit(AUTO_RETURN_MAX_PER_RUN)
-      .lean()
-      .exec()) as unknown as Candidate[];
+    // Involve only: the port also leaves out a row whose mint circuit is open.
+    const selected = await this.catalogue.findAutoReturnCandidates({
+      network,
+      offerIds: ids,
+      reasons,
+      now,
+      limit: AUTO_RETURN_MAX_PER_RUN,
+    });
     report.candidates = selected.length;
     if (selected.length === 0) return;
     // Involve only: the query already leaves out an open circuit. The same rule
@@ -379,27 +303,19 @@ export class CatalogueAutoReturnService {
         return;
       }
       const reason = row.partner_hidden_reason as PartnerHiddenReason;
-      const unchanged: Record<string, unknown> = {
-        _id: row._id,
-        ...liveRow,
-        partner_availability: 'unavailable',
-        partner_hidden_reason: reason,
-      };
-      // Involve only: a failure during the probe may have re-opened the circuit.
-      if (network === 'involve') {
-        unchanged.$and = [mintCircuitNotOpen(now)];
-      }
       let matched: boolean;
       try {
-        const result = await this.offerModel.updateOne(unchanged as never, {
-          $set: {
-            partner_availability: 'available',
-            ...PARTNER_HIDDEN_CLEARED,
-            ...trackingHopPersistFields(observation, now),
-            ...appliedByFields(actor, now),
-          },
+        // Compare-and-set: only while the row is still live and hidden for
+        // this reason (and, for Involve, its circuit did not re-open during
+        // the probe).
+        matched = await this.catalogue.returnHiddenProgramme({
+          network,
+          id: row._id,
+          reason,
+          observation,
+          actor,
+          now,
         });
-        matched = (result?.matchedCount ?? 0) > 0;
       } catch (error) {
         this.logger.warn(
           `Catalogue auto-return could not show ${offerId}: ${errorMessage(error)}`,
@@ -466,10 +382,7 @@ export class CatalogueAutoReturnService {
     const offerId = String(row._id);
     if (report.enabled) {
       try {
-        await this.offerModel.updateOne(
-          { _id: row._id },
-          { $set: trackingHopPersistFields(observation, now) },
-        );
+        await this.catalogue.saveTrackingHopCheck(row._id, observation, now);
       } catch (error) {
         this.logger.warn(
           `Catalogue auto-return could not save the link check for ${offerId}: ${errorMessage(error)}`,
@@ -533,17 +446,7 @@ export class CatalogueAutoReturnService {
     actor: CatalogueActor,
   ): Promise<boolean> {
     try {
-      const row = (await this.offerModel
-        .findOne({ _id: id })
-        .select(
-          'partner_availability tracking_liveness_applied_by_id tracking_liveness_applied_at',
-        )
-        .lean()
-        .exec()) as unknown as {
-        partner_availability?: unknown;
-        tracking_liveness_applied_by_id?: unknown;
-        tracking_liveness_applied_at?: unknown;
-      } | null;
+      const row = await this.catalogue.readAutoReturnStamp(id);
       const appliedAt = row?.tracking_liveness_applied_at;
       return (
         row?.partner_availability === 'available' &&

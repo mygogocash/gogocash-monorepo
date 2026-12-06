@@ -1,0 +1,27 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/brand/shop-slug-check?slug=%20%20"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "46",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"2e-BkxkKTpwOCg+cbyB2jkGrBs9VOM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "slug": "",
+      "available": false,
+      "reason": "empty"
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": []
+  }
+}

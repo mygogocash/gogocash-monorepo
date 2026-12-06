@@ -102,6 +102,7 @@ export default function AppOpenPopupStatusTable() {
     );
   }
 
+  // eslint-disable-next-line react-hooks/purity -- popup status is judged at the current time
   const now = new Date();
   const summary = summarizeAppOpenPopupStatuses(popups, now, timezone);
 

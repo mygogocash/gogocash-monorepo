@@ -1,0 +1,50 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw",
+    "headers": {
+      "idempotency-key": "k-228"
+    },
+    "body": {
+      "conversion_ids": [
+        1001,
+        1002
+      ],
+      "amount_net": 12.5,
+      "chain": 1,
+      "currency": "USDT"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "118",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"76-TVAnZQXr6J5kE2wXpYiwI+OaJD4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Unsupported withdrawal chain.",
+      "timestamp": "2099-11-15T08:48:00.000Z",
+      "path": "/withdraw"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw -> 400: Unsupported withdrawal chain.",
+          "BadRequestException: Unsupported withdrawal chain."
+        ]
+      }
+    ],
+    "balanceGate": [],
+    "chain": [],
+    "outside": []
+  }
+}

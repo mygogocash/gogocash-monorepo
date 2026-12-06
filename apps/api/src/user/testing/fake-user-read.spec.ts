@@ -70,4 +70,32 @@ describe('fake user read: ObjectId _id cast, and no other cast', () => {
       email: 'member@example.com',
     });
   });
+
+  it('findOne applies a projection and { lean: true } given as its second and third arguments (#6400 Part 24a)', async () => {
+    const fake = createFakeUserRead();
+    fake.insert({
+      _id: MEMBER,
+      merged_into_user_id: 'pointer',
+      email: 'member@example.com',
+    });
+
+    const row = await (fake.model.findOne(
+      { _id: MEMBER },
+      { _id: 1, merged_into_user_id: 1 },
+      { lean: true },
+    ) as unknown as Promise<unknown>);
+    expect(row).toEqual({ _id: MEMBER, merged_into_user_id: 'pointer' });
+    expect(Object.getPrototypeOf(row)).toBe(Object.prototype);
+
+    // Without them, the read is the whole document, not a plain row.
+    const whole = await (fake.model.findOne({
+      _id: MEMBER,
+    }) as unknown as Promise<unknown>);
+    expect(Object.getPrototypeOf(whole)).not.toBe(Object.prototype);
+    expect({ ...(whole as object) }).toEqual({
+      _id: MEMBER,
+      merged_into_user_id: 'pointer',
+      email: 'member@example.com',
+    });
+  });
 });

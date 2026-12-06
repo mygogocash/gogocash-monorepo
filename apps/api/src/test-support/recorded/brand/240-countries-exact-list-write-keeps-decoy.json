@@ -1,0 +1,178 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/brand/000000000000000000000004/countries",
+    "body": {
+      "countries": [
+        "TH",
+        "VN"
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "75",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"4b-a11MR3KIWKU2w6vwFTHlDakakzw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "id": "000000000000000000000004",
+      "countries": [
+        "TH",
+        "VN"
+      ],
+      "worldwide": false
+    }
+  },
+  "effects": {
+    "countryCommands": [
+      {
+        "op": "find",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$oid": "000000000000000000000004"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "brand_name": 1,
+          "is_global": 1,
+          "default_country": 1,
+          "countries": 1
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorded-operator",
+          "action": "brand.countries.updated",
+          "entity_type": "brand",
+          "entity_id": "000000000000000000000004",
+          "summary": "Set the brand countries to TH, VN (was TH)",
+          "metadata": {
+            "market": [
+              "TH",
+              "VN"
+            ],
+            "scope_kind": "hq",
+            "brand_name": "20 Middle",
+            "countries_before": [
+              "TH"
+            ],
+            "countries": [
+              "TH",
+              "VN"
+            ],
+            "worldwide": false
+          },
+          "__v": 0
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "findAndModify",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$oid": "000000000000000000000004"
+          },
+          "countries": [
+            "TH"
+          ]
+        },
+        "update": {
+          "$set": {
+            "countries": [
+              "TH",
+              "VN"
+            ],
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "inTransaction": false
+      }
+    ],
+    "brands": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "000000000000000000000004"
+          },
+          "brand_name": "20 Middle",
+          "brand_slug": "middle-shop",
+          "default_country": "Vietnam",
+          "is_global": false,
+          "disabled": false,
+          "route_mode": "legacy",
+          "categories": [],
+          "description": "",
+          "createdAt": {
+            "$date": "2026-11-15T05:01:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "countries": [
+            "TH",
+            "VN"
+          ]
+        }
+      }
+    ],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500604060401000001"
+          },
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorded-operator",
+          "action": "brand.countries.updated",
+          "entity_type": "brand",
+          "entity_id": "000000000000000000000004",
+          "summary": "Set the brand countries to TH, VN (was TH)",
+          "metadata": {
+            "market": [
+              "TH",
+              "VN"
+            ],
+            "scope_kind": "hq",
+            "brand_name": "20 Middle",
+            "countries_before": [
+              "TH"
+            ],
+            "countries": [
+              "TH",
+              "VN"
+            ],
+            "worldwide": false
+          }
+        }
+      }
+    ]
+  }
+}

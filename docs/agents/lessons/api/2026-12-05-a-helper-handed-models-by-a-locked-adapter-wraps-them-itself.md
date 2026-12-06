@@ -1,0 +1,5 @@
+# A helper handed models by a locked adapter wraps them in its own adapter
+
+- Lesson: When a model-taking helper moves behind a port and one of its callers is a founder-locked production file that `bin/unlock-check` refuses (even for a wiring-only hunk), keep the helper's model input and build its Mongo adapter from those models inside the helper (`new MongoXAdapter(deps.xModel, ...)`), so every call goes through the port and no caller changes. Type the adapter's constructor with the helper's old structural model shapes, so the unit specs' stand-ins and the recorded spec need no edit.
+- Why: In #6403 Part 15a the legacy purchase writer is called by `tasks/tasks.mongo.adapter.ts` and by `point/daily-points.mongo.adapter.ts`, which is locked and outside the 29 Nov unlock. Taking the port as input would have changed that file. Wrapping the models inside the writer moved all 8 calls, left both callers and every existing spec untouched, and the 97 recordings replayed unchanged.
+- Source: #6403 Part 15a (`apps/api/src/tasks/legacy-purchase-writer.ts`, `apps/api/src/tasks/legacy-purchase.mongo.adapter.ts`)

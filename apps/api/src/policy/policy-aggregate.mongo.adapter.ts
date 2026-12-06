@@ -22,12 +22,17 @@ import {
   PolicyAggregatePort,
   type PolicyAggregateAttemptClaim,
   type PolicyAggregateAttemptFence,
+  type PolicyAggregateCategoryEdit,
   type PolicyAggregateCommandRow,
+  type PolicyAggregateCommandUpload,
   type PolicyAggregateCompensationClaim,
   type PolicyAggregateCompensationRenewal,
   type PolicyAggregateLegacyCategoryName,
+  type PolicyAggregateNewCategory,
   type PolicyAggregateNewCommand,
+  type PolicyAggregatePolicyChange,
   type PolicyAggregateStoredRow,
+  type PolicyAggregateUploadPlan,
 } from './policy-aggregate.port';
 import {
   inspectPolicyTransactionCapability,
@@ -80,6 +85,16 @@ const sessionOf = (tx: TransactionToken | null): ClientSession | undefined =>
 const commandOf = (row: unknown): PolicyAggregateCommandRow | null =>
   row ? (plainRows([row])[0] as PolicyAggregateCommandRow) : null;
 
+/**
+ * A hydrated document as the plain object it holds, as the service's own
+ * `plain` read it: `toObject()`, else a copy.
+ */
+function plainObjectOf(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== 'object') return {};
+  const candidate = value as { toObject?: () => Record<string, unknown> };
+  return candidate.toObject ? candidate.toObject() : { ...(value as object) };
+}
+
 const rowOf = (row: unknown): PolicyAggregateStoredRow | null =>
   row ? plainRows([row])[0] : null;
 
@@ -118,11 +133,21 @@ function mappedWhenAwaited<T, R>(
  * service made from its ObjectId, made an ObjectId here again. Rows leave as
  * plain rows, every ObjectId as its text (`offer-plain-rows.ts`).
  *
- * The new command's insert, inside a run, that the request key's unique
- * index refuses poisons the token (`duplicateIn`), so `TransactionPort.run`
- * ends at once with `DuplicateKeyError`. No other write here can meet a
- * unique key (none changes `request_key`), and every other error leaves as
- * the store threw it, as it did before the move.
+ * A write inside a run that a unique index refuses (the new command's
+ * request key, a category's name, a policy's category, a source's identity)
+ * poisons the token (`duplicateIn`), so the run ends at once with
+ * `DuplicateKeyError`. Every other error leaves as the store threw it, as it
+ * did before the move.
+ *
+ * The save's commit (Part 12B) sends the calls `commitAggregate` sent, call
+ * for call, each on the token's session: the category's create stays a
+ * hydrated insert answered by its `toObject()`, and the reads and updates
+ * stay lean.
+ *
+ * The save's upload (Part 12C) sends the two fenced updates `journalAndPut`
+ * sent, call for call, each on the token's session: the plan before the media
+ * put, and the confirmation after it. Neither sets a unique key, so neither
+ * meets a duplicate; a store failure leaves as the store threw it.
  */
 @Injectable()
 export class MongoPolicyAggregateAdapter extends PolicyAggregatePort {
@@ -461,6 +486,284 @@ export class MongoPolicyAggregateAdapter extends PolicyAggregatePort {
     );
     if (session) query = query.session(session);
     return plainRows(await query.lean()) as PolicyAggregateLegacyCategoryName[];
+  }
+
+  async ownedCommand(
+    fence: PolicyAggregateAttemptFence,
+    upload: PolicyAggregateCommandUpload | null,
+    tx: TransactionToken,
+  ): Promise<PolicyAggregateCommandRow | null> {
+    const session = mongoSessionOf(tx);
+    return commandOf(
+      await this.commandModel
+        .findOne({
+          ...fenceFilter(fence),
+          status: 'processing',
+          ...(upload
+            ? {
+                upload_state: 'confirmed',
+                'planned_asset.object_key': upload.object_key,
+              }
+            : {
+                'planned_asset.object_key': { $exists: false },
+                upload_state: { $exists: false },
+              }),
+        })
+        .session(session)
+        .lean(),
+    );
+  }
+
+  async activeCategoryInRun(
+    categoryId: string,
+    tx: TransactionToken,
+  ): Promise<PolicyAggregateStoredRow | null> {
+    const session = mongoSessionOf(tx);
+    return rowOf(
+      await this.categoryModel
+        .findOne(activeCategoryFilter({ _id: new Types.ObjectId(categoryId) }))
+        .session(session)
+        .lean(),
+    );
+  }
+
+  async categoryPolicyInRun(
+    categoryId: string,
+    tx: TransactionToken,
+  ): Promise<PolicyAggregateStoredRow | null> {
+    const session = mongoSessionOf(tx);
+    return rowOf(
+      await this.policyModel
+        .findOne({ category_id: new Types.ObjectId(categoryId) })
+        .session(session)
+        .lean(),
+    );
+  }
+
+  async createCategory(
+    category: PolicyAggregateNewCategory,
+    tx: TransactionToken,
+  ): Promise<PolicyAggregateStoredRow> {
+    const session = mongoSessionOf(tx);
+    try {
+      const created = await this.categoryModel.create(
+        [
+          {
+            _id: new Types.ObjectId(category.category_id),
+            name: category.name,
+            name_normalized: category.name_normalized,
+            icon_key: category.icon_key as Category['icon_key'],
+            lifecycle_status: 'active',
+            revision: 1,
+            ...(category.banner
+              ? {
+                  banner: category.banner.url,
+                  banner_asset: category.banner
+                    .asset as Category['banner_asset'],
+                }
+              : {}),
+          },
+        ],
+        { session },
+      );
+      return plainRows([plainObjectOf(created[0])])[0];
+    } catch (error) {
+      if (isMongoDuplicateKey(error)) throw duplicateIn(tx, error);
+      throw error;
+    }
+  }
+
+  async editCategory(
+    categoryId: string,
+    edit: PolicyAggregateCategoryEdit,
+    tx: TransactionToken,
+  ): Promise<PolicyAggregateStoredRow | null> {
+    const session = mongoSessionOf(tx);
+    const set: Record<string, unknown> = {
+      name: edit.name,
+      name_normalized: edit.name_normalized,
+      icon_key: edit.icon_key,
+      lifecycle_status: 'active',
+    };
+    if (edit.banner) {
+      set.banner = edit.banner.url;
+      set.banner_asset = edit.banner.asset;
+    }
+    try {
+      return rowOf(
+        await this.categoryModel
+          .findOneAndUpdate(
+            activeCategoryFilter({ _id: new Types.ObjectId(categoryId) }),
+            { $set: set, $inc: { revision: 1 } },
+            { returnDocument: 'after', session },
+          )
+          .lean(),
+      );
+    } catch (error) {
+      if (isMongoDuplicateKey(error)) throw duplicateIn(tx, error);
+      throw error;
+    }
+  }
+
+  async savePolicy(
+    categoryId: string,
+    change: PolicyAggregatePolicyChange,
+    tx: TransactionToken,
+  ): Promise<PolicyAggregateStoredRow> {
+    const session = mongoSessionOf(tx);
+    try {
+      return (
+        rowOf(
+          await this.policyModel
+            .findOneAndUpdate(
+              { category_id: new Types.ObjectId(categoryId) },
+              change,
+              {
+                upsert: true,
+                returnDocument: 'after',
+                setDefaultsOnInsert: true,
+                session,
+              },
+            )
+            .lean(),
+        ) ?? {}
+      );
+    } catch (error) {
+      if (isMongoDuplicateKey(error)) throw duplicateIn(tx, error);
+      throw error;
+    }
+  }
+
+  async saveSource(
+    categoryId: string,
+    sourceKey: string,
+    requestKey: string,
+    tx: TransactionToken,
+  ): Promise<void> {
+    const session = mongoSessionOf(tx);
+    const category_id = new Types.ObjectId(categoryId);
+    try {
+      await this.sourceModel
+        .findOneAndUpdate(
+          {
+            category_id,
+            source: 'policy-admin',
+            source_key: sourceKey,
+          },
+          {
+            $set: {
+              request_key: requestKey,
+              active: true,
+            },
+            $setOnInsert: {
+              category_id,
+              source: 'policy-admin',
+              source_key: sourceKey,
+              tombstoned: false,
+              revision: 1,
+            },
+          },
+          { upsert: true, returnDocument: 'after', session },
+        )
+        .lean();
+    } catch (error) {
+      if (isMongoDuplicateKey(error)) throw duplicateIn(tx, error);
+      throw error;
+    }
+  }
+
+  async commitCommand(
+    fence: PolicyAggregateAttemptFence,
+    upload: PolicyAggregateCommandUpload | null,
+    response: Record<string, unknown>,
+    tx: TransactionToken,
+  ): Promise<PolicyAggregateCommandRow | null> {
+    const session = mongoSessionOf(tx);
+    return commandOf(
+      await this.commandModel
+        .findOneAndUpdate(
+          {
+            ...fenceFilter(fence),
+            status: 'processing',
+            ...(upload
+              ? {
+                  upload_state: 'confirmed',
+                  'planned_asset.object_key': upload.object_key,
+                }
+              : {}),
+          },
+          {
+            $set: {
+              status: 'committed',
+              response,
+            },
+            $unset: {
+              lease_expires_at: 1,
+              compensation_token: 1,
+              compensation_claimed_at: 1,
+              last_error: 1,
+            },
+          },
+          { returnDocument: 'after', session },
+        )
+        .lean(),
+    );
+  }
+
+  async planUpload(
+    fence: PolicyAggregateAttemptFence,
+    plan: PolicyAggregateUploadPlan,
+    tx: TransactionToken,
+  ): Promise<PolicyAggregateCommandRow | null> {
+    const session = mongoSessionOf(tx);
+    return commandOf(
+      await this.commandModel
+        .findOneAndUpdate(
+          {
+            ...fenceFilter(fence),
+            status: 'processing',
+            'planned_asset.object_key': { $exists: false },
+            upload_state: { $exists: false },
+          },
+          {
+            $set: {
+              planned_asset: plan.asset,
+              upload_state: 'planned',
+              lease_expires_at: plan.lease_expires_at,
+            },
+          },
+          { returnDocument: 'after', session },
+        )
+        .lean(),
+    );
+  }
+
+  async confirmUpload(
+    fence: PolicyAggregateAttemptFence,
+    upload: PolicyAggregateCommandUpload,
+    leaseExpiresAt: Date,
+    tx: TransactionToken,
+  ): Promise<PolicyAggregateCommandRow | null> {
+    const session = mongoSessionOf(tx);
+    return commandOf(
+      await this.commandModel
+        .findOneAndUpdate(
+          {
+            ...fenceFilter(fence),
+            status: 'processing',
+            upload_state: 'planned',
+            'planned_asset.object_key': upload.object_key,
+          },
+          {
+            $set: {
+              upload_state: 'confirmed',
+              lease_expires_at: leaseExpiresAt,
+            },
+          },
+          { returnDocument: 'after', session },
+        )
+        .lean(),
+    );
   }
 }
 

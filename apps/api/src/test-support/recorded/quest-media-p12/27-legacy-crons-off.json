@@ -1,0 +1,20 @@
+{
+  "call": {
+    "at": "2026-11-29T05:27:00.000Z",
+    "operation": "all three legacy crons"
+  },
+  "output": {
+    "ok": null
+  },
+  "effects": {
+    "commands": [],
+    "rows": {
+      "quests": [],
+      "quest_media_write_commands": [],
+      "quest_media_cleanup": []
+    },
+    "media": [],
+    "fence": [],
+    "logs": []
+  }
+}

@@ -22,6 +22,7 @@ import {
 import { User } from 'src/user/schemas/user.schema';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 import { UserService } from 'src/user/user.service';
+import { MongoUserAccountAdapter } from 'src/user/user-account.mongo.adapter';
 
 import { AdminActivityService } from './activity/admin-activity.service';
 import {
@@ -749,7 +750,9 @@ describeLocalMongo(
         userServiceCalls.record('getBalanceMyCashback', id, access);
         if (standIn) return standIn(id, access);
         const onModels = {
-          userModel: booted().model(User.name),
+          userAccountPort: new MongoUserAccountAdapter(
+            booted().model<User>(User.name),
+          ),
           userMyCashbacksModel: booted().model(UserMyCashback.name),
         };
         return UserService.prototype.getBalanceMyCashback.call(

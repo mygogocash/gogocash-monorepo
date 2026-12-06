@@ -1397,6 +1397,864 @@ export function describePolicyAggregatePortContract(
       });
     });
 
+    describe('the save commit (#6462 Part 12B)', () => {
+      const CONTENT = {
+        primary_locale: 'th',
+        translations: { th: 'ข้อความ', en: 'text' },
+      };
+      const MEDIA_UPLOAD = { object_key: ASSET.object_key };
+      const RESPONSE = {
+        category: { name: 'Saved', revision: 2 },
+        policy: { terms: CONTENT },
+      };
+      const inRun = <T>(fn: (tx: TransactionToken) => Promise<T>) =>
+        h.transactions().run(fn);
+      const media = (fields: Row = {}): Row =>
+        command({
+          upload_state: 'confirmed',
+          planned_asset: { object_key: ASSET.object_key },
+          ...fields,
+        });
+      const policy = (categoryId: unknown, fields: Row = {}): Row => ({
+        _id: h.newId(),
+        category_id: categoryId,
+        banner: CONTENT,
+        terms: CONTENT,
+        createdAt: T0,
+        updatedAt: T0,
+        ...fields,
+      });
+      const banner = { url: ASSET.url, asset: ASSET };
+      const newCategory = (label: string, fields: Row = {}) => ({
+        category_id: text(h.newId()),
+        name: `Saved ${label}`,
+        name_normalized: `saved ${label}`,
+        icon_key: 'default',
+        banner: null,
+        ...fields,
+      });
+      const categoriesRows = () => h.rows('categories');
+      const policiesRows = () => h.rows('policies');
+      const sourcesRows = () => h.rows('sources');
+      const byId = (rows: Row[], id: unknown) =>
+        rows.find((row) => text(row._id) === text(id));
+
+      describe('ownedCommand', () => {
+        const owned = (upload: { object_key: string } | null) =>
+          inRun((tx) => port.ownedCommand(FENCE, upload, tx));
+
+        it("without an upload, answers the attempt's processing command that carries no media, as a plain row; another request key is stored first", async () => {
+          const wanted = command({ lease_expires_at: LIVE });
+          const decoy = command({ request_key: `${KEY}-other` });
+          await h.store('commands', [decoy, wanted]);
+
+          const row = await owned(null);
+
+          expectExactPortRow(row, Object.keys(wanted));
+          expect(row).toEqual(plain(wanted));
+        });
+
+        it('without an upload, answers null for a planned object key, an upload state, an upload state stored null, another payload, another attempt and every other status', async () => {
+          const stored = [
+            command({ planned_asset: { object_key: 'k' } }),
+            command({ upload_state: 'confirmed' }),
+            command({ upload_state: null }),
+            command({ payload_hash: 'c'.repeat(64) }),
+            command({ attempt_token: 'another-attempt' }),
+            ...['compensating', 'committed', 'failed'].map((status) =>
+              command({ status }),
+            ),
+          ];
+          for (const row of stored) {
+            await h.reset();
+            await h.store('commands', [row]);
+            expect(await owned(null)).toBeNull();
+          }
+        });
+
+        it('without an upload, a planned asset that holds no object key carries no media', async () => {
+          const wanted = command({ planned_asset: { sha256: 'x' } });
+          await h.store('commands', [wanted]);
+
+          expect(await owned(null)).toEqual(plain(wanted));
+        });
+
+        it('with an upload, answers the processing command whose upload is confirmed under exactly its object key; the decoys are stored first', async () => {
+          const wanted = media();
+          await h.store('commands', [media({ request_key: 'd-key' }), wanted]);
+
+          expect(await owned(MEDIA_UPLOAD)).toEqual(plain(wanted));
+        });
+
+        it('with an upload, answers null for a pending upload, another object key, no media, another payload, another attempt and every other status', async () => {
+          const stored = [
+            media({ upload_state: 'pending' }),
+            media({ planned_asset: { object_key: 'another/object.png' } }),
+            command(),
+            media({ payload_hash: 'c'.repeat(64) }),
+            media({ attempt_token: 'another-attempt' }),
+            ...['compensating', 'committed', 'failed'].map((status) =>
+              media({ status }),
+            ),
+          ];
+          for (const row of stored) {
+            await h.reset();
+            await h.store('commands', [row]);
+            expect(await owned(MEDIA_UPLOAD)).toBeNull();
+          }
+        });
+
+        it("reads inside the run: the run's own command is seen there", async () => {
+          let seen: unknown;
+          await inRun(async (tx) => {
+            await port.createCommand(newCommand(), tx);
+            seen = (await port.ownedCommand(FENCE, null, tx))?.request_key;
+          });
+
+          expect(seen).toBe(KEY);
+        });
+      });
+
+      describe('commitCommand', () => {
+        const commit = (upload: { object_key: string } | null = null) =>
+          inRun((tx) => port.commitCommand(FENCE, upload, RESPONSE, tx));
+
+        it("commits the attempt's processing command with the response, removes its lease, compensation and error, and answers it after the write; another request key stored first stays", async () => {
+          const wanted = command({
+            compensation_token: 'kept',
+            compensation_claimed_at: T0,
+            last_error: 'old',
+          });
+
+          const answer = await expectDecoyKeyKept(() => commit(), wanted);
+
+          const expected = {
+            ...without(
+              plain(wanted),
+              'lease_expires_at',
+              'compensation_token',
+              'compensation_claimed_at',
+              'last_error',
+            ),
+            status: 'committed',
+            response: RESPONSE,
+            updatedAt: expect.any(Date),
+          };
+          expect(answer).toEqual(expected);
+          expect(
+            plain((await commands()).find((row) => row.request_key === KEY)!),
+          ).toEqual(expected);
+        });
+
+        it('without an upload, commits whatever media the command carries: media is no clause of that write', async () => {
+          for (const stored of [media(), command({ upload_state: null })]) {
+            await h.reset();
+            await h.store('commands', [stored]);
+
+            expect((await commit())?.status).toBe('committed');
+          }
+        });
+
+        it('with an upload, commits the command whose upload is confirmed under exactly its object key', async () => {
+          await h.store('commands', [media({ request_key: 'd-key' }), media()]);
+
+          expect((await commit(MEDIA_UPLOAD))?.status).toBe('committed');
+        });
+
+        it('with an upload, leaves a pending upload, another object key and no media', async () => {
+          for (const stored of [
+            media({ upload_state: 'pending' }),
+            media({ planned_asset: { object_key: 'another/object.png' } }),
+            command(),
+          ]) {
+            await expectNoMatch(() => commit(MEDIA_UPLOAD), stored);
+          }
+        });
+
+        it('leaves a command of another payload, another attempt, or in every other status', async () => {
+          for (const stored of [
+            command({ payload_hash: 'c'.repeat(64) }),
+            command({ attempt_token: 'another-attempt' }),
+            ...['compensating', 'committed', 'failed'].map((status) =>
+              command({ status }),
+            ),
+          ]) {
+            await expectNoMatch(() => commit(), stored);
+          }
+        });
+
+        it('a run that throws after the write leaves the command as it was', async () => {
+          await expectRolledBack(
+            (tx) => port.commitCommand(FENCE, null, RESPONSE, tx),
+            [command()],
+          );
+        });
+      });
+
+      describe('activeCategoryInRun', () => {
+        it("answers an 'active' category and one with no lifecycle_status, each through its own branch, as plain rows; another category is stored first", async () => {
+          const decoy = category('decoy', { lifecycle_status: 'active' });
+          const active = category('active', { lifecycle_status: 'active' });
+          const legacy = category('legacy');
+          await h.store('categories', [decoy, active, legacy]);
+
+          const row = await inRun((tx) =>
+            port.activeCategoryInRun(text(active._id), tx),
+          );
+          expectExactPortRow(row, Object.keys(active));
+          expect(row).toEqual(plain(active));
+          expect(
+            await inRun((tx) => port.activeCategoryInRun(text(legacy._id), tx)),
+          ).toEqual(plain(legacy));
+        });
+
+        it('answers null for a retired, a purging, a null lifecycle_status, a missing category, and one stored with the id as text', async () => {
+          const retired = category('retired', { lifecycle_status: 'retired' });
+          const purging = category('purging', { lifecycle_status: 'purging' });
+          const nulled = category('nulled', { lifecycle_status: null });
+          const textId = h.newId();
+          await h.store('categories', [
+            retired,
+            purging,
+            nulled,
+            category('text id', {
+              _id: text(textId),
+              lifecycle_status: 'active',
+            }),
+          ]);
+
+          for (const id of [
+            retired._id,
+            purging._id,
+            nulled._id,
+            textId,
+            h.newId(),
+          ]) {
+            expect(
+              await inRun((tx) => port.activeCategoryInRun(text(id), tx)),
+            ).toBeNull();
+          }
+        });
+
+        it("reads inside the run: the run's own category is seen there and not outside until it commits", async () => {
+          const created = newCategory('seen');
+          const seen: unknown[] = [];
+
+          await inRun(async (tx) => {
+            await port.createCategory(created, tx);
+            seen.push(
+              (await port.activeCategoryInRun(created.category_id, tx))?.name,
+            );
+            seen.push(await port.activeCategory(created.category_id));
+          });
+
+          expect(seen).toEqual([created.name, null]);
+        });
+      });
+
+      describe('categoryPolicyInRun', () => {
+        it("answers the category's policy as a plain row; another category's policy is stored first", async () => {
+          const id = h.newId();
+          const wanted = policy(id);
+          await h.store('policies', [policy(h.newId()), wanted]);
+
+          const row = await inRun((tx) =>
+            port.categoryPolicyInRun(text(id), tx),
+          );
+
+          expectExactPortRow(row, Object.keys(wanted));
+          expect(row).toEqual(plain(wanted));
+        });
+
+        it('answers null for a category with no policy, and for a policy stored with the category id as text', async () => {
+          const id = h.newId();
+          await h.store('policies', [policy(text(id)), policy(h.newId())]);
+
+          expect(
+            await inRun((tx) => port.categoryPolicyInRun(text(id), tx)),
+          ).toBeNull();
+        });
+
+        it("reads inside the run: the run's own policy is seen there and not outside until it commits", async () => {
+          const id = text(h.newId());
+          const seen: unknown[] = [];
+
+          await inRun(async (tx) => {
+            await port.savePolicy(id, { $set: { terms: CONTENT } }, tx);
+            seen.push((await port.categoryPolicyInRun(id, tx))?.terms);
+            seen.push(await port.categoryPolicy(id));
+          });
+
+          expect(seen).toEqual([CONTENT, null]);
+        });
+      });
+
+      describe('createCategory', () => {
+        it('stores an active category at revision 1 with the banner it was given, stamped, when the run commits, and answers it as a plain row', async () => {
+          const decoy = category('decoy', { lifecycle_status: 'active' });
+          await h.store('categories', [decoy]);
+          const given = newCategory('with banner', { banner });
+
+          const answer = await inRun((tx) => port.createCategory(given, tx));
+
+          const stored = byId(await categoriesRows(), given.category_id)!;
+          const expected = {
+            _id: given.category_id,
+            name: given.name,
+            name_normalized: given.name_normalized,
+            icon_key: 'default',
+            lifecycle_status: 'active',
+            revision: 1,
+            banner: ASSET.url,
+            banner_asset: ASSET,
+            createdAt: expect.any(Date),
+            updatedAt: expect.any(Date),
+            __v: 0,
+          };
+          expect(plain(stored)).toEqual(expected);
+          expect(text(stored._id)).toBe(given.category_id);
+          expectExactPortRow(answer, Object.keys(expected));
+          expect(answer).toEqual(expected);
+          expect(byId(await categoriesRows(), decoy._id)).toEqual(decoy);
+          expect(await categoriesRows()).toHaveLength(2);
+        });
+
+        it('stores no banner when it was given none', async () => {
+          const given = newCategory('no banner');
+
+          const answer = await inRun((tx) => port.createCategory(given, tx));
+
+          expect(Object.keys(answer)).not.toEqual(
+            expect.arrayContaining(['banner']),
+          );
+          expect(answer).not.toHaveProperty('banner_asset');
+          expect(
+            byId(await categoriesRows(), given.category_id),
+          ).not.toHaveProperty('banner');
+        });
+
+        it('a run that throws after the create stores nothing', async () => {
+          await expect(
+            inRun(async (tx) => {
+              await port.createCategory(newCategory('rolled back'), tx);
+              throw new Error('the run fails after the write');
+            }),
+          ).rejects.toThrow('the run fails after the write');
+
+          expect(await categoriesRows()).toEqual([]);
+        });
+
+        it('a category already under the name, or under the normalised name, ends the run with DuplicateKeyError after one attempt, and nothing commits', async () => {
+          const existing = category('taken', { lifecycle_status: 'active' });
+          await h.store('categories', [existing]);
+          for (const given of [
+            newCategory('x', { name: existing.name }),
+            newCategory('y', { name_normalized: existing.name_normalized }),
+          ]) {
+            let attempts = 0;
+
+            const error = await settle(() =>
+              inRun(async (tx) => {
+                attempts += 1;
+                await port.createCategory(given, tx);
+              }),
+            );
+
+            expect(error).toBeInstanceOf(DuplicateKeyError);
+            expect(attempts).toBe(1);
+            expect(await categoriesRows()).toEqual([existing]);
+          }
+        });
+      });
+
+      describe('editCategory', () => {
+        const edit = (fields: Row = {}) => ({
+          name: 'Edited',
+          name_normalized: 'edited',
+          icon_key: 'beauty',
+          banner: null,
+          ...fields,
+        });
+
+        it("changes the active category's name, icon and lifecycle, adds one to its revision, restamps it, and answers it after the write; another category is stored first and stays", async () => {
+          const decoy = category('decoy', { lifecycle_status: 'active' });
+          const wanted = category('wanted', {
+            lifecycle_status: 'active',
+            banner: 'https://media.example/old.png',
+          });
+          await h.store('categories', [decoy, wanted]);
+
+          const answer = await inRun((tx) =>
+            port.editCategory(text(wanted._id), edit(), tx),
+          );
+
+          const expected = {
+            ...plain(wanted),
+            name: 'Edited',
+            name_normalized: 'edited',
+            icon_key: 'beauty',
+            lifecycle_status: 'active',
+            revision: 2,
+            updatedAt: expect.any(Date),
+          };
+          expect(answer).toEqual(expected);
+          expect((answer as Row).updatedAt).not.toEqual(T0);
+          expect(plain(byId(await categoriesRows(), wanted._id)!)).toEqual(
+            expected,
+          );
+          expect(byId(await categoriesRows(), decoy._id)).toEqual(decoy);
+        });
+
+        it('with a banner, sets the banner and its asset; without one, leaves the stored banner as it was', async () => {
+          const wanted = category('wanted', {
+            lifecycle_status: 'active',
+            banner: 'https://media.example/old.png',
+          });
+          await h.store('categories', [wanted]);
+
+          const kept = await inRun((tx) =>
+            port.editCategory(text(wanted._id), edit(), tx),
+          );
+          expect(kept?.banner).toBe('https://media.example/old.png');
+          expect(kept).not.toHaveProperty('banner_asset');
+
+          const replaced = await inRun((tx) =>
+            port.editCategory(text(wanted._id), edit({ banner }), tx),
+          );
+          expect(replaced).toEqual(
+            expect.objectContaining({
+              banner: ASSET.url,
+              banner_asset: ASSET,
+              revision: 3,
+            }),
+          );
+        });
+
+        it('edits a category with no lifecycle_status through its own branch and makes it active', async () => {
+          const legacy = category('legacy');
+          await h.store('categories', [legacy]);
+
+          const answer = await inRun((tx) =>
+            port.editCategory(text(legacy._id), edit(), tx),
+          );
+
+          expect(answer?.lifecycle_status).toBe('active');
+          expect(answer?.revision).toBe(2);
+        });
+
+        it('answers null and leaves every row for a retired, a purging, a null lifecycle_status, a missing category, and one stored with the id as text', async () => {
+          const textId = h.newId();
+          const stored = [
+            category('retired', { lifecycle_status: 'retired' }),
+            category('purging', { lifecycle_status: 'purging' }),
+            category('nulled', { lifecycle_status: null }),
+            category('text id', {
+              _id: text(textId),
+              lifecycle_status: 'active',
+            }),
+          ];
+          await h.store('categories', stored);
+          const before = await categoriesRows();
+
+          for (const id of [
+            stored[0]._id,
+            stored[1]._id,
+            stored[2]._id,
+            textId,
+            h.newId(),
+          ]) {
+            expect(
+              await inRun((tx) => port.editCategory(text(id), edit(), tx)),
+            ).toBeNull();
+          }
+          expect(await categoriesRows()).toEqual(before);
+        });
+
+        it('a name or a normalised name another category holds ends the run with DuplicateKeyError after one attempt, and nothing commits', async () => {
+          const other = category('other', { lifecycle_status: 'active' });
+          const wanted = category('wanted', { lifecycle_status: 'active' });
+          await h.store('categories', [other, wanted]);
+          const before = await categoriesRows();
+          for (const change of [
+            edit({ name: other.name }),
+            edit({ name_normalized: other.name_normalized }),
+          ]) {
+            let attempts = 0;
+
+            const error = await settle(() =>
+              inRun(async (tx) => {
+                attempts += 1;
+                await port.editCategory(text(wanted._id), change, tx);
+              }),
+            );
+
+            expect(error).toBeInstanceOf(DuplicateKeyError);
+            expect(attempts).toBe(1);
+            expect(await categoriesRows()).toEqual(before);
+          }
+        });
+
+        it('a run that throws after the write leaves the category as it was', async () => {
+          const wanted = category('wanted', { lifecycle_status: 'active' });
+          await h.store('categories', [wanted]);
+          const before = await categoriesRows();
+
+          await expect(
+            inRun(async (tx) => {
+              expect(
+                await port.editCategory(text(wanted._id), edit(), tx),
+              ).not.toBeNull();
+              throw new Error('the run fails after the write');
+            }),
+          ).rejects.toThrow('the run fails after the write');
+
+          expect(await categoriesRows()).toEqual(before);
+        });
+      });
+
+      describe('savePolicy', () => {
+        it("creates the policy of a category that has none, stamped, and answers it as a plain row; another category's policy is stored first and stays", async () => {
+          const decoy = policy(h.newId());
+          await h.store('policies', [decoy]);
+          const id = h.newId();
+
+          const answer = await inRun((tx) =>
+            port.savePolicy(
+              text(id),
+              { $set: { banner: CONTENT, terms: CONTENT } },
+              tx,
+            ),
+          );
+
+          const stored = (await policiesRows()).find(
+            (row) => text(row.category_id) === text(id),
+          )!;
+          const expected = {
+            _id: text(stored._id),
+            category_id: text(id),
+            banner: CONTENT,
+            terms: CONTENT,
+            createdAt: expect.any(Date),
+            updatedAt: expect.any(Date),
+            __v: 0,
+          };
+          expect(plain(stored)).toEqual(expected);
+          expectExactPortRow(answer, Object.keys(expected));
+          expect(answer).toEqual(expected);
+          expect(byId(await policiesRows(), decoy._id)).toEqual(decoy);
+          expect(await policiesRows()).toHaveLength(2);
+        });
+
+        it("changes only what the update sets in the category's own policy, and answers it after the write", async () => {
+          const id = h.newId();
+          const decoy = policy(h.newId());
+          const wanted = policy(id);
+          await h.store('policies', [decoy, wanted]);
+          const next = { ...CONTENT, translations: { th: 'ใหม่' } };
+
+          const answer = await inRun((tx) =>
+            port.savePolicy(text(id), { $set: { banner: next } }, tx),
+          );
+
+          expect(answer).toEqual({
+            ...plain(wanted),
+            banner: next,
+            updatedAt: expect.any(Date),
+          });
+          expect((answer as Row).updatedAt).not.toEqual(T0);
+          expect(await policiesRows()).toHaveLength(2);
+          expect(byId(await policiesRows(), decoy._id)).toEqual(decoy);
+        });
+
+        it('removes what the update unsets', async () => {
+          const id = h.newId();
+          await h.store('policies', [policy(id)]);
+
+          const answer = await inRun((tx) =>
+            port.savePolicy(
+              text(id),
+              { $set: { terms: CONTENT }, $unset: { banner: 1 } },
+              tx,
+            ),
+          );
+
+          expect(answer).not.toHaveProperty('banner');
+          expect(answer.terms).toEqual(CONTENT);
+        });
+
+        it("a policy stored with the category id as text is not the category's: another policy is created", async () => {
+          const id = h.newId();
+          const textual = policy(text(id));
+          await h.store('policies', [textual]);
+
+          await inRun((tx) =>
+            port.savePolicy(text(id), { $set: { terms: CONTENT } }, tx),
+          );
+
+          expect(await policiesRows()).toHaveLength(2);
+          expect(byId(await policiesRows(), textual._id)).toEqual(textual);
+        });
+
+        it('a run that throws after the write stores and changes nothing', async () => {
+          const id = h.newId();
+          const wanted = policy(id);
+          await h.store('policies', [wanted]);
+          const before = await policiesRows();
+
+          await expect(
+            inRun(async (tx) => {
+              await port.savePolicy(text(id), { $set: { terms: null } }, tx);
+              await port.savePolicy(
+                text(h.newId()),
+                { $set: { terms: CONTENT } },
+                tx,
+              );
+              throw new Error('the run fails after the write');
+            }),
+          ).rejects.toThrow('the run fails after the write');
+
+          expect(await policiesRows()).toEqual(before);
+        });
+      });
+
+      describe('saveSource', () => {
+        it('creates the policy-admin identity of the category, stamped, with the request key; other identities are stored first and stay', async () => {
+          const id = h.newId();
+          const decoys = [
+            source({ category_id: id, source_key: 'another source' }),
+            source({ category_id: h.newId(), source: 'legacy' }),
+            source({
+              category_id: id,
+              source: 'involve',
+              source_key: 'contract source',
+            }),
+          ];
+          await h.store('sources', decoys);
+
+          const answer = await inRun((tx) =>
+            port.saveSource(text(id), 'contract source', 'new-request', tx),
+          );
+
+          expect(answer).toBeUndefined();
+          const created = (await sourcesRows()).filter(
+            (row) =>
+              text(row.category_id) === text(id) &&
+              row.source === 'policy-admin' &&
+              row.source_key === 'contract source',
+          );
+          expect(created).toHaveLength(1);
+          expect(plain(created[0])).toEqual({
+            _id: text(created[0]._id),
+            category_id: text(id),
+            source: 'policy-admin',
+            source_key: 'contract source',
+            request_key: 'new-request',
+            active: true,
+            tombstoned: false,
+            revision: 1,
+            createdAt: expect.any(Date),
+            updatedAt: expect.any(Date),
+            __v: 0,
+          });
+          expect(await sourcesRows()).toHaveLength(4);
+          for (const decoy of decoys) {
+            expect(byId(await sourcesRows(), decoy._id)).toEqual(decoy);
+          }
+        });
+
+        it("updates the category's own identity: the request key is replaced and it is active again, but its tombstone and revision stay", async () => {
+          const id = h.newId();
+          const wanted = source({
+            category_id: id,
+            active: false,
+            tombstoned: true,
+            revision: 4,
+          });
+          await h.store('sources', [wanted]);
+
+          await inRun((tx) =>
+            port.saveSource(text(id), 'contract source', 'new-request', tx),
+          );
+
+          const rows = await sourcesRows();
+          expect(rows).toHaveLength(1);
+          expect(plain(rows[0])).toEqual({
+            ...plain(wanted),
+            request_key: 'new-request',
+            active: true,
+            updatedAt: expect.any(Date),
+          });
+          expect(rows[0].updatedAt).not.toEqual(T0);
+        });
+
+        it('an identity of another category under the same source and key ends the run with DuplicateKeyError after one attempt, and nothing commits', async () => {
+          const other = source({ category_id: h.newId() });
+          await h.store('sources', [other]);
+          let attempts = 0;
+
+          const error = await settle(() =>
+            inRun(async (tx) => {
+              attempts += 1;
+              await port.saveSource(
+                text(h.newId()),
+                'contract source',
+                'new-request',
+                tx,
+              );
+            }),
+          );
+
+          expect(error).toBeInstanceOf(DuplicateKeyError);
+          expect(attempts).toBe(1);
+          expect(await sourcesRows()).toEqual([other]);
+        });
+
+        it('a run that throws after the write stores and changes nothing', async () => {
+          const id = h.newId();
+          const wanted = source({ category_id: id, active: false });
+          await h.store('sources', [wanted]);
+          const before = await sourcesRows();
+
+          await expect(
+            inRun(async (tx) => {
+              await port.saveSource(text(id), 'contract source', 'next', tx);
+              await port.saveSource(
+                text(h.newId()),
+                'another source',
+                'next',
+                tx,
+              );
+              throw new Error('the run fails after the write');
+            }),
+          ).rejects.toThrow('the run fails after the write');
+
+          expect(await sourcesRows()).toEqual(before);
+        });
+      });
+    });
+
+    describe('the save upload (#6462 Part 12C)', () => {
+      const PLAN = { asset: ASSET, lease_expires_at: NEW_LEASE };
+      const MEDIA_UPLOAD = { object_key: ASSET.object_key };
+      const inRun = <T>(fn: (tx: TransactionToken) => Promise<T>) =>
+        h.transactions().run(fn);
+      const planned = (fields: Row = {}): Row =>
+        command({
+          upload_state: 'planned',
+          planned_asset: { object_key: ASSET.object_key },
+          ...fields,
+        });
+
+      describe('planUpload', () => {
+        const plan = () => inRun((tx) => port.planUpload(FENCE, PLAN, tx));
+
+        it("plans the attempt's processing command that carries no media, whatever its lease: the asset as given, the upload planned, the new lease; answers it after the write; another request key stored first stays", async () => {
+          const wanted = command({ lease_expires_at: LIVE });
+
+          const answer = await expectDecoyKeyKept(plan, wanted);
+
+          const expected = {
+            ...plain(wanted),
+            planned_asset: ASSET,
+            upload_state: 'planned',
+            lease_expires_at: NEW_LEASE,
+            updatedAt: expect.any(Date),
+          };
+          expectExactPortRow(answer, Object.keys(expected));
+          expect(answer).toEqual(expected);
+          expect(
+            plain((await commands()).find((row) => row.request_key === KEY)!),
+          ).toEqual(expected);
+        });
+
+        it('plans a command with no lease, and one whose planned asset holds no object key (it carries no media)', async () => {
+          for (const stored of [
+            without(command(), 'lease_expires_at'),
+            command({ planned_asset: { sha256: 'x' } }),
+          ]) {
+            await h.reset();
+            await h.store('commands', [stored]);
+
+            const answer = await plan();
+
+            expect(answer?.upload_state).toBe('planned');
+            expect(answer?.planned_asset).toEqual(ASSET);
+          }
+        });
+
+        it('leaves a planned object key, an object key stored null, an upload state, an upload state stored null, another payload, another attempt and every other status', async () => {
+          for (const stored of [
+            command({ planned_asset: { object_key: 'k' } }),
+            command({ planned_asset: { object_key: null } }),
+            command({ upload_state: 'confirmed' }),
+            command({ upload_state: null }),
+            command({ payload_hash: 'c'.repeat(64) }),
+            command({ attempt_token: 'another-attempt' }),
+            ...OTHER_STATUSES.processing.map((status) => command({ status })),
+          ]) {
+            await expectNoMatch(plan, stored);
+          }
+        });
+
+        it('a run that throws after the write leaves the command as it was', async () => {
+          await expectRolledBack(
+            (tx) => port.planUpload(FENCE, PLAN, tx),
+            [command()],
+          );
+        });
+      });
+
+      describe('confirmUpload', () => {
+        const confirm = () =>
+          inRun((tx) => port.confirmUpload(FENCE, MEDIA_UPLOAD, NEW_LEASE, tx));
+
+        it("confirms the attempt's processing command planned under exactly the upload's object key, whatever its lease, with the new lease; answers it after the write; another request key stored first stays", async () => {
+          const wanted = planned({ lease_expires_at: LIVE });
+
+          const answer = await expectDecoyKeyKept(confirm, wanted);
+
+          const expected = {
+            ...plain(wanted),
+            upload_state: 'confirmed',
+            lease_expires_at: NEW_LEASE,
+            updatedAt: expect.any(Date),
+          };
+          expectExactPortRow(answer, Object.keys(expected));
+          expect(answer).toEqual(expected);
+          expect(
+            plain((await commands()).find((row) => row.request_key === KEY)!),
+          ).toEqual(expected);
+        });
+
+        it('confirms a planned command with no lease', async () => {
+          await h.store('commands', [without(planned(), 'lease_expires_at')]);
+
+          expect((await confirm())?.upload_state).toBe('confirmed');
+        });
+
+        it('leaves a confirmed upload, no upload state, another object key, no media, another payload, another attempt and every other status', async () => {
+          for (const stored of [
+            planned({ upload_state: 'confirmed' }),
+            without(planned(), 'upload_state'),
+            planned({ planned_asset: { object_key: 'another/object.png' } }),
+            command(),
+            planned({ payload_hash: 'c'.repeat(64) }),
+            planned({ attempt_token: 'another-attempt' }),
+            ...OTHER_STATUSES.processing.map((status) => planned({ status })),
+          ]) {
+            await expectNoMatch(confirm, stored);
+          }
+        });
+
+        it('a run that throws after the write leaves the command as it was', async () => {
+          await expectRolledBack(
+            (tx) => port.confirmUpload(FENCE, MEDIA_UPLOAD, NEW_LEASE, tx),
+            [planned()],
+          );
+        });
+      });
+    });
+
     describe('a broken store', () => {
       it('the capability probe answers unsupported, never throws', async () => {
         expect(await h.brokenPort().inspectTransactionCapability()).toEqual({
@@ -1465,6 +2323,47 @@ export function describePolicyAggregatePortContract(
             broken.activeSourceOfAnotherCategory('key', id, tx),
           (tx: TransactionToken) => broken.activeCategoryNamed('name', id, tx),
           (tx: TransactionToken) => broken.activeLegacyCategoryNames(id, tx),
+          (tx: TransactionToken) => broken.ownedCommand(FENCE, null, tx),
+          (tx: TransactionToken) => broken.activeCategoryInRun(id, tx),
+          (tx: TransactionToken) => broken.categoryPolicyInRun(id, tx),
+          (tx: TransactionToken) =>
+            broken.createCategory(
+              {
+                category_id: id,
+                name: 'n',
+                name_normalized: 'n',
+                icon_key: 'default',
+                banner: null,
+              },
+              tx,
+            ),
+          (tx: TransactionToken) =>
+            broken.editCategory(
+              id,
+              {
+                name: 'n',
+                name_normalized: 'n',
+                icon_key: 'default',
+                banner: null,
+              },
+              tx,
+            ),
+          (tx: TransactionToken) => broken.savePolicy(id, { $set: {} }, tx),
+          (tx: TransactionToken) => broken.saveSource(id, 'k', 'r', tx),
+          (tx: TransactionToken) => broken.commitCommand(FENCE, null, {}, tx),
+          (tx: TransactionToken) =>
+            broken.planUpload(
+              FENCE,
+              { asset: ASSET, lease_expires_at: NEW_LEASE },
+              tx,
+            ),
+          (tx: TransactionToken) =>
+            broken.confirmUpload(
+              FENCE,
+              { object_key: ASSET.object_key },
+              NEW_LEASE,
+              tx,
+            ),
         ]) {
           let attempts = 0;
           await expectStoreFailure(() =>

@@ -1,7 +1,7 @@
 {
   "file": "catalog/commerce.service.ts",
   "module": "catalog",
-  "calls": 36,
+  "calls": 30,
   "inTransaction": 1,
   "moved": false,
   "locked": true,
@@ -13,7 +13,7 @@
     },
     {
       "model": "CatalogProduct",
-      "calls": 9,
+      "calls": 8,
       "passingSession": 0
     },
     {
@@ -22,18 +22,18 @@
       "passingSession": 0
     },
     {
-      "model": "Cart",
-      "calls": 5,
+      "model": "InventoryReservation",
+      "calls": 2,
       "passingSession": 0
     },
     {
       "model": "User",
-      "calls": 3,
+      "calls": 2,
       "passingSession": 0
     },
     {
-      "model": "InventoryReservation",
-      "calls": 2,
+      "model": "Cart",
+      "calls": 1,
       "passingSession": 0
     }
   ]

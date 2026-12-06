@@ -1,0 +1,30 @@
+{
+  "call": {
+    "service": "MyCashbackClaimService",
+    "method": "verifyEmailClaim",
+    "gate": "closed"
+  },
+  "output": {
+    "error": {
+      "name": "ForbiddenException",
+      "message": "New MyCashBack account linking is closed from 2 August 2026.",
+      "status": 403,
+      "response": {
+        "message": "New MyCashBack account linking is closed from 2 August 2026.",
+        "error": "Forbidden",
+        "statusCode": 403
+      }
+    }
+  },
+  "effects": {
+    "codeRows": [],
+    "memberRows": [],
+    "accountRows": [],
+    "emails": [],
+    "codeHashes": [],
+    "phoneTokens": [],
+    "warnings": [],
+    "errors": [],
+    "commands": []
+  }
+}

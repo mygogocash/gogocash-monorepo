@@ -9,6 +9,7 @@ import {
 
 import { CountriesModule } from './countries.module';
 import { CountriesService } from './countries.service';
+import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
 
 /**
  * The boot seed is every ISO-3166 code (249), and all but the launch rows
@@ -109,7 +110,7 @@ describeLocalMongo('countries, every ISO-3166 row (#6395)', () => {
     mockSeed.everyRow = false;
   });
   const { replay } = useRecordedApp('countries-iso-seed', baseMongoUri!, {
-    modules: [CountriesModule],
+    modules: [AdminGuardAccountsModule, CountriesModule],
     guards: [AuthAdminGuard, RolesGuard],
     user: RECORDED_HQ_ADMIN,
     bootstrapWork: [[CountriesService.prototype, 'seedCompiledCountries']],
@@ -121,7 +122,7 @@ describeLocalMongo('countries, every ISO-3166 row (#6395)', () => {
 
 describeLocalMongo('countries, recorded responses (#6395)', () => {
   const { replay } = useRecordedApp('countries', baseMongoUri!, {
-    modules: [CountriesModule],
+    modules: [AdminGuardAccountsModule, CountriesModule],
     guards: [AuthAdminGuard, RolesGuard],
     user: RECORDED_HQ_ADMIN,
     bootstrapWork: [[CountriesService.prototype, 'seedCompiledCountries']],

@@ -403,10 +403,13 @@ describeLocalMongo(
     });
 
     beforeAll(async () => {
-      connection = await mongoose.createConnection(
-        localMongoDatabaseUri(baseMongoUri!, database),
-        { autoIndex: false, autoCreate: false, monitorCommands: true },
-      );
+      connection = await mongoose
+        .createConnection(localMongoDatabaseUri(baseMongoUri!, database), {
+          autoIndex: false,
+          autoCreate: false,
+          monitorCommands: true,
+        })
+        .asPromise();
       quests = connection.model(Quest.name, QuestSchema);
       users = connection.model(User.name, UserSchema);
       connection.model(Membership.name, MembershipSchema);
@@ -437,12 +440,10 @@ describeLocalMongo(
         connection.model(Brand.name).createCollection(),
         connection.model(Offer.name).createCollection(),
       ]);
-      // Memberships keep no indexes: `uniq_membership_user_id` would refuse
-      // steps 05 and 35, which seed several rows for one member so that the
-      // audience and GoGoPass reads must pick one by their filters.
       await Promise.all([
         quests.createIndexes(),
         users.createIndexes(),
+        connection.model(Membership.name).createIndexes(),
         connection.model(Point.name).createIndexes(),
         ingestions.createIndexes(),
         progress.createIndexes(),
@@ -869,7 +870,10 @@ describeLocalMongo(
           const hidden = await controller.getCustomerProgress({
             user: { sub: BUYER.toHexString() },
           } as never);
-          return { eligible, hidden };
+          const hiddenExpired = await controller.getCustomerProgress({
+            user: { sub: FOURTH.toHexString() },
+          } as never);
+          return { eligible, hidden, hiddenExpired };
         },
         async () => {
           await quests.collection.insertOne(
@@ -892,7 +896,7 @@ describeLocalMongo(
             },
             {
               _id: oid(31),
-              user_id: MEMBER,
+              user_id: BUYER,
               tier_id: oid(88),
               status: 'active',
               start_date: WINDOW_START,
@@ -910,12 +914,12 @@ describeLocalMongo(
             },
             {
               _id: oid(33),
-              user_id: MEMBER,
-              tier_id: oid(87),
-              status: 'paused',
-              start_date: WINDOW_START,
-              end_date: new Date('2026-07-01T00:00:00.000Z'),
-              tier_assignment_started_at: WINDOW_START,
+              user_id: FOURTH,
+              tier_id: TIER,
+              status: 'expired',
+              start_date: new Date('2026-06-01T00:00:00.000Z'),
+              end_date: WINDOW_START,
+              tier_assignment_started_at: new Date('2026-06-01T00:00:00.000Z'),
             },
           ]);
         },
@@ -2261,6 +2265,7 @@ describeLocalMongo(
           REVENUE_CAT.productIds = ['gogopass_monthly'];
           await user(MEMBER, 'firebase-pass-member');
           await user(DECOY, 'firebase-pass-decoy');
+          await user(BUYER, 'firebase-pass-admin-member');
           await quests.collection.insertOne(
             questRow(PARTNER_QUEST, {
               reward_caps: {
@@ -2288,7 +2293,7 @@ describeLocalMongo(
             },
             {
               _id: oid(141),
-              user_id: MEMBER,
+              user_id: BUYER,
               tier_id: TIER,
               source: 'admin',
               status: 'active',

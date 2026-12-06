@@ -27,6 +27,7 @@ jest.mock('./firebase-admin.provider', () => ({
 }));
 
 import { AuthService } from './auth.service';
+import { MongoSiweNonceAdapter } from './siwe-nonce.mongo.adapter';
 
 type Row = Record<string, unknown>;
 
@@ -319,8 +320,7 @@ function makeHarness() {
       findMergeLink: jest.fn(async (id: unknown) => ({ _id: id })),
     } as never,
     { sign: jest.fn(() => 'signed.token') } as never,
-    unused,
-    nonceModel as never,
+    new MongoSiweNonceAdapter(nonceModel as never),
     unused,
     unused,
     {

@@ -39,12 +39,15 @@ import {
   SupportThreadSchema,
 } from './schemas/support-thread.schema';
 import { MongoSupportInboxListAdapter } from './support-inbox-list.mongo.adapter';
+import { MongoSupportInboxMemberRecordsAdapter } from './support-inbox-member-records.mongo.adapter';
 import { MongoSupportInboxNotesAdapter } from './support-inbox-notes.mongo.adapter';
 import { SupportInboxNotesService } from './support-inbox-notes.service';
 import { MongoSupportInboxSendAdapter } from './support-inbox-send.mongo.adapter';
+import { MongoSupportInboxStoreAdapter } from './support-inbox-store.mongo.adapter';
 import { MongoSupportInboxThreadAdapter } from './support-inbox-thread.mongo.adapter';
 import { SupportInboxService } from './support-inbox.service';
 import { MongoSupportLineAutoAckAdapter } from './support-line-auto-ack.mongo.adapter';
+import { MongoSupportInboxMemberAdapter } from './support-inbox-member.mongo.adapter';
 
 /**
  * A staff reply's claim takes a retry key from randomUUID. A spy installed
@@ -1899,18 +1902,20 @@ describeLocalMongo(
               pick('notes') as never,
               replies as never,
             ),
-            users,
+            new MongoSupportInboxMemberAdapter(users),
           );
       return new SupportInboxService(
-        threads,
-        messages,
-        users,
-        pick('conversions') as never,
-        pick('missionOrders') as never,
+        new MongoSupportInboxMemberAdapter(users),
+        new MongoSupportInboxMemberRecordsAdapter(
+          pick('missionOrders') as never,
+          undefined as never,
+          pick('conversions') as never,
+        ),
         new MongoSupportLineAutoAckAdapter(threads, messages, users),
         new MongoSupportInboxListAdapter(threads, users),
         new MongoSupportInboxThreadAdapter(threads, messages, users),
         new MongoSupportInboxSendAdapter(threads, messages),
+        new MongoSupportInboxStoreAdapter(threads, messages),
         undefined,
         notesService,
       );

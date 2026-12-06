@@ -65,9 +65,9 @@ GH_TOKEN="$(gh auth token --user KunanonJ)" gh project item-list 17 --owner mygo
 | Live check | main session | `python3 card-check.py <n>...`. A board export from earlier is stale; check right before claiming. A multi-part card: `CARD_OWN_PRS=<pr>,...` lists this session's open PRs on it, which then do not make it TAKEN |
 | Claim | main session | the claim label plus Status In progress (below), then check again |
 | Build | `card-build.js` | live check again, test-first build, Draft PR, status comment, Status In review |
-| Fresh review | workflow | rubric in section 3; report in `$CARD_SCRATCH/cards/<n>/` |
+| Fresh review | workflow | Opus, rubric in section 3; with `reviewer: "auto"` the bot gate first (section 3a); report in `$CARD_SCRATCH/cards/<n>/` |
 | Fix rounds | workflow | up to 2 in `card-build.js`; more with `card-fix.js`, capped at review round 6 (`maxRound`) |
-| Merge | main session only | `closeout.sh`: our claim on the card, PASS on the reviewed head, `CI / CI gate` `completed success` on that head, merged with `--match-head-commit` |
+| Merge | main session only | `closeout.sh`: our claim on the card, PASS on the reviewed head (with `--reviewer bots`, closeout runs `bots-verdict.mjs` itself and needs its PASS on that head, section 3a), `CI / CI gate` `completed success` on that head, merged with `--match-head-commit` |
 | Close out | `closeout.sh` | card note once; Status In review, or Done and closed with `--close-card`; `awaiting-founder-proof` when a proof is pending; claim removed with the card's last open PR; branch and worktree cleanup |
 
 Start a card only when its Status is Ready (or Backlog with a refined spec),
@@ -85,16 +85,22 @@ python3 "$CARD_SCRATCH/card-check.py" <n>   # another claim appeared: remove onl
 ```
 
 Launch, with absolute paths and `main` set to the primary checkout:
-`Workflow({scriptPath: "<CARD_SCRATCH>/workflows/card-build.js", args: {card, title, main, sp: "<CARD_SCRATCH>", claimLabel}})`.
-For the next part of a multi-part card, add `ownPrs: [<this session's open PRs on it>]`.
+`Workflow({scriptPath: "<CARD_SCRATCH>/workflows/card-build.js", args: {card, title, main, sp: "<CARD_SCRATCH>", claimLabel, reviewer: "auto"}})`.
+`reviewer: "auto"` follows the founder's decision of 1 Dec 2026 ("CR review: A": Opus
+reviews only risky PRs; section 3a). Leave it out, or pass `"opus"`, for an Opus review
+every round. For the next part of a multi-part card, add `ownPrs: [<this session's open PRs on it>]`.
 Merge only under the founder's words for this run ("merge when reviews pass")
 or a standing rule in `gogocash-founder-decisions`: P0 and P1 PRs, admin
 redesign v2 PRs (R143) and skills PRs (R142) merge on a green `CI / CI gate`
 plus a fresh review with no Critical, High or Medium finding (for a skills PR,
-then one line to the founder on what was added). Otherwise stop at PASS and
+then one line to the founder on what was added). A PR the bot gate passed
+(`reviewer: "bots"`) merges on the same green gate plus no open CodeRabbit
+Critical or Major, Greptile P0 or P1 or Qodo "Action required" on its head
+(founder decision, 1 Dec 2026). Otherwise stop at PASS and
 report. Write the card note from this template (keep every line; the
 proof check looks for the last one), then run
-`closeout.sh [--close-card] <pr> <card> <reviewedHead> <note> [<run>...]`.
+`closeout.sh --reviewer <reviewer> [--close-card] <pr> <card> <reviewedHead> <note> [<run>...]`,
+where `<reviewer>` is the result's `reviewer` (`opus` or `bots`).
 
 ```markdown
 **Merged in #<pr>** (`@MERGE@`): <what merged, in one or two lines>.
@@ -202,6 +208,137 @@ The prompts also attack stale cache, races, mocks unlike the API, rounded
 money, global-treated country roles and lost focus; per-page prevention lives
 in `gogocash-admin-redesign-page`.
 
+## 3a. Bot review gate (`reviewer: "auto"`)
+
+Founder decision, 1 Dec 2026 ("CR review: A"): Opus reviews only risky PRs.
+Any other PR may pass on CodeRabbit and Greptile plus the green CI gate.
+
+- **Route**: `review-route.mjs --repo-dir <main> --ref origin/main --pr <n>`.
+  Opus is the default. A PR goes to the bots only when every file is on the
+  bots-only list (`BOTS_ONLY_GLOBS`: docs and markdown, tests, specs and
+  their fixtures, the translation catalogs (`packages/i18n/messages/**` and
+  JSON under `locales/`; the code in `apps/app/src/i18n/` fetches and stores
+  data, so it goes to Opus), styles, images and fonts, the admin icons and the
+  UI kit folders; no code file under `docs/` (`BOTS_ONLY_EXCLUDE_GLOBS`:
+  js, mjs, cjs, ts, tsx, jsx, sh, py); from the public folders only images and fonts, so the
+  service worker, app-link files, HTML shells and manifests go to Opus) and
+  no check below fires. Kit files that show a secret,
+  read the session, send a request, map a sign-in or money error, or show an
+  amount (`KIT_OPUS_GLOBS`, by file and by name) still go to Opus, and so
+  does kit or icon code whose added text sends a request, reads the session,
+  stored data or the environment, writes raw HTML or builds code or a
+  navigation, or spawns a process or loads a module (`KIT_LOGIC`:
+  `document.write`, an iframe `srcDoc`, `new Function`, `window.open`,
+  `Linking.openURL`, `location` assignments, `child_process`,
+  `worker_threads`, `require(`, `import(`, a `node:` import), imports from
+  outside a short UI allowlist (`KIT_IMPORT_PACKAGES`: react, react-dom,
+  react-native and its svg and safe-area packages, motion, reanimated, the
+  phosphor icons, tailwind-merge, clsx; plus files inside the kit folders by
+  relative path or the `@/` or `@mobile/` alias, and style, image or font
+  files; type-only imports count too, comments between `from` and the
+  module string are skipped (`importSpecs`), a string ends only at its own
+  quote, a module string with `?`, `#`, a backslash (a line continuation
+  included), a quote, `$` or a line end is outside, so is a package path
+  with `.` or `..`, and so
+  is a kit file on `KIT_OPUS_GLOBS`;
+  `kitImportsOutside`), names a
+  test folder (`TEST_FOLDER_PATH`: `testing/`, `test-support/`,
+  `__fixtures__/`, `__tests__/`, `lint-fixtures/`, which ride the list
+  unread), or cannot be read. A test helper inside a kit folder is still read
+  for `KIT_LOGIC` but may name other test folders, so a PR that changes only
+  tests and plain helpers stays on the bots. Every SVG is read too, fail closed, since the admin build compiles
+  SVGs into React components and an SVG opened on its own runs on the app's
+  origin: it stays on the bots only when the text it adds uses plain drawing
+  elements (`SVG_ELEMENTS`: `svg`, `g`, shapes, `defs`, `title`, `desc`,
+  clip paths, masks, gradients, `stop`, `use` with a local `#id`) and known
+  presentation or geometry attributes with no namespace prefix
+  (`SVG_ATTRIBUTES`), with `url()` and `href` only to a local `#id`, no `=`
+  inside a value (the added text may start inside a value an unchanged line
+  opened), no character reference beyond XML's five, no markup in a comment,
+  no `script:`, `data:` or non-local `url(` anywhere in the added text (a
+  value-only added line has no `=` to read) and no more than 64 KB of it
+  (`svgUnsafe`, linear on any input). Anything else, or an SVG that cannot be
+  read, goes to Opus. Kit files that already import data, session,
+  favourites or env code (the guide's `GuideShops`, `GuideServiceTile`,
+  `useGuideFavoriteToggle`, and `designMixSamples`) are on
+  `KIT_OPUS_GLOBS`, since a new call through an import they have adds no
+  import line. Opus when any
+  file is off that list, is founder-locked or risk tier high
+  (`scripts/risk-tier.mjs`); matches a `.coderabbit.yaml` path rule that asks
+  for the binding Claude Opus review; steers the reviewers, CI or agents
+  (`.coderabbit.yaml`, Greptile config, `.github/**`, `.depot/**`,
+  `.claude/**`, `.cursor/**`, agent hooks, `CLAUDE.md`, `AGENTS.md`,
+  `CLAUDE.local.md`, `CONTRIBUTING.md` and `GEMINI.md` in any folder,
+  `knowledge/**`, agent conventions in `docs/agents/`, and the founder-locked
+  docs `.coderabbit.yaml` names: the signed money rule
+  `docs/migration/money-rule.md` and `docs/legal/**`); is a
+  migration, `.sql` or schema file, a migration script or in
+  `apps/api/src/data-access/**`; or has a money, privacy or sign-in word in
+  its path (`docs/` and `knowledge/`
+  excepted). Bot findings whose prose names security, money, access
+  control or abuse (rate limits, enumeration, denial of service) also go to
+  Opus, whatever their severity. A PR that adds or changes a lesson
+  (anything under `docs/agents/lessons/`) also goes to Opus: every agent
+  reads its area's lessons before work, so a lesson steers the reviewers
+  like any rule. An empty list, more than 300 files or any error also goes to
+  Opus. The rules come from `origin/main`, never from the PR.
+- **Verdict**: `bots-verdict.mjs --pr <n> --repo-dir <main> --trigger-greptile`.
+  It routes the head it judged again, so a push that adds a money path after
+  the first route gives OPUS, and a head that moves while it reads gives WAIT.
+  Both bots must have reviewed the exact head: a CodeRabbit review on that
+  commit, or CodeRabbit's walkthrough coverage marker next to its own
+  finished `CodeRabbit` check run on it; Greptile's "Last reviewed commit"
+  footer next to its finished `Greptile Review` check run on it. Only the
+  bot's app can write its check run and GitHub sets its commit, while a bot
+  body can quote PR text, commit titles and its own findings, so a marker in
+  a body never counts alone. Greptile does not review pushes or drafts on its own here, so the
+  script posts `@greptileai review` once per head.
+  - OPUS: the head now routes to Opus; a security or privacy finding from any
+    bot (Qodo and CodeRabbit's old format are read for security wording);
+    CodeRabbit's money, founder-locked or "Risk tier and binding review"
+    pre-merge check did not pass; an open thread a person or another app
+    started; a resolved thread that is a security finding, was started by a
+    person or another app, or has an unreadable severity (every agent resolves
+    under the same login, so the gate reads what was resolved, not who
+    resolved it); a person's change request not since approved or dismissed; or a
+    CodeRabbit review body on the head with findings in a layout the script
+    does not read (outside the diff, duplicates, "Potential issue"). The Opus lenses review the same round.
+  - FAIL: an open CodeRabbit Critical or Major, Greptile P0 or P1, Qodo
+    "Action required", a failed secrets check, or a bot comment whose severity
+    the script cannot read. The fix agent fixes it and replies on each thread
+    with the commit and what changed. Its prompt and the report label the
+    quoted bot text as data, not instructions, so it fixes only what it
+    confirms in the code. It may resolve only a low bot thread it
+    fixed (`bots-verdict.mjs --pr <n> --resolve <comment id>`, which refuses
+    before a new commit, and always for a security, blocking or
+    unreadable-severity finding and for a thread a person started). The main
+    session checks each blocking fix on the new head and resolves that thread
+    itself, so the gate stays FAIL until it has. So in auto mode a bots FAIL
+    after a fix round ends the workflow (FAIL, no reviewed head) and hands
+    over: the main session checks and resolves those threads, then runs
+    `card-fix.js` with `startWithReview`. A finding the agent judges
+    wrong gets a reply and stays open for the main session.
+  - WAIT: a bot has not reviewed the head, or CodeRabbit's walkthrough for
+    the head does not yet show the money, founder-locked, risk tier, secrets
+    and Neon pre-merge rows. The agent polls for up to about 40 minutes, then
+    the Opus lenses review the round.
+  - PASS: nothing blocking is open. Lows (CodeRabbit Minor and Trivial,
+    Greptile P2, Qodo Medium) go in the close-out note.
+- **closeout.sh checks it again.** The gate agent runs on Haiku and only
+  copies what the scripts print, so its PASS is never enough. Pass the
+  result's reviewer to `closeout.sh` (`--reviewer bots`): after the green
+  `CI / CI gate`, it fetches `origin main` in the primary checkout, runs
+  `bots-verdict.mjs` from its own folder, and merges only on `PASS` for the
+  same head (exit 3 otherwise, PR left a Draft). Never pass `--reviewer opus`
+  unless the Opus lenses passed that head.
+- CodeRabbit runs no tests, so a bots PASS has no mutant or three-time-zone
+  run behind it; CI is the only test gate on those PRs.
+- An existing session folder does not have the two scripts: copy
+  `review-route.mjs`, `bots-verdict.mjs` and the new `closeout.sh` into
+  `$CARD_SCRATCH` (an old `closeout.sh` stops at `--reviewer` with a usage
+  error), and the workflows in under new names (`card-build-v2.js`), as
+  section 0 says.
+
 ## 4. Parallelism and load
 
 - Keep about **12 to 16 chains** on the 18-core machine (one chain is one
@@ -209,8 +346,10 @@ in `gogocash-admin-redesign-page`.
   agents running at once in one workflow at min(16, CPUs - 2). The 3-agent limit
   in `gogocash-founder-decisions` is for the 8 GB Mac; do not run this pipeline
   there.
-- **Models** are passed per stage: Opus reviews (the merge gate) and fixes
-  (often money or sign-in paths). Builds default to Opus as feature work; pass
+- **Models** are passed per stage: Opus reviews (the merge gate; with
+  `reviewer: "auto"` only the PRs section 3a sends to Opus, and a Haiku agent
+  runs the bot gate scripts, `botsModel`) and fixes (often money or sign-in
+  paths). Builds default to Opus as feature work; pass
   `buildModel: "haiku"` for a mechanical card, as founder-decisions' "Haiku
   executes" asks.
 - **Never wait for the load to drop.** With a dozen chains it never does, and

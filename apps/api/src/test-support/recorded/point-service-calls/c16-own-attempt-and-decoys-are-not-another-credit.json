@@ -1,0 +1,56 @@
+{
+  "call": {
+    "method": "hasOtherPurchaseCredit",
+    "args": [
+      "64030b000000000000000001",
+      9401,
+      "payout-own-9401"
+    ]
+  },
+  "output": {
+    "outcome": "returned",
+    "value": false
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "user_id": {
+            "$oid": "64030b000000000000000001"
+          },
+          "type": "add",
+          "action": {
+            "$in": [
+              "purchase",
+              "purchase_balance_only"
+            ]
+          },
+          "conversion_id": {
+            "$in": [
+              9401,
+              "9401",
+              9401
+            ]
+          },
+          "idempotency_key": {
+            "$ne": "payout-own-9401"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        },
+        "inTransaction": false
+      }
+    ],
+    "points": [],
+    "users": [],
+    "admin_activity_events": [],
+    "AnalyticsService.capture": [],
+    "QuestProvisionalScoreService.refreshPointDerivedProjection": [],
+    "errors": []
+  }
+}

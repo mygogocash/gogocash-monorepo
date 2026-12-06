@@ -1,0 +1,126 @@
+{
+  "file": "quest-provisional-score/quest-provisional-score.operator.port.contract.ts",
+  "wrappers": [],
+  "sites": [
+    {
+      "kind": "opening",
+      "file": "quest-provisional-score/quest-provisional-score.operator.port.contract.ts",
+      "enclosing": "describeOperatorEvidenceContract",
+      "via": "store.transaction",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "port.insertLegacyCanarySeed"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "opening",
+      "file": "quest-provisional-score/quest-provisional-score.operator.port.contract.ts",
+      "enclosing": "describeOperatorEvidenceContract",
+      "via": "store.transaction",
+      "ordinal": 2,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "expect",
+        "port.insertLegacyCanarySeed",
+        "port.readScoreStateActivity",
+        "port.readScoreStateSourceHashes"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "opening",
+      "file": "quest-provisional-score/quest-provisional-score.operator.port.contract.ts",
+      "enclosing": "describeOperatorEvidenceContract",
+      "via": "store.transaction",
+      "ordinal": 3,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "port.insertLegacyCanarySeed"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "opening",
+      "file": "quest-provisional-score/quest-provisional-score.operator.port.contract.ts",
+      "enclosing": "describeOperatorEvidenceContract",
+      "via": "store.transaction",
+      "ordinal": 4,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "port.insertLegacyCanarySeed"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "opening",
+      "file": "quest-provisional-score/quest-provisional-score.operator.port.contract.ts",
+      "enclosing": "describeOperatorEvidenceContract",
+      "via": "store.transaction",
+      "ordinal": 5,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "port.insertLegacyCanarySeed"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "opening",
+      "file": "quest-provisional-score/quest-provisional-score.operator.port.contract.ts",
+      "enclosing": "describeOperatorEvidenceContract",
+      "via": "store.transaction",
+      "ordinal": 6,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "port.insertLegacyCanarySeed"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "opening",
+      "file": "quest-provisional-score/quest-provisional-score.operator.port.contract.ts",
+      "enclosing": "describeOperatorEvidenceContract",
+      "via": "store.transaction",
+      "ordinal": 7,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "port.insertLegacyCanarySeed"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "opening",
+      "file": "quest-provisional-score/quest-provisional-score.operator.port.contract.ts",
+      "enclosing": "describeOperatorEvidenceContract",
+      "via": "store.transaction",
+      "ordinal": 8,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "port.insertLegacyCanarySeed"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "opening",
+      "file": "quest-provisional-score/quest-provisional-score.operator.port.contract.ts",
+      "enclosing": "describeOperatorEvidenceContract",
+      "via": "store.transaction",
+      "ordinal": 9,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "broken.insertLegacyCanarySeed"
+      ],
+      "unresolved": true
+    }
+  ]
+}

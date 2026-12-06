@@ -4,6 +4,7 @@ import mongoose, { Types, type Connection } from 'mongoose';
 
 import { ADMIN_AGENT_HEADER } from '@gogocash/contracts';
 
+import { ADMIN_ACTIVITY_PORT_PROVIDER } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -248,6 +249,7 @@ type Step = {
     // #6402 Part 6: the detail's reads go through their port.
     WITHDRAWAL_DETAIL_PORT_PROVIDER,
     AdminActivityService,
+    ADMIN_ACTIVITY_PORT_PROVIDER,
     RolesGuard,
   ],
 })

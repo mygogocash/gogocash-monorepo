@@ -1,0 +1,54 @@
+{
+  "call": {
+    "method": "getQuestReferralEarnings",
+    "questId": "000000000000000000000001",
+    "access": "hq",
+    "switch": "true",
+    "startLine": "provider rejects"
+  },
+  "output": {
+    "threw": {
+      "name": "Error",
+      "code": null,
+      "codeName": null,
+      "message": "start line store down"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "000000000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "000000000000000000000028"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "countries_iso": 1,
+          "countries": 1
+        }
+      }
+    ],
+    "rows": {},
+    "startLineReads": 1
+  }
+}

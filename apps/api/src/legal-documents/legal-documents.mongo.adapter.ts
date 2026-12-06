@@ -1,6 +1,6 @@
 import { Injectable, type Provider } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import type { Model } from 'mongoose';
+import { Types, type Model } from 'mongoose';
 
 import {
   duplicateIn,
@@ -8,6 +8,7 @@ import {
   mongoSessionOf,
 } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
+import { User } from 'src/user/schemas/user.schema';
 
 import { PUBLIC_STATUSES } from './legal-availability-readiness';
 import { LEGAL_MARKET_VARIANT_SLUG_PATTERN } from './legal-locales';
@@ -19,13 +20,18 @@ import {
   type LegalDraftPatch,
   type LegalPublishPatch,
   type LegalRevisionInsert,
+  type MemberTermsAcceptance,
+  type TermsAcceptanceInsert,
+  type TermsDecisionInsert,
 } from './legal-documents.port';
 import { LegalDocument } from './schemas/legal-document.schema';
 import { LegalDocumentRevision } from './schemas/legal-document-revision.schema';
+import { TermsAcceptance } from './schemas/terms-acceptance.schema';
+import { TermsDecision } from './schemas/terms-decision.schema';
 
 /**
- * `LegalDocumentsPort` on MongoDB (#6396 Part 7). The queries are the ones
- * `LegalDocumentService` sent before the move.
+ * `LegalDocumentsPort` on MongoDB (#6396 Parts 7 and 8). The queries are the
+ * ones `LegalDocumentService` sent before the move.
  */
 @Injectable()
 export class MongoLegalDocumentsAdapter extends LegalDocumentsPort {
@@ -34,6 +40,12 @@ export class MongoLegalDocumentsAdapter extends LegalDocumentsPort {
     private readonly documents: Model<LegalDocument>,
     @InjectModel(LegalDocumentRevision.name)
     private readonly revisions: Model<LegalDocumentRevision>,
+    @InjectModel(User.name)
+    private readonly users: Model<User>,
+    @InjectModel(TermsAcceptance.name)
+    private readonly acceptances: Model<TermsAcceptance>,
+    @InjectModel(TermsDecision.name)
+    private readonly decisions: Model<TermsDecision>,
   ) {
     super();
   }
@@ -75,6 +87,26 @@ export class MongoLegalDocumentsAdapter extends LegalDocumentsPort {
       .findOne({ slug, publication_status: { $in: PUBLIC_STATUSES } })
       .sort({ effective_at: -1, _id: -1 })
       .lean() as any;
+  }
+
+  async findCurrentPublicRevision(
+    slug: string,
+    now: Date,
+  ): Promise<Record<string, unknown> | null> {
+    return this.revisions
+      .findOne({
+        slug,
+        publication_status: { $in: PUBLIC_STATUSES },
+        effective_at: { $lte: now },
+      })
+      .sort({ effective_at: -1, _id: -1 })
+      .lean() as any;
+  }
+
+  async findActiveDefinition(
+    slug: string,
+  ): Promise<Record<string, unknown> | null> {
+    return this.documents.findOne({ slug, archived_at: null }).lean() as any;
   }
 
   async insertDefinition(
@@ -248,6 +280,79 @@ export class MongoLegalDocumentsAdapter extends LegalDocumentsPort {
       .select('version content_sha256 effective_at')
       .sort({ effective_at: -1, _id: -1 })
       .lean() as any;
+  }
+
+  async markMemberTermsAccepted(
+    userId: string,
+    accepted: MemberTermsAcceptance,
+    tx: TransactionToken,
+  ): Promise<boolean> {
+    const user = await this.users.findByIdAndUpdate(
+      userId,
+      {
+        $set: {
+          terms_version_accepted: accepted.version,
+          terms_content_sha256_accepted: accepted.content_sha256,
+          terms_accepted_at: accepted.accepted_at,
+        },
+      },
+      {
+        returnDocument: 'after',
+        session: mongoSessionOf(tx),
+        runValidators: true,
+      },
+    );
+    return Boolean(user);
+  }
+
+  async recordTermsAcceptance(
+    acceptance: TermsAcceptanceInsert,
+    tx: TransactionToken,
+  ): Promise<void> {
+    try {
+      await this.acceptances.updateOne(
+        {
+          user_id: new Types.ObjectId(acceptance.user_id),
+          version: acceptance.version,
+          content_sha256: acceptance.content_sha256,
+        },
+        {
+          $setOnInsert: {
+            accepted_at: acceptance.accepted_at,
+            source: acceptance.source,
+          },
+        },
+        { upsert: true, session: mongoSessionOf(tx) },
+      );
+    } catch (error) {
+      if (isMongoDuplicateKey(error)) throw duplicateIn(tx, error);
+      throw error;
+    }
+  }
+
+  async appendTermsDecision(
+    decision: TermsDecisionInsert,
+    tx: TransactionToken | null,
+  ): Promise<void> {
+    const row = {
+      user_id: new Types.ObjectId(decision.user_id),
+      version: decision.version,
+      content_sha256: decision.content_sha256,
+      decision: decision.decision,
+      decided_at: decision.decided_at,
+      source: decision.source,
+    };
+    // A decline appends outside any transaction, with no options, as before.
+    if (tx === null) {
+      await this.decisions.create([row]);
+      return;
+    }
+    try {
+      await this.decisions.create([row], { session: mongoSessionOf(tx) });
+    } catch (error) {
+      if (isMongoDuplicateKey(error)) throw duplicateIn(tx, error);
+      throw error;
+    }
   }
 }
 

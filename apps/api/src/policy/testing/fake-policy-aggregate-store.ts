@@ -11,12 +11,17 @@ import {
   PolicyAggregatePort,
   type PolicyAggregateAttemptClaim,
   type PolicyAggregateAttemptFence,
+  type PolicyAggregateCategoryEdit,
   type PolicyAggregateCommandRow,
+  type PolicyAggregateCommandUpload,
   type PolicyAggregateCompensationClaim,
   type PolicyAggregateCompensationRenewal,
   type PolicyAggregateLegacyCategoryName,
+  type PolicyAggregateNewCategory,
   type PolicyAggregateNewCommand,
+  type PolicyAggregatePolicyChange,
   type PolicyAggregateStoredRow,
+  type PolicyAggregateUploadPlan,
 } from '../policy-aggregate.port';
 import type { PolicyTransactionCapability } from '../policy-transaction-capability';
 
@@ -566,6 +571,253 @@ export class FakePolicyAggregateStore extends PolicyAggregatePort {
         if (has(stored, 'name')) projected.name = stored.name;
         return storedRow(projected) as PolicyAggregateLegacyCategoryName;
       });
+  }
+
+  async ownedCommand(
+    fence: PolicyAggregateAttemptFence,
+    upload: PolicyAggregateCommandUpload | null,
+    tx: TransactionToken,
+  ): Promise<PolicyAggregateCommandRow | null> {
+    const row = this.read(tx).commands.find(
+      (stored) =>
+        matchesFence(stored, fence) &&
+        stored.status === 'processing' &&
+        (upload
+          ? stored.upload_state === 'confirmed' &&
+            sameValue(
+              (stored.planned_asset as Row | undefined)?.object_key,
+              upload.object_key,
+            )
+          : carriesNoMedia(stored)),
+    );
+    return row ? commandRow(row) : null;
+  }
+
+  async activeCategoryInRun(
+    categoryId: string,
+    tx: TransactionToken,
+  ): Promise<PolicyAggregateStoredRow | null> {
+    const id = new Types.ObjectId(categoryId);
+    const row = this.read(tx).categories.find(
+      (stored) => sameValue(stored._id, id) && isActiveCategory(stored),
+    );
+    return row ? storedRow(row) : null;
+  }
+
+  async categoryPolicyInRun(
+    categoryId: string,
+    tx: TransactionToken,
+  ): Promise<PolicyAggregateStoredRow | null> {
+    const id = new Types.ObjectId(categoryId);
+    const row = this.read(tx).policies.find((stored) =>
+      sameValue(stored.category_id, id),
+    );
+    return row ? storedRow(row) : null;
+  }
+
+  async createCategory(
+    category: PolicyAggregateNewCategory,
+    tx: TransactionToken,
+  ): Promise<PolicyAggregateStoredRow> {
+    this.read(tx);
+    const now = this.now();
+    const row: Row = {
+      _id: new Types.ObjectId(category.category_id),
+      name: category.name,
+      name_normalized: category.name_normalized,
+      icon_key: category.icon_key,
+      lifecycle_status: 'active',
+      revision: 1,
+      ...(category.banner
+        ? {
+            banner: category.banner.url,
+            banner_asset: clone(category.banner.asset),
+          }
+        : {}),
+      createdAt: now,
+      updatedAt: now,
+      __v: 0,
+    };
+    this.write(tx, (state) => {
+      this.checkKeys(state, 'categories', row, -1);
+      state.categories.push(clone(row));
+    });
+    return storedRow(row);
+  }
+
+  async editCategory(
+    categoryId: string,
+    edit: PolicyAggregateCategoryEdit,
+    tx: TransactionToken,
+  ): Promise<PolicyAggregateStoredRow | null> {
+    this.read(tx);
+    const id = new Types.ObjectId(categoryId);
+    const now = this.now();
+    const after = this.write(tx, (state) => {
+      const index = state.categories.findIndex(
+        (stored) => sameValue(stored._id, id) && isActiveCategory(stored),
+      );
+      if (index === -1) return null;
+      const next = clone(state.categories[index]);
+      setFields(next, {
+        name: edit.name,
+        name_normalized: edit.name_normalized,
+        icon_key: edit.icon_key,
+        lifecycle_status: 'active',
+        ...(edit.banner
+          ? { banner: edit.banner.url, banner_asset: edit.banner.asset }
+          : {}),
+      });
+      next.revision = Number(next.revision ?? 0) + 1;
+      next.updatedAt = now;
+      this.checkKeys(state, 'categories', next, index);
+      state.categories[index] = next;
+      return next;
+    });
+    return after ? storedRow(after) : null;
+  }
+
+  async savePolicy(
+    categoryId: string,
+    change: PolicyAggregatePolicyChange,
+    tx: TransactionToken,
+  ): Promise<PolicyAggregateStoredRow> {
+    this.read(tx);
+    const id = new Types.ObjectId(categoryId);
+    const rowId = new Types.ObjectId();
+    const now = this.now();
+    const after = this.write(tx, (state) => {
+      const index = state.policies.findIndex((stored) =>
+        sameValue(stored.category_id, id),
+      );
+      const next: Row =
+        index === -1
+          ? {
+              _id: rowId,
+              category_id: id,
+              createdAt: now,
+              __v: 0,
+            }
+          : clone(state.policies[index]);
+      setFields(next, change.$set);
+      unsetFields(next, Object.keys(change.$unset ?? {}));
+      next.updatedAt = now;
+      if (index === -1) state.policies.push(next);
+      else state.policies[index] = next;
+      return next;
+    });
+    return storedRow(after);
+  }
+
+  async saveSource(
+    categoryId: string,
+    sourceKey: string,
+    requestKey: string,
+    tx: TransactionToken,
+  ): Promise<void> {
+    this.read(tx);
+    const id = new Types.ObjectId(categoryId);
+    const rowId = new Types.ObjectId();
+    const now = this.now();
+    this.write(tx, (state) => {
+      const index = state.sources.findIndex(
+        (stored) =>
+          sameValue(stored.category_id, id) &&
+          sameValue(stored.source, 'policy-admin') &&
+          sameValue(stored.source_key, sourceKey),
+      );
+      const next: Row =
+        index === -1
+          ? {
+              _id: rowId,
+              category_id: id,
+              source: 'policy-admin',
+              source_key: sourceKey,
+              tombstoned: false,
+              revision: 1,
+              createdAt: now,
+              __v: 0,
+            }
+          : clone(state.sources[index]);
+      setFields(next, { request_key: requestKey, active: true });
+      next.updatedAt = now;
+      this.checkKeys(state, 'sources', next, index);
+      if (index === -1) state.sources.push(next);
+      else state.sources[index] = next;
+    });
+  }
+
+  async commitCommand(
+    fence: PolicyAggregateAttemptFence,
+    upload: PolicyAggregateCommandUpload | null,
+    response: Record<string, unknown>,
+    tx: TransactionToken,
+  ): Promise<PolicyAggregateCommandRow | null> {
+    return this.updateCommand(
+      tx,
+      (row) =>
+        matchesFence(row, fence) &&
+        row.status === 'processing' &&
+        (!upload ||
+          (row.upload_state === 'confirmed' &&
+            sameValue(
+              (row.planned_asset as Row | undefined)?.object_key,
+              upload.object_key,
+            ))),
+      (row) => {
+        setFields(row, { status: 'committed', response });
+        unsetFields(row, [
+          'lease_expires_at',
+          'compensation_token',
+          'compensation_claimed_at',
+          'last_error',
+        ]);
+      },
+    );
+  }
+
+  async planUpload(
+    fence: PolicyAggregateAttemptFence,
+    plan: PolicyAggregateUploadPlan,
+    tx: TransactionToken,
+  ): Promise<PolicyAggregateCommandRow | null> {
+    return this.updateCommand(
+      tx,
+      (row) =>
+        matchesFence(row, fence) &&
+        row.status === 'processing' &&
+        carriesNoMedia(row),
+      (row) =>
+        setFields(row, {
+          planned_asset: plan.asset,
+          upload_state: 'planned',
+          lease_expires_at: plan.lease_expires_at,
+        }),
+    );
+  }
+
+  async confirmUpload(
+    fence: PolicyAggregateAttemptFence,
+    upload: PolicyAggregateCommandUpload,
+    leaseExpiresAt: Date,
+    tx: TransactionToken,
+  ): Promise<PolicyAggregateCommandRow | null> {
+    return this.updateCommand(
+      tx,
+      (row) =>
+        matchesFence(row, fence) &&
+        row.status === 'processing' &&
+        row.upload_state === 'planned' &&
+        sameValue(
+          (row.planned_asset as Row | undefined)?.object_key,
+          upload.object_key,
+        ),
+      (row) =>
+        setFields(row, {
+          upload_state: 'confirmed',
+          lease_expires_at: leaseExpiresAt,
+        }),
+    );
   }
 
   /** `TransactionPort.run` on this store (see the class comment). */

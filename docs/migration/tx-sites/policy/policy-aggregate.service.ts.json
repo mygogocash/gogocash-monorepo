@@ -60,28 +60,28 @@
       "enclosing": "PolicyAggregateService.journalAndPut",
       "via": "withTransaction",
       "ordinal": 1,
-      "models": [
-        "commandModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
         "this.categoryIntegrity.fenceReady",
-        "this.mediaRegistry.registerCommandOwnedInSession"
+        "this.mediaRegistry.registerCommandOwnedInSession",
+        "this.sessionToken",
+        "this.store.planUpload"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
       "file": "policy/policy-aggregate.service.ts",
       "enclosing": "PolicyAggregateService.journalAndPut",
-      "via": "withIntegrityMutation",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 1,
-      "models": [
-        "commandModel"
-      ],
+      "models": [],
       "collections": [],
-      "sessionPassedTo": [],
-      "unresolved": false
+      "sessionPassedTo": [
+        "this.store.confirmUpload"
+      ],
+      "unresolved": true
     },
     {
       "kind": "opening",
@@ -89,22 +89,15 @@
       "enclosing": "PolicyAggregateService.commitAggregate",
       "via": "withTransaction",
       "ordinal": 1,
-      "models": [
-        "categoryModel",
-        "commandModel",
-        "policyModel",
-        "sourceModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.assertSourceIdentityAvailable",
         "this.categoryIntegrity.fenceReady",
-        "this.commitToken",
-        "this.findDuplicateCategory",
         "this.mediaCleanup.journalCommandOwnedAssets",
-        "this.mediaRegistry.touchAttachInSession"
+        "this.mediaRegistry.touchAttachInSession",
+        "this.sessionToken"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",

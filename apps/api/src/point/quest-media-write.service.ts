@@ -5,14 +5,16 @@ import {
   OnModuleInit,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
 import { Cron } from '@nestjs/schedule';
 import { createHash, randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import { ClientSession, Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { readMulterUploadBuffer } from 'src/common/multer-upload-buffer';
+import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
+import { mongoTokenFor } from 'src/data-access/transaction.mongo.adapter';
+import type { TransactionToken } from 'src/data-access/transaction.port';
 import { MEDIA_FOLDER } from 'src/media/media-folders.config';
 import {
   CommandOwnedStoredMediaAsset,
@@ -25,13 +27,14 @@ import {
 } from 'src/media/stored-media.util';
 
 import { QuestMediaCleanupService } from './quest-media-cleanup.service';
+import {
+  QuestMediaWritePort,
+  type QuestMediaWriteAttempt,
+  type QuestMediaWriteCommandRow as CommandRow,
+} from './quest-media-write.port';
 import { QuestBannerKey } from './quest-media.validation';
 import type { QuestEconomicCommitFence } from './quest-task.contract';
-import { Quest } from './schemas/quest.schema';
-import {
-  QuestMediaWriteCommand,
-  QuestMediaWriteCommandDocument,
-} from './schemas/quest-media-write-command.schema';
+import type { Quest } from './schemas/quest.schema';
 
 const WRITE_LEASE_MS = 2 * 60_000;
 const UPLOAD_TIMEOUT_MS = 30_000;
@@ -77,30 +80,6 @@ type PlannedUpload = {
   prepared: PreparedCommandOwnedUpload;
 };
 
-type CommandRow = {
-  request_key: string;
-  payload_hash: string;
-  quest_id: Types.ObjectId;
-  expected_revision: number;
-  expected_config_revision?: number;
-  economic_change?: boolean;
-  task_v2_economic_change?: boolean;
-  status: 'uploading' | 'committing' | 'compensating' | 'committed' | 'failed';
-  attempt_token: string;
-  attempts: number;
-  planned_assets: Array<{
-    role: QuestBannerKey;
-    folder: 'quests';
-    asset: CommandOwnedStoredMediaAsset;
-    upload_state: 'planned' | 'confirmed';
-  }>;
-  superseded_assets?: CommandOwnedStoredMediaAsset[];
-  committed_revision?: number;
-  replacement_cleanup_completed_at?: Date;
-  qa_marker?: string;
-  qa_cleanup_nonce_hash?: string;
-};
-
 function plain(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object') return {};
   const document = value as { toObject?: () => Record<string, unknown> };
@@ -139,8 +118,12 @@ function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
 
-function isDuplicateKeyError(error: unknown): boolean {
-  return (error as { code?: number } | null)?.code === 11000;
+function attemptOf(command: CommandRow): QuestMediaWriteAttempt {
+  return {
+    requestKey: command.request_key,
+    payloadHash: command.payload_hash,
+    attemptToken: command.attempt_token,
+  };
 }
 
 function validateInput(input: QuestMediaWriteInput) {
@@ -251,12 +234,9 @@ export class QuestMediaWriteService implements OnModuleInit {
   private indexSetupError?: unknown;
 
   constructor(
-    @InjectModel(QuestMediaWriteCommand.name)
-    private readonly commandModel: Model<QuestMediaWriteCommandDocument>,
-    @InjectModel(Quest.name)
-    private readonly questModel: Model<Quest>,
     private readonly media: StoredMediaService,
     private readonly cleanup: QuestMediaCleanupService,
+    private readonly writePort: QuestMediaWritePort,
   ) {}
 
   onModuleInit(): void {
@@ -270,7 +250,7 @@ export class QuestMediaWriteService implements OnModuleInit {
   private startIndexSetup(): void {
     if (this.indexSetup) return;
     this.indexSetupError = undefined;
-    this.indexSetup = this.commandModel.createIndexes().then(
+    this.indexSetup = this.writePort.ensureIndexes().then(
       () => undefined,
       (error: unknown) => {
         this.indexSetupError = error;
@@ -296,15 +276,12 @@ export class QuestMediaWriteService implements OnModuleInit {
   async execute(input: QuestMediaWriteInput): Promise<Quest> {
     validateInput(input);
     await this.ensureIndexReady();
-    const replay = (await this.commandModel
-      .findOne({ request_key: input.requestKey })
-      .read('primary')
-      .lean()) as CommandRow | null;
+    const replay = await this.writePort.commandByRequestKey(input.requestKey);
     if (replay) {
       if (replay.payload_hash !== input.payloadHash) {
         throw requestKeyReused();
       }
-      const accepted = await this.acceptedQuest(replay);
+      const accepted = await this.writePort.acceptedQuest(replay);
       if (accepted) {
         await this.markCommitted(replay, accepted);
         await this.ensureReplacementCleanup(replay);
@@ -321,10 +298,7 @@ export class QuestMediaWriteService implements OnModuleInit {
       }
     }
 
-    const currentQuest = await this.questModel
-      .findById(input.questId)
-      .read('primary')
-      .lean();
+    const currentQuest = await this.writePort.currentQuest(input.questId);
     if (currentQuest && revisionOf(currentQuest) !== input.expectedRevision) {
       throw new ConflictException(
         'This quest changed while you were editing. Reload and try again.',
@@ -336,79 +310,66 @@ export class QuestMediaWriteService implements OnModuleInit {
     const supersededAssets = this.supersededAssets(currentQuest, input.uploads);
     const attemptToken = randomUUID();
     const planned = await this.prepare(input, attemptToken);
-    let command: CommandRow;
-    try {
-      command = await this.journal(
-        input,
-        attemptToken,
-        planned,
-        supersededAssets,
-        replay,
-      );
-    } catch (error) {
-      if (!replay && isDuplicateKeyError(error)) {
-        return this.awaitConcurrentReplay(input);
-      }
-      throw error;
-    }
+    const command = await this.journal(
+      input,
+      attemptToken,
+      planned,
+      supersededAssets,
+      replay,
+    );
+    if (!command) return this.awaitConcurrentReplay(input);
 
+    const attempt = {
+      requestKey: input.requestKey,
+      payloadHash: input.payloadHash,
+      attemptToken,
+    };
     try {
       for (const item of planned) {
         await this.media.putCommandOwned(item.prepared, UPLOAD_TIMEOUT_MS);
-        const confirmed = await this.commandModel.findOneAndUpdate(
-          {
-            request_key: input.requestKey,
-            payload_hash: input.payloadHash,
-            attempt_token: attemptToken,
-            status: 'uploading',
-            planned_assets: {
-              $elemMatch: {
-                role: item.role,
-                upload_state: 'planned',
-                'asset.object_key': item.prepared.asset.object_key,
-              },
-            },
-          },
-          {
-            $set: {
-              'planned_assets.$.upload_state': 'confirmed',
-              lease_expires_at: new Date(Date.now() + WRITE_LEASE_MS),
-            },
-          },
-          { returnDocument: 'after' },
+        const confirmed = await this.writePort.confirmUpload(
+          attempt,
+          item.role,
+          item.prepared.asset.object_key,
+          new Date(Date.now() + WRITE_LEASE_MS),
         );
-        if (!confirmed) throw new Error('Quest media command fence was lost');
+        if (confirmed === 'lost') {
+          throw new Error('Quest media command fence was lost');
+        }
       }
 
-      const committing = await this.commandModel.findOneAndUpdate(
-        {
-          request_key: input.requestKey,
-          payload_hash: input.payloadHash,
-          attempt_token: attemptToken,
-          status: 'uploading',
-          'planned_assets.upload_state': { $not: { $eq: 'planned' } },
-        },
-        {
-          $set: {
-            status: 'committing',
-            lease_expires_at: new Date(Date.now() + WRITE_LEASE_MS),
-          },
-        },
-        { returnDocument: 'after' },
+      const committing = await this.writePort.beginCommit(
+        attempt,
+        new Date(Date.now() + WRITE_LEASE_MS),
       );
-      if (!committing) throw new Error('Quest media commit fence was lost');
+      if (committing === 'lost')
+        throw new Error('Quest media commit fence was lost');
 
       let saved: Quest | null;
       if (input.commitFence) {
+        // The port throws DuplicateKeyError inside the fence's transaction,
+        // which ends it with nothing committed (#6563). The fence's caller
+        // still receives the store's own duplicate, as before the move
+        // (api/2026-11-16-a-session-bridge-keeps-the-callers-raw-store-error.md).
+        // Out here it is the same stale edit as the session-less null below.
+        let storeDuplicate: unknown;
         try {
           saved = await input.commitFence((_state, session) =>
-            this.commitQuest(input, attemptToken, planned, session),
+            this.commitQuest(
+              input,
+              attemptToken,
+              planned,
+              session ? mongoTokenFor(session) : null,
+            ).catch((error: unknown) => {
+              if (!(error instanceof DuplicateKeyError)) throw error;
+              storeDuplicate = error.cause ?? error;
+              throw storeDuplicate;
+            }),
           );
         } catch (error) {
-          // commitQuest rethrows a duplicate inside the fence's transaction,
-          // which aborts it with nothing committed. Out here it is the same
-          // stale edit as the session-less null below (#6563).
-          if (!isDuplicateKeyError(error)) throw error;
+          if (storeDuplicate === undefined || error !== storeDuplicate) {
+            throw error;
+          }
           saved = null;
         }
       } else {
@@ -424,7 +385,7 @@ export class QuestMediaWriteService implements OnModuleInit {
       await this.ensureReplacementCleanup(committed);
       return saved;
     } catch (error) {
-      const accepted = await this.acceptedQuest(command);
+      const accepted = await this.writePort.acceptedQuest(command);
       if (accepted) {
         await this.markCommitted(command, accepted);
         await this.ensureReplacementCleanup(command);
@@ -471,7 +432,7 @@ export class QuestMediaWriteService implements OnModuleInit {
     planned: PlannedUpload[],
     supersededAssets: CommandOwnedStoredMediaAsset[],
     replay: CommandRow | null,
-  ): Promise<CommandRow> {
+  ): Promise<CommandRow | null> {
     const row: CommandRow = {
       request_key: input.requestKey,
       payload_hash: input.payloadHash,
@@ -500,20 +461,18 @@ export class QuestMediaWriteService implements OnModuleInit {
       lease_expires_at: new Date(Date.now() + WRITE_LEASE_MS),
     };
     if (!replay) {
-      await this.commandModel.create(persisted);
-      return row;
+      const inserted = await this.writePort.insertCommand(persisted);
+      return inserted === 'inserted' ? row : null;
     }
-    const replaced = await this.commandModel.findOneAndUpdate(
+    const replaced = await this.writePort.retryFailedCommand(
       {
-        request_key: replay.request_key,
-        payload_hash: replay.payload_hash,
-        attempt_token: replay.attempt_token,
-        status: 'failed',
+        requestKey: replay.request_key,
+        payloadHash: replay.payload_hash,
+        attemptToken: replay.attempt_token,
       },
-      { $set: persisted },
-      { returnDocument: 'after' },
+      persisted,
     );
-    if (!replaced)
+    if (replaced === 'lost')
       throw new ConflictException('Quest media retry fence was lost');
     return row;
   }
@@ -522,95 +481,28 @@ export class QuestMediaWriteService implements OnModuleInit {
     input: QuestMediaWriteInput,
     attemptToken: string,
     planned: PlannedUpload[],
-    session?: ClientSession,
+    tx: TransactionToken | null = null,
   ): Promise<Quest | null> {
-    const filter: Record<string, unknown> = { _id: input.questId };
-    const orClauses: unknown[][] = [];
-    if (input.expectedRevision === 0) {
-      orClauses.push([
-        { campaign_revision: 0 },
-        { campaign_revision: { $exists: false } },
-      ]);
-    } else {
-      filter.campaign_revision = input.expectedRevision;
-    }
-    const expectedConfigRevision = input.expectedConfigRevision ?? 0;
-    if (input.economicChange) {
-      if (expectedConfigRevision === 0) {
-        orClauses.push([
-          { config_revision: 0 },
-          { config_revision: { $exists: false } },
-        ]);
-      } else {
-        filter.config_revision = expectedConfigRevision;
-      }
-    }
-    if (input.economicChange) {
-      filter.start_date = { $gt: new Date() };
-    }
-    if (input.requireDraftPublication) {
-      filter.publication_status = 'draft';
-    }
-    if (input.taskV2EconomicChange) {
-      orClauses.push([
-        { task_v2_state_frozen_at: { $exists: false } },
-        { task_v2_state_frozen_at: null },
-      ]);
-    }
-    if (orClauses.length === 1) filter.$or = orClauses[0];
-    if (orClauses.length > 1) {
-      filter.$and = orClauses.map(($or) => ({ $or }));
-    }
-    const mediaPatch: Record<string, unknown> = {
-      media_command_key: input.requestKey,
-      media_attempt_token: attemptToken,
-      campaign_revision: input.expectedRevision + 1,
-      ...(input.qaMarker ? { qa_marker: input.qaMarker } : {}),
-    };
-    for (const item of planned) {
-      mediaPatch[item.role] = item.prepared.asset.url;
-      mediaPatch[`banner_assets.${item.role}`] = item.prepared.asset;
-    }
-    try {
-      return await this.questModel.findOneAndUpdate(
-        filter,
-        {
-          $set: { ...input.questPatch, ...mediaPatch },
-          ...(input.economicChange ? { $inc: { config_revision: 1 } } : {}),
-        },
-        {
-          returnDocument: 'after',
-          upsert: input.expectedRevision === 0,
-          setDefaultsOnInsert: true,
-          ...(session ? { session } : {}),
-        },
-      );
-    } catch (error) {
-      // Without a session the duplicate (the upsert met a quest that no
-      // longer matches) is a stale edit: answer null, and execute answers 409.
-      // With one, MongoDB has already aborted the caller's transaction. A
-      // null here would let withTransaction commit it, fail with
-      // NoSuchTransaction (TransientTransactionError) and re-run the whole
-      // callback for up to 120 s (#6563). Rethrow, so the transaction ends at
-      // once; execute maps the duplicate to the same 409 outside it.
-      if (isDuplicateKeyError(error) && !session) return null;
-      throw error;
-    }
-  }
-
-  private async acceptedQuest(command: CommandRow): Promise<Quest | null> {
-    const filter: Record<string, unknown> = {
-      _id: command.quest_id,
-      media_command_key: command.request_key,
-      media_attempt_token: command.attempt_token,
-    };
-    if (command.committed_revision) {
-      filter.campaign_revision = command.committed_revision;
-    }
-    return this.questModel
-      .findOne(filter)
-      .read('primary')
-      .lean() as Promise<Quest | null>;
+    const saved = await this.writePort.commitQuestMedia(
+      {
+        questId: input.questId,
+        expectedRevision: input.expectedRevision,
+        expectedConfigRevision: input.expectedConfigRevision ?? 0,
+        economicChange: Boolean(input.economicChange),
+        taskV2EconomicChange: Boolean(input.taskV2EconomicChange),
+        requireDraftPublication: Boolean(input.requireDraftPublication),
+        requestKey: input.requestKey,
+        attemptToken,
+        qaMarker: input.qaMarker,
+        questPatch: input.questPatch,
+        assets: planned.map(({ role, prepared }) => ({
+          role,
+          asset: prepared.asset,
+        })),
+      },
+      tx,
+    );
+    return saved === 'stale' ? null : saved;
   }
 
   private async awaitConcurrentReplay(
@@ -618,15 +510,14 @@ export class QuestMediaWriteService implements OnModuleInit {
   ): Promise<Quest> {
     const deadline = Date.now() + CONCURRENT_REPLAY_WAIT_MS;
     while (true) {
-      const command = (await this.commandModel
-        .findOne({ request_key: input.requestKey })
-        .read('primary')
-        .lean()) as CommandRow | null;
+      const command = await this.writePort.commandByRequestKey(
+        input.requestKey,
+      );
       if (command) {
         if (command.payload_hash !== input.payloadHash) {
           throw requestKeyReused();
         }
-        const accepted = await this.acceptedQuest(command);
+        const accepted = await this.writePort.acceptedQuest(command);
         if (accepted) {
           await this.markCommitted(command, accepted);
           await this.ensureReplacementCleanup(command);
@@ -654,18 +545,7 @@ export class QuestMediaWriteService implements OnModuleInit {
     quest: Quest,
   ): Promise<void> {
     const revision = revisionOf(quest);
-    await this.commandModel.findOneAndUpdate(
-      {
-        request_key: command.request_key,
-        payload_hash: command.payload_hash,
-        attempt_token: command.attempt_token,
-      },
-      {
-        $set: { status: 'committed', committed_revision: revision },
-        $unset: { lease_expires_at: 1, last_error: 1 },
-      },
-      { returnDocument: 'after' },
-    );
+    await this.writePort.markCommitted(attemptOf(command), revision);
     command.status = 'committed';
     command.committed_revision = revision;
   }
@@ -688,14 +568,9 @@ export class QuestMediaWriteService implements OnModuleInit {
       });
       await this.cleanup.runForKey(cleanupKey);
       if (!(await this.cleanup.hasPending(cleanupKey))) {
-        await this.commandModel.updateOne(
-          {
-            request_key: command.request_key,
-            payload_hash: command.payload_hash,
-            attempt_token: command.attempt_token,
-            status: 'committed',
-          },
-          { $set: { replacement_cleanup_completed_at: new Date() } },
+        await this.writePort.recordReplacementCleanupDone(
+          attemptOf(command),
+          new Date(),
         );
       }
     } catch (error) {
@@ -706,21 +581,11 @@ export class QuestMediaWriteService implements OnModuleInit {
   }
 
   private async compensate(command: CommandRow, error: unknown): Promise<void> {
-    await this.commandModel.findOneAndUpdate(
-      {
-        request_key: command.request_key,
-        payload_hash: command.payload_hash,
-        attempt_token: command.attempt_token,
-        status: { $in: ['uploading', 'committing', 'compensating'] },
-      },
-      {
-        $set: {
-          status: 'compensating',
-          lease_expires_at: new Date(Date.now() + WRITE_LEASE_MS),
-          last_error: errorMessage(error),
-        },
-      },
-      { returnDocument: 'after' },
+    const attempt = attemptOf(command);
+    await this.writePort.beginCompensation(
+      attempt,
+      new Date(Date.now() + WRITE_LEASE_MS),
+      errorMessage(error),
     );
     const assets = command.planned_assets.map((item) => item.asset);
     await this.cleanup.journal({
@@ -730,19 +595,7 @@ export class QuestMediaWriteService implements OnModuleInit {
       reason: 'precommit-failure',
       assets,
     });
-    await this.commandModel.findOneAndUpdate(
-      {
-        request_key: command.request_key,
-        payload_hash: command.payload_hash,
-        attempt_token: command.attempt_token,
-        status: 'compensating',
-      },
-      {
-        $set: { status: 'failed', last_error: errorMessage(error) },
-        $unset: { lease_expires_at: 1 },
-      },
-      { returnDocument: 'after' },
-    );
+    await this.writePort.markFailed(attempt, errorMessage(error));
     try {
       await this.cleanup.runForKey(command.request_key);
     } catch (cleanupError) {
@@ -756,21 +609,13 @@ export class QuestMediaWriteService implements OnModuleInit {
   async recoverExpiredCommands(): Promise<void> {
     if (!isLegacyCronEnabled()) return;
     await this.ensureIndexReady();
-    const commands = (await this.commandModel
-      .find({
-        status: { $in: ['uploading', 'committing', 'compensating'] },
-        $or: [
-          { lease_expires_at: { $lte: new Date() } },
-          { lease_expires_at: { $exists: false } },
-        ],
-      })
-      .sort({ _id: 1 })
-      .limit(RECOVERY_BATCH_SIZE)
-      .read('primary')
-      .lean()) as CommandRow[];
+    const commands = await this.writePort.expiredCommands(
+      new Date(),
+      RECOVERY_BATCH_SIZE,
+    );
     for (const command of commands) {
       try {
-        const accepted = await this.acceptedQuest(command);
+        const accepted = await this.writePort.acceptedQuest(command);
         if (accepted) {
           await this.markCommitted(command, accepted);
           await this.ensureReplacementCleanup(command);
@@ -792,16 +637,10 @@ export class QuestMediaWriteService implements OnModuleInit {
   async recoverCommittedReplacementCleanup(): Promise<void> {
     if (!isLegacyCronEnabled()) return;
     await this.ensureIndexReady();
-    const commands = (await this.commandModel
-      .find({
-        status: 'committed',
-        'superseded_assets.0': { $exists: true },
-        replacement_cleanup_completed_at: { $exists: false },
-      })
-      .sort({ _id: 1 })
-      .limit(RECOVERY_BATCH_SIZE)
-      .read('primary')
-      .lean()) as CommandRow[];
+    const commands =
+      await this.writePort.commandsAwaitingReplacementCleanup(
+        RECOVERY_BATCH_SIZE,
+      );
     for (const command of commands) {
       await this.ensureReplacementCleanup(command);
     }

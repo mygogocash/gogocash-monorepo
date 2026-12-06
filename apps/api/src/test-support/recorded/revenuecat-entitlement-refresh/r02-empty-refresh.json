@@ -1,0 +1,28 @@
+{
+  "call": {
+    "service": "RevenueCatEntitlementRefreshService",
+    "method": "runRefresh",
+    "now": "2026-11-15T05:00:00.000Z"
+  },
+  "output": {
+    "returned": {
+      "failed": 0,
+      "scanned": 0,
+      "succeeded": 0
+    }
+  },
+  "effects": {
+    "commands": [
+      "{\"find\":\"gogopass_enrollment_permits\",\"filter\":{\"app_user_id\":{\"$type\":\"string\",\"$ne\":\"\"},\"status\":\"purchase_started\"},\"sort\":{\"purchase_started_at\":1,\"_id\":1},\"projection\":{\"app_user_id\":1},\"limit\":100}",
+      "{\"find\":\"memberships\",\"filter\":{\"$or\":[{\"last_verified_at\":{\"$exists\":false}},{\"last_verified_at\":null},{\"last_verified_at\":{\"$lt\":{\"$date\":\"2026-11-14T23:00:00.000Z\"}}}],\"provider_app_user_id\":{\"$type\":\"string\",\"$ne\":\"\"},\"provider_entitlement_id\":\"gogopass\",\"provider_environment\":\"production\",\"provider_product_id\":{\"$in\":[\"gogopass_monthly_thb_v2\"]},\"source\":\"revenuecat\",\"tier_id\":{\"$oid\":\"640411000000000000000001\"}},\"sort\":{\"last_verified_at\":1,\"_id\":1},\"projection\":{\"provider_app_user_id\":1},\"limit\":100}"
+    ],
+    "logs": [],
+    "revenuecat": [],
+    "quest": [],
+    "users": [],
+    "memberships": [],
+    "gogopass_enrollment_permits": [],
+    "revenuecat_webhook_inbox": [],
+    "gogopass_billing_events": []
+  }
+}

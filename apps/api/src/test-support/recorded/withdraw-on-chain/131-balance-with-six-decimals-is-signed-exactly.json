@@ -1,0 +1,158 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/signature",
+    "body": {
+      "userid": "64054a000000000000000001",
+      "userAddress": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+      "totalCashbackAmount": "12.345678",
+      "conversionIdHashes": [
+        "1001",
+        "1002"
+      ],
+      "expireAt": "4098410160",
+      "chain": 42220
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "132",
+      "content-type": "text/html; charset=utf-8",
+      "etag": "W/\"84-Nf2V+gM0jrpanY2fn5RVdwkapQQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": "0xd204ed4b44cfab5973a05183bb7e5b03f8596fff6729b86624eb4738d11a40a12aee096ed7bcf216fd351a417138dd09088efad64548b884e2f27eb9b9720e821b"
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64054a000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64054a000000000000000001\"},\"idempotency_key\":{\"$eq\":\"signature:45770ed19ff82a50bdf97cd3323a24c044c108d3e6357387e8c3ec8e550d3827\",\"$type\":\"string\"}},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64054a000000000000000001\"},\"method\":\"on_chain_signature\",\"status\":\"pending\",\"authorization_expires_at\":{\"$lte\":{\"$date\":\"2099-11-15T07:01:00.000Z\"}}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0}}",
+      "findAndModify users {\"findAndModify\":\"users\",\"query\":{\"_id\":{\"$oid\":\"64054a000000000000000001\"},\"wallet_frozen\":{\"$ne\":true},\"merged_into_user_id\":null},\"remove\":false,\"new\":false,\"upsert\":false,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T07:11:00.000Z\"}},\"$inc\":{\"withdraw_lock_seq\":1}},\"autocommit\":false,\"startTransaction\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64054a000000000000000001\"},\"idempotency_key\":\"signature:45770ed19ff82a50bdf97cd3323a24c044c108d3e6357387e8c3ec8e550d3827\"},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64054a000000000000000001\"},\"authorization_slot_active\":true},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64054a000000000000000001\"},\"status\":{\"$in\":[\"pending\",\"awaiting_payout_details\",\"approved\",\"paid\",\"completed\"]},\"conversion_id\":{\"$ne\":[]}},\"projection\":{\"conversion_id\":1}}",
+      "insert withdraws {\"insert\":\"withdraws\",\"documents\":[{\"address\":\"0xA1A1a1a1A1A1A1A1A1a1a1a1a1a1A1A1a1A1a1a1\",\"amount_total\":12.345678,\"amount_net\":12.345678,\"percent_fee\":0,\"status\":\"pending\",\"method\":\"on_chain_signature\",\"tx_hash\":\"\",\"tx_hash_record\":\"\",\"user_id\":{\"$oid\":\"64054a000000000000000001\"},\"conversion_id\":[1001,1002],\"currency\":\"USD\",\"market\":\"TH\",\"mycashback_id\":[],\"mycashback_voided_at\":null,\"mycashback_void_reason\":null,\"idempotency_key\":\"signature:45770ed19ff82a50bdf97cd3323a24c044c108d3e6357387e8c3ec8e550d3827\",\"idempotency_effect_hash\":\"45770ed19ff82a50bdf97cd3323a24c044c108d3e6357387e8c3ec8e550d3827\",\"chain_record_state\":\"reserved\",\"chain_record_attempts\":0,\"flagged\":false,\"payout_correction_fields\":[],\"withdraw_mode\":\"auto\",\"chain\":\"42220\",\"authorization_expires_at\":{\"$date\":\"2099-11-15T07:16:00.000Z\"},\"authorization_state\":\"issued\",\"authorization_request_hash\":\"45770ed19ff82a50bdf97cd3323a24c044c108d3e6357387e8c3ec8e550d3827\",\"authorization_signature\":\"0xd204ed4b44cfab5973a05183bb7e5b03f8596fff6729b86624eb4738d11a40a12aee096ed7bcf216fd351a417138dd09088efad64548b884e2f27eb9b9720e821b\",\"authorization_amount_atomic\":\"12345678\",\"authorization_conversion_hash\":\"0x7556b75c90b8429a7f0daa813e951fefd9f4cc651d56e69d73f4c30536c12fcb\",\"authorization_chain_id\":42220,\"authorization_contract\":\"0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0\",\"authorization_slot_active\":true,\"_id\":{\"$oid\":\"f448c5840305060402000001\"},\"createdAt\":{\"$date\":\"2099-11-15T07:11:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T07:11:00.000Z\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}",
+      "commitTransaction"
+    ],
+    "rows": {
+      "users": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64054a000000000000000001"
+            },
+            "address": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+            "createdAt": {
+              "$date": "2099-01-01T05:00:00.000Z"
+            },
+            "email": "member.1@example.invalid",
+            "id_firebase": "minipay:0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+            "market": "TH",
+            "updatedAt": {
+              "$date": "2099-11-15T07:11:00.000Z"
+            },
+            "username": "Synthetic Member 1",
+            "withdraw_lock_seq": 1
+          }
+        }
+      ],
+      "withdraws": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f448c5840305060402000001"
+            },
+            "address": "0xA1A1a1a1A1A1A1A1A1a1a1a1a1a1A1A1a1A1a1a1",
+            "amount_net": 12.345678,
+            "amount_total": 12.345678,
+            "authorization_amount_atomic": "12345678",
+            "authorization_chain_id": 42220,
+            "authorization_contract": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+            "authorization_conversion_hash": "0x7556b75c90b8429a7f0daa813e951fefd9f4cc651d56e69d73f4c30536c12fcb",
+            "authorization_expires_at": {
+              "$date": "2099-11-15T07:16:00.000Z"
+            },
+            "authorization_request_hash": "45770ed19ff82a50bdf97cd3323a24c044c108d3e6357387e8c3ec8e550d3827",
+            "authorization_signature": "0xd204ed4b44cfab5973a05183bb7e5b03f8596fff6729b86624eb4738d11a40a12aee096ed7bcf216fd351a417138dd09088efad64548b884e2f27eb9b9720e821b",
+            "authorization_slot_active": true,
+            "authorization_state": "issued",
+            "chain": "42220",
+            "chain_record_attempts": 0,
+            "chain_record_state": "reserved",
+            "conversion_id": [
+              1001,
+              1002
+            ],
+            "createdAt": {
+              "$date": "2099-11-15T07:11:00.000Z"
+            },
+            "currency": "USD",
+            "flagged": false,
+            "idempotency_effect_hash": "45770ed19ff82a50bdf97cd3323a24c044c108d3e6357387e8c3ec8e550d3827",
+            "idempotency_key": "signature:45770ed19ff82a50bdf97cd3323a24c044c108d3e6357387e8c3ec8e550d3827",
+            "market": "TH",
+            "method": "on_chain_signature",
+            "mycashback_id": [],
+            "mycashback_void_reason": null,
+            "mycashback_voided_at": null,
+            "payout_correction_fields": [],
+            "percent_fee": 0,
+            "status": "pending",
+            "tx_hash": "",
+            "tx_hash_record": "",
+            "updatedAt": {
+              "$date": "2099-11-15T07:11:00.000Z"
+            },
+            "user_id": {
+              "$oid": "64054a000000000000000001"
+            },
+            "withdraw_mode": "auto"
+          }
+        }
+      ]
+    },
+    "admin_activity_events": [],
+    "logs": [],
+    "balanceGate": [
+      [
+        "checkWithdraw",
+        "64054a000000000000000001",
+        {
+          "scope": {
+            "kind": "hq"
+          },
+          "countrySet": "all"
+        },
+        [
+          "warmInto"
+        ]
+      ],
+      [
+        "checkWithdraw",
+        "64054a000000000000000001",
+        {
+          "scope": {
+            "kind": "hq"
+          },
+          "countrySet": "all"
+        },
+        [
+          "cacheOnly"
+        ]
+      ]
+    ],
+    "chain": [
+      [
+        "getConversionIdsWithdrawedByUserId",
+        "64054a000000000000000001",
+        42220,
+        true
+      ]
+    ],
+    "outside": []
+  }
+}

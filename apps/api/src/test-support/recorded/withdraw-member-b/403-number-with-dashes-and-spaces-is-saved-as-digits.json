@@ -1,0 +1,84 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/methods",
+    "body": {
+      "account_no": "888-888 8888",
+      "account_name": "Synthetic New Holder",
+      "bank_name": "Synthetic Bank",
+      "bank_code": "000",
+      "is_default": false
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "351",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"15f-cdwIgW9srsTGt2Cioyv8S/hddjY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "message": "Withdraw method created",
+      "data": {
+        "account_no": "8888888888",
+        "account_name": "Synthetic New Holder",
+        "bank_name": "Synthetic Bank",
+        "bank_code": "000",
+        "is_default": false,
+        "user_id": "64052b000000000000000001",
+        "_id": "f44905440305060402000001",
+        "createdAt": "2099-11-15T11:43:00.000Z",
+        "updatedAt": "2099-11-15T11:43:00.000Z",
+        "__v": 0
+      },
+      "status": "success"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64052b000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64052b000000000000000001\"}},\"projection\":{\"_id\":1,\"merged_into_user_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "find withdrawmethods {\"find\":\"withdrawmethods\",\"filter\":{\"account_no\":{\"$eq\":\"8888888888\"},\"user_id\":{\"$oid\":\"64052b000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "insert withdrawmethods {\"insert\":\"withdrawmethods\",\"documents\":[{\"account_no\":\"8888888888\",\"account_name\":\"Synthetic New Holder\",\"bank_name\":\"Synthetic Bank\",\"bank_code\":\"000\",\"is_default\":false,\"user_id\":{\"$oid\":\"64052b000000000000000001\"},\"_id\":{\"$oid\":\"f44905440305060402000001\"},\"createdAt\":{\"$date\":\"2099-11-15T11:43:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T11:43:00.000Z\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {
+      "withdrawmethods": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f44905440305060402000001"
+            },
+            "account_name": "Synthetic New Holder",
+            "account_no": "8888888888",
+            "bank_code": "000",
+            "bank_name": "Synthetic Bank",
+            "createdAt": {
+              "$date": "2099-11-15T11:43:00.000Z"
+            },
+            "is_default": false,
+            "updatedAt": {
+              "$date": "2099-11-15T11:43:00.000Z"
+            },
+            "user_id": {
+              "$oid": "64052b000000000000000001"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [
+      {
+        "via": "Logger.prototype.log",
+        "args": [
+          {
+            "count": 1,
+            "event": "withdraw_method_legacy_account_number"
+          }
+        ]
+      }
+    ],
+    "balanceGate": []
+  }
+}

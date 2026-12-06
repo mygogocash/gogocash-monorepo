@@ -1,0 +1,34 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/brand/000000000000000000000003/routes",
+    "body": {
+      "integration_id": "00000000000000000000038d",
+      "country": "Thailand",
+      "priority": 4,
+      "enabled": true
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "150",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"96-TLyhHAq++fXykC4QpcVaJt8vvTM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Affiliate integration not found.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/brand/000000000000000000000003/routes"
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": []
+  }
+}

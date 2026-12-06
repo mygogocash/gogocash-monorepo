@@ -24,6 +24,8 @@ import { OfferService } from './offer.service';
 import { SpecificPageBannerMarketIndexReporter } from './specific-page-banner-market-index.reporter';
 import { everyLogEffect } from './testing/every-log-effect';
 import { transactionCommandLog } from './testing/transaction-command-log';
+import { withAdminGuardAccounts } from 'src/admin/user-admin/testing/with-admin-guard-accounts';
+import { MemberGuardAccountsModule } from 'src/auth/member-guard-accounts.module';
 
 /**
  * #6463 Part 15: the brand coupon create, edit and archive, recorded on the
@@ -64,7 +66,7 @@ import { transactionCommandLog } from './testing/transaction-command-log';
  * client, so none of that is in a step's commands.
  */
 @Module({
-  imports: [LegalDocumentModule, OfferModule],
+  imports: [LegalDocumentModule, OfferModule, MemberGuardAccountsModule],
 })
 class OfferCouponWriteRecordedModule {}
 
@@ -662,7 +664,7 @@ describeLocalMongo(
     // the validators, so none of that is in the step's commands.
     let quiet: Connection | undefined;
     const started = useAdminSlice('offer-coupon-write', baseMongoUri!, {
-      module: OfferCouponWriteRecordedModule,
+      module: withAdminGuardAccounts(OfferCouponWriteRecordedModule),
       guards: [AuthAdminGuard],
       user: caller,
       mongo: { monitorCommands: true },

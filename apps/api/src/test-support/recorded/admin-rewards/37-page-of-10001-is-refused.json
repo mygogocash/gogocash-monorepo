@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/rewards?page=10001"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "153",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"99-90cpSHdi2Z45oFq13IOWtvOapQY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "page must be an integer between 1 and 10000",
+      "timestamp": "2099-11-15T05:37:00.000Z",
+      "path": "/admin/rewards?page=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/rewards?page=[redacted] -> 400: page must be an integer between 1 and 10000",
+          "BadRequestException: page must be an integer between 1 and 10000"
+        ]
+      }
+    ]
+  }
+}

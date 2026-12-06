@@ -1,0 +1,354 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/commerce/payments/stripe/webhook",
+    "body": {
+      "id": "recorded-expiry",
+      "type": "checkout.session.expired",
+      "providerSessionId": "recorded-checkout"
+    },
+    "headers": {
+      "stripe-signature": "catalog-recording"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "17",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"11-AwthwvtwQvtPwO9Ch6SuPA2Y7Wg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "received": true
+    }
+  },
+  "effects": {
+    "activity": [],
+    "banners": [],
+    "brands": [],
+    "products": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "000000000000000000646411"
+          },
+          "brand_id": {
+            "$oid": "000000000000000000646401"
+          },
+          "slug": "tea-box",
+          "title": "Tea box",
+          "shop_slug": "alpha-shop",
+          "status": "published",
+          "default_sku": "TEA-BOX",
+          "price_amount": 120,
+          "currency": "THB",
+          "images": [],
+          "inventory_quantity": 3,
+          "reserved_quantity": 0,
+          "variants": [
+            {
+              "sku": "TEA-BOX",
+              "attributes": {},
+              "price_amount": 120,
+              "currency": "THB",
+              "inventory_quantity": 3,
+              "reserved_quantity": 0,
+              "active": true
+            }
+          ],
+          "published_at": {
+            "$date": "2099-04-04T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2099-04-04T04:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-04-05T04:00:00.000Z"
+          },
+          "updated_by": "fixture-editor"
+        }
+      }
+    ],
+    "carts": [],
+    "orders": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "000000000000000000646441"
+          },
+          "order_number": "GGC-RECORDING-1",
+          "user_id": "000000000000000000646431",
+          "items": [
+            {
+              "product_id": {
+                "$oid": "000000000000000000646411"
+              },
+              "variant_sku": "TEA-BOX",
+              "quantity": 2,
+              "unit_amount": 120,
+              "currency": "THB",
+              "title": "Tea box"
+            }
+          ],
+          "currency": "THB",
+          "subtotal_amount": 240,
+          "total_amount": 240,
+          "admin_note": "Internal fixture note",
+          "history": [
+            {
+              "step": "cancelled",
+              "at": {
+                "$date": "2099-04-05T04:00:00.000Z"
+              },
+              "actor": {
+                "kind": "system",
+                "admin_id": null,
+                "label": null
+              },
+              "note": null
+            }
+          ],
+          "shipping_address": {},
+          "checkout_session_id": "recorded-checkout",
+          "status": "cancelled",
+          "payment_status": "failed",
+          "createdAt": {
+            "$date": "2099-04-03T04:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-04-05T04:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "attempts": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "000000000000000000646461"
+          },
+          "order_id": {
+            "$oid": "000000000000000000646441"
+          },
+          "user_id": "000000000000000000646431",
+          "provider": "stripe",
+          "provider_session_id": "recorded-checkout",
+          "checkout_url": "https://checkout.example.invalid/recorded",
+          "idempotency_key": "original-checkout",
+          "amount": 240,
+          "currency": "THB",
+          "status": "expired",
+          "provider_event_ids": [
+            "recorded-expiry"
+          ],
+          "createdAt": {
+            "$date": "2099-04-03T04:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-04-05T04:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "reservations": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "000000000000000000646471"
+          },
+          "order_id": {
+            "$oid": "000000000000000000646441"
+          },
+          "user_id": "000000000000000000646431",
+          "product_id": {
+            "$oid": "000000000000000000646411"
+          },
+          "variant_sku": "TEA-BOX",
+          "quantity": 2,
+          "status": "released",
+          "expires_at": {
+            "$date": "2099-04-06T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2099-04-03T04:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-04-05T04:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "checkouts": [],
+    "webhooks": [
+      [
+        {
+          "rawBody": true,
+          "hasSignature": true
+        }
+      ]
+    ],
+    "uploads": [],
+    "commands": [
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "commerce_payment_attempts",
+        "filter": {
+          "provider_session_id": "recorded-checkout"
+        },
+        "limit": 1,
+        "singleBatch": true
+      },
+      {
+        "op": "findAndModify",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "findAndModify": "commerce_inventory_reservations",
+        "query": {
+          "order_id": {
+            "$oid": "000000000000000000646441"
+          },
+          "status": "active"
+        },
+        "remove": false,
+        "new": false,
+        "upsert": false,
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2099-04-05T04:00:00Z"
+            },
+            "status": "released"
+          }
+        }
+      },
+      {
+        "op": "findAndModify",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "findAndModify": "commerce_inventory_reservations",
+        "query": {
+          "order_id": {
+            "$oid": "000000000000000000646441"
+          },
+          "status": "active"
+        },
+        "remove": false,
+        "new": false,
+        "upsert": false,
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2099-04-05T04:00:00Z"
+            },
+            "status": "released"
+          }
+        }
+      },
+      {
+        "op": "update",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "update": "catalog_products",
+        "updates": [
+          {
+            "q": {
+              "_id": {
+                "$oid": "000000000000000000646411"
+              },
+              "variants.sku": "TEA-BOX"
+            },
+            "u": {
+              "$set": {
+                "updatedAt": {
+                  "$date": "2099-04-05T04:00:00Z"
+                }
+              },
+              "$inc": {
+                "variants.$.reserved_quantity": -2
+              }
+            }
+          }
+        ],
+        "ordered": true
+      },
+      {
+        "op": "findAndModify",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "findAndModify": "commerce_orders",
+        "query": {
+          "_id": {
+            "$oid": "000000000000000000646441"
+          }
+        },
+        "remove": false,
+        "new": false,
+        "upsert": false,
+        "update": {
+          "$push": {
+            "history": {
+              "step": "cancelled",
+              "at": {
+                "$date": "2099-04-05T04:00:00Z"
+              },
+              "actor": {
+                "kind": "system",
+                "admin_id": null,
+                "label": null
+              },
+              "note": null
+            }
+          },
+          "$set": {
+            "status": "cancelled",
+            "payment_status": "failed",
+            "updatedAt": {
+              "$date": "2099-04-05T04:00:00Z"
+            }
+          }
+        }
+      },
+      {
+        "op": "update",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "update": "commerce_payment_attempts",
+        "updates": [
+          {
+            "q": {
+              "_id": {
+                "$oid": "000000000000000000646461"
+              }
+            },
+            "u": {
+              "$push": {
+                "provider_event_ids": {
+                  "$each": [
+                    "recorded-expiry"
+                  ]
+                }
+              },
+              "$set": {
+                "status": "expired",
+                "updatedAt": {
+                  "$date": "2099-04-05T04:00:00Z"
+                }
+              },
+              "$inc": {
+                "__v": 1
+              }
+            }
+          }
+        ],
+        "ordered": true
+      }
+    ]
+  }
+}

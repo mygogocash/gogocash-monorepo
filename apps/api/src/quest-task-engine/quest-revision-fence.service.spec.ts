@@ -1,3 +1,4 @@
+import { MongoQuestConfigFenceAdapter } from './quest-config-fence.mongo.adapter';
 import { QuestRevisionFenceService } from './quest-revision-fence.service';
 
 describe('QuestRevisionFenceService', () => {
@@ -33,10 +34,16 @@ describe('QuestRevisionFenceService', () => {
     };
     const sourceFence = fenceModel();
     const service = new QuestRevisionFenceService(
-      questModel as never,
-      sourceFence as never,
+      new MongoQuestConfigFenceAdapter(
+        questModel as never,
+        sourceFence as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+      ),
     );
-    const session = {} as never;
+    const session = { transaction: { isActive: true } } as never;
 
     await expect(
       service.freezeMatchingInSession(qualifyingAt, session),
@@ -73,15 +80,20 @@ describe('QuestRevisionFenceService', () => {
       modifiedCount: 0,
     });
     const service = new QuestRevisionFenceService(
-      questModel as never,
-      sourceFence as never,
+      new MongoQuestConfigFenceAdapter(
+        questModel as never,
+        sourceFence as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+      ),
     );
 
     await expect(
-      service.freezeMatchingInSession(
-        new Date('2026-07-17T03:00:00.000Z'),
-        {} as never,
-      ),
+      service.freezeMatchingInSession(new Date('2026-07-17T03:00:00.000Z'), {
+        transaction: { isActive: true },
+      } as never),
     ).rejects.toThrow('transaction fence was not acquired');
     expect(questModel.find).not.toHaveBeenCalled();
     expect(sourceFence.updateOne).toHaveBeenCalledWith(
@@ -123,15 +135,20 @@ describe('QuestRevisionFenceService', () => {
       const sourceFence = fenceModel();
       sourceFence.findOne.mockReturnValue(query(fence));
       const service = new QuestRevisionFenceService(
-        questModel as never,
-        sourceFence as never,
+        new MongoQuestConfigFenceAdapter(
+          questModel as never,
+          sourceFence as never,
+          {} as never,
+          {} as never,
+          {} as never,
+          {} as never,
+        ),
       );
 
       await expect(
-        service.freezeMatchingInSession(
-          new Date('2026-07-17T03:00:00.000Z'),
-          {} as never,
-        ),
+        service.freezeMatchingInSession(new Date('2026-07-17T03:00:00.000Z'), {
+          transaction: { isActive: true },
+        } as never),
       ).rejects.toThrow('transaction fence was not acquired');
       expect(sourceFence.updateOne).not.toHaveBeenCalled();
       expect(questModel.find).not.toHaveBeenCalled();
@@ -144,12 +161,18 @@ describe('QuestRevisionFenceService', () => {
       updateOne: jest.fn(),
     };
     const service = new QuestRevisionFenceService(
-      questModel as never,
-      fenceModel() as never,
+      new MongoQuestConfigFenceAdapter(
+        questModel as never,
+        fenceModel() as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+      ),
     );
     await service.freezeMatchingInSession(
       new Date('2026-07-17T03:00:00.000Z'),
-      {} as never,
+      { transaction: { isActive: true } } as never,
     );
     expect(questModel.updateOne).not.toHaveBeenCalled();
   });
@@ -165,10 +188,16 @@ describe('QuestRevisionFenceService', () => {
       updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
     };
     const service = new QuestRevisionFenceService(
-      questModel as never,
-      fenceModel() as never,
+      new MongoQuestConfigFenceAdapter(
+        questModel as never,
+        fenceModel() as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+      ),
     );
-    const session = {} as never;
+    const session = { transaction: { isActive: true } } as never;
     const qualifyingAt = new Date('2026-07-17T03:00:00.000Z');
 
     await expect(

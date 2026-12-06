@@ -1,0 +1,95 @@
+{
+  "call": {
+    "method": "decideReferralClaim",
+    "claim": "646702000000000000000006",
+    "input": {
+      "adminId": "synthetic-admin-6467",
+      "approve": false,
+      "reason": "synthetic review"
+    }
+  },
+  "output": {
+    "settled": true,
+    "status": "rejected"
+  },
+  "effects": {
+    "users": [],
+    "referralclaims": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646702000000000000000006"
+          },
+          "inviter_id": {
+            "$oid": "646702000000000000000001"
+          },
+          "claimant_id": {
+            "$oid": "646702000000000000000002"
+          },
+          "createdAt": {
+            "$date": "2026-11-20T05:00:00.000Z"
+          },
+          "named_by": "user_id",
+          "status": "rejected",
+          "masked": "member details withheld",
+          "decided_at": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          },
+          "decided_by": "synthetic-admin-6467",
+          "decided_reason": "synthetic review",
+          "updatedAt": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "referralcodeentries": [],
+    "quest_outbox": [],
+    "terms_acceptances": [],
+    "terms_decisions": [],
+    "quest_account_transitions": [],
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "referralclaims",
+        "filter": {
+          "_id": {
+            "$oid": "646702000000000000000006"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "phase": "outside transaction"
+      },
+      {
+        "op": "update",
+        "collection": "referralclaims",
+        "filter": {
+          "_id": {
+            "$oid": "646702000000000000000006"
+          },
+          "status": "pending"
+        },
+        "update": {
+          "$set": {
+            "decided_at": {
+              "$date": "2026-11-29T05:00:00.000Z"
+            },
+            "decided_by": "synthetic-admin-6467",
+            "decided_reason": "synthetic review",
+            "status": "rejected",
+            "updatedAt": {
+              "$date": "2026-11-29T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "phase": "outside transaction"
+      }
+    ]
+  }
+}

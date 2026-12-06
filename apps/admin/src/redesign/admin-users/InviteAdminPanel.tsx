@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import type { AdminGeoScopeKind, AdminRegionRecord } from "@/lib/rbac/geoScope";
 import { isSuperadminApiRole } from "@/lib/rbac/roles";
@@ -35,7 +35,8 @@ type Props = {
   allowedKinds: readonly AdminGeoScopeKind[];
   allowedCountryCodes?: readonly string[];
   busy?: boolean;
-  error?: string | null;
+  /** The failure line, mounted for the panel's life (`FailureLine`). */
+  failure?: ReactNode;
   onChange: (draft: InviteDraft) => void;
   onClose: () => void;
   onSubmit: () => void;
@@ -67,7 +68,7 @@ export default function InviteAdminPanel({
   allowedKinds,
   allowedCountryCodes,
   busy = false,
-  error = null,
+  failure = null,
   onChange,
   onClose,
   onSubmit,
@@ -217,11 +218,7 @@ export default function InviteAdminPanel({
         </>
       )}
 
-      {error ? (
-        <p role="alert" className="text-ggc-body text-ggc-danger m-0">
-          {error}
-        </p>
-      ) : null}
+      {failure}
     </DetailPanel>
   );
 }

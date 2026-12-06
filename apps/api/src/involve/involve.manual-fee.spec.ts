@@ -3,6 +3,12 @@ import { MongoInvolveStorageIndexAdapter } from './involve-storage-index.mongo.a
 import { MongoInvolveClickWriteAdapter } from './involve-click-write.mongo.adapter';
 import { MongoInvolveReadAdapter } from './involve-read.mongo.adapter';
 import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
+import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
+import { MongoInvolveMintReservationAdapter } from './involve-mint-reservation.mongo.adapter';
+import { MongoInvolveCatalogueSyncAdapter } from './involve-catalogue-sync.mongo.adapter';
+import { runOnSession } from './testing/run-on-session';
+import type { TransactionToken } from 'src/data-access/transaction.port';
+import { offerHopPersistPort } from './involve-tracking-liveness.mongo.adapter';
 
 /**
  * #4969 (BE-26 fee) on the Involve catalogue sync, the partner resync most
@@ -84,17 +90,10 @@ function setup(
     withNormalWrite: jest.fn(({ legacy }: { legacy: () => unknown }) =>
       legacy(),
     ),
-    withIntegrityMutation: jest.fn(),
+    withIntegrityMutationWithTx: jest.fn(),
   };
   const service = new InvolveService(
     { get: jest.fn(), set: jest.fn() } as never,
-    offerModel as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    feeRateModel as never,
-    {} as never,
     categoryIntegrity as never,
     new MongoInvolveStorageIndexAdapter(offerModel as never, {} as never),
     new MongoInvolveReadAdapter(
@@ -110,10 +109,16 @@ function setup(
       {} as never,
       {} as never,
     ),
+    new MongoAffiliateCatalogueAdapter(offerModel as never, {} as never),
+    new MongoInvolveMintReservationAdapter({} as never),
+    new MongoInvolveCatalogueSyncAdapter(
+      offerModel as never,
+      feeRateModel as never,
+    ),
+    offerHopPersistPort(offerModel as never),
     undefined,
     undefined,
     adminActivity as never,
-    undefined,
   );
   jest
     .spyOn(service, 'getOfferAll')
@@ -129,7 +134,7 @@ function setup(
 
 /**
  * Production's write path (category integrity enforced): the sync runs
- * inside `withIntegrityMutation`, a MongoDB `withTransaction`. `attempts`
+ * inside `withIntegrityMutationWithTx`, a MongoDB `withTransaction`. `attempts`
  * says how each run of the callback ends: `retry` is a transient error
  * after the writes (a write conflict, say), so the driver runs the callback
  * again; `abort` ends the transaction with nothing saved.
@@ -137,7 +142,7 @@ function setup(
 function routeThroughTransaction(
   categoryIntegrity: {
     withNormalWrite: jest.Mock;
-    withIntegrityMutation: jest.Mock;
+    withIntegrityMutationWithTx: jest.Mock;
   },
   adminActivity: { append: jest.Mock },
   attempts: Array<'retry' | 'abort' | 'commit'>,
@@ -146,10 +151,13 @@ function routeThroughTransaction(
   categoryIntegrity.withNormalWrite.mockImplementation(
     ({ enforced }: { enforced: () => unknown }) => enforced(),
   );
-  categoryIntegrity.withIntegrityMutation.mockImplementation(
-    async (writer: (session: unknown) => Promise<unknown>) => {
+  categoryIntegrity.withIntegrityMutationWithTx.mockImplementation(
+    async (run: (tx: TransactionToken) => Promise<unknown>) => {
       for (const [index, end] of attempts.entries()) {
-        const result = await writer({ id: `integrity-session-${index}` });
+        const result = await runOnSession(
+          { id: `integrity-session-${index}` },
+          run,
+        );
         flaggedInsideTransaction.push(flags(adminActivity).length);
         if (end === 'commit') return result;
         if (end === 'abort') {

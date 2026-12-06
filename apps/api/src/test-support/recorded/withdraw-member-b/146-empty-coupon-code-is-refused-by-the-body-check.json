@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/preview-fee",
+    "body": {
+      "amount": 500,
+      "currency": "THB",
+      "method": "bank_transfer",
+      "coupon_code": ""
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "133",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"85-1WJ9PHoKvqwZFgRgqtn/AFk+SOY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "coupon_code must be alphanumeric",
+      "timestamp": "2099-11-15T07:26:00.000Z",
+      "path": "/withdraw/preview-fee"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/preview-fee -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "balanceGate": []
+  }
+}

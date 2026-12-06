@@ -74,6 +74,7 @@ import axios from 'axios';
 import { assertRegistrationSourceEnabled } from 'src/quest-task-engine/registration-source.manifest';
 import { ADD_SIGN_IN_STEP_UP_ENABLED_ENV, AuthService } from './auth.service';
 import { firebaseLoginPredatesRevocation } from './firebase-session-revocation';
+import { MongoUserAccountAdapter } from 'src/user/user-account.mongo.adapter';
 import { UserService } from 'src/user/user.service';
 import { rowMatches } from 'src/test-support/row-matches';
 import {
@@ -83,6 +84,9 @@ import {
 } from './firebase-admin.provider';
 import { FIREBASE_LOGIN_FIELDS } from './social-link-policy';
 import { TelegramAuthDto } from './dto/auth.dto';
+import { MongoMobileAuthHandoffAdapter } from './mobile-auth-handoff.mongo.adapter';
+import { MongoSiweNonceAdapter } from './siwe-nonce.mongo.adapter';
+import { MongoTelegramAuthReplayAdapter } from './telegram-auth-replay.mongo.adapter';
 
 // Mongo ObjectId-ish strings the service feeds into `new Types.ObjectId(...)`.
 const REF_ID = '507f1f77bcf86cd799439011';
@@ -252,10 +256,9 @@ function makeService(
     config as any,
     userService as any,
     jwtService as any,
-    pointModel as any,
-    siweNonceModel as any,
-    telegramAuthReplayModel as any,
-    mobileAuthHandoffModel as any,
+    new MongoSiweNonceAdapter(siweNonceModel as any),
+    new MongoTelegramAuthReplayAdapter(telegramAuthReplayModel as any),
+    new MongoMobileAuthHandoffAdapter(mobileAuthHandoffModel as any),
     accountRegistration as any,
     legalDocumentService as any,
     userIdentityService as any,
@@ -2328,7 +2331,9 @@ describe('AuthService', () => {
             (uid: string) =>
               UserService.prototype.firebaseLoginHeldByAnyAccount.call(
                 {
-                  userModel,
+                  userAccountPort: new MongoUserAccountAdapter(
+                    userModel as never,
+                  ),
                   logger: { error: jest.fn() },
                 } as unknown as UserService,
                 uid,
@@ -7055,10 +7060,17 @@ describe('AuthService', () => {
         { get: jest.fn(() => 'test-jwt-secret') } as any,
         { findOne: jest.fn().mockResolvedValue(makeUser()) } as any,
         { sign: jest.fn().mockReturnValue('t') } as any,
-        {} as any,
-        { create: jest.fn(), findOneAndDelete: jest.fn() } as any,
-        { findOneAndUpdate: jest.fn() } as any,
-        { create: jest.fn(), findOneAndDelete: jest.fn() } as any,
+        new MongoSiweNonceAdapter({
+          create: jest.fn(),
+          findOneAndDelete: jest.fn(),
+        } as any),
+        new MongoTelegramAuthReplayAdapter({
+          findOneAndUpdate: jest.fn(),
+        } as any),
+        new MongoMobileAuthHandoffAdapter({
+          create: jest.fn(),
+          findOneAndDelete: jest.fn(),
+        } as any),
         { registerVerified: jest.fn() } as any,
         { currentTermsTarget: jest.fn() } as any,
         undefined,

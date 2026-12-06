@@ -1,0 +1,5 @@
+# Pin a shared port predicate with a decoy at one caller, and refuse by id, not by call order
+
+- Lesson: When one port method has several callers, grade each predicate across all of them: a survivor at one caller is covered when the same predicate dies by an answer at another, and the finding is the predicate that no caller kills (store one decoy row that meets every other predicate, at each caller that lacks one). When a recorded sweep reads its candidates without a sort, make the mock refuse a named quest id rather than the first call, and sort the recorded effect by id, so the refusal, the log line and the call list do not depend on the store's order.
+- Why: In #7382, the `_id` of the source re-check (13b's `sourceAtRevisions`) died by an answer at neither caller (R05, P01) while its other predicates died at the preflight, and one published copy of the source under another id per caller closed it. The auto-close step used `mockRejectedValueOnce`, so a reversed sweep refused quest 65, changed the warn log and failed the step, although the answer was the same.
+- Source: #7382 (`notes/reviews/7382-6793ed2.md`, M1 and N3; CodeRabbit CR2)

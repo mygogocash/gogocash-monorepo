@@ -36,6 +36,8 @@ import {
 } from './schemas/referral-visit.schema';
 import { UserMyCashback } from './schemas/user-my-cashback.schema';
 import { User, UserSchema } from './schemas/user.schema';
+import { MongoUserAccountAdapter } from './user-account.mongo.adapter';
+import { UserAccountPort } from './user-account.port';
 import { UserService } from './user.service';
 import { RETIRED_PASSWORD_UIDS_INDEX } from './retired-password-uids-index.migration';
 import { QuestTaskActivity } from 'src/point/schemas/quest-task-activity.schema';
@@ -540,6 +542,10 @@ describeLocalMongo(
           {
             provide: QuestOutboxPort,
             useValue: new MongoQuestOutboxAdapter(outboxModel as never),
+          },
+          {
+            provide: UserAccountPort,
+            useValue: new MongoUserAccountAdapter(userModel),
           },
         ],
       }).compile();

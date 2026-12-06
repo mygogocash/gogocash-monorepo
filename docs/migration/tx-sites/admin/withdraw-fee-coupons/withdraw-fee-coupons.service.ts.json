@@ -6,14 +6,15 @@
       "kind": "opening",
       "file": "admin/withdraw-fee-coupons/withdraw-fee-coupons.service.ts",
       "enclosing": "WithdrawFeeCouponsService.create",
-      "via": "withTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
         "couponModel"
       ],
       "collections": [],
       "sessionPassedTo": [
-        "this.adminActivity.appendRequired"
+        "WithdrawFeeCouponsPort.insertCoupon",
+        "this.appendActivity"
       ],
       "unresolved": false
     },
@@ -21,15 +22,15 @@
       "kind": "opening",
       "file": "admin/withdraw-fee-coupons/withdraw-fee-coupons.service.ts",
       "enclosing": "WithdrawFeeCouponsService.update",
-      "via": "withTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
         "couponModel"
       ],
       "collections": [],
       "sessionPassedTo": [
-        "existing.save",
-        "this.adminActivity.appendRequired"
+        "WithdrawFeeCouponsPort.editCoupon",
+        "this.appendActivity"
       ],
       "unresolved": false
     }

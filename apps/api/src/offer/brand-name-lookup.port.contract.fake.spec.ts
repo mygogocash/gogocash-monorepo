@@ -1,4 +1,5 @@
 import { inspect } from 'node:util';
+import { MongoBrandReadAdapter } from 'src/brand/brand-read.mongo.adapter';
 
 import { Logger } from '@nestjs/common';
 import { Types } from 'mongoose';
@@ -112,7 +113,10 @@ describe('MongoBrandNameLookupAdapter on the fake store (CI)', () => {
   const rows: Row[] = [];
 
   describeBrandNameLookupPortContract('fake store', () => ({
-    port: () => new MongoBrandNameLookupAdapter(brandModel(rows) as never),
+    port: () =>
+      new MongoBrandNameLookupAdapter(
+        MongoBrandReadAdapter.forPublicReads(brandModel(rows) as never),
+      ),
     reset: async () => {
       rows.length = 0;
     },
@@ -125,7 +129,9 @@ describe('MongoBrandNameLookupAdapter on the fake store (CI)', () => {
     },
     storedBrands: async () => rows.map((row) => ({ ...row })),
     brokenPort: () =>
-      new MongoBrandNameLookupAdapter(brokenBrandModel() as never),
+      new MongoBrandNameLookupAdapter(
+        MongoBrandReadAdapter.forPublicReads(brokenBrandModel() as never),
+      ),
   }));
 });
 

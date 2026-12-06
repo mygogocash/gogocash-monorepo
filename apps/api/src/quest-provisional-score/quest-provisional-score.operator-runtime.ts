@@ -7,7 +7,6 @@ import {
 import { NestFactory } from '@nestjs/core';
 import {
   InjectConnection,
-  InjectModel,
   MongooseModule,
   getConnectionToken,
 } from '@nestjs/mongoose';
@@ -19,18 +18,16 @@ import type {
 import {
   ClientSession as MongooseClientSession,
   Connection,
-  Model,
   Types,
 } from 'mongoose';
 import { LEASE_PORT_PROVIDER } from 'src/data-access/lease.mongo.adapter';
-import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
+import {
+  mongoTokenFor,
+  TRANSACTION_PORT_PROVIDER,
+} from 'src/data-access/transaction.mongo.adapter';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { Point, PointSchema } from 'src/point/schemas/point.schema';
-import {
-  Quest,
-  QuestDocument,
-  QuestSchema,
-} from 'src/point/schemas/quest.schema';
+import { Quest, QuestSchema } from 'src/point/schemas/quest.schema';
 import {
   DefaultQuestFxRateProvider,
   QUEST_FX_RATE_PROVIDER,
@@ -47,7 +44,6 @@ import {
 } from 'src/tasks/quest-conversion-score-operator';
 import {
   Conversion,
-  ConversionDocument,
   ConversionSchema,
 } from 'src/withdraw/schemas/conversion.schema';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
@@ -55,7 +51,13 @@ import { UserDataModule } from 'src/user/user-data.module';
 
 import { QuestProvisionalScoreCoordinator } from './quest-provisional-score.coordinator';
 import { QUEST_PROVISIONAL_SCORE_ENGINE_PROVIDER } from './quest-provisional-score.engine.mongo.adapter';
+import { QUEST_PROVISIONAL_SCORE_QUEUE_PROVIDER } from './quest-provisional-score.queue.mongo.adapter';
 import { canonicalQuestScoreProjectionEvidence } from './quest-provisional-score.evidence';
+import { QUEST_PROVISIONAL_SCORE_OPERATOR_PROVIDER } from './quest-provisional-score.operator.mongo.adapter';
+import {
+  QuestProvisionalScoreOperatorPort,
+  type QuestScoreFallbackOfferEvidenceRow,
+} from './quest-provisional-score.operator.port';
 import {
   QuestPointSourceRow,
   QuestPointProjectionSnapshot,
@@ -76,12 +78,10 @@ import {
 } from './quest-provisional-score.service';
 import {
   QuestConversionScoreEvent,
-  QuestConversionScoreEventDocument,
   QuestConversionScoreEventSchema,
 } from './schemas/quest-conversion-score-event.schema';
 import {
   QuestConversionScoreState,
-  QuestConversionScoreStateDocument,
   QuestConversionScoreStateSchema,
 } from './schemas/quest-conversion-score-state.schema';
 import {
@@ -95,7 +95,6 @@ import {
 } from './schemas/quest-provisional-score-lease.schema';
 import {
   QuestUserScoreProjection,
-  QuestUserScoreProjectionDocument,
   QuestUserScoreProjectionSchema,
 } from './schemas/quest-user-score-projection.schema';
 
@@ -500,15 +499,6 @@ export function assertQuestScoreJournalEvidence(
   }
 }
 
-export type QuestScoreFallbackOfferEvidenceRow = {
-  _id: unknown;
-  merchant_id?: unknown;
-  extra_point?: unknown;
-  disabled?: unknown;
-  status?: unknown;
-  updatedAt?: unknown;
-};
-
 export function questScoreOperationalEvidenceHash(
   quest: QuestScoreQuestSnapshot,
   offers: QuestScoreFallbackOfferEvidenceRow[],
@@ -763,16 +753,7 @@ export class QuestProvisionalScoreOperatorRuntime {
 
   constructor(
     @InjectConnection() private readonly connection: Connection,
-    @InjectModel(Quest.name)
-    private readonly questModel: Model<QuestDocument>,
-    @InjectModel(Conversion.name)
-    private readonly conversionModel: Model<ConversionDocument>,
-    @InjectModel(QuestConversionScoreEvent.name)
-    private readonly eventModel: Model<QuestConversionScoreEventDocument>,
-    @InjectModel(QuestConversionScoreState.name)
-    private readonly stateModel: Model<QuestConversionScoreStateDocument>,
-    @InjectModel(QuestUserScoreProjection.name)
-    private readonly projectionModel: Model<QuestUserScoreProjectionDocument>,
+    private readonly evidence: QuestProvisionalScoreOperatorPort,
     private readonly scoreService: QuestProvisionalScoreService,
     private readonly coordinator: QuestProvisionalScoreCoordinator,
   ) {}
@@ -1107,11 +1088,10 @@ export class QuestProvisionalScoreOperatorRuntime {
       );
     }
     if (manifest.projectionOnlyUsers.length > 0) {
-      const quest = await this.questModel
-        .findById(plan.quest_id, null, {
-          session: session as unknown as MongooseClientSession,
-        })
-        .lean();
+      const quest = await this.evidence.readQuest(
+        plan.quest_id,
+        mongoTokenFor(session as unknown as MongooseClientSession),
+      );
       if (!quest) throw new Error('Quest disappeared before point projection.');
       for (const userId of manifest.projectionOnlyUsers) {
         const projectionCollection = this.db().collection(
@@ -1127,7 +1107,7 @@ export class QuestProvisionalScoreOperatorRuntime {
           { session },
         );
         await this.scoreService.rebuildUserProjectionInSession(
-          quest as Quest & { _id?: unknown },
+          quest as unknown as Quest & { _id?: unknown },
           userId,
           QUEST_SCORE_POLICY_VERSION,
           new Date(),
@@ -1319,26 +1299,11 @@ export class QuestProvisionalScoreOperatorRuntime {
     quest: QuestScoreQuestSnapshot,
     session?: MongoClientSession,
   ): Promise<string> {
-    const offers = await this.db()
-      .collection<QuestScoreFallbackOfferEvidenceRow>('offers')
-      .find(
-        {
-          extra_point: { $gt: 1 },
-          disabled: { $ne: true },
-          status: { $nin: ['pending_review', 'rejected'] },
-        },
-        {
-          session,
-          projection: {
-            _id: 1,
-            merchant_id: 1,
-            extra_point: 1,
-            disabled: 1,
-            status: 1,
-          },
-        },
-      )
-      .toArray();
+    const offers = await this.evidence.readFallbackOffers(
+      session
+        ? mongoTokenFor(session as unknown as MongooseClientSession)
+        : undefined,
+    );
     return questScoreOperationalEvidenceHash(quest, offers);
   }
 
@@ -1415,10 +1380,10 @@ export class QuestProvisionalScoreOperatorRuntime {
       expectedCompletedAt,
       new Date(),
     );
-    const quest = await this.questModel
-      .findById(manifest.questId)
-      .session(session as unknown as MongooseClientSession)
-      .lean();
+    const quest = await this.evidence.readQuest(
+      manifest.questId,
+      mongoTokenFor(session as unknown as MongooseClientSession),
+    );
     if (!quest) {
       throw new Error('Quest disappeared before reconciliation apply.');
     }
@@ -1526,21 +1491,17 @@ export class QuestProvisionalScoreOperatorRuntime {
   ): Promise<RuntimeCandidate[]> {
     const config = quest.provisional_scoring;
     if (!config) throw new Error('Quest provisional scoring is not activated.');
-    const query = this.conversionModel
-      .find({
-        datetime_conversion: {
-          $gte: new Date(CURRENT_QUEST_SCORE_SCOPE.window_start_at),
-          $lt: new Date(CURRENT_QUEST_SCORE_SCOPE.window_end_exclusive_at),
-        },
-      })
-      .select(
-        '_id conversion_id provider_conversion_id provider_account source network_account user_id conversion_status datetime_conversion currency sale_amount payout merchant_id flagged flag_reason quest_synthetic_reward lifecycle_transition_version updatedAt',
-      )
-      .sort({ datetime_conversion: 1, _id: 1 });
-    if (session) {
-      query.session(session as unknown as MongooseClientSession);
-    }
-    const rows = (await query.lean()) as unknown as SourceConversion[];
+    const rows = (await this.evidence.readWindowConversions(
+      {
+        start: new Date(CURRENT_QUEST_SCORE_SCOPE.window_start_at),
+        endExclusive: new Date(
+          CURRENT_QUEST_SCORE_SCOPE.window_end_exclusive_at,
+        ),
+      },
+      session
+        ? mongoTokenFor(session as unknown as MongooseClientSession)
+        : undefined,
+    )) as unknown as SourceConversion[];
     return rows.map((conversion) => {
       const observedAt = questScoreDurableConversionObservedAt(
         conversion.updatedAt,
@@ -1604,16 +1565,13 @@ export class QuestProvisionalScoreOperatorRuntime {
       );
     }
     if (action === 'gap-scan') {
-      const query = this.stateModel
-        .find({
-          quest_id: new Types.ObjectId(String(quest._id)),
-          projection_version: QUEST_SCORE_POLICY_VERSION,
-        })
-        .select('conversion_id source_payload_hash');
-      if (session) {
-        query.session(session as unknown as MongooseClientSession);
-      }
-      const states = await query.lean();
+      const states = await this.evidence.readScoreStateSourceHashes(
+        new Types.ObjectId(String(quest._id)),
+        QUEST_SCORE_POLICY_VERSION,
+        session
+          ? mongoTokenFor(session as unknown as MongooseClientSession)
+          : undefined,
+      );
       const byConversion = new Map(
         states.map((state) => [
           String(state.conversion_id),
@@ -1698,16 +1656,11 @@ export class QuestProvisionalScoreOperatorRuntime {
     candidates: RuntimeCandidate[],
     quest: QuestScoreQuestSnapshot,
   ): Promise<void> {
-    const states = await this.stateModel
-      .find({
-        quest_id: new Types.ObjectId(String(quest._id)),
-        projection_version: QUEST_SCORE_POLICY_VERSION,
-        conversion_id: {
-          $in: candidates.map((candidate) => candidate.conversion._id),
-        },
-      })
-      .select('conversion_id score_active')
-      .lean();
+    const states = await this.evidence.readScoreStateActivity(
+      new Types.ObjectId(String(quest._id)),
+      QUEST_SCORE_POLICY_VERSION,
+      candidates.map((candidate) => candidate.conversion._id),
+    );
     const byConversion = new Map(
       states.map((state) => [String(state.conversion_id), state]),
     );
@@ -2089,11 +2042,10 @@ export class QuestProvisionalScoreOperatorRuntime {
         db
           .collection('points')
           .findOne({ _id: candidate.legacyPurchasePointId }, { session }),
-        this.questModel
-          .findById(prepared.quest_id, null, {
-            session: session as unknown as MongooseClientSession,
-          })
-          .lean(),
+        this.evidence.readQuest(
+          prepared.quest_id,
+          mongoTokenFor(session as unknown as MongooseClientSession),
+        ),
       ],
     );
     if (preimageState) {
@@ -2120,14 +2072,12 @@ export class QuestProvisionalScoreOperatorRuntime {
       observedAt: candidate.observedAt,
       prepared,
     });
-    await this.eventModel.create([seed.event as never], {
-      session: session as unknown as MongooseClientSession,
-    });
-    await this.stateModel.create([seed.state as never], {
-      session: session as unknown as MongooseClientSession,
-    });
+    await this.evidence.insertLegacyCanarySeed(
+      { event: seed.event, state: seed.state },
+      mongoTokenFor(session as unknown as MongooseClientSession),
+    );
     await this.scoreService.rebuildUserProjectionInSession(
-      quest as Quest & { _id?: unknown },
+      quest as unknown as Quest & { _id?: unknown },
       prepared.user_id,
       prepared.projection_version,
       candidate.observedAt,
@@ -2428,39 +2378,13 @@ export class QuestProvisionalScoreOperatorRuntime {
   private async projectionEvidence(
     session?: MongoClientSession,
   ): Promise<ReturnType<typeof canonicalQuestScoreProjectionEvidence>> {
-    const aggregate = this.projectionModel.aggregate<{
-      user_id: Types.ObjectId;
-      conversion_points: number;
-      merchant_bonus_points: number;
-      threshold_bonus_points: number;
-      referral_points: number;
-      social_points: number;
-      score: number;
-      source_high_water: string;
-    }>([
-      {
-        $match: {
-          quest_id: new Types.ObjectId(CURRENT_QUEST_SCORE_SCOPE.quest_id),
-          projection_version: QUEST_SCORE_POLICY_VERSION,
-          score: { $gt: 0 },
-        },
-      },
-      {
-        $lookup: {
-          from: 'users',
-          localField: 'user_id',
-          foreignField: '_id',
-          as: '_operator_user',
-        },
-      },
-      { $match: { '_operator_user.0': { $exists: true } } },
-      { $sort: { score: -1, user_id: 1 } },
-      { $unset: '_operator_user' },
-    ]);
-    if (session) {
-      aggregate.session(session as unknown as MongooseClientSession);
-    }
-    const rows = await aggregate;
+    const rows = await this.evidence.readRankedProjections(
+      new Types.ObjectId(CURRENT_QUEST_SCORE_SCOPE.quest_id),
+      QUEST_SCORE_POLICY_VERSION,
+      session
+        ? mongoTokenFor(session as unknown as MongooseClientSession)
+        : undefined,
+    );
     return canonicalQuestScoreProjectionEvidence(rows);
   }
 
@@ -2643,126 +2567,14 @@ export class QuestProvisionalScoreOperatorRuntime {
     userIds: Types.ObjectId[],
     session?: MongoClientSession,
   ): Promise<string> {
-    const db = this.db();
-    const uniqueUsers = uniqueObjectIds(userIds);
-    const uniqueConversions = uniqueObjectIds(conversionIds);
-    const users = await db
-      .collection('users')
-      .find(
-        { _id: { $in: uniqueUsers } },
-        {
-          session,
-          projection: {
-            _id: 1,
-            wallet_frozen: 1,
-            wallet_frozen_at: 1,
-            withdraw_lock_seq: 1,
-            mycashback_linked_ids: 1,
-          },
-        },
-      )
-      .sort({ _id: 1 })
-      .toArray();
-    const linkedCashbackIds = uniqueObjectIds(
-      users.flatMap((user) =>
-        Array.isArray(user.mycashback_linked_ids)
-          ? (user.mycashback_linked_ids as Types.ObjectId[])
-          : [],
-      ),
+    const snapshot = await this.evidence.readMoneyBoundary(
+      uniqueObjectIds(conversionIds),
+      uniqueObjectIds(userIds),
+      session
+        ? mongoTokenFor(session as unknown as MongooseClientSession)
+        : undefined,
     );
-    const [conversions, points, withdrawals, cashbacks] = await Promise.all([
-      db
-        .collection('conversions')
-        .find(
-          { _id: { $in: uniqueConversions } },
-          {
-            session,
-            projection: {
-              _id: 1,
-              user_id: 1,
-              conversion_id: 1,
-              conversion_status: 1,
-              currency: 1,
-              sale_amount: 1,
-              payout: 1,
-              add_point: 1,
-              legacy_point_amount: 1,
-              legacy_point_reconciliation_status: 1,
-              legacy_point_payout_key: 1,
-              legacy_point_reversal_key: 1,
-              updatedAt: 1,
-            },
-          },
-        )
-        .sort({ _id: 1 })
-        .toArray(),
-      db
-        .collection('points')
-        .find(
-          { user_id: { $in: uniqueUsers } },
-          {
-            session,
-            projection: {
-              _id: 1,
-              user_id: 1,
-              conversion_id: 1,
-              point: 1,
-              type: 1,
-              action: 1,
-              idempotency_key: 1,
-              createdAt: 1,
-              updatedAt: 1,
-            },
-          },
-        )
-        .sort({ _id: 1 })
-        .toArray(),
-      db
-        .collection('withdraws')
-        .find(
-          { user_id: { $in: uniqueUsers } },
-          {
-            session,
-            projection: {
-              _id: 1,
-              user_id: 1,
-              amount_total: 1,
-              amount_net: 1,
-              status: 1,
-              currency: 1,
-              conversion_id: 1,
-              mycashback_id: 1,
-              mycashback_voided_at: 1,
-              updatedAt: 1,
-            },
-          },
-        )
-        .sort({ _id: 1 })
-        .toArray(),
-      db
-        .collection('usermycashbacks')
-        .find(
-          { _id: { $in: linkedCashbackIds } },
-          {
-            session,
-            projection: {
-              _id: 1,
-              balance: 1,
-              binded: 1,
-              updatedAt: 1,
-            },
-          },
-        )
-        .sort({ _id: 1 })
-        .toArray(),
-    ]);
-    return questScoreChecksum({
-      users,
-      conversions,
-      points,
-      withdrawals,
-      cashbacks,
-    });
+    return questScoreChecksum(snapshot);
   }
 }
 
@@ -2809,6 +2621,9 @@ const QUEST_PROVISIONAL_SCORE_OPERATOR_PROVIDERS: Provider[] = [
   LEASE_PORT_PROVIDER,
   TRANSACTION_PORT_PROVIDER,
   QUEST_PROVISIONAL_SCORE_ENGINE_PROVIDER,
+  // The coordinator's queue port (#6403 Part 5): it needs it to boot.
+  QUEST_PROVISIONAL_SCORE_QUEUE_PROVIDER,
+  QUEST_PROVISIONAL_SCORE_OPERATOR_PROVIDER,
   QuestProvisionalScoreCoordinator,
   QuestProvisionalScoreService,
   QuestProvisionalScoreOperatorRuntime,

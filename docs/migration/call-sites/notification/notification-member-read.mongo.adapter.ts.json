@@ -1,0 +1,15 @@
+{
+  "file": "notification/notification-member-read.mongo.adapter.ts",
+  "module": "notification",
+  "calls": 5,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "User",
+      "calls": 5,
+      "passingSession": 0
+    }
+  ]
+}

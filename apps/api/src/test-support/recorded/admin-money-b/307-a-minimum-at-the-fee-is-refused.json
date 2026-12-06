@@ -1,0 +1,70 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-fee-rate/640531b00100000000000002",
+    "body": {
+      "minimum_withdraw_thb": 20
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "175",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"af-d6/akTo+LGn/nQ6IrwRpeMrJnsw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "THB withdrawal minimum must be more than the fee",
+      "timestamp": "2026-11-15T10:07:00.000Z",
+      "path": "/admin/update-fee-rate/640531b00100000000000002"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "feerates",
+        "filter": {
+          "_id": {
+            "$oid": "640531b00100000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "rows": {},
+    "calls": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/update-fee-rate/640531b00100000000000002 -> 400: THB withdrawal minimum must be more than the fee",
+          "BadRequestException: THB withdrawal minimum must be more than the fee"
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

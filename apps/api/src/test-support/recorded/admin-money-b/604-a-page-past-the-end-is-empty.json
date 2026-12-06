@@ -1,0 +1,99 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/created-conversions?page=3&limit=3"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "70",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"46-gpUWrrCvx/ijem5U7R7dzEHYRFc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [],
+      "pagination": {
+        "page": 3,
+        "limit": 3,
+        "total": 6,
+        "totalPages": 2
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "conversions",
+        "pipeline": [
+          {
+            "$match": {
+              "$or": [
+                {
+                  "raw.source": "admin_manual"
+                },
+                {
+                  "offer_name": "reward_conversion_quest"
+                }
+              ]
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "$or": [
+            {
+              "raw.source": "admin_manual"
+            },
+            {
+              "offer_name": "reward_conversion_quest"
+            }
+          ]
+        },
+        "limit": 3,
+        "sort": [
+          [
+            "datetime_conversion",
+            -1
+          ]
+        ],
+        "projection": {
+          "raw": 0
+        },
+        "skip": 6,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "calls": [],
+    "logs": [],
+    "failures": []
+  }
+}

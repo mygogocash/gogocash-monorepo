@@ -1,25 +1,25 @@
 {
   "file": "admin/admin.service.ts",
-  "wrappers": [
-    {
-      "name": "withAdminRosterLock",
-      "file": "admin/admin.service.ts",
-      "reach": "private"
-    }
-  ],
+  "wrappers": [],
   "sites": [
     {
-      "kind": "wrapper-caller",
+      "kind": "opening",
       "file": "admin/admin.service.ts",
       "enclosing": "AdminService.update",
-      "via": "withAdminRosterLock",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
-        "userAdminModel"
+        "userAdmin"
       ],
-      "collections": [],
+      "collections": [
+        "(dynamic)"
+      ],
       "sessionPassedTo": [
-        "this.adminActivity.appendRequired",
+        "AdminAccountsPort.countAdminsWithRole",
+        "AdminAccountsPort.findRosterAccount",
+        "AdminAccountsPort.takeRosterLock",
+        "AdminAccountsPort.updateRosterAccount",
+        "this.appendActivityInRun",
         "this.assertAnotherSuperadminExists"
       ],
       "unresolved": false
@@ -47,33 +47,24 @@
       "unresolved": false
     },
     {
-      "kind": "wrapper-caller",
+      "kind": "opening",
       "file": "admin/admin.service.ts",
       "enclosing": "AdminService.remove",
-      "via": "withAdminRosterLock",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
-        "userAdminModel"
+        "userAdmin"
       ],
-      "collections": [],
-      "sessionPassedTo": [
-        "this.adminActivity.appendRequired",
-        "this.assertAnotherSuperadminExists"
-      ],
-      "unresolved": false
-    },
-    {
-      "kind": "wrapper",
-      "file": "admin/admin.service.ts",
-      "enclosing": "AdminService.withAdminRosterLock",
-      "via": "withTransaction",
-      "ordinal": 1,
-      "models": [],
       "collections": [
         "(dynamic)"
       ],
       "sessionPassedTo": [
-        "work"
+        "AdminAccountsPort.countAdminsWithRole",
+        "AdminAccountsPort.deleteRosterAccount",
+        "AdminAccountsPort.findRosterAccount",
+        "AdminAccountsPort.takeRosterLock",
+        "this.appendActivityInRun",
+        "this.assertAnotherSuperadminExists"
       ],
       "unresolved": false
     },

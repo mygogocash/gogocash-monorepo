@@ -28,6 +28,7 @@ import {
 import { FirebaseAuthGuard } from './firebase-auth.guard';
 import { RATE_LIMIT_KEY, RateLimitGuard } from './rate-limit.guard';
 import { ReauthProofService, hashReauthSubject } from './reauth-proof.service';
+import { MongoReauthProofAdapter } from './reauth-proof.mongo.adapter';
 
 type Row = Record<string, unknown>;
 
@@ -272,14 +273,15 @@ function makeHarness() {
     },
   );
   const proofModel = makeProofModel();
-  const proofs = new ReauthProofService(proofModel as never);
+  const proofs = new ReauthProofService(
+    new MongoReauthProofAdapter(proofModel as never),
+  );
   const config = { get: jest.fn(() => JWT_SECRET) };
   const unused = {} as never;
   const service = new AuthService(
     config as never,
     { findOne, claimVerifiedPhone } as never,
     new JwtService({}),
-    unused,
     unused,
     unused,
     unused,

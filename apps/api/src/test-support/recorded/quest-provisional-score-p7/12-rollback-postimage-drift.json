@@ -1,0 +1,71 @@
+{
+  "call": {
+    "action": "rollbackBatch",
+    "run_id": "p7-rollback"
+  },
+  "output": {
+    "status": "rejected",
+    "name": "Error",
+    "code": null,
+    "message": "Quest score rollback postimage drifted."
+  },
+  "effects": {
+    "commands": [
+      {
+        "reads": [
+          {
+            "command": "find",
+            "body": {
+              "find": "quest_conversion_score_operator_preimages",
+              "filter": {
+                "source_run_id": "p7-source"
+              },
+              "sort": {
+                "sequence": -1
+              },
+              "autocommit": false,
+              "startTransaction": true
+            }
+          },
+          {
+            "command": "find",
+            "body": {
+              "find": "quest_user_score_projections",
+              "filter": {
+                "quest_id": {
+                  "$oid": "640307000000000000000001"
+                },
+                "user_id": {
+                  "$oid": "640307000000000000000003"
+                },
+                "projection_version": 1
+              },
+              "limit": 1,
+              "singleBatch": true,
+              "autocommit": false
+            }
+          }
+        ]
+      },
+      {
+        "command": "abortTransaction",
+        "body": {
+          "abortTransaction": 1,
+          "autocommit": false
+        }
+      }
+    ],
+    "warnings": [],
+    "rows:quest_conversion_score_operator_cursors": [],
+    "rows:quest_conversion_score_operator_preimages": [],
+    "rows:quest_conversion_score_operator_rollbacks": [],
+    "rows:quest_conversion_score_events": [],
+    "rows:quest_conversion_score_states": [],
+    "rows:quest_user_score_projections": [],
+    "rows:users": [],
+    "rows:conversions": [],
+    "rows:points": [],
+    "rows:withdraws": [],
+    "rows:usermycashbacks": []
+  }
+}

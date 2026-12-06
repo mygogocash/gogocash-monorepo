@@ -1,0 +1,59 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/customer-billing/webhooks/revenuecat",
+    "headers": {
+      "x-recorded-credentials": "wrong-auth"
+    },
+    "body": {
+      "api_version": "1.0",
+      "event": {
+        "id": "delivery",
+        "type": "INITIAL_PURCHASE",
+        "app_user_id": "synthetic-revenuecat-member-1",
+        "product_id": "gogopass_monthly_thb_v2",
+        "environment": "PRODUCTION",
+        "store": "APP_STORE",
+        "transaction_id": "transaction-delivery",
+        "event_timestamp_ms": 1794718740000,
+        "purchased_at_ms": 1794715200000,
+        "expiration_at_ms": 1797310800000,
+        "currency": "THB",
+        "price_in_purchased_currency": 49
+      }
+    }
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "156",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9c-NxLRRE0QgO5nX6pNb4kdqUhUpf4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "Invalid membership webhook credentials.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/customer-billing/webhooks/revenuecat"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "logs": [
+      [
+        "Logger.prototype.error",
+        "POST /customer-billing/webhooks/revenuecat → 401: Invalid membership webhook credentials.",
+        "UnauthorizedException: Invalid membership webhook credentials."
+      ]
+    ],
+    "revenuecat": [],
+    "quest": [],
+    "users": [],
+    "memberships": [],
+    "gogopass_enrollment_permits": [],
+    "revenuecat_webhook_inbox": [],
+    "gogopass_billing_events": [],
+    "secondDelivery": []
+  }
+}

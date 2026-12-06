@@ -1,0 +1,153 @@
+{
+  "call": {
+    "fn": "goLiveApprovedInvolve",
+    "mode": "1",
+    "feed": [
+      {
+        "offer_id": 7409,
+        "application_status": "approved",
+        "offer_status": "active",
+        "description": "Allowed Promotion Methods: Cashback, Social Media"
+      },
+      {
+        "offer_id": 7410,
+        "application_status": "approved",
+        "offer_status": "active",
+        "description": "Allowed Promotion Methods: Cashback, Social Media"
+      },
+      {
+        "offer_id": 7411,
+        "application_status": "approved",
+        "offer_status": "active",
+        "description": "Allowed Promotion Methods: Cashback, Social Media"
+      },
+      {
+        "offer_id": 7412,
+        "application_status": "approved",
+        "offer_status": "active",
+        "description": "Allowed Promotion Methods: Cashback, Social Media"
+      }
+    ]
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "mode": "apply",
+      "candidates": 4,
+      "wouldGoLive": [],
+      "wentLive": [],
+      "viaPartnerTerms": [],
+      "approvalUnchecked": [],
+      "kept": [
+        {
+          "offerId": 7409,
+          "why": "brand_missing"
+        },
+        {
+          "offerId": 7410,
+          "why": "brand_no_logo"
+        },
+        {
+          "offerId": 7411,
+          "why": "brand_missing"
+        },
+        {
+          "offerId": 7412,
+          "why": "no_brand"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "logs": [
+      {
+        "level": "log",
+        "message": "Programme auto-live (involve, apply): candidates=4 went_live=0 via_partner_terms=0 approval_unchecked=0 kept=4 (brand_missing=2 brand_no_logo=1 no_brand=1)"
+      },
+      {
+        "level": "log",
+        "message": "Programme auto-live (involve, apply) offer ids: went_live=[] via_partner_terms=[] brand_missing=[7409,7411] brand_no_logo=[7410] no_brand=[7412]"
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": "involve",
+          "sync_mode": "managed",
+          "status": "pending_review",
+          "disabled": true,
+          "reviewed_at": null,
+          "offer_id": {
+            "$in": [
+              7409,
+              7410,
+              7411,
+              7412
+            ]
+          }
+        },
+        "limit": null,
+        "sort": {},
+        "projection": {
+          "_id": 1,
+          "source": 1,
+          "offer_id": 1,
+          "brand_id": 1,
+          "cashback_allowed": 1,
+          "partner_availability": 1,
+          "tracking_link": 1,
+          "commission_store": 1,
+          "product_type": 1
+        },
+        "sortKeys": [
+          [
+            "_id",
+            1
+          ]
+        ],
+        "maxTimeMS": null
+      },
+      {
+        "op": "find",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "65e7000000000000000000b3"
+              },
+              {
+                "$oid": "65e7000000000000000000b4"
+              },
+              {
+                "$oid": "65e7000000000000000000b5"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "disabled": 1,
+          "logo": 1,
+          "logo_asset": 1,
+          "logo_circle": 1,
+          "logo_circle_asset": 1,
+          "banner": 1,
+          "banner_asset": 1
+        },
+        "sortKeys": null,
+        "maxTimeMS": null
+      }
+    ],
+    "offerChanges": [],
+    "providerCalls": [],
+    "probeCalls": [],
+    "rulesCalls": [],
+    "activityCalls": [],
+    "alertCalls": []
+  }
+}

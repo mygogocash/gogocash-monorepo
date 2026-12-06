@@ -1,0 +1,70 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/catalog/shops/000000000000000000646401",
+    "body": {
+      "shop_slug": "zulu-shop"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "149",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"95-eCXN+5JyHLQPf4if8S+5Ez8IWsM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "Shop slug already exists",
+      "timestamp": "2099-04-05T04:00:00.000Z",
+      "path": "/admin/catalog/shops/000000000000000000646401"
+    }
+  },
+  "effects": {
+    "activity": [],
+    "banners": [],
+    "brands": [],
+    "products": [],
+    "carts": [],
+    "orders": [],
+    "attempts": [],
+    "reservations": [],
+    "checkouts": [],
+    "webhooks": [],
+    "uploads": [],
+    "commands": [
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "admin_regions",
+        "filter": {},
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ]
+      },
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "brands",
+        "filter": {
+          "shop_slug": {
+            "$eq": "zulu-shop"
+          },
+          "_id": {
+            "$ne": {
+              "$oid": "000000000000000000646401"
+            }
+          }
+        },
+        "limit": 1,
+        "singleBatch": true
+      }
+    ]
+  }
+}

@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 
+import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 
 import { PUBLIC_STATUSES } from '../legal-availability-readiness';
@@ -12,9 +13,18 @@ import {
   type LegalDraftPatch,
   type LegalPublishPatch,
   type LegalRevisionInsert,
+  type MemberTermsAcceptance,
+  type TermsAcceptanceInsert,
+  type TermsDecisionInsert,
 } from '../legal-documents.port';
 
 const PUBLIC = new Set<string>(PUBLIC_STATUSES);
+/** The User schema's `match` on `terms_content_sha256_accepted`. */
+const TERMS_HASH = /^[a-f0-9]{64}$/;
+
+function sameObjectId(left: unknown, right: Types.ObjectId): boolean {
+  return left instanceof Types.ObjectId && left.equals(right);
+}
 
 function sameId(left: unknown, right: unknown): boolean {
   return String(left) === String(right);
@@ -52,6 +62,16 @@ type Row = Record<string, unknown>;
 export class LegalDocumentsFakeStore extends LegalDocumentsPort {
   documents: Row[] = [];
   revisions: Row[] = [];
+  members: Row[] = [];
+  acceptances: Row[] = [];
+  decisions: Row[] = [];
+  /** Decisions each run holds until commit. Null-token appends commit immediately. */
+  readonly pendingDecisions = new WeakMap<TransactionToken, Row[]>();
+  /** The contract's test-only time fences, one per collection. */
+  acceptanceTimeFence = false;
+  decisionTimeFence = false;
+  /** The duplicate that ended each token, as `duplicateIn` does on MongoDB. */
+  readonly poisoned = new WeakMap<TransactionToken, DuplicateKeyError>();
 
   constructor(private readonly fail = false) {
     super();
@@ -110,6 +130,31 @@ export class LegalDocumentsFakeStore extends LegalDocumentsPort {
       )
       .sort(byEffectiveThenId);
     return rows[0] ?? null;
+  }
+
+  async findCurrentPublicRevision(
+    slug: string,
+    now: Date,
+  ): Promise<Row | null> {
+    this.refuse();
+    const rows = this.revisions
+      .filter(
+        (row) =>
+          row.slug === slug &&
+          PUBLIC.has(String(row.publication_status)) &&
+          new Date(String(row.effective_at)).getTime() <= now.getTime(),
+      )
+      .sort(byEffectiveThenId);
+    return rows[0] ?? null;
+  }
+
+  async findActiveDefinition(slug: string): Promise<Row | null> {
+    this.refuse();
+    return (
+      this.documents.find(
+        (row) => row.slug === slug && row.archived_at === null,
+      ) ?? null
+    );
   }
 
   async insertDefinition(
@@ -295,5 +340,96 @@ export class LegalDocumentsFakeStore extends LegalDocumentsPort {
       content_sha256: row.content_sha256,
       effective_at: row.effective_at,
     };
+  }
+
+  async markMemberTermsAccepted(
+    userId: string,
+    accepted: MemberTermsAcceptance,
+    _tx: TransactionToken,
+  ): Promise<boolean> {
+    this.refuse();
+    if (!TERMS_HASH.test(accepted.content_sha256)) {
+      throw new Error('terms_content_sha256_accepted is invalid');
+    }
+    const memberId = new Types.ObjectId(userId);
+    const row = this.members.find((item) => sameObjectId(item._id, memberId));
+    if (!row) return false;
+    Object.assign(row, {
+      terms_version_accepted: accepted.version,
+      terms_content_sha256_accepted: accepted.content_sha256,
+      terms_accepted_at: accepted.accepted_at,
+      updatedAt: new Date(),
+    });
+    return true;
+  }
+
+  async recordTermsAcceptance(
+    acceptance: TermsAcceptanceInsert,
+    tx: TransactionToken,
+  ): Promise<void> {
+    this.refuse();
+    const userId = new Types.ObjectId(acceptance.user_id);
+    const matched = this.acceptances.some(
+      (row) =>
+        sameObjectId(row.user_id, userId) &&
+        row.version === acceptance.version &&
+        row.content_sha256 === acceptance.content_sha256,
+    );
+    if (matched) return;
+    if (
+      this.acceptanceTimeFence &&
+      this.acceptances.some(
+        (row) =>
+          row.accepted_at instanceof Date &&
+          row.accepted_at.getTime() === acceptance.accepted_at.getTime(),
+      )
+    ) {
+      const error = new DuplicateKeyError(undefined, {
+        cause: duplicate('contract_only_uniq_accepted_at'),
+      });
+      this.poisoned.set(tx, error);
+      throw error;
+    }
+    this.acceptances.push({
+      _id: new Types.ObjectId(),
+      user_id: userId,
+      version: acceptance.version,
+      content_sha256: acceptance.content_sha256,
+      accepted_at: acceptance.accepted_at,
+      source: acceptance.source,
+    });
+  }
+
+  async appendTermsDecision(
+    decision: TermsDecisionInsert,
+    tx: TransactionToken | null,
+  ): Promise<void> {
+    this.refuse();
+    const poisoned = tx === null ? undefined : this.poisoned.get(tx);
+    if (poisoned) throw poisoned;
+    const pending = tx === null ? [] : this.pendingDecisions.get(tx);
+    if (!pending) throw new TypeError('not a fake transaction token');
+    if (this.decisionTimeFence) {
+      const matches = (row: Row) =>
+        row.decided_at instanceof Date &&
+        row.decided_at.getTime() === decision.decided_at.getTime();
+      if (this.decisions.some(matches) || pending.some(matches)) {
+        const cause = duplicate('contract_only_uniq_decided_at');
+        if (tx === null) throw cause;
+        const error = new DuplicateKeyError(undefined, { cause });
+        this.poisoned.set(tx, error);
+        throw error;
+      }
+    }
+    const rows = tx === null ? this.decisions : pending;
+    rows.push({
+      _id: new Types.ObjectId(),
+      user_id: new Types.ObjectId(decision.user_id),
+      version: decision.version,
+      content_sha256: decision.content_sha256,
+      decision: decision.decision,
+      decided_at: decision.decided_at,
+      source: decision.source,
+    });
   }
 }

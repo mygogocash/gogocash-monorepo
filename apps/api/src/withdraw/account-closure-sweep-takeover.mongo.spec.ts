@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import mongoose, { type Connection, type Model, Types } from 'mongoose';
 
+import { MongoAdminActivityAdapter } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -188,7 +189,9 @@ describeLocalMongo(
         withdrawModel,
         userModel,
         connection,
-        adminActivity: new AdminActivityService(activityModel as never),
+        adminActivity: new AdminActivityService(
+          new MongoAdminActivityAdapter(activityModel as never),
+        ),
         gogopassBenefitRedemptionModel: gogopass,
         withdrawFeeCouponRedemptionModel: couponRedemptions,
         withdrawFeeCouponModel: coupons,
@@ -285,7 +288,7 @@ describeLocalMongo(
           ? new Date('2026-11-01T03:00:00.000Z')
           : null,
         deletion_scheduled_for: options.deletionPending
-          ? new Date('2026-12-01T03:00:00.000Z')
+          ? new Date(Date.now() + 86_400_000)
           : null,
       });
       await withdrawModel.collection.insertOne({

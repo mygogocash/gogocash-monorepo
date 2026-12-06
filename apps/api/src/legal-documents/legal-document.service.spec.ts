@@ -185,12 +185,6 @@ describe('market-variant legal authoring (#1907)', () => {
       })),
     };
     const service = new LegalDocumentService(
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
       { appendRequired: jest.fn().mockResolvedValue(undefined) } as never,
       undefined as never,
       port as never,
@@ -245,12 +239,6 @@ describe('market-variant legal authoring (#1907)', () => {
     const transactions = runTransactions();
     const service = new LegalDocumentService(
       {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
       undefined as never,
       port as never,
       transactions as never,
@@ -287,12 +275,6 @@ describe('market-variant legal authoring (#1907)', () => {
       effective_at: new Date('2026-08-02T00:00:00.000Z'),
     });
     const service = new LegalDocumentService(
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
       {} as never,
       undefined as never,
       { findCurrentTerms } as never,
@@ -394,13 +376,10 @@ describe('legal document content boundary', () => {
       }),
     ).not.toThrow();
     expect(() =>
-      assertLegalMarkdown(
-        valid.replace('**เวอร์ชัน:** 2.2', '**เวอร์ชัน:** 2.1'),
-        {
-          type: 'terms_of_service',
-          version: '2.2',
-        },
-      ),
+      assertLegalMarkdown(valid.replace('**เวอร์ชัน:** 2.2', '**เวอร์ชัน:** 2.1'), {
+        type: 'terms_of_service',
+        version: '2.2',
+      }),
     ).toThrow(/version metadata/i);
   });
 
@@ -443,15 +422,7 @@ describe('legal document content boundary', () => {
   });
 
   it('returns 428 with the current target for stale registration evidence', async () => {
-    const service = new LegalDocumentService(
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-    );
+    const service = new LegalDocumentService({} as never);
     jest.spyOn(service, 'currentTermsTarget').mockResolvedValue({
       version: '2.3',
       contentSha256: 'b'.repeat(64),
@@ -486,14 +457,14 @@ describe('legal document content boundary', () => {
     const revisionModel = { find: jest.fn().mockReturnValue({ lean }) };
     const service = new LegalDocumentService(
       {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
       undefined as never,
-      new MongoLegalDocumentsAdapter({} as never, revisionModel as never),
+      new MongoLegalDocumentsAdapter(
+        {} as never,
+        revisionModel as never,
+        {} as never,
+        {} as never,
+        {} as never,
+      ),
     );
 
     await expect(
@@ -553,12 +524,6 @@ describe('legal document content boundary', () => {
     ]);
     const service = new LegalDocumentService(
       {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
       undefined as never,
       { listAvailabilityRevisions: lean } as never,
     );
@@ -580,12 +545,6 @@ describe('legal document content boundary', () => {
       age_attested_at: new Date('2026-07-01T00:00:00.000Z'),
     });
     const service = new LegalDocumentService(
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
       {} as never,
       { findTermsAcceptanceById } as unknown as UserReadPort,
       {
@@ -628,12 +587,6 @@ describe('admin legal documents name their country (#4370)', () => {
       listAdminRevisions: jest.fn(async () => []),
     };
     const service = new LegalDocumentService(
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
       {} as never,
       undefined as never,
       port as never,
@@ -756,12 +709,6 @@ describe('admin legal documents name their country (#4370)', () => {
       archived_by: actor.id,
     };
     const service = new LegalDocumentService(
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
       { appendRequired: jest.fn().mockResolvedValue(undefined) } as never,
       undefined as never,
       { archiveDocument: jest.fn(async () => archived) } as never,

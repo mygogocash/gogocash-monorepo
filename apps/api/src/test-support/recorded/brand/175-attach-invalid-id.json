@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/brand/not-an-id/integrations",
+    "body": {
+      "source": "manual",
+      "sync_mode": "manual",
+      "tracking_link": "https://shop.example/manual",
+      "countries": [
+        "Thailand"
+      ],
+      "priority": 10
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "148",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"94-E74hN2/wqZUhzb94upvXPdECcxA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The brand id you provided is not valid.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/brand/not-an-id/integrations"
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": []
+  }
+}

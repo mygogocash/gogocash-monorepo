@@ -1,5 +1,6 @@
 import { MongoOptimiseAdapter } from './optimise.mongo.adapter';
 import { OptimiseService } from './optimise.service';
+import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
 
 /**
  * #4969 (BE-26 fee) on the Optimise catalogue sync. Founder decision A: a
@@ -55,7 +56,7 @@ function makeService(stored: Record<string, unknown> | null) {
     new MongoOptimiseAdapter(
       offerModel as never,
       {} as never,
-      undefined,
+      new MongoAffiliateCatalogueAdapter(offerModel as never, {} as never),
       feeRateModel as never,
     ),
     adminActivity as never,

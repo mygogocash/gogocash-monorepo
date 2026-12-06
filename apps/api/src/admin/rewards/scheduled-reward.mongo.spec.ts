@@ -10,6 +10,7 @@ import {
   ConversionSchema,
 } from 'src/withdraw/schemas/conversion.schema';
 import { signedWalletAdjustment } from 'src/withdraw/withdraw-wallet-ledger';
+import { MongoAdminActivityAdapter } from '../activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -85,7 +86,10 @@ describeLocalMongo(
     let releaseModel: AnyModel;
     let keySeq = 0;
 
-    const activity = () => new AdminActivityService(activityModel as never);
+    const activity = () =>
+      new AdminActivityService(
+        new MongoAdminActivityAdapter(activityModel as never),
+      );
     /** A worker; `users` stands in for the member model when a test acts at its lock. */
     const worker = (users: unknown = userModel) =>
       new ScheduledRewardPayoutService(

@@ -1,7 +1,7 @@
 {
   "file": "offer/missing-order-claim.mongo.adapter.ts",
   "module": "offer",
-  "calls": 6,
+  "calls": 9,
   "inTransaction": 0,
   "moved": true,
   "locked": false,
@@ -18,6 +18,16 @@
     },
     {
       "model": "User",
+      "calls": 2,
+      "passingSession": 0
+    },
+    {
+      "model": "Conversion",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "TrackingTap",
       "calls": 1,
       "passingSession": 0
     }

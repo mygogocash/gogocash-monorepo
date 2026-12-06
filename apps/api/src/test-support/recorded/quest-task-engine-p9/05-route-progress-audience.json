@@ -40,7 +40,8 @@
           ]
         }
       ],
-      "hidden": []
+      "hidden": [],
+      "hiddenExpired": []
     }
   },
   "effects": {
@@ -146,6 +147,55 @@
         "filter": {
           "user_id": {
             "$oid": "000000000000000000000009"
+          },
+          "tier_id": {
+            "$in": [
+              {
+                "$oid": "000000000000000000000008"
+              }
+            ]
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "reward_model": "task_v2",
+          "publication_status": {
+            "$ne": "draft"
+          },
+          "status": {
+            "$ne": "close"
+          },
+          "start_date": {
+            "$lte": {
+              "$date": "2026-07-17T05:00:00.000Z"
+            }
+          },
+          "end_date": {
+            "$gte": {
+              "$date": "2026-07-17T05:00:00.000Z"
+            }
+          }
+        },
+        "limit": null,
+        "sort": {
+          "start_date": 1
+        },
+        "projection": null,
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "memberships",
+        "filter": {
+          "user_id": {
+            "$oid": "000000000000000000000012"
           },
           "tier_id": {
             "$in": [

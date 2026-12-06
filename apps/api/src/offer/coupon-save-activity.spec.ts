@@ -51,29 +51,13 @@ function transactionSession() {
   };
 }
 
-/** OfferService built positionally, as offer-geo-scope.spec.ts builds it. */
-function offerServiceOver(
-  couponModel: Record<string, unknown>,
-  offerModel: Record<string, unknown> = {},
-) {
+/**
+ * OfferService built positionally, as offer-geo-scope.spec.ts builds it. The
+ * constructor takes no model (#6463 Part 18): the stand-in models sit under the
+ * ports `withPorts` sets.
+ */
+function offerServiceOver() {
   return new OfferService(
-    offerModel as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    couponModel as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
     {} as never,
     {} as never,
     {} as never,
@@ -120,10 +104,7 @@ describe('OfferService brand coupon saves, with their event (#3960)', () => {
     couponModel: Record<string, unknown>,
     offerModel: Record<string, unknown> = {},
   ) {
-    const service = offerServiceOver(
-      { db: { startSession }, ...couponModel },
-      offerModel,
-    );
+    const service = offerServiceOver();
     // Property-injected in Nest (offer.service.ts), so set it the same way.
     Object.assign(service, { adminActivity: { append, appendRequired } });
     return withPorts(service, couponModel, offerModel);
@@ -212,10 +193,7 @@ describe('OfferService brand coupon saves, with their event (#3960)', () => {
 
     it('refuses to save when Platform activity is not wired, so no coupon goes unlogged', async () => {
       const create = jest.fn().mockResolvedValue([created]);
-      const service = withPorts(
-        offerServiceOver({ db: { startSession }, create }),
-        { create },
-      );
+      const service = withPorts(offerServiceOver(), { create });
 
       await expect(
         service.updateCoupon(body() as never, undefined, actor),
@@ -560,13 +538,7 @@ describe('OfferService brand coupon saves, with their event (#3960)', () => {
 
     it('refuses to delete when Platform activity is not wired, so no delete goes unlogged', async () => {
       const coupons = couponModelWith({ _id: couponId }, null);
-      const service = withPorts(
-        offerServiceOver({
-          db: { startSession },
-          ...coupons.model,
-        }),
-        coupons.model,
-      );
+      const service = withPorts(offerServiceOver(), coupons.model);
 
       await expect(
         service.archiveCoupon(couponId.toHexString(), archiver),

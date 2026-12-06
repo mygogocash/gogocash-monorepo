@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/list-check"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "114",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"72-ZRtEaKvgcc9r5JoChouBcej0Cj4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "User not found",
+      "timestamp": "2099-11-15T08:24:00.000Z",
+      "path": "/withdraw/list-check"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/list-check -> 400: User not found",
+          "BadRequestException: User not found"
+        ]
+      }
+    ],
+    "fx": [],
+    "outside": []
+  }
+}

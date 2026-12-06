@@ -1,0 +1,52 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/catalog/banners/000000000000000000646421",
+    "body": {
+      "priority": 25
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "180",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b4-lkNG/sbEKusprFgCwq2bmhziOcQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "Country teams cannot change worldwide brand settings.",
+      "timestamp": "2099-04-05T04:00:00.000Z",
+      "path": "/admin/catalog/banners/000000000000000000646421"
+    }
+  },
+  "effects": {
+    "activity": [],
+    "banners": [],
+    "brands": [],
+    "products": [],
+    "carts": [],
+    "orders": [],
+    "attempts": [],
+    "reservations": [],
+    "checkouts": [],
+    "webhooks": [],
+    "uploads": [],
+    "commands": [
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "admin_regions",
+        "filter": {},
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/brand/shop-slug-check?slug=free-shop"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "51",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"33-ScibrrCvHZ0l2u/jPKpEufh9G94\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "slug": "free-shop",
+      "available": true,
+      "reason": null
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": []
+  }
+}

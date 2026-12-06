@@ -1,0 +1,264 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/catalog/products",
+    "body": {
+      "title": "New tea",
+      "slug": "new-tea",
+      "brand_id": "000000000000000000646401",
+      "shop_slug": "alpha-shop",
+      "default_sku": "NEW-TEA",
+      "price_amount": 100,
+      "currency": "THB",
+      "inventory_quantity": 7,
+      "status": "published"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "486",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1e6-6562pdtzgEpxWXPTnftVG/eI/VU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "title": "New tea",
+      "slug": "new-tea",
+      "brand_id": "000000000000000000646401",
+      "shop_slug": "alpha-shop",
+      "default_sku": "NEW-TEA",
+      "price_amount": 100,
+      "currency": "THB",
+      "inventory_quantity": 7,
+      "reserved_quantity": 0,
+      "images": [],
+      "variants": [],
+      "tags": [],
+      "status": "published",
+      "published_at": "2099-04-05T04:00:00.000Z",
+      "created_by": "catalog-recorder",
+      "updated_by": "catalog-recorder",
+      "_id": "f32148c00604060400000001",
+      "createdAt": "2099-04-05T04:00:00.000Z",
+      "updatedAt": "2099-04-05T04:00:00.000Z",
+      "__v": 0
+    }
+  },
+  "effects": {
+    "activity": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "f32148c00604060400000002"
+          },
+          "occurred_at": {
+            "$date": "2099-04-05T04:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "catalog-recorder",
+          "actor_label": "catalog-recorder",
+          "action": "catalog.product.created",
+          "entity_type": "catalog_product",
+          "entity_id": "f32148c00604060400000001",
+          "summary": "Created catalog product",
+          "metadata": {
+            "market": "TH",
+            "scope_kind": "hq",
+            "brand_id": "000000000000000000646401"
+          }
+        }
+      }
+    ],
+    "banners": [],
+    "brands": [],
+    "products": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "f32148c00604060400000001"
+          },
+          "title": "New tea",
+          "slug": "new-tea",
+          "brand_id": {
+            "$oid": "000000000000000000646401"
+          },
+          "shop_slug": "alpha-shop",
+          "default_sku": "NEW-TEA",
+          "price_amount": 100,
+          "currency": "THB",
+          "inventory_quantity": 7,
+          "reserved_quantity": 0,
+          "images": [],
+          "variants": [],
+          "tags": [],
+          "status": "published",
+          "published_at": {
+            "$date": "2099-04-05T04:00:00.000Z"
+          },
+          "created_by": "catalog-recorder",
+          "updated_by": "catalog-recorder",
+          "createdAt": {
+            "$date": "2099-04-05T04:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-04-05T04:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "carts": [],
+    "orders": [],
+    "attempts": [],
+    "reservations": [],
+    "checkouts": [],
+    "webhooks": [],
+    "uploads": [],
+    "commands": [
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "admin_regions",
+        "filter": {},
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ]
+      },
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "brands",
+        "filter": {
+          "_id": {
+            "$oid": "000000000000000000646401"
+          },
+          "disabled": false
+        },
+        "projection": {
+          "_id": 1
+        },
+        "limit": 1,
+        "singleBatch": true
+      },
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "catalog_products",
+        "filter": {
+          "slug": {
+            "$eq": "new-tea"
+          }
+        },
+        "limit": 1,
+        "singleBatch": true
+      },
+      {
+        "op": "insert",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "insert": "catalog_products",
+        "documents": [
+          {
+            "title": "New tea",
+            "slug": "new-tea",
+            "brand_id": {
+              "$oid": "000000000000000000646401"
+            },
+            "shop_slug": "alpha-shop",
+            "default_sku": "NEW-TEA",
+            "price_amount": 100,
+            "currency": "THB",
+            "inventory_quantity": 7,
+            "reserved_quantity": 0,
+            "images": [],
+            "variants": [],
+            "tags": [],
+            "status": "published",
+            "published_at": {
+              "$date": "2099-04-05T04:00:00Z"
+            },
+            "created_by": "catalog-recorder",
+            "updated_by": "catalog-recorder",
+            "_id": {
+              "$oid": "f32148c00604060400000001"
+            },
+            "createdAt": {
+              "$date": "2099-04-05T04:00:00Z"
+            },
+            "updatedAt": {
+              "$date": "2099-04-05T04:00:00Z"
+            },
+            "__v": 0
+          }
+        ],
+        "ordered": true
+      },
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "brands",
+        "filter": {
+          "_id": {
+            "$oid": "000000000000000000646401"
+          }
+        },
+        "limit": 1,
+        "singleBatch": true
+      },
+      {
+        "op": "find",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "find": "offers",
+        "filter": {
+          "brand_id": {
+            "$oid": "000000000000000000646401"
+          }
+        },
+        "projection": {
+          "countries_iso": 1,
+          "countries": 1
+        }
+      },
+      {
+        "op": "insert",
+        "inTransaction": false,
+        "startsTransaction": false,
+        "insert": "admin_activity_events",
+        "documents": [
+          {
+            "occurred_at": {
+              "$date": "2099-04-05T04:00:00Z"
+            },
+            "actor_type": "admin",
+            "actor_id": "catalog-recorder",
+            "actor_label": "catalog-recorder",
+            "action": "catalog.product.created",
+            "entity_type": "catalog_product",
+            "entity_id": "f32148c00604060400000001",
+            "summary": "Created catalog product",
+            "metadata": {
+              "market": "TH",
+              "scope_kind": "hq",
+              "brand_id": "000000000000000000646401"
+            },
+            "_id": {
+              "$oid": "f32148c00604060400000002"
+            },
+            "__v": 0
+          }
+        ],
+        "ordered": true
+      }
+    ]
+  }
+}

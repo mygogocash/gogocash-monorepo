@@ -1,0 +1,53 @@
+{
+  "call": {
+    "at": "2026-11-29T05:17:00.000Z",
+    "operation": "execute",
+    "requestKey": "synthetic-media-p12",
+    "questId": "640312000000000000000001",
+    "expectedRevision": 2,
+    "questPatch": {
+      "name": "Synthetic edited quest",
+      "start_date": "2026-12-01T05:00:00.000Z",
+      "end_date": "2026-12-31T05:00:00.000Z"
+    },
+    "payloadHash": "a4d6af92598f17a6c2b92aec9878a05eeae5befcaf0e290cb81bc0bb623149fd",
+    "roles": [
+      "banner_en"
+    ],
+    "commitFence": false
+  },
+  "output": {
+    "error": {
+      "status": 409,
+      "body": {
+        "message": "This quest changed while you were editing. Reload and try again.",
+        "error": "Conflict",
+        "statusCode": 409
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quest_media_write_commands",
+        "transaction": "none",
+        "command": "{\"find\":\"quest_media_write_commands\",\"filter\":{\"request_key\":\"synthetic-media-p12\"},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"640312000000000000000001\"}},\"limit\":1,\"singleBatch\":true}"
+      }
+    ],
+    "rows": {
+      "quests": [],
+      "quest_media_write_commands": [],
+      "quest_media_cleanup": []
+    },
+    "media": [],
+    "fence": [],
+    "logs": []
+  }
+}

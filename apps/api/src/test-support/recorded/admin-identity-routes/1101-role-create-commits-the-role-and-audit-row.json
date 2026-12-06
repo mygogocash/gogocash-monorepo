@@ -1,0 +1,227 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/roles",
+    "body": {
+      "label": "Support Reader",
+      "description": "Read the support dashboard",
+      "permissions": [
+        "dashboard:view"
+      ]
+    },
+    "headers": {
+      "authorization": "Bearer <token signed with the recorded secret {\"alg\":\"HS256\",\"typ\":\"JWT\"}.{\"sub\":\"13a086000000000000000001\",\"typ\":\"admin_access\",\"session_channel\":\"web\",\"session_version\":0,\"iat\":4098468060,\"exp\":4098468960}>"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "154",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9a-wfJHV+HXqC6lLtZ9rF8v7CxlX5s\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "id": "support_reader",
+      "label": "Support Reader",
+      "description": "Read the support dashboard",
+      "system": false,
+      "permissions": [
+        "dashboard:view"
+      ],
+      "adminCount": 0
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "13a086000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "email": 1,
+          "username": 1,
+          "role": 1,
+          "session_version": 1,
+          "scope": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "13a086000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "email": 1,
+          "username": 1,
+          "role": 1,
+          "session_version": 1,
+          "scope": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_roles",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "roleId": 1,
+          "label": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_roles",
+        "filter": {
+          "roleId": "support_reader"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_roles",
+        "document": {
+          "roleId": "support_reader",
+          "label": "Support Reader",
+          "description": "Read the support dashboard",
+          "system": false,
+          "permissions": [
+            "dashboard:view"
+          ],
+          "createdAt": {
+            "$date": "2099-11-15T23:21:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-11-15T23:21:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "starts a transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2099-11-15T23:21:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "13a086000000000000000001",
+          "actor_label": "Root",
+          "action": "admin_role.created",
+          "entity_type": "admin_role",
+          "entity_id": "support_reader",
+          "summary": "Created admin role Support Reader",
+          "metadata": {
+            "role_id": "support_reader",
+            "label": "Support Reader",
+            "permission_count": 1
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ],
+    "wire": [
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}",
+      "find admin_roles {\"find\":\"admin_roles\",\"filter\":{\"roleId\":\"support_reader\"},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "find admin_roles {\"find\":\"admin_roles\",\"filter\":{},\"projection\":{\"roleId\":1,\"label\":1}}",
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"13a086000000000000000001\"}},\"projection\":{\"email\":1,\"username\":1,\"role\":1,\"session_version\":1,\"scope\":1},\"limit\":1,\"singleBatch\":true}",
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"13a086000000000000000001\"}},\"projection\":{\"email\":1,\"username\":1,\"role\":1,\"session_version\":1,\"scope\":1},\"limit\":1,\"singleBatch\":true}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T23:21:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"13a086000000000000000001\",\"actor_label\":\"Root\",\"action\":\"admin_role.created\",\"entity_type\":\"admin_role\",\"entity_id\":\"support_reader\",\"summary\":\"Created admin role Support Reader\",\"metadata\":{\"role_id\":\"support_reader\",\"label\":\"Support Reader\",\"permission_count\":1},\"_id\":{\"$oid\":\"f449a8dc01030a0103000002\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}",
+      "insert admin_roles {\"insert\":\"admin_roles\",\"documents\":[{\"roleId\":\"support_reader\",\"label\":\"Support Reader\",\"description\":\"Read the support dashboard\",\"system\":false,\"permissions\":[\"dashboard:view\"],\"_id\":{\"$oid\":\"f449a8dc01030a0103000001\"},\"createdAt\":{\"$date\":\"2099-11-15T23:21:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T23:21:00.000Z\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false,\"startTransaction\":true}"
+    ],
+    "rows": {
+      "admin_roles": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f449a8dc01030a0103000001"
+            },
+            "createdAt": {
+              "$date": "2099-11-15T23:21:00.000Z"
+            },
+            "description": "Read the support dashboard",
+            "label": "Support Reader",
+            "permissions": [
+              "dashboard:view"
+            ],
+            "roleId": "support_reader",
+            "system": false,
+            "updatedAt": {
+              "$date": "2099-11-15T23:21:00.000Z"
+            }
+          }
+        }
+      ],
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f449a8dc01030a0103000002"
+            },
+            "action": "admin_role.created",
+            "actor_id": "13a086000000000000000001",
+            "actor_label": "Root",
+            "actor_type": "admin",
+            "entity_id": "support_reader",
+            "entity_type": "admin_role",
+            "metadata": {
+              "label": "Support Reader",
+              "permission_count": 1,
+              "role_id": "support_reader"
+            },
+            "occurred_at": {
+              "$date": "2099-11-15T23:21:00.000Z"
+            },
+            "summary": "Created admin role Support Reader"
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "email": []
+  }
+}

@@ -1,0 +1,258 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/13a086000000000000000003",
+    "body": {
+      "role": "catalog_reader"
+    },
+    "headers": {
+      "authorization": "Bearer <token signed with the recorded secret {\"alg\":\"HS256\",\"typ\":\"JWT\"}.{\"sub\":\"13a086000000000000000001\",\"typ\":\"admin_access\",\"session_channel\":\"web\",\"session_version\":0,\"iat\":4098498060,\"exp\":4098498960}>"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "243",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"f3-W29UpCW1LEqBDBOFt9F7odrTmGE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "13a086000000000000000003",
+      "username": "Thailand Viewer",
+      "email": "<address viewer>",
+      "role": "catalog_reader",
+      "scope": {
+        "kind": "country",
+        "countryCodes": [
+          "TH"
+        ],
+        "regionIds": []
+      },
+      "session_version": 0,
+      "updatedAt": "2099-11-16T07:41:00.000Z"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "13a086000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "email": 1,
+          "username": 1,
+          "role": 1,
+          "session_version": 1,
+          "scope": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "13a086000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "email": 1,
+          "username": 1,
+          "role": 1,
+          "session_version": 1,
+          "scope": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_roles",
+        "filter": {
+          "roleId": "catalog_reader",
+          "system": false
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "admin_security_locks",
+        "filter": {
+          "_id": "superadmin-roster"
+        },
+        "update": {
+          "$inc": {
+            "sequence": 1
+          }
+        },
+        "upsert": true,
+        "new": false,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "13a086000000000000000003"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "password": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "13a086000000000000000003"
+          },
+          "role": "viewer"
+        },
+        "update": {
+          "$set": {
+            "role": "catalog_reader",
+            "updatedAt": {
+              "$date": "2099-11-16T07:41:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2099-11-16T07:41:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "13a086000000000000000001",
+          "actor_label": "Root",
+          "action": "admin_role.changed",
+          "entity_type": "admin_user",
+          "entity_id": "13a086000000000000000003",
+          "summary": "Admin role viewer <U+2192> catalog_reader",
+          "metadata": {
+            "email": "<address viewer>",
+            "previous_role": "viewer",
+            "role": "catalog_reader"
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ],
+    "wire": [
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}",
+      "find admin_roles {\"find\":\"admin_roles\",\"filter\":{\"roleId\":\"catalog_reader\",\"system\":false},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"13a086000000000000000001\"}},\"projection\":{\"email\":1,\"username\":1,\"role\":1,\"session_version\":1,\"scope\":1},\"limit\":1,\"singleBatch\":true}",
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"13a086000000000000000001\"}},\"projection\":{\"email\":1,\"username\":1,\"role\":1,\"session_version\":1,\"scope\":1},\"limit\":1,\"singleBatch\":true}",
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"13a086000000000000000003\"}},\"projection\":{\"password\":0},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "findAndModify admin_security_locks {\"findAndModify\":\"admin_security_locks\",\"query\":{\"_id\":\"superadmin-roster\"},\"remove\":false,\"new\":false,\"upsert\":true,\"update\":{\"$inc\":{\"sequence\":1}},\"autocommit\":false,\"startTransaction\":true}",
+      "findAndModify useradmins {\"findAndModify\":\"useradmins\",\"query\":{\"_id\":{\"$oid\":\"13a086000000000000000003\"},\"role\":\"viewer\"},\"remove\":false,\"new\":true,\"upsert\":false,\"fields\":{\"password\":0},\"update\":{\"$set\":{\"role\":\"catalog_reader\",\"updatedAt\":{\"$date\":\"2099-11-16T07:41:00.000Z\"}}},\"autocommit\":false}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-16T07:41:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"13a086000000000000000001\",\"actor_label\":\"Root\",\"action\":\"admin_role.changed\",\"entity_type\":\"admin_user\",\"entity_id\":\"13a086000000000000000003\",\"summary\":\"Admin role viewer <U+2192> catalog_reader\",\"metadata\":{\"email\":\"<address viewer>\",\"previous_role\":\"viewer\",\"role\":\"catalog_reader\"},\"_id\":{\"$oid\":\"f44a1e0c01030a0103000001\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}"
+    ],
+    "rows": {
+      "useradmins": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "13a086000000000000000003"
+            },
+            "email": "<address viewer>",
+            "password": "<bcrypt cost 10 of initial password>",
+            "role": "catalog_reader",
+            "scope": {
+              "countryCodes": [
+                "TH"
+              ],
+              "kind": "country"
+            },
+            "session_version": 0,
+            "updatedAt": {
+              "$date": "2099-11-16T07:41:00.000Z"
+            },
+            "username": "Thailand Viewer"
+          }
+        }
+      ],
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f44a1e0c01030a0103000001"
+            },
+            "action": "admin_role.changed",
+            "actor_id": "13a086000000000000000001",
+            "actor_label": "Root",
+            "actor_type": "admin",
+            "entity_id": "13a086000000000000000003",
+            "entity_type": "admin_user",
+            "metadata": {
+              "email": "<address viewer>",
+              "previous_role": "viewer",
+              "role": "catalog_reader"
+            },
+            "occurred_at": {
+              "$date": "2099-11-16T07:41:00.000Z"
+            },
+            "summary": "Admin role viewer <U+2192> catalog_reader"
+          }
+        }
+      ],
+      "admin_security_locks": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": "superadmin-roster",
+            "sequence": 2
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "email": []
+  }
+}

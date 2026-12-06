@@ -1,0 +1,192 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/withdraw-fee-coupons/13a008000000000000000002",
+    "body": {
+      "discount_mode": "percent"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "489",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1e9-qPnnk115lBDa/WWwAwowtpbIKOY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "13a008000000000000000002",
+      "name": "Waive all fees",
+      "description": "Synthetic description 2",
+      "discount_mode": "percent",
+      "discount_value": 0,
+      "currency": "THB",
+      "start_at": "2099-10-01T00:00:00.000Z",
+      "end_at": "2100-01-01T00:00:00.000Z",
+      "disabled": false,
+      "quantity": 50,
+      "quantity_used": 0,
+      "unlimited_quantity": true,
+      "usage_per_user": 3,
+      "applies_to": [
+        "bank_transfer"
+      ],
+      "min_withdraw_amount": 100,
+      "createdAt": "2099-11-01T07:00:00.000Z",
+      "updatedAt": "2099-11-15T11:44:00.000Z",
+      "__v": 0,
+      "code": "WAIVEALL"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "withdraw_fee_coupons",
+        "filter": {
+          "_id": {
+            "$oid": "13a008000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "update",
+        "collection": "withdraw_fee_coupons",
+        "filter": {
+          "_id": {
+            "$oid": "13a008000000000000000002"
+          }
+        },
+        "update": {
+          "$set": {
+            "discount_mode": "percent",
+            "updatedAt": {
+              "$date": "2099-11-15T11:44:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "in the transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2099-11-15T11:44:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "13a001000000000000000002",
+          "actor_label": "Synthetic Admin 2",
+          "action": "fee_coupon.updated",
+          "entity_type": "withdraw_fee_coupon",
+          "entity_id": "13a008000000000000000002",
+          "summary": "Updated fee coupon WAIVEALL",
+          "metadata": {
+            "code": "WAIVEALL",
+            "disabled": false,
+            "discount_mode": "percent"
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ],
+    "wire": [
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}",
+      "find withdraw_fee_coupons {\"find\":\"withdraw_fee_coupons\",\"filter\":{\"_id\":{\"$oid\":\"13a008000000000000000002\"}},\"limit\":1,\"singleBatch\":true,\"autocommit\":false,\"startTransaction\":true}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T11:44:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"13a001000000000000000002\",\"actor_label\":\"Synthetic Admin 2\",\"action\":\"fee_coupon.updated\",\"entity_type\":\"withdraw_fee_coupon\",\"entity_id\":\"13a008000000000000000002\",\"summary\":\"Updated fee coupon WAIVEALL\",\"metadata\":{\"code\":\"WAIVEALL\",\"disabled\":false,\"discount_mode\":\"percent\"},\"_id\":{\"$oid\":\"f449058001030a0103000001\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}",
+      "update withdraw_fee_coupons {\"update\":\"withdraw_fee_coupons\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"13a008000000000000000002\"}},\"u\":{\"$set\":{\"discount_mode\":\"percent\",\"updatedAt\":{\"$date\":\"2099-11-15T11:44:00.000Z\"}}}}],\"ordered\":true,\"autocommit\":false}"
+    ],
+    "rows": {
+      "withdraw_fee_coupons": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "13a008000000000000000002"
+            },
+            "applies_to": [
+              "bank_transfer"
+            ],
+            "code": "WAIVEALL",
+            "createdAt": {
+              "$date": "2099-11-01T07:00:00.000Z"
+            },
+            "currency": "THB",
+            "description": "Synthetic description 2",
+            "disabled": false,
+            "discount_mode": "percent",
+            "discount_value": 0,
+            "end_at": {
+              "$date": "2100-01-01T00:00:00.000Z"
+            },
+            "min_withdraw_amount": 100,
+            "name": "Waive all fees",
+            "quantity": 50,
+            "quantity_used": 0,
+            "start_at": {
+              "$date": "2099-10-01T00:00:00.000Z"
+            },
+            "unlimited_quantity": true,
+            "updatedAt": {
+              "$date": "2099-11-15T11:44:00.000Z"
+            },
+            "usage_per_user": 3
+          }
+        }
+      ],
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f449058001030a0103000001"
+            },
+            "action": "fee_coupon.updated",
+            "actor_id": "13a001000000000000000002",
+            "actor_label": "Synthetic Admin 2",
+            "actor_type": "admin",
+            "entity_id": "13a008000000000000000002",
+            "entity_type": "withdraw_fee_coupon",
+            "metadata": {
+              "code": "WAIVEALL",
+              "disabled": false,
+              "discount_mode": "percent"
+            },
+            "occurred_at": {
+              "$date": "2099-11-15T11:44:00.000Z"
+            },
+            "summary": "Updated fee coupon WAIVEALL"
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": []
+  }
+}

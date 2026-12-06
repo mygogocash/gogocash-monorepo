@@ -197,6 +197,69 @@ test('mutation is CI-only: in-scope API folders light it, the push gate runs not
   }
 });
 
+test('admin-reads is CI-only: the files admin tests read outside apps/admin light it, and the push gate adds no admin step (#7345)', () => {
+  for (const file of [
+    // #7330: the account erasure's withdraw-method delete, pinned by adminV2MembersQuest.
+    'apps/api/src/user/user.service.ts',
+    // #6862: the dashboard service, read by adminV2MoneyHome.insights.
+    'apps/api/src/admin/dashboard/dashboard.service.ts',
+    // adminV2SettingsInboxStore walks every non-spec file under apps/api/src.
+    'apps/api/src/brand/brand.controller.ts',
+    'apps/api/Dockerfile',
+    'apps/api/tsconfig.json',
+    'apps/app/src/theme/motion.ts',
+    'apps/app/src/theme/categoryIcons.ts',
+    // CouponPreview.parity reads the app's coupon card, copy, end date and palette.
+    'apps/app/src/components/shop/ShopCouponDeals.tsx',
+    'apps/app/src/messages/mobile-overlay.en.json',
+    'apps/app/src/api/upsizeEndDate.ts',
+    'apps/app/src/theme/colorPalettes.ts',
+    'docs/design/admin-redesign/guide/tokens.json',
+    // iconSweep.guard reads the icon list.
+    'docs/design/icon-names.md',
+    'docs/railway-env-matrix.md',
+    // MissingConversionsLabels.source pins the cross-system spec's cleanup.
+    'e2e/cross-system/e2e-08-missing-conversions.spec.ts',
+    'knowledge/admin/webmcp.md',
+    // adminDesignSetBaseline imports it.
+    'scripts/lib/scrub-git-env.mjs',
+    // adminDocs.doc reads the preview-check skill.
+    '.claude/skills/gogocash-preview-check/SKILL.md',
+  ]) {
+    const { direct, resolved } = resolveTouchedAreas([file]);
+    assert.ok(direct.includes('admin-reads'), `${file} must light admin-reads`);
+    assert.ok(!direct.includes('admin'), `${file} is not an admin change`);
+    assert.match(toShellFlags(resolved), /^ADMIN=0$/m, `${file}: the push gate runs no admin step`);
+    assert.doesNotMatch(toShellFlags(resolved), /ADMIN_READS|ADMIN-READS/);
+  }
+  assert.deepEqual(
+    stepsFor(['apps/api/src/user/user.service.ts']),
+    ['api  · typecheck', 'api  · lint'],
+    'an api change keeps its local steps; the admin tests it can break run in CI',
+  );
+  for (const file of [
+    'apps/api/test/app.e2e-spec.ts',
+    // No admin test walks app source: the Google API key walk is a repo-wide check (#7359),
+    // so app source, the app files .gitleaks.toml skips and __tests__ directories do not
+    // run the admin suite (#7360).
+    'apps/app/src/theme/appFonts.ts',
+    'apps/app/lib/keys.ts',
+    'apps/app/src/api/backendIntegrationScope.ts',
+    'apps/app/src/auth/pendingReferral.ts',
+    'apps/app/src/design/webDesignParity.ts',
+    'apps/app/src/pdpa/cookieConsentStorage.ts',
+    'apps/app/src/components/__tests__/fixtures.ts',
+    'apps/api/lib/__tests__/keys.ts',
+    'apps/app/lib/__tests__/keys.ts',
+    'apps/app/app.config.js',
+    'docs/migration/money-rule.md',
+    'e2e/cross-system/e2e-01-brands.spec.ts',
+    '.claude/skills/gogocash-admin/SKILL.md',
+  ]) {
+    assert.ok(!resolveTouchedAreas([file]).direct.includes('admin-reads'), `${file} must not light admin-reads`);
+  }
+});
+
 test('gototrack is CI-only in the shell flags', () => {
   const { direct, resolved } = resolveTouchedAreas(['apps/api/src/gototrack/x.ts']);
   assert.ok(direct.includes('gototrack'));
@@ -240,7 +303,7 @@ const SELECTION_TABLE = [
   {
     row: 'an app change',
     files: ['apps/app/src/x.tsx'],
-    steps: ['app  · typecheck', 'app  · tests'],
+    steps: ['app  · typecheck', 'app  · lint', 'app  · tests'],
   },
   {
     row: 'an admin change',
@@ -254,6 +317,7 @@ const SELECTION_TABLE = [
       'api  · typecheck',
       'api  · lint',
       'app  · typecheck',
+      'app  · lint',
       'admin · typecheck',
       'admin · lint',
       'know · tests',
@@ -268,6 +332,7 @@ const SELECTION_TABLE = [
       'api  · typecheck',
       'api  · lint',
       'app  · typecheck',
+      'app  · lint',
       'admin · typecheck',
       'admin · lint',
       'know · tests',
@@ -291,6 +356,7 @@ const SELECTION_TABLE = [
       'api  · typecheck',
       'api  · lint',
       'app  · typecheck',
+      'app  · lint',
       'app  · tests',
       'admin · typecheck',
       'admin · lint',
@@ -299,6 +365,28 @@ const SELECTION_TABLE = [
       'pkg  · analytics-schema tests',
       'pkg  · brand-shell typecheck',
       'pkg  · brand-shell tests',
+      'pkg  · lint',
+    ],
+  },
+  {
+    row: 'a Postgres migration change',
+    files: ['apps/api/src/data-access/postgres/migrations/0043_x.sql'],
+    steps: ['api  · typecheck', 'api  · lint', 'mig  · Squawk', 'mig  · linter tests'],
+  },
+  {
+    row: 'a Squawk tool folder change',
+    files: ['tools/squawk/squawk.toml'],
+    steps: ['mig  · Squawk', 'mig  · linter tests'],
+  },
+  {
+    row: 'a migration lint script change',
+    files: ['scripts/lint-postgres-migrations.mjs'],
+    steps: [
+      'mig  · Squawk',
+      'mig  · linter tests',
+      'repo · delivery guards',
+      'repo · api test shards',
+      'repo · hidden-code tests',
     ],
   },
   {
@@ -308,6 +396,7 @@ const SELECTION_TABLE = [
       'api  · typecheck',
       'api  · lint',
       'app  · typecheck',
+      'app  · lint',
       'app  · tests',
       'admin · typecheck',
       'admin · lint',
@@ -324,6 +413,7 @@ const SELECTION_TABLE = [
       'api  · typecheck',
       'api  · lint',
       'app  · typecheck',
+      'app  · lint',
       'app  · tests',
       'admin · typecheck',
       'admin · lint',
@@ -358,6 +448,22 @@ test('shell flags: a direct change, or PRE_PUSH_FULL=1, keeps the tests', () => 
   assert.equal(shellFor(['turbo.json'], { full: true }).ADMIN_TESTS, '1');
   // An area that is not gated at all reports no tests either.
   assert.equal(shellFor(['docs/x.md']).APP_TESTS, '0');
+});
+
+test('shell flags: MIGRATIONS lights for the migrations, the Squawk folder, and the lint script with its fixtures (#7420 Part 3)', () => {
+  for (const file of [
+    'apps/api/src/data-access/postgres/migrations/0043_x.sql',
+    'tools/squawk/baseline.json',
+    'scripts/lint-postgres-migrations.mjs',
+    'scripts/lint-postgres-migrations.test.mjs',
+    'scripts/fixtures/postgres-migrations/safe.sql',
+  ]) {
+    assert.equal(shellFor([file]).MIGRATIONS, '1', file);
+  }
+  // Other api source, root config and docs leave it off.
+  for (const file of ['apps/api/src/app.module.ts', 'apps/api/src/data-access/postgres/pool.ts', 'turbo.json', 'docs/x.md']) {
+    assert.equal(shellFor([file]).MIGRATIONS, '0', file);
+  }
 });
 
 test('the shell output is KEY=0/1 lines only, safe for eval', () => {
@@ -493,5 +599,7 @@ test('a changed-file list over the 64 KB pipe buffer is read from a real pipe wi
     out.files.every((file, i) => file === paths[i]),
     'every path arrives, in order',
   );
-  assert.deepEqual(out.direct, ['admin', 'api']);
+  // The recordings sit under apps/api/src, so they light api and admin-reads (#7345); admin comes
+  // only from the last path.
+  assert.deepEqual(out.direct, ['admin', 'admin-reads', 'api']);
 });

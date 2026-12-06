@@ -1,4 +1,5 @@
 import { Types } from 'mongoose';
+import { MongoBrandReadAdapter } from 'src/brand/brand-read.mongo.adapter';
 
 import { ACTIVE_OFFER_FILTER } from './active-offer-filter';
 import { MongoOfferPublicCmsReadAdapter } from './offer-public-cms-read.mongo.adapter';
@@ -40,7 +41,7 @@ function adapterOver(models: Record<FakeCmsCollection, unknown>) {
     models.topbrandconfigs as never,
     models.landingrailconfigs as never,
     models.offers as never,
-    models.brands as never,
+    MongoBrandReadAdapter.forPublicReads(models.brands as never),
     models.conversions as never,
     models.specific_page_banners as never,
   );

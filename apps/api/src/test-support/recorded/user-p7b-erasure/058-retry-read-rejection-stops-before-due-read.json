@@ -1,0 +1,29 @@
+{
+  "call": {
+    "method": "purgeDueAccountDeletions",
+    "now": "2099-01-15T18:28:00.000Z"
+  },
+  "output": {
+    "name": "Error",
+    "message": "Fixture read refused: pending retries"
+  },
+  "effects": {
+    "users": [],
+    "quest_task_activities": [],
+    "withdrawmethods": [],
+    "data-export-claim": [],
+    "referralvisits": [],
+    "notificationdeliveries": [],
+    "pushdevices": [],
+    "notificationpreferences": [],
+    "push_outbox": [],
+    "calls": [
+      {
+        "method": "closure.sweep",
+        "args": []
+      }
+    ],
+    "logs": [],
+    "commands": []
+  }
+}

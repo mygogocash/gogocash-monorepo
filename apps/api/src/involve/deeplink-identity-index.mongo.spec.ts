@@ -20,6 +20,10 @@ import {
   optionalLocalMongoUri,
 } from '../test-support/local-mongo-uri';
 import { selectedPlanUsesNamedIxscan } from './mongo-explain-index-proof';
+import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
+import { MongoInvolveCatalogueSyncAdapter } from './involve-catalogue-sync.mongo.adapter';
+import { MongoInvolveMintReservationAdapter } from './involve-mint-reservation.mongo.adapter';
+import { offerHopPersistPort } from './involve-tracking-liveness.mongo.adapter';
 
 /** Lean CI skip + owner: see involve-mint-reservation.mongo.spec.ts / E2E_QA_PLAN §7.10. #2158. */
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
@@ -99,13 +103,6 @@ describeLocalMongo('deeplink owner/offer/merchant index (local Mongo)', () => {
     };
     return new InvolveService(
       {} as never,
-      offerModel as never,
-      deeplinkModel,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      involveShopModel as never,
       {} as never,
       new MongoInvolveStorageIndexAdapter(offerModel as never, deeplinkModel),
       new MongoInvolveReadAdapter(
@@ -121,6 +118,10 @@ describeLocalMongo('deeplink owner/offer/merchant index (local Mongo)', () => {
         deeplinkModel,
         {} as never,
       ),
+      new MongoAffiliateCatalogueAdapter(offerModel as never, {} as never),
+      new MongoInvolveMintReservationAdapter(deeplinkModel),
+      new MongoInvolveCatalogueSyncAdapter(offerModel as never, {} as never),
+      offerHopPersistPort(offerModel as never),
     );
   }
 

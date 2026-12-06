@@ -37,6 +37,9 @@ describeLocalMongo('MongoCompareAdapter on a real MongoDB (#6397)', () => {
     offers = connection.model(Offer.name, OfferSchema);
     fees = connection.model(FeeRate.name, FeeRateSchema);
     await offers.createCollection();
+    // The server's own indexes, including unique `{ source, offer_id }`,
+    // refuse an offer the real collection could not hold.
+    await offers.createIndexes();
     await fees.createCollection();
     await createFailingView(
       connection,

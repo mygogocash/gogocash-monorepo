@@ -1,0 +1,264 @@
+{
+  "call": {
+    "method": "decideReferralClaim",
+    "claim": "646702000000000000000006",
+    "input": {
+      "adminId": "synthetic-admin-6467",
+      "approve": true
+    }
+  },
+  "output": {
+    "settled": true,
+    "status": "approved"
+  },
+  "effects": {
+    "users": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646702000000000000000002"
+          },
+          "id_firebase": "synthetic-member-646702000000000000000002",
+          "createdAt": {
+            "$date": "2026-11-20T05:00:00.000Z"
+          },
+          "referral_bonus_eligible": true,
+          "referred_by": "646702000000000000000001",
+          "updatedAt": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "referralclaims": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646702000000000000000006"
+          },
+          "inviter_id": {
+            "$oid": "646702000000000000000001"
+          },
+          "claimant_id": {
+            "$oid": "646702000000000000000002"
+          },
+          "createdAt": {
+            "$date": "2026-11-20T05:00:00.000Z"
+          },
+          "named_by": "user_id",
+          "status": "approved",
+          "masked": "member details withheld",
+          "decided_at": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          },
+          "decided_by": "synthetic-admin-6467",
+          "updatedAt": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "referralcodeentries": [],
+    "quest_outbox": [
+      {
+        "op": "inserted",
+        "row": {
+          "source_type": "account_registration",
+          "source_event_id": "account:646702000000000000000002:attribution_repaired:v1",
+          "aggregate_id": "646702000000000000000002",
+          "attempts": 0,
+          "available_at": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          },
+          "event_type": "attribution_repaired",
+          "occurred_at": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          },
+          "payload": {
+            "user_id": "646702000000000000000002",
+            "referrer_id": "646702000000000000000001",
+            "base_referral_reconciliation_required": true
+          },
+          "status": "pending",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "terms_acceptances": [],
+    "terms_decisions": [],
+    "quest_account_transitions": [],
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "referralclaims",
+        "filter": {
+          "_id": {
+            "$oid": "646702000000000000000006"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "phase": "outside transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "646702000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "referred_by": 1
+        },
+        "phase": "outside transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "646702000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "referred_by": 1,
+          "merged_into_user_id": 1
+        },
+        "phase": "outside transaction"
+      },
+      {
+        "op": "update",
+        "collection": "referralclaims",
+        "filter": {
+          "_id": {
+            "$oid": "646702000000000000000006"
+          },
+          "status": "pending"
+        },
+        "update": {
+          "$set": {
+            "decided_at": {
+              "$date": "2026-11-29T05:00:00.000Z"
+            },
+            "decided_by": "synthetic-admin-6467",
+            "status": "approved",
+            "updatedAt": {
+              "$date": "2026-11-29T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "phase": "outside transaction"
+      },
+      {
+        "op": "update",
+        "collection": "users",
+        "filter": {
+          "$or": [
+            {
+              "referred_by": {
+                "$exists": false
+              }
+            },
+            {
+              "referred_by": ""
+            },
+            {
+              "referred_by": null
+            }
+          ],
+          "_id": {
+            "$oid": "646702000000000000000002"
+          }
+        },
+        "update": {
+          "$set": {
+            "referred_by": "646702000000000000000001",
+            "updatedAt": {
+              "$date": "2026-11-29T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "phase": "outside transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "646702000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "referred_by": 1,
+          "merged_into_user_id": 1
+        },
+        "phase": "outside transaction"
+      },
+      {
+        "op": "update",
+        "collection": "quest_outbox",
+        "filter": {
+          "source_type": "account_registration",
+          "source_event_id": "account:646702000000000000000002:attribution_repaired:v1"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-29T05:00:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "source_type": "account_registration",
+            "source_event_id": "account:646702000000000000000002:attribution_repaired:v1",
+            "aggregate_id": "646702000000000000000002",
+            "event_type": "attribution_repaired",
+            "transition_version": 1,
+            "occurred_at": {
+              "$date": "2026-11-29T05:00:00.000Z"
+            },
+            "payload": {
+              "user_id": "646702000000000000000002",
+              "referrer_id": "646702000000000000000001",
+              "base_referral_reconciliation_required": true
+            },
+            "status": "pending",
+            "attempts": 0,
+            "available_at": {
+              "$date": "2026-11-29T05:00:00.000Z"
+            },
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-11-29T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false,
+        "phase": "outside transaction"
+      }
+    ]
+  }
+}

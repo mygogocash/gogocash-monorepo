@@ -1,4 +1,6 @@
 import { ServiceUnavailableException } from '@nestjs/common';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import { MongoQuestConfigFenceAdapter } from './quest-config-fence.mongo.adapter';
 
 import { QuestTaskStateInspectorService } from './quest-task-state-inspector.service';
 
@@ -33,12 +35,15 @@ describe('QuestTaskStateInspectorService', () => {
     };
     return {
       inspector: new QuestTaskStateInspectorService(
-        connection as never,
-        questModel as never,
-        progressModel as never,
-        pointModel as never,
-        accountTransitionModel as never,
-        conversionTransitionModel as never,
+        new MongoTransactionAdapter(connection as never),
+        new MongoQuestConfigFenceAdapter(
+          questModel as never,
+          {} as never,
+          progressModel as never,
+          pointModel as never,
+          accountTransitionModel as never,
+          conversionTransitionModel as never,
+        ),
         transactions as never,
         revisionFence as never,
       ),

@@ -1,0 +1,47 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/point/get-quest-all/2026-09-01/2026-09-30"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "184",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b8-Lw7tZLlveEHjVs+ribLV3xUfVlM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "There are no active quests right now. Please check back later.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/point/get-quest-all/2026-09-01/2026-09-30"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "offer_name": "reward_conversion_quest",
+          "adv_sub2": "Reward Quest 2026-09-01 - 2026-09-30"
+        },
+        "limit": null,
+        "sort": [
+          [
+            "createdAt",
+            1
+          ]
+        ],
+        "projection": null
+      }
+    ],
+    "rows": {},
+    "QuestProvisionalScoreReadService": [],
+    "warnings": [],
+    "errors": [
+      "GET /point/get-quest-all/2026-09-01/2026-09-30 -> 400: There are no active quests right now. Please check back later."
+    ]
+  }
+}

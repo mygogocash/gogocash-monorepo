@@ -51,6 +51,7 @@ import { StuckMintReservationAlertService } from './stuck-mint-reservation-alert
 import { TapsVsConversionsWeeklyService } from './taps-vs-conversions-weekly.service';
 import { UntaggedOrdersWeeklyService } from './untagged-orders-weekly.service';
 import { WithdrawSlaReminderService } from './withdraw-sla-reminder.service';
+import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
 
 /** SchedulerHeartbeatWriter reads randomUUID from 'crypto' at instantiation. */
 jest.mock('crypto', () => {
@@ -260,7 +261,7 @@ function escapeInvisible(value: unknown): unknown {
 describeLocalMongo('ops-alert jobs and admin routes, recorded (#6401)', () => {
   const connRef = (): Connection => connection();
   const { replay, connection } = useRecordedApp('ops-alert', baseMongoUri!, {
-    modules: [OpsAlertRecordedModule],
+    modules: [AdminGuardAccountsModule, OpsAlertRecordedModule],
     guards: [AuthAdminGuard, RolesGuard],
     user: RECORDED_HQ_ADMIN,
     providers: [
