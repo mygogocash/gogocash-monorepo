@@ -158,20 +158,27 @@ export default function CouponsPage() {
   }
 
   const listed = openId === null ? null : couponById(openId);
-  const [heldCoupon, setHeldCoupon] = useState<CouponData | null>(null);
+  const [held, setHeld] = useState<{
+    coupon: CouponData;
+    search: string;
+  } | null>(null);
   const [seenOpenId, setSeenOpenId] = useState(openId);
   if (seenOpenId !== openId) {
     setSeenOpenId(openId);
-    if (openId === null) setHeldCoupon(null);
+    if (openId === null) setHeld(null);
   }
-  // Keep a row confirmed on this visit across searches. Cached rows remain
-  // provisional until the fresh list confirms the open coupon still exists.
-  if (listLanded && listed !== null && heldCoupon !== listed) {
-    setHeldCoupon(listed);
+  // Keep even a cached row across searches. Only a successful read for the
+  // search that supplied the held row can invalidate it by omitting it.
+  if (listed !== null && (held?.coupon !== listed || held.search !== search)) {
+    setHeld({ coupon: listed, search });
   }
   const viewCoupon =
     listed ??
-    (heldCoupon !== null && heldCoupon._id === openId ? heldCoupon : null);
+    (held !== null &&
+    held.coupon._id === openId &&
+    !(listLanded && held.search === search)
+      ? held.coupon
+      : null);
   const missingOpen =
     listLanded && openId !== null && viewCoupon === null ? openId : null;
   useEffect(() => {

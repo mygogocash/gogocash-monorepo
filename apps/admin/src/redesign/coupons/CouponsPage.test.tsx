@@ -863,6 +863,52 @@ describe("CouponsPage keeps its list view in the address (#5707 S13)", () => {
     expect(screen.queryByRole("dialog", { name: "Save ten" })).toBeNull();
   });
 
+  it("a search during a revisit's pending read keeps the cached coupon open", async () => {
+    api.listCoupons.mockResolvedValue(couponListResponse([FIXTURE_LIVE]));
+    const client = makeTestQueryClient();
+    const firstVisit = renderPage(client);
+    await screen.findByRole("button", { name: "View Save ten" });
+    firstVisit.unmount();
+
+    const href = "/coupon?open=c-live&kept=1";
+    const freshResponse = couponListResponse([FIXTURE_ENDED]);
+    const freshList = Promise.withResolvers<typeof freshResponse>();
+    api.listCoupons.mockReturnValueOnce(freshList.promise);
+    api.listCoupons.mockResolvedValue(
+      couponListResponse([FIXTURE_STARTS_LATER]),
+    );
+    const openPanel = () => screen.queryByRole("dialog", { name: "Save ten" });
+
+    try {
+      startAt(href);
+      renderPage(client);
+      expect(openPanel()).toBeVisible();
+      fireEvent.change(
+        screen.getByRole("searchbox", { name: "Search coupons" }),
+        {
+          target: { value: "August" },
+        },
+      );
+      expect(openPanel()).not.toBeNull();
+      expect(address()).toBe(href);
+
+      await screen.findByRole("button", { name: "View August twenty" });
+      expect(openPanel()).toBeVisible();
+      expect(address()).toBe(href);
+    } finally {
+      freshList.resolve(freshResponse);
+    }
+
+    // Wait for the abandoned response to land in its own cache entry.
+    await waitFor(() => {
+      expect(client.getQueryData(["coupons", "list", ""])).toEqual(
+        freshResponse,
+      );
+    });
+    expect(openPanel()).toBeVisible();
+    expect(address()).toBe(href);
+  });
+
   it("drops an open id that is not in the rows, and a malformed one", async () => {
     startAt("/coupon?open=c-gone&kept=1");
     renderPage();
