@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import mongoose, { type Connection, type Model, Types } from 'mongoose';
 
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 import { MongoAdminActivityAdapter } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
@@ -26,6 +27,7 @@ import { schedulerLockTakeover } from 'src/test-support/scheduler-lock-takeover'
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { UserService } from 'src/user/user.service';
 
+import { MongoAccountClosurePayoutAdapter } from './account-closure-payout.mongo.adapter';
 import { ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY } from './account-closure-payout';
 import { ACCOUNT_CLOSURE_PAYOUT_CANCELLED_REASON } from './account-closure-payout-cancel';
 import { AccountClosurePayoutService } from './account-closure-payout.service';
@@ -186,9 +188,14 @@ describeLocalMongo(
       // The fields `rejectAccountClosurePayoutOnCancel` reads off the
       // service; the method itself is the real one.
       const withdrawFields = {
-        withdrawModel,
-        userModel,
-        connection,
+        // #6405 Part 20b: the cancel reads and writes through the port, in
+        // one TransactionPort run; the saved methods are never read.
+        accountClosurePayouts: new MongoAccountClosurePayoutAdapter(
+          userModel as never,
+          withdrawModel as never,
+          {} as never,
+        ),
+        transactions: new MongoTransactionAdapter(connection),
         adminActivity: new AdminActivityService(
           new MongoAdminActivityAdapter(activityModel as never),
         ),
@@ -222,9 +229,7 @@ describeLocalMongo(
         unreached,
       );
       const closurePayouts = new AccountClosurePayoutService(
-        userModel as never,
-        withdrawModel as never,
-        unreached,
+        withdrawFields.accountClosurePayouts,
         withdrawService as never,
         unreached,
         userService,
