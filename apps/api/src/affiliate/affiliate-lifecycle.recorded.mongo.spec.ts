@@ -423,12 +423,16 @@ describeLocalMongo(
       },
     } as unknown as OpsAlertService;
 
+    // #6398 Parts 7b and 7c: the four moved services read and write through
+    // the catalogue adapter, built over the same models. Nest sets its Brand
+    // model as a property; the spec sets it here.
+    const catalogue = (model: Model<Offer>) => {
+      const adapter = new MongoAffiliateCatalogueAdapter(model, {} as never);
+      Object.assign(adapter, { brands });
+      return adapter;
+    };
     const resolver = (model: Model<Offer> = offers) =>
-      new BackupPartnerResolver(model, brands, registry());
-    // #6398 Part 7b: the two moved services read and write through the
-    // catalogue adapter, built over the same model.
-    const catalogue = (model: Model<Offer>) =>
-      new MongoAffiliateCatalogueAdapter(model, {} as never);
+      new BackupPartnerResolver(catalogue(model), registry());
     const tracking = (model: Model<Offer> = offers) =>
       new AffiliateTrackingService(catalogue(model), registry());
     const autoReturn = (model: Model<Offer> = offers) =>
@@ -440,8 +444,7 @@ describeLocalMongo(
       );
     const autoLive = (model: Model<Offer> = offers) =>
       new ProgrammeAutoLiveService(
-        model,
-        brands,
+        catalogue(model),
         programmeRules,
         adminActivity,
       );

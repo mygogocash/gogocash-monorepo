@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 
 import { MongoBrandReadAdapter } from '../brand/brand-read.mongo.adapter';
+import { MongoBrandWriteAdapter } from '../brand/brand-write.mongo.adapter';
 import { CatalogService } from './catalog.service';
 
 function findOneQuery(value: unknown) {
@@ -25,7 +26,7 @@ describe('CatalogService.checkShopSlug (#4255)', () => {
         undefined as never,
         undefined as never,
       ),
-      brandModel as never,
+      new MongoBrandWriteAdapter(brandModel as never),
     );
 
     await expect(service.checkShopSlug('Gadget Hub')).resolves.toEqual({
@@ -51,7 +52,7 @@ describe('CatalogService.checkShopSlug (#4255)', () => {
         undefined as never,
         undefined as never,
       ),
-      brandModel as never,
+      new MongoBrandWriteAdapter(brandModel as never),
     );
 
     await expect(

@@ -6,6 +6,7 @@ import {
 } from 'src/admin/scope/admin-geo-scope';
 
 import { MongoBrandReadAdapter } from '../brand/brand-read.mongo.adapter';
+import { MongoBrandWriteAdapter } from '../brand/brand-write.mongo.adapter';
 import { MongoCatalogBannersAdapter } from './catalog-banners.mongo.adapter';
 import { CatalogService } from './catalog.service';
 
@@ -55,8 +56,7 @@ describe('CatalogService geo scope', () => {
         undefined as never,
         undefined as never,
       ),
-      brandModel as never,
-      offerModel as never,
+      new MongoBrandWriteAdapter(brandModel as never),
     );
 
     await service.listAdminShops({}, TH_ACCESS);
@@ -113,8 +113,7 @@ describe('CatalogService geo scope', () => {
         undefined as never,
         undefined as never,
       ),
-      brandModel as never,
-      offerModel as never,
+      new MongoBrandWriteAdapter(brandModel as never),
     );
 
     await expect(

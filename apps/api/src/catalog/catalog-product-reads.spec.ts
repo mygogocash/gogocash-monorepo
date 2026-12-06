@@ -55,7 +55,6 @@ function serviceOver(
       undefined as never,
     ),
     {} as never,
-    offerModel as never,
   );
 }
 

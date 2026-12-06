@@ -19,6 +19,7 @@ import { FlaggedProgrammeHoldService } from './flagged-programme-hold.service';
 import { Deeplink } from './schemas/deeplink.schema';
 import { AFFILIATE_CATALOGUE_PORT_PROVIDER } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
 import { PartnerFeedBaseline } from 'src/affiliate/schemas/partner-feed-baseline.schema';
+import { Brand } from 'src/brand/schemas/brand.schema';
 import { USER_READ_PORT_PROVIDER } from 'src/user/user-read.mongo.adapter';
 
 /*
@@ -198,6 +199,7 @@ describe('ConversionIngestService holds an order on a programme marked "Partner 
       providers.push(
         FlaggedProgrammeHoldService,
         AFFILIATE_CATALOGUE_PORT_PROVIDER,
+        { provide: getModelToken(Brand.name), useValue: {} },
         { provide: getModelToken(PartnerFeedBaseline.name), useValue: {} },
       );
     }

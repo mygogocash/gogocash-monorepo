@@ -31,6 +31,8 @@ export interface AffiliateCatalogueContractHarness {
   /** Stores a row exactly as given: no schema default, no cast. */
   seedOffer(doc: Record<string, unknown>): Promise<void>;
   seedBaseline(doc: Record<string, unknown>): Promise<void>;
+  /** #6398 Part 7c: stores a brand exactly as given. */
+  seedBrand(doc: Record<string, unknown>): Promise<void>;
   /** Changes an offer on the caller's transaction before a port call. */
   patchOffer(
     id: Types.ObjectId,
@@ -200,6 +202,58 @@ function only(
     fields.filter((field) => field in row).map((field) => [field, row[field]]),
   );
 }
+
+/** #6398 Part 7c: the brand the backup partner cases read. */
+const BACKUP_BRAND = oid(0x7cb0);
+
+/** The eight fields the backup partner reads from the primary row. */
+const PRIMARY_FIELDS = [
+  '_id',
+  'brand_id',
+  'source',
+  'countries',
+  'countries_iso',
+  'is_global',
+  'tracking_link',
+  'provider_offer_id',
+] as const;
+
+/** The fields the backup partner reads from each candidate. */
+const CANDIDATE_LINK_FIELDS = [
+  '_id',
+  'source',
+  'offer_id',
+  'merchant_id',
+  'offer_name',
+  'countries',
+  'countries_iso',
+  'is_global',
+] as const;
+
+/** The fields the auto-live reads from each waiting programme. */
+const AUTO_LIVE_FIELDS = [
+  '_id',
+  'source',
+  'offer_id',
+  'brand_id',
+  'cashback_allowed',
+  'partner_availability',
+  'tracking_link',
+  'commission_store',
+  'product_type',
+] as const;
+
+/** The brand fields the auto-live reads. */
+const BRAND_LOGO_FIELDS = [
+  '_id',
+  'disabled',
+  'logo',
+  'logo_asset',
+  'logo_circle',
+  'logo_circle_asset',
+  'banner',
+  'banner_asset',
+] as const;
 
 const MERCHANT_HOP = {
   class: 'merchant' as const,
@@ -1769,6 +1823,553 @@ export function describeAffiliateCataloguePortContract(
         const row = hiddenRow(0x74);
         await h.seedOffer(row);
         await expect(h.broken().readAutoReturnStamp(row._id)).rejects.toThrow();
+      });
+    });
+
+    describe('findBackupPrimary (#6398 Part 7c)', () => {
+      const target = {
+        _id: oid(0x7c01),
+        source: 'optimise',
+        offer_id: 701,
+        merchant_id: 9,
+        offer_name: 'Primary',
+        brand_id: BACKUP_BRAND,
+        countries: 'TH',
+        countries_iso: ['TH'],
+        is_global: false,
+        tracking_link: 'https://track.example/701',
+        provider_offer_id: 7001,
+        // Whatever its state: the backup reads the primary even when it is off.
+        status: 'pending_review',
+        disabled: true,
+        partner_availability: 'unavailable',
+      };
+
+      it('reads the row of the source it names with the eight backup fields, whatever its state, past a decoy for each predicate stored first', async () => {
+        await h.seedOffer({ ...target, _id: oid(0x7c02), source: 'involve' });
+        await h.seedOffer({ ...target, _id: oid(0x7c03), merchant_id: 8 });
+        await h.seedOffer({ ...target, _id: oid(0x7c04), offer_id: 702 });
+        await h.seedOffer(target);
+        const row = await h.port().findBackupPrimary({
+          source: 'optimise',
+          offerId: 701,
+          merchantId: 9,
+          maxTimeMs: 800,
+        });
+        expect(row).toStrictEqual(only(target, PRIMARY_FIELDS));
+        expect(row?._id).toBeInstanceOf(Types.ObjectId);
+        expect(row?.brand_id).toBeInstanceOf(Types.ObjectId);
+      });
+
+      it("for involve, takes a row stored without a source, not one stored with a null source, and leaves another network's row", async () => {
+        const { source: _s, ...legacy } = target;
+        await h.seedOffer({ ...target, _id: oid(0x7c05), source: null });
+        await h.seedOffer({ ...target, _id: oid(0x7c06), source: 'impact' });
+        await h.seedOffer(legacy);
+        await expect(
+          h.port().findBackupPrimary({
+            source: 'involve',
+            offerId: 701,
+            merchantId: 9,
+            maxTimeMs: 800,
+          }),
+        ).resolves.toStrictEqual(only(legacy, PRIMARY_FIELDS));
+        await expect(
+          h.port().findBackupPrimary({
+            source: 'accesstrade',
+            offerId: 701,
+            merchantId: 9,
+            maxTimeMs: 800,
+          }),
+        ).resolves.toBeNull();
+      });
+
+      it('answers a row stored with only its ids as its id alone, and null when no row matches', async () => {
+        await h.seedOffer({
+          _id: oid(0x7c07),
+          source: 'involve',
+          offer_id: 703,
+          merchant_id: 9,
+        });
+        await expect(
+          h.port().findBackupPrimary({
+            source: 'involve',
+            offerId: 703,
+            merchantId: 9,
+            maxTimeMs: 800,
+          }),
+        ).resolves.toStrictEqual({ _id: oid(0x7c07), source: 'involve' });
+        await expect(
+          h.port().findBackupPrimary({
+            source: 'involve',
+            offerId: 704,
+            merchantId: 9,
+            maxTimeMs: 800,
+          }),
+        ).resolves.toBeNull();
+      });
+
+      it('backup-primary-read: rethrows a broken read', async () => {
+        await h.seedOffer(target);
+        await expect(
+          h.broken().findBackupPrimary({
+            source: 'optimise',
+            offerId: 701,
+            merchantId: 9,
+            maxTimeMs: 800,
+          }),
+        ).rejects.toThrow();
+      });
+    });
+
+    describe('anyRowRefusesCashback (#6398 Part 7c)', () => {
+      const flagged = {
+        _id: oid(0x7c11),
+        source: 'optimise',
+        offer_id: 801,
+        cashback_allowed: false,
+      };
+
+      it('answers true for a row of the source that records cashback No under the programme id', async () => {
+        await h.seedOffer(flagged);
+        await expect(
+          h.port().anyRowRefusesCashback({
+            source: 'optimise',
+            programmeIds: [801],
+            maxTimeMs: 800,
+          }),
+        ).resolves.toBe(true);
+      });
+
+      it('answers true for a row that wraps the programme as its provider_offer_id', async () => {
+        await h.seedOffer({
+          ...flagged,
+          offer_id: 899,
+          provider_offer_id: 801,
+        });
+        await expect(
+          h.port().anyRowRefusesCashback({
+            source: 'optimise',
+            programmeIds: [801],
+            maxTimeMs: 800,
+          }),
+        ).resolves.toBe(true);
+      });
+
+      it('reads every programme id it is given, not only the first', async () => {
+        await h.seedOffer({ ...flagged, offer_id: 802 });
+        await expect(
+          h.port().anyRowRefusesCashback({
+            source: 'optimise',
+            programmeIds: [801, 802],
+            maxTimeMs: 800,
+          }),
+        ).resolves.toBe(true);
+      });
+
+      it('answers false past a decoy for each predicate: another network, cashback allowed, null or missing, another programme', async () => {
+        await h.seedOffer({ ...flagged, _id: oid(0x7c12), source: 'involve' });
+        await h.seedOffer({
+          ...flagged,
+          _id: oid(0x7c13),
+          cashback_allowed: true,
+        });
+        await h.seedOffer({
+          ...flagged,
+          _id: oid(0x7c14),
+          cashback_allowed: null,
+        });
+        const { cashback_allowed: _c, ...unset } = flagged;
+        await h.seedOffer({ ...unset, _id: oid(0x7c15) });
+        await h.seedOffer({ ...flagged, _id: oid(0x7c16), offer_id: 803 });
+        await expect(
+          h.port().anyRowRefusesCashback({
+            source: 'optimise',
+            programmeIds: [801],
+            maxTimeMs: 800,
+          }),
+        ).resolves.toBe(false);
+      });
+
+      it('for involve, a row stored without a source or with a null source counts; for another network neither does', async () => {
+        const { source: _s, ...legacy } = flagged;
+        await h.seedOffer(legacy);
+        await h.seedOffer({
+          ...flagged,
+          _id: oid(0x7c17),
+          source: null,
+          offer_id: 804,
+        });
+        for (const id of [801, 804]) {
+          await expect(
+            h.port().anyRowRefusesCashback({
+              source: 'involve',
+              programmeIds: [id],
+              maxTimeMs: 800,
+            }),
+          ).resolves.toBe(true);
+          await expect(
+            h.port().anyRowRefusesCashback({
+              source: 'optimise',
+              programmeIds: [id],
+              maxTimeMs: 800,
+            }),
+          ).resolves.toBe(false);
+        }
+      });
+
+      it('cashback-refusal-read: rethrows a broken read', async () => {
+        await h.seedOffer(flagged);
+        await expect(
+          h.broken().anyRowRefusesCashback({
+            source: 'optimise',
+            programmeIds: [801],
+            maxTimeMs: 800,
+          }),
+        ).rejects.toThrow();
+      });
+    });
+
+    describe('findBackupCandidates (#6398 Part 7c)', () => {
+      const PRIMARY_ID = oid(0x7c20);
+      const live = (n: number, extra: Record<string, unknown> = {}) => ({
+        _id: oid(n),
+        brand_id: BACKUP_BRAND,
+        source: 'accesstrade',
+        offer_id: n,
+        merchant_id: 22,
+        offer_name: `Candidate ${n}`,
+        countries: 'TH',
+        countries_iso: ['TH'],
+        is_global: false,
+        tracking_link: `https://track.example/${n}`,
+        provider_offer_id: 5,
+        status: 'approved',
+        disabled: false,
+        ...extra,
+      });
+      const input = (extra: Record<string, unknown> = {}) => ({
+        brandId: BACKUP_BRAND,
+        excludeId: PRIMARY_ID,
+        sources: ['accesstrade', 'impact'],
+        limit: 20,
+        maxTimeMs: 800,
+        ...extra,
+      });
+
+      it('reads the live rows of the brand on the named sources with the candidate fields, past a decoy for each predicate', async () => {
+        await h.seedOffer(live(0x7c21, { brand_id: oid(0x7cb1) }));
+        await h.seedOffer(live(0x7c22, { _id: PRIMARY_ID }));
+        await h.seedOffer(live(0x7c23, { source: 'optimise' }));
+        const { source: _s, ...legacy } = live(0x7c24);
+        await h.seedOffer(legacy);
+        await h.seedOffer(live(0x7c25, { disabled: true }));
+        await h.seedOffer(live(0x7c26, { status: 'pending_review' }));
+        await h.seedOffer(live(0x7c27, { status: 'rejected' }));
+        await h.seedOffer(
+          live(0x7c28, { partner_availability: 'unavailable' }),
+        );
+        await h.seedOffer(live(0x7c29, { cashback_allowed: false }));
+        const accesstrade = live(0x7c2a);
+        const impact = live(0x7c2b, { source: 'impact', is_global: true });
+        await h.seedOffer(accesstrade);
+        await h.seedOffer(impact);
+        const rows = await h.port().findBackupCandidates(input());
+        expect(byId(rows)).toStrictEqual([
+          only(accesstrade, CANDIDATE_LINK_FIELDS),
+          only(impact, CANDIDATE_LINK_FIELDS),
+        ]);
+      });
+
+      it('when the sources hold involve, takes a row stored without a source, and leaves a network not named', async () => {
+        const { source: _s, ...legacy } = live(0x7c31);
+        await h.seedOffer(legacy);
+        await h.seedOffer(live(0x7c32, { source: 'optimise' }));
+        const named = live(0x7c33, { source: 'involve' });
+        await h.seedOffer(named);
+        const rows = await h
+          .port()
+          .findBackupCandidates(input({ sources: ['involve', 'accesstrade'] }));
+        expect(byId(rows)).toStrictEqual([
+          only(legacy, CANDIDATE_LINK_FIELDS),
+          only(named, CANDIDATE_LINK_FIELDS),
+        ]);
+      });
+
+      it('takes a live row stored without the optional state fields, and stops at the limit', async () => {
+        const bare = {
+          _id: oid(0x7c41),
+          brand_id: BACKUP_BRAND,
+          source: 'impact',
+        };
+        await h.seedOffer(bare);
+        await h.seedOffer(live(0x7c42));
+        await h.seedOffer(live(0x7c43));
+        const all = await h.port().findBackupCandidates(input());
+        expect(byId(all)).toStrictEqual([
+          { _id: oid(0x7c41), source: 'impact' },
+          only(live(0x7c42), CANDIDATE_LINK_FIELDS),
+          only(live(0x7c43), CANDIDATE_LINK_FIELDS),
+        ]);
+        await expect(
+          h.port().findBackupCandidates(input({ limit: 2 })),
+        ).resolves.toHaveLength(2);
+      });
+
+      it('answers no rows when the brand has no other live link', async () => {
+        await h.seedOffer(live(0x7c44, { _id: PRIMARY_ID }));
+        await expect(
+          h.port().findBackupCandidates(input()),
+        ).resolves.toStrictEqual([]);
+      });
+
+      it('backup-candidates-read: rethrows a broken read', async () => {
+        await h.seedOffer(live(0x7c45));
+        await expect(
+          h.broken().findBackupCandidates(input()),
+        ).rejects.toThrow();
+      });
+    });
+
+    describe('findBrandMainLinks (#6398 Part 7c)', () => {
+      const mainLinks = [
+        { country: 'TH', offer_id: oid(0x7c51), set_by: 'admin', set_at: OLD },
+        { country: 'ALL', offer_id: oid(0x7c52), set_at: NOW },
+      ];
+      const brand = {
+        _id: BACKUP_BRAND,
+        brand_name: 'Backup brand',
+        brand_slug: 'backup-brand',
+        logo: 'https://cdn.example/logo.png',
+        disabled: true,
+        main_links: mainLinks,
+      };
+
+      it("reads only the brand's main links, whatever its state, past another brand stored first", async () => {
+        await h.seedBrand({
+          ...brand,
+          _id: oid(0x7cb1),
+          main_links: [{ country: 'VN', offer_id: oid(0x7c53) }],
+        });
+        await h.seedBrand(brand);
+        const row = await h.port().findBrandMainLinks(BACKUP_BRAND, 800);
+        expect(row).toStrictEqual({ _id: BACKUP_BRAND, main_links: mainLinks });
+        expect(row?.main_links?.[0].offer_id).toBeInstanceOf(Types.ObjectId);
+        expect(row?.main_links?.[0].set_at).toBeInstanceOf(Date);
+      });
+
+      it('answers a brand stored without main links as its id alone, and null for an unknown brand', async () => {
+        const { main_links: _m, ...bare } = brand;
+        await h.seedBrand(bare);
+        await expect(
+          h.port().findBrandMainLinks(BACKUP_BRAND, 800),
+        ).resolves.toStrictEqual({ _id: BACKUP_BRAND });
+        await expect(
+          h.port().findBrandMainLinks(oid(0x7cb2), 800),
+        ).resolves.toBeNull();
+      });
+
+      it('brand-main-links-read: rethrows a broken read', async () => {
+        await h.seedBrand(brand);
+        await expect(
+          h.broken().findBrandMainLinks(BACKUP_BRAND, 800),
+        ).rejects.toThrow();
+      });
+    });
+
+    describe('findWaitingInvolveProgrammes (#6398 Part 7c)', () => {
+      const waiting = (n: number, extra: Record<string, unknown> = {}) => ({
+        _id: oid(n),
+        source: 'involve',
+        sync_mode: 'managed',
+        status: 'pending_review',
+        disabled: true,
+        offer_id: 900,
+        offer_name: `Waiting ${n}`,
+        brand_id: BACKUP_BRAND,
+        cashback_allowed: true,
+        partner_availability: 'available',
+        tracking_link: `https://track.example/${n}`,
+        commission_store: 5,
+        product_type: 'percent',
+        ...extra,
+      });
+
+      it('reads the waiting Involve rows it lists with the candidate fields, by _id, past a decoy for each predicate', async () => {
+        await h.seedOffer(waiting(0x7c61, { source: 'optimise' }));
+        const { source: _s, ...legacy } = waiting(0x7c62);
+        await h.seedOffer(legacy);
+        await h.seedOffer(waiting(0x7c63, { sync_mode: 'manual' }));
+        await h.seedOffer(waiting(0x7c64, { status: 'approved' }));
+        await h.seedOffer(waiting(0x7c65, { disabled: false }));
+        await h.seedOffer(waiting(0x7c66, { reviewed_at: OLD }));
+        await h.seedOffer(waiting(0x7c67, { offer_id: 999 }));
+        // Stored out of _id order, one with reviewed_at null, one without it.
+        const second = waiting(0x7c69, { offer_id: 901, reviewed_at: null });
+        const first = waiting(0x7c68);
+        await h.seedOffer(second);
+        await h.seedOffer(first);
+        await expect(
+          h.port().findWaitingInvolveProgrammes([900, 901]),
+        ).resolves.toStrictEqual([
+          only(first, AUTO_LIVE_FIELDS),
+          only(second, AUTO_LIVE_FIELDS),
+        ]);
+      });
+
+      it('answers a waiting row stored without the optional fields as its id, source and offer id, and no rows when none is listed', async () => {
+        const bare = {
+          _id: oid(0x7c6a),
+          source: 'involve',
+          sync_mode: 'managed',
+          status: 'pending_review',
+          disabled: true,
+          offer_id: 902,
+        };
+        await h.seedOffer(bare);
+        await expect(
+          h.port().findWaitingInvolveProgrammes([902]),
+        ).resolves.toStrictEqual([
+          { _id: oid(0x7c6a), source: 'involve', offer_id: 902 },
+        ]);
+        await expect(
+          h.port().findWaitingInvolveProgrammes([903]),
+        ).resolves.toStrictEqual([]);
+      });
+
+      it('waiting-programmes-read: rethrows a broken read', async () => {
+        await h.seedOffer(waiting(0x7c6b));
+        await expect(
+          h.broken().findWaitingInvolveProgrammes([900]),
+        ).rejects.toThrow();
+      });
+    });
+
+    describe('takeWaitingProgrammeLive (#6398 Part 7c)', () => {
+      const row = {
+        _id: oid(0x7c71),
+        source: 'involve',
+        sync_mode: 'managed',
+        status: 'pending_review',
+        disabled: true,
+        offer_id: 910,
+        brand_id: BACKUP_BRAND,
+      };
+
+      it('takes a waiting row live, approved and on, and changes nothing else', async () => {
+        await h.seedOffer({ ...row, _id: oid(0x7c70), offer_id: 911 });
+        await h.seedOffer(row);
+        await expect(h.port().takeWaitingProgrammeLive(row._id)).resolves.toBe(
+          true,
+        );
+        expect(await storedOffer(h, row._id)).toStrictEqual({
+          ...row,
+          status: 'approved',
+          disabled: false,
+        });
+        expect(await storedOffer(h, oid(0x7c70))).toStrictEqual({
+          ...row,
+          _id: oid(0x7c70),
+          offer_id: 911,
+        });
+      });
+
+      it('takes a row stored with reviewed_at null live', async () => {
+        await h.seedOffer({ ...row, reviewed_at: null });
+        await expect(h.port().takeWaitingProgrammeLive(row._id)).resolves.toBe(
+          true,
+        );
+        expect(await storedOffer(h, row._id)).toStrictEqual({
+          ...row,
+          reviewed_at: null,
+          status: 'approved',
+          disabled: false,
+        });
+      });
+
+      it.each([
+        ['a person reviewed it', { reviewed_at: OLD }],
+        ['it is approved already', { status: 'approved' }],
+        ['it is on already', { disabled: false }],
+        ['an admin manages it', { sync_mode: 'manual' }],
+        ['it is another network', { source: 'optimise' }],
+      ])(
+        'go-live-write: answers false and writes nothing when %s',
+        async (_why, change) => {
+          const changed = { ...row, ...change };
+          await h.seedOffer(changed);
+          await expect(
+            h.port().takeWaitingProgrammeLive(row._id),
+          ).resolves.toBe(false);
+          expect(await storedOffer(h, row._id)).toStrictEqual(changed);
+        },
+      );
+
+      it('go-live-write: answers false for an unknown id', async () => {
+        await expect(
+          h.port().takeWaitingProgrammeLive(oid(0x7c7f)),
+        ).resolves.toBe(false);
+      });
+
+      it('go-live-write: rethrows a broken write', async () => {
+        await h.seedOffer(row);
+        await expect(
+          h.broken().takeWaitingProgrammeLive(row._id),
+        ).rejects.toThrow();
+      });
+    });
+
+    describe('findBrandLogos (#6398 Part 7c)', () => {
+      const logoAsset = { key: 'brands/logo.png', size: 10 };
+      const on = {
+        _id: oid(0x7c81),
+        brand_name: 'On',
+        brand_slug: 'on',
+        disabled: false,
+        logo: 'https://cdn.example/on.png',
+        logo_asset: logoAsset,
+        logo_circle: 'https://cdn.example/on-circle.png',
+        logo_circle_asset: logoAsset,
+        banner: 'https://cdn.example/on-banner.png',
+        banner_asset: logoAsset,
+        main_links: [{ country: 'TH', offer_id: oid(0x7c51) }],
+      };
+      const off = {
+        _id: oid(0x7c82),
+        brand_name: 'Off',
+        disabled: true,
+        logo: 'https://cdn.example/off.png',
+      };
+
+      it('reads the brands it names with the on switch and the logo fields, whatever their state, past another brand stored first', async () => {
+        await h.seedBrand({ ...on, _id: oid(0x7c80) });
+        await h.seedBrand(off);
+        await h.seedBrand(on);
+        const rows = await h
+          .port()
+          .findBrandLogos([String(on._id), String(off._id)]);
+        expect(byId(rows)).toStrictEqual([
+          only(on, BRAND_LOGO_FIELDS),
+          only(off, BRAND_LOGO_FIELDS),
+        ]);
+        expect(rows[0]._id).toBeInstanceOf(Types.ObjectId);
+      });
+
+      it('answers a brand stored without the logo fields as its id alone, and no rows when no brand has those ids', async () => {
+        await h.seedBrand({ _id: oid(0x7c83), brand_name: 'Bare' });
+        await expect(
+          h.port().findBrandLogos([String(oid(0x7c83))]),
+        ).resolves.toStrictEqual([{ _id: oid(0x7c83) }]);
+        await expect(
+          h.port().findBrandLogos([String(oid(0x7c84))]),
+        ).resolves.toStrictEqual([]);
+      });
+
+      it('brand-logos-read: rethrows a broken read', async () => {
+        await h.seedBrand(on);
+        await expect(
+          h.broken().findBrandLogos([String(on._id)]),
+        ).rejects.toThrow();
       });
     });
 

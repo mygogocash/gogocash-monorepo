@@ -37,12 +37,13 @@ export interface BrandReadContractHarness {
   storeRoutes(...rows: Array<Record<string, unknown>>): Promise<void>;
   /**
    * Opens a transaction, stores `brand` inside it outside the port (when
-   * given), runs `fn` with its token while that write is uncommitted, then
-   * aborts it: nothing is kept.
+   * given), and `programs` too (#6464 Part K5), runs `fn` with its token
+   * while those writes are uncommitted, then aborts it: nothing is kept.
    */
   inAbortedTransaction<T>(
     brand: Record<string, unknown> | undefined,
     fn: (tx: TransactionToken) => Promise<T>,
+    programs?: Array<Record<string, unknown>>,
   ): Promise<T>;
 }
 
@@ -948,6 +949,264 @@ export function describeBrandReadPortContract(
           ).resolves.toEqual([id(1)]);
           await expect(
             h.brokenPort().listBrandIdsWithProgramsIn(['TH']),
+          ).rejects.toThrow();
+        });
+      });
+    });
+
+    describe('Catalog shop writes (#6464 Part K5)', () => {
+      describe('findCatalogBrand', () => {
+        it('reads the whole row of that brand only, as stored, a disabled brand too', async () => {
+          const target = {
+            _id: id(2),
+            brand_name: 'Target',
+            brand_slug: 'target',
+            shop_slug: 'target-shop',
+            disabled: true,
+            is_global: false,
+            default_country: 'Thailand',
+            description: 'kept',
+          };
+          await h.storeBrands(
+            {
+              _id: id(1),
+              brand_name: 'Decoy',
+              brand_slug: 'decoy',
+              is_global: true,
+            },
+            target,
+            {
+              _id: id(3),
+              brand_name: 'Decoy above',
+              brand_slug: 'decoy-above',
+              is_global: true,
+            },
+          );
+
+          const row = await port().findCatalogBrand(id(2));
+
+          expect(row).toEqual(target);
+          expectPlainRow(row);
+        });
+
+        it('reads the row as stored: a brand with neither scope field has neither, no default filled in', async () => {
+          await h.storeBrands(
+            { _id: id(1), brand_slug: 'decoy', is_global: true },
+            { _id: id(2), brand_slug: 'bare' },
+          );
+
+          await expect(port().findCatalogBrand(id(2))).resolves.toEqual({
+            _id: id(2),
+            brand_slug: 'bare',
+          });
+        });
+
+        it('answers null when no brand has that id', async () => {
+          await h.storeBrands(
+            { _id: id(1), brand_slug: 'below' },
+            { _id: id(3), brand_slug: 'above' },
+          );
+
+          await expect(port().findCatalogBrand(id(2))).resolves.toBeNull();
+        });
+
+        it('joins the transaction it is given and sees its uncommitted brand; without it the brand is not there', async () => {
+          await h.storeBrands({ _id: id(1), brand_slug: 'decoy' });
+
+          const answers = await h.inAbortedTransaction(
+            { _id: id(2), brand_slug: 'pending', default_country: 'Laos' },
+            async (tx) => ({
+              inside: await port().findCatalogBrand(id(2), tx),
+              outside: await port().findCatalogBrand(id(2)),
+            }),
+          );
+
+          expect(answers).toEqual({
+            inside: {
+              _id: id(2),
+              brand_slug: 'pending',
+              default_country: 'Laos',
+            },
+            outside: null,
+          });
+          await expect(port().findCatalogBrand(id(2))).resolves.toBeNull();
+        });
+
+        it('throws when the store fails, in a transaction and out of one', async () => {
+          await h.storeBrands({ _id: id(2), brand_slug: 'target' });
+
+          await expect(port().findCatalogBrand(id(2))).resolves.toEqual({
+            _id: id(2),
+            brand_slug: 'target',
+          });
+          await expect(
+            h.brokenPort().findCatalogBrand(id(2)),
+          ).rejects.toThrow();
+          await expect(
+            h.inAbortedTransaction(undefined, (tx) =>
+              h.brokenPort().findCatalogBrand(id(2), tx),
+            ),
+          ).rejects.toThrow();
+        });
+      });
+
+      describe('listCatalogProgramCountries', () => {
+        it("reads the id and country fields of that brand's programs only, disabled ones too, and no other field", async () => {
+          await h.storePrograms(
+            {
+              _id: id(10),
+              offer_id: 10,
+              brand_id: id(1),
+              countries_iso: ['VN'],
+              countries: 'Vietnam',
+            },
+            {
+              _id: id(11),
+              offer_id: 11,
+              offer_name: 'Target TH',
+              brand_id: id(2),
+              is_global: false,
+              countries_iso: ['TH'],
+              countries: 'Thailand',
+            },
+            {
+              _id: id(12),
+              offer_id: 12,
+              brand_id: id(2),
+              disabled: true,
+              countries: 'Laos, Cambodia',
+            },
+            { _id: id(13), offer_id: 13, brand_id: id(2), is_global: true },
+            {
+              _id: id(14),
+              offer_id: 14,
+              brand_id: id(3),
+              countries_iso: ['MY'],
+            },
+          );
+
+          const rows = await port().listCatalogProgramCountries(id(2));
+
+          expect(byId(rows)).toEqual([
+            { _id: id(11), countries_iso: ['TH'], countries: 'Thailand' },
+            { _id: id(12), countries: 'Laos, Cambodia' },
+            { _id: id(13) },
+          ]);
+          expectPlainRow(rows);
+        });
+
+        it('answers an empty list when the brand has no program', async () => {
+          await h.storePrograms({
+            _id: id(10),
+            offer_id: 10,
+            brand_id: id(1),
+            countries_iso: ['VN'],
+          });
+
+          await expect(
+            port().listCatalogProgramCountries(id(2)),
+          ).resolves.toEqual([]);
+        });
+
+        it('joins the transaction it is given and sees its uncommitted program; without it the program is not there', async () => {
+          await h.storePrograms({
+            _id: id(10),
+            offer_id: 10,
+            brand_id: id(1),
+            countries_iso: ['VN'],
+          });
+
+          const answers = await h.inAbortedTransaction(
+            undefined,
+            async (tx) => ({
+              inside: await port().listCatalogProgramCountries(id(2), tx),
+              outside: await port().listCatalogProgramCountries(id(2)),
+            }),
+            [
+              {
+                _id: id(11),
+                offer_id: 11,
+                brand_id: id(2),
+                countries_iso: ['TH'],
+              },
+            ],
+          );
+
+          expect(answers).toEqual({
+            inside: [{ _id: id(11), countries_iso: ['TH'] }],
+            outside: [],
+          });
+          await expect(
+            port().listCatalogProgramCountries(id(2)),
+          ).resolves.toEqual([]);
+        });
+
+        it('throws when the store fails, in a transaction and out of one', async () => {
+          await h.storePrograms({ _id: id(11), offer_id: 11, brand_id: id(2) });
+
+          await expect(
+            port().listCatalogProgramCountries(id(2)),
+          ).resolves.toEqual([{ _id: id(11) }]);
+          await expect(
+            h.brokenPort().listCatalogProgramCountries(id(2)),
+          ).rejects.toThrow();
+          await expect(
+            h.inAbortedTransaction(undefined, (tx) =>
+              h.brokenPort().listCatalogProgramCountries(id(2), tx),
+            ),
+          ).rejects.toThrow();
+        });
+      });
+
+      describe('isShopSlugHeldByOtherBrand', () => {
+        it("answers true for another brand's shop slug, never for its brand slug, a disabled brand included", async () => {
+          await h.storeBrands(
+            { _id: id(1), brand_slug: 'decoy', shop_slug: 'decoy-shop' },
+            { _id: id(2), brand_slug: 'saving', shop_slug: 'saving-shop' },
+            {
+              _id: id(3),
+              brand_slug: 'lazada',
+              shop_slug: 'lazada-shop',
+              disabled: true,
+            },
+          );
+
+          await expect(
+            port().isShopSlugHeldByOtherBrand('lazada-shop', id(2)),
+          ).resolves.toBe(true);
+          await expect(
+            port().isShopSlugHeldByOtherBrand('lazada', id(2)),
+          ).resolves.toBe(false);
+          await expect(
+            port().isShopSlugHeldByOtherBrand('shopee-shop', id(2)),
+          ).resolves.toBe(false);
+        });
+
+        it('leaves the brand being saved out, and only that brand', async () => {
+          await h.storeBrands(
+            { _id: id(1), brand_slug: 'decoy', shop_slug: 'decoy-shop' },
+            { _id: id(2), brand_slug: 'lazada', shop_slug: 'lazada-shop' },
+          );
+
+          await expect(
+            port().isShopSlugHeldByOtherBrand('lazada-shop', id(2)),
+          ).resolves.toBe(false);
+          await expect(
+            port().isShopSlugHeldByOtherBrand('lazada-shop', id(1)),
+          ).resolves.toBe(true);
+        });
+
+        it('throws when the store fails', async () => {
+          await h.storeBrands(
+            { _id: id(1), brand_slug: 'saving' },
+            { _id: id(2), brand_slug: 'lazada', shop_slug: 'lazada-shop' },
+          );
+
+          await expect(
+            port().isShopSlugHeldByOtherBrand('lazada-shop', id(1)),
+          ).resolves.toBe(true);
+          await expect(
+            h.brokenPort().isShopSlugHeldByOtherBrand('lazada-shop', id(1)),
           ).rejects.toThrow();
         });
       });
