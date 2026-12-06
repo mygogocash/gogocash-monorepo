@@ -72,7 +72,10 @@ import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { PlayIntegrityGuard } from 'src/play-integrity/play-integrity.guard';
 import { PointService } from 'src/point/point.service';
 import { Quest, QuestSchema } from 'src/point/schemas/quest.schema';
-import { QuestPrizeConfirmationService } from 'src/quest-provisional-score/quest-prize-confirmation.service';
+import {
+  QuestPrizeConfirmationService,
+  type QuestPrizeConfirmation,
+} from 'src/quest-provisional-score/quest-prize-confirmation.service';
 import { legacyRankPayoutKey } from 'src/tasks/legacy-reward-identity';
 import {
   legacyQuestPayoutConfigChecksum,
@@ -146,8 +149,10 @@ import { WithdrawService } from './withdraw.service';
  *   subject): each step answers its own board (`board`); `board` keeps each
  *   call with the quest id and the caller's scope.
  * - `QuestPrizeConfirmationService.check` (the provisional-score order
- *   check): each step answers its own outcome (`confirmation`); `board`
- *   keeps each call.
+ *   check): each step answers its own outcome (`confirmation`), typed from
+ *   the real return type, or rejects as a failed order-state read does; the
+ *   stand-in refuses an outcome the step's seeded quest could not produce
+ *   (`confirmationProblem`); `board` keeps each call.
  * - `NotificationService.dispatch`, `OpsAlertService.dispatch` and
  *   `AnalyticsService.capture` keep their calls in `outside`.
  * - Everything these routes never reach (the other models of the service,
@@ -202,13 +207,58 @@ type BoardRow = {
   currency?: string;
 };
 type Board = { data_source?: string; data: BoardRow[] };
-type Confirmation =
-  | { confirmed: true }
-  | {
-      confirmed: false;
-      reason: string;
-      unconfirmedOrders?: unknown[];
-    };
+/**
+ * What the stand-in answers: the type the real service returns, or a failed
+ * read. The real `check` never answers `check_unavailable` itself (its caller
+ * does, when the service is absent), and a failing order-state read rejects.
+ */
+type Confirmation = QuestPrizeConfirmation | { rejects: string };
+
+/**
+ * The quest states the real `check` can reach each answer from, in its own
+ * order: `shouldServeProjection` first (a `shadow` quest is not served), then
+ * the frozen guard, then the reads that follow it. A script that no quest of
+ * its step could produce is refused, so the stand-in cannot pin an answer the
+ * real service would not give for the seeded quest.
+ */
+function confirmationProblem(
+  script: Confirmation,
+  state: string | undefined,
+): string | null {
+  if ('rejects' in script) {
+    return state === 'frozen' ? null : 'a failing read needs a frozen quest';
+  }
+  if (!('reason' in script)) {
+    return state === 'frozen' ? null : 'a confirmed prize needs a frozen quest';
+  }
+  const served = state === 'live' || state === 'frozen';
+  const reason: string = script.reason;
+  const count = (script as { unconfirmedOrders?: unknown }).unconfirmedOrders;
+  switch (reason) {
+    case 'projection_not_served':
+      return served ? 'a served quest is never answered not served' : null;
+    case 'board_not_frozen':
+      return state === 'live'
+        ? null
+        : 'only a served quest that is not frozen answers not frozen';
+    case 'orders_not_confirmed':
+      if (!(Number.isInteger(count) && (count as number) > 0)) {
+        return 'unconfirmedOrders is a count of orders, 1 or more';
+      }
+      return state === 'frozen'
+        ? null
+        : 'the reads behind this answer need a frozen quest';
+    case 'holder_changed':
+      return state === 'frozen'
+        ? null
+        : 'the reads behind this answer need a frozen quest';
+    case 'check_unavailable':
+      // The caller's answer when the service is absent, whatever the quest.
+      return null;
+    default:
+      return `${reason} is not a reason the service gives`;
+  }
+}
 
 const BOARD_CALLS = callLog();
 const board = (() => {
@@ -239,13 +289,30 @@ const confirmation = (() => {
       script = next;
     },
     standIn: {
-      check: async (quest: { _id?: unknown }, rank: number, user: string) => {
+      check: async (
+        quest: {
+          _id?: unknown;
+          provisional_scoring?: { state?: string };
+        },
+        rank: number,
+        user: string,
+      ): Promise<QuestPrizeConfirmation> => {
         BOARD_CALLS.record(
           'QuestPrizeConfirmationService.check',
           String(quest?._id ?? ''),
           rank,
           user,
         );
+        const problem = confirmationProblem(
+          script,
+          quest?.provisional_scoring?.state,
+        );
+        if (problem) {
+          throw new Error(
+            `The scripted answer cannot come from the seeded quest: ${problem}`,
+          );
+        }
+        if ('rejects' in script) throw new Error(script.rejects);
         return { ...script };
       },
     },
@@ -497,6 +564,9 @@ function manifest(
 }
 
 const LEGACY = legacyQuest(1);
+/** What `legacyQuestPayoutConfigChecksum` makes of quest 1 as seeded. */
+const LEGACY_CHECKSUM =
+  '32a2f14bd2257121fc07906462a8c44fe32bf891bf24c363d4810fa8314ad4b8';
 const LEGACY_MANIFEST = manifest(LEGACY, WINNERS(1));
 
 /** A legacy prize conversion already written for quest 1's `r`. */
@@ -629,8 +699,38 @@ function rankPrize(
   );
 }
 
+/** Quest 14, scored provisionally; `state` is where its board stands. */
+function provisionalQuest(state: 'shadow' | 'live' | 'frozen'): Row {
+  return quest(14, {
+    provisional_scoring: {
+      policy: 'tracked_pending_v1',
+      state,
+      projection_version: 1,
+      window_start_at: at('2099-10-01T05:00:00.000Z'),
+      window_end_exclusive_at: at('2099-10-31T05:00:00.000Z'),
+      arrival_grace_end_at: at('2099-11-07T05:00:00.000Z'),
+      frozen_at: at('2099-11-08T05:00:00.000Z'),
+    },
+  });
+}
+
+/**
+ * Quest 10's prizes. The real board takes each row's prize from them: a rank
+ * with no entry pays 0 THB and the route refuses it as unfunded, so rank 7 is
+ * left out on purpose.
+ */
+const PRIZE_QUEST_REWARDS = [
+  { rank: 1, reward: 500, currency: 'THB' },
+  { rank: 2, reward: 250, currency: 'THB' },
+  { rank: 3, reward: 100, currency: 'THB' },
+  { rank: 4, reward: 50, currency: 'THB' },
+  { rank: 5, reward: 50, currency: 'THB' },
+  { rank: 6, reward: 50, currency: 'THB' },
+  { rank: 8, reward: 12.5, currency: 'USD' },
+];
+
 const QUESTS: Row[] = [
-  quest(PRIZE_QUEST),
+  quest(PRIZE_QUEST, { rewards: PRIZE_QUEST_REWARDS }),
   // 11: still running at the step clock.
   quest(11, { status: 'open', end_date: at('2099-11-30T05:00:00.000Z') }),
   // 12: ended two days before the clock; the late approvals still settle.
@@ -643,22 +743,12 @@ const QUESTS: Row[] = [
     reward_distribution_scheduled_at: at('2099-11-20T05:00:00.000Z'),
   }),
   // 14: scored provisionally, so a prize waits for its orders.
-  quest(14, {
-    provisional_scoring: {
-      policy: 'tracked_pending_v1',
-      state: 'frozen',
-      projection_version: 1,
-      window_start_at: at('2099-10-01T05:00:00.000Z'),
-      window_end_exclusive_at: at('2099-10-31T05:00:00.000Z'),
-      arrival_grace_end_at: at('2099-11-07T05:00:00.000Z'),
-      frozen_at: at('2099-11-08T05:00:00.000Z'),
-    },
-  }),
+  provisionalQuest('frozen'),
 ];
 
 /** Quest 10's board: rank 1 to member 1, 2 to member 2 and so on. */
 const BOARD: Board = {
-  data_source: 'quest_window',
+  data_source: 'quest_range',
   data: [
     { rank: 1, user_id: hex(1), reward: 500, currency: 'THB' },
     { rank: 2, user_id: hex(2), reward: 250, currency: 'THB' },
@@ -1278,6 +1368,31 @@ const GIVE_STEPS: Step[] = [
       releases: [releaseRow(1, 'recorded-key-released', 1)],
     },
   ],
+  // A spent key is read before the member lock, so a replay answers with the
+  // original conversion for a member who is merged, closed or frozen since
+  // (steps 614 to 616 refuse a FRESH key for the same members).
+  ...(
+    [
+      ['648-a-spent-key-replays-for-a-member-merged-since', 3],
+      ['649-a-spent-key-replays-for-a-member-closed-since', 4],
+      ['650-a-spent-key-replays-for-a-member-frozen-since', 2],
+    ] as const
+  ).map(([name, owner]): Step => [
+    name,
+    give('recorded-key-granted', { user: hex(owner) }),
+    {
+      conversions: [
+        grantedRow(
+          1,
+          'recorded-key-granted',
+          owner,
+          REWARD.reward_type,
+          125.5,
+          'THB',
+        ),
+      ],
+    },
+  ]),
 ];
 
 const PRIZE_STEPS: Step[] = [
@@ -1394,14 +1509,19 @@ const PRIZE_STEPS: Step[] = [
       confirmation: {
         confirmed: false,
         reason: 'orders_not_confirmed',
-        unconfirmedOrders: [{ conversion_id: '7231', status: 'pending' }],
+        unconfirmedOrders: 1,
       },
     },
   ],
   [
     '724-a-provisional-board-not-frozen-is-a-conflict',
     prize('k-724', { quest_id: qid(14) }),
-    { confirmation: { confirmed: false, reason: 'board_not_frozen' } },
+    {
+      // Served (`live`) and not frozen: the only quest the real check
+      // answers `board_not_frozen` for.
+      quests: [LEGACY, ...QUESTS.slice(0, -1), provisionalQuest('live')],
+      confirmation: { confirmed: false, reason: 'board_not_frozen' },
+    },
   ],
   [
     '725-a-provisional-holder-changed-is-a-conflict',
@@ -1416,7 +1536,11 @@ const PRIZE_STEPS: Step[] = [
   [
     '727-a-provisional-board-not-served-is-a-conflict',
     prize('k-727', { quest_id: qid(14) }),
-    { confirmation: { confirmed: false, reason: 'board_not_served' } },
+    {
+      // A `shadow` board is not served: the real check's first guard.
+      quests: [LEGACY, ...QUESTS.slice(0, -1), provisionalQuest('shadow')],
+      confirmation: { confirmed: false, reason: 'projection_not_served' },
+    },
   ],
   [
     '728-the-idempotency-index-not-attested-is-unavailable',
@@ -1453,6 +1577,13 @@ const PRIZE_STEPS: Step[] = [
     '736-the-member-lock-failing-rolls-back-and-is-a-server-error',
     prize('k-736'),
     fails(User.name, 'findOneAndUpdate'),
+  ],
+  [
+    // The real check never answers `check_unavailable`: a failing order-state
+    // read rejects, and nothing in `distributeQuestRank` catches it.
+    '737-a-provisional-order-check-failing-is-a-server-error',
+    prize('k-737', { quest_id: qid(14) }),
+    { confirmation: { rejects: 'Synthetic order-state read failure' } },
   ],
 ];
 
@@ -1610,10 +1741,30 @@ describeLocalMongo(
     });
 
     it('seeds the legacy quest with the checksum the service computes', () => {
-      expect(LEGACY.legacy_payout_config_checksum).toMatch(/^[a-f0-9]{64}$/);
-      expect(LEGACY_MANIFEST.quest_config_checksum).toBe(
-        LEGACY.legacy_payout_config_checksum,
+      // A literal, not the seed compared with itself: it moves only when the
+      // helper's output for this quest moves. The seed's own value is the
+      // helper's, so a helper that answered one string for every quest fails
+      // the second line.
+      expect(LEGACY.legacy_payout_config_checksum).toBe(LEGACY_CHECKSUM);
+      expect(legacyQuestPayoutConfigChecksum(legacyQuest(2) as never)).not.toBe(
+        LEGACY_CHECKSUM,
       );
+    });
+
+    it('scripts the quest 10 board only with prizes the seeded quest defines', () => {
+      const seeded = QUESTS.find((row) => String(row._id) === qid(PRIZE_QUEST));
+      const rewards = seeded!.rewards as Array<{
+        rank: number;
+        reward: number;
+        currency: string;
+      }>;
+      // The producer's name for a board built from the quest's own window.
+      expect(BOARD.data_source).toBe('quest_range');
+      for (const row of BOARD.data) {
+        const defined = rewards.find((prize) => prize.rank === row.rank);
+        expect(defined ? defined.reward : 0).toBe(row.reward);
+        if (defined) expect(defined.currency).toBe(row.currency);
+      }
     });
 
     it.each(STEPS)('%s', async (name, req, opts = {}) => {
