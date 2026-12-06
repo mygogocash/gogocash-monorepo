@@ -39,6 +39,7 @@ import {
 } from '../activity/schemas/admin-activity-event.schema';
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import { AdminMoneyOperationsService } from './admin-money-operations.service';
+import { MongoAdminMoneyOperationsAdapter } from './admin-money-operations.mongo.adapter';
 import {
   AdminMoneyOperation,
   AdminMoneyOperationPreview,
@@ -205,17 +206,19 @@ describeLocalMongo(
       }
       const lifecycle = new QuestConversionLifecycleService(
         connection,
-        conversionModel as never,
-        new MongoConversionLifecycleAdapter(conversionModel as never),
-        connection.model(
-          QuestConversionTransition.name,
-          QuestConversionTransitionSchema,
-        ) as never,
-        connection.model(
-          QuestConversionQuarantine.name,
-          QuestConversionQuarantineSchema,
-        ) as never,
-        connection.model(QuestOutbox.name, QuestOutboxSchema) as never,
+        new MongoConversionLifecycleAdapter(
+          conversionModel as never,
+          connection.model(
+            QuestConversionTransition.name,
+            QuestConversionTransitionSchema,
+          ) as never,
+          connection.model(
+            QuestConversionQuarantine.name,
+            QuestConversionQuarantineSchema,
+          ) as never,
+          connection.model(QuestOutbox.name, QuestOutboxSchema) as never,
+          connection,
+        ),
         // Production today: no task-v2 fence, so the legacy writer runs.
         { durableJournalRequired: async () => false } as never,
         {} as never,
@@ -239,8 +242,12 @@ describeLocalMongo(
         .insertOne({ offer_id: 10, source: 'involve', merchant_id: 77 });
       const unused = {};
       service = new AdminMoneyOperationsService(
-        operationModel as never,
-        previewModel as never,
+        new MongoAdminMoneyOperationsAdapter(
+          operationModel as never,
+          previewModel as never,
+          conversionModel as never,
+          unused as never,
+        ),
         conversionModel as never,
         deeplinkModel as never,
         offerModel as never,
@@ -263,7 +270,6 @@ describeLocalMongo(
         new AdminActivityService(
           new MongoAdminActivityAdapter(activityModel as never),
         ),
-        unused as never,
       );
     });
 

@@ -10,8 +10,8 @@ import {
   CampaignInboxItem,
   type CampaignInboxItemDocument,
 } from '../notification-campaign/schemas/campaign-inbox-item.schema';
-import { MissionOrder } from '../offer/schemas/missing-order.schema';
 
+import { SupportInboxMemberRecordsPort } from './support-inbox-member-records.port';
 import {
   SupportRetentionPort,
   type SupportRetentionDueThread,
@@ -55,12 +55,6 @@ const DEFAULT_PAGE_SIZE = 200;
  */
 const DEFAULT_MAX_CAMPAIGN_ROWS_PER_RUN = 50_000;
 const DEFAULT_CAMPAIGN_PAGE_SIZE = 1_000;
-/**
- * A claim in these states is an open dispute: the member's threads are kept
- * past `retain_until` until it settles. `investigating` is the legacy name of
- * `under_review` still found on migrated rows.
- */
-const OPEN_DISPUTE_STATUSES = ['pending', 'under_review', 'investigating'];
 
 /** Counts only — never ids, members or text. */
 export type SupportRetentionReport = {
@@ -132,9 +126,9 @@ type IdRow = { _id: Types.ObjectId };
  * what no cursor marks (all unread), so removing it changes nothing a member
  * sees.
  *
- * The thread and message reads and deletes go through `SupportRetentionPort`;
- * the missing-order read and the "GoGoCash updates" purge still use their
- * models until #6403 and #6400 move them.
+ * The thread and message reads and deletes go through `SupportRetentionPort`,
+ * and the open-dispute read through `SupportInboxMemberRecordsPort` (#6468
+ * Part 10b); the "GoGoCash updates" purge still uses its models.
  *
  * S15 (images) must delete each thread's `support_attachments` objects from
  * storage before its messages.
@@ -143,8 +137,9 @@ type IdRow = { _id: Types.ObjectId };
 export class SupportRetentionService {
   constructor(
     private readonly retention: SupportRetentionPort,
-    @InjectModel(MissionOrder.name)
-    private readonly missingOrders: Model<MissionOrder>,
+    // #6468 Part 10b: the open-dispute read. Not optional, so the type
+    // checker refuses a hand-built service without it.
+    private readonly records: SupportInboxMemberRecordsPort,
     @InjectModel(CampaignInboxItem.name)
     private readonly campaignItems: Model<CampaignInboxItemDocument>,
     @InjectModel(CampaignInboxCursor.name)
@@ -259,17 +254,7 @@ export class SupportRetentionService {
       ).values(),
     ];
     if (members.length === 0) return new Set();
-    // A plain filter: `investigating` is not in the schema enum, but legacy
-    // rows carry it.
-    const filter: Record<string, unknown> = {
-      user_id: { $in: members },
-      status: { $in: OPEN_DISPUTE_STATUSES },
-    };
-    const open = (await this.missingOrders
-      .find(filter)
-      .select({ user_id: 1 })
-      .lean()) as Array<{ user_id: Types.ObjectId }>;
-    return new Set(open.map((row) => String(row.user_id)));
+    return new Set(await this.records.listMembersWithOpenDisputes(members));
   }
 
   private async sweepCampaignInbox(

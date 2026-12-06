@@ -1,0 +1,114 @@
+{
+  "call": {
+    "method": "POST",
+    "path": "/auth/log-in"
+  },
+  "output": {
+    "status": 201,
+    "contentType": "application/json; charset=utf-8",
+    "sha256": "fedcbb2c36daa7b6214ad24dda26ffa3f1ed674391c15be58627ad356ae67fd6",
+    "byteLength": 1312
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "find",
+          "body": {
+            "find": "users",
+            "filter": {
+              "id_firebase": "fixture-login"
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        },
+        {
+          "command": "find",
+          "body": {
+            "find": "users",
+            "filter": {
+              "_id": {
+                "$oid": "639910000000000000000060"
+              }
+            },
+            "projection": {
+              "_id": {
+                "$numberInt": "1"
+              },
+              "merged_into_user_id": {
+                "$numberInt": "1"
+              }
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        },
+        {
+          "command": "findAndModify",
+          "body": {
+            "findAndModify": "users",
+            "query": {
+              "_id": {
+                "$oid": "639910000000000000000060"
+              }
+            },
+            "remove": false,
+            "new": true,
+            "upsert": false,
+            "update": {
+              "$set": {
+                "updatedAt": {
+                  "$date": {
+                    "$numberLong": "1796446800000"
+                  }
+                },
+                "provider": "google.com",
+                "country": "TH",
+                "id_firebase": "fixture-login",
+                "address": "",
+                "id_twitter": "",
+                "username": "Fixture member"
+              }
+            }
+          }
+        }
+      ],
+      "rows": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "639910000000000000000060"
+            },
+            "address": "",
+            "country": "TH",
+            "createdAt": {
+              "$date": {
+                "$numberLong": "1796101200000"
+              }
+            },
+            "id_firebase": "fixture-login",
+            "id_twitter": "",
+            "market": "TH",
+            "provider": "google.com",
+            "session_version": {
+              "$numberInt": "4"
+            },
+            "updatedAt": {
+              "$date": {
+                "$numberLong": "1796446800000"
+              }
+            },
+            "username": "Fixture member"
+          }
+        }
+      ],
+      "logs": []
+    }
+  }
+}

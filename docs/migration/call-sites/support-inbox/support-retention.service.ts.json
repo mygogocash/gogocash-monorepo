@@ -1,7 +1,7 @@
 {
   "file": "support-inbox/support-retention.service.ts",
   "module": "support-inbox",
-  "calls": 5,
+  "calls": 4,
   "inTransaction": 0,
   "moved": false,
   "locked": false,
@@ -9,11 +9,6 @@
     {
       "model": "unknown",
       "calls": 4,
-      "passingSession": 0
-    },
-    {
-      "model": "MissionOrder",
-      "calls": 1,
       "passingSession": 0
     }
   ]

@@ -13,6 +13,7 @@ import type {
   SupportInboxSearchCounts,
   SupportInboxThreadFilter,
 } from './support-inbox-list.port';
+import { MongoSupportInboxMemberRecordsAdapter } from './support-inbox-member-records.mongo.adapter';
 import {
   SupportInboxService,
   type ThreadListFilters,
@@ -139,8 +140,11 @@ function world(answers: Answers = {}) {
 function serviceOn(list: unknown): SupportInboxService {
   return new SupportInboxService(
     new MongoSupportInboxMemberAdapter(refusingModel('users') as never),
-    refusingModel('conversions') as never,
-    refusingModel('missingOrders') as never,
+    new MongoSupportInboxMemberRecordsAdapter(
+      refusingModel('missingOrders') as never,
+      undefined as never,
+      refusingModel('conversions') as never,
+    ),
     refusingModel('lineAck') as never,
     list as never,
     refusingModel('threadPort') as never,

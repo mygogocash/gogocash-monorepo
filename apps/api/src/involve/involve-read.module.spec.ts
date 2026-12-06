@@ -35,6 +35,7 @@ import { INVOLVE_CATALOGUE_SYNC_PORT_PROVIDER } from './involve-catalogue-sync.m
 import { INVOLVE_TRACKING_LIVENESS_PORT_PROVIDER } from './involve-tracking-liveness.mongo.adapter';
 import { InvolveTrackingLivenessRun } from './schemas/involve-tracking-liveness-run.schema';
 import { PartnerFeedBaseline } from 'src/affiliate/schemas/partner-feed-baseline.schema';
+import { Brand } from 'src/brand/schemas/brand.schema';
 
 /**
  * #6465 Parts 4, 5a and 5b: InvolveModule provides the read port and imports
@@ -150,6 +151,7 @@ describe('InvolveReadPort and UserReadPort wiring (#6465 Parts 4, 5a and 5b)', (
           USER_READ_PORT_PROVIDER,
           { provide: CACHE_MANAGER, useValue: {} },
           { provide: getModelToken(Offer.name), useValue: model.offers },
+          { provide: getModelToken(Brand.name), useValue: {} },
           { provide: getModelToken(PartnerFeedBaseline.name), useValue: {} },
           { provide: getModelToken(User.name), useValue: model.users },
           {

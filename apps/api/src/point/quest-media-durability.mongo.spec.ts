@@ -25,6 +25,7 @@ import {
 
 import { MongoQuestMediaCleanupAdapter } from './quest-media-cleanup.mongo.adapter';
 import { QuestMediaCleanupService } from './quest-media-cleanup.service';
+import { MongoQuestMediaQaAdapter } from './quest-media-qa.mongo.adapter';
 import { QuestMediaQaService } from './quest-media-qa.service';
 import { MongoQuestMediaWriteAdapter } from './quest-media-write.mongo.adapter';
 import {
@@ -195,12 +196,11 @@ describeLocalMongo(
         media as never,
       );
       writer = new QuestMediaWriteService(
-        commandModel as unknown as Model<QuestMediaWriteCommandDocument>,
-        questModel,
         media as never,
         cleanup,
         new MongoQuestMediaWriteAdapter(
           commandModel as unknown as Model<QuestMediaWriteCommandDocument>,
+          questModel,
         ),
       );
     });
@@ -468,9 +468,11 @@ describeLocalMongo(
       );
       await writer.execute(createInput);
       const qa = new QuestMediaQaService(
-        commandModel as unknown as Model<QuestMediaWriteCommandDocument>,
-        questModel,
-        cleanupModel as unknown as Model<QuestMediaCleanupDocument>,
+        new MongoQuestMediaQaAdapter(
+          commandModel as unknown as Model<QuestMediaWriteCommandDocument>,
+          questModel,
+          cleanupModel as unknown as Model<QuestMediaCleanupDocument>,
+        ),
         cleanup,
       );
 
@@ -516,9 +518,11 @@ describeLocalMongo(
       );
       await writer.execute(createInput);
       const qa = new QuestMediaQaService(
-        commandModel as unknown as Model<QuestMediaWriteCommandDocument>,
-        questModel,
-        cleanupModel as unknown as Model<QuestMediaCleanupDocument>,
+        new MongoQuestMediaQaAdapter(
+          commandModel as unknown as Model<QuestMediaWriteCommandDocument>,
+          questModel,
+          cleanupModel as unknown as Model<QuestMediaCleanupDocument>,
+        ),
         cleanup,
       );
       media.deleteCommandOwnedStrict.mockRejectedValueOnce(

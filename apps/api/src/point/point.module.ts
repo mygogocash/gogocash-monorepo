@@ -6,6 +6,7 @@ import { TasksService } from './tasksService';
 import { AdminPointGrantController } from './admin-point-grant.controller';
 import { AdminPointGrantScheduleCron } from './admin-point-grant-schedule.cron';
 import { QuestAutoCloseCron } from './quest-auto-close.cron';
+import { QUEST_AUTO_CLOSE_PORT_PROVIDER } from './quest-auto-close.mongo.adapter';
 import { MongooseModule } from '@nestjs/mongoose';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { Point, PointSchema } from './schemas/point.schema';
@@ -55,6 +56,7 @@ import { QuestMediaWriteService } from './quest-media-write.service';
 import { QuestMediaCleanupService } from './quest-media-cleanup.service';
 import { QUEST_MEDIA_CLEANUP_PORT_PROVIDER } from './quest-media-cleanup.mongo.adapter';
 import { QuestMediaQaService } from './quest-media-qa.service';
+import { QUEST_MEDIA_QA_PORT_PROVIDER } from './quest-media-qa.mongo.adapter';
 import { QuestTaskEngineModule } from 'src/quest-task-engine/quest-task-engine.module';
 import {
   MembershipTier,
@@ -65,6 +67,7 @@ import { QuestTaskCatalogService } from './quest-task-catalog.service';
 import { QuestEconomicMutationPolicy } from './quest-economic-mutation-policy.service';
 import { QuestRevisionService } from './quest-revision.service';
 import { QuestRevisionPreflightService } from './quest-revision-preflight.service';
+import { QUEST_REVISION_PORT_PROVIDER } from './quest-revision.mongo.adapter';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { OptionalFirebaseAuthGuard } from 'src/auth/optional-firebase-auth.guard';
@@ -159,6 +162,7 @@ import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
     PointService,
     TasksService,
     QuestAutoCloseCron,
+    QUEST_AUTO_CLOSE_PORT_PROVIDER,
     AdminPointGrantScheduleCron,
     JwtService,
     QuestMediaWriteService,
@@ -168,10 +172,16 @@ import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
     // through this port. The service requires it; the wiring spec pins it.
     QUEST_MEDIA_CLEANUP_PORT_PROVIDER,
     QuestMediaQaService,
+    // #6403 Part 12c: the media QA status and clean-up read and write only
+    // through this port. The service requires it; the wiring spec pins it.
+    QUEST_MEDIA_QA_PORT_PROVIDER,
     QuestTaskCatalogService,
     QUEST_TASK_CATALOG_PORT_PROVIDER,
     QuestEconomicMutationPolicy,
     QuestRevisionPreflightService,
+    // #6403 Part 13b-1: the publish preflight reads quests and offers only
+    // through this port. The service requires it; the wiring spec pins it.
+    QUEST_REVISION_PORT_PROVIDER,
     QuestRevisionService,
     QuestTaskInsightsService,
     QUEST_TASK_INSIGHTS_PORT_PROVIDER,

@@ -20,6 +20,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { buildPlan } from "./ci/mongo-specs.mjs";
 
 import {
@@ -3066,53 +3067,81 @@ function realRamImages() {
 const realMountsOf = (images) =>
   images.flatMap((image) => image["system-entities"].map((entity) => entity["mount-point"]).filter(Boolean));
 
-test("createDataStorage > macOS, for real > the data folder is on a RAM disk named for the run, and release gives it back", { skip: process.platform !== "darwin", timeout: 120_000 }, (t) => {
-  const dataDir = namedDataDir(t);
-  const { storage, reports, warnings } = storageWith(dataDir, {
-    platform: process.platform,
-    run: undefined,
-    sizeBytes: 32 * MIB,
-    totalMemory: os.totalmem(),
-  });
-  t.after(() => storage.release());
-  if (storage.medium !== "memory") return t.skip(`no RAM disk can be made here: ${reports.join(" ")}`);
-  const mount = path.dirname(storage.dbPath);
-  assert.equal(path.basename(mount), path.basename(dataDir));
-  assert.ok(realMountsOf(realRamImages()).includes(mount), "hdiutil lists it as a mounted RAM disk");
-  const size = statfsSync(storage.dbPath);
-  assert.ok(Math.abs(size.blocks * size.bsize - 32 * MIB) < 4 * MIB, "a volume of the size asked for");
-  writeFileSync(path.join(storage.dbPath, "data"), "kept in memory");
-  assert.equal(readFileSync(path.join(storage.dbPath, "data"), "utf8"), "kept in memory");
-  storage.release();
-  assert.equal(realMountsOf(realRamImages()).includes(mount), false, "no RAM disk of this run is left");
-  assert.equal(existsSync(mount), false);
-  assert.deepEqual(warnings, []);
-});
+/** Under load, hdiutil can briefly report a stale mount list. */
+async function waitForRealRamMounts(condition) {
+  const deadline = performance.now() + 2_000;
+  let mounts = realMountsOf(realRamImages());
+  while (!condition(mounts) && performance.now() < deadline) {
+    await delay(100);
+    mounts = realMountsOf(realRamImages());
+  }
+  return mounts;
+}
 
-test("sweepAbandonedMemoryStorage > macOS, for real > detaches the RAM disk a killed run left, and keeps a live run's", { skip: process.platform !== "darwin", timeout: 120_000 }, (t) => {
-  const make = (pid) =>
-    storageWith(namedDataDir(t, pid), {
+/** Retry transient attach failures before the test falls back to skipping. */
+async function makeRealRamStorage(dataDir) {
+  const make = () =>
+    storageWith(dataDir, {
       platform: process.platform,
       run: undefined,
       sizeBytes: 32 * MIB,
       totalMemory: os.totalmem(),
     });
-  const leaked = make(endedPid());
-  t.after(() => leaked.storage.release());
-  const live = make(process.pid);
-  t.after(() => live.storage.release());
-  if (leaked.storage.medium !== "memory" || live.storage.medium !== "memory") {
-    return t.skip(`no RAM disk can be made here: ${leaked.reports.join(" ")}`);
+  let result = make();
+  for (let attempt = 1; attempt < 3 && result.storage.medium !== "memory"; attempt++) {
+    result.storage.release();
+    await delay(100);
+    result = make();
   }
-  const leakedMount = path.dirname(leaked.storage.dbPath);
+  return result;
+}
+
+test("createDataStorage > macOS, for real > the data folder is on a RAM disk named for the run, and release gives it back", { skip: process.platform !== "darwin", timeout: 120_000 }, async (t) => {
+  const dataDir = namedDataDir(t);
+  const { storage, reports, warnings } = await makeRealRamStorage(dataDir);
+  t.after(() => storage.release());
+  if (storage.medium !== "memory") return t.skip(`no RAM disk can be made here: ${reports.join(" ")}`);
+  const mount = path.dirname(storage.dbPath);
+  assert.equal(path.basename(mount), path.basename(dataDir));
+  const mounted = await waitForRealRamMounts((mounts) => mounts.includes(mount));
+  assert.ok(mounted.includes(mount), "hdiutil lists it as a mounted RAM disk");
+  const size = statfsSync(storage.dbPath);
+  assert.ok(Math.abs(size.blocks * size.bsize - 32 * MIB) < 4 * MIB, "a volume of the size asked for");
+  writeFileSync(path.join(storage.dbPath, "data"), "kept in memory");
+  assert.equal(readFileSync(path.join(storage.dbPath, "data"), "utf8"), "kept in memory");
+  storage.release();
+  const released = await waitForRealRamMounts((mounts) => !mounts.includes(mount));
+  assert.equal(released.includes(mount), false, "no RAM disk of this run is left");
+  assert.equal(existsSync(mount), false);
+  assert.deepEqual(warnings, []);
+});
+
+test("sweepAbandonedMemoryStorage > macOS, for real > detaches the RAM disk a killed run left, and keeps a live run's", { skip: process.platform !== "darwin", timeout: 120_000 }, async (t) => {
+  const live = await makeRealRamStorage(namedDataDir(t));
+  t.after(() => live.storage.release());
+  if (live.storage.medium !== "memory") return t.skip(`no RAM disk can be made here: ${live.reports.join(" ")}`);
   const liveMount = path.dirname(live.storage.dbPath);
-  const reports = [];
-  // A killed runner never ran its cleanup: the next run's sweep does.
-  sweepAbandonedMemoryStorage({ report: (message) => reports.push(message), warn: quiet });
-  const mounts = realMountsOf(realRamImages());
-  assert.equal(mounts.includes(leakedMount), false, "the killed run's RAM disk is detached");
-  assert.equal(mounts.includes(liveMount), true, "a live run's RAM disk is kept");
-  assert.match(reports.join("\n"), new RegExp(path.basename(leakedMount)));
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const leaked = await makeRealRamStorage(namedDataDir(t, endedPid()));
+    if (leaked.storage.medium !== "memory") return t.skip(`no RAM disk can be made here: ${leaked.reports.join(" ")}`);
+    const leakedMount = path.dirname(leaked.storage.dbPath);
+    const reports = [];
+    try {
+      // A killed runner never ran its cleanup: the next run's sweep does.
+      sweepAbandonedMemoryStorage({ report: (message) => reports.push(message), warn: quiet });
+      const mounts = await waitForRealRamMounts((listed) => !listed.includes(leakedMount) && listed.includes(liveMount));
+      // Check the mount path too, since hdiutil can briefly omit a mounted disk.
+      if (!existsSync(leakedMount) && !reports.some((report) => report.includes(leakedMount))) continue;
+      assert.equal(mounts.includes(leakedMount), false, "the killed run's RAM disk is detached");
+      assert.equal(mounts.includes(liveMount), true, "a live run's RAM disk is kept");
+      assert.match(reports.join("\n"), new RegExp(path.basename(leakedMount)));
+      return;
+    } finally {
+      if (existsSync(leakedMount)) leaked.storage.release();
+    }
+  }
+  assert.fail("another run swept the killed run's RAM disk first in all 3 attempts");
 });
 
 test("createDataStorage > Linux, for real > the data folder is in /dev/shm, and release removes it", { skip: process.platform !== "linux" || !existsSync("/dev/shm") }, (t) => {

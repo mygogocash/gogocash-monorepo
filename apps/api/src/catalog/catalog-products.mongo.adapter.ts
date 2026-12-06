@@ -1,17 +1,20 @@
 import { Injectable, type Provider } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import type { Model, QueryFilter } from 'mongoose';
+import type { ClientSession, Model, QueryFilter, Types } from 'mongoose';
 
 import {
   mongoCaseInsensitiveRegex,
   mongoEq,
   mongoFilter,
+  mongoSetUpdate,
 } from 'src/common/mongo-query';
 
 import {
   CatalogProductsPort,
   type AdminProductsQuery,
   type CatalogProductRow,
+  type NewCatalogProduct,
+  type ProductUpdateAtVersion,
   type PublishedProductQuery,
   type PublishedProductsQuery,
 } from './catalog-products.port';
@@ -19,9 +22,12 @@ import { CatalogProduct } from './schemas/catalog-product.schema';
 
 /**
  * `CatalogProductsPort` on MongoDB, the `catalog_products` collection (#6464
- * Part K2): each query is the one `CatalogService` sent before the move, with
- * the same filter, sort, limit, `.lean()` and `.exec()`. Every read is lean,
- * so a row is the stored document as it is.
+ * Parts K2, K3 and K4): each query is the one `CatalogService` sent before the
+ * move, with the same filter, sort, limit, update, options, `.lean()` and
+ * `.exec()`. Every read is lean, so a row is the stored document as it is.
+ * The create is hydrated, as it was, so the schema's casts, defaults and
+ * timestamps apply, and it answers the created document's `toObject()`,
+ * whose keys keep the order the create built (the route answers it).
  */
 @Injectable()
 export class MongoCatalogProductsAdapter extends CatalogProductsPort {
@@ -81,6 +87,54 @@ export class MongoCatalogProductsAdapter extends CatalogProductsPort {
       .limit(query.limit)
       .lean()
       .exec()) as CatalogProductRow[];
+  }
+
+  async create(
+    fields: NewCatalogProduct,
+    session: ClientSession | null,
+  ): Promise<CatalogProductRow> {
+    const created = session
+      ? (await this.productModel.create([fields], { session }))[0]!
+      : await this.productModel.create(fields);
+    return created.toObject() as CatalogProductRow;
+  }
+
+  async findById(id: Types.ObjectId): Promise<CatalogProductRow | null> {
+    return (await this.productModel
+      .findById(id)
+      .lean()
+      .exec()) as CatalogProductRow | null;
+  }
+
+  async updateAtVersion(
+    update: ProductUpdateAtVersion,
+  ): Promise<CatalogProductRow | null> {
+    return (await this.productModel
+      .findOneAndUpdate(
+        mongoFilter({
+          _id: update.id,
+          ...(update.expectedUpdatedAt
+            ? { updatedAt: update.expectedUpdatedAt }
+            : {}),
+        }),
+        mongoSetUpdate(update.set as Record<string, unknown>),
+        { returnDocument: 'after' },
+      )
+      .lean()
+      .exec()) as CatalogProductRow | null;
+  }
+
+  async isSlugTaken(
+    slug: string,
+    exceptId?: Types.ObjectId,
+    session?: ClientSession,
+  ): Promise<boolean> {
+    const filter: QueryFilter<CatalogProduct> = { slug: mongoEq(slug) };
+    if (exceptId) filter._id = { $ne: exceptId };
+    let query = this.productModel.findOne(mongoFilter(filter));
+    if (session) query = query.session(session);
+    const existing = await query.lean().exec();
+    return Boolean(existing);
   }
 
   /** Published, and inside its schedule at `now` (moved from CatalogService). */

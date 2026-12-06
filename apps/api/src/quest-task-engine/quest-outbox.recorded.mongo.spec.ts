@@ -19,6 +19,10 @@ import {
   PartnerAppSchema,
 } from 'src/partner/schemas/partner-app.schema';
 import {
+  PartnerChainClaim,
+  PartnerChainClaimSchema,
+} from 'src/partner/schemas/partner-chain-claim.schema';
+import {
   PartnerCircuitBreakerEvent,
   PartnerCircuitBreakerEventSchema,
 } from 'src/partner/schemas/partner-circuit-breaker-event.schema';
@@ -41,6 +45,7 @@ import { UserService } from 'src/user/user.service';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 
 import { MongoQuestOutboxAdapter } from './quest-outbox.mongo.adapter';
+import { MongoQuestReconciliationAdapter } from './quest-reconciliation.mongo.adapter';
 import { QuestOutboxPort } from './quest-outbox.port';
 import { QuestReconciliationService } from './quest-reconciliation.service';
 import {
@@ -368,6 +373,9 @@ class QuestOutboxRecordedController {
         name: PartnerCircuitBreakerEvent.name,
         schema: PartnerCircuitBreakerEventSchema,
       },
+      // #7669 gave MongoPartnerAdapter this model; without it the module
+      // does not boot and every step fails before it replays.
+      { name: PartnerChainClaim.name, schema: PartnerChainClaimSchema },
       { name: User.name, schema: UserSchema },
       {
         name: QuestAccountTransition.name,
@@ -443,19 +451,20 @@ class QuestOutboxRecordedController {
         port: QuestOutboxPort,
       ) =>
         new QuestReconciliationService(
-          connection,
-          accounts as never,
-          conversions as never,
-          {} as never,
+          new MongoQuestReconciliationAdapter(
+            connection,
+            accounts as never,
+            conversions as never,
+            {} as never,
+            {} as never,
+            {} as never,
+          ),
           port,
-          {} as never,
           {} as never,
           {
             enabled: true,
             assertReady: () => Promise.resolve({ supported: true }),
           } as never,
-          {} as never,
-          {} as never,
         ),
       inject: [
         getConnectionToken(),

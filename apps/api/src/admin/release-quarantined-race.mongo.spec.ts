@@ -39,6 +39,7 @@ import {
 } from './activity/schemas/admin-activity-event.schema';
 import { AdminService } from './admin.service';
 import { AdminMoneyOperationsService } from './money-operations/admin-money-operations.service';
+import { MongoAdminMoneyOperationsAdapter } from './money-operations/admin-money-operations.mongo.adapter';
 import {
   AdminMoneyOperation,
   AdminMoneyOperationPreview,
@@ -132,17 +133,19 @@ describeLocalMongo(
     const buildIngest = (durableJournal: boolean) => {
       const lifecycle = new QuestConversionLifecycleService(
         connection,
-        conversionModel as never,
-        new MongoConversionLifecycleAdapter(conversionModel as never),
-        connection.model(
-          QuestConversionTransition.name,
-          QuestConversionTransitionSchema,
-        ) as never,
-        connection.model(
-          QuestConversionQuarantine.name,
-          QuestConversionQuarantineSchema,
-        ) as never,
-        connection.model(QuestOutbox.name, QuestOutboxSchema) as never,
+        new MongoConversionLifecycleAdapter(
+          conversionModel as never,
+          connection.model(
+            QuestConversionTransition.name,
+            QuestConversionTransitionSchema,
+          ) as never,
+          connection.model(
+            QuestConversionQuarantine.name,
+            QuestConversionQuarantineSchema,
+          ) as never,
+          connection.model(QuestOutbox.name, QuestOutboxSchema) as never,
+          connection,
+        ),
         {
           durableJournalRequired: async () => durableJournal,
           assertReady: async () => undefined,
@@ -391,8 +394,12 @@ describeLocalMongo(
       const adminService = buildAdminService(ingest);
       const unused = {};
       const moneyOperations = new AdminMoneyOperationsService(
-        connection.model(AdminMoneyOperation.name) as never,
-        connection.model(AdminMoneyOperationPreview.name) as never,
+        new MongoAdminMoneyOperationsAdapter(
+          connection.model(AdminMoneyOperation.name) as never,
+          connection.model(AdminMoneyOperationPreview.name) as never,
+          conversionModel as never,
+          unused as never,
+        ),
         conversionModel as never,
         deeplinkModel as never,
         offerModel as never,
@@ -407,7 +414,6 @@ describeLocalMongo(
         new AdminActivityService(
           new MongoAdminActivityAdapter(activityModel as never),
         ),
-        unused as never,
       );
       const realIngest = lifecycle.ingest.bind(lifecycle);
       for (let round = 0; round < ROUNDS; round += 1) {

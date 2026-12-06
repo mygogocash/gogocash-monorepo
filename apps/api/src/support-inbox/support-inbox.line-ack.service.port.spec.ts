@@ -4,6 +4,7 @@ import { Types } from 'mongoose';
 
 import { captureEveryLog } from '../test-support/capture-every-log';
 
+import { MongoSupportInboxMemberRecordsAdapter } from './support-inbox-member-records.mongo.adapter';
 import { SupportInboxService } from './support-inbox.service';
 import { renderLineAutoAck } from './support-line-auto-ack';
 import type {
@@ -169,8 +170,11 @@ describe('SupportInboxService LINE auto-ack on a stub port (#6468 Part 6)', () =
     };
     const service = new SupportInboxService(
       new MongoSupportInboxMemberAdapter(userModel as never),
-      {} as never,
-      {} as never,
+      new MongoSupportInboxMemberRecordsAdapter(
+        {} as never,
+        undefined as never,
+        {} as never,
+      ),
       port as never,
       {} as never,
       {} as never,

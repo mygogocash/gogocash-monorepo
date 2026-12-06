@@ -25,8 +25,7 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 import { createHash, randomUUID } from 'node:crypto';
 
 import {
@@ -45,8 +44,6 @@ import {
   MergedAccountUnresolvedError,
   resolveMergedUserId,
 } from '../user/merged-account';
-import { MissionOrder } from '../offer/schemas/missing-order.schema';
-import { Conversion } from '../withdraw/schemas/conversion.schema';
 
 import {
   type SupportChannel,
@@ -71,6 +68,7 @@ import {
   type SupportInboxLatestMessage,
   type SupportInboxThreadFilter,
 } from './support-inbox-list.port';
+import { SupportInboxMemberRecordsPort } from './support-inbox-member-records.port';
 import { SupportInboxMemberPort } from './support-inbox-member.port';
 import { SupportInboxNotesService } from './support-inbox-notes.service';
 import {
@@ -577,10 +575,9 @@ export class SupportInboxService {
     // through it. Not optional, so the type checker refuses a hand-built
     // service without it.
     private readonly members: SupportInboxMemberPort,
-    @InjectModel(Conversion.name)
-    private readonly conversions: Model<Conversion>,
-    @InjectModel(MissionOrder.name)
-    private readonly missingOrders: Model<MissionOrder>,
+    // #6468 Part 10b: the snapshot's newest-conversion read and open-claim
+    // count go through it. Not optional, for the same reason.
+    private readonly records: SupportInboxMemberRecordsPort,
     // #6468 Part 6: the LINE auto-ack's thread read, slot claim and release,
     // member-language read, ack message and thread bump go through it. Not
     // optional, so the type checker refuses a hand-built service without it.
@@ -2229,15 +2226,8 @@ export class SupportInboxService {
     }
     const [country, lastConversion, openMissingOrders] = await Promise.all([
       this.members.findMemberCountry(linkText(thread.link)),
-      this.conversions
-        .findOne({ user_id: userId })
-        .sort({ datetime_conversion: -1, createdAt: -1 })
-        .select({ conversion_status: 1, datetime_conversion: 1 })
-        .lean(),
-      this.missingOrders.countDocuments({
-        user_id: userId,
-        status: { $in: ['pending', 'under_review'] },
-      }),
+      this.records.findLatestConversion(userId),
+      this.records.countOpenClaims(userId),
     ]);
     return {
       linked: true,

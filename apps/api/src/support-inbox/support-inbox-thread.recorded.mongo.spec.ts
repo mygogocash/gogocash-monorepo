@@ -30,6 +30,7 @@ import {
   Conversion,
   ConversionSchema,
 } from '../withdraw/schemas/conversion.schema';
+import { Withdraw, WithdrawSchema } from '../withdraw/schemas/withdraw.schema';
 
 import { AdminSupportInboxController } from './admin-support-inbox.controller';
 import {
@@ -49,6 +50,7 @@ import {
   SupportThreadSchema,
 } from './schemas/support-thread.schema';
 import { SUPPORT_INBOX_LIST_PORT_PROVIDER } from './support-inbox-list.mongo.adapter';
+import { SUPPORT_INBOX_MEMBER_RECORDS_PORT_PROVIDER } from './support-inbox-member-records.mongo.adapter';
 import { SUPPORT_INBOX_MEMBER_PORT_PROVIDER } from './support-inbox-member.mongo.adapter';
 import { SUPPORT_INBOX_SEND_PORT_PROVIDER } from './support-inbox-send.mongo.adapter';
 import { SUPPORT_INBOX_STORE_PORT_PROVIDER } from './support-inbox-store.mongo.adapter';
@@ -91,6 +93,14 @@ import { SUPPORT_LINE_AUTO_ACK_PORT_PROVIDER } from './support-line-auto-ack.mon
  * so a step replays alone and in any order. The controller coalesces the
  * access log per admin, view and members for 5 minutes, so each step is made
  * by an admin of its own.
+ *
+ * #6468 Part 10b, PR A added steps 105 to 111 on the same code, before the
+ * snapshot's conversion and missing-order reads move into the module's own
+ * adapter: a tie on the conversion time, a time stored as text, null or
+ * absent, a date against text in the sort, a member with neither, decoys
+ * under another member or under the member id as text, and a failure of each
+ * read. Those steps alone also store chats 30 to 34 (`snapshotRows`), so
+ * steps 01 to 104 and their recordings are unchanged.
  */
 @Module({
   imports: [
@@ -102,6 +112,7 @@ import { SUPPORT_LINE_AUTO_ACK_PORT_PROVIDER } from './support-line-auto-ack.mon
       { name: User.name, schema: UserSchema },
       { name: Conversion.name, schema: ConversionSchema },
       { name: MissionOrder.name, schema: MissionOrderSchema },
+      { name: Withdraw.name, schema: WithdrawSchema },
       { name: AdminActivityEvent.name, schema: AdminActivityEventSchema },
     ]),
     AdminScopeModule,
@@ -116,6 +127,7 @@ import { SUPPORT_LINE_AUTO_ACK_PORT_PROVIDER } from './support-line-auto-ack.mon
     SUPPORT_INBOX_STORE_PORT_PROVIDER,
     // #6468 Part 10a: the services read members through it.
     SUPPORT_INBOX_MEMBER_PORT_PROVIDER,
+    SUPPORT_INBOX_MEMBER_RECORDS_PORT_PROVIDER,
     SupportInboxNotesService,
     SupportInboxService,
     AdminActivityService,
@@ -329,7 +341,11 @@ const ABSENT_CHAT = threadId(0xabc);
 
 /** The models of the recorded app, by name. */
 type ModelName =
-  typeof SupportThread.name | typeof SupportMessage.name | typeof User.name;
+  | typeof SupportThread.name
+  | typeof SupportMessage.name
+  | typeof User.name
+  | typeof Conversion.name
+  | typeof MissionOrder.name;
 
 /**
  * What a step does to the store around its request: a failure of the nth
@@ -363,6 +379,12 @@ type Step = {
   arrange?: Arrangement[];
   /** Rows stored with the world for this step only. */
   extraMessages?: Row[];
+  /**
+   * #6468 Part 10b: also store the snapshot chats 30 to 34, their members,
+   * conversions and missing orders. Only the steps that set it see them, so
+   * no earlier step's world changes.
+   */
+  snapshotRows?: true;
 };
 
 /** A rejection a step injects where the store would fail. */
@@ -932,6 +954,63 @@ const STEPS: Step[] = [
     request: post(1, 'block', { reason: 'made up reason' }),
     scope: NO_COUNTRY_ADMIN,
   },
+  // ---- #6468 Part 10b: the snapshot's conversion and missing-order reads ---
+  // Recorded before those reads move into the module's own adapter (founder
+  // rule, 18 Nov 2026, #6402 question 2, option A). Steps 01 to 104 are
+  // unchanged.
+  {
+    name: '105-view-snapshot-takes-the-newer-record-on-a-time-tie-and-counts-only-open-orders',
+    request: view(30),
+    snapshotRows: true,
+  },
+  {
+    name: '106-view-snapshot-conversion-time-stored-as-text-and-no-status',
+    request: view(31),
+    snapshotRows: true,
+  },
+  {
+    name: '107-view-snapshot-conversion-time-null-or-absent-is-null',
+    request: view(32),
+    snapshotRows: true,
+  },
+  {
+    name: '108-view-snapshot-a-time-stored-as-a-date-sorts-above-one-stored-as-text',
+    request: view(33),
+    snapshotRows: true,
+  },
+  {
+    name: '109-view-snapshot-member-with-no-conversion-and-no-open-order',
+    request: view(34),
+    snapshotRows: true,
+  },
+  {
+    name: '110-view-snapshot-conversion-read-fails',
+    request: view(30),
+    snapshotRows: true,
+    arrange: [
+      fail(
+        Conversion.name,
+        'findOne',
+        1,
+        'query',
+        storeError('conversion read'),
+      ),
+    ],
+  },
+  {
+    name: '111-view-snapshot-missing-order-count-fails',
+    request: view(30),
+    snapshotRows: true,
+    arrange: [
+      fail(
+        MissionOrder.name,
+        'countDocuments',
+        1,
+        'query',
+        storeError('missing-order count'),
+      ),
+    ],
+  },
 ];
 
 describeLocalMongo('support inbox thread routes, recorded (#6468)', () => {
@@ -1437,6 +1516,117 @@ describeLocalMongo('support inbox thread routes, recorded (#6468)', () => {
     { _id: oid(missingOrderId(4)), user_id: memberId(7), status: 'pending' },
   ];
 
+  /**
+   * #6468 Part 10b. Five more linked in-app chats (30 to 34), one member
+   * each, with conversions and missing orders in the shapes the snapshot
+   * reads: a tie on the conversion time, a time stored as text, null or
+   * absent, a member with none, and decoys stored under another member or
+   * with the member id as text (which an ObjectId filter does not match).
+   */
+  const snapshotChat = (n: number): Row =>
+    thread(n, {
+      channel: 'in_app',
+      channel_user_id: memberId(n),
+      gogocash_user_id: oid(memberId(n)),
+      linked_how: 'app_session',
+      status: 'open',
+      last_inbound_at: ago(20),
+      last_message_at: ago(20),
+    });
+  const conversion = (n: number, owner: unknown, over: Row): Row => ({
+    _id: oid(conversionId(n)),
+    user_id: owner,
+    ...over,
+  });
+  const order = (n: number, owner: unknown, status?: string): Row => ({
+    _id: oid(missingOrderId(n)),
+    user_id: owner,
+    ...(status === undefined ? {} : { status }),
+  });
+  const TWO_DAYS = 60 * 24 * 2;
+  const SNAPSHOT_ROWS = {
+    members: [30, 31, 32, 33, 34].map((n) =>
+      member(n, { market: 'TH', country: 'TH' }),
+    ),
+    threads: [30, 31, 32, 33, 34].map(snapshotChat),
+    conversions: [
+      // Member 30: two at one time, the later stored wins; an older time
+      // stored last; a newer one of member 99 (no chat) and one under
+      // member 30's id as text.
+      conversion(30, oid(memberId(30)), {
+        conversion_status: 'approved',
+        datetime_conversion: ago(TWO_DAYS),
+        createdAt: ago(TWO_DAYS + 10),
+      }),
+      conversion(31, oid(memberId(30)), {
+        conversion_status: 'pending',
+        datetime_conversion: ago(TWO_DAYS),
+        createdAt: ago(TWO_DAYS),
+      }),
+      conversion(32, oid(memberId(30)), {
+        conversion_status: 'rejected',
+        datetime_conversion: ago(TWO_DAYS + 60),
+        createdAt: ago(1),
+      }),
+      conversion(33, oid(memberId(99)), {
+        conversion_status: 'paid',
+        datetime_conversion: ago(60),
+        createdAt: ago(60),
+      }),
+      conversion(34, memberId(30), {
+        conversion_status: 'paid',
+        datetime_conversion: ago(5),
+        createdAt: ago(5),
+      }),
+      // Member 31: a time stored as text, no status.
+      conversion(35, oid(memberId(31)), {
+        datetime_conversion: '2026-11-15T03:00:00.000Z',
+        createdAt: ago(30),
+      }),
+      // Member 32: a null time and status, and an absent time stored later.
+      conversion(36, oid(memberId(32)), {
+        conversion_status: null,
+        datetime_conversion: null,
+        createdAt: ago(TWO_DAYS),
+      }),
+      conversion(37, oid(memberId(32)), {
+        conversion_status: 'approved',
+        createdAt: ago(TWO_DAYS - 60),
+      }),
+      // Member 33: an older time stored as a date, a newer one as text.
+      conversion(38, oid(memberId(33)), {
+        conversion_status: 'approved',
+        datetime_conversion: ago(TWO_DAYS * 3),
+        createdAt: ago(TWO_DAYS * 3),
+      }),
+      conversion(39, oid(memberId(33)), {
+        conversion_status: 'pending',
+        datetime_conversion: '2026-11-15T04:00:00.000Z',
+        createdAt: ago(60),
+      }),
+    ],
+    orders: [
+      // Member 30: two open, the legacy name and the settled ones are not;
+      // another member's open claim and member 30's id as text are not his.
+      order(30, oid(memberId(30)), 'pending'),
+      order(31, oid(memberId(30)), 'under_review'),
+      order(32, oid(memberId(30)), 'investigating'),
+      order(33, oid(memberId(30)), 'approved'),
+      order(34, oid(memberId(30)), 'rejected'),
+      order(35, oid(memberId(30))),
+      order(36, oid(memberId(99)), 'pending'),
+      order(37, memberId(30), 'pending'),
+      // Member 34: only settled claims.
+      order(38, oid(memberId(34)), 'approved'),
+    ],
+  };
+  const SNAPSHOT_NONE = {
+    members: [],
+    threads: [],
+    conversions: [],
+    orders: [],
+  };
+
   function pinObjectIds(): void {
     const objectId = Types.ObjectId as unknown as {
       PROCESS_UNIQUE: Uint8Array;
@@ -1447,13 +1637,17 @@ describeLocalMongo('support inbox thread routes, recorded (#6468)', () => {
   }
 
   /** Every collection a step reads or writes, stored again as the world holds it. */
-  async function storeTheWorld(extraMessages: Row[]): Promise<void> {
+  async function storeTheWorld(
+    extraMessages: Row[],
+    snapshotRows: boolean,
+  ): Promise<void> {
+    const extra = snapshotRows ? SNAPSHOT_ROWS : SNAPSHOT_NONE;
     const stores: Array<[string, Row[]]> = [
-      [THREADS, THREAD_ROWS],
+      [THREADS, [...THREAD_ROWS, ...extra.threads]],
       [MESSAGES, [...MESSAGE_ROWS, ...extraMessages]],
-      [usersCollection(), MEMBERS],
-      [conversionsCollection(), CONVERSIONS],
-      [missingOrdersCollection(), MISSING_ORDERS],
+      [usersCollection(), [...MEMBERS, ...extra.members]],
+      [conversionsCollection(), [...CONVERSIONS, ...extra.conversions]],
+      [missingOrdersCollection(), [...MISSING_ORDERS, ...extra.orders]],
       [ACTIVITY, []],
     ];
     for (const [name, rows] of stores) {
@@ -1522,7 +1716,7 @@ describeLocalMongo('support inbox thread routes, recorded (#6468)', () => {
   it.each(STEPS.map((step) => [step.name, step] as const))(
     '%s',
     async (name, step) => {
-      await storeTheWorld(step.extraMessages ?? []);
+      await storeTheWorld(step.extraMessages ?? [], step.snapshotRows === true);
       pinObjectIds();
       // An admin of the step's own, so the access log's 5-minute coalescing
       // never joins two steps.

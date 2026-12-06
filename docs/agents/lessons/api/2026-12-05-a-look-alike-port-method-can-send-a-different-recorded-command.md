@@ -1,0 +1,5 @@
+# A look-alike port method can send a different recorded command
+
+- Lesson: Before a move reuses a port method that answers the same question, compare the query it sends with the one the call site sends today, key by key. If the filter shape differs (a bare value against `{ $eq: value }` from `mongoEq`, another key order, a different projection), add a method that sends the call site's own query. A command-recording spec compares the wire command, so it fails even when both queries match the same documents.
+- Why: In #6464 Part K4 `CatalogService.checkShopSlug` asked "does another brand hold this shop slug?", and `BrandCountriesPort.isShopSlugTaken` already answers that. But `isShopSlugTaken` sends `{ shop_slug: slug }` (`shopSlugTakenFilter`), while the catalog sent `{ shop_slug: { $eq: slug } }` through `mongoFilter`. The catalog route recordings pin that command, so the move added `BrandReadPort.hasShopSlugHolder` with the catalog's own filter. The recordings replayed unchanged in local time and with `TZ=UTC`.
+- Source: #6464 Part K4 (`apps/api/src/brand/brand-read.mongo.adapter.ts`, `apps/api/src/brand/brand-countries.mongo.adapter.ts`)

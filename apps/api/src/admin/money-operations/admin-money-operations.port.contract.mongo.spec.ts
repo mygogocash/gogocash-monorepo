@@ -5,8 +5,22 @@ import {
   localMongoDatabaseUri,
   optionalLocalMongoUri,
 } from 'src/test-support/local-mongo-uri';
-import { createFailingView } from 'src/test-support/mongo-port-contract';
+import {
+  createFailingView,
+  createSlowView,
+  isMaxTimeMSExpired,
+} from 'src/test-support/mongo-port-contract';
+import {
+  MISSION_ORDER_COLLECTION,
+  MissionOrder,
+  MissionOrderSchema,
+} from 'src/offer/schemas/missing-order.schema';
+import {
+  Conversion,
+  ConversionSchema,
+} from 'src/withdraw/schemas/conversion.schema';
 
+import { describeAdminMoneyOperationsReadsContract } from './admin-money-operations-reads.port.contract';
 import { MongoAdminMoneyOperationsAdapter } from './admin-money-operations.mongo.adapter';
 import {
   describeAdminMoneyOperationsPortContract,
@@ -15,6 +29,8 @@ import {
   type SeedRow,
   type StoredRow,
 } from './admin-money-operations.port.contract';
+import { describeAdminMoneyOperationsConversionReadsSwitch } from './testing/admin-money-operations-conversion-reads-switch.scenarios';
+import { describeAdminMoneyOperationsJournalSwitch } from './testing/admin-money-operations-journal-switch.scenarios';
 import {
   AdminMoneyOperation,
   AdminMoneyOperationPreview,
@@ -42,7 +58,10 @@ const describeLocalMongo = baseMongoUri ? describe : describe.skip;
 
 const RUNS = 'admin_money_operations';
 const PREVIEWS = 'admin_money_operation_previews';
-const COLLECTIONS = [RUNS, PREVIEWS] as const;
+/** #6405 Part 4b: the conversion and missing-order claim reads. */
+const CONVERSIONS = 'conversions';
+const CLAIMS = MISSION_ORDER_COLLECTION;
+const COLLECTIONS = [RUNS, PREVIEWS, CONVERSIONS, CLAIMS] as const;
 /** The schema's timestamps and version key: Mongoose writes them, not the adapter. */
 const MONGOOSE_FIELDS = new Set(['createdAt', 'updatedAt', '__v']);
 
@@ -55,8 +74,11 @@ describeLocalMongo(
     let connection: Connection;
     let runs: Model<AdminMoneyOperation>;
     let previews: Model<AdminMoneyOperationPreview>;
+    let conversions: Model<Conversion>;
+    let claims: Model<MissionOrder>;
     let adapter: MongoAdminMoneyOperationsAdapter;
     let brokenAdapter: MongoAdminMoneyOperationsAdapter;
+    let slowViews = 0;
 
     beforeAll(async () => {
       connection = await mongoose
@@ -79,18 +101,29 @@ describeLocalMongo(
         AdminMoneyOperationPreview.name,
         AdminMoneyOperationPreviewSchema,
       );
+      conversions = connection.model(Conversion.name, ConversionSchema);
+      claims = connection.model(MissionOrder.name, MissionOrderSchema);
       expect(runs.collection.name).toBe(RUNS);
       expect(previews.collection.name).toBe(PREVIEWS);
+      expect(conversions.collection.name).toBe(CONVERSIONS);
+      expect(claims.collection.name).toBe(CLAIMS);
       for (const name of COLLECTIONS) {
         await connection.db!.createCollection(name);
       }
-      adapter = new MongoAdminMoneyOperationsAdapter(runs, previews);
+      adapter = new MongoAdminMoneyOperationsAdapter(
+        runs,
+        previews,
+        conversions,
+        claims,
+      );
       brokenAdapter = new MongoAdminMoneyOperationsAdapter(
         failingDb.model(AdminMoneyOperation.name, AdminMoneyOperationSchema),
         failingDb.model(
           AdminMoneyOperationPreview.name,
           AdminMoneyOperationPreviewSchema,
         ),
+        failingDb.model(Conversion.name, ConversionSchema),
+        failingDb.model(MissionOrder.name, MissionOrderSchema),
       );
     });
 
@@ -182,6 +215,40 @@ describeLocalMongo(
     }
 
     describeAdminMoneyOperationsPortContract('MongoDB', harness);
+
+    // #6405 Part 4a: the service's own journal and preview calls, on the same store.
+    describeAdminMoneyOperationsJournalSwitch('MongoDB', harness);
+
+    // #6405 Part 4b: the conversion and missing-order claim reads.
+    function readsHarness() {
+      return {
+        port: () => adapter,
+        brokenPort: () => brokenAdapter,
+        reset: () => harness().reset(),
+        seedConversions: (rows: readonly SeedRow[]) =>
+          insert(CONVERSIONS, rows),
+        seedClaims: (rows: readonly SeedRow[]) => insert(CLAIMS, rows),
+        /** A view over the claims that sleeps `msPerRow` on each row it reads. */
+        slowClaimsPort: async (msPerRow: number) => {
+          const view = `${CLAIMS}_slow_${++slowViews}`;
+          await createSlowView(connection, CLAIMS, view, msPerRow);
+          return new MongoAdminMoneyOperationsAdapter(
+            runs,
+            previews,
+            conversions,
+            connection.model(
+              `MissionOrderSlow${slowViews}`,
+              MissionOrderSchema,
+              view,
+            ),
+          );
+        },
+        isTimeLimit: isMaxTimeMSExpired,
+      };
+    }
+
+    describeAdminMoneyOperationsReadsContract('MongoDB', readsHarness);
+    describeAdminMoneyOperationsConversionReadsSwitch('MongoDB', readsHarness);
 
     describe('what only a real store shows', () => {
       beforeEach(async () => {

@@ -1,16 +1,19 @@
-import type { Types } from 'mongoose';
+import type { ClientSession, Types } from 'mongoose';
 
 import type { CatalogProduct } from './schemas/catalog-product.schema';
 
 /**
- * The catalog products' read port (Neon move, #6464 Part K2). `CatalogService`
- * reads the `catalog_products` collection through it for the public product
- * list (`GET /catalog/home`, `GET /catalog/products`), the public product
- * page (`GET /catalog/products/:slug`) and the admin product list
- * (`GET /admin/catalog/products`). `MongoCatalogProductsAdapter` is the
- * MongoDB side, and every adapter runs `catalog-products.port.contract.ts`.
- * The product writes (create and update) still use the model in the service
- * until Part K3 moves them.
+ * The catalog products' port (Neon move, #6464 Parts K2, K3 and K4).
+ * `CatalogService` reads the `catalog_products` collection through it for the
+ * public product list (`GET /catalog/home`, `GET /catalog/products`), the
+ * public product page (`GET /catalog/products/:slug`) and the admin product
+ * list (`GET /admin/catalog/products`) (K2), and writes it through it for the
+ * product create, update and archive (`POST /admin/catalog/products`,
+ * `PUT` and `DELETE /admin/catalog/products/:id`) and for the product that a
+ * Brand import approval creates inside its own transaction (K3).
+ * `MongoCatalogProductsAdapter` is the MongoDB side, and every adapter runs
+ * `catalog-products.port.contract.ts`. The slug check before a product write
+ * reads through it too (K4).
  *
  * Rows are plain. A read returns each row as stored, unchecked: a field the
  * stored row lacks is absent (no schema default fills it), and ids stay
@@ -63,6 +66,26 @@ export type AdminProductsQuery = {
   limit: number;
 };
 
+/**
+ * A new product's fields, as the service built them from a validated request:
+ * the ids already `ObjectId`, the dates already `Date`.
+ */
+export type NewCatalogProduct = Readonly<Record<string, unknown>>;
+
+/** A product update, already validated and merged by the service. */
+export type ProductUpdateAtVersion = {
+  /** The product's id. */
+  id: Types.ObjectId;
+  /**
+   * The `updatedAt` the caller read the product at. When given, the update
+   * lands only while the stored `updatedAt` is still this instant; when
+   * absent, it lands whatever the product's version.
+   */
+  expectedUpdatedAt?: Date;
+  /** The fields to set, each to the value given. */
+  set: Readonly<Record<string, unknown>>;
+};
+
 export abstract class CatalogProductsPort {
   /**
    * The published products whose schedule holds at `now`: a
@@ -91,4 +114,62 @@ export abstract class CatalogProductsPort {
   abstract listForAdmin(
     query: AdminProductsQuery,
   ): Promise<CatalogProductRow[]>;
+
+  /**
+   * Stores a new product. The store applies the product schema to `fields`
+   * as a create does: it trims, lower-cases and upper-cases the paths the
+   * schema says, fills the schema's defaults (`inventory_quantity`,
+   * `reserved_quantity`, `images`, `variants`, `tags`, `status`), adds an
+   * `_id`, `createdAt` and `updatedAt` (both the time of the write) and
+   * `__v: 0`, and leaves out a field the schema does not have or whose value
+   * is `undefined`. Answers the stored product as the create built it, with
+   * its keys in that order: the schema's paths, then `_id`, a `variants`
+   * that `fields` does not name at all (Mongoose fills that list of
+   * subdocuments after the `_id`; one named as `undefined` stays in place),
+   * the two timestamps and `__v`. The route answers this row, so the order
+   * is part of the response body.
+   *
+   * With a session, the write belongs to the transaction that session is
+   * running, and it is gone if that transaction aborts. With `null`, it
+   * commits on its own.
+   *
+   * A slug that another product already has is refused by the store's unique
+   * index: the store's own error reaches the caller unchanged, and nothing is
+   * stored. Any other store failure throws.
+   */
+  abstract create(
+    fields: NewCatalogProduct,
+    session: ClientSession | null,
+  ): Promise<CatalogProductRow>;
+
+  /** The product with this id, as stored; null when there is none. */
+  abstract findById(id: Types.ObjectId): Promise<CatalogProductRow | null>;
+
+  /**
+   * Sets `update.set` on the product with this id and moves its `updatedAt`
+   * to the time of the write, in one write. With `expectedUpdatedAt`, the
+   * write lands only while the stored `updatedAt` is still exactly that
+   * instant, so of two writes made against one version only the first lands.
+   * Answers the product as stored after the write, or null when nothing
+   * matched: no product has this id, or its `updatedAt` has moved. Both are
+   * the same zero rows; the caller reads the row again to tell them apart.
+   *
+   * The store does not run the schema's validators on the update.
+   */
+  abstract updateAtVersion(
+    update: ProductUpdateAtVersion,
+  ): Promise<CatalogProductRow | null>;
+
+  /**
+   * Whether a product other than `exceptId`, of any status, has exactly this
+   * slug (#6464 Part K4, the check before a product write). The service
+   * normalizes the slug first. With a session, the read belongs to the
+   * transaction that session is running and sees its uncommitted products;
+   * without one, it sees committed products only.
+   */
+  abstract isSlugTaken(
+    slug: string,
+    exceptId?: Types.ObjectId,
+    session?: ClientSession,
+  ): Promise<boolean>;
 }

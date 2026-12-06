@@ -1,6 +1,7 @@
 import { ForbiddenException } from '@nestjs/common';
 
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
+import { MongoAdminMoneyOperationsAdapter } from './admin-money-operations.mongo.adapter';
 import { AdminMoneyOperationsService } from './admin-money-operations.service';
 
 /**
@@ -124,8 +125,12 @@ function build(
   };
   const unused = {} as never;
   const service = new AdminMoneyOperationsService(
-    unused,
-    unused,
+    new MongoAdminMoneyOperationsAdapter(
+      unused,
+      unused,
+      conversionModel as never,
+      claimModel as never,
+    ),
     conversionModel as never,
     unused,
     unused,
@@ -137,7 +142,6 @@ function build(
     unused,
     unused,
     unused,
-    claimModel as never,
   );
   return { service, conversionModel, conversionRows, claimModel, claimRows };
 }

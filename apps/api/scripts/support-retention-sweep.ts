@@ -42,6 +42,7 @@ import {
   SupportThread,
   SupportThreadSchema,
 } from '../src/support-inbox/schemas/support-thread.schema';
+import { MongoSupportInboxMemberRecordsAdapter } from '../src/support-inbox/support-inbox-member-records.mongo.adapter';
 import { MongoSupportRetentionAdapter } from '../src/support-inbox/support-retention.mongo.adapter';
 import {
   formatSupportRetentionReport,
@@ -101,7 +102,14 @@ async function main() {
       modelFor(SupportThread.name, SupportThreadSchema) as never,
       modelFor(SupportMessage.name, SupportMessageSchema) as never,
     ),
-    modelFor(MissionOrder.name, MissionOrderSchema) as never,
+    // #6468 Part 10b: the sweep reads only claims through this port. The
+    // withdrawal and conversion models stay unregistered here: registering
+    // them would build their indexes when the script connects.
+    new MongoSupportInboxMemberRecordsAdapter(
+      modelFor(MissionOrder.name, MissionOrderSchema) as never,
+      undefined as never,
+      undefined as never,
+    ),
     modelFor(CampaignInboxItem.name, CampaignInboxItemSchema) as never,
     modelFor(CampaignInboxCursor.name, CampaignInboxCursorSchema) as never,
   );

@@ -18,7 +18,6 @@ import {
 } from 'src/common/mongo-query';
 import {
   countriesToIso2Tokens,
-  countryEligibilityClause,
   countryIsoInTokens,
   splitCountryList,
 } from 'src/utils/country';
@@ -145,7 +144,6 @@ import {
   brandIsReadable,
   brandMediaEditRights,
   clampRequestedCountry,
-  countrySetInClause,
   isHqCountrySet,
   offerIsReadable,
   tokensFromOffer,
@@ -154,7 +152,12 @@ import {
 import { pickPublicOfferDetail } from 'src/offer/public-offer-fields';
 import { toPublicBrand, type PublicBrand } from './public-brand';
 import { BrandCategoryResolver } from './brand-category-resolver';
-import { BrandReadPort } from './brand-read.port';
+import {
+  BrandReadPort,
+  type BrandListPageQuery,
+  type BrandListVariantRow,
+} from './brand-read.port';
+import { BrandWritePort, type StoredBrandRow } from './brand-write.port';
 import { mongoTokenFor } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import {
@@ -526,6 +529,10 @@ export class BrandService {
     // so Nest refuses a module without BRAND_READ_PORT_PROVIDER. The `?`
     // only keeps older hand-built constructions that stop before it typed.
     private readonly brandRead?: BrandReadPort,
+    // #6464 Part 5: the brand create, the media writes' owner commits and
+    // their committed-owner read. Required like the read port; the `?` keeps
+    // older hand-built constructions typed.
+    private readonly brandWrite?: BrandWritePort,
   ) {}
 
   /** Fee Structure `system` % with the same 30% fallback as admin offer forms. */
@@ -695,12 +702,22 @@ export class BrandService {
     return session ? mongoTokenFor(session) : undefined;
   }
 
+  /**
+   * #6464 Part 5: a brand write inside a caller's session-form transaction
+   * (the integrity mutation, the media write's commit) joins it through a
+   * token for that session. The callers keep the session for their other
+   * work, and the store's own error still leaves the write as before.
+   */
+  private brandWriteTx(session: ClientSession): TransactionToken {
+    return mongoTokenFor(session);
+  }
+
   /** Create a new parent brand. Auto-generates `brand_slug` if omitted. */
   async create(
     dto: CreateBrandDto,
     access: AdminGeoAccess = HQ_ACCESS,
     actor?: BrandMutationActor,
-  ): Promise<BrandDocument> {
+  ): Promise<StoredBrandRow> {
     this.assertBrandCreateAccess(dto, access);
     assertNoDirectBrandMedia(dto);
     const slug = (dto.brand_slug || slugifyBrand(dto.brand_name)).trim();
@@ -727,7 +744,7 @@ export class BrandService {
     const created = await this.categoryIntegrity.withNormalWrite({
       legacy: async () => {
         await this.assertSlugAvailability(slug, shopSlug);
-        return this.brandModel.create(createPayload);
+        return this.brandWrite.createBrand(createPayload, null);
       },
       enforced: () =>
         this.categoryIntegrity.withIntegrityMutation(async (session) => {
@@ -740,10 +757,10 @@ export class BrandService {
           )) {
             await this.mediaRegistry.touchAttachInSession(url, session);
           }
-          const created = await this.brandModel.create([createPayload], {
-            session,
-          });
-          return created[0]!;
+          return this.brandWrite.createBrand(
+            createPayload,
+            this.brandWriteTx(session),
+          );
         }),
     });
     await this.recordBrandWriteActivity(
@@ -765,7 +782,7 @@ export class BrandService {
     files: BrandMediaFiles = {},
     access: AdminGeoAccess = HQ_ACCESS,
     actor?: BrandMutationActor,
-  ): Promise<BrandDocument> {
+  ): Promise<StoredBrandRow> {
     this.assertBrandCreateAccess(dto, access);
     assertNoDirectBrandMedia(dto);
     const logoFile = files.logo?.[0];
@@ -835,34 +852,30 @@ export class BrandService {
       uploads,
       commit: async (assets: PolicyMediaWriteAssets, session) => {
         await this.assertSlugAvailability(slug, shopSlug, undefined, session);
-        const created = await this.brandModel.create(
-          [
-            {
-              ...dto,
-              _id: ownerId,
-              brand_slug: slug,
-              ...(shopSlug !== undefined ? { shop_slug: shopSlug } : {}),
-              ...(categories !== undefined ? { categories } : {}),
-              ...(assets.logo
-                ? { logo: assets.logo.url, logo_asset: assets.logo }
-                : {}),
-              ...(assets.logo_circle
-                ? {
-                    logo_circle: assets.logo_circle.url,
-                    logo_circle_asset: assets.logo_circle,
-                  }
-                : {}),
-              ...(assets.banner
-                ? { banner: assets.banner.url, banner_asset: assets.banner }
-                : {}),
-            } as unknown as Brand,
-          ],
-          { session },
+        return this.brandWrite.createBrand(
+          {
+            ...dto,
+            _id: ownerId,
+            brand_slug: slug,
+            ...(shopSlug !== undefined ? { shop_slug: shopSlug } : {}),
+            ...(categories !== undefined ? { categories } : {}),
+            ...(assets.logo
+              ? { logo: assets.logo.url, logo_asset: assets.logo }
+              : {}),
+            ...(assets.logo_circle
+              ? {
+                  logo_circle: assets.logo_circle.url,
+                  logo_circle_asset: assets.logo_circle,
+                }
+              : {}),
+            ...(assets.banner
+              ? { banner: assets.banner.url, banner_asset: assets.banner }
+              : {}),
+          },
+          this.brandWriteTx(session),
         );
-        return created[0]!;
       },
-      readCommittedOwner: () =>
-        this.brandModel.findById(ownerId).read('primary').exec(),
+      readCommittedOwner: () => this.brandWrite.committedBrand(ownerId),
     });
     await this.recordBrandWriteActivity(
       actor,
@@ -936,31 +949,28 @@ export class BrandService {
       operation: 'brand-update',
       uploads,
       commit: async (assets: PolicyMediaWriteAssets, session) => {
-        const updated = await this.brandModel.findByIdAndUpdate(
+        const updated = await this.brandWrite.setBrandMedia(
           brandId,
           {
-            $set: {
-              ...(assets.logo
-                ? { logo: assets.logo.url, logo_asset: assets.logo }
-                : {}),
-              ...(assets.logo_circle
-                ? {
-                    logo_circle: assets.logo_circle.url,
-                    logo_circle_asset: assets.logo_circle,
-                  }
-                : {}),
-              ...(assets.banner
-                ? { banner: assets.banner.url, banner_asset: assets.banner }
-                : {}),
-            },
+            ...(assets.logo
+              ? { logo: assets.logo.url, logo_asset: assets.logo }
+              : {}),
+            ...(assets.logo_circle
+              ? {
+                  logo_circle: assets.logo_circle.url,
+                  logo_circle_asset: assets.logo_circle,
+                }
+              : {}),
+            ...(assets.banner
+              ? { banner: assets.banner.url, banner_asset: assets.banner }
+              : {}),
           },
-          { returnDocument: 'after', runValidators: true, session },
+          this.brandWriteTx(session),
         );
         if (!updated) throw new NotFoundException('Brand not found.');
         return updated;
       },
-      readCommittedOwner: () =>
-        this.brandModel.findById(brandId).read('primary').exec(),
+      readCommittedOwner: () => this.brandWrite.committedBrand(brandId),
     });
     await this.recordBrandWriteActivity(
       actor,
@@ -986,12 +996,15 @@ export class BrandService {
   ): Promise<BrandListResponse> {
     const page = dto.page ?? 1;
     const limit = Math.min(dto.limit ?? 20, 200);
-    const filter: QueryFilter<Brand> = { disabled: false };
+    const query: BrandListPageQuery = {
+      skip: (page - 1) * limit,
+      limit,
+    };
     if (dto.search) {
-      filter.brand_name = mongoCaseInsensitiveRegex(dto.search);
+      query.search = dto.search;
     }
-    if (dto.is_global === 'true') filter.is_global = true;
-    if (dto.is_global === 'false') filter.is_global = false;
+    if (dto.is_global === 'true') query.isGlobal = true;
+    if (dto.is_global === 'false') query.isGlobal = false;
 
     const withoutOfferFilter =
       dto.without_offer === 'true'
@@ -1005,15 +1018,13 @@ export class BrandService {
     // ops can attach tracking links without inventing a second catalog.
     let brandIdsWithOffers: Types.ObjectId[] | null = null;
     if (withoutOfferFilter !== null) {
-      brandIdsWithOffers = (await this.offerModel.distinct('brand_id', {
-        brand_id: { $exists: true, $ne: null },
-      })) as Types.ObjectId[];
+      brandIdsWithOffers = await this.brandRead.listBrandIdsWithPrograms();
       if (withoutOfferFilter === true) {
-        filter._id = { $nin: brandIdsWithOffers };
+        query.ids = { except: brandIdsWithOffers };
       } else if (brandIdsWithOffers.length === 0) {
         return { data: [], page, limit, total: 0, totalPages: 1 };
       } else {
-        filter._id = { $in: brandIdsWithOffers };
+        query.ids = { only: brandIdsWithOffers };
       }
     }
 
@@ -1033,21 +1044,20 @@ export class BrandService {
     // International/Global wildcards) replaces the unindexable `countries`
     // regex.
     // Offer-less parents have no variants: country filter uses Brand.default_country.
+    // A country that yields tokens is a country mode; the port builds its
+    // eligibility clause (`countryEligibilityClause`) from the same value.
     const variantCountryTokens = countryIsoInTokens(listCountry);
-    const countryClause = countryEligibilityClause(listCountry);
     if (withoutOfferFilter === true) {
       if (listCountry) {
-        filter.default_country = listCountry;
+        query.defaultCountry = listCountry;
       }
-    } else if (countryClause) {
+    } else if (variantCountryTokens) {
       // Both arms, never `countries_iso` alone. This `distinct` runs against
       // the SAME offers collection, so an un-backfilled catalogue yields an
       // empty id list and the early return below reports `total: 0` for every
       // brand in the market — see `countryEligibilityClause`.
-      const eligibleBrandIds = await this.offerModel.distinct(
-        'brand_id',
-        countryClause,
-      );
+      const eligibleBrandIds =
+        await this.brandRead.listBrandIdsWithProgramsInCountry(listCountry!);
       if (eligibleBrandIds.length === 0) {
         return { data: [], page, limit, total: 0, totalPages: 1 };
       }
@@ -1059,49 +1069,30 @@ export class BrandService {
         if (intersection.length === 0) {
           return { data: [], page, limit, total: 0, totalPages: 1 };
         }
-        filter._id = { $in: intersection };
+        query.ids = { only: intersection };
       } else {
-        filter._id = { $in: eligibleBrandIds };
+        query.ids = { only: eligibleBrandIds };
       }
     } else if (!isHqCountrySet(access.countrySet)) {
-      const scopeClause = countrySetInClause(access.countrySet);
-      const eligibleBrandIds = scopeClause
-        ? await this.offerModel.distinct('brand_id', scopeClause)
-        : [];
-      filter.$or = [
-        { is_global: true },
-        ...(eligibleBrandIds.length > 0
-          ? [{ _id: { $in: eligibleBrandIds } }]
-          : []),
-      ];
+      query.globalOrIds =
+        await this.brandRead.listBrandIdsWithProgramsInCountrySet(
+          access.countrySet,
+        );
     }
 
-    const [brandsRaw, totalAll] = await Promise.all([
-      this.brandModel
-        .find(filter)
-        .sort({ brand_name: 1 })
-        .skip((page - 1) * limit)
-        .limit(limit)
-        .lean(),
-      this.brandModel.countDocuments(filter),
-    ]);
+    const { rows: brandsRaw, total: totalAll } =
+      await this.brandRead.listBrandPage(query);
 
     const ids = brandsRaw.map((b) => b._id);
-    const variantFilter: QueryFilter<Offer> = { brand_id: { $in: ids } };
     // Same OR as the eligibility pass above: filtering variants on
     // `countries_iso` alone would drop every variant of an un-backfilled brand,
     // leaving a brand card with no offers behind it.
-    if (countryClause) {
-      variantFilter.$and = [countryClause];
-    }
-    const variants = await this.offerModel
-      .find(variantFilter)
-      .select(
-        '_id brand_id offer_name offer_name_display countries currency commission_store disabled tracking_link logo logo_circle banner extra_store',
-      )
-      .lean();
+    const variants = await this.brandRead.listBrandListVariants(
+      ids,
+      listCountry,
+    );
 
-    const variantsByBrand = new Map<string, Offer[]>();
+    const variantsByBrand = new Map<string, BrandListVariantRow[]>();
     for (const v of variants) {
       const key = String(v.brand_id);
       if (!variantsByBrand.has(key)) variantsByBrand.set(key, []);
