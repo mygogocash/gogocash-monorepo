@@ -407,6 +407,10 @@ describeRewardKeyReleaseRunContract(
   () => ({
     port: () => adapterOn(''),
     brokenPort: () => adapterOn('broken_'),
+    isStoreDownError: (error) =>
+      error instanceof Error &&
+      (error as Error & { code?: unknown }).code === 166 &&
+      error.message === 'the stand-in database is down',
     transactions: () => transactions,
     activity: () => ({
       appendRequired: async (input, session) => {

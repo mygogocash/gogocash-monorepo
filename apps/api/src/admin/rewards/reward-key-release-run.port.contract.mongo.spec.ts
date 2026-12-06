@@ -172,6 +172,10 @@ describeLocalMongo(
     describeRewardKeyReleaseRunContract('real MongoDB replica set', () => ({
       port: () => adapterOn(connection),
       brokenPort: () => adapterOn(failingDb),
+      // The failing view divides by zero on every read.
+      isStoreDownError: (error) =>
+        error instanceof mongoose.mongo.MongoServerError &&
+        /divide by zero/i.test(error.message),
       transactions: () => transactions,
       activity: () => ({
         appendRequired: async (input, session) => {

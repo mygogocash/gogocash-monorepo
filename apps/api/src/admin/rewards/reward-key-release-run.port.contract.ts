@@ -1,6 +1,7 @@
 import {
   ConflictException,
   ForbiddenException,
+  HttpException,
   NotFoundException,
 } from '@nestjs/common';
 import { Types } from 'mongoose';
@@ -50,6 +51,11 @@ export type RewardKeyReleaseRunHarness = {
   port(): RewardKeyReleasePort;
   /** The adapter over stores that fail every read and refuse every write. */
   brokenPort(): RewardKeyReleasePort;
+  /**
+   * Whether `error` is the failure `brokenPort()`'s stores raise, as they
+   * raise it: the stand-in's code 166 or the failing view's server error.
+   */
+  isStoreDownError(error: unknown): boolean;
   /** The transactions of the stores `port()` and `brokenPort()` use. */
   transactions(): TransactionPort;
   /**
@@ -726,7 +732,10 @@ export function describeRewardKeyReleaseRunContract(
       it('a release whose store fails rejects with the store’s error and writes nothing', async () => {
         await seedRefused();
 
-        await expect(release(APPROVER, h.brokenPort())).rejects.toThrow();
+        const failure = await rejectionOf(release(APPROVER, h.brokenPort()));
+
+        expect(failure).not.toBeInstanceOf(HttpException);
+        expect(h.isStoreDownError(failure)).toBe(true);
         expect(await h.stored('releases')).toEqual([]);
         expect(await h.stored('activity')).toEqual([]);
       });
