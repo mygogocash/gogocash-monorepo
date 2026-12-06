@@ -1,0 +1,33 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/withdraw/admin/add-reward-conversion"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "5",
+      "content-type": "text/html; charset=utf-8",
+      "etag": "W/\"5-fLbvuYullyqbUJDcLlF/4U0SywQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": "false"
+  },
+  "effects": {
+    "commands": [
+      "find quests {\"find\":\"quests\",\"filter\":{\"status\":\"close\",\"legacy_payout_reconciliation_status\":\"ready\",\"legacy_payout_reconciliation_version\":1,\"legacy_rank_payout_completed_at\":{\"$exists\":false}}}"
+    ],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.debug",
+        "args": [
+          "No quest prize is due for adminAddRewardConversionForQuest"
+        ]
+      }
+    ],
+    "board": [],
+    "outside": []
+  }
+}

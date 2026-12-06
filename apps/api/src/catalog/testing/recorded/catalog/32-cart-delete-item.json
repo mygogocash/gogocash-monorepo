@@ -80,15 +80,68 @@
         "remove": false,
         "new": true,
         "upsert": false,
-        "update": {
-          "$set": {
-            "updatedAt": {
-              "$date": "2099-04-05T04:00:00Z"
-            },
-            "subtotal_amount": 0,
-            "items": []
+        "update": [
+          {
+            "$set": {
+              "items": {
+                "$filter": {
+                  "input": "$items",
+                  "as": "line",
+                  "cond": {
+                    "$or": [
+                      {
+                        "$ne": [
+                          {
+                            "$toString": "$$line.product_id"
+                          },
+                          {
+                            "$literal": "000000000000000000646411"
+                          }
+                        ]
+                      },
+                      {
+                        "$ne": [
+                          "$$line.variant_sku",
+                          {
+                            "$literal": "TEA-BOX"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "$set": {
+              "subtotal_amount": {
+                "$reduce": {
+                  "input": "$items",
+                  "initialValue": 0,
+                  "in": {
+                    "$add": [
+                      "$$value",
+                      {
+                        "$multiply": [
+                          "$$this.unit_amount",
+                          "$$this.quantity"
+                        ]
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "$set": {
+              "updatedAt": {
+                "$date": "2099-04-05T04:00:00Z"
+              }
+            }
           }
-        }
+        ]
       }
     ]
   }
