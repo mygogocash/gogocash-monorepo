@@ -814,6 +814,79 @@ test("lockfile > websocket-driver > no copy below 0.8.2 (CVE-2026-140000 to CVE-
   );
 });
 
+// CVE-2026-144302 and CVE-2026-144303 (websocket-driver 0.8.2,
+// GHSA-pgmr-8h6h-x8vv and GHSA-mxfr-rg9v-vp3c) waiver, reachability pins
+// (#7934). The .trivyignore.yaml entries hold only while websocket-driver is a
+// WebSocket client inside the Firebase Realtime Database SDK that nothing
+// loads: one 0.8.2 copy, required only by faye-websocket, which only
+// @firebase/database requires, and no first-party source that loads that SDK,
+// faye-websocket or websocket-driver. Delete these tests with the waiver, in
+// the PR that bumps the websocket-driver override to 0.8.3.
+function lockDependents(packageName) {
+  return Object.entries(lock.packages ?? {})
+    .filter(([, meta]) =>
+      [
+        ...Object.keys(meta.dependencies ?? {}),
+        ...Object.keys(meta.optionalDependencies ?? {}),
+        ...Object.keys(meta.peerDependencies ?? {}),
+      ].includes(packageName),
+    )
+    .map(([path]) => path);
+}
+
+test("lockfile > websocket-driver > one copy, at 0.8.2 (CVE-2026-144302 and CVE-2026-144303 waiver)", () => {
+  assert.deepEqual(
+    lockEntriesFor("websocket-driver"),
+    [{ path: "node_modules/websocket-driver", version: "0.8.2" }],
+    "the CVE-2026-144302 and CVE-2026-144303 waiver in .trivyignore.yaml covers exactly one websocket-driver copy, node_modules/websocket-driver 0.8.2. A new copy or version needs its own reachability review; at 0.8.3 or later, delete the waiver, its ACCEPTED_TRIVY_EXCEPTIONS rows and these pins",
+  );
+});
+
+test("lockfile > websocket-driver > only faye-websocket requires it, and only @firebase/database requires faye-websocket (CVE-2026-144302 and CVE-2026-144303 waiver)", () => {
+  const drivers = lockDependents("websocket-driver");
+  assert.ok(drivers.length > 0, "the walk must find faye-websocket");
+  assert.deepEqual(
+    drivers.filter((path) => !path.endsWith("node_modules/faye-websocket")),
+    [],
+    "a package other than faye-websocket now depends on websocket-driver. The waiver says the only user is faye-websocket's client inside the Firebase Realtime Database SDK: re-derive reachability before keeping it",
+  );
+  const fayes = lockDependents("faye-websocket");
+  assert.ok(fayes.length > 0, "the walk must find @firebase/database");
+  assert.deepEqual(
+    fayes.filter((path) => !path.endsWith("node_modules/@firebase/database")),
+    [],
+    "a package other than @firebase/database now depends on faye-websocket, which can run websocket-driver as a server: re-derive the waiver's reachability before keeping it",
+  );
+});
+
+test("source > no first-party file loads the Realtime Database client, faye-websocket or websocket-driver (CVE-2026-144302 and CVE-2026-144303 waiver)", () => {
+  const listed = spawnSync(
+    "git",
+    [
+      "ls-files",
+      "-z",
+      "--",
+      ":(glob)apps/*/src/**",
+      ":(glob)apps/*/app/**",
+      ":(glob)packages/**",
+      ":(glob)apps/api/scripts/**",
+    ],
+    { cwd: repoRoot, encoding: "utf8", env: scrubGitEnv(), maxBuffer: 64 * 1024 * 1024 },
+  );
+  assert.equal(listed.status, 0, `git ls-files failed: ${listed.error ?? listed.stderr}`);
+  const sources = listed.stdout
+    .split("\0")
+    .filter((path) => /\.(?:[cm]?[jt]s|[jt]sx)$/.test(path) && !path.includes("/node_modules/"));
+  assert.ok(sources.length > 1000, `the scan must reach the first-party tree, found ${sources.length} files`);
+  const loader =
+    /firebase\/database|firebase-admin\/database|getDatabase\(|\.database\(\)|faye-websocket|websocket-driver/;
+  assert.deepEqual(
+    sources.filter((path) => loader.test(readFileSync(resolve(repoRoot, path), "utf8"))),
+    [],
+    "first-party code now loads the Firebase Realtime Database SDK, faye-websocket or websocket-driver. The CVE-2026-144302 and CVE-2026-144303 waiver in .trivyignore.yaml says nothing does: re-derive reachability (does anything now run websocket-driver as a server?) before keeping it",
+  );
+});
+
 test("lockfile > ws > no 7.x copy below 7.5.14 and no 8.x copy below 8.23.0 (CVE-2026-140009)", () => {
   const vulnerable = lockEntriesFor("ws").filter(
     ({ version }) =>

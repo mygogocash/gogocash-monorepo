@@ -18,7 +18,9 @@ import {
  *   connection: a non-lean `findOne` answers a real hydrated document, and
  *   its save checks the whole row, writes only the paths that changed with
  *   `updatedAt`, and adds one to the version when it replaces a list, as
- *   Mongoose does; a save of a row no longer stored fails as Mongoose's
+ *   Mongoose does; a save that replaces a list of a row whose stored
+ *   version is no longer the one read fails as Mongoose's VersionError,
+ *   writing nothing; a save of a row no longer stored fails as Mongoose's
  *   DocumentNotFoundError;
  * - `findOneAndUpdate` with `upsert` replaces the `$set` fields of the first
  *   match with `updatedAt`, or stores a new code built from the filter's
@@ -373,6 +375,22 @@ export function fakeAdminMyCashbackClaimStore() {
       const [slot, before] = found;
       const next = clone(before) as Row;
       const plain = doc.toObject() as unknown as Row;
+      // A save that replaces a list sends the version the document holds in
+      // its filter (when it holds one), so a row another write moved on
+      // matches nothing and Mongoose fails with VersionError, writing nothing.
+      const held = doc.get('__v') as unknown;
+      if (
+        held != null &&
+        before.__v !== held &&
+        paths.some((path) => Array.isArray(plain[path]))
+      ) {
+        throw Object.assign(
+          new Error(
+            `No matching document found for id "${String(doc._id)}" version ${String(held)} modifiedPaths "${paths.join(', ')}"`,
+          ),
+          { name: 'VersionError' },
+        );
+      }
       for (const path of paths) {
         if (plain[path] === undefined) delete next[path];
         else next[path] = clone(plain[path]);
@@ -454,6 +472,31 @@ export function fakeAdminMyCashbackClaimStore() {
         const row = clone(doc.toObject()) as Row;
         otps.insert(row);
         return Otp.hydrate(clone(row) as Row);
+      });
+    },
+    /**
+     * An atomic `$inc` on the first match, with `updatedAt` as Mongoose's
+     * timestamps stamp it. No adapter sends it today: it is here so that a
+     * mutant counting a wrong attempt this way fails the contract on an
+     * assertion, as it does on MongoDB, not on a missing method (#7943).
+     */
+    updateOne(filter: Row, update: Row, options?: Row) {
+      refuseKeys(update, ['$inc'], 'update operator');
+      if (options !== undefined) refuse('option on a code update');
+      return new FakeQuery(async (state) => {
+        if (state.collation || state.session) refuse('step on a code update');
+        const found = otps.seenBy().find(([, row]) => matches(row, filter));
+        if (!found) {
+          return { acknowledged: true, matchedCount: 0, modifiedCount: 0 };
+        }
+        const [slot, before] = found;
+        const next = clone(before) as Row;
+        for (const [field, by] of Object.entries(update.$inc as Row)) {
+          next[field] = Number(next[field] ?? 0) + Number(by);
+        }
+        next.updatedAt = new Date();
+        otps.write(slot, next);
+        return { acknowledged: true, matchedCount: 1, modifiedCount: 1 };
       });
     },
   };

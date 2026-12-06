@@ -47,6 +47,7 @@ import {
   ReauthProofSchema,
 } from './schemas/reauth-proof.schema';
 import { SiweNonceSchema } from './schemas/siwe-nonce.schema';
+import { MongoSiweNonceAdapter } from './siwe-nonce.mongo.adapter';
 
 type Row = Record<string, unknown>;
 type AddPurpose = (typeof ADD_SIGN_IN_PURPOSES)[number];
@@ -312,8 +313,7 @@ function makeHarness() {
       firebaseLoginHeldByAnotherAccount,
     } as never,
     new JwtService({}),
-    unused,
-    nonceModel as never,
+    new MongoSiweNonceAdapter(nonceModel as never),
     unused,
     unused,
     unused,
