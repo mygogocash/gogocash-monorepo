@@ -1290,6 +1290,29 @@ dialog.admin-native-dialog::backdrop {
   }
 }
 
+/* Summary frames rise in once per page per visit (`motion-extras` piece, L's
+   review, 6 Dec 2026, item B): the customer app's first-load entrance, 12px on
+   the glide, in a wave of at most 6 (src/redesign/ui/riseOnce.ts). Under
+   reduced motion there is no entrance at all, as in the app. */
+@keyframes ggc-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.ggc-rise-in {
+  animation: ggc-rise-in var(--duration-ggc-glide) var(--easing-ggc-glide) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ggc-rise-in {
+    animation: none;
+  }
+}
+
 /* list-motion:start — #5709 M4 list and loading motion (redesign/ui/listMotion.tsx) */
 @keyframes ggc-shimmer-sweep {
   from {
