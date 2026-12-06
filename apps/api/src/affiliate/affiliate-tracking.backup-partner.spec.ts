@@ -8,6 +8,7 @@ import { Types } from 'mongoose';
 import { isActiveOffer } from 'src/offer/active-offer-filter';
 import { programmeRows } from 'src/test-support/offer-programme-rows';
 
+import { MongoAffiliateCatalogueAdapter } from './affiliate-catalogue.mongo.adapter';
 import { AffiliateTrackingService } from './affiliate-tracking.service';
 import {
   BACKUP_PARTNER_ENABLED_ENV,
@@ -145,7 +146,7 @@ describe('AffiliateTrackingService backup partner (#2880)', () => {
         .mockResolvedValue(opts.backupFound === false ? null : backupTarget),
     };
     const service = new AffiliateTrackingService(
-      offerModel as never,
+      new MongoAffiliateCatalogueAdapter(offerModel as never, {} as never),
       providers as never,
       taps as never,
       resolver as never,
@@ -697,7 +698,7 @@ describe('AffiliateTrackingService backup partner (#2880)', () => {
         providers as never,
       );
       const service = new AffiliateTrackingService(
-        offerModel as never,
+        new MongoAffiliateCatalogueAdapter(offerModel as never, {} as never),
         providers as never,
         taps as never,
         resolver,

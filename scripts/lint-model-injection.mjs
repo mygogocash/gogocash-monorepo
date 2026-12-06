@@ -220,6 +220,11 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // (other affiliate files stay out until Part 7b).
   'affiliate/catalogue-visibility.ts',
   'affiliate/cap-currency-guard.ts',
+  // #6398 Part 7b, PR B: the mint target read and the catalogue auto-return
+  // go through AffiliateCataloguePort. The backup partner and the programme
+  // auto-live follow in their own PR.
+  'affiliate/affiliate-tracking.service.ts',
+  'affiliate/catalogue-auto-return.service.ts',
   // #6397 Part 5, the last Part of the catalogue modules for sponsor. Every
   // sponsor service reads through a port, and the models are injected only
   // inside the sponsor adapters, so no named exception is needed.
@@ -258,6 +263,9 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // clean-up read and write the command, the quest and the tombstones only
   // through QuestMediaQaPort.
   'point/quest-media-qa.service.ts',
+  // #6403 Part 13b-1: the publish preflight reads quests and offers only
+  // through QuestRevisionPort. quest-revision.service.ts moves in Part 13b-2.
+  'point/quest-revision-preflight.service.ts',
   // #6403 Part 9a: one file. Quest-task awards read and write only through
   // QuestTaskAwardsPort. The rest of quest-task-engine/ has not moved, and
   // quest-referral-earnings.service.ts stays founder-locked.
@@ -396,6 +404,13 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // modules and injected only inside the adapter (#6402 question 2, option A).
   // No named exception.
   'admin/transactions',
+  // #6405 Part Q1a: the withdrawal fee coupon admin routes. The coupons, their
+  // standing uses (redemptions) and their withdrawals' currency are behind
+  // WithdrawFeeCouponsPort; the three models are injected only inside the
+  // adapter (#6402 question 2, option A). A create and an edit run on
+  // TransactionPort.run; their activity event is the one named exception
+  // below.
+  'admin/withdraw-fee-coupons',
   // #6402 Part 16: the admin session service (refresh chains, the account
   // generation). The admin rows and the refresh chains are behind
   // AdminSessionPort; UserAdmin and AdminRefreshChain are injected only
@@ -582,6 +597,13 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // builds the adapter over the visit model only when no port is passed.
   // No named exception.
   'user/referral-view-forget.ts',
+  // #6405 Part 6a: one file. The member-merge compare sheet reads its eight
+  // models only through MemberMergePort. The merge write, the record movers
+  // and the late sweep stay out until their own Parts. No named exception.
+  'admin/member-merge/member-merge-preview.service.ts',
+  // #6404 Part 7: the retained GoGoSpend erasure. The five Spend models are
+  // injected only inside its adapter. No named exception.
+  'user/spend-data-erasure.service.ts',
 ]);
 
 /**
@@ -757,6 +779,13 @@ export const EXCEPTIONS = Object.freeze([
     call: 'mongoSessionOf(tx)',
     ticket: '#6402',
     why: "A claim's hand-off or note writes its activity row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the transaction of the claim write (appendActivity). The admin activity module moves behind the layer in #6402 Part 3.",
+  },
+  // #6405 Part Q1a
+  {
+    file: 'admin/withdraw-fee-coupons/withdraw-fee-coupons.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6402',
+    why: "A coupon create or edit writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the coupon write's transaction (appendActivity). The admin activity module moves behind the layer in #6402 Part 3.",
   },
   // #6402 Part 39: the admin/brand-grouping folder is listed; each service
   // keeps its one sessionOf for the callers that still take a session.

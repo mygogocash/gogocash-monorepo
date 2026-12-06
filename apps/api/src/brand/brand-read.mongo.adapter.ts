@@ -3,7 +3,11 @@ import { InjectModel } from '@nestjs/mongoose';
 import type { Model, QueryFilter, Types } from 'mongoose';
 
 import { countrySetInClause } from 'src/admin/scope/admin-geo-scope';
-import { mongoCaseInsensitiveRegex } from 'src/common/mongo-query';
+import {
+  mongoCaseInsensitiveRegex,
+  mongoEq,
+  mongoFilter,
+} from 'src/common/mongo-query';
 import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 
@@ -25,10 +29,13 @@ import {
   type BrandProgramRow,
   type BrandRouteRow,
   type BrandScopeRow,
+  type CatalogBrandRow,
+  type CatalogBrandsQuery,
   type EnabledBrandNameRow,
   type FeeStructureSystemRow,
   type ProgramCountriesRow,
   type PublicBrandRow,
+  type PublishedShopsQuery,
 } from './brand-read.port';
 import { brandSlugTakenFilter, shopSlugTakenFilter } from './brand-slug';
 import { BrandRoute } from './schemas/brand-route.schema';
@@ -43,9 +50,10 @@ const BRAND_LIST_VARIANT_SELECT =
 /**
  * MongoDB reads for BrandService guards (#6464 Part 4), the admin brand list
  * (#6464 Part 6), the admin brand detail and the public variant resolver
- * (#6464 Part 7) and public Offer surfaces (#6464 Part 21). Each query keeps
- * its original filter, projection, sort, lean result, and use of a session or
- * explicit execution.
+ * (#6464 Part 7), public Offer surfaces (#6464 Part 21) and CatalogService's
+ * shop and brand reads (#6464 Part K4). Each query keeps its original filter,
+ * projection, sort, limit, lean result, and use of a session or explicit
+ * execution.
  */
 @Injectable()
 export class MongoBrandReadAdapter extends BrandReadPort {
@@ -261,6 +269,84 @@ export class MongoBrandReadAdapter extends BrandReadPort {
       .find(variantFilter)
       .select(BRAND_LIST_VARIANT_SELECT)
       .lean()) as BrandListVariantRow[];
+  }
+
+  async listPublishedShops(
+    query: PublishedShopsQuery,
+  ): Promise<CatalogBrandRow[]> {
+    const filter: QueryFilter<Brand> = {
+      disabled: false,
+      shop_visible: true,
+      shop_status: 'published',
+    };
+    if (query.search !== undefined) {
+      filter.brand_name = mongoCaseInsensitiveRegex(query.search);
+    }
+    return (await this.brandModel
+      .find(mongoFilter(filter))
+      .sort({ brand_name: 1 })
+      .limit(query.limit)
+      .lean()
+      .exec()) as CatalogBrandRow[];
+  }
+
+  async listCatalogBrands(
+    query: CatalogBrandsQuery,
+  ): Promise<CatalogBrandRow[]> {
+    const filter: QueryFilter<Brand> = { disabled: false };
+    if (query.search !== undefined) {
+      filter.brand_name = mongoCaseInsensitiveRegex(query.search);
+    }
+    if (query.shopsOnly) {
+      filter.shop_slug = { $gt: '' };
+    }
+    if (query.scopeBrandIds !== undefined) {
+      filter.$or = [
+        { is_global: true },
+        { _id: { $in: [...query.scopeBrandIds] } },
+      ];
+    }
+    return (await this.brandModel
+      .find(mongoFilter(filter))
+      .sort({ updatedAt: -1, brand_name: 1 })
+      .limit(query.limit)
+      .lean()
+      .exec()) as CatalogBrandRow[];
+  }
+
+  async hasShopSlugHolder(
+    slug: string,
+    exceptBrandId?: Types.ObjectId,
+  ): Promise<boolean> {
+    const filter: QueryFilter<Brand> = { shop_slug: mongoEq(slug) };
+    if (exceptBrandId) filter._id = { $ne: exceptBrandId };
+    const existing = await this.brandModel
+      .findOne(mongoFilter(filter))
+      .select('_id')
+      .lean()
+      .exec();
+    return Boolean(existing);
+  }
+
+  async isEnabledBrand(
+    brandId: Types.ObjectId,
+    tx?: TransactionToken,
+  ): Promise<boolean> {
+    let query = this.brandModel.exists(
+      mongoFilter({ _id: brandId, disabled: false }),
+    );
+    if (tx) query = query.session(mongoSessionOf(tx));
+    return Boolean(await query);
+  }
+
+  async listBrandIdsWithProgramsIn(
+    countries: readonly string[],
+  ): Promise<Types.ObjectId[]> {
+    // A list is never HQ's 'all', so the clause is never null; an empty
+    // list reads as "no program".
+    const scopeClause = countrySetInClause(countries)!;
+    const eligible = await this.offerModel.distinct('brand_id', scopeClause);
+    return eligible.filter((id): id is Types.ObjectId => Boolean(id));
   }
 
   async findBrandDetail(

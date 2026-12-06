@@ -4,6 +4,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { RolesGuard } from '../admin/roles.guard';
+import { BrandReadModule } from '../brand/brand-read.module';
 import { Brand, BrandSchema } from '../brand/schemas/brand.schema';
 import { Offer, OfferSchema } from '../offer/schemas/offer.schema';
 import { AdminScopeModule } from '../admin/scope/admin-scope.module';
@@ -52,6 +53,7 @@ import {
     AdminScopeModule,
     AdminRoleModule,
     AdminActivityModule,
+    BrandReadModule,
     MediaModule,
     MongooseModule.forFeature([
       { name: Brand.name, schema: BrandSchema },

@@ -1,7 +1,7 @@
 {
   "file": "user/referral.mongo.adapter.ts",
   "module": "user",
-  "calls": 9,
+  "calls": 10,
   "inTransaction": 0,
   "moved": true,
   "locked": true,
@@ -13,6 +13,11 @@
     },
     {
       "model": "ReferralProgramme",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "User",
       "calls": 1,
       "passingSession": 0
     }

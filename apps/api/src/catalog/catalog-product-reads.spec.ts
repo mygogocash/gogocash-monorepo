@@ -3,6 +3,7 @@ import { Types } from 'mongoose';
 
 import type { AdminGeoAccess } from 'src/admin/scope/admin-geo-scope';
 
+import { MongoBrandReadAdapter } from '../brand/brand-read.mongo.adapter';
 import { MongoCatalogProductsAdapter } from './catalog-products.mongo.adapter';
 import { CatalogService } from './catalog.service';
 import { FakeCatalogProductStore } from './testing/fake-catalog-product-store';
@@ -47,7 +48,12 @@ function serviceOver(
   return new CatalogService(
     {} as never,
     new MongoCatalogProductsAdapter(store.model as never),
-    {} as never,
+    new MongoBrandReadAdapter(
+      {} as never,
+      offerModel as never,
+      undefined as never,
+      undefined as never,
+    ),
     {} as never,
     offerModel as never,
   );

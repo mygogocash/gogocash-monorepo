@@ -1,3 +1,4 @@
+import { MongoBrandReadAdapter } from '../brand/brand-read.mongo.adapter';
 import { MongoCatalogBannersAdapter } from './catalog-banners.mongo.adapter';
 import { MongoCatalogProductsAdapter } from './catalog-products.mongo.adapter';
 import { CatalogService } from './catalog.service';
@@ -37,7 +38,12 @@ describe('CatalogService Brand presentation', () => {
     const service = new CatalogService(
       {} as never,
       {} as never,
-      {} as never,
+      new MongoBrandReadAdapter(
+        brandModel as never,
+        undefined as never,
+        undefined as never,
+        undefined as never,
+      ),
       brandModel as never,
     );
 
@@ -80,7 +86,12 @@ describe('CatalogService Brand presentation', () => {
       return new CatalogService(
         new MongoCatalogBannersAdapter(emptyModel as never),
         new MongoCatalogProductsAdapter(emptyModel as never),
-        emptyModel as never,
+        new MongoBrandReadAdapter(
+          brandModel as never,
+          undefined as never,
+          undefined as never,
+          undefined as never,
+        ),
         brandModel as never,
       );
     }
@@ -126,7 +137,12 @@ describe('CatalogService Brand presentation', () => {
     const service = new CatalogService(
       {} as never,
       {} as never,
-      {} as never,
+      new MongoBrandReadAdapter(
+        brandModel as never,
+        undefined as never,
+        undefined as never,
+        undefined as never,
+      ),
       brandModel as never,
     );
 

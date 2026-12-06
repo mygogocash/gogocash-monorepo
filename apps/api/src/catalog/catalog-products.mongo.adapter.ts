@@ -22,7 +22,7 @@ import { CatalogProduct } from './schemas/catalog-product.schema';
 
 /**
  * `CatalogProductsPort` on MongoDB, the `catalog_products` collection (#6464
- * Parts K2 and K3): each query is the one `CatalogService` sent before the
+ * Parts K2, K3 and K4): each query is the one `CatalogService` sent before the
  * move, with the same filter, sort, limit, update, options, `.lean()` and
  * `.exec()`. Every read is lean, so a row is the stored document as it is.
  * The create is hydrated, as it was, so the schema's casts, defaults and
@@ -122,6 +122,19 @@ export class MongoCatalogProductsAdapter extends CatalogProductsPort {
       )
       .lean()
       .exec()) as CatalogProductRow | null;
+  }
+
+  async isSlugTaken(
+    slug: string,
+    exceptId?: Types.ObjectId,
+    session?: ClientSession,
+  ): Promise<boolean> {
+    const filter: QueryFilter<CatalogProduct> = { slug: mongoEq(slug) };
+    if (exceptId) filter._id = { $ne: exceptId };
+    let query = this.productModel.findOne(mongoFilter(filter));
+    if (session) query = query.session(session);
+    const existing = await query.lean().exec();
+    return Boolean(existing);
   }
 
   /** Published, and inside its schedule at `now` (moved from CatalogService). */

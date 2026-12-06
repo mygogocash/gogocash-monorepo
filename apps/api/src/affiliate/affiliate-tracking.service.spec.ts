@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 
 import { ACTIVE_OFFER_FILTER } from '../offer/active-offer-filter';
+import { MongoAffiliateCatalogueAdapter } from './affiliate-catalogue.mongo.adapter';
 import { AffiliateTrackingService } from './affiliate-tracking.service';
 
 describe('AffiliateTrackingService', () => {
@@ -53,7 +54,7 @@ describe('AffiliateTrackingService', () => {
       offerModel,
       provider,
       service: new AffiliateTrackingService(
-        offerModel as never,
+        new MongoAffiliateCatalogueAdapter(offerModel as never, {} as never),
         registry as never,
       ),
     };
@@ -139,7 +140,7 @@ describe('AffiliateTrackingService', () => {
       ),
     };
     const service = new AffiliateTrackingService(
-      offerModel as never,
+      new MongoAffiliateCatalogueAdapter(offerModel as never, {} as never),
       registry as never,
     );
 
@@ -166,7 +167,7 @@ describe('AffiliateTrackingService', () => {
     const offerModel = { findOne: jest.fn().mockReturnValue({ select }) };
     const registry = { providerFor: jest.fn().mockReturnValue(null) };
     const service = new AffiliateTrackingService(
-      offerModel as never,
+      new MongoAffiliateCatalogueAdapter(offerModel as never, {} as never),
       registry as never,
     );
 
@@ -194,7 +195,7 @@ describe('AffiliateTrackingService', () => {
       providerFor: jest.fn().mockReturnValue({ isEnabled: () => true }),
     };
     const service = new AffiliateTrackingService(
-      offerModel as never,
+      new MongoAffiliateCatalogueAdapter(offerModel as never, {} as never),
       registry as never,
     );
 
@@ -217,7 +218,7 @@ describe('AffiliateTrackingService', () => {
     const offerModel = { findOne: jest.fn() };
     const registry = { providerFor: jest.fn() };
     const service = new AffiliateTrackingService(
-      offerModel as never,
+      new MongoAffiliateCatalogueAdapter(offerModel as never, {} as never),
       registry as never,
     );
 
@@ -951,7 +952,7 @@ describe('AffiliateTrackingService', () => {
       return {
         provider,
         service: new AffiliateTrackingService(
-          offerModel as never,
+          new MongoAffiliateCatalogueAdapter(offerModel as never, {} as never),
           { providerFor: jest.fn().mockReturnValue(provider) } as never,
         ),
       };
