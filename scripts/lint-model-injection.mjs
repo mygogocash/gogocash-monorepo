@@ -626,6 +626,11 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'withdraw/mongo-payout-shadow-histogram.store.ts',
   'withdraw/payout-shadow-histogram.module.ts',
   'withdraw/stablecoin-withdraw-fee.seed.ts',
+  // #6405 Part 15c: one file. The Rewards history, its summary and its
+  // Given by list read the WalletAdjustment and User models only through
+  // RewardsReadPort. The reward key store (Part 15b) stays out until its own
+  // PR. No named exception.
+  'admin/rewards/rewards.service.ts',
 ]);
 
 /**

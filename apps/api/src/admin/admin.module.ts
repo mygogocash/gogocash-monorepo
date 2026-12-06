@@ -80,6 +80,7 @@ import {
 import { WalletsController } from './wallets/wallets.controller';
 import { WalletsService } from './wallets/wallets.service';
 import { RewardsController } from './rewards/rewards.controller';
+import { REWARDS_READ_PORT_PROVIDER } from './rewards/rewards-read.mongo.adapter';
 import { RewardsService } from './rewards/rewards.service';
 import { RewardGiveController } from './rewards/reward-give.controller';
 import { RewardListService } from './rewards/reward-list.service';
@@ -763,6 +764,9 @@ import {
     TRANSACTIONS_PORT_PROVIDER,
     WalletsService,
     RewardsService,
+    // #6405 Part 15c: the rewards reads port (WalletAdjustment and User
+    // models).
+    REWARDS_READ_PORT_PROVIDER,
     RewardListService,
     // #3504 S2: pays later reward payouts on the stack that owns crons.
     ScheduledRewardPayoutService,
