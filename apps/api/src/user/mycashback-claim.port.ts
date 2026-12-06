@@ -137,7 +137,10 @@ export abstract class MyCashbackClaimPort {
   /**
    * Spends `code` as read: verified, the spent hash, the time and the
    * accounts the claim linked and found held. Rejects, writing nothing, as
-   * `countWrongAttempt` does.
+   * `countWrongAttempt` does. Rejects, writing nothing, when the spend
+   * changes the code's lists and another write changed them since the read
+   * (MongoDB: the save's version filter); a spend that changes no list has
+   * no such guard and lands.
    */
   abstract spendCode(
     code: MemberEmailClaimCode,

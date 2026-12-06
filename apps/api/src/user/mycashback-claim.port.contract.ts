@@ -594,6 +594,24 @@ export function describeMyCashbackClaimPortContract(
         expect(await h.storedCodes()).toStrictEqual(expected);
       });
 
+      // #7943 review M1: the count is the attempts as read, plus one, even
+      // when another write changed the stored attempts since the read. A
+      // re-read or an atomic increment would store 6 here.
+      it('counts on the attempts as read when the stored code changed since the read', async () => {
+        const rows = [
+          code(1, { target: OTHER_ADDRESS, attempts: 1 }),
+          code(2, { attempts: 3 }),
+        ];
+        await storeCodes(rows);
+        const found = await readCode();
+        await h.removeCode(codeHex(2));
+        await storeCodes([code(2, { attempts: 5 })]);
+        await h.port().countWrongAttempt(found);
+        const expected = rows.map(asStored);
+        expected[1] = { ...expected[1], attempts: 4, updatedAt: CONTRACT_NOW };
+        expect(await h.storedCodes()).toStrictEqual(expected);
+      });
+
       it('rejects and writes nothing when the code is no longer stored', async () => {
         const rows = [code(1, { target: OTHER_ADDRESS }), code(2)];
         await storeCodes(rows);
@@ -669,6 +687,73 @@ export function describeMyCashbackClaimPortContract(
             verified: true,
             otpHash: 'consumed',
             verifiedAt: CONTRACT_NOW,
+            updatedAt: CONTRACT_NOW,
+          },
+        ]);
+      });
+
+      // #7943 review M1: two verifies that read the same code. The first
+      // spend changes the lists; the second, on its stale copy, is refused
+      // and writes nothing (MongoDB: the save's version filter).
+      it('refuses a spend of a stale copy once another spend changed the lists since the read, and writes nothing', async () => {
+        const rows = [
+          code(1, { target: OTHER_ADDRESS }),
+          code(2, { attempts: 2 }),
+        ];
+        await storeCodes(rows);
+        const first = await readCode();
+        const second = await readCode();
+        await h.port().spendCode(first, {
+          verifiedAt: CONTRACT_NOW,
+          linked: [accountHex(1)],
+          conflicted: [],
+        });
+        const expected = rows.map(asStored);
+        expected[1] = {
+          ...expected[1],
+          verified: true,
+          otpHash: 'consumed',
+          verifiedAt: CONTRACT_NOW,
+          linkedMyCashbackIds: [h.idOf(accountHex(1))],
+          updatedAt: CONTRACT_NOW,
+          __v: 1,
+        };
+        expect(await h.storedCodes()).toStrictEqual(expected);
+        const error = await failureOf(() =>
+          h.port().spendCode(second, {
+            verifiedAt: minutesFromNow(1),
+            linked: [accountHex(2)],
+            conflicted: [accountHex(3)],
+          }),
+        );
+        expect(error).not.toBe(ANSWERED);
+        expect(await h.storedCodes()).toStrictEqual(expected);
+      });
+
+      // #7943 review M1: the same pair with no list change. That save sends
+      // no version filter and adds nothing to the version, so the second
+      // spend lands; no adapter may add a guard there.
+      it('lets a spend of a stale copy land when neither spend changes the lists', async () => {
+        const rows = [code(1, { attempts: 1 })];
+        await storeCodes(rows);
+        const first = await readCode();
+        const second = await readCode();
+        await h.port().spendCode(first, {
+          verifiedAt: CONTRACT_NOW,
+          linked: [],
+          conflicted: [],
+        });
+        await h.port().spendCode(second, {
+          verifiedAt: minutesFromNow(1),
+          linked: [],
+          conflicted: [],
+        });
+        expect(await h.storedCodes()).toStrictEqual([
+          {
+            ...asStored(rows[0]),
+            verified: true,
+            otpHash: 'consumed',
+            verifiedAt: minutesFromNow(1),
             updatedAt: CONTRACT_NOW,
           },
         ]);

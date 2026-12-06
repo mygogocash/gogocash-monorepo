@@ -2,4 +2,4 @@
 
 - Lesson: Before writing a contract case that passes a mixed-case value to a read, check the schema path's setters. Mongoose runs `lowercase` (and `trim`, `uppercase`) on query values as it casts the filter, so `find({ email: { $in: ['Claim-C@Example.invalid'] } })` on a `lowercase` path asks MongoDB for `claim-c@example.invalid`. The shared in-memory model stand-ins do not cast, so a shared case with a mixed-case input passes on the fake leg and fails on MongoDB (or the other way round). Give the shared contract lower-case inputs only, store mixed-case decoys through the driver (which skips the setter, as legacy rows did), and pin the cast itself in a MongoDB-only case. Write the cast into the port method's doc.
 - Why: #6399 Part 12, PR B. `UserMyCashback.email` is `@Prop({ lowercase: true })`. The member claim's email read sends the lower-cased address and the caller's own casing; the first GREEN run on MongoDB failed one case because the "caller's casing" value was cast to lower case and never found the stored `Claim-C@...` row the fake leg found.
-- Source: #6399 Part 12, PR B
+- Source: #7943
