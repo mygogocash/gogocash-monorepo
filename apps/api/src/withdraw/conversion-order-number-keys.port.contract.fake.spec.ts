@@ -2,7 +2,10 @@ import {
   MongoConversionOrderNumberKeysAdapter,
   type OrderNumberKeysBackfillConversionModel,
 } from './conversion-order-number-keys.mongo.adapter';
-import { describeConversionOrderNumberKeysPortContract } from './conversion-order-number-keys.port.contract';
+import {
+  describeConversionOrderNumberKeysPortContract,
+  modelWhoseCursorFailsAfter,
+} from './conversion-order-number-keys.port.contract';
 import { fakeConversionOrderNumberKeysStore } from './testing/fake-conversion-order-number-keys-store';
 
 /**
@@ -26,14 +29,18 @@ describe('order number key backfill on an in-memory conversions collection', () 
   });
 
   // The cast the CLI makes: the adapter takes the two calls it sends.
+  const modelOf = (store: typeof clean) =>
+    store.conversionModel as unknown as OrderNumberKeysBackfillConversionModel;
   const adapter = (store: typeof clean) =>
-    new MongoConversionOrderNumberKeysAdapter(
-      store.conversionModel as unknown as OrderNumberKeysBackfillConversionModel,
-    );
+    new MongoConversionOrderNumberKeysAdapter(modelOf(store));
 
   describeConversionOrderNumberKeysPortContract('fake', () => ({
     ...clean,
     port: () => adapter(clean),
     brokenPort: () => adapter(broken),
+    portWhoseReadFailsAfter: (rows, error) =>
+      new MongoConversionOrderNumberKeysAdapter(
+        modelWhoseCursorFailsAfter(modelOf(clean), rows, error),
+      ),
   }));
 });

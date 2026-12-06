@@ -6,6 +6,7 @@ import {
   runOrderNumberKeysBackfill,
   type OrderNumberKeysBackfillRow,
 } from './conversion-order-number-keys';
+import type { OrderNumberKeysBackfillConversionModel } from './conversion-order-number-keys.mongo.adapter';
 import type { ConversionOrderNumberKeysPort } from './conversion-order-number-keys.port';
 
 type Row = Record<string, unknown>;
@@ -18,6 +19,16 @@ export type ConversionOrderNumberKeysContractSetup = {
   port(): ConversionOrderNumberKeysPort;
   /** The port over a store that fails every read and refuses every write. */
   brokenPort(): ConversionOrderNumberKeysPort;
+  /**
+   * The port over the conversions collection, whose read cursor hands over
+   * the first `rows` stored rows and then rejects with `error` on the next
+   * step (build it with `modelWhoseCursorFailsAfter`). Writes go to the
+   * store as usual.
+   */
+  portWhoseReadFailsAfter(
+    rows: number,
+    error: Error,
+  ): ConversionOrderNumberKeysPort;
   /** Empties the collection, accepts every write and forgets sent commands. */
   reset(): Promise<void>;
   /** Stores the rows as given, in order, with no cast. */
@@ -31,6 +42,42 @@ export type ConversionOrderNumberKeysContractSetup = {
   /** The find commands the store received since the last reset. */
   sentFinds(): SentOrderNumberKeysFind[];
 };
+
+/**
+ * The model, with its read cursor failing late: the cursor hands over the
+ * first `rows` rows the store reads, then rejects with `error` before the
+ * next row is handed over (and closes the store cursor). Every call still
+ * reaches the model with the adapter's own arguments.
+ *
+ * The failure is injected at the cursor, not by the server: MongoDB answers
+ * the first batch (up to 101 rows) whole, so a read can fail only on a later
+ * batch. The rows before the failure are the store's own.
+ */
+export function modelWhoseCursorFailsAfter(
+  model: OrderNumberKeysBackfillConversionModel,
+  rows: number,
+  error: Error,
+): OrderNumberKeysBackfillConversionModel {
+  return {
+    find: (filter, projection) => ({
+      lean: () => ({
+        cursor: () =>
+          (async function* () {
+            let handed = 0;
+            for await (const row of model
+              .find(filter, projection)
+              .lean()
+              .cursor()) {
+              if (handed === rows) throw error;
+              handed += 1;
+              yield row;
+            }
+          })(),
+      }),
+    }),
+    updateOne: (...args) => model.updateOne(...args),
+  };
+}
 
 const STORED_AT = new Date('2026-11-01T05:00:00.000Z');
 
@@ -108,8 +155,6 @@ async function collect(
   return seen;
 }
 
-const idsOf = (rows: Row[]) => rows.map((row) => String(row._id));
-
 function storedRow(rows: Row[], id: Types.ObjectId): Row | undefined {
   return rows.find((row) => String(row._id) === String(id));
 }
@@ -137,9 +182,30 @@ export function describeConversionOrderNumberKeysPortContract(
       it('selects only the rows whose order_number_keys is absent: a stored empty list, a stored null and stored keys are keys', async () => {
         const rows = await collect(setup.port().unkeyedRows());
         expectPlainRow(rows);
-        expect(idsOf(rows)).toEqual(
-          idsOf([{ _id: LAZADA }, { _id: OPTIMISE }, { _id: NO_ORDER }]),
-        );
+        // Each row exactly as projected: a field the row does not store
+        // stays absent (no null, no default), so the sparse rows pin it.
+        expect(rows).toStrictEqual([
+          {
+            _id: LAZADA,
+            conversion_id: 340401,
+            merchant_id: 77,
+            offer_name: 'Lazada TH',
+            adv_sub2: 'LZD-34C-B001',
+          },
+          {
+            _id: OPTIMISE,
+            conversion_id: 340402,
+            merchant_id: 501,
+            offer_name: 'Optimise shop',
+            adv_sub1: 'OPT-34C-B002',
+          },
+          {
+            _id: NO_ORDER,
+            conversion_id: 340403,
+            merchant_id: 501,
+            offer_name: 'Optimise shop',
+          },
+        ]);
       });
 
       it("answers each row's _id and order fields only, as stored", async () => {
@@ -430,6 +496,36 @@ export function describeConversionOrderNumberKeysPortContract(
             { apply: true },
           ),
         ).rejects.toBeDefined();
+      });
+
+      it('a read that fails after a row was handed over ends the run with that error; the row already keyed stays keyed and the later rows stay unkeyed', async () => {
+        const before = await setup.stored();
+        const failure = Object.assign(
+          new Error('the conversions cursor failed after the first row'),
+          { code: 43 },
+        );
+        await expect(
+          runOrderNumberKeysBackfill(
+            { port: setup.portWhoseReadFailsAfter(1, failure) },
+            { apply: true },
+          ),
+        ).rejects.toBe(failure);
+        const after = await setup.stored();
+        // LAZADA, the first row, was keyed before the read failed (with
+        // updatedAt kept); OPTIMISE and NO_ORDER were never handed over.
+        expect(after).toEqual(
+          before.map((row) =>
+            String(row._id) === String(LAZADA)
+              ? { ...row, order_number_keys: ['LZD-34C-B001'] }
+              : row,
+          ),
+        );
+        expect(storedRow(after, OPTIMISE)).not.toHaveProperty(
+          'order_number_keys',
+        );
+        expect(storedRow(after, NO_ORDER)).not.toHaveProperty(
+          'order_number_keys',
+        );
       });
     });
   });

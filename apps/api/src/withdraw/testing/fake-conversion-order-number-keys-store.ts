@@ -23,7 +23,8 @@ const sameBson = (left: Row, right: Row) =>
  *
  * - `find` answers a driver-like cursor that reads the matching rows on its
  *   first `next()`, as one batch, honours an inclusion projection and
- *   refuses any sort (the backfill read has none).
+ *   refuses any sort, limit or skip (the backfill read has none): an option
+ *   that changes the rows a read selects fails here, not silently.
  * - `updateOne` takes `$set` (and ignores `$setOnInsert`, which applies only
  *   to an upsert it refuses), changes the first matching row, and answers
  *   `modifiedCount: 1` only when the row's stored bytes changed, as MongoDB
@@ -38,11 +39,14 @@ function standIn(collection: Collection, broken: Error | undefined) {
 
   jest.spyOn(collection, 'find').mockImplementation(((
     filter: Row,
-    options?: { projection?: Row; sort?: Row },
+    options?: { projection?: Row; sort?: Row; limit?: number; skip?: number },
   ) => {
     finds.push({ projection: options?.projection, sort: options?.sort });
     if (options?.sort && Object.keys(options.sort).length) {
       throw new Error('stand-in serves unsorted reads only');
+    }
+    if (options?.limit || options?.skip) {
+      throw new Error('stand-in serves whole reads only (no limit or skip)');
     }
     let batch: Row[] | undefined;
     const next = async () => {

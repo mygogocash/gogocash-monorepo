@@ -12,6 +12,7 @@ import {
 } from './conversion-order-number-keys.mongo.adapter';
 import {
   describeConversionOrderNumberKeysPortContract,
+  modelWhoseCursorFailsAfter,
   type SentOrderNumberKeysFind,
 } from './conversion-order-number-keys.port.contract';
 import { Conversion, ConversionSchema } from './schemas/conversion.schema';
@@ -28,6 +29,8 @@ import { Conversion, ConversionSchema } from './schemas/conversion.schema';
  * write on one row (code 121, as PR A's recordings do). The broken port runs
  * on a second database whose conversions collection is a view that fails
  * when read and takes no write, so the adapter meets a real store refusal.
+ * The late-failing read runs on the real collection, with its cursor failing
+ * after the rows it handed over (`modelWhoseCursorFailsAfter`).
  */
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 const describeLocalMongo = baseMongoUri ? describe : describe.skip;
@@ -47,11 +50,11 @@ describeLocalMongo(
     const finds: SentOrderNumberKeysFind[] = [];
     const conversions = () => side.db!.collection(CONVERSIONS);
 
+    // The cast the CLI makes: the adapter takes the two calls it sends.
+    const backfillModel = (model: Model<Conversion>) =>
+      model as unknown as OrderNumberKeysBackfillConversionModel;
     const adapterOver = (model: Model<Conversion>) =>
-      new MongoConversionOrderNumberKeysAdapter(
-        // The cast the CLI makes: the adapter takes the two calls it sends.
-        model as unknown as OrderNumberKeysBackfillConversionModel,
-      );
+      new MongoConversionOrderNumberKeysAdapter(backfillModel(model));
 
     beforeAll(async () => {
       const uri = localMongoDatabaseUri(baseMongoUri!, database);
@@ -100,6 +103,14 @@ describeLocalMongo(
     describeConversionOrderNumberKeysPortContract('mongo', () => ({
       port: () => adapterOver(conversionModel),
       brokenPort: () => adapterOver(brokenModel),
+      portWhoseReadFailsAfter: (rows, error) =>
+        new MongoConversionOrderNumberKeysAdapter(
+          modelWhoseCursorFailsAfter(
+            backfillModel(conversionModel),
+            rows,
+            error,
+          ),
+        ),
       async reset() {
         await side.db!.command({
           collMod: CONVERSIONS,
