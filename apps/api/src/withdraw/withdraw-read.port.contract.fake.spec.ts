@@ -12,6 +12,7 @@ import {
   fakeWithdrawReadModels,
   type FakeWithdrawReadModels,
 } from './testing/fake-withdraw-read-models';
+import { upsizeMaxCapEnforceFromEnv } from './upsize-max-cap';
 import { MongoWithdrawReadAdapter } from './withdraw-read.mongo.adapter';
 import { describeWithdrawReadPortContract } from './withdraw-read.port.contract';
 import { reservedWithdrawStatusMongoMatch } from './withdraw-status';
@@ -35,6 +36,9 @@ const mainWithdrawableConversionsPipeline = (
   memberId: Types.ObjectId,
   paidOnlyFrom: Date | null,
   feeMaxCap: number,
+  // Main's helper reads the same default; a test that pins the upsize branch
+  // passes its date here so a copy that ignores it cannot match.
+  upsizeEnforceFrom: Date | null = upsizeMaxCapEnforceFromEnv(),
 ): Array<Record<string, unknown>> => [
   { $match: buildWithdrawableUserConversionsFilter(memberId, paidOnlyFrom) },
   {
@@ -60,7 +64,7 @@ const mainWithdrawableConversionsPipeline = (
   { $unwind: { path: '$offer', preserveNullAndEmptyArrays: true } },
   {
     $addFields: {
-      max_cap: buildConversionMaxCapExpression(feeMaxCap),
+      max_cap: buildConversionMaxCapExpression(feeMaxCap, upsizeEnforceFrom),
       catalog_policy_resolved: buildConversionPolicyResolvedExpression(),
     },
   },
@@ -101,6 +105,8 @@ describeWithdrawReadPortContract('in-memory models', () => {
       for (const kind of KINDS) broken[kind].failWith = new Error('store down');
       return adapterOn(broken);
     },
+    // The evaluator has no `$switch`: the upsize branch is pinned below.
+    runsUpsizeCap: false,
   };
 });
 
@@ -117,6 +123,7 @@ describe('MongoWithdrawReadAdapter: the calls main sends', () => {
   const MEMBER_ID = new Types.ObjectId(MEMBER_HEX);
   const ACCOUNT = new Types.ObjectId('640524030000000000000001');
   const CUTOVER = new Date('2026-10-15T00:00:00.000Z');
+  const UPSIZE_ENFORCE_FROM = '2026-09-01T00:00:00.000Z';
 
   const run = async (call: (adapter: MongoWithdrawReadAdapter) => unknown) => {
     const models = fakeWithdrawReadModels();
@@ -174,6 +181,39 @@ describe('MongoWithdrawReadAdapter: the calls main sends', () => {
         ),
       },
     ]);
+  });
+
+  it('withdrawableConversions sends main pipeline with the upsize cap branch while the cap date is set', async () => {
+    const saved = process.env.UPSIZE_MAX_CAP_ENFORCE_FROM;
+    process.env.UPSIZE_MAX_CAP_ENFORCE_FROM = UPSIZE_ENFORCE_FROM;
+    try {
+      const expected = EJSON.stringify(
+        mainWithdrawableConversionsPipeline(
+          MEMBER_ID,
+          CUTOVER,
+          1000,
+          new Date(UPSIZE_ENFORCE_FROM),
+        ),
+      );
+      expect(expected).toContain('"$switch"');
+
+      expect(
+        await run((adapter) =>
+          adapter.withdrawableConversions(MEMBER_ID, CUTOVER, 1000),
+        ),
+      ).toEqual([
+        {
+          model: 'Conversion',
+          method: 'aggregate',
+          chain: [],
+          args: [],
+          pipeline: expected,
+        },
+      ]);
+    } finally {
+      if (saved === undefined) delete process.env.UPSIZE_MAX_CAP_ENFORCE_FROM;
+      else process.env.UPSIZE_MAX_CAP_ENFORCE_FROM = saved;
+    }
   });
 
   it('withdrawableConversions answers the model aggregate itself, unwrapped', () => {

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { cutMoneyToMicro, cutMoneyToMinor } from '@gogocash/contracts';
 import { Types } from 'mongoose';
 
+import { systemFlag } from 'src/common/transaction-flag-source';
 import { expectPlainRow } from 'src/test-support/mongo-port-contract';
 
 import type { WithdrawReadPort } from './withdraw-read.port';
@@ -46,6 +47,12 @@ export interface WithdrawReadContractHarness {
   store(kind: WithdrawReadStoreKind, ...rows: Row[]): Promise<void>;
   /** A port whose every read fails, as a database that is down. */
   brokenPort(): WithdrawReadPort;
+  /**
+   * Whether the store runs the upsize cap's `$switch` and its Bangkok window
+   * bounds. The fake's evaluator runs neither, so the upsize cases run on
+   * the real store only; the fake spec pins the same branch by call shape.
+   */
+  readonly runsUpsizeCap: boolean;
 }
 
 const MEMBER = 1;
@@ -66,6 +73,8 @@ const ACCOUNT_3 = idOf(ACCOUNT, 3);
 
 const GLOBAL_MAX_CAP = 1000;
 const PURCHASED_AT = new Date('2026-10-01T03:00:00.000Z');
+/** The upsize cap enforcement date the upsize cases set, before every purchase but one. */
+const UPSIZE_ENFORCE_FROM = '2026-09-01T00:00:00.000Z';
 
 /** The ids of a list of rows, as hex, sorted: the reads promise no order. */
 const idsOf = (rows: readonly object[]): string[] =>
@@ -385,10 +394,10 @@ export function describeWithdrawReadPortContract(
           'conversions',
           // The unflagged twin of the held row: eligible money still counts.
           conversion(1),
-          conversion(2, { flagged: true }),
+          conversion(2, { ...systemFlag('p24_held_order') }),
           // Flagged with an open take-back line: kept, as the rule keeps it.
           conversion(3, {
-            flagged: true,
+            ...systemFlag('p24_held_order'),
             partner_reversal_open_at: new Date('2026-10-20T00:00:00.000Z'),
           }),
           conversion(4, { flagged: false }),
@@ -396,7 +405,7 @@ export function describeWithdrawReadPortContract(
           conversion(5, {
             user_id: undefined,
             aff_sub1: `user_id:${MEMBER_HEX}`,
-            flagged: true,
+            ...systemFlag('p24_held_order'),
           }),
         );
 
@@ -517,6 +526,271 @@ export function describeWithdrawReadPortContract(
           'p24-7': null,
         });
       });
+
+      it.each([
+        ['60, as the recorded fee row has', 60],
+        ['missing, as a fee row without max_cap', undefined],
+      ])(
+        'gives each conversion the cap it pays under when the fee cap is %s',
+        async (_label, feeMaxCap) => {
+          await harness.store(
+            'offers',
+            offer(1, { max_cap: 50 }),
+            offer(2, { max_cap: 0 }),
+            offer(3, { max_cap: null }),
+          );
+          await harness.store(
+            'conversions',
+            conversion(1, { offer_id: 'offer-1' }),
+            conversion(2, { offer_id: 'offer-2' }),
+            conversion(3, { offer_id: 'offer-3' }),
+            conversion(4, { offer_id: 'offer-404' }),
+            conversion(5, {
+              offer_id: 'offer-1',
+              catalog_offer_source: 'manual',
+              catalog_offer_id: 'manual-1',
+              catalog_max_cap: 70,
+            }),
+            conversion(6, {
+              offer_id: 'offer-1',
+              attribution_source: 'shop_detail_manual',
+              catalog_max_cap: -1,
+            }),
+            conversion(7, {
+              offer_id: 'offer-1',
+              catalog_offer_source: 'manual',
+              catalog_offer_id: 'manual-1',
+            }),
+          );
+
+          // A missing fee cap goes into the pipeline as undefined: the driver
+          // sends it as null and the fake keeps it undefined. Both mean no
+          // cap (`checkWithdraw` then falls back to `fee.max_cap`), so each
+          // is read as null here.
+          const caps = Object.fromEntries(
+            (
+              await port.withdrawableConversions(
+                MEMBER_ID,
+                null,
+                feeMaxCap as number,
+              )
+            ).map((row) => [String(row.conversion_id), row.max_cap ?? null]),
+          );
+
+          // An Off cap (0 or below) pays the fee cap, or 0 when it is missing.
+          const offCap = feeMaxCap ?? 0;
+          expect(caps).toEqual({
+            'p24-1': 50,
+            'p24-2': offCap,
+            'p24-3': feeMaxCap ?? null,
+            'p24-4': feeMaxCap ?? null,
+            'p24-5': 70,
+            'p24-6': offCap,
+            'p24-7': null,
+          });
+        },
+      );
+
+      it('joins a manual purchase to the catalogue row its catalogue source and id name, not the partner offer it carries', async () => {
+        await harness.store(
+          'offers',
+          offer(1, { name: 'Partner shop 1' }),
+          offer(1, {
+            _id: idOf(ROW, 0x2f0),
+            offer_id: 'manual-1',
+            source: 'involve',
+            name: 'Manual id, partner source',
+          }),
+          offer(1, {
+            _id: idOf(ROW, 0x2f1),
+            offer_id: 'manual-1',
+            source: 'manual',
+            name: 'Manual shop 1',
+          }),
+        );
+        await harness.store(
+          'conversions',
+          conversion(1, {
+            catalog_offer_source: 'manual',
+            catalog_offer_id: 'manual-1',
+            catalog_max_cap: 70,
+          }),
+          // Each override alone: the catalogue id with the partner source,
+          // and the catalogue source with the partner id (no such row).
+          conversion(2, { catalog_offer_id: 'manual-1' }),
+          conversion(3, { catalog_offer_source: 'manual' }),
+          conversion(4),
+        );
+
+        const byId = new Map(
+          (await read()).map((row) => [String(row.conversion_id), row]),
+        );
+
+        expect((byId.get('p24-1')!.offer as Row).name).toBe('Manual shop 1');
+        expect((byId.get('p24-2')!.offer as Row).name).toBe(
+          'Manual id, partner source',
+        );
+        expect('offer' in byId.get('p24-3')!).toBe(false);
+        expect((byId.get('p24-4')!.offer as Row).name).toBe('Partner shop 1');
+      });
+
+      /*
+       * #2845: with `UPSIZE_MAX_CAP_ENFORCE_FROM` set, a partner purchase's
+       * cap goes through `buildUpsizeMaxCapExpression`: a saved snapshot that
+       * matched pays its snapshot, one that did not pays the base cap, and a
+       * purchase with no snapshot pays the upsize cap when the live window
+       * (Bangkok wall time, both ends inclusive) holds its purchase time.
+       * Each case sets the date inside the test, reads, unsets it, reads
+       * again, and leaves it unset in a `finally`. The upsize cap (200, 150,
+       * 300) differs from the base cap (50, 40) in every row the branch
+       * decides, so a branch dropped or rebuilt changes an answer.
+       */
+      if (harness.runsUpsizeCap) {
+        describe('with the upsize cap enforced', () => {
+          const upsizeEvent = (n: number, over: Row = {}): Row =>
+            offer(n, {
+              max_cap: 50,
+              upsize_max_cap: 200,
+              upsize_start_date: '2026-09-25',
+              upsize_end_date: '2026-10-05',
+              ...over,
+            });
+
+          /** The caps with the date set, then with it unset. */
+          const capsEnforcedAndNot = async () => {
+            const caps = async () =>
+              Object.fromEntries(
+                (await read()).map((row) => [
+                  String(row.conversion_id),
+                  row.max_cap,
+                ]),
+              );
+            process.env.UPSIZE_MAX_CAP_ENFORCE_FROM = UPSIZE_ENFORCE_FROM;
+            try {
+              const enforced = await caps();
+              delete process.env.UPSIZE_MAX_CAP_ENFORCE_FROM;
+              return { enforced, notEnforced: await caps() };
+            } finally {
+              delete process.env.UPSIZE_MAX_CAP_ENFORCE_FROM;
+            }
+          };
+
+          it('pays a saved snapshot that matched, whatever the live window says, and the base cap when the snapshot is not positive', async () => {
+            await harness.store('offers', upsizeEvent(1));
+            await harness.store(
+              'conversions',
+              conversion(1, {
+                upsize_window_matched: true,
+                upsize_max_cap_snapshot: 150,
+              }),
+              // Purchased after the live window ended: the snapshot still pays.
+              conversion(2, {
+                upsize_window_matched: true,
+                upsize_max_cap_snapshot: 150,
+                datetime_conversion: new Date('2026-11-01T03:00:00.000Z'),
+              }),
+              conversion(3, {
+                upsize_window_matched: true,
+                upsize_max_cap_snapshot: 0,
+              }),
+            );
+
+            expect(await capsEnforcedAndNot()).toEqual({
+              enforced: { 'p24-1': 150, 'p24-2': 150, 'p24-3': 50 },
+              notEnforced: { 'p24-1': 50, 'p24-2': 50, 'p24-3': 50 },
+            });
+          });
+
+          it('pays the base cap for a saved snapshot that did not match, even inside a live upsize window', async () => {
+            await harness.store('offers', upsizeEvent(1));
+            await harness.store(
+              'conversions',
+              conversion(1, { upsize_window_matched: false }),
+              // The twin with no snapshot: the live window pays it the upsize cap.
+              conversion(2),
+            );
+
+            expect(await capsEnforcedAndNot()).toEqual({
+              enforced: { 'p24-1': 50, 'p24-2': 200 },
+              notEnforced: { 'p24-1': 50, 'p24-2': 50 },
+            });
+          });
+
+          it('pays a purchase with no snapshot the upsize cap the live window gives it', async () => {
+            await harness.store(
+              'offers',
+              upsizeEvent(1),
+              // An open window (no dates).
+              upsizeEvent(2, {
+                max_cap: 40,
+                upsize_max_cap: 300,
+                upsize_start_date: undefined,
+                upsize_end_date: undefined,
+              }),
+              // No upsize cap: 0 is none.
+              upsizeEvent(3, {
+                max_cap: 40,
+                upsize_max_cap: 0,
+                upsize_start_date: undefined,
+                upsize_end_date: undefined,
+              }),
+            );
+            const at = (iso: string) => ({
+              datetime_conversion: new Date(iso),
+            });
+            await harness.store(
+              'conversions',
+              conversion(1),
+              // 25 Sep 00:00 in Bangkok, the first instant of the window.
+              conversion(2, at('2026-09-24T17:00:00.000Z')),
+              // One second before it.
+              conversion(3, at('2026-09-24T16:59:59.000Z')),
+              // 5 Oct 23:30 in Bangkok, inside the last day.
+              conversion(4, at('2026-10-05T16:30:00.000Z')),
+              // 6 Oct 00:30 in Bangkok, after it.
+              conversion(5, at('2026-10-05T17:30:00.000Z')),
+              // Inside the open window, but before the enforcement date.
+              conversion(6, {
+                offer_id: 'offer-2',
+                ...at('2026-08-15T00:00:00.000Z'),
+              }),
+              conversion(7, { offer_id: 'offer-2' }),
+              conversion(8, { offer_id: 'offer-3' }),
+              // A manual purchase keeps its click-time snapshot.
+              conversion(9, {
+                catalog_offer_source: 'manual',
+                catalog_offer_id: 'offer-1',
+                catalog_max_cap: 70,
+              }),
+            );
+
+            expect(await capsEnforcedAndNot()).toEqual({
+              enforced: {
+                'p24-1': 200,
+                'p24-2': 200,
+                'p24-3': 50,
+                'p24-4': 200,
+                'p24-5': 50,
+                'p24-6': 40,
+                'p24-7': 300,
+                'p24-8': 40,
+                'p24-9': 70,
+              },
+              notEnforced: {
+                'p24-1': 50,
+                'p24-2': 50,
+                'p24-3': 50,
+                'p24-4': 50,
+                'p24-5': 50,
+                'p24-6': 40,
+                'p24-7': 40,
+                'p24-8': 40,
+                'p24-9': 70,
+              },
+            });
+          });
+        });
+      }
 
       it('says whether each manual purchase has a resolved policy', async () => {
         const manual = {

@@ -30,6 +30,7 @@ import { buildWithdrawableUserConversionsFilter } from './conversion-user-id.uti
 import { Conversion, ConversionSchema } from './schemas/conversion.schema';
 import { FeeRate, FeeRateSchema } from './schemas/feeRate.schema';
 import { Withdraw, WithdrawSchema } from './schemas/withdraw.schema';
+import { upsizeMaxCapEnforceFromEnv } from './upsize-max-cap';
 import { MongoWithdrawReadAdapter } from './withdraw-read.mongo.adapter';
 import {
   describeWithdrawReadPortContract,
@@ -66,6 +67,9 @@ const mainWithdrawableConversionsPipeline = (
   memberId: Types.ObjectId,
   paidOnlyFrom: Date | null,
   feeMaxCap: number,
+  // Main's helper reads the same default; a test that pins the upsize branch
+  // passes its date here so a copy that ignores it cannot match.
+  upsizeEnforceFrom: Date | null = upsizeMaxCapEnforceFromEnv(),
 ): Array<Record<string, unknown>> => [
   { $match: buildWithdrawableUserConversionsFilter(memberId, paidOnlyFrom) },
   {
@@ -91,7 +95,7 @@ const mainWithdrawableConversionsPipeline = (
   { $unwind: { path: '$offer', preserveNullAndEmptyArrays: true } },
   {
     $addFields: {
-      max_cap: buildConversionMaxCapExpression(feeMaxCap),
+      max_cap: buildConversionMaxCapExpression(feeMaxCap, upsizeEnforceFrom),
       catalog_policy_resolved: buildConversionPolicyResolvedExpression(),
     },
   },
@@ -207,6 +211,7 @@ describeLocalMongo(
           .insertMany(rows.map((row) => ({ ...row })) as never);
       },
       brokenPort: () => adapterOn(brokenModels),
+      runsUpsizeCap: true,
     }));
 
     describe('what only a real store shows', () => {
@@ -249,6 +254,38 @@ describeLocalMongo(
         // Only the member read is awaited as a query; `exec` does not call
         // `then` on it.
         expect(awaited).toEqual(['User']);
+      });
+
+      it('sends the cap upsize branch on the wire as main sends it while the cap date is set', async () => {
+        const port = adapterOn(models);
+        const member = new mongoose.Types.ObjectId('64052401000000000000abc1');
+        const enforceFrom = '2026-09-01T00:00:00.000Z';
+        const saved = process.env.UPSIZE_MAX_CAP_ENFORCE_FROM;
+        process.env.UPSIZE_MAX_CAP_ENFORCE_FROM = enforceFrom;
+        try {
+          commands.length = 0;
+          await port.withdrawableConversions(member, null, 1000);
+          const expected = EJSON.stringify(
+            mainWithdrawableConversionsPipeline(
+              member,
+              null,
+              1000,
+              new Date(enforceFrom),
+            ),
+          );
+          expect(expected).toContain('"$switch"');
+
+          expect(
+            commands.map((command) => ({
+              command: `aggregate ${String(command.aggregate)}`,
+              query: EJSON.stringify(command.pipeline),
+            })),
+          ).toEqual([{ command: 'aggregate conversions', query: expected }]);
+        } finally {
+          if (saved === undefined)
+            delete process.env.UPSIZE_MAX_CAP_ENFORCE_FROM;
+          else process.env.UPSIZE_MAX_CAP_ENFORCE_FROM = saved;
+        }
       });
 
       it('sends each read on the wire as main sends it: same keys in the same order, with its options and no time limit', async () => {
