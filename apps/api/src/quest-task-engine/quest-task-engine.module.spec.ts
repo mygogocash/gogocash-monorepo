@@ -10,6 +10,7 @@ import {
 import { JwtModule } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
+import { Types } from 'mongoose';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { NotificationService } from 'src/notification/notification.service';
 import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
@@ -50,6 +51,7 @@ import {
   MongoQuestReferralProgrammeAdapter,
   QUEST_REFERRAL_PROGRAMME_PORT_PROVIDER,
 } from './quest-referral-programme.mongo.adapter';
+import { fakeQuestReferralProgrammeStore } from './quest-referral-programme.fake';
 import { QuestReferralProgrammePort } from './quest-referral-programme.port';
 import { QuestRevisionFenceService } from './quest-revision-fence.service';
 import { QuestTaskEngineModule } from './quest-task-engine.module';
@@ -464,5 +466,133 @@ describe('QuestTaskEngineModule referral programme wiring (#6403 Part 9d, PR B)'
     expect(port).toBeInstanceOf(MongoQuestReferralProgrammeAdapter);
     expect(port).toMatchObject({ programmeModel: model });
     await moduleRef.close();
+  });
+});
+
+/*
+ * The four programme readers as the module declares them, over the real
+ * adapter on the in-memory programme store (#6403 Part 9d, PR B). The Part 9d
+ * recordings pin the same answers on real MongoDB.
+ */
+describe('QuestTaskEngineModule programme readers over the in-memory store (#6403 Part 9d, PR B)', () => {
+  type Reader = () => Promise<unknown>;
+  const clean = fakeQuestReferralProgrammeStore();
+  const broken = fakeQuestReferralProgrammeStore(true);
+  const LINE = new Date('2026-10-01T03:00:00.000Z');
+  const record = {
+    _id: new Types.ObjectId('000000000000000000000030'),
+    singleton_key: 'referral-programme',
+    friend_purchase_window_days: 30,
+    referral_bonus_enabled: true,
+    referral_bonus_paused: false,
+    referral_v2_started_at: LINE,
+  };
+
+  afterAll(async () => {
+    await clean.close();
+    await broken.close();
+  });
+  beforeEach(() => clean.reset());
+
+  const factory = (token: symbol) =>
+    (
+      Reflect.getMetadata(
+        MODULE_METADATA.PROVIDERS,
+        QuestTaskEngineModule,
+      ) as Array<{
+        provide?: unknown;
+        useFactory?: (...deps: unknown[]) => unknown;
+      }>
+    ).find((entry) => entry?.provide === token)!.useFactory!;
+
+  function readers(store: typeof clean) {
+    const port = new MongoQuestReferralProgrammeAdapter(store.model);
+    const dispatched: Array<{ vars?: unknown }> = [];
+    const hook = factory(REFERRAL_FRIEND_JOINED_NOTIFY)(
+      {
+        dispatch: async (input: { vars?: unknown }) => {
+          dispatched.push(input);
+          return 'sent';
+        },
+      },
+      port,
+    ) as (input: {
+      userId: string;
+      idempotencyKey: string;
+      friendBonusEligible: boolean | null;
+    }) => Promise<unknown>;
+    return {
+      notifyVars: async () => {
+        await hook({
+          userId: 'inviter-1',
+          idempotencyKey: 'friend-joined:1',
+          friendBonusEligible: true,
+        });
+        return dispatched.at(-1)?.vars;
+      },
+      window: factory(REFERRAL_WINDOW_DAYS_PROVIDER)(port) as Reader,
+      bonusSwitch: factory(REFERRAL_BONUS_SWITCH_PROVIDER)(port) as Reader,
+      startLine: factory(REFERRAL_V2_START_LINE_PROVIDER)(port) as Reader,
+    };
+  }
+
+  it('answers the stored record', async () => {
+    await clean.seed([record]);
+    const read = readers(clean);
+
+    expect(await read.notifyVars()).toEqual({ inviterReward: 'cash' });
+    expect(await read.window()).toBe(30);
+    expect(await read.bonusSwitch()).toBe(true);
+    expect(await read.startLine()).toEqual(LINE);
+  });
+
+  it('promises nothing for a programme on hold', async () => {
+    await clean.seed([{ ...record, referral_bonus_paused: true }]);
+
+    expect(await readers(clean).notifyVars()).toEqual({});
+  });
+
+  it('answers the fallbacks for an empty store', async () => {
+    const read = readers(clean);
+
+    expect(await read.notifyVars()).toEqual({ inviterReward: 'cash' });
+    expect(await read.window()).toBe(90);
+    expect(await read.bonusSwitch()).toBe(false);
+    expect(await read.startLine()).toBeNull();
+  });
+
+  it('rejects a refused read with the store error, and the hook sends the message that promises nothing', async () => {
+    const read = readers(broken);
+
+    expect(await read.notifyVars()).toEqual({});
+    await expect(read.window()).rejects.toMatchObject({ code: 2 });
+    await expect(read.bonusSwitch()).rejects.toMatchObject({ code: 2 });
+    await expect(read.startLine()).rejects.toMatchObject({ code: 2 });
+  });
+
+  it('reads the store again on each call of each reader', async () => {
+    await clean.seed([record]);
+    const read = readers(clean);
+    const findOne = jest.spyOn(clean.model.collection, 'findOne');
+    const calls: Array<[string, () => Promise<unknown>]> = [
+      ['notify', read.notifyVars],
+      ['window', read.window],
+      ['switch', read.bonusSwitch],
+      ['start line', read.startLine],
+    ];
+    const counts: Record<string, number> = {};
+    for (const [label, call] of calls) {
+      const before = findOne.mock.calls.length;
+      await call();
+      await call();
+      counts[label] = findOne.mock.calls.length - before;
+    }
+
+    expect(counts).toEqual({
+      notify: 2,
+      window: 2,
+      switch: 2,
+      'start line': 2,
+    });
   });
 });
