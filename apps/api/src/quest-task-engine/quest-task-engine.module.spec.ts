@@ -528,7 +528,7 @@ describe('QuestTaskEngineModule programme readers over the in-memory store (#640
           idempotencyKey: 'friend-joined:1',
           friendBonusEligible: true,
         });
-        return dispatched.at(-1)?.vars;
+        return dispatched[dispatched.length - 1]?.vars;
       },
       window: factory(REFERRAL_WINDOW_DAYS_PROVIDER)(port) as Reader,
       bonusSwitch: factory(REFERRAL_BONUS_SWITCH_PROVIDER)(port) as Reader,
