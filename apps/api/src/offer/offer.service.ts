@@ -123,6 +123,7 @@ import { parseProductTypeRowsField } from './product-type.util';
 import { resolvePublicOfferLogo } from './offer-logo.util';
 import { QuestTask } from 'src/point/schemas/quest.schema';
 import { effectiveQuestRewardModel } from 'src/point/quest-task.contract';
+import { questPaysTaskBrandsOnly } from 'src/quest-provisional-score/quest-merchant-bonus-overlay';
 import { compareCategoriesByDisplayOrder } from './category-display-order';
 import { ownTermsCategoryName, pickedTermsCategoryId } from './category-terms';
 import {
@@ -3176,6 +3177,12 @@ export class OfferService implements OnApplicationBootstrap {
     }
 
     if (effectiveQuestRewardModel((quest as any)?.reward_model) === 'task_v2') {
+      return [];
+    }
+
+    // From the January 2027 GGQ a brand's own extra_point never pays, so a
+    // quest with no task brands shows none.
+    if (questPaysTaskBrandsOnly(quest as any)) {
       return [];
     }
 

@@ -425,6 +425,100 @@ describe('QuestTaskCatalogService', () => {
     ]);
   });
 
+  // Product rule, 6 Dec 2026: from the January 2027 GGQ only that month's task
+  // brands give extra points, so members see no brand drawn from its own
+  // extra_point. The 300-point bonus row is a separate rule and stays.
+  describe('given the January 2027 quest running', () => {
+    const januaryQuest = (tasks: unknown[]) => ({
+      _id: new Types.ObjectId(),
+      status: 'open',
+      reward_model: 'legacy_v1',
+      config_revision: 1,
+      start_date: new Date('2026-12-31T17:00:00.000Z'),
+      end_date: new Date('2027-01-31T16:59:59.999Z'),
+      tasks,
+    });
+
+    beforeEach(() => {
+      jest.useFakeTimers({
+        now: new Date('2027-01-15T05:00:00.000Z'),
+        doNotFake: [
+          'nextTick',
+          'setImmediate',
+          'setTimeout',
+          'setInterval',
+          'queueMicrotask',
+        ],
+      });
+    });
+    afterEach(() => jest.useRealTimers());
+
+    it('given stored task brands > then only those render, with no backup brand', async () => {
+      const storedOfferId = new Types.ObjectId();
+      const otherOfferId = new Types.ObjectId();
+      questModel.findOne.mockReturnValue(
+        query(
+          januaryQuest([
+            {
+              task_key: 'task_brand_1',
+              task_type: 'brand_purchase',
+              offer: storedOfferId,
+              offer_id: 1,
+              merchant_id: 10,
+              points: 200,
+              sort_order: 0,
+              enabled: true,
+            },
+          ]),
+        ),
+      );
+      offerModel.find.mockReturnValue(
+        projectingQuery([
+          {
+            _id: storedOfferId,
+            offer_name_display: 'Shopee',
+            merchant_id: 10,
+            extra_point: 50,
+          },
+          {
+            _id: otherOfferId,
+            offer_name_display: 'Central',
+            merchant_id: 30,
+            extra_point: 150,
+          },
+        ]),
+      );
+
+      const result = await service.getPublicCatalog();
+
+      expect(result.tasks.map((task) => task.task_key)).toEqual([
+        'task_brand_1',
+        'legacy:points-threshold:300',
+      ]);
+    });
+
+    it('given no stored task brands > then no brand renders', async () => {
+      questModel.findOne.mockReturnValue(query(januaryQuest([])));
+      offerModel.find.mockReturnValue(
+        projectingQuery([
+          {
+            _id: new Types.ObjectId(),
+            offer_name_display: 'Central',
+            merchant_id: 30,
+            extra_point: 150,
+          },
+        ]),
+      );
+
+      const result = await service.getPublicCatalog();
+
+      expect(result.tasks.map((task) => task.task_key)).toEqual([
+        'legacy:points-threshold:300',
+      ]);
+      expect(offerModel.find).not.toHaveBeenCalled();
+    });
+  });
+
   it("given a hidden id that matches a stored task offer > then the operator's own task still renders", async () => {
     // Hiding is a statement about the BACKUP set. A stale entry left behind
     // after the operator adopted that brand must not delete their own work.

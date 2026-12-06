@@ -27,6 +27,38 @@
  * mixed basket now scores higher. Count those before shipping.
  */
 
+/**
+ * The first moment a quest pays extra points from its own task brands only:
+ * 1 January 2027 00:00 Bangkok (UTC+7), the start of the January 2027 GGQ.
+ *
+ * Business rule (product owner, 6 Dec 2026): each monthly GGQ has its own set of
+ * task brands, and there is no default set. A member earns extra points only
+ * for an order at one of that month's task brands, once per brand per month.
+ * A brand's own `extra_point` field is never a source of quest extra points
+ * for a quest starting on or after this instant.
+ *
+ * Quests that start earlier keep the overlay below unchanged, so no running or
+ * closed month (and no frozen payout manifest) is rescored.
+ */
+export const TASK_BRANDS_ONLY_FROM = new Date('2026-12-31T17:00:00.000Z');
+
+/**
+ * Whether this quest takes its extra points from its own task brands only.
+ *
+ * A missing or unreadable start date answers false: such a quest keeps the
+ * behaviour it was scored with before this rule.
+ */
+export function questPaysTaskBrandsOnly(
+  quest: { start_date?: unknown } | null | undefined,
+): boolean {
+  const raw = quest?.start_date;
+  if (raw === undefined || raw === null || raw === '') return false;
+  const start = raw instanceof Date ? raw : new Date(raw as string | number);
+  const ms = start.getTime();
+  if (!Number.isFinite(ms)) return false;
+  return ms >= TASK_BRANDS_ONLY_FROM.getTime();
+}
+
 /** A merchant's live Offer price. Narrowed to what pricing needs. */
 export type OfferPrice = {
   merchant_id: number;
