@@ -2,7 +2,8 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { cleanup, render } from "@testing-library/react";
+import { act, cleanup, render } from "@testing-library/react";
+import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { RISE_CLASS, resetRiseOnce, riseDelayMs } from "./riseOnce";
@@ -77,6 +78,40 @@ describe("summary frames rise in once", () => {
     cleanup();
     window.history.replaceState(null, "", "/withdraw");
     expect(frames(draw())[0].className).toContain(RISE_CLASS);
+  });
+
+  it("two groups on one page rise as one wave, the second after the first", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,motion-extras");
+    const { container } = render(
+      <>
+        <SummaryFrames totals={totals} />
+        <SummaryFrames totals={totals} />
+      </>,
+    );
+    expect(frames(container).map((f) => f.style.animationDelay)).toEqual([
+      "0ms",
+      "30ms",
+      "60ms",
+      "90ms",
+    ]);
+  });
+
+  it("frames already drawn by the server stay still as the page hydrates", async () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,motion-extras");
+    const ui = <SummaryFrames totals={totals} />;
+    const host = document.createElement("div");
+    host.innerHTML = renderToString(ui);
+    document.body.appendChild(host);
+    await act(async () => {
+      render(ui, { container: host, hydrate: true });
+    });
+    for (const frame of frames(host)) {
+      expect(frame.className).not.toContain(RISE_CLASS);
+    }
+    cleanup();
+    host.remove();
+    // The page counts as shown: back on it, the frames stay still too.
+    expect(frames(draw())[0].className).not.toContain(RISE_CLASS);
   });
 
   it("caps the wait so a long row never keeps anyone waiting", () => {
