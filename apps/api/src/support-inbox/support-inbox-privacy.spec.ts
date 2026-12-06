@@ -13,6 +13,7 @@ import { SupportChatContextService } from './support-chat-context.service';
 import { MongoSupportChatAdapter } from './support-chat.mongo.adapter';
 import { SupportChatService } from './support-chat.service';
 import { MongoSupportInboxListAdapter } from './support-inbox-list.mongo.adapter';
+import { MongoSupportInboxMemberRecordsAdapter } from './support-inbox-member-records.mongo.adapter';
 import { MongoSupportInboxSendAdapter } from './support-inbox-send.mongo.adapter';
 import { MongoSupportInboxStoreAdapter } from './support-inbox-store.mongo.adapter';
 import { MongoSupportInboxThreadAdapter } from './support-inbox-thread.mongo.adapter';
@@ -929,8 +930,11 @@ describe('SupportInboxService PDPA export and erasure (S14, T5)', () => {
     const { member } = seedMember(fake);
     const unwired = new SupportInboxService(
       new MongoSupportInboxMemberAdapter(fake.models.userModel as never),
-      fakeModel([], {}) as never,
-      fakeModel([], {}) as never,
+      new MongoSupportInboxMemberRecordsAdapter(
+        fakeModel([], {}) as never,
+        undefined as never,
+        fakeModel([], {}) as never,
+      ),
       {} as never,
       new MongoSupportInboxListAdapter(
         fake.models.threadModel as never,
@@ -2540,8 +2544,11 @@ function makeFakes() {
 
   const inbox = new SupportInboxService(
     new MongoSupportInboxMemberAdapter(userModel as never),
-    conversionModel as never,
-    missingOrderModel as never,
+    new MongoSupportInboxMemberRecordsAdapter(
+      missingOrderModel as never,
+      undefined as never,
+      conversionModel as never,
+    ),
     new MongoSupportLineAutoAckAdapter(
       threadModel as never,
       messageModel as never,
@@ -2574,8 +2581,11 @@ function makeFakes() {
     new MongoSupportInboxMemberAdapter(userModel as never),
     inbox,
     new SupportChatContextService(
-      missingOrderModel as never,
-      withdrawModel as never,
+      new MongoSupportInboxMemberRecordsAdapter(
+        missingOrderModel as never,
+        withdrawModel as never,
+        undefined as never,
+      ),
     ),
     new MongoSupportChatAdapter(threadModel as never, messageModel as never),
   );

@@ -23,6 +23,10 @@ import type { BrandWritePort } from './brand-write.port';
  * - **`setBrandMedia`:** sets the given fields on that brand only, keeps the
  *   rest, answers the brand after the write, refuses a value the schema
  *   refuses, answers null for an id no brand has, and writes in the run.
+ * - **`setShopFields`** (#6464 Part K5): sets the given fields on that brand
+ *   only, keeps the rest, answers the brand after the write as stored (no
+ *   fill-ins), stores no undeclared field, answers null for an id no brand
+ *   has, and a shop slug another brand holds is the store's own error.
  * - **`committedBrand`:** the brand with that id, whole, with what the schema
  *   declares for a field it does not store; decoys directly below and above
  *   the asked id are stored first, and a miss asks for an id between two
@@ -519,6 +523,108 @@ export function describeBrandWritePortContract(
       });
     });
 
+    describe('setShopFields (#6464 Part K5)', () => {
+      const seed = async () => {
+        await h.insert([
+          storedBrand(h.idOf(ID.below), 'stored-below', {
+            shop_slug: 'below-shop',
+          }),
+          storedBrand(h.idOf(ID.wanted), 'stored-wanted', {
+            shop_slug: 'old-shop',
+            shop_status: 'published',
+            shop_visible: true,
+            support_url: 'https://help.example.invalid/old',
+          }),
+          storedBrand(h.idOf(ID.above), 'stored-above', {
+            shop_slug: 'above-shop',
+          }),
+        ]);
+      };
+      const shopFields = {
+        shop_slug: 'new-shop',
+        shop_visible: false,
+        fulfillment_owner: 'gogocash',
+        support_email: 'help@example.invalid',
+      };
+
+      it('sets the given fields on that brand only, keeps its other fields, and answers it as stored after the write', async () => {
+        await seed();
+        const before = await h.stored();
+
+        const answer = await h
+          .port()
+          .setShopFields(h.idOf(ID.wanted) as never, shopFields);
+
+        const expected = {
+          ...before[1],
+          ...shopFields,
+          updatedAt: WRITTEN_AT,
+        };
+        expectPlainRow(answer);
+        expect(answer).toStrictEqual(expected);
+        expect(await h.stored()).toStrictEqual([
+          before[0],
+          expected,
+          before[2],
+        ]);
+      });
+
+      it('answers the row as stored, with nothing filled in for a field the brand does not store, and stores no field the schema does not declare', async () => {
+        const legacy = {
+          _id: h.idOf(ID.wanted),
+          brand_name: 'Legacy',
+          brand_slug: 'legacy',
+        };
+        await h.insert([legacy]);
+
+        const answer = await h
+          .port()
+          .setShopFields(h.idOf(ID.wanted) as never, {
+            updated_by: 'ops@example.invalid',
+            shop_visible: true,
+          });
+
+        const expected = {
+          ...legacy,
+          shop_visible: true,
+          updatedAt: WRITTEN_AT,
+        };
+        expect(answer).toStrictEqual(expected);
+        expect(await h.stored()).toStrictEqual([expected]);
+      });
+
+      it('answers null and writes nothing when no brand has the id', async () => {
+        await h.insert([
+          storedBrand(h.idOf(ID.farBelow), 'far-below'),
+          storedBrand(h.idOf(ID.farAbove), 'far-above'),
+        ]);
+        const before = await h.stored();
+
+        const answer = await h
+          .port()
+          .setShopFields(h.idOf(ID.between) as never, shopFields);
+
+        expect(answer).toBeNull();
+        expect(await h.stored()).toStrictEqual(before);
+      });
+
+      it("a shop slug another brand holds refuses the write with the store's own error, and nothing changes", async () => {
+        await seed();
+        const before = await h.stored();
+
+        const error = await rejectionOf(
+          h.port().setShopFields(h.idOf(ID.wanted) as never, {
+            ...shopFields,
+            shop_slug: 'above-shop',
+          }),
+        );
+
+        expect(h.isStoreDuplicate(error)).toBe(true);
+        expect(error).not.toBeInstanceOf(DuplicateKeyError);
+        expect(await h.stored()).toStrictEqual(before);
+      });
+    });
+
     describe('committedBrand', () => {
       it('answers the brand with that id, every stored field as stored', async () => {
         const wanted = storedBrand(h.idOf(ID.wanted), 'stored-wanted', {
@@ -625,6 +731,15 @@ export function describeBrandWritePortContract(
                   tx,
                 ),
             ),
+        );
+        expect(h.isStoreDownError(error)).toBe(true);
+      });
+
+      it('setShopFields rejects with the store error, never null', async () => {
+        const error = await rejectionOf(
+          h.brokenPort().setShopFields(h.idOf(ID.wanted) as never, {
+            shop_visible: true,
+          }),
         );
         expect(h.isStoreDownError(error)).toBe(true);
       });

@@ -1,3 +1,5 @@
+import { mongoTokenFor } from 'src/data-access/transaction.mongo.adapter';
+
 import { MongoConversionLifecycleAdapter } from './conversion-lifecycle.mongo.adapter';
 
 /**
@@ -13,9 +15,13 @@ describe('MongoConversionLifecycleAdapter.insertLegacyConversionIfAbsent', () =>
 
   function adapterAnswering(answer: unknown) {
     const findOneAndUpdate = jest.fn().mockResolvedValue(answer);
-    const adapter = new MongoConversionLifecycleAdapter({
-      findOneAndUpdate,
-    } as never);
+    const adapter = new MongoConversionLifecycleAdapter(
+      { findOneAndUpdate } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
     return { adapter, findOneAndUpdate };
   }
 
@@ -80,5 +86,70 @@ describe('MongoConversionLifecycleAdapter.insertLegacyConversionIfAbsent', () =>
       includeResultMetadata: true,
       timestamps: false,
     });
+  });
+});
+
+/**
+ * #6403 Part 9b, remainder: the merchant-order claim's duplicate branch.
+ * Outside a run, a rival's claim that won the `_id` race between the two
+ * upserts is not an error: the stored owner is read back. Inside a run the
+ * error escapes, so the driver's transaction retry sees it. Real MongoDB
+ * never loses that race on cue, so a stand-in collection refuses on demand.
+ */
+describe('MongoConversionLifecycleAdapter.claimMerchantOrder on a duplicate', () => {
+  const row = {
+    _id: 'claim-1',
+    canonical_identity: 'involve\u0000default\u00001',
+    merchant_id: 20,
+    source: 'involve',
+    provider_account: 'default',
+    provider_conversion_id: '1',
+    created_at: new Date('2026-01-01T00:00:00.000Z'),
+  };
+  const owner = { ...row, canonical_identity: 'involve\u0000default\u00002' };
+
+  function adapterRefusing(error: unknown) {
+    const updateOne = jest.fn().mockRejectedValue(error);
+    const findOne = jest.fn().mockResolvedValue(owner);
+    const collection = jest.fn().mockReturnValue({ updateOne, findOne });
+    const adapter = new MongoConversionLifecycleAdapter(
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      { collection } as never,
+    );
+    return { adapter, updateOne, findOne, collection };
+  }
+
+  it('answers the stored owner when the claim outside a run loses the race', async () => {
+    const { adapter, findOne, collection } = adapterRefusing(
+      Object.assign(new Error('E11000 duplicate key'), { code: 11000 }),
+    );
+
+    await expect(adapter.claimMerchantOrder(row, null)).resolves.toBe(owner);
+    expect(collection).toHaveBeenCalledWith('conversion_merchant_order_claims');
+    expect(findOne).toHaveBeenCalledWith({ _id: 'claim-1' }, undefined);
+  });
+
+  it('lets any other refusal outside a run escape, without a read', async () => {
+    const refusal = Object.assign(new Error('not primary'), { code: 10107 });
+    const { adapter, findOne } = adapterRefusing(refusal);
+
+    await expect(adapter.claimMerchantOrder(row, null)).rejects.toBe(refusal);
+    expect(findOne).not.toHaveBeenCalled();
+  });
+
+  it('lets the duplicate escape inside a run, so the transaction retries', async () => {
+    const duplicate = Object.assign(new Error('E11000 duplicate key'), {
+      code: 11000,
+    });
+    const { adapter, findOne } = adapterRefusing(duplicate);
+    const session = { transaction: { isActive: true } };
+
+    await expect(
+      adapter.claimMerchantOrder(row, mongoTokenFor(session as never)),
+    ).rejects.toBe(duplicate);
+    expect(findOne).not.toHaveBeenCalled();
   });
 });

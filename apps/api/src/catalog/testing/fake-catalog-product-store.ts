@@ -24,7 +24,9 @@ import { mongoFilterMatches } from 'src/test-support/mongo-filter-match';
  *   moves `updatedAt`, as the schema's timestamps do, and runs no validator;
  *   any other update shape or option fails the call.
  * - `find(filter)`, then `.sort()`, `.limit()`, `.lean()` and `.exec()`, and
- *   `findOne(filter)`, then `.lean()` and `.exec()`. A query is run only by
+ *   `findOne(filter)`, then `.session()` (K4's slug check), `.lean()` and
+ *   `.exec()`. A read with a session also sees that session's uncommitted
+ *   rows; one without sees committed rows only. A query is run only by
  *   `.exec()` (it has no `then`), so an adapter that awaits a query without
  *   it fails. A projection or options argument fails the call.
  * - `.lean()` answers the rows as stored. Without it, a read answers
@@ -195,6 +197,7 @@ class FakeCatalogProductQuery {
   private sortSpec: Array<[string, 1 | -1]> | undefined;
   private limitTo: number | undefined;
   private leanRead = false;
+  private inSession: FakeCatalogProductSession | undefined;
 
   constructor(
     private readonly store: FakeCatalogProductStore,
@@ -216,6 +219,14 @@ class FakeCatalogProductQuery {
     return this;
   }
 
+  session(session: unknown): this {
+    if (this.many || !(session instanceof FakeCatalogProductSession)) {
+      throw new Error('session is a findOne call with a harness session here');
+    }
+    this.inSession = session;
+    return this;
+  }
+
   lean(): this {
     this.leanRead = true;
     return this;
@@ -225,9 +236,8 @@ class FakeCatalogProductQuery {
     if (this.store.broken) return Promise.reject(new Error(STORE_DOWN));
     try {
       const filter = withEqAsIn(this.filter) as Row;
-      const found = this.store.rows.filter((row) =>
-        mongoFilterMatches(row, filter),
-      );
+      const visible = [...this.store.rows, ...(this.inSession?.pending ?? [])];
+      const found = visible.filter((row) => mongoFilterMatches(row, filter));
       const answer = (row: Row) =>
         this.leanRead ? copy(row) : new FakeCatalogProductDocument(row);
       if (!this.many) {
@@ -294,6 +304,12 @@ class FakeCatalogProductUpdate {
 /** A session the harness opens; its writes are stored when it commits. */
 export class FakeCatalogProductSession {
   readonly pending: Row[] = [];
+  /**
+   * The open transaction that `mongoTokenFor` reads off a session (K4: the
+   * Brand check before a write joins it through the brand read port); it
+   * ends with the session.
+   */
+  readonly transaction = { isActive: true };
 }
 
 class FakeCatalogProductModel {
@@ -408,6 +424,7 @@ export class FakeCatalogProductStore {
       return answer;
     } finally {
       this.sessions.delete(session);
+      session.transaction.isActive = false;
     }
   }
 

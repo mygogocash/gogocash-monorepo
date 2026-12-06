@@ -1,0 +1,76 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/point/quest-list/2026-11-01/2026-11-30"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "140",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8c-NDZoA0GRVjXq3xnj5euVAL3Yw/M\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/point/quest-list/2026-11-01/2026-11-30"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "conversions",
+        "pipeline": [
+          {
+            "$match": {
+              "conversion_status": {
+                "$in": [
+                  "approved",
+                  "paid"
+                ]
+              },
+              "user_id": {
+                "$exists": true,
+                "$ne": null
+              },
+              "datetime_conversion": {
+                "$gte": {
+                  "$date": "2026-11-01T00:00:00.000Z"
+                },
+                "$lte": {
+                  "$date": "2026-11-30T00:00:00.000Z"
+                }
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": "$aff_sub1"
+            }
+          },
+          {
+            "$project": {
+              "user_id": {
+                "$substr": [
+                  "$_id",
+                  8,
+                  -1
+                ]
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "rows": {},
+    "QuestProvisionalScoreReadService": [],
+    "convertToTHB": [],
+    "warnings": [],
+    "errors": [
+      "GET /point/quest-list/2026-11-01/2026-11-30 -> 500: Failed to optimize pipeline :: caused by :: can't $divide by zero"
+    ]
+  }
+}

@@ -15,6 +15,7 @@ import type {
   SupportInboxPageThread,
   SupportInboxUsername,
 } from './support-inbox-list.port';
+import { MongoSupportInboxMemberRecordsAdapter } from './support-inbox-member-records.mongo.adapter';
 import { SupportInboxService } from './support-inbox.service';
 import { encodeSupportCursor } from './support-paging';
 import { MongoSupportInboxStoreAdapter } from './support-inbox-store.mongo.adapter';
@@ -153,8 +154,11 @@ function world(answers: Answers = {}) {
   };
   const service = new SupportInboxService(
     new MongoSupportInboxMemberAdapter(refusingModel('users') as never),
-    refusingModel('conversions') as never,
-    refusingModel('missingOrders') as never,
+    new MongoSupportInboxMemberRecordsAdapter(
+      refusingModel('missingOrders') as never,
+      undefined as never,
+      refusingModel('conversions') as never,
+    ),
     refusingModel('lineAck') as never,
     port as never,
     refusingModel('threadPort') as never,

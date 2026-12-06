@@ -1,0 +1,58 @@
+{
+  "call": {
+    "method": "POST",
+    "path": "/auth/refresh"
+  },
+  "output": {
+    "status": 201,
+    "contentType": "application/json; charset=utf-8",
+    "sha256": "cb9e7cc97554d09dbd657e9276447b0d7ad302aaceff91c194ce91b55cfabd9e",
+    "byteLength": 591
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "find",
+          "body": {
+            "find": "users",
+            "filter": {
+              "_id": {
+                "$oid": "639910000000000000000060"
+              }
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        },
+        {
+          "command": "find",
+          "body": {
+            "find": "users",
+            "filter": {
+              "_id": {
+                "$oid": "639910000000000000000060"
+              }
+            },
+            "projection": {
+              "_id": {
+                "$numberInt": "1"
+              },
+              "merged_into_user_id": {
+                "$numberInt": "1"
+              }
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        }
+      ],
+      "rows": [],
+      "logs": []
+    }
+  }
+}

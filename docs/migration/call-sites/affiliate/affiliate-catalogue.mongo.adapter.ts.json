@@ -1,15 +1,20 @@
 {
   "file": "affiliate/affiliate-catalogue.mongo.adapter.ts",
   "module": "affiliate",
-  "calls": 13,
+  "calls": 26,
   "inTransaction": 4,
   "moved": true,
   "locked": false,
   "models": [
     {
       "model": "Offer",
-      "calls": 11,
+      "calls": 22,
       "passingSession": 4
+    },
+    {
+      "model": "Brand",
+      "calls": 2,
+      "passingSession": 0
     },
     {
       "model": "PartnerFeedBaseline",

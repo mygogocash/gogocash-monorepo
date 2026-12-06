@@ -1,0 +1,289 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/point/quest-rank/64030c000000000000000110"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "cache-control": "private, no-store",
+      "content-length": "504",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1f8-dbDraKU4RKWFvbBesiSHC3/Vukk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "leaderboard": [
+        {
+          "_id": "rank-1",
+          "username": "mem...one",
+          "point": 50,
+          "extra_point_received": 0,
+          "extra_point_referral": 0,
+          "point_social_reward": 0,
+          "bonus_over_300_received": 0
+        },
+        {
+          "_id": "rank-2",
+          "username": "mem...two",
+          "point": 25,
+          "extra_point_received": 0,
+          "extra_point_referral": 0,
+          "point_social_reward": 0,
+          "bonus_over_300_received": 0
+        },
+        {
+          "_id": "rank-3",
+          "username": "member....three",
+          "point": 10,
+          "extra_point_received": 0,
+          "extra_point_referral": 10,
+          "point_social_reward": 0,
+          "bonus_over_300_received": 0
+        }
+      ],
+      "my_rank": {
+        "rank": 0
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "64030c000000000000000204"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "start_date": {
+                    "$exists": false
+                  }
+                },
+                {
+                  "start_date": null
+                },
+                {
+                  "start_date": {
+                    "$lte": {
+                      "$date": "2026-11-15T05:00:00.000Z"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "$or": [
+                {
+                  "end_date": {
+                    "$exists": false
+                  }
+                },
+                {
+                  "end_date": null
+                },
+                {
+                  "end_date": {
+                    "$gte": {
+                      "$date": "2026-11-15T05:00:00.000Z"
+                    }
+                  }
+                }
+              ]
+            }
+          ],
+          "publication_status": {
+            "$ne": "draft"
+          },
+          "status": {
+            "$ne": "close"
+          },
+          "_id": {
+            "$oid": "64030c000000000000000110"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "aggregate",
+        "collection": "points",
+        "pipeline": [
+          {
+            "$match": {
+              "idempotency_key": {
+                "$gte": "quest:64030c000000000000000110:task:",
+                "$lt": "quest:64030c000000000000000110:task:￿"
+              },
+              "type": {
+                "$in": [
+                  "add",
+                  "remove"
+                ]
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": "$user_id",
+              "point": {
+                "$sum": {
+                  "$cond": [
+                    {
+                      "$eq": [
+                        "$type",
+                        "add"
+                      ]
+                    },
+                    "$point",
+                    {
+                      "$cond": [
+                        {
+                          "$eq": [
+                            "$type",
+                            "remove"
+                          ]
+                        },
+                        {
+                          "$multiply": [
+                            "$point",
+                            -1
+                          ]
+                        },
+                        0
+                      ]
+                    }
+                  ]
+                }
+              },
+              "extra_point_referral": {
+                "$sum": {
+                  "$cond": [
+                    {
+                      "$gte": [
+                        {
+                          "$indexOfCP": [
+                            "$idempotency_key",
+                            ":referrer:"
+                          ]
+                        },
+                        0
+                      ]
+                    },
+                    {
+                      "$cond": [
+                        {
+                          "$eq": [
+                            "$type",
+                            "add"
+                          ]
+                        },
+                        "$point",
+                        {
+                          "$cond": [
+                            {
+                              "$eq": [
+                                "$type",
+                                "remove"
+                              ]
+                            },
+                            {
+                              "$multiply": [
+                                "$point",
+                                -1
+                              ]
+                            },
+                            0
+                          ]
+                        }
+                      ]
+                    },
+                    0
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "$match": {
+              "point": {
+                "$gt": 0
+              }
+            }
+          },
+          {
+            "$lookup": {
+              "from": "users",
+              "localField": "_id",
+              "foreignField": "_id",
+              "as": "user"
+            }
+          },
+          {
+            "$unwind": "$user"
+          },
+          {
+            "$project": {
+              "_id": "$_id",
+              "user_id": "$_id",
+              "username": "$user.username",
+              "email": "$user.email",
+              "point": 1,
+              "conversion": {
+                "$literal": []
+              },
+              "unique_merchants": {
+                "$literal": []
+              },
+              "extra_point_received": {
+                "$literal": 0
+              },
+              "extra_point_referral": 1,
+              "point_social_reward": {
+                "$literal": 0
+              },
+              "bonus_over_300_received": {
+                "$literal": 0
+              }
+            }
+          },
+          {
+            "$sort": [
+              [
+                "point",
+                -1
+              ],
+              [
+                "_id",
+                1
+              ]
+            ]
+          }
+        ]
+      }
+    ],
+    "rows": {},
+    "QuestProvisionalScoreReadService": [
+      [
+        "shouldServeProjection",
+        "64030c000000000000000110"
+      ]
+    ],
+    "warnings": [],
+    "errors": []
+  }
+}

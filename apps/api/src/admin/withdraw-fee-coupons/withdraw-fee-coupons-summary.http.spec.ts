@@ -27,6 +27,8 @@ import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import { UserAdmin } from '../user-admin/schemas/user-admin.schema';
 import { WithdrawFeeCouponsController } from './withdraw-fee-coupons.controller';
 import { WithdrawFeeCouponsService } from './withdraw-fee-coupons.service';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import { MongoWithdrawFeeCouponsAdapter } from './withdraw-fee-coupons.mongo.adapter';
 
 /*
  * #4361 (BE-02, page 49): the HTTP boundary of the fee coupon frames and
@@ -358,11 +360,13 @@ describe('The fee coupon routes for every kind of admin, through the real scope 
         {
           provide: WithdrawFeeCouponsService,
           useValue: new WithdrawFeeCouponsService(
-            coupons as never,
+            new MongoWithdrawFeeCouponsAdapter(
+              coupons as never,
+              uses as never,
+              withdrawals as never,
+            ),
             activity as never,
-            connection as never,
-            uses as never,
-            withdrawals as never,
+            new MongoTransactionAdapter(connection as never),
           ),
         },
       ],

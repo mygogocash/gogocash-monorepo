@@ -1,0 +1,473 @@
+{
+  "call": {
+    "fn": "goLiveApprovedInvolve",
+    "mode": "1",
+    "feed": [
+      {
+        "offer_id": 7401,
+        "application_status": "approved",
+        "offer_status": "active",
+        "description": "Allowed Promotion Methods: Cashback, Social Media"
+      },
+      {
+        "offer_id": 7402,
+        "application_status": "approved",
+        "offer_status": "active",
+        "description": "Allowed Promotion Methods: Cashback, Social Media"
+      },
+      {
+        "offer_id": 7403,
+        "application_status": "approved",
+        "offer_status": "active",
+        "description": "Allowed Promotion Methods: Cashback, Social Media"
+      },
+      {
+        "offer_id": 7404,
+        "application_status": "approved",
+        "offer_status": "active",
+        "description": "Allowed Promotion Methods: Cashback, Social Media"
+      },
+      {
+        "offer_id": 7405,
+        "application_status": "approved",
+        "offer_status": "active",
+        "description": "Allowed Promotion Methods: Cashback, Social Media"
+      },
+      {
+        "offer_id": 7406,
+        "application_status": "approved",
+        "offer_status": "active",
+        "description": "Allowed Promotion Methods: Cashback, Social Media"
+      },
+      {
+        "offer_id": 7407,
+        "application_status": "approved",
+        "offer_status": "active",
+        "description": "Allowed Promotion Methods: Cashback, Social Media"
+      },
+      {
+        "offer_id": 7413,
+        "application_status": "approved",
+        "offer_status": "active",
+        "description": "Allowed Promotion Methods: Cashback, Social Media"
+      }
+    ]
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "mode": "apply",
+      "candidates": 3,
+      "wouldGoLive": [],
+      "wentLive": [
+        7401,
+        7402,
+        7413
+      ],
+      "viaPartnerTerms": [
+        7402
+      ],
+      "approvalUnchecked": [],
+      "kept": []
+    }
+  },
+  "effects": {
+    "logs": [
+      {
+        "level": "log",
+        "message": "Programme auto-live (involve, apply): candidates=3 went_live=3 via_partner_terms=1 approval_unchecked=0 kept=0"
+      },
+      {
+        "level": "log",
+        "message": "Programme auto-live (involve, apply) offer ids: went_live=[7401,7402,7413] via_partner_terms=[7402]"
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": "involve",
+          "sync_mode": "managed",
+          "status": "pending_review",
+          "disabled": true,
+          "reviewed_at": null,
+          "offer_id": {
+            "$in": [
+              7401,
+              7402,
+              7403,
+              7404,
+              7405,
+              7406,
+              7407,
+              7413
+            ]
+          }
+        },
+        "limit": null,
+        "sort": {},
+        "projection": {
+          "_id": 1,
+          "source": 1,
+          "offer_id": 1,
+          "brand_id": 1,
+          "cashback_allowed": 1,
+          "partner_availability": 1,
+          "tracking_link": 1,
+          "commission_store": 1,
+          "product_type": 1
+        },
+        "sortKeys": [
+          [
+            "_id",
+            1
+          ]
+        ],
+        "maxTimeMS": null
+      },
+      {
+        "op": "find",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "65e7000000000000000000b1"
+              },
+              {
+                "$oid": "65e7000000000000000000b2"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "disabled": 1,
+          "logo": 1,
+          "logo_asset": 1,
+          "logo_circle": 1,
+          "logo_circle_asset": 1,
+          "banner": 1,
+          "banner_asset": 1
+        },
+        "sortKeys": null,
+        "maxTimeMS": null
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "65e700000000000000000401"
+          },
+          "source": "involve",
+          "sync_mode": "managed",
+          "status": "pending_review",
+          "disabled": true,
+          "reviewed_at": null
+        },
+        "update": {
+          "$set": {
+            "status": "approved",
+            "disabled": false,
+            "updatedAt": {
+              "$date": "2026-12-05T03:50:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "65e700000000000000000402"
+          },
+          "source": "involve",
+          "sync_mode": "managed",
+          "status": "pending_review",
+          "disabled": true,
+          "reviewed_at": null
+        },
+        "update": {
+          "$set": {
+            "status": "approved",
+            "disabled": false,
+            "updatedAt": {
+              "$date": "2026-12-05T03:50:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "65e70000000000000000040d"
+          },
+          "source": "involve",
+          "sync_mode": "managed",
+          "status": "pending_review",
+          "disabled": true,
+          "reviewed_at": null
+        },
+        "update": {
+          "$set": {
+            "status": "approved",
+            "disabled": false,
+            "updatedAt": {
+              "$date": "2026-12-05T03:50:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      }
+    ],
+    "offerChanges": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "65e700000000000000000401"
+          },
+          "offer_id": 7401,
+          "merchant_id": 74010,
+          "offer_name": "Waiting 7401",
+          "merchant_domains": [],
+          "is_require_approval": 0,
+          "tracking_period_mode": "auto",
+          "flow_type": "three_step",
+          "marketplace_store_offer": false,
+          "countries_iso": [],
+          "commissions": [],
+          "special_commissions": [],
+          "tracking_link": "https://invl.me/aff_m?offer_id=7401",
+          "disabled": false,
+          "commission_store": 3,
+          "extra_point": 1,
+          "product_type": [],
+          "upsize_start_date": null,
+          "upsize_end_date": null,
+          "upsize_start_time": null,
+          "upsize_end_time": null,
+          "upsize_special_commission": null,
+          "upsize_max_cap": null,
+          "source": "involve",
+          "sync_mode": "managed",
+          "partner_availability": "available",
+          "partner_last_sync_state": "never",
+          "cashback_allowed": true,
+          "affiliate_network_id": null,
+          "deeplink_store_id": null,
+          "status": "approved",
+          "brand_id": {
+            "$oid": "65e7000000000000000000b1"
+          },
+          "is_global": false,
+          "is_platform": false,
+          "competitor_rates": [],
+          "createdAt": {
+            "$date": "2026-12-05T03:50:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-12-05T03:50:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "65e700000000000000000402"
+          },
+          "offer_id": 7402,
+          "merchant_id": 74020,
+          "offer_name": "Waiting 7402",
+          "merchant_domains": [],
+          "is_require_approval": 0,
+          "tracking_period_mode": "auto",
+          "flow_type": "three_step",
+          "marketplace_store_offer": false,
+          "countries_iso": [],
+          "commissions": [],
+          "special_commissions": [],
+          "tracking_link": "https://invl.me/aff_m?offer_id=7402",
+          "disabled": false,
+          "commission_store": 3,
+          "extra_point": 1,
+          "product_type": [],
+          "upsize_start_date": null,
+          "upsize_end_date": null,
+          "upsize_start_time": null,
+          "upsize_end_time": null,
+          "upsize_special_commission": null,
+          "upsize_max_cap": null,
+          "source": "involve",
+          "sync_mode": "managed",
+          "partner_availability": "available",
+          "partner_last_sync_state": "never",
+          "cashback_allowed": true,
+          "affiliate_network_id": null,
+          "deeplink_store_id": null,
+          "status": "approved",
+          "brand_id": {
+            "$oid": "65e7000000000000000000b1"
+          },
+          "is_global": false,
+          "is_platform": false,
+          "competitor_rates": [],
+          "createdAt": {
+            "$date": "2026-12-05T03:50:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-12-05T03:50:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "65e70000000000000000040d"
+          },
+          "merchant_id": 1,
+          "offer_name": "Waiting stored null",
+          "createdAt": {
+            "$date": "2026-12-05T03:50:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-12-05T03:50:00.000Z"
+          },
+          "source": "involve",
+          "sync_mode": "managed",
+          "status": "approved",
+          "disabled": false,
+          "reviewed_at": null,
+          "offer_id": 7413,
+          "brand_id": {
+            "$oid": "65e7000000000000000000b2"
+          },
+          "cashback_allowed": true,
+          "partner_availability": "available",
+          "tracking_link": "https://invl.me/aff_m?offer_id=7413",
+          "commission_store": 3
+        }
+      }
+    ],
+    "providerCalls": [],
+    "probeCalls": [],
+    "rulesCalls": [
+      {
+        "gate": "auto-live",
+        "offerId": "65e700000000000000000401"
+      },
+      {
+        "gate": "auto-live",
+        "offerId": "65e700000000000000000402"
+      },
+      {
+        "gate": "auto-live",
+        "offerId": "65e70000000000000000040d"
+      }
+    ],
+    "activityCalls": [
+      {
+        "method": "listEntityHistory",
+        "query": {
+          "entity_type": "affiliate_integration",
+          "entity_id": "65e700000000000000000401",
+          "actions": [
+            "brand.integration.attached",
+            "brand.integration.updated"
+          ],
+          "limit": 1
+        }
+      },
+      {
+        "method": "append",
+        "entry": {
+          "actor_type": "system",
+          "actor_id": "programme-auto-live:involve",
+          "actor_label": "Programme auto-live",
+          "action": "programme.auto_live.applied",
+          "entity_type": "offer",
+          "entity_id": "65e700000000000000000401",
+          "summary": "Took waiting programme live after partner approval",
+          "metadata": {
+            "offer_id": 7401,
+            "via_partner_terms": false,
+            "approval_unchecked": false
+          }
+        }
+      },
+      {
+        "method": "listEntityHistory",
+        "query": {
+          "entity_type": "affiliate_integration",
+          "entity_id": "65e700000000000000000402",
+          "actions": [
+            "brand.integration.attached",
+            "brand.integration.updated"
+          ],
+          "limit": 1
+        }
+      },
+      {
+        "method": "append",
+        "entry": {
+          "actor_type": "system",
+          "actor_id": "programme-auto-live:involve",
+          "actor_label": "Programme auto-live",
+          "action": "programme.auto_live.applied",
+          "entity_type": "offer",
+          "entity_id": "65e700000000000000000402",
+          "summary": "Took waiting programme live after partner approval",
+          "metadata": {
+            "offer_id": 7402,
+            "via_partner_terms": true,
+            "approval_unchecked": false
+          }
+        }
+      },
+      {
+        "method": "listEntityHistory",
+        "query": {
+          "entity_type": "affiliate_integration",
+          "entity_id": "65e70000000000000000040d",
+          "actions": [
+            "brand.integration.attached",
+            "brand.integration.updated"
+          ],
+          "limit": 1
+        }
+      },
+      {
+        "method": "append",
+        "entry": {
+          "actor_type": "system",
+          "actor_id": "programme-auto-live:involve",
+          "actor_label": "Programme auto-live",
+          "action": "programme.auto_live.applied",
+          "entity_type": "offer",
+          "entity_id": "65e70000000000000000040d",
+          "summary": "Took waiting programme live after partner approval",
+          "metadata": {
+            "offer_id": 7413,
+            "via_partner_terms": false,
+            "approval_unchecked": false
+          }
+        }
+      }
+    ],
+    "alertCalls": []
+  }
+}
