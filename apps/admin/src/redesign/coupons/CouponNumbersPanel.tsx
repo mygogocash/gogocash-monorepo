@@ -28,6 +28,7 @@ export type CouponNumbersPanelProps = {
   coupon: CouponData | null;
   onClose: () => void;
   onEdit?: () => void;
+  returnFocus?: () => HTMLElement | null;
   canManage: boolean;
   now?: Date;
 };
@@ -41,6 +42,7 @@ export default function CouponNumbersPanel({
   coupon,
   onClose,
   onEdit,
+  returnFocus,
   canManage,
   // eslint-disable-next-line react-hooks/purity -- the clock for callers that pass none; tests pass their own
   now = new Date(),
@@ -83,6 +85,7 @@ export default function CouponNumbersPanel({
         density="roomy"
         onClose={onClose}
         closeLabel="Close coupon"
+        returnFocus={returnFocus}
       >
         <StateBlock variant="empty" title="Pick a coupon" />
       </DetailPanel>
@@ -112,6 +115,7 @@ export default function CouponNumbersPanel({
       }
       onClose={onClose}
       closeLabel="Close coupon"
+      returnFocus={returnFocus}
       recordId={coupon._id}
       footer={
         onEdit && canManage ? (
