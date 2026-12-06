@@ -528,22 +528,25 @@ export class FakeBrandReadStore {
   }
 
   /**
-   * One transaction that always ends in an abort: `brand` (when given) is
-   * stored inside it, `fn` gets a real MongoDB token over the fake session,
-   * then the brand is dropped and the token dies.
+   * One transaction that always ends in an abort: `brand` (when given) and
+   * `programs` (#6464 Part K5) are stored inside it, `fn` gets a real MongoDB
+   * token over the fake session, then those rows are dropped and the token
+   * dies.
    */
   async inAbortedTransaction<T>(
     brand: Row | undefined,
     fn: (tx: TransactionToken) => Promise<T>,
+    programs: Row[] = [],
   ): Promise<T> {
     const session: FakeSession = { transaction: { isActive: true } };
-    const drop = brand
-      ? this.brands.insertPending(brand, session)
-      : () => undefined;
+    const drops = [
+      ...(brand ? [this.brands.insertPending(brand, session)] : []),
+      ...programs.map((program) => this.offers.insertPending(program, session)),
+    ];
     try {
       return await fn(mongoTokenFor(session as unknown as ClientSession));
     } finally {
-      drop();
+      for (const drop of drops) drop();
       session.transaction.isActive = false;
     }
   }

@@ -221,10 +221,13 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'affiliate/catalogue-visibility.ts',
   'affiliate/cap-currency-guard.ts',
   // #6398 Part 7b, PR B: the mint target read and the catalogue auto-return
-  // go through AffiliateCataloguePort. The backup partner and the programme
-  // auto-live follow in their own PR.
+  // go through AffiliateCataloguePort.
   'affiliate/affiliate-tracking.service.ts',
   'affiliate/catalogue-auto-return.service.ts',
+  // #6398 Part 7c, PR B: the backup partner and the programme auto-live go
+  // through the same port. Its adapter injects Brand beside Offer.
+  'affiliate/backup-partner.ts',
+  'affiliate/programme-auto-live.service.ts',
   // #6397 Part 5, the last Part of the catalogue modules for sponsor. Every
   // sponsor service reads through a port, and the models are injected only
   // inside the sponsor adapters, so no named exception is needed.

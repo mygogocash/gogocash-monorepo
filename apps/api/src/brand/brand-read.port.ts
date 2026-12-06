@@ -14,7 +14,8 @@ import type { Brand } from './schemas/brand.schema';
  * add the brand service's other reads here; Part 6 adds the admin brand list.
  * `CatalogService` reads its shop and brand lists, its shop slug check, its
  * brand check before a product write and its country-team brand scope here
- * too (#6464 Part K4).
+ * too (#6464 Part K4), and the brand and programs its country-team checks
+ * and activity rows read, and the shop save's slug check (#6464 Part K5).
  *
  * Rows are plain and as stored, unchecked: a field the stored row lacks is
  * absent. Guard reads keep `ObjectId` ids and the Offer reads return text ids.
@@ -337,4 +338,41 @@ export abstract class BrandReadPort {
   abstract listBrandIdsWithProgramsIn(
     countries: readonly string[],
   ): Promise<Types.ObjectId[]>;
+
+  /**
+   * The brand with this id, disabled or not, as the whole stored row, or
+   * null when no brand has it (#6464 Part K5: the catalog's country-team
+   * check before a shop or product write, and the markets of its activity
+   * row). Nothing is filled in for a field the row lacks. With `tx` the read
+   * joins that transaction and sees its own uncommitted writes. This is the
+   * catalog's own query, which its recordings pin; `findBrandForScopeCheck`
+   * is the brand service's.
+   */
+  abstract findCatalogBrand(
+    brandId: Types.ObjectId,
+    tx?: TransactionToken,
+  ): Promise<CatalogBrandRow | null>;
+
+  /**
+   * The id, `countries_iso` and `countries` of every program (offer) of the
+   * brand, disabled or not, each field as stored and absent when not stored,
+   * in no set order (#6464 Part K5, the same catalog checks). With `tx` the
+   * read joins that transaction and sees its own uncommitted writes.
+   */
+  abstract listCatalogProgramCountries(
+    brandId: Types.ObjectId,
+    tx?: TransactionToken,
+  ): Promise<ProgramCountriesRow[]>;
+
+  /**
+   * Whether a brand other than `brandId`, disabled or not, holds this shop
+   * slug (#6464 Part K5, the catalog's shop save). The catalog normalizes the
+   * slug first. The brand being saved is always named; this is the shop
+   * save's own query, which its recordings pin (`hasShopSlugHolder` is the
+   * slug check route's).
+   */
+  abstract isShopSlugHeldByOtherBrand(
+    slug: string,
+    brandId: Types.ObjectId,
+  ): Promise<boolean>;
 }
