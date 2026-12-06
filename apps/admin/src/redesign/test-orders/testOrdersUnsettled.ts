@@ -1,0 +1,50 @@
+import { useSyncExternalStore } from "react";
+
+import { describeError } from "../ui/errorCases";
+
+/**
+ * A write that got no clear answer (no answer, offline, a 5xx) may have been
+ * saved, and the record POST has no idempotency key, so a second press could
+ * add the order twice. Writes stay off until the log is read again (#7481
+ * review). The flag lives outside the page, so leaving and coming back does
+ * not turn writes back on.
+ */
+let unsettled = false;
+const listeners = new Set<() => void>();
+
+function emit(next: boolean): void {
+  if (unsettled === next) return;
+  unsettled = next;
+  for (const listener of listeners) listener();
+}
+
+/** True when the write may have been saved: the server never said it did nothing. */
+function isUnclearOutcome(error: unknown): boolean {
+  const { kind } = describeError(error, { op: "write" });
+  return kind === "noAnswer" || kind === "offline" || kind === "server";
+}
+
+/** Called with a write's failure: an unclear one keeps writes off. */
+export function noteWriteFailure(error: unknown): void {
+  if (isUnclearOutcome(error)) emit(true);
+}
+
+/** Called after the log was read again successfully. */
+export function settleWrites(): void {
+  emit(false);
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+export function useUnsettledWrites(): boolean {
+  return useSyncExternalStore(
+    subscribe,
+    () => unsettled,
+    () => false,
+  );
+}
