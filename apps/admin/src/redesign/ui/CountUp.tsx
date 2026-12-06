@@ -48,9 +48,10 @@ export default function CountUp({ value }: { value: ReactNode }) {
   return <CountingFigure text={text} figure={figure} once={once} />;
 }
 
-// `replay`: a count was just cut short in this same task, which only React's
-// development double run of an effect does; it may start that count again.
-type Once = { text: string; landed: boolean; replay: boolean };
+// `replay`: the figure part whose count was just cut short in this same task.
+// Only React's development double run of an effect re-runs that same part, and
+// only that part may start the count again; a new part (after a dash) may not.
+type Once = { text: string; landed: boolean; replay: object | null };
 
 function CountingFigure({
   text,
@@ -62,6 +63,8 @@ function CountingFigure({
   once: RefObject<Once | null>;
 }) {
   const client = useContext(QueryClientContext);
+  // This part's own token: Strict Mode's replay keeps it, a remount does not.
+  const self = useRef<object>({});
   // The moving digits, tagged with the figure they count to; digits for any
   // other figure are stale and never drawn.
   const [shown, setShown] = useState<{ text: string; digits: string } | null>(
@@ -71,10 +74,11 @@ function CountingFigure({
 
   // Before paint, so the first frame is already the starting figure.
   useLayoutEffect(() => {
-    once.current ??= { text, landed: false, replay: false };
+    once.current ??= { text, landed: false, replay: null };
     const mine = once.current;
-    const first = mine.text === text && (!mine.landed || mine.replay);
-    mine.replay = false;
+    const first =
+      mine.text === text && (!mine.landed || mine.replay === self.current);
+    mine.replay = null;
     const like = { minor, decimals, commas };
     const unit = 10 ** decimals;
     const durationMs = countUpDurationMs(0, minor / unit);
@@ -126,13 +130,15 @@ function CountingFigure({
       // the figure returns to the one it was counting to.
       // A count that started is the one count, even cut short before its
       // first frame: the starting digits were already drawn. Only a re-run in
-      // this same task (Strict Mode's mount replay) may start it again.
+      // this same task by this same part (Strict Mode's mount replay) may
+      // start it again.
       if (!done) {
         setShown(null);
         mine.landed = true;
-        mine.replay = true;
+        const token = self.current;
+        mine.replay = token;
         queueMicrotask(() => {
-          mine.replay = false;
+          if (mine.replay === token) mine.replay = null;
         });
       }
       done = true;
