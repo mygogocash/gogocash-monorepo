@@ -7,9 +7,6 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
-import { User } from 'src/user/schemas/user.schema';
 import { verifyFirebaseIdTokenWithProject } from './firebase-admin.provider';
 import {
   isLinkableSecondaryLogin,
@@ -22,6 +19,10 @@ import {
   readMergedPointer,
 } from 'src/user/merged-account';
 import { firebaseSocialIdentityField } from './social-link-policy';
+import {
+  MemberGuardAccountsPort,
+  type MemberMergedLoginHopRow,
+} from './member-guard-accounts.port';
 import { forwardedLoginRefusal } from './forwarded-login';
 import { passwordSignInRetired } from './retired-password-login';
 import {
@@ -93,7 +94,7 @@ export class FirebaseAuthGuard implements CanActivate {
   private readonly logger = new Logger(FirebaseAuthGuard.name);
 
   constructor(
-    @InjectModel(User.name) private userModel: Model<User>,
+    private readonly accounts: MemberGuardAccountsPort,
     private jwtService: JwtService,
   ) {}
 
@@ -137,17 +138,7 @@ export class FirebaseAuthGuard implements CanActivate {
 
     let version: number | null = null;
     try {
-      const stored = (await this.userModel
-        .findOne(
-          { _id: subject },
-          { disabled: 1, session_version: 1, merged_into_user_id: 1 },
-        )
-        .lean()
-        .exec()) as {
-        disabled?: unknown;
-        session_version?: unknown;
-        merged_into_user_id?: unknown;
-      } | null;
+      const stored = await this.accounts.readSessionState(subject);
       // A disabled account is refused on the same read. `disabled` used to be
       // checked only at refresh, so disabling an account left its live access
       // tokens working for up to 24 hours; null here means "refuse", which is
@@ -202,40 +193,10 @@ export class FirebaseAuthGuard implements CanActivate {
     if (readMergedPointer(user.merged_into_user_id).state === 'none') {
       return String(user._id);
     }
-    const { account: kept } = await followMergedAccount<{
-      _id: unknown;
-      merged_into_user_id?: unknown;
-      disabled?: unknown;
-      anonymized_at?: unknown;
-      sessions_revoked_at?: unknown;
-      verified_phone_e164?: unknown;
-      id_firebase?: unknown;
-      id_password?: unknown;
-      id_google?: unknown;
-      id_facebook?: unknown;
-      provider?: unknown;
-      retired_password_uids?: unknown;
-    }>(user, async (id) =>
-      this.userModel
-        .findOne(
-          { _id: id },
-          {
-            _id: 1,
-            merged_into_user_id: 1,
-            disabled: 1,
-            anonymized_at: 1,
-            sessions_revoked_at: 1,
-            verified_phone_e164: 1,
-            id_firebase: 1,
-            id_password: 1,
-            id_google: 1,
-            id_facebook: 1,
-            provider: 1,
-            retired_password_uids: 1,
-          },
-        )
-        .lean(),
-    );
+    const { account: kept } =
+      await followMergedAccount<MemberMergedLoginHopRow>(user, (id) =>
+        this.accounts.readMergedLoginHop(id),
+      );
     if (
       forwardedLoginRefusal(kept, {
         uid: decoded.uid,
@@ -385,37 +346,19 @@ export class FirebaseAuthGuard implements CanActivate {
       const linkedSocialField = firebaseSocialIdentityField(
         decoded.firebase?.sign_in_provider,
       );
-      const linkedSocialFallback = linkedSocialField
-        ? [{ [linkedSocialField]: decoded.uid }]
-        : [];
-      const projection = {
-        _id: 1,
-        id_firebase: 1,
-        id_google: 1,
-        id_facebook: 1,
-        id_password: 1,
-        retired_password_uids: 1,
-        disabled: 1,
-        sessions_revoked_at: 1,
-        verified_phone_e164: 1,
-        provider: 1,
-        merged_into_user_id: 1,
-      };
       // #4336 review round 3 (R3-1): the token's own uid first (its main or
       // linked login). The verified-email fallback is asked only when no row
       // holds the uid, so one `$or` can never answer an email row while
       // another row holds the token's own login.
-      let user = await this.userModel
-        .findOne(
-          { $or: [{ id_firebase: decoded.uid }, ...linkedSocialFallback] },
-          projection,
-        )
-        .lean();
+      let user = await this.accounts.findLoginByUid(
+        decoded.uid,
+        linkedSocialField,
+      );
       let foundByEmail = false;
       if (!user && emailFallback.length > 0) {
-        user = await this.userModel
-          .findOne(emailFallback[0], projection)
-          .lean();
+        user = await this.accounts.findLoginByVerifiedEmail(
+          emailFallback[0].email,
+        );
         foundByEmail = Boolean(user);
       }
 

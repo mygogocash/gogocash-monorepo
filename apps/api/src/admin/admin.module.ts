@@ -393,9 +393,12 @@ import { UserModule } from 'src/user/user.module';
 import { RatingModule } from 'src/rating/rating.module';
 import { MediaModule } from 'src/media/media.module';
 import { JobService } from 'src/withdraw/cronjob/job.service';
+import { WITHDRAW_CRONJOB_PORT_PROVIDER } from 'src/withdraw/cronjob/withdraw-cronjob.mongo.adapter';
 import { PointModule } from 'src/point/point.module';
 import { MarketAvailabilityModule } from 'src/market-availability/market-availability.module';
 import { WithdrawService } from 'src/withdraw/withdraw.service';
+import { MongoWithdrawReadAdapter } from 'src/withdraw/withdraw-read.mongo.adapter';
+import { WithdrawReadPort } from 'src/withdraw/withdraw-read.port';
 import { AnalyticsModule } from 'src/analytics/analytics.module';
 import { CategoryIntegrityModule } from 'src/policy/category-integrity.module';
 import { NotificationModule } from 'src/notification/notification.module';
@@ -872,7 +875,11 @@ import {
     StuckReservationAutoClearCron,
     JwtService,
     JobService,
+    // #6405 Part 18: JobService's Conversion and MissionOrder reads.
+    WITHDRAW_CRONJOB_PORT_PROVIDER,
     WithdrawService,
+    // #6405 Part 25a: WithdrawService's balance gate reads through it.
+    { provide: WithdrawReadPort, useClass: MongoWithdrawReadAdapter },
     RateLimitGuard,
     AuthAdminGuard,
     RolesGuard,

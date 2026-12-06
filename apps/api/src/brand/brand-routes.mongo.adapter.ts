@@ -2,6 +2,12 @@ import { Injectable, type Provider } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { Model, Types } from 'mongoose';
 
+import {
+  type InvolveDuplicateRead,
+  type InvolveRow,
+  involveDuplicateFilter,
+  rowsSplitFromDuplicateOf,
+} from 'src/admin/brand-grouping/involve-duplicate';
 import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 
@@ -12,9 +18,18 @@ import {
   type BrandRouteSettings,
   BrandRoutesPort,
   type EnabledRouteCountryRow,
+  type ImpactLinkRef,
   type LiveProgramCountriesRow,
+  type NewProgramRow,
+  type ProgramClaim,
   type ProgramCountriesMirror,
+  type ProgramGoLiveRow,
+  type ProgramMemberRatesRow,
+  type ProgramOfBrandRef,
+  type ProgramRestore,
   type StoredBrandRouteRow,
+  type LiveBrandRow,
+  type StoredProgramRow,
 } from './brand-routes.port';
 import { BrandRoute } from './schemas/brand-route.schema';
 import { Brand } from './schemas/brand.schema';
@@ -33,13 +48,27 @@ function plainRoute(document: unknown): StoredBrandRouteRow {
   ) as StoredBrandRouteRow;
 }
 
+/**
+ * A written offer as a plain row: its `toObject()` (#6464 Part 10). A row
+ * that is plain already (a unit spec's model stand-in) passes unchanged.
+ * `BrandService` turned the document into this same object before it
+ * answered (`projectIntegrationMutationResponse`), so the attach answers the
+ * same body.
+ */
+function plainRow<T>(document: unknown): T {
+  const candidate = document as { toObject?: () => unknown };
+  return (
+    typeof candidate.toObject === 'function' ? candidate.toObject() : document
+  ) as T;
+}
+
 /** The session option the service spread before the move: none without a run. */
 function sessionOption(tx: TransactionToken | null) {
   return tx ? { session: mongoSessionOf(tx) } : {};
 }
 
 /**
- * `BrandRoutesPort` on MongoDB (#6464 Parts 8 and 9). Each method sends the
+ * `BrandRoutesPort` on MongoDB (#6464 Parts 8 to 11). Each method sends the
  * Mongoose call `BrandService` made before the move, and nothing else:
  *
  * - the integration check of `upsertRoute` is `offerModel.findOne({ _id,
@@ -75,10 +104,54 @@ function sessionOption(tx: TransactionToken | null) {
  *   session? })`, awaited without `.exec()`, whose answer the service never
  *   read.
  *
+ * #6464 Part 10 adds the attach's calls, each as `attachIntegrationInSession`
+ * and the Involve helpers of `involve-duplicate.ts` sent it:
+ *
+ * - the live brand is `brandModel.findOne({ _id, disabled: false })
+ *   [.session(session)].lean()`;
+ * - the manual program is `offerModel.create([program], { session? })`,
+ *   answered as its `toObject()`;
+ * - the managed candidate is `offerModel.findOne({ _id, source })
+ *   [.session(session)].lean()`;
+ * - the claim is `offerModel.findOneAndUpdate({ _id, source, sync_mode:
+ *   { $ne: 'manual' }, partner_availability: { $ne: 'unavailable' }, $or:
+ *   [{ brand_id: { $exists: false } }, { brand_id: null }, { brand_id }],
+ *   cashback_allowed?: null }, { $set }, { returnDocument: 'after',
+ *   runValidators: true, session? })`, awaited without `.exec()` and
+ *   answered as its `toObject()`;
+ * - the put-back is `offerModel.updateOne({ _id, brand_id, status:
+ *   'approved', disabled: false, updatedAt }, { $set?, $unset? })`, with no
+ *   options (it runs only without a transaction);
+ * - the Involve duplicate read is `offerModel.find(filter)
+ *   .select('offer_id brand_id').lean().exec()`, and the hold
+ *   `offerModel.find(filter).select('_id').session(session ?? null).lean()
+ *   .exec()`, then `offerModel.updateOne({ _id, brand_id: { $in: [null,
+ *   brandId] } }, { $set: { updatedAt } }, { session } or undefined)` for
+ *   each duplicate. `involve-duplicate.ts` keeps the filter
+ *   (`involveDuplicateFilter`) and the decision (`rowsSplitFromDuplicateOf`).
+ *
+ * #6464 Part 11 adds the Attach helpers' reads, each as the service sent it:
+ *
+ * - the go-live state is `offerModel.findOne({ _id, brand_id }).select('status
+ *   disabled cashback_allowed commission_store product_type
+ *   partner_availability source tracking_link').lean()`, outside any run;
+ * - the member rates are `offerModel.findOne({ _id, brand_id, source? })
+ *   .select('source offer_id commission_store commissions product_type
+ *   upsize_special_commission upsize_product_types').lean()`, outside any
+ *   run;
+ * - the Impact program a pasted link already has is `offerModel.findOne({
+ *   brand_id, source: 'impact', $or: [{ tracking_link }, {
+ *   provider_external_id }, { offer_id }] })[.session(session)]`, awaited
+ *   hydrated (not lean) and answered as its `toObject()`, which is what the
+ *   service projected before (`projectIntegrationMutationResponse`), schema
+ *   defaults included. The new Impact program is stored through
+ *   `createProgram`.
+ *
  * `session` is in the options (or `.session()` is chained) only when a
  * token is given, as the service spread `...(session ? { session } : {})`
- * and chained `if (session) query = query.session(session)`. A store error
- * is not caught.
+ * and chained `if (session) query = query.session(session)`; the hold's
+ * read chains `.session(null)` without one, as the helper did. A store
+ * error is not caught.
  */
 @Injectable()
 export class MongoBrandRoutesAdapter extends BrandRoutesPort {
@@ -226,6 +299,170 @@ export class MongoBrandRoutesAdapter extends BrandRoutesPort {
       },
       { returnDocument: 'after', ...sessionOption(tx) },
     );
+  }
+
+  async findLiveBrand(
+    brandId: Types.ObjectId,
+    tx: TransactionToken | null,
+  ): Promise<LiveBrandRow | null> {
+    let brandQuery = this.brandModel.findOne({ _id: brandId, disabled: false });
+    if (tx) brandQuery = brandQuery.session(mongoSessionOf(tx));
+    return (await brandQuery.lean()) as LiveBrandRow | null;
+  }
+
+  async createProgram(
+    program: NewProgramRow,
+    tx: TransactionToken | null,
+  ): Promise<StoredProgramRow> {
+    const created = await this.offerModel.create([program], sessionOption(tx));
+    return plainRow<StoredProgramRow>(created[0]);
+  }
+
+  async findProgramOfSource(
+    programId: Types.ObjectId,
+    source: Offer['source'],
+    tx: TransactionToken | null,
+  ): Promise<StoredProgramRow | null> {
+    let candidateQuery = this.offerModel.findOne({ _id: programId, source });
+    if (tx) candidateQuery = candidateQuery.session(mongoSessionOf(tx));
+    return (await candidateQuery.lean()) as StoredProgramRow | null;
+  }
+
+  async claimProgram(
+    claim: ProgramClaim,
+    set: Record<string, unknown>,
+    tx: TransactionToken | null,
+  ): Promise<StoredProgramRow | null> {
+    const updated = await this.offerModel.findOneAndUpdate(
+      {
+        _id: claim.programId,
+        source: claim.source,
+        sync_mode: { $ne: 'manual' },
+        partner_availability: { $ne: 'unavailable' },
+        $or: [
+          { brand_id: { $exists: false } },
+          { brand_id: null },
+          { brand_id: claim.brandId },
+        ],
+        ...(claim.onlyWithoutCashbackAnswer ? { cashback_allowed: null } : {}),
+      },
+      { $set: set },
+      {
+        returnDocument: 'after',
+        runValidators: true,
+        ...sessionOption(tx),
+      },
+    );
+    return updated ? plainRow<StoredProgramRow>(updated) : null;
+  }
+
+  async restoreClaimedProgram(
+    programId: Types.ObjectId,
+    brandId: Types.ObjectId,
+    claimedUpdatedAt: unknown,
+    restore: ProgramRestore,
+  ): Promise<boolean> {
+    const $unset: Record<string, 1> = {};
+    for (const field of restore.unset) $unset[field] = 1;
+    const back = await this.offerModel.updateOne(
+      {
+        _id: programId,
+        brand_id: brandId,
+        status: 'approved',
+        disabled: false,
+        updatedAt: claimedUpdatedAt,
+      } as never,
+      {
+        ...(Object.keys(restore.set).length ? { $set: restore.set } : {}),
+        ...(Object.keys($unset).length ? { $unset } : {}),
+      },
+    );
+    return back.matchedCount === 1;
+  }
+
+  async programsSplitFromInvolveDuplicate(
+    rows: readonly InvolveRow[],
+    brandId: Types.ObjectId,
+  ): Promise<Set<string>> {
+    const filter = involveDuplicateFilter(rows);
+    if (!filter) return new Set();
+    const duplicates = (await this.offerModel
+      .find(filter as never)
+      .select('offer_id brand_id')
+      .lean()
+      .exec()) as unknown as InvolveDuplicateRead[];
+    return rowsSplitFromDuplicateOf(rows, duplicates, brandId);
+  }
+
+  async holdInvolveDuplicates(
+    rows: readonly InvolveRow[],
+    brandId: Types.ObjectId,
+    tx: TransactionToken | null,
+  ): Promise<boolean> {
+    const filter = involveDuplicateFilter(rows);
+    if (!filter) return true;
+    const session = tx ? mongoSessionOf(tx) : null;
+    const duplicates = (await this.offerModel
+      .find(filter as never)
+      .select('_id')
+      .session(session)
+      .lean()
+      .exec()) as unknown as Array<{ _id: Types.ObjectId }>;
+    for (const duplicate of duplicates) {
+      const res = await this.offerModel.updateOne(
+        { _id: duplicate._id, brand_id: { $in: [null, brandId] } } as never,
+        { $set: { updatedAt: new Date() } },
+        session ? { session } : undefined,
+      );
+      if (res.matchedCount !== 1) return false;
+    }
+    return true;
+  }
+
+  async findProgramGoLiveState(
+    brandId: Types.ObjectId,
+    programId: Types.ObjectId,
+  ): Promise<ProgramGoLiveRow | null> {
+    return (await this.offerModel
+      .findOne({ _id: programId, brand_id: brandId })
+      .select(
+        'status disabled cashback_allowed commission_store product_type partner_availability source tracking_link',
+      )
+      .lean()) as ProgramGoLiveRow | null;
+  }
+
+  async findProgramMemberRates(
+    ref: ProgramOfBrandRef,
+  ): Promise<ProgramMemberRatesRow | null> {
+    return (await this.offerModel
+      .findOne({
+        _id: ref.programId,
+        brand_id: ref.brandId,
+        ...(ref.source !== undefined ? { source: ref.source } : {}),
+      })
+      .select(
+        'source offer_id commission_store commissions product_type upsize_special_commission upsize_product_types',
+      )
+      .lean()) as ProgramMemberRatesRow | null;
+  }
+
+  async findImpactProgramForLink(
+    brandId: Types.ObjectId,
+    link: ImpactLinkRef,
+    tx: TransactionToken | null,
+  ): Promise<StoredProgramRow | null> {
+    let existingQuery = this.offerModel.findOne({
+      brand_id: brandId,
+      source: 'impact',
+      $or: [
+        { tracking_link: link.trackingLink },
+        { provider_external_id: String(link.campaignId) },
+        { offer_id: link.campaignId },
+      ],
+    });
+    if (tx) existingQuery = existingQuery.session(mongoSessionOf(tx));
+    const existing = await existingQuery;
+    return existing ? plainRow<StoredProgramRow>(existing) : null;
   }
 }
 
