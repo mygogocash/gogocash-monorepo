@@ -232,6 +232,9 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // through the same port. Its adapter injects Brand beside Offer.
   'affiliate/backup-partner.ts',
   'affiliate/programme-auto-live.service.ts',
+  // #6398 Part 8, PR B: the multi-link rate refresh goes through the same
+  // port. Its adapter injects FeeRate (optional) for the Manual fee flag.
+  'affiliate/multi-link-rate-refresh.service.ts',
   // #6397 Part 5, the last Part of the catalogue modules for sponsor. Every
   // sponsor service reads through a port, and the models are injected only
   // inside the sponsor adapters, so no named exception is needed.
