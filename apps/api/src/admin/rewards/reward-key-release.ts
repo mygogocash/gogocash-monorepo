@@ -159,8 +159,10 @@ export async function recordRewardKeyRefusal(
     return;
   }
   try {
-    // A racing refusal of the same key recorded it first: that one stands,
-    // and the port answers 'kept'.
+    // A key that already has a record (a racing refusal's included) keeps it,
+    // and the port answers 'kept'. As main, an index build that meets
+    // duplicate keys already stored also answers 'kept', with nothing
+    // recorded and nothing logged (#7845 L2).
     await new MongoRewardKeyReleaseAdapter(undefined, model).recordRefusal({
       key,
       userId: user,

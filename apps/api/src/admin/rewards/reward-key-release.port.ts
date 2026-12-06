@@ -55,8 +55,10 @@ export abstract class RewardKeyReleasePort {
    * The record is stamped with the time it is written, and the store's
    * unique key on the refusals is in place before the first record is
    * written. `'recorded'` when this call stored the record; `'kept'` when the
-   * key already had one, a racing refusal of the same key included, which
-   * changes nothing. Rejects on any other store failure.
+   * key already had one (a racing refusal's included), which changes nothing.
+   * The MongoDB adapter, as main, also answers `'kept'`, with nothing
+   * recorded, when the unique key cannot be built over duplicate keys already
+   * stored (#7845 L2). Rejects on any other store failure.
    */
   abstract recordRefusal(
     refusal: RewardKeyRefusalRecord,

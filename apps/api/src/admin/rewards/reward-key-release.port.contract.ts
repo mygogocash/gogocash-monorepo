@@ -141,9 +141,18 @@ export function describeRewardKeyReleasePortContract(
       it('records a refused key with its member as an id, the admin, the code, the source and the time it was written', async () => {
         const before = Date.now();
 
-        const answer = await h
-          .port()
-          .recordRefusal(refusal({ userId: MEMBER.toUpperCase() }));
+        // Every field differs from its `refusal()` default, so an adapter that
+        // stores a constant in place of any of them fails here (#7845 M1).
+        const answer = await h.port().recordRefusal(
+          refusal({
+            key: 'admin-reward:frozen-9',
+            userId: OTHER_MEMBER.toUpperCase(),
+            actorId: 'admin-26',
+            actorLabel: 'Admin Z',
+            code: 'wallet_frozen',
+            source: 'list',
+          }),
+        );
 
         const after = Date.now();
         const stored = await h.storedRefusals();
@@ -151,12 +160,12 @@ export function describeRewardKeyReleasePortContract(
         expect(stored).toHaveLength(1);
         const { createdAt, ...fields } = recordFields(stored[0]);
         expect(fields).toEqual({
-          idempotency_key: 'admin-reward:closed-1',
-          user_id: new Types.ObjectId(MEMBER),
-          actor_id: 'admin-7',
-          actor_label: 'Admin A',
-          code: 'account_closed',
-          source: 'single',
+          idempotency_key: 'admin-reward:frozen-9',
+          user_id: new Types.ObjectId(OTHER_MEMBER),
+          actor_id: 'admin-26',
+          actor_label: 'Admin Z',
+          code: 'wallet_frozen',
+          source: 'list',
         });
         expect(createdAt).toBeInstanceOf(Date);
         expect((createdAt as Date).getTime()).toBeGreaterThanOrEqual(before);
@@ -218,24 +227,52 @@ export function describeRewardKeyReleasePortContract(
       });
 
       it('two workers refusing one key at once leave one record, and both resolve (two-worker race)', async () => {
-        const answers = await Promise.all([
-          h.port().recordRefusal(refusal({ actorId: 'admin-1' })),
-          h
-            .port()
-            .recordRefusal(
-              refusal({ userId: OTHER_MEMBER, actorId: 'admin-2' }),
-            ),
+        // Warm the store first: on a cold connection pool the driver runs the
+        // first concurrent pair one after the other, so nothing races (#7845
+        // L1). Two reads at once, one on each store, open a second connection.
+        await Promise.all([
+          h.storedRefusals(),
+          h.inTransaction((session) =>
+            h.port().isReleased('admin-reward:warm-up', session),
+          ),
         ]);
 
-        expect([...answers].sort()).toEqual(['kept', 'recorded']);
+        const rounds = 10;
+        const winners: Row[] = [];
+        for (let round = 0; round < rounds; round += 1) {
+          const key = `admin-reward:race-${round}`;
+          const answers = await Promise.all([
+            h.port().recordRefusal(refusal({ key, actorId: 'admin-1' })),
+            h
+              .port()
+              .recordRefusal(
+                refusal({ key, userId: OTHER_MEMBER, actorId: 'admin-2' }),
+              ),
+          ]);
+
+          expect([...answers].sort()).toEqual(['kept', 'recorded']);
+          const winner = answers[0] === 'recorded' ? 0 : 1;
+          winners.push({
+            idempotency_key: key,
+            user_id: new Types.ObjectId([MEMBER, OTHER_MEMBER][winner]),
+            actor_id: ['admin-1', 'admin-2'][winner],
+          });
+        }
+
         const stored = await h.storedRefusals();
-        expect(stored).toHaveLength(1);
-        const winner = answers[0] === 'recorded' ? 0 : 1;
-        expect(stored[0]).toMatchObject({
-          idempotency_key: 'admin-reward:closed-1',
-          user_id: new Types.ObjectId([MEMBER, OTHER_MEMBER][winner]),
-          actor_id: ['admin-1', 'admin-2'][winner],
-        });
+        expect(stored).toHaveLength(rounds);
+        const byKey = (row: Row) => String(row.idempotency_key);
+        expect(
+          [...stored]
+            .sort((a, b) => byKey(a).localeCompare(byKey(b)))
+            .map(({ idempotency_key, user_id, actor_id }) => ({
+              idempotency_key,
+              user_id,
+              actor_id,
+            })),
+        ).toEqual(
+          [...winners].sort((a, b) => byKey(a).localeCompare(byKey(b))),
+        );
       });
 
       it('builds the unique key of the refusals before the first record is written', async () => {
@@ -356,13 +393,17 @@ export function describeRewardKeyReleasePortContract(
       const actor = { id: 'admin-7', label: 'Admin A', role: 'superadmin' };
 
       it('recordRewardKeyRefusal records a final refusal once through the port', async () => {
+        // The code, the admin and the source differ from `refusal()`'s
+        // defaults, so a helper that hands the port a constant fails here
+        // (#7845 M1).
         const input = {
-          code: 'account_closed' as const,
+          code: 'wallet_frozen' as const,
           key: '  admin-reward:closed-1 ',
           user: MEMBER,
-          actor,
+          actor: { id: 'admin-26', label: 'Admin Z', role: 'superadmin' },
           source: 'list' as const,
         };
+        const before = Date.now();
 
         await recordRewardKeyRefusal(h.models().refusals, input);
         await recordRewardKeyRefusal(h.models().refusals, {
@@ -370,13 +411,21 @@ export function describeRewardKeyReleasePortContract(
           user: OTHER_MEMBER,
         });
 
+        const after = Date.now();
         const stored = await h.storedRefusals();
         expect(stored).toHaveLength(1);
-        expect(stored[0]).toMatchObject({
+        const { createdAt, ...fields } = recordFields(stored[0]);
+        expect(fields).toEqual({
           idempotency_key: 'admin-reward:closed-1',
           user_id: new Types.ObjectId(MEMBER),
+          actor_id: 'admin-26',
+          actor_label: 'Admin Z',
+          code: 'wallet_frozen',
           source: 'list',
         });
+        expect(createdAt).toBeInstanceOf(Date);
+        expect((createdAt as Date).getTime()).toBeGreaterThanOrEqual(before);
+        expect((createdAt as Date).getTime()).toBeLessThanOrEqual(after);
       });
 
       it('recordRewardKeyRefusal resolves and records nothing when the store fails', async () => {

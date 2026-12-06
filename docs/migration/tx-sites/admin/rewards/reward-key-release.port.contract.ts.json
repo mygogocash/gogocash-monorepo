@@ -24,9 +24,7 @@
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "expect",
-        "h.port().isReleased",
-        "h.storeRelease"
+        "h.port().isReleased"
       ],
       "unresolved": true
     },
@@ -39,7 +37,9 @@
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "h.port().isReleased"
+        "expect",
+        "h.port().isReleased",
+        "h.storeRelease"
       ],
       "unresolved": true
     },
@@ -52,7 +52,7 @@
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "h.brokenPort().isReleased"
+        "h.port().isReleased"
       ],
       "unresolved": true
     },
@@ -65,7 +65,7 @@
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "h.port().findRefusalHolder"
+        "h.brokenPort().isReleased"
       ],
       "unresolved": true
     },
@@ -91,8 +91,7 @@
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "h.port().findRefusalHolder",
-        "h.storeRefusal"
+        "h.port().findRefusalHolder"
       ],
       "unresolved": true
     },
@@ -105,7 +104,8 @@
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "h.brokenPort().findRefusalHolder"
+        "h.port().findRefusalHolder",
+        "h.storeRefusal"
       ],
       "unresolved": true
     },
@@ -118,8 +118,7 @@
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "assertRewardKeyOpen",
-        "h.storeRefusal"
+        "h.brokenPort().findRefusalHolder"
       ],
       "unresolved": true
     },
@@ -133,7 +132,7 @@
       "collections": [],
       "sessionPassedTo": [
         "assertRewardKeyOpen",
-        "h.storeRelease"
+        "h.storeRefusal"
       ],
       "unresolved": true
     },
@@ -143,19 +142,6 @@
       "enclosing": "describeRewardKeyReleasePortContract",
       "via": "(session work) h.inTransaction",
       "ordinal": 11,
-      "models": [],
-      "collections": [],
-      "sessionPassedTo": [
-        "h.port().isReleased"
-      ],
-      "unresolved": true
-    },
-    {
-      "kind": "wrapper-caller",
-      "file": "admin/rewards/reward-key-release.port.contract.ts",
-      "enclosing": "describeRewardKeyReleasePortContract",
-      "via": "(session work) h.inTransaction",
-      "ordinal": 12,
       "models": [],
       "collections": [],
       "sessionPassedTo": [
@@ -169,7 +155,7 @@
       "file": "admin/rewards/reward-key-release.port.contract.ts",
       "enclosing": "describeRewardKeyReleasePortContract",
       "via": "(session work) h.inTransaction",
-      "ordinal": 13,
+      "ordinal": 12,
       "models": [],
       "collections": [],
       "sessionPassedTo": [
@@ -182,7 +168,34 @@
       "file": "admin/rewards/reward-key-release.port.contract.ts",
       "enclosing": "describeRewardKeyReleasePortContract",
       "via": "(session work) h.inTransaction",
+      "ordinal": 13,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "assertRewardKeyOpen",
+        "h.storeRelease"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/rewards/reward-key-release.port.contract.ts",
+      "enclosing": "describeRewardKeyReleasePortContract",
+      "via": "(session work) h.inTransaction",
       "ordinal": 14,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "h.port().isReleased"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/rewards/reward-key-release.port.contract.ts",
+      "enclosing": "describeRewardKeyReleasePortContract",
+      "via": "(session work) h.inTransaction",
+      "ordinal": 15,
       "models": [],
       "collections": [],
       "sessionPassedTo": [

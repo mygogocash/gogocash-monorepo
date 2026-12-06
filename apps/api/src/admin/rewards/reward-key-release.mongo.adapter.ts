@@ -39,8 +39,12 @@ export class MongoRewardKeyReleaseAdapter extends RewardKeyReleasePort {
     refusal: RewardKeyRefusalRecord,
   ): Promise<'recorded' | 'kept'> {
     const model: Model<RewardKeyRefusal> = this.refusals();
-    // As main: the index build and the upsert share one catch, so a duplicate
-    // from either is the record a racing refusal of the same key wrote first.
+    // As main: the index build and the upsert share one catch. A racing
+    // refusal of the same key does not reach it: the server (MongoDB 4.2 and
+    // later) retries an upsert on the unique key, so the loser answers 'kept'
+    // through `upsertedCount`. Its one trigger is an index build that meets
+    // duplicate keys already stored, which answers 'kept' with nothing
+    // recorded and nothing logged (#7845 L2; Stage 1 keeps main's behaviour).
     try {
       await ensureRewardKeyIndexes(model);
       const result = await model
