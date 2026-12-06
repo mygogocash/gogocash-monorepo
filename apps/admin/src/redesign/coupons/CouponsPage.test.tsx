@@ -108,7 +108,11 @@ import {
   FIXTURE_STARTS_LATER,
 } from "./couponFixtures";
 
-import { address, startAt } from "@/redesign/testing/addressHistory";
+import {
+  address,
+  lagAddress,
+  startAt,
+} from "@/redesign/testing/addressHistory";
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import {
   chooseShow,
@@ -116,8 +120,7 @@ import {
   pagerRange,
 } from "@/redesign/testing/pagerControls";
 
-function renderPage() {
-  const client = makeTestQueryClient();
+function renderPage(client = makeTestQueryClient()) {
   return render(
     <QueryClientProvider client={client}>
       <CouponsPage />
@@ -553,6 +556,76 @@ describe("CouponsPage keeps its list view in the address (#5707 S13)", () => {
     expect(address()).not.toMatch(/SAVE10|Shopee/i);
   });
 
+  it("a brand change shows page 1 while the address catches up", async () => {
+    const coupons = sixty().data;
+    const otherBrand = {
+      _id: "o-lazada",
+      offer_name: "Lazada TH",
+      offer_name_display: "Lazada TH",
+    };
+    api.listCoupons.mockResolvedValue(
+      couponListResponse(
+        coupons.map((coupon, index) =>
+          index < 30 ? coupon : { ...coupon, offer_id: otherBrand },
+        ),
+      ),
+    );
+    startAt("/coupon?page=3");
+    renderPage();
+    await screen.findByText("Coupon 50");
+    expect(pagerRange(pagerNav())).toBe("Showing 51 to 60 of 60 results");
+
+    lagAddress();
+    fireEvent.change(screen.getByLabelText("Brand"), {
+      target: { value: "Shopee TH" },
+    });
+    expect(pagerRange(pagerNav())).toBe("Showing 1 to 25 of 30 results");
+    expect(screen.getByText("Coupon 00")).toBeVisible();
+    expect(screen.queryByText("Coupon 25")).toBeNull();
+
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(address()).toBe("/coupon");
+    expect(pagerRange(pagerNav())).toBe("Showing 1 to 25 of 30 results");
+    expect(screen.getByText("Coupon 00")).toBeVisible();
+  });
+
+  it("a cached search shows page 1 while the address catches up", async () => {
+    const allCoupons = couponListResponse(
+      sixty().data.map((coupon, index) =>
+        index >= 20 && index < 50
+          ? { ...coupon, name: `Festival ${coupon.name}` }
+          : coupon,
+      ),
+    );
+    api.listCoupons.mockImplementation(async ({ search }) =>
+      couponListResponse(
+        allCoupons.data.filter((coupon) => coupon.name?.includes(search)),
+      ),
+    );
+    renderPage();
+    await screen.findByText("Coupon 00");
+    const search = screen.getByRole("searchbox", { name: "Search coupons" });
+    fireEvent.change(search, { target: { value: "Festival" } });
+    await screen.findByText("Festival Coupon 35");
+    expect(screen.queryByText("Coupon 00")).toBeNull();
+    fireEvent.change(search, { target: { value: "" } });
+    await screen.findByText("Coupon 00");
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(address()).toBe("/coupon?page=3");
+    expect(screen.getByText("Coupon 50")).toBeVisible();
+
+    lagAddress();
+    fireEvent.change(search, { target: { value: "Festival" } });
+    expect(pagerRange(pagerNav())).toBe("Showing 1 to 25 of 30 results");
+    expect(screen.getByText("Festival Coupon 20")).toBeVisible();
+    expect(screen.queryByText("Festival Coupon 45")).toBeNull();
+
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(address()).toBe("/coupon");
+    expect(pagerRange(pagerNav())).toBe("Showing 1 to 25 of 30 results");
+  });
+
   it("Clear filters drops the frame and the page, and keeps other keys", async () => {
     api.listCoupons.mockResolvedValue(
       couponListResponse([FIXTURE_LIVE, FIXTURE_STARTS_LATER]),
@@ -598,6 +671,50 @@ describe("CouponsPage keeps its list view in the address (#5707 S13)", () => {
     expect(screen.queryByRole("dialog", { name: "Save ten" })).toBeNull();
   });
 
+  it("Close returns focus to View after a tap that did not focus it", async () => {
+    renderPage();
+    const view = await screen.findByRole("button", { name: "View Save ten" });
+    lagAddress();
+    // A Safari tap leaves focus where it was. Next applies the history push
+    // after the kit has forgotten which control was pressed.
+    fireEvent.click(view);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    const panel = screen.getByRole("dialog", { name: "Save ten" });
+    fireEvent.click(
+      within(panel).getByRole("button", { name: "Close coupon" }),
+    );
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(view).toHaveFocus();
+    await waitFor(() => expect(address()).toBe("/coupon"));
+
+    await act(async () => window.history.forward());
+    await screen.findByRole("dialog", { name: "Save ten" });
+    expect(address()).toBe("/coupon?open=c-live");
+    await act(async () => window.history.back());
+    await waitFor(() => expect(view).toHaveFocus());
+    expect(address()).toBe("/coupon");
+  });
+
+  it("closing a deep-linked coupon outside the frame focuses search", async () => {
+    startAt("/coupon?frame=ended&open=c-live");
+    renderPage();
+    const panel = await screen.findByRole("dialog", { name: "Save ten" });
+    expect(screen.queryByRole("button", { name: "View Save ten" })).toBeNull();
+    const search = screen.getByRole("searchbox", { name: "Search coupons" });
+    fireEvent.keyDown(
+      within(panel).getByRole("button", { name: "Close coupon" }),
+      {
+        key: "Escape",
+      },
+    );
+
+    expect(address()).toBe("/coupon?frame=ended");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(search).toHaveFocus();
+  });
+
   it("a deep link opens the coupon from the rows on screen", async () => {
     startAt("/coupon?open=c-ended");
     renderPage();
@@ -607,6 +724,44 @@ describe("CouponsPage keeps its list view in the address (#5707 S13)", () => {
       expect(api.loadCouponNumbers).toHaveBeenCalledWith(FIXTURE_ENDED._id);
     });
     expect(address()).toBe("/coupon?open=c-ended");
+  });
+
+  it("a revisit keeps the linked page and coupon until the fresh list answers", async () => {
+    const cachedCoupons = sixty().data.slice(0, 25);
+    api.listCoupons.mockResolvedValue(couponListResponse(cachedCoupons));
+    const client = makeTestQueryClient();
+    const firstVisit = renderPage(client);
+    await screen.findByRole("button", { name: "View Coupon 00" });
+    firstVisit.unmount();
+
+    const href = "/coupon?page=2&open=c-new-on-revisit";
+    const freshResponse = couponListResponse([
+      ...cachedCoupons,
+      {
+        ...FIXTURE_LIVE,
+        _id: "c-new-on-revisit",
+        name: "Fresh offer",
+        code: "FRESH26",
+      },
+    ]);
+    const freshList = Promise.withResolvers<typeof freshResponse>();
+    api.listCoupons.mockReturnValue(freshList.promise);
+    try {
+      startAt(href);
+      renderPage(client);
+      expect(new URLSearchParams(window.location.search).get("open")).toBe(
+        "c-new-on-revisit",
+      );
+      expect(address()).toBe(href);
+      expect(screen.queryByRole("dialog")).toBeNull();
+    } finally {
+      freshList.resolve(freshResponse);
+    }
+    await waitFor(() =>
+      expect(pagerRange(pagerNav())).toBe("Showing 26 to 26 of 26 results"),
+    );
+    expect(screen.getByRole("dialog", { name: "Fresh offer" })).toBeVisible();
+    expect(address()).toBe(href);
   });
 
   it("drops an open id that is not in the rows, and a malformed one", async () => {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { usePermissions } from "@/hooks/usePermissions";
 import { COUPON_FORM_DEFAULTS, couponDataToForm } from "@/lib/couponForm";
@@ -73,9 +73,18 @@ export default function CouponsPage() {
   const { replace, openRecord, closeRecord, dropRecord } = address;
   const frame = parseCouponsFrame(address.params);
   const pageSize = parseCouponsPageSize(address.params);
-  const page = address.page;
   const [search, setSearch] = useState("");
   const [brand, setBrand] = useState("");
+  // Local filters render before the address applies their page reset.
+  // Ignore the old page until the address catches up.
+  const filterKey = `${search}\0${brand}`;
+  const [pageFilter, setPageFilter] = useState(filterKey);
+  const [seenPage, setSeenPage] = useState(address.page);
+  if (address.page !== seenPage) {
+    setSeenPage(address.page);
+    setPageFilter(filterKey);
+  }
+  const page = pageFilter === filterKey ? address.page : 1;
   const [editor, setEditor] = useState<EditorMode | null>(null);
   const [form, setForm] = useState<CouponRequestForm>(COUPON_FORM_DEFAULTS);
   const [deleteId, setDeleteId] = useState<string | null>(null);
@@ -87,7 +96,11 @@ export default function CouponsPage() {
     queryKey: ["coupons", "list", search],
     queryFn: () => listCoupons({ search, page: 1, limit: 100 }),
     retry: false,
+    staleTime: 0,
+    refetchOnMount: "always",
   });
+  // Only a successful read from this visit can correct the address.
+  const listLanded = listQ.isSuccess && listQ.isFetchedAfterMount;
 
   const coupons = listQ.data?.data ?? [];
   const frameCounts = useMemo(() => countCouponFrames(coupons), [coupons]);
@@ -122,7 +135,7 @@ export default function CouponsPage() {
 
   // A deep link or Back to a page the list no longer fills shows the last
   // page, and the address says so.
-  const pastEnd = listQ.isSuccess && page !== pageSafe;
+  const pastEnd = listLanded && page !== pageSafe;
   useEffect(() => {
     if (pastEnd) replace(couponsPagePatch(pageSafe));
   }, [pastEnd, pageSafe, replace]);
@@ -131,6 +144,22 @@ export default function CouponsPage() {
   // the one last listed, so a new search that no longer lists it cannot
   // close the panel under the admin.
   const openId = address.openId;
+  const pageRef = useRef<HTMLDivElement>(null);
+  const viewButtons = useRef(new Map<string, HTMLButtonElement>());
+  const lastOpened = useRef<string | null>(null);
+  useEffect(() => {
+    if (openId !== null) lastOpened.current = openId;
+  }, [openId]);
+
+  // An address-driven open can leave DetailPanel without an opener.
+  function returnFocus(): HTMLElement | null {
+    const id = lastOpened.current;
+    const view = id === null ? null : viewButtons.current.get(id);
+    return (
+      view ?? pageRef.current?.querySelector('input[type="search"]') ?? null
+    );
+  }
+
   const listed = openId === null ? null : couponById(openId);
   const [heldCoupon, setHeldCoupon] = useState<CouponData | null>(null);
   const [seenOpenId, setSeenOpenId] = useState(openId);
@@ -143,7 +172,7 @@ export default function CouponsPage() {
     listed ??
     (heldCoupon !== null && heldCoupon._id === openId ? heldCoupon : null);
   const missingOpen =
-    listQ.isSuccess && openId !== null && viewCoupon === null ? openId : null;
+    listLanded && openId !== null && viewCoupon === null ? openId : null;
   useEffect(() => {
     if (missingOpen !== null) dropRecord(missingOpen);
   }, [missingOpen, dropRecord]);
@@ -322,6 +351,10 @@ export default function CouponsPage() {
                 variant="text"
                 size="sm"
                 aria-label={`View ${row.name}`}
+                ref={(node) => {
+                  if (node) viewButtons.current.set(row.id, node);
+                  else viewButtons.current.delete(row.id);
+                }}
                 onClick={() => openView(coupon)}
               >
                 View
@@ -360,7 +393,10 @@ export default function CouponsPage() {
   );
 
   return (
-    <div className="relative flex min-h-[calc(100dvh-10rem)] flex-col gap-5">
+    <div
+      ref={pageRef}
+      className="relative flex min-h-[calc(100dvh-10rem)] flex-col gap-5"
+    >
       <PageHeader
         title="Coupons"
         icon="ticket"
@@ -513,6 +549,7 @@ export default function CouponsPage() {
           canManage={mayWrite}
           onClose={closeRecord}
           onEdit={viewCoupon ? () => openEdit(viewCoupon) : undefined}
+          returnFocus={returnFocus}
         />
         <CouponEditor
           open={editor !== null}
