@@ -1,0 +1,47 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/withdraw/payout-details",
+    "body": {
+      "account_number": "1111111111",
+      "account_name": "Synthetic Member",
+      "bank_name": "Synthetic Bank"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "172",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ac-ZQadcXcpIT0hY4Yry04ihN6xiyQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Correct the flagged payout details. The new value must be different.",
+      "timestamp": "2099-11-15T08:21:00.000Z",
+      "path": "/withdraw/payout-details"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64055a000000000000000015\"},\"method\":\"bank_transfer\",\"status\":\"awaiting_payout_details\"},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"autocommit\":false,\"startTransaction\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64055a000000000000000015\"},\"method\":\"bank_transfer\",\"status\":\"returned\",\"return_fixed_at\":null,\"parent_withdraw_id\":null},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"autocommit\":false}",
+      "abortTransaction"
+    ],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /withdraw/payout-details -> 400: Correct the flagged payout details. The new value must be different.",
+          "BadRequestException: Correct the flagged payout details. The new value must be different."
+        ]
+      }
+    ],
+    "balanceGate": [],
+    "chain": [],
+    "outside": []
+  }
+}

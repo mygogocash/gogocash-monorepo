@@ -1,0 +1,27 @@
+{
+  "call": {
+    "method": "QuestTaskEngineModule provider factories",
+    "store": "one row: window 30, switch on, hold off, start line 2026-10-01",
+    "calls": [
+      "REFERRAL_FRIEND_JOINED_NOTIFY(friendBonusEligible=null)"
+    ]
+  },
+  "output": [
+    {
+      "call": "REFERRAL_FRIEND_JOINED_NOTIFY(friendBonusEligible=null)",
+      "ok": "stub-dispatch-result",
+      "dispatched": [
+        {
+          "event": "referral.friend_joined",
+          "occurrenceId": "friend-joined:000000000000000000000014",
+          "userId": "00000000000000000000000a",
+          "vars": {}
+        }
+      ]
+    }
+  ],
+  "effects": {
+    "commands": [],
+    "rows": {}
+  }
+}

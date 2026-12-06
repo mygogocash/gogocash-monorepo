@@ -16,6 +16,22 @@ import {
 } from './backup-partner';
 
 /**
+ * #6398 Part 7c: the catalogue adapter over these stand-in models. Nest sets
+ * the Brand model as a property; this spec builds the adapter itself.
+ */
+function catalogueOver(
+  offers: unknown,
+  brands: unknown,
+): MongoAffiliateCatalogueAdapter {
+  const adapter = new MongoAffiliateCatalogueAdapter(
+    offers as never,
+    {} as never,
+  );
+  Object.assign(adapter, { brands });
+  return adapter;
+}
+
+/**
  * #2880 — same-tap backup partner on `/affiliate/tracking-link`.
  *
  * When the primary partner cannot make the link at all (partner error, timeout,
@@ -693,8 +709,7 @@ describe('AffiliateTrackingService backup partner (#2880)', () => {
         hasRecentFailure: jest.fn().mockResolvedValue(true),
       };
       const resolver = new BackupPartnerResolver(
-        offerModel as never,
-        { findById: () => query({}) } as never,
+        catalogueOver(offerModel, { findById: () => query({}) }),
         providers as never,
       );
       const service = new AffiliateTrackingService(

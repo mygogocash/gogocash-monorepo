@@ -7,7 +7,7 @@ import {
   NotImplementedException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import type { ClientSession, Connection, Model } from 'mongoose';
+import type { Model } from 'mongoose';
 import { Types } from 'mongoose';
 
 import {
@@ -35,13 +35,16 @@ import {
   type AdminV2MemberMergeStoredPicture,
 } from '@gogocash/contracts';
 
-import type { User } from 'src/user/schemas/user.schema';
-import type { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
+import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
+import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import type {
+  TransactionPort,
+  TransactionToken,
+} from 'src/data-access/transaction.port';
 import { isUnsentReservedWithdrawStatus } from 'src/withdraw/withdraw-status';
 import type { AdminActor } from '../activity/admin-activity.actor';
 import { buildReadMetadata } from '../activity/admin-activity-read';
 import type { AdminActivityService } from '../activity/admin-activity.service';
-import type { Membership } from '../membership/schemas/membership.schema';
 import { isAccountDisabled } from '../wallets/frozen-wallet-refusal';
 import {
   assertInScope,
@@ -50,15 +53,12 @@ import {
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
 import {
-  MEMBER_MERGE_MEMBERSHIP_PROJECTION,
   memberMergeDeletion,
   memberMergeGoGoPassOf,
-  memberMergeIdForms,
   memberMergeKeptName,
   memberMergeMarket,
   memberMergeName,
   memberMergePointer,
-  type MemberMergeMembershipRow,
   type MemberMergeUserRow,
 } from './member-merge-facts';
 import {
@@ -78,6 +78,10 @@ import {
   type MemberMergeLateSource,
 } from './member-merge-late-trail';
 import { isMemberMergeEnabled } from './member-merge-switch';
+import {
+  MemberMergeBusyError,
+  type MemberMergeWritePort,
+} from './member-merge-write.port';
 import type { MemberMerge } from './schemas/member-merge.schema';
 
 /**
@@ -124,6 +128,11 @@ import type { MemberMerge } from './schemas/member-merge.schema';
  *    h. the record: `done`, with the 201 answer.
  *    A refusal or an error at any step aborts all of it: no record (the id
  *    stays free), no pointer, no activity entry, no lock bump.
+ *    Since #6405 Part 6b the reads and writes go through
+ *    `MemberMergeWritePort` and the transaction is `TransactionPort.run`'s.
+ *    The port names the two refusals the database ends a run with: a busy
+ *    row (`MemberMergeBusyError`) and the claim's committed id
+ *    (`DuplicateKeyError`); both are answered after `run` rejects.
  * 5. After the commit, and again on every replay of a finished `mergeId`, each
  *    mover's `afterCommit` (slice B2: conversions written for the closed
  *    account while the merge ran, #5196 review money L1). Its failure is
@@ -191,11 +200,16 @@ export class MemberMergeRetryLaterException extends ServiceUnavailableException 
 class MergeIdTaken extends Error {}
 
 export type MemberMergeWriteDeps = {
-  connection: Pick<Connection, 'startSession'>;
-  userModel: Model<User>;
+  /** The write's reads and writes (#6405 Part 6b). */
+  writePort: MemberMergeWritePort;
+  /** The merge's one transaction (step 4). */
+  transactions: TransactionPort;
+  /**
+   * The late trail's record writes only (`recordMemberMergeLateMoves`, step
+   * 5); the write itself reads and writes the record through `writePort`.
+   * The trail moves behind the layer in #6405 Part 5, PR D.
+   */
   memberMergeModel: Model<MemberMerge>;
-  withdrawModel: Model<Withdraw>;
-  membershipModel: Model<Membership>;
   /** `appendRequired` for the merge entry, `appendRead` for a replay. */
   adminActivity: Pick<AdminActivityService, 'appendRequired' | 'appendRead'>;
   /**
@@ -232,23 +246,8 @@ export type MemberMergeWriteInput = {
 };
 
 const OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
-/** The `users` fields the write reads from the rows it locks. */
-const LOCKED_USER_PROJECTION = {
-  _id: 1,
-  username: 1,
-  market: 1,
-  wallet_frozen: 1,
-  // #5862 X3: read from the locked row, as the frozen flag is.
-  disabled: 1,
-  anonymized_at: 1,
-  deletion_requested_at: 1,
-  deletion_scheduled_for: 1,
-  merged_into_user_id: 1,
-  mycashback_linked_ids: 1,
-} as const;
-const MEMBERSHIP_ROWS_MAX = 10;
 
-const indexReady = new WeakMap<object, Promise<void>>();
+const indexReady = new WeakMap<MemberMergeWritePort, Promise<void>>();
 const logger = new Logger('MemberMergeWrite');
 
 function hexId(value: unknown): Types.ObjectId {
@@ -256,15 +255,6 @@ function hexId(value: unknown): Types.ObjectId {
     throw new BadRequestException(ADMIN_V2_MEMBER_MERGE_BAD_ID_MESSAGE);
   }
   return new Types.ObjectId(value.toLowerCase());
-}
-
-function isWriteConflict(error: unknown): boolean {
-  return (error as { code?: unknown } | null)?.code === 112;
-}
-
-function isDuplicateKey(error: unknown): boolean {
-  const code = (error as { code?: unknown } | null)?.code;
-  return code === 11000 || code === 11001;
 }
 
 /** The movers a run may use (see `MemberMergeWriteDeps.movers`). */
@@ -298,7 +288,7 @@ export async function runMemberMerge(
     throw new BadRequestException(ADMIN_V2_MEMBER_MERGE_SAME_ACCOUNT_MESSAGE);
   }
 
-  await ensureIndexReady(deps.memberMergeModel);
+  await ensureIndexReady(deps.writePort);
   const replay = await lookUp(deps, input, keptId, closedId);
   if (replay) {
     await afterCommit(deps, movers, input.mergeId, keptId, closedId, 'replay');
@@ -390,20 +380,20 @@ function errorNameOf(error: unknown): string {
 }
 
 /**
- * The record's unique index, created once per model before the first claim.
+ * The record's unique index, created once per port before the first claim.
  * Until that has succeeded nothing is written: the claim is only atomic with
  * the index in place.
  */
-async function ensureIndexReady(model: Model<MemberMerge>): Promise<void> {
-  let ready = indexReady.get(model);
+async function ensureIndexReady(port: MemberMergeWritePort): Promise<void> {
+  let ready = indexReady.get(port);
   if (!ready) {
-    ready = model.createIndexes().then(() => undefined);
-    indexReady.set(model, ready);
+    ready = port.ensureRecordIndexes();
+    indexReady.set(port, ready);
   }
   try {
     await ready;
   } catch {
-    indexReady.delete(model);
+    indexReady.delete(port);
     throw new MemberMergeRetryLaterException(
       ADMIN_V2_MEMBER_MERGE_UNAVAILABLE_MESSAGE,
     );
@@ -421,10 +411,7 @@ async function lookUp(
   keptId: Types.ObjectId,
   closedId: Types.ObjectId,
 ): Promise<AdminV2MemberMergeResponse | null> {
-  const record = (await deps.memberMergeModel
-    .findOne({ merge_id: input.mergeId })
-    .lean()
-    .exec()) as unknown as MemberMerge | null;
+  const record = await deps.writePort.findRecord(input.mergeId);
   if (!record) return null;
   const samePair =
     keptId.equals(record.kept_user_id) &&
@@ -465,11 +452,10 @@ async function releaseReplay(
   keptId: Types.ObjectId,
   closedId: Types.ObjectId,
 ): Promise<void> {
-  const rows = (await deps.userModel
-    .find({ _id: { $in: [keptId, closedId] } })
-    .select({ _id: 1, market: 1 })
-    .lean()
-    .exec()) as unknown as { _id: unknown; market?: unknown }[];
+  const rows = await deps.writePort.replayScopeRows(
+    keptId.toHexString(),
+    closedId.toHexString(),
+  );
   for (const id of [keptId, closedId]) {
     const row = rows.find((one) => String(one._id) === id.toHexString());
     assertReplayInScope(row, input.access);
@@ -499,27 +485,38 @@ async function mergeInTransaction(
 ): Promise<AdminV2MemberMergeResponse> {
   const now = input.now ?? new Date();
   const access = input.access;
-  const session = await deps.connection.startSession();
-  let response: AdminV2MemberMergeResponse | undefined;
+  // Whether this attempt's claim met a committed record with this id; read
+  // only after `run` rejects (see `claim`).
+  const attempt = { claimTaken: false };
   try {
-    await session.withTransaction(async () => {
-      response = undefined;
-      const recordId = await claim(deps, session, input, keptId, closedId, now);
-      const [kept, closed] = await lockBoth(deps, session, keptId, closedId);
+    return await deps.transactions.run(async (tx) => {
+      attempt.claimTaken = false;
+      const recordId = await claim(
+        deps,
+        tx,
+        input,
+        keptId,
+        closedId,
+        now,
+        attempt,
+      );
+      const [kept, closed] = await lockBoth(deps, tx, keptId, closedId);
       assertInScope(marketCodesOf(kept), access.countrySet);
       assertInScope(marketCodesOf(closed), access.countrySet);
       assertMyCashbackMoveAllowed(
         closed as { mycashback_linked_ids?: unknown },
         access,
       );
-      await recheckBlocks(deps, session, kept, closed, access, now, input.env);
+      await recheckBlocks(deps, tx, kept, closed, access, now, input.env);
 
       let moved: AdminV2MemberMergeMoved = emptyMemberMergeMoved();
       const trail = new MemberMergeTrail();
       const reported = new Set<string>();
       for (const mover of movers) {
         const part = await mover.move({
-          session,
+          // The movers still write through the session until #6405 Part 5,
+          // PR C gives them a port; this is the run's own session.
+          session: mongoSessionOf(tx),
           keptId,
           closedId,
           mergeId: input.mergeId,
@@ -539,7 +536,7 @@ async function mergeInTransaction(
         moved = { ...moved, ...part };
       }
 
-      await pointClosedAtKept(deps, session, keptId, closedId, now);
+      await pointClosedAtKept(deps, tx, keptId, closedId, now);
       const keptName = memberMergeName(kept);
       const result: Omit<AdminV2MemberMergeResponse, 'duplicate'> = {
         mergeId: input.mergeId,
@@ -573,117 +570,101 @@ async function mergeInTransaction(
             audit: trail.audit(),
           },
         },
-        session,
+        // `appendRequired` still takes a MongoDB session (#6402): the run's.
+        mongoSessionOf(tx),
       );
-      const finished = await deps.memberMergeModel
-        .updateOne(
-          { _id: recordId, status: 'running' },
-          {
-            $set: {
-              status: 'done',
-              merged_at: now,
-              moved,
-              result,
-              // Privacy review M-P1: per-collection counts of what moved and
-              // what was left, and the ids of the rows that moved.
-              audit: trail.audit(),
-              moved_ids: trail.movedIds(),
-              removed_ids: trail.removedIds(),
-              moved_ids_truncated: trail.truncated(),
-              // #4336 slice B2 review M1: written with the merge, so the
-              // late sweep runs even if this process stops right now.
-              late_sweep_due: true,
-            },
-          },
-          { session },
-        )
-        .exec();
-      if (finished.matchedCount !== 1) {
+      // `late_sweep_due` is stored with it (#4336 slice B2 review M1), so the
+      // late sweep runs even if this process stops right now.
+      const finished = await deps.writePort.finishRecord(tx, recordId, {
+        mergedAt: now,
+        moved,
+        result,
+        // Privacy review M-P1: per-collection counts of what moved and what
+        // was left, and the ids of the rows that moved.
+        audit: trail.audit(),
+        movedIds: trail.movedIds(),
+        removedIds: trail.removedIds(),
+        movedIdsTruncated: trail.truncated(),
+      });
+      if (finished !== 'done') {
         throw new Error('member merge record changed inside its transaction');
       }
-      response = { ...result, duplicate: false };
+      return { ...result, duplicate: false };
     });
-  } finally {
-    await session.endSession();
+  } catch (error) {
+    throw refusalOfRun(error, attempt.claimTaken);
   }
-  if (!response) throw new Error('member merge was not committed');
-  return response;
 }
 
-/** Step a: the atomic `mergeId` claim, inserted first (rule 2 and 3). */
+/**
+ * The answer to a run the port ended: a busy row is main's 503 (the record
+ * id still running, or an account being changed); the claim's duplicate is
+ * a record committed between the lookup and the claim, replayed by
+ * `runMemberMerge`. Any other error, a duplicate from a later write
+ * included, reaches the caller unchanged.
+ */
+function refusalOfRun(error: unknown, claimTaken: boolean): unknown {
+  if (error instanceof MemberMergeBusyError) {
+    return new MemberMergeRetryLaterException(
+      error.on === 'merge_record'
+        ? ADMIN_V2_MEMBER_MERGE_RUNNING_MESSAGE
+        : ADMIN_V2_MEMBER_MERGE_ACCOUNT_BUSY_MESSAGE,
+    );
+  }
+  if (claimTaken && error instanceof DuplicateKeyError) {
+    return new MergeIdTaken();
+  }
+  return error;
+}
+
+/**
+ * Step a: the atomic `mergeId` claim, inserted first (rule 2 and 3). Another
+ * open transaction holding this id is `MemberMergeBusyError` (still running,
+ * rule 2). A committed record with this id is `DuplicateKeyError`, which
+ * ends the run; this marks the attempt so only the claim's duplicate is
+ * replayed, and lets the error reach `run` unchanged.
+ */
 async function claim(
   deps: MemberMergeWriteDeps,
-  session: ClientSession,
+  tx: TransactionToken,
   input: MemberMergeWriteInput,
   keptId: Types.ObjectId,
   closedId: Types.ObjectId,
   now: Date,
-): Promise<Types.ObjectId> {
+  attempt: { claimTaken: boolean },
+): Promise<string> {
   try {
-    const [record] = await deps.memberMergeModel.create(
-      [
-        {
-          merge_id: input.mergeId,
-          status: 'running',
-          kept_user_id: keptId,
-          closed_user_id: closedId,
-          merged_by_id: input.actor.id,
-          merged_by_label: input.actor.label,
-          reason: input.reason,
-          pictures: input.pictures,
-          started_at: now,
-          moved: emptyMemberMergeMoved(),
-        },
-      ],
-      { session },
-    );
-    return (record as unknown as { _id: Types.ObjectId })._id;
+    return await deps.writePort.claimRecord(tx, {
+      mergeId: input.mergeId,
+      keptId: keptId.toHexString(),
+      closedId: closedId.toHexString(),
+      mergedById: input.actor.id,
+      mergedByLabel: input.actor.label,
+      reason: input.reason,
+      pictures: input.pictures,
+      startedAt: now,
+      moved: emptyMemberMergeMoved(),
+    });
   } catch (error) {
-    // Another open transaction holds this id: it is still running (rule 2).
-    if (isWriteConflict(error)) {
-      throw new MemberMergeRetryLaterException(
-        ADMIN_V2_MEMBER_MERGE_RUNNING_MESSAGE,
-      );
-    }
-    if (isDuplicateKey(error)) throw new MergeIdTaken();
+    if (error instanceof DuplicateKeyError) attempt.claimTaken = true;
     throw error;
   }
 }
 
 /**
  * Step b: both accounts, in a fixed order, through the per-member lock
- * counters. A WriteConflict means another transaction is writing one of them
- * right now: 503, never a 4xx (the page keeps its id and tries again).
+ * counters. Another transaction writing one of them right now is
+ * `MemberMergeBusyError` (`member`): 503, never a 4xx (the page keeps its id
+ * and tries again).
  */
 async function lockBoth(
   deps: MemberMergeWriteDeps,
-  session: ClientSession,
+  tx: TransactionToken,
   keptId: Types.ObjectId,
   closedId: Types.ObjectId,
 ): Promise<[MemberMergeUserRow, MemberMergeUserRow]> {
-  const lock = async (id: Types.ObjectId) => {
-    try {
-      return (await deps.userModel
-        .findOneAndUpdate(
-          { _id: id },
-          { $inc: { withdraw_lock_seq: 1, quest_task_award_lock_seq: 1 } },
-          {
-            session,
-            returnDocument: 'after',
-            projection: LOCKED_USER_PROJECTION,
-          },
-        )
-        .lean()
-        .exec()) as unknown as MemberMergeUserRow | null;
-    } catch (error) {
-      if (isWriteConflict(error)) {
-        throw new MemberMergeRetryLaterException(
-          ADMIN_V2_MEMBER_MERGE_ACCOUNT_BUSY_MESSAGE,
-        );
-      }
-      throw error;
-    }
-  };
+  const lock = (id: Types.ObjectId) =>
+    deps.writePort.lockMember(tx, id.toHexString());
   const keptFirst = keptId.toHexString() < closedId.toHexString();
   const first = await lock(keptFirst ? keptId : closedId);
   const second = await lock(keptFirst ? closedId : keptId);
@@ -702,7 +683,7 @@ async function lockBoth(
  */
 async function recheckBlocks(
   deps: MemberMergeWriteDeps,
-  session: ClientSession,
+  tx: TransactionToken,
   kept: MemberMergeUserRow,
   closed: MemberMergeUserRow,
   access: AdminGeoAccess,
@@ -714,22 +695,17 @@ async function recheckBlocks(
   ): Promise<AdminV2MemberMergeBlockFacts> => {
     const id = new Types.ObjectId(String(user._id));
     // One at a time: operations inside one transaction never run in parallel.
-    const withdraws = (await deps.withdrawModel
-      .find({ user_id: memberMergeIdForms(id) })
-      .select({ _id: 0, status: 1 })
-      .session(session)
-      .lean()
-      .exec()) as unknown as { status?: unknown }[];
-    const memberships = (await deps.membershipModel
-      .find({ user_id: memberMergeIdForms(id) })
-      .select(MEMBER_MERGE_MEMBERSHIP_PROJECTION)
-      .limit(MEMBERSHIP_ROWS_MAX)
-      .session(session)
-      .lean()
-      .exec()) as unknown as MemberMergeMembershipRow[];
+    const withdraws = await deps.writePort.withdrawalStatusesIn(
+      tx,
+      id.toHexString(),
+    );
+    const memberships = await deps.writePort.membershipsIn(
+      tx,
+      id.toHexString(),
+    );
     const mergedInto = await mergedIntoFacts(
       deps,
-      session,
+      tx,
       user.merged_into_user_id,
       access,
     );
@@ -765,7 +741,7 @@ async function recheckBlocks(
 /** `mergedInto` for a block message: fails closed, names only in scope (L4, L5). */
 async function mergedIntoFacts(
   deps: MemberMergeWriteDeps,
-  session: ClientSession,
+  tx: TransactionToken,
   value: unknown,
   access: AdminGeoAccess,
 ): Promise<AdminV2MemberMergeBlockFacts['mergedInto']> {
@@ -774,15 +750,13 @@ async function mergedIntoFacts(
   if (!pointer.keptId) {
     return { userId: '', name: ADMIN_V2_MEMBER_MERGE_UNKNOWN_KEPT_NAME };
   }
-  const [row] = (await deps.userModel
-    .find({ _id: { $in: [pointer.keptId] } })
-    .select({ _id: 1, username: 1, anonymized_at: 1, market: 1 })
-    .session(session)
-    .lean()
-    .exec()) as unknown as MemberMergeUserRow[];
+  const row = await deps.writePort.keptNameRowIn(
+    tx,
+    pointer.keptId.toHexString(),
+  );
   return {
     userId: pointer.keptId.toHexString(),
-    name: memberMergeKeptName(row ?? null, pointer.keptId, access),
+    name: memberMergeKeptName(row, pointer.keptId, access),
   };
 }
 
@@ -812,34 +786,28 @@ async function mergedIntoFacts(
  */
 async function pointClosedAtKept(
   deps: MemberMergeWriteDeps,
-  session: ClientSession,
+  tx: TransactionToken,
   keptId: Types.ObjectId,
   closedId: Types.ObjectId,
   now: Date,
 ): Promise<void> {
-  const pointed = await deps.userModel
-    .updateOne(
-      { _id: closedId, merged_into_user_id: null },
-      {
-        $set: { merged_into_user_id: keptId, sessions_revoked_at: now },
-        $inc: { session_version: 1 },
-      },
-      { session },
-    )
-    .exec();
-  if (pointed.matchedCount !== 1) {
+  const pointed = await deps.writePort.pointClosedAtKept(
+    tx,
+    keptId.toHexString(),
+    closedId.toHexString(),
+    now,
+  );
+  if (pointed !== 'pointed') {
     throw new ConflictException(
       adminV2MemberMergeAlreadyMessage(ADMIN_V2_MEMBER_MERGE_UNKNOWN_KEPT_NAME),
     );
   }
-  const listed = await deps.userModel
-    .updateOne(
-      { _id: keptId },
-      { $addToSet: { merged_account_ids: closedId } },
-      { session },
-    )
-    .exec();
-  if (listed.matchedCount !== 1) {
+  const listed = await deps.writePort.listClosedOnKept(
+    tx,
+    keptId.toHexString(),
+    closedId.toHexString(),
+  );
+  if (listed !== 'listed') {
     // The kept row is locked by this transaction, so it is there; if not,
     // abort rather than leave a closed account erasure could never find.
     throw new Error(

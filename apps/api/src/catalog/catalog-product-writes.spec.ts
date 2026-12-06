@@ -1,6 +1,8 @@
 import { NotFoundException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import { MongoBrandReadAdapter } from '../brand/brand-read.mongo.adapter';
+import { MongoBrandWriteAdapter } from '../brand/brand-write.mongo.adapter';
 import { MongoCatalogProductsAdapter } from './catalog-products.mongo.adapter';
 import { CatalogService } from './catalog.service';
 import type {
@@ -69,12 +71,21 @@ function serviceOver(store: FakeCatalogProductStore) {
   };
   const productModel = { findOne: jest.fn(slugFree) };
   const adminActivity = { append: jest.fn().mockResolvedValue(undefined) };
+  // The slug check reads through the products port, still answered by the
+  // stand-in above; the writes reach the in-memory store.
+  const productsModel = Object.assign(Object.create(store.model) as object, {
+    findOne: productModel.findOne,
+  });
   const service = new CatalogService(
     {} as never,
-    new MongoCatalogProductsAdapter(store.model as never),
-    productModel as never,
-    brandModel as never,
-    undefined,
+    new MongoCatalogProductsAdapter(productsModel as never),
+    new MongoBrandReadAdapter(
+      brandModel as never,
+      undefined as never,
+      undefined as never,
+      undefined as never,
+    ),
+    new MongoBrandWriteAdapter(brandModel as never),
     adminActivity as never,
   );
   return { service, adminActivity, sessions };

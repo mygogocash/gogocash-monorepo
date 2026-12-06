@@ -23,6 +23,7 @@ import {
   FirebaseAuthGuard,
   resetSessionVersionCacheForTests,
 } from './firebase-auth.guard';
+import { MongoMemberGuardAccountsAdapter } from './member-guard-accounts.mongo.adapter';
 
 /**
  * #4430 item 2 (founder decision "other devices"): POST /auth/email/change
@@ -217,7 +218,7 @@ describe('POST /auth/email/change keeps this device and ends the others (#4430 i
       lean: () => ({ exec: async () => ({ ...stored }) }),
     }));
     const guard = new FirebaseAuthGuard(
-      { findOne } as never,
+      new MongoMemberGuardAccountsAdapter({ findOne } as never),
       new JwtService({}),
     );
     const otherDevice = await service.issueSessionTokens({

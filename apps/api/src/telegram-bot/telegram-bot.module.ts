@@ -13,6 +13,7 @@ import {
   UserMyCashbackSchema,
 } from 'src/user/schemas/user-my-cashback.schema';
 import { CacheModule } from '@nestjs/cache-manager';
+import { TELEGRAM_MEMBER_PORT_PROVIDER } from './telegram-member.mongo.adapter';
 
 // SECURITY: the bot-initiated web-login pages in `TelegramAuthController`
 // (`GET/POST /telegram-auth/*`) mint a real JWT from UNVERIFIED, hardcoded mock
@@ -57,7 +58,12 @@ const insecureTelegramLoginPagesEnabled =
   controllers: insecureTelegramLoginPagesEnabled
     ? [TelegramAuthController]
     : [],
-  providers: [TelegramBotService, TelegramBotUpdate],
+  providers: [
+    TelegramBotService,
+    TelegramBotUpdate,
+    // #6399 Part 10: the login's member read, behind the data-access layer.
+    TELEGRAM_MEMBER_PORT_PROVIDER,
+  ],
   exports: [TelegramBotService],
 })
 export class TelegramBotModule {}

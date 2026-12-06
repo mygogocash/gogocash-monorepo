@@ -1,0 +1,74 @@
+{
+  "call": {
+    "site": "S5",
+    "member": "M_DISABLED",
+    "before": "a sign-in nonce for the wallet"
+  },
+  "output": {
+    "refused": {
+      "class": "UnauthorizedException",
+      "status": 401,
+      "response": {
+        "message": "Your account has been disabled",
+        "error": "Unauthorized",
+        "statusCode": 401
+      }
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "findAndModify",
+          "body": {
+            "findAndModify": "siwenonces",
+            "query": {
+              "nonce": "p11nonceS504",
+              "address": "0xf5b33dc66fe037088eb8e569b826658ae751cb30",
+              "createdAt": {
+                "$gte": {
+                  "$date": {
+                    "$numberLong": "1907643300000"
+                  }
+                }
+              },
+              "purpose": {
+                "$exists": false
+              }
+            },
+            "remove": true,
+            "new": false,
+            "upsert": false
+          }
+        }
+      ],
+      "rows": [
+        {
+          "collection": "siwenonces",
+          "op": "deleted",
+          "row": {
+            "__v": {
+              "$numberInt": "0"
+            },
+            "_id": {
+              "$oid": "639911000000000000000154"
+            },
+            "address": "0xf5b33dc66fe037088eb8e569b826658ae751cb30",
+            "createdAt": {
+              "$date": {
+                "$numberLong": "1907643540000"
+              }
+            },
+            "nonce": "p11nonceS504",
+            "updatedAt": {
+              "$date": {
+                "$numberLong": "1907643540000"
+              }
+            }
+          }
+        }
+      ],
+      "logs": []
+    }
+  }
+}

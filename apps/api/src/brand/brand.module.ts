@@ -38,6 +38,7 @@ import { BrandCountriesService } from './brand-countries.service';
 import { BRAND_COUNTRIES_PORT_PROVIDER } from './brand-countries.mongo.adapter';
 import { BrandReadModule } from './brand-read.module';
 import { BRAND_WRITE_PORT_PROVIDER } from './brand-write.mongo.adapter';
+import { BRAND_ROUTES_PORT_PROVIDER } from './brand-routes.mongo.adapter';
 import { BrandCategoryResolver } from './brand-category-resolver';
 import { BRAND_CATEGORY_LIST_PORT_PROVIDER } from './brand-category-list.mongo.adapter';
 
@@ -84,6 +85,8 @@ import { BRAND_CATEGORY_LIST_PORT_PROVIDER } from './brand-category-list.mongo.a
     BrandService,
     // #6464 Part 5: the brand create and media writes, on MongoDB.
     BRAND_WRITE_PORT_PROVIDER,
+    // #6464 Part 8: the route write path, on MongoDB.
+    BRAND_ROUTES_PORT_PROVIDER,
     // #4365: the brand country list, the shop slug check and the category
     // check, kept out of brand.service.ts.
     BrandCountriesService,
