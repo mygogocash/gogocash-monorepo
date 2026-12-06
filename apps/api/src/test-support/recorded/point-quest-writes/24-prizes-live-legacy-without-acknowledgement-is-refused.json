@@ -1,0 +1,61 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/point/admin-quest/6403b4000000000000000001/rewards",
+    "body": {
+      "expected_config_revision": 3,
+      "rewards": [
+        {
+          "rank": 1,
+          "reward": 1000
+        },
+        {
+          "rank": 2,
+          "reward": 300
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "342",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"156-J6fZz4dFfzhFAfQ8iR60fxWbHFM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This campaign is running. Changing reward tiers now changes what entrants are competing for, and the banner artwork will still show the previous amounts. Re-submit with acknowledge_live_reward_change to proceed.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/point/admin-quest/6403b4000000000000000001/rewards"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "6403b4000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "transaction": null
+      }
+    ],
+    "transactions": [],
+    "quests": [],
+    "offers": [],
+    "admin_activity_events": [],
+    "QuestTaskStateInspector.withTaskConfigEditFence": [],
+    "QuestMediaWriteService.execute": [],
+    "AnalyticsService.capture": [],
+    "errors": [
+      "PATCH /point/admin-quest/6403b4000000000000000001/rewards -> 409: This campaign is running. Changing reward tiers now changes what entrants are competing for, and the banner artwork will still show the previous amounts. Re-submit with acknowledge_live_reward_change to proceed."
+    ]
+  }
+}

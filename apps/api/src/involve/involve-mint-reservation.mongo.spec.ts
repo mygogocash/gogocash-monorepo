@@ -22,6 +22,7 @@ import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogu
 import { MongoInvolveCatalogueSyncAdapter } from './involve-catalogue-sync.mongo.adapter';
 import { MongoInvolveMintReservationAdapter } from './involve-mint-reservation.mongo.adapter';
 import { storedMintReservation } from './testing/mint-reservation-rows';
+import { offerHopPersistPort } from './involve-tracking-liveness.mongo.adapter';
 
 jest.mock('axios');
 const mockedAxios = axios as jest.Mocked<typeof axios>;
@@ -108,13 +109,6 @@ describeLocalMongo('Involve distributed mint reservation (local Mongo)', () => {
     };
     return new InvolveService(
       cache as never,
-      offerModel as never,
-      deeplinkModel,
-      userModel as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
       {} as never,
       new MongoInvolveStorageIndexAdapter(offerModel as never, deeplinkModel),
       new MongoInvolveReadAdapter(
@@ -133,6 +127,7 @@ describeLocalMongo('Involve distributed mint reservation (local Mongo)', () => {
       new MongoAffiliateCatalogueAdapter(offerModel as never, {} as never),
       mintReservations,
       new MongoInvolveCatalogueSyncAdapter(offerModel as never, {} as never),
+      offerHopPersistPort(offerModel as never),
     );
   }
 
