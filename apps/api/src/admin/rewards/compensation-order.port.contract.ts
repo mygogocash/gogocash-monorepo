@@ -21,12 +21,14 @@ import type { CompensationOrderPort } from './compensation-order.port';
  *   kind, a rejected claim), so a dropped or widened clause reaches a decoy.
  * - Each answer is compared whole and strictly: a read with a projection
  *   answers `_id` and the projected fields as stored and nothing else; a
- *   read without one answers every stored field as stored.
+ *   read without one answers every stored field as stored. The list read
+ *   sends no sort, so its answer is compared in `_id` order (`byId`), not in
+ *   the order the store happens to answer.
  * - The three refusal reads give the same answer outside a run (`tx` null)
  *   and inside one (a token): `bothWays`. What a token changes (the run's
  *   own writes, a rollback) is shown on a real store, in the MongoDB spec.
  * - Every method rejects on a store that is down, outside a run and in one,
- *   and none throws at once.
+ *   with the store's own error (`expectStoreError`), and none throws at once.
  */
 export interface CompensationOrderContractHarness {
   /** A port over the stores the suite empties before each test. */
@@ -39,6 +41,12 @@ export interface CompensationOrderContractHarness {
   store(kind: CompensationOrderStore, ...rows: Row[]): Promise<void>;
   /** A port whose database fails every read. */
   brokenPort(): CompensationOrderPort;
+  /**
+   * Asserts that `error` is the error the broken store's read failed with,
+   * unchanged: not a wrapper or a new error in its place, which would drop
+   * what the transaction's retry reads (a driver error's class and code).
+   */
+  expectStoreError(error: unknown): void;
 }
 
 export type CompensationOrderStore =
@@ -154,6 +162,14 @@ function conversion(n: number, overrides: Row = {}): Row {
 }
 
 const TRACKED_FIELDS = TRACKED_ORDER_PROJECTION.split(' ');
+
+/** A list of rows in `_id` order, for a read that sends no sort. */
+const byId = (rows: readonly Row[]): Row[] =>
+  [...rows].sort((a, b) =>
+    (a._id as Types.ObjectId)
+      .toHexString()
+      .localeCompare((b._id as Types.ObjectId).toHexString()),
+  );
 
 /** The tracked read's answer for a stored row: `_id` and the projected fields it stores. */
 function trackedOf(row: Row): Row {
@@ -331,9 +347,10 @@ export function describeCompensationOrderPortContract(
         expect(row?._id).toBeInstanceOf(Types.ObjectId);
       });
 
-      it('rejects on a failing store instead of answering null', async () => {
-        const pending = h.brokenPort().findShopOffer(SHOP, 'involve');
-        await expect(pending).rejects.toThrow();
+      it("rejects on a failing store with the store's own error instead of answering null", async () => {
+        h.expectStoreError(
+          await settled(h.brokenPort().findShopOffer(SHOP, 'involve')),
+        );
       });
     });
 
@@ -398,18 +415,22 @@ export function describeCompensationOrderPortContract(
         expect(inside).toBeNull();
       });
 
-      it('rejects on a failing store, outside a run and in one, instead of answering null', async () => {
+      it("rejects on a failing store, outside a run and in one, with the store's own error instead of answering null", async () => {
         const { outside, inside } = await brokenBothWays((tx) =>
           h.brokenPort().findEarliestOrderCompensation(tx, MEMBER, ORDER),
         );
-        expect(outside).toBeInstanceOf(Error);
-        expect(inside).toBeInstanceOf(Error);
+        h.expectStoreError(outside);
+        h.expectStoreError(inside);
       });
     });
 
     describe('findTrackedOrderRows', () => {
-      it("answers the member's rows naming the order in any adv_sub field, whole or as one | part, letter case ignored, by user_id with or without a tag, each with the projected fields only", async () => {
-        const inSub1 = conversion(1, TAGGED);
+      it("answers the member's rows naming the order in any adv_sub field, whole or as the first, a middle or the last | part, letter case ignored, by user_id or by the tag, each with the projected fields only", async () => {
+        // provider_conversion_id is a projected field: stored here, it must come back.
+        const inSub1 = conversion(1, {
+          ...TAGGED,
+          provider_conversion_id: 'SYN-17C-PCV-0001',
+        });
         const lowerInSub2 = conversion(2, {
           ...TAGGED,
           adv_sub1: 'label only',
@@ -439,6 +460,22 @@ export function describeCompensationOrderPortContract(
           adv_sub4: ORDER,
         });
         delete onlyInSub4.adv_sub1;
+        // The order as the first | part (a Shopee checkout id typed as the
+        // order) and as a middle part, each in one field and no other.
+        const firstPartInSub1 = conversion(8, {
+          adv_sub1: `${ORDER}|Synthetic label`,
+        });
+        const middlePartInSub2 = conversion(9, {
+          adv_sub1: undefined,
+          adv_sub2: `Synthetic label|${ORDER}|Synthetic label`,
+        });
+        delete middlePartInSub2.adv_sub1;
+        // The member's tag on a row whose user_id names another member: the
+        // scope is user_id OR tag, with no condition on the other field.
+        const tagWithOtherMembersId = conversion(10, {
+          ...TAGGED,
+          user_id: OTHER_MEMBER,
+        });
         await h.store(
           'conversions',
           inSub1,
@@ -448,24 +485,36 @@ export function describeCompensationOrderPortContract(
           userIdOnly,
           otherMembersTag,
           onlyInSub4,
+          firstPartInSub1,
+          middlePartInSub2,
+          tagWithOtherMembersId,
         );
 
         const { outside, inside } = await bothWays((tx) =>
           h.port().findTrackedOrderRows(tx, MEMBER, ORDER),
         );
 
-        const expected = [
-          inSub1,
-          lowerInSub2,
-          partInSub3,
-          rejected,
-          userIdOnly,
-          otherMembersTag,
-          onlyInSub4,
-        ].map(trackedOf);
+        const expected = byId(
+          [
+            inSub1,
+            lowerInSub2,
+            partInSub3,
+            rejected,
+            userIdOnly,
+            otherMembersTag,
+            onlyInSub4,
+            firstPartInSub1,
+            middlePartInSub2,
+            tagWithOtherMembersId,
+          ].map(trackedOf),
+        );
         expectPlainRow(outside);
-        expect(outside).toStrictEqual(expected);
-        expect(inside).toStrictEqual(expected);
+        expect(byId(outside)).toStrictEqual(expected);
+        expect(byId(inside)).toStrictEqual(expected);
+        expect(expected[0]).toHaveProperty(
+          'provider_conversion_id',
+          'SYN-17C-PCV-0001',
+        );
         expect(outside[0]).not.toHaveProperty('payout');
         expect(outside[0]).not.toHaveProperty('user_id');
       });
@@ -483,7 +532,7 @@ export function describeCompensationOrderPortContract(
         expect(inside).toStrictEqual([trackedOf(legacy)]);
       });
 
-      it("answers no row of another member, another order, a longer number, a tag that is not exactly the member's, or the number outside adv_sub", async () => {
+      it("answers no row of another member, another order, a longer number (whole or before a | part), a tag that is not exactly the member's, or the number outside adv_sub", async () => {
         const otherMember = conversion(1, {
           user_id: OTHER_MEMBER,
           aff_sub1: tagOf(OTHER_MEMBER),
@@ -503,6 +552,8 @@ export function describeCompensationOrderPortContract(
           suffixedTag,
           conversion(4, { ...TAGGED, adv_sub1: OTHER_ORDER }),
           conversion(5, { ...TAGGED, adv_sub1: LONGER_ORDER }),
+          // A part that only starts with the order: the | must follow it.
+          conversion(7, { ...TAGGED, adv_sub1: `${ORDER}9|Synthetic label` }),
           conversion(6, {
             ...TAGGED,
             adv_sub1: 'label only',
@@ -518,7 +569,7 @@ export function describeCompensationOrderPortContract(
         expect(inside).toEqual([]);
       });
 
-      it('answers all 21 rows that name the order, in stored order, when the 20 stored first are each refused and the open one is last', async () => {
+      it('answers all 21 rows that name the order when the 20 stored first are each refused and the open one is last', async () => {
         const refused = Array.from({ length: 20 }, (_, i) =>
           conversion(10 + i, refusedFor(i)),
         );
@@ -529,10 +580,10 @@ export function describeCompensationOrderPortContract(
           h.port().findTrackedOrderRows(tx, MEMBER, ORDER),
         );
 
-        const expected = [...refused, open].map(trackedOf);
+        const expected = byId([...refused, open].map(trackedOf));
         expect(outside).toHaveLength(21);
-        expect(outside).toStrictEqual(expected);
-        expect(inside).toStrictEqual(expected);
+        expect(byId(outside)).toStrictEqual(expected);
+        expect(byId(inside)).toStrictEqual(expected);
       });
 
       it('matches a dot in the order number as a dot, not as any character', async () => {
@@ -551,12 +602,12 @@ export function describeCompensationOrderPortContract(
         expect(inside).toStrictEqual([trackedOf(dotted)]);
       });
 
-      it('rejects on a failing store, outside a run and in one, instead of answering an empty list', async () => {
+      it("rejects on a failing store, outside a run and in one, with the store's own error instead of answering an empty list", async () => {
         const { outside, inside } = await brokenBothWays((tx) =>
           h.brokenPort().findTrackedOrderRows(tx, MEMBER, ORDER),
         );
-        expect(outside).toBeInstanceOf(Error);
-        expect(inside).toBeInstanceOf(Error);
+        h.expectStoreError(outside);
+        h.expectStoreError(inside);
       });
     });
 
@@ -638,12 +689,44 @@ export function describeCompensationOrderPortContract(
         expect(inside).toBeNull();
       });
 
-      it('rejects on a failing store, outside a run and in one, instead of answering null', async () => {
+      it('matches a dot in the order number as a dot, on order_id and on the legacy orderId: a claim that differs only there is not answered', async () => {
+        const read = () =>
+          bothWays((tx) =>
+            h.port().findOpenOrderClaim(tx, MEMBER, DOTTED_ORDER),
+          );
+        const decoy = claim(1, { order_id: DOT_AS_ANY_ORDER });
+        const legacyDecoy = claim(2, { orderId: DOT_AS_ANY_ORDER });
+        delete legacyDecoy.order_id;
+        const dotted = claim(3, { order_id: DOTTED_ORDER });
+        const legacyDotted = claim(4, { orderId: DOTTED_ORDER });
+        delete legacyDotted.order_id;
+
+        // Each decoy alone answers null.
+        await h.store('missionOrders', decoy);
+        await expect(read()).resolves.toEqual({ outside: null, inside: null });
+        await h.reset();
+        await h.store('missionOrders', legacyDecoy);
+        await expect(read()).resolves.toEqual({ outside: null, inside: null });
+
+        // Stored after its decoy, each dotted claim is the answer.
+        await h.reset();
+        await h.store('missionOrders', decoy, dotted);
+        const current = await read();
+        expect(current.outside).toStrictEqual(dotted);
+        expect(current.inside).toStrictEqual(dotted);
+        await h.reset();
+        await h.store('missionOrders', legacyDecoy, legacyDotted);
+        const legacy = await read();
+        expect(legacy.outside).toStrictEqual(legacyDotted);
+        expect(legacy.inside).toStrictEqual(legacyDotted);
+      });
+
+      it("rejects on a failing store, outside a run and in one, with the store's own error instead of answering null", async () => {
         const { outside, inside } = await brokenBothWays((tx) =>
           h.brokenPort().findOpenOrderClaim(tx, MEMBER, ORDER),
         );
-        expect(outside).toBeInstanceOf(Error);
-        expect(inside).toBeInstanceOf(Error);
+        h.expectStoreError(outside);
+        h.expectStoreError(inside);
       });
     });
   });

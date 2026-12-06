@@ -43,7 +43,8 @@ import type { CompensationOrderStore } from '../compensation-order.port.contract
  *
  * Every read is kept in `calls`, in the order made, with its arguments and
  * each chain step with its own arguments, a session shown as `IN_THE_RUN`.
- * A broken store fails every read when it runs.
+ * A broken store fails every read when it runs, with its one `failure`
+ * error, so a contract can tell that error from one an adapter made.
  */
 type Row = Record<string, unknown>;
 
@@ -150,7 +151,7 @@ class FakeReadModel {
     schema: Schema,
     private readonly rows: () => Row[],
     private readonly calls: FakeCompensationOrderCall[],
-    private readonly broken: boolean,
+    private readonly failure: Error | null,
   ) {
     this.caster = new mongoose.Mongoose().model<Row>(name, schema);
   }
@@ -244,7 +245,7 @@ class FakeReadModel {
         return Promise.resolve()
           .then(() => {
             if (!lean) refuse('a read that is not lean');
-            if (this.broken) throw new Error(STORE_DOWN);
+            if (this.failure) throw this.failure;
             const cast = this.caster.find(filter).cast(this.caster) as Row;
             let found = this.rows().filter((row) =>
               mongoFilterMatches(row, cast),
@@ -280,6 +281,8 @@ const KINDS: readonly CompensationOrderStore[] = [
 
 export class FakeCompensationOrderStore {
   readonly calls: FakeCompensationOrderCall[] = [];
+  /** The error every read of a broken store fails with; null for a working store. */
+  readonly failure: Error | null;
   /** What `MongoTransactionAdapter` holds in place of a connection. */
   readonly connection: { startSession(): Promise<unknown> };
   readonly offerModel: FakeReadModel;
@@ -294,6 +297,7 @@ export class FakeCompensationOrderStore {
   };
 
   private constructor(broken: boolean) {
+    this.failure = broken ? new Error(STORE_DOWN) : null;
     this.connection = {
       startSession: async () => new FakeCompensationOrderSession(),
     };
@@ -307,7 +311,7 @@ export class FakeCompensationOrderStore {
         schema,
         () => this.stored[kind],
         this.calls,
-        broken,
+        this.failure,
       );
     this.offerModel = model(Offer.name, OfferSchema, 'offers');
     this.walletAdjustmentModel = model(

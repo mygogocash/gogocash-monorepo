@@ -82,6 +82,9 @@ const adapterOn = (models: Models) =>
     models.missionOrders,
   );
 
+/** What the server answers a read of a failing view (its `$divide` by zero). */
+const FAILING_VIEW_ERROR = { code: 2, codeName: 'BadValue' };
+
 const KINDS: readonly CompensationOrderStore[] = [
   'offers',
   'walletAdjustments',
@@ -158,6 +161,11 @@ describeLocalMongo(
         );
       },
       brokenPort: () => adapterOn(brokenModels),
+      expectStoreError: (error) => {
+        // The failing view's own server error, as the driver raised it.
+        expect(error).toBeInstanceOf(mongoose.mongo.MongoServerError);
+        expect(error).toMatchObject(FAILING_VIEW_ERROR);
+      },
     }));
 
     describe('what only a real store shows', () => {

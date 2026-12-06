@@ -48,6 +48,9 @@ describeCompensationOrderPortContract('fake models', () => ({
   reset: async () => store.reset(),
   store: async (kind, ...rows) => store.insert(kind, rows),
   brokenPort: () => adapterOn(broken),
+  expectStoreError: (error) => {
+    expect(error).toBe(broken.failure);
+  },
 }));
 
 describe('MongoCompensationOrderAdapter: the calls main sends (#6405 Part 17c)', () => {

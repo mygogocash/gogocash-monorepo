@@ -92,8 +92,9 @@ export abstract class CompensationOrderPort {
    * `user_id:<hex>`) whose `adv_sub1` to `adv_sub5` hold the number as a
    * whole value or as one `|` part, letter case ignored. A narrowing read
    * only: the helper decides which row names the order. Answers each row's
-   * `_id` and the fields of `TRACKED_ORDER_PROJECTION` as stored, in the
-   * order stored, whatever their status; an empty list when none matches.
+   * `_id` and the fields of `TRACKED_ORDER_PROJECTION` as stored, whatever
+   * their status, in no promised order (the read sends no sort); an empty
+   * list when none matches.
    */
   abstract findTrackedOrderRows(
     tx: TransactionToken | null,
