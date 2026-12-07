@@ -9,8 +9,6 @@ import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 import type { Pool } from 'pg';
 
-import { POSTGRES_POOL } from 'src/data-access/data-access.module';
-import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { AffiliateProviderRegistry } from 'src/affiliate/affiliate-provider.registry';
 import { Brand } from 'src/brand/schemas/brand.schema';
 import { POSTGRES_POOL } from 'src/data-access/data-access.module';
