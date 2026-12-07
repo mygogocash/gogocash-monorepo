@@ -58,6 +58,15 @@ const BRAND_COLUMNS = [
   'created_at',
   'updated_at',
   'extra',
+  'seq',
+  'logo_raw',
+  'stored_null_keys',
+  'version',
+  'countries_kind',
+  'countries_raw',
+  'logo_asset_raw',
+  'logo_circle_asset_raw',
+  'banner_asset_raw',
 ] as const;
 
 const ROUTE_COLUMNS = [
@@ -567,6 +576,7 @@ describeLive('brands and brand_routes on PostgreSQL (#6412 Part 4a)', () => {
       { table: 'brands', column: 'brand_slug', collation: 'C' },
       { table: 'brands', column: 'categories', collation: 'C' },
       { table: 'brands', column: 'countries', collation: 'C' },
+      { table: 'brands', column: 'countries_kind', collation: 'C' },
       { table: 'brands', column: 'default_country', collation: 'C' },
       { table: 'brands', column: 'description', collation: 'C' },
       { table: 'brands', column: 'former_slugs', collation: 'C' },
@@ -579,6 +589,7 @@ describeLive('brands and brand_routes on PostgreSQL (#6412 Part 4a)', () => {
       { table: 'brands', column: 'shipping_policy', collation: 'C' },
       { table: 'brands', column: 'shop_slug', collation: 'C' },
       { table: 'brands', column: 'shop_status', collation: 'C' },
+      { table: 'brands', column: 'stored_null_keys', collation: 'C' },
       { table: 'brands', column: 'support_email', collation: 'C' },
       { table: 'brands', column: 'support_url', collation: 'C' },
     ]);
@@ -1201,6 +1212,15 @@ describeLive('brands and brand_routes on PostgreSQL (#6412 Part 4a)', () => {
       column('brands', 'created_at', 'timestamp with time zone', false),
       column('brands', 'updated_at', 'timestamp with time zone', false),
       column('brands', 'extra', 'jsonb', false),
+      column('brands', 'seq', 'bigint', false),
+      column('brands', 'logo_raw', 'jsonb', false),
+      column('brands', 'stored_null_keys', 'text[]', false),
+      column('brands', 'version', 'integer', false),
+      column('brands', 'countries_kind', 'text', false),
+      column('brands', 'countries_raw', 'jsonb', false),
+      column('brands', 'logo_asset_raw', 'jsonb', false),
+      column('brands', 'logo_circle_asset_raw', 'jsonb', false),
+      column('brands', 'banner_asset_raw', 'jsonb', false),
     ]);
   });
 

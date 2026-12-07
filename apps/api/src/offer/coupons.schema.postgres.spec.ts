@@ -64,6 +64,10 @@ const COLUMNS = [
   'terms_and_conditions',
   'created_at',
   'updated_at',
+  'offer_id_kind',
+  'offer_id_raw',
+  'extra',
+  'version',
 ] as const;
 
 type Column = (typeof COLUMNS)[number];
@@ -86,6 +90,7 @@ const TEXT_COLUMNS = [
   'description',
   'code',
   'offer_id',
+  'offer_id_kind',
   'start_date',
   'end_date',
   'start_time',
@@ -248,10 +253,13 @@ describeLive('the coupons table on PostgreSQL (#6412 Part 6a)', () => {
         type: 'timestamp with time zone',
       })),
       { attname: 'discount', type: exact },
+      { attname: 'extra', type: 'jsonb' },
       { attname: 'max_cap', type: exact },
+      { attname: 'offer_id_raw', type: 'jsonb' },
       { attname: 'quantity', type: exact },
       { attname: 'quantity_used', type: 'integer' },
       { attname: 'usage_per_user', type: exact },
+      { attname: 'version', type: 'integer' },
     ].sort((left, right) => left.attname.localeCompare(right.attname));
     expect(
       types.sort((left, right) => left.attname.localeCompare(right.attname)),

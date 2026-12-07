@@ -167,6 +167,8 @@ const MARKERS: readonly Column[] = [
   account('balance_stored', 'boolean'),
   account('banned_stored', 'boolean'),
   account('extra', 'jsonb'),
+  account('created_at_kind', 'text'),
+  account('created_at_raw', 'jsonb'),
   entry('balance_stored', 'boolean'),
 ];
 
@@ -606,6 +608,7 @@ describeLive(
           `${ACCOUNTS}.email`,
           `${ACCOUNTS}.publisher_id`,
           `${ACCOUNTS}.gender`,
+          `${ACCOUNTS}.created_at_kind`,
           `${ENTRIES}.user_mycashback_id`,
           `${ENTRIES}.entry_id`,
           `${ENTRIES}.currency`,
@@ -670,6 +673,7 @@ describeLive(
             `${ACCOUNTS}.email C`,
             `${ACCOUNTS}.publisher_id C`,
             `${ACCOUNTS}.gender C`,
+            `${ACCOUNTS}.created_at_kind C`,
             `${ENTRIES}.user_mycashback_id C`,
             `${ENTRIES}.entry_id C`,
             `${ENTRIES}.currency C`,

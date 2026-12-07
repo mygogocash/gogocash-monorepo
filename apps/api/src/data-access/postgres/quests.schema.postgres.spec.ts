@@ -113,6 +113,10 @@ const COLUMNS = [
   'extra',
   'title',
   'provisional_scoring_frozen_at_is_null',
+  'start_date_kind',
+  'start_date_raw',
+  'end_date_kind',
+  'end_date_raw',
 ] as const;
 
 type Column = (typeof COLUMNS)[number];
@@ -161,6 +165,8 @@ const EXACT_TEXT = [
   'reward_distribution_mode',
   'provisional_scoring_policy',
   'provisional_scoring_state',
+  'start_date_kind',
+  'end_date_kind',
 ] as const satisfies readonly Column[];
 
 /**
@@ -175,7 +181,14 @@ const MARKERS = [
   SPECIAL_POINT_STAMP_MARKER,
   FROZEN_AT_MARKER,
 ] as const;
-const UNSCHEMED = ['extra', 'title'] as const;
+const UNSCHEMED = [
+  'extra',
+  'title',
+  'start_date_kind',
+  'start_date_raw',
+  'end_date_kind',
+  'end_date_raw',
+] as const;
 
 const TASK_KEYS = [
   'task_key',
@@ -330,7 +343,13 @@ const BOOLEAN_COLUMNS = [
 ] as const satisfies readonly Column[];
 
 function columnType(name: Column): string {
-  if (name === 'extra') return 'jsonb';
+  if (
+    name === 'extra' ||
+    name === 'start_date_raw' ||
+    name === 'end_date_raw'
+  ) {
+    return 'jsonb';
+  }
   if ((TIME_COLUMNS as readonly string[]).includes(name)) {
     return 'timestamp with time zone';
   }
@@ -782,6 +801,10 @@ describeLive('the quests table on PostgreSQL (#6418 Part 8a)', () => {
       [FROZEN_AT_MARKER]: null,
       extra: null,
       title: null,
+      start_date_kind: null,
+      start_date_raw: null,
+      end_date_kind: null,
+      end_date_raw: null,
     };
     for (const column of TIME_COLUMNS) {
       const value = full[column];

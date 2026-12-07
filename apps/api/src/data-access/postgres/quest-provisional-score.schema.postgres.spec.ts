@@ -65,8 +65,9 @@ const MARKERS: Record<TableName, readonly string[]> = {
   quest_provisional_score_leases: [
     'expires_at_stored',
     'last_completed_at_stored',
+    'version',
   ],
-  quest_user_score_projections: [],
+  quest_user_score_projections: ['version'],
 };
 
 const RENAMES: Record<string, string> = {
