@@ -1,6 +1,11 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Model, PipelineStage, Types } from 'mongoose';
+import type { Pool } from 'pg';
+
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 
 import { adminPaidOnlyFactsProjection } from 'src/common/awaiting-partner-payment';
 import { adminPartnerReversalProjection } from 'src/common/partner-reversal';
@@ -24,6 +29,7 @@ import {
   type StoredConversionMarket,
   type StoredMemberRow,
 } from './admin-conversion.port';
+import { PostgresAdminConversionAdapter } from './admin-conversion.postgres.adapter';
 import { CONVERSION_EXPORT_PROJECTION } from './conversion-export';
 
 /** The first row of a `$count` aggregate, or none when nothing matched. */
@@ -335,5 +341,33 @@ export class MongoAdminConversionAdapter extends AdminConversionPort {
 
 export const ADMIN_CONVERSION_PORT_PROVIDER: Provider = {
   provide: AdminConversionPort,
-  useClass: MongoAdminConversionAdapter,
+  useFactory: (
+    pool?: Pool | null,
+    conversionModel?: Model<Conversion>,
+    userModel?: Model<User>,
+    offerModel?: Model<Offer>,
+  ): AdminConversionPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresAdminConversionAdapter(pool);
+    }
+    if (!conversionModel || !userModel || !offerModel) {
+      throw new Error(
+        'Conversion, User, and Offer Mongoose models are required when DATA_STORE is not postgres',
+      );
+    }
+    return new MongoAdminConversionAdapter(
+      conversionModel,
+      userModel,
+      offerModel,
+    );
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Conversion.name), optional: true },
+    { token: getModelToken(User.name), optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+  ],
 };

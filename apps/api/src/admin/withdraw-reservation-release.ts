@@ -8,10 +8,37 @@ import { isReleasedWithdrawStatus } from 'src/withdraw/withdraw-status';
 
 import type { AdminActivityService } from './activity/admin-activity.service';
 import { shouldRestoreWithdrawFeeCoupon } from './restore-withdraw-fee-coupon';
-import {
-  createMongoWithdrawReservationReleaseStore,
-  type WithdrawReservationReleaseStore,
-} from './withdraw-reservation-release.mongo.adapter';
+import { createMongoWithdrawReservationReleaseStore } from './withdraw-reservation-release.mongo.adapter';
+
+export type ReleasedGoGoPassRedemption = {
+  _id: unknown;
+  membership_id: unknown;
+  benefit_key: unknown;
+  period_start: unknown;
+  period_end: unknown;
+  slot: unknown;
+  discount_amount: unknown;
+};
+
+export type ReleasedFeeCouponRedemption = {
+  coupon_id: unknown;
+  code_snapshot?: unknown;
+};
+
+export interface WithdrawReservationReleaseStore {
+  deleteGoGoPassRedemption(
+    withdrawId: Types.ObjectId,
+    session?: ClientSession,
+  ): Promise<ReleasedGoGoPassRedemption | null>;
+  deleteWithdrawFeeCouponRedemption(
+    withdrawId: Types.ObjectId,
+    session?: ClientSession,
+  ): Promise<ReleasedFeeCouponRedemption | null>;
+  decrementCouponQuantityUsed(
+    couponId: unknown,
+    session?: ClientSession,
+  ): Promise<number>;
+}
 
 /**
  * Who a release is written as. An admin's reject keeps the admin's identity;

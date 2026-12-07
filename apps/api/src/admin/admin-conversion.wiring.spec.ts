@@ -4,6 +4,7 @@ import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 import { Types } from 'mongoose';
 
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import {
@@ -32,13 +33,19 @@ describe('AdminConversionPort wiring (#6405 Parts 32b and 32c)', () => {
   const metadata = (key: string): unknown[] =>
     (Reflect.getMetadata(key, AdminModule) as unknown[] | undefined) ?? [];
 
-  it('lists the Mongo adapter as the port provider in AdminModule', () => {
+  it('lists the factory port provider in AdminModule', () => {
     expect(metadata(MODULE_METADATA.PROVIDERS)).toContain(
       ADMIN_CONVERSION_PORT_PROVIDER,
     );
     expect(ADMIN_CONVERSION_PORT_PROVIDER).toEqual({
       provide: AdminConversionPort,
-      useClass: MongoAdminConversionAdapter,
+      useFactory: expect.any(Function),
+      inject: [
+        { token: POSTGRES_POOL, optional: true },
+        { token: getModelToken(Conversion.name), optional: true },
+        { token: getModelToken(User.name), optional: true },
+        { token: getModelToken(Offer.name), optional: true },
+      ],
     });
   });
 

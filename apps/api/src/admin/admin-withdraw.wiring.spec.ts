@@ -6,8 +6,13 @@ import {
 import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
 import { User } from 'src/user/schemas/user.schema';
+import { GoGoPassBenefitRedemption } from 'src/withdraw/schemas/gogopass-benefit-redemption.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
+import { WithdrawFeeCoupon } from 'src/withdraw/schemas/withdraw-fee-coupon.schema';
+import { WithdrawFeeCouponRedemption } from 'src/withdraw/schemas/withdraw-fee-coupon-redemption.schema';
+import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 
 import {
   ADMIN_WITHDRAW_PORT_PROVIDER,
@@ -29,13 +34,28 @@ describe('AdminWithdrawPort wiring (#6405 Part 32d)', () => {
   const metadata = (key: string): unknown[] =>
     (Reflect.getMetadata(key, AdminModule) as unknown[] | undefined) ?? [];
 
-  it('lists the Mongo adapter as the port provider in AdminModule', () => {
+  it('lists the factory port provider in AdminModule', () => {
     expect(metadata(MODULE_METADATA.PROVIDERS)).toContain(
       ADMIN_WITHDRAW_PORT_PROVIDER,
     );
     expect(ADMIN_WITHDRAW_PORT_PROVIDER).toEqual({
       provide: AdminWithdrawPort,
-      useClass: MongoAdminWithdrawAdapter,
+      useFactory: expect.any(Function),
+      inject: [
+        { token: POSTGRES_POOL, optional: true },
+        { token: getModelToken(Withdraw.name), optional: true },
+        { token: getModelToken(User.name), optional: true },
+        { token: getModelToken(WithdrawMethod.name), optional: true },
+        {
+          token: getModelToken(GoGoPassBenefitRedemption.name),
+          optional: true,
+        },
+        {
+          token: getModelToken(WithdrawFeeCouponRedemption.name),
+          optional: true,
+        },
+        { token: getModelToken(WithdrawFeeCoupon.name), optional: true },
+      ],
     });
   });
 

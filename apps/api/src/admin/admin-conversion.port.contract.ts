@@ -73,6 +73,13 @@ export interface AdminConversionContractHarness {
     port: AdminConversionPort;
     maxTimeMSSent(): Array<number | undefined>;
   };
+  /**
+   * False for non-Mongo stores that cannot execute raw MongoDB aggregate
+   * pipelines outside the port. Defaults to true.
+   */
+  supportsAggregateOutsidePort?: boolean;
+  /** Asserts that `error` is a store query-timeout error (defaults to Mongo `MaxTimeMSExpired`). */
+  expectTimeoutError?: (error: unknown) => void;
 }
 
 export type AdminConversionStore = 'conversions' | 'offers' | 'users';
@@ -390,11 +397,13 @@ export function describeAdminConversionPortContract(
 
         expectPlainRow(rows);
         expect(idsOf(rows)).toEqual([hex(3), hex(2)]);
-        expect(rows).toStrictEqual(
-          await h.aggregateOutsidePort(
-            mainConversionPagePipeline(PENDING, 1, 2, FEE, null),
-          ),
-        );
+        if (h.supportsAggregateOutsidePort !== false) {
+          expect(rows).toStrictEqual(
+            await h.aggregateOutsidePort(
+              mainConversionPagePipeline(PENDING, 1, 2, FEE, null),
+            ),
+          );
+        }
       });
 
       it('answers one row for a limit of one and none for a skip past the end', async () => {
@@ -462,11 +471,13 @@ export function describeAdminConversionPortContract(
           [conversionId(3)]: 50,
           [conversionId(4)]: 300,
         });
-        expect(rows).toStrictEqual(
-          await h.aggregateOutsidePort(
-            mainConversionPagePipeline(PENDING, 0, 10, FEE, null),
-          ),
-        );
+        if (h.supportsAggregateOutsidePort !== false) {
+          expect(rows).toStrictEqual(
+            await h.aggregateOutsidePort(
+              mainConversionPagePipeline(PENDING, 0, 10, FEE, null),
+            ),
+          );
+        }
       });
 
       it('prices with the fee it is given: its percentage and its global cap', async () => {
@@ -696,7 +707,11 @@ export function describeAdminConversionPortContract(
         const error = await rejection(
           h.slowPort().countConversionsInFrame({}, 5_000),
         );
-        expect(isMaxTimeMSExpired(error)).toBe(true);
+        if (h.expectTimeoutError) {
+          h.expectTimeoutError(error);
+        } else {
+          expect(isMaxTimeMSExpired(error)).toBe(true);
+        }
       });
 
       it("rejects on a failing store with the store's own error instead of answering zero", async () => {
@@ -774,11 +789,13 @@ export function describeAdminConversionPortContract(
             conversion_status: 'pending',
           },
         ]);
-        expect(rows).toStrictEqual(
-          await h.aggregateOutsidePort(
-            mainConversionExportPipeline(PENDING, 2, FEE),
-          ),
-        );
+        if (h.supportsAggregateOutsidePort !== false) {
+          expect(rows).toStrictEqual(
+            await h.aggregateOutsidePort(
+              mainConversionExportPipeline(PENDING, 2, FEE),
+            ),
+          );
+        }
       });
 
       it('answers every matching row when limit is one past them (the cap plus one)', async () => {

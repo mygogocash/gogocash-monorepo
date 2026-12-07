@@ -1,38 +1,16 @@
-import type { ClientSession, Model, Types } from 'mongoose';
+import type { Model } from 'mongoose';
 
 import type { GoGoPassBenefitRedemption } from 'src/withdraw/schemas/gogopass-benefit-redemption.schema';
 import type { WithdrawFeeCoupon } from 'src/withdraw/schemas/withdraw-fee-coupon.schema';
 import type { WithdrawFeeCouponRedemption } from 'src/withdraw/schemas/withdraw-fee-coupon-redemption.schema';
 
-export type ReleasedGoGoPassRedemption = {
-  _id: unknown;
-  membership_id: unknown;
-  benefit_key: unknown;
-  period_start: unknown;
-  period_end: unknown;
-  slot: unknown;
-  discount_amount: unknown;
-};
+import type {
+  ReleasedFeeCouponRedemption,
+  ReleasedGoGoPassRedemption,
+  WithdrawReservationReleaseStore,
+} from './withdraw-reservation-release';
 
-export type ReleasedFeeCouponRedemption = {
-  coupon_id: unknown;
-  code_snapshot?: unknown;
-};
-
-export interface WithdrawReservationReleaseStore {
-  deleteGoGoPassRedemption(
-    withdrawId: Types.ObjectId,
-    session?: ClientSession,
-  ): Promise<ReleasedGoGoPassRedemption | null>;
-  deleteWithdrawFeeCouponRedemption(
-    withdrawId: Types.ObjectId,
-    session?: ClientSession,
-  ): Promise<ReleasedFeeCouponRedemption | null>;
-  decrementCouponQuantityUsed(
-    couponId: unknown,
-    session?: ClientSession,
-  ): Promise<number>;
-}
+export type { WithdrawReservationReleaseStore };
 
 export function createMongoWithdrawReservationReleaseStore(models: {
   readonly goGoPassBenefitRedemptionModel: Model<GoGoPassBenefitRedemption>;

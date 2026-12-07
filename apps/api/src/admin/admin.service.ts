@@ -54,7 +54,6 @@ import {
   isAllowedWithdrawStatusTransition,
   WITHDRAW_ADMIN_STATUSES,
 } from './restore-withdraw-fee-coupon';
-import { releaseWithdrawReservation } from './withdraw-reservation-release';
 import {
   payoutCorrectionClockUnset,
   withPayoutCorrectionClockReset,
@@ -1697,29 +1696,19 @@ export class AdminService {
         // A status change is needed: a replay of an already-released row never
         // reaches this block.
         if (statusChanged) {
-          const reservationStore =
-            this.withdrawPort().reservationReleaseStore();
-          if (reservationStore) {
-            await releaseWithdrawReservation(
-              {
-                store: reservationStore,
-                adminActivity: this.adminActivity,
-              },
-              {
-                withdrawId,
-                couponId: existing.coupon_id,
-                previousStatus,
-                nextStatus,
-                releaseLabel,
-                actor: {
-                  actor_type: 'admin',
-                  actor_id: actorId,
-                  actor_label: actorLabel,
-                },
-                session: this.runSessionOf(tx),
-              },
-            );
-          }
+          await this.withdrawPort().releaseReservationInRun(tx, {
+            withdrawId,
+            couponId: existing.coupon_id,
+            previousStatus,
+            nextStatus,
+            releaseLabel,
+            actor: {
+              actor_type: 'admin',
+              actor_id: actorId,
+              actor_label: actorLabel,
+            },
+            appendActivity: (entry) => this.appendActivityInRun(entry, tx),
+          });
         }
 
         if (

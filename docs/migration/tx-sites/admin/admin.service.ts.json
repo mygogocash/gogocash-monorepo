@@ -52,9 +52,7 @@
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "releaseWithdrawReservation",
         "this.appendActivityInRun",
-        "this.runSessionOf",
         "this.withdrawPort().casWithdrawInRun",
         "this.withdrawPort().correctCompanionPayoutsInRun",
         "this.withdrawPort().findWithdrawOwnerInRun",
@@ -63,6 +61,7 @@
         "this.withdrawPort().lockApprovedWithdrawMemberInRun",
         "this.withdrawPort().lockReturnedWithdrawMemberInRun",
         "this.withdrawPort().moveCompanionStatusInRun",
+        "this.withdrawPort().releaseReservationInRun",
         "this.withdrawPort().withdrawInRun"
       ],
       "unresolved": true

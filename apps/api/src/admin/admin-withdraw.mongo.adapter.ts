@@ -1,11 +1,15 @@
 import { Injectable, Optional, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Model, Types, UpdateQuery } from 'mongoose';
+import type { Pool } from 'pg';
 
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
 import {
   duplicateIn,
   isMongoDuplicateKey,
   mongoSessionOf,
+  POSTGRES_POOL_MISSING_MESSAGE,
 } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import { NOT_MERGED, refuseIfMerged } from 'src/user/merged-account-lock';
@@ -21,10 +25,9 @@ import {
 } from 'src/withdraw/withdraw-returned';
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 
-import {
-  createMongoWithdrawReservationReleaseStore,
-  type WithdrawReservationReleaseStore,
-} from './withdraw-reservation-release.mongo.adapter';
+import { PostgresAdminWithdrawAdapter } from './admin-withdraw.postgres.adapter';
+import { releaseWithdrawReservation } from './withdraw-reservation-release';
+import { createMongoWithdrawReservationReleaseStore } from './withdraw-reservation-release.mongo.adapter';
 
 import {
   AdminWithdrawPort,
@@ -32,6 +35,8 @@ import {
   type AdminWithdrawRow,
   type CompanionFields,
   type MemberSearchPattern,
+  type ReleaseWithdrawReservationInRunInput,
+  type ReservationReleaseAuditEntry,
   type WithdrawFilter,
   type WithdrawPaging,
   type WithdrawUpdate,
@@ -373,19 +378,40 @@ export class MongoAdminWithdrawAdapter extends AdminWithdrawPort {
     return authoritative ? rowOf(authoritative) : null;
   }
 
-  reservationReleaseStore(): WithdrawReservationReleaseStore | undefined {
+  async releaseReservationInRun(
+    tx: TransactionToken,
+    input: ReleaseWithdrawReservationInRunInput,
+  ): Promise<void> {
     if (
       !this.goGoPassBenefitRedemptionModel ||
       !this.withdrawFeeCouponRedemptionModel ||
       !this.withdrawFeeCouponModel
     ) {
-      return undefined;
+      return;
     }
-    return createMongoWithdrawReservationReleaseStore({
+    const store = createMongoWithdrawReservationReleaseStore({
       goGoPassBenefitRedemptionModel: this.goGoPassBenefitRedemptionModel,
       withdrawFeeCouponRedemptionModel: this.withdrawFeeCouponRedemptionModel,
       withdrawFeeCouponModel: this.withdrawFeeCouponModel,
     });
+    await releaseWithdrawReservation(
+      {
+        store,
+        adminActivity: {
+          appendRequired: (entry: unknown) =>
+            input.appendActivity(entry as ReservationReleaseAuditEntry),
+        } as never,
+      },
+      {
+        withdrawId: input.withdrawId,
+        couponId: input.couponId,
+        previousStatus: input.previousStatus,
+        nextStatus: input.nextStatus,
+        releaseLabel: input.releaseLabel,
+        actor: input.actor,
+        session: mongoSessionOf(tx),
+      },
+    );
   }
 
   /** The companion `updateMany` both companion writes send. */
@@ -411,5 +437,42 @@ export class MongoAdminWithdrawAdapter extends AdminWithdrawPort {
 
 export const ADMIN_WITHDRAW_PORT_PROVIDER: Provider = {
   provide: AdminWithdrawPort,
-  useClass: MongoAdminWithdrawAdapter,
+  useFactory: (
+    pool?: Pool | null,
+    withdrawModel?: Model<Withdraw>,
+    userModel?: Model<User>,
+    withdrawMethodModel?: Model<WithdrawMethod>,
+    goGoPassBenefitRedemptionModel?: Model<GoGoPassBenefitRedemption>,
+    withdrawFeeCouponRedemptionModel?: Model<WithdrawFeeCouponRedemption>,
+    withdrawFeeCouponModel?: Model<WithdrawFeeCoupon>,
+  ): AdminWithdrawPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresAdminWithdrawAdapter(pool);
+    }
+    if (!withdrawModel || !userModel) {
+      throw new Error(
+        'Withdraw and User Mongoose models are required when DATA_STORE is not postgres',
+      );
+    }
+    return new MongoAdminWithdrawAdapter(
+      withdrawModel,
+      userModel,
+      withdrawMethodModel,
+      goGoPassBenefitRedemptionModel,
+      withdrawFeeCouponRedemptionModel,
+      withdrawFeeCouponModel,
+    );
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Withdraw.name), optional: true },
+    { token: getModelToken(User.name), optional: true },
+    { token: getModelToken(WithdrawMethod.name), optional: true },
+    { token: getModelToken(GoGoPassBenefitRedemption.name), optional: true },
+    { token: getModelToken(WithdrawFeeCouponRedemption.name), optional: true },
+    { token: getModelToken(WithdrawFeeCoupon.name), optional: true },
+  ],
 };

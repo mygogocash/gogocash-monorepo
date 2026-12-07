@@ -48,10 +48,36 @@
  * an empty list, null or a zero count for a database that is down. No method
  * throws at once, and none logs.
  */
+import type { Types } from 'mongoose';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import type { PayoutAccountRef } from 'src/withdraw/withdraw-returned';
 
-import type { WithdrawReservationReleaseStore } from './withdraw-reservation-release.mongo.adapter';
+export type ReservationReleaseAuditEntry = {
+  actor_type: 'admin';
+  actor_id: string;
+  actor_label: string;
+  action: 'withdraw.gogopass_benefit.released' | 'withdraw.fee_coupon.restored';
+  entity_type: 'withdraw';
+  entity_id: string;
+  summary: string;
+  metadata: Record<string, unknown>;
+};
+
+export interface ReleaseWithdrawReservationInRunInput {
+  readonly withdrawId: Types.ObjectId;
+  readonly couponId: unknown;
+  readonly previousStatus: string | undefined;
+  readonly nextStatus: string;
+  readonly releaseLabel: string;
+  readonly actor: {
+    readonly actor_type: 'admin';
+    readonly actor_id: string;
+    readonly actor_label: string;
+  };
+  readonly appendActivity: (
+    entry: ReservationReleaseAuditEntry,
+  ) => Promise<void>;
+}
 
 /** A Mongo filter on the `withdraws` collection, as the service builds it. */
 export type WithdrawFilter = Record<string, unknown>;
@@ -272,7 +298,12 @@ export abstract class AdminWithdrawPort {
     includeReturnEvidence: boolean,
   ): Promise<AdminWithdrawRow | null>;
 
-  /** Reservation-release store backed by the withdrawal reservation models, when wired. */
-  abstract reservationReleaseStore():
-    WithdrawReservationReleaseStore | undefined;
+  /**
+   * Releases a withdrawal's GoGoPass slot and fee coupon inside `tx` when the
+   * status move warrants it, recording audit entries through `input.appendActivity`.
+   */
+  abstract releaseReservationInRun(
+    tx: TransactionToken,
+    input: ReleaseWithdrawReservationInRunInput,
+  ): Promise<void>;
 }
