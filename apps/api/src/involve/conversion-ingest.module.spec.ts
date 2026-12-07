@@ -61,13 +61,13 @@ describe('ConversionIngestPort wiring (#6466 Parts 4 to 7)', () => {
   const metadata = (key: string): unknown[] =>
     (Reflect.getMetadata(key, InvolveModule) as unknown[] | undefined) ?? [];
 
-  it('lists the Mongo adapter as the port provider in InvolveModule', () => {
+  it('lists the port provider in InvolveModule', () => {
     expect(metadata(MODULE_METADATA.PROVIDERS)).toContain(
       CONVERSION_INGEST_PORT_PROVIDER,
     );
-    expect(CONVERSION_INGEST_PORT_PROVIDER).toEqual({
+    expect(CONVERSION_INGEST_PORT_PROVIDER).toMatchObject({
       provide: ConversionIngestPort,
-      useClass: MongoConversionIngestAdapter,
+      useFactory: expect.any(Function),
     });
   });
 

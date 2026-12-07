@@ -1,6 +1,7 @@
 import { Injectable, Optional, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { type ClientSession, type Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
 
 import {
   ORDER_NUMBER_KEY_FIELDS,
@@ -11,7 +12,12 @@ import {
   approvedConversionStatusMongoMatch,
   RELEASABLE_QUARANTINE_REASONS,
 } from 'src/common/conversion-status';
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import {
+  mongoSessionOf,
+  POSTGRES_POOL_MISSING_MESSAGE,
+} from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import {
   GototrackActivationEvent,
@@ -67,6 +73,7 @@ import {
 } from './hold-keep-record';
 import { HOLD_RELEASE_FIELD } from './hold-release-receipt';
 import { providerShopFieldsOf } from './involve-shopee-shop';
+import { PostgresConversionIngestAdapter } from './conversion-ingest.postgres.adapter';
 import {
   CAP_CURRENCY_HOLD_FIELD,
   PROGRAMME_HOLD_FIELD,
@@ -788,8 +795,50 @@ function keepWriteOptions(
   return idleSession ? { session: idleSession } : {};
 }
 
-/** The conversion ingest's port, on MongoDB, for the involve module. */
+/** The conversion ingest's port, switching between MongoDB and Postgres via DATA_STORE. */
 export const CONVERSION_INGEST_PORT_PROVIDER: Provider = {
   provide: ConversionIngestPort,
-  useClass: MongoConversionIngestAdapter,
+  useFactory: (
+    pool?: Pool | null,
+    offerModel?: Model<Offer>,
+    deeplinkModel?: Model<Deeplink>,
+    conversionModel?: Model<Conversion>,
+    activationEventModel?: Model<GototrackActivationEvent>,
+    walletAdjustmentModel?: Model<WalletAdjustment>,
+    userModel?: Model<User>,
+    feeRateModel?: Model<FeeRate>,
+    brandTermsVersionModel?: Model<BrandTermsVersion>,
+  ): ConversionIngestPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      return new PostgresConversionIngestAdapter(pool);
+    }
+    // Offer, Deeplink, and Conversion are required on every adapter instance;
+    // existing hold/lock unit specs intentionally provide GototrackActivationEvent
+    // and WalletAdjustment as `undefined` to disable activation/compensation reads.
+    if (!offerModel || !deeplinkModel || !conversionModel) {
+      throw new Error('Mongoose models are missing for ConversionIngestPort');
+    }
+    return new MongoConversionIngestAdapter(
+      offerModel,
+      deeplinkModel,
+      conversionModel,
+      activationEventModel as Model<GototrackActivationEvent>,
+      walletAdjustmentModel as Model<WalletAdjustment>,
+      userModel,
+      feeRateModel,
+      brandTermsVersionModel,
+    );
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+    { token: getModelToken(Deeplink.name), optional: true },
+    { token: getModelToken(Conversion.name), optional: true },
+    { token: getModelToken(GototrackActivationEvent.name), optional: true },
+    { token: getModelToken(WalletAdjustment.name), optional: true },
+    { token: getModelToken(User.name), optional: true },
+    { token: getModelToken(FeeRate.name), optional: true },
+    { token: getModelToken(BrandTermsVersion.name), optional: true },
+  ],
 };

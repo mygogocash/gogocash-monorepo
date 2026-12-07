@@ -81,9 +81,17 @@ const UNBUILT_PORT_SENTINEL = 'conversion-ingest port is not built';
 
 type Row = Record<string, unknown>;
 
+export interface ConversionIngestContractCapabilities {
+  /** Whether the store allows multiple rows in `offers` with the same `(source, offer_id)` (Mongo yes; Postgres unique `source_1_offer_id_1` no). */
+  supportsDuplicateOfferSourceKey?: boolean;
+  /** Whether the store allows multiple rows in `conversions` with the same `conversion_id` (Mongo yes; Postgres unique `conversion_id_1` / `uniq_conversion_quest_payout_key` no). */
+  supportsDuplicateConversionId?: boolean;
+}
+
 export interface ConversionIngestContractHarness {
   port(): ConversionIngestPort;
   reset(): Promise<void>;
+  capabilities?: ConversionIngestContractCapabilities;
   /**
    * Catalogue rows, written outside the port. `_id` is 24-digit hex text, and
    * the harness stores it in the store's own id kind. A key a row lacks is
@@ -1381,6 +1389,7 @@ export function describeConversionIngestPortContract(
       );
 
       it('answers the wanted row when a decoy of each kind is stored before it', async () => {
+        if (h.capabilities?.supportsDuplicateOfferSourceKey === false) return;
         await h.storeOffers([
           ...DECOYS.map(([, over, omit], i) =>
             involveOffer(
@@ -2084,6 +2093,7 @@ export function describeConversionIngestPortContract(
       );
 
       it('answers the wanted row when a decoy of each kind is stored before it', async () => {
+        if (h.capabilities?.supportsDuplicateConversionId === false) return;
         await h.storeConversions([
           ...DECOYS.map(([, over, omit], i) =>
             decoyConv(
@@ -2196,6 +2206,7 @@ export function describeConversionIngestPortContract(
         });
 
         it('answers the wanted row when a decoy of each kind is stored before it', async () => {
+          if (h.capabilities?.supportsDuplicateConversionId === false) return;
           await h.storeConversions([
             decoyConv(1, { _id: hex(740), source: 'optimise' }),
             decoyConv(1, { _id: hex(741), source: 'accesstrade' }),
@@ -2262,6 +2273,7 @@ export function describeConversionIngestPortContract(
         );
 
         it('answers the wanted row when a decoy of each kind is stored before it', async () => {
+          if (h.capabilities?.supportsDuplicateConversionId === false) return;
           await h.storeConversions([
             ...DECOYS.map(([, over, omit], i) =>
               decoyConv(
@@ -2350,6 +2362,7 @@ export function describeConversionIngestPortContract(
       it.each(WANTED)(
         'postbackPredecessor for involve finds the row of conversion id %s, not its decoy',
         async (id, wanted) => {
+          if (h.capabilities?.supportsDuplicateConversionId === false) return;
           await seed();
 
           expectStoredRow(
@@ -2362,6 +2375,7 @@ export function describeConversionIngestPortContract(
       it.each(WANTED)(
         'involveConversionRow finds the row of conversion id %s, not its decoy',
         async (id, wanted) => {
+          if (h.capabilities?.supportsDuplicateConversionId === false) return;
           await seed();
 
           expectStoredRow(await h.port().involveConversionRow(id), wanted);
@@ -2371,6 +2385,7 @@ export function describeConversionIngestPortContract(
       it.each(WANTED)(
         'claimAttachRow finds the row of conversion id %s, not its decoy',
         async (id, wanted) => {
+          if (h.capabilities?.supportsDuplicateConversionId === false) return;
           await seed();
 
           expectStoredRow(
@@ -2381,6 +2396,7 @@ export function describeConversionIngestPortContract(
       );
 
       it('manualAttributionRow finds the involve row and the row with no source field, and not the row whose source is null', async () => {
+        if (h.capabilities?.supportsDuplicateConversionId === false) return;
         await seed();
 
         expectStoredRow(
@@ -2496,6 +2512,7 @@ export function describeConversionIngestPortContract(
       );
 
       it('answers the wanted row when a decoy of each kind is stored before it', async () => {
+        if (h.capabilities?.supportsDuplicateConversionId === false) return;
         await h.storeConversions([
           ...DECOYS.map(([, over, omit], i) =>
             decoyConv(1, { _id: hex(760 + i), ...over }, omit),
@@ -2608,6 +2625,7 @@ export function describeConversionIngestPortContract(
       });
 
       it('answers the wanted row when a decoy of each kind is stored before it', async () => {
+        if (h.capabilities?.supportsDuplicateConversionId === false) return;
         await h.storeConversions([
           ...NON_INVOLVE_SOURCES.map((source, i) =>
             decoyConv(1, { _id: hex(770 + i), source }),
@@ -2638,6 +2656,7 @@ export function describeConversionIngestPortContract(
       });
 
       it('answers 2 for two rows of different networks that share the id, and does not count a row under another id', async () => {
+        if (h.capabilities?.supportsDuplicateConversionId === false) return;
         await h.storeConversions([
           conv(1),
           conv(1, { _id: hex(731), source: 'optimise' }),
@@ -2650,6 +2669,7 @@ export function describeConversionIngestPortContract(
       it.each(ANY_SOURCE_ROWS)(
         'counts %s, as the read names no network',
         async (_label, over, omit) => {
+          if (h.capabilities?.supportsDuplicateConversionId === false) return;
           await h.storeConversions([
             conv(1, { _id: hex(741), source: 'involve' }),
             conv(1, { _id: hex(742), ...over }, omit),
@@ -2660,6 +2680,7 @@ export function describeConversionIngestPortContract(
       );
 
       it('answers 3 for three rows that share the id', async () => {
+        if (h.capabilities?.supportsDuplicateConversionId === false) return;
         await h.storeConversions([
           conv(1),
           conv(1, { _id: hex(731), source: 'optimise' }),
@@ -2729,6 +2750,7 @@ export function describeConversionIngestPortContract(
       });
 
       it('answers the wanted row when a decoy of each kind is stored before it', async () => {
+        if (h.capabilities?.supportsDuplicateConversionId === false) return;
         await h.storeConversions([
           ...NON_INVOLVE_SOURCES.map((source, i) =>
             decoyConv(1, { _id: hex(780 + i), source }),
@@ -2803,6 +2825,7 @@ export function describeConversionIngestPortContract(
         });
 
         it('writes the wanted row when a decoy of each kind is stored before it, and leaves every decoy as it was', async () => {
+          if (h.capabilities?.supportsDuplicateConversionId === false) return;
           const decoys = DECOYS.map(([, over, omit], i) =>
             openDecoy(1, { _id: hex(740 + i), ...over }, omit),
           );
@@ -2858,6 +2881,7 @@ export function describeConversionIngestPortContract(
         );
 
         it('writes the wanted row when a decoy of each kind is stored before it, and leaves every decoy as it was', async () => {
+          if (h.capabilities?.supportsDuplicateConversionId === false) return;
           const decoys = DECOYS.map(([, over, omit], i) =>
             openDecoy(1, { _id: hex(750 + i), source: network, ...over }, omit),
           );
@@ -2874,6 +2898,7 @@ export function describeConversionIngestPortContract(
       });
 
       it('writes one row when two qualify, and leaves the other as it was', async () => {
+        if (h.capabilities?.supportsDuplicateConversionId === false) return;
         const involveRow = openConv(1);
         const legacyRow = openConv(1, { _id: hex(731), source: null });
         await h.storeConversions([involveRow, legacyRow]);
@@ -2970,6 +2995,7 @@ export function describeConversionIngestPortContract(
       });
 
       it('writes the wanted row when a decoy of each kind is stored before it, and leaves every decoy as it was', async () => {
+        if (h.capabilities?.supportsDuplicateConversionId === false) return;
         const decoys = DECOYS.map(([, over, omit], i) =>
           openDecoy(1, { _id: hex(740 + i), ...over }, omit),
         );
@@ -2996,6 +3022,7 @@ export function describeConversionIngestPortContract(
       });
 
       it('writes one row when two qualify, and leaves the other as it was', async () => {
+        if (h.capabilities?.supportsDuplicateConversionId === false) return;
         const involveRow = openConv(1);
         const legacyRow = openConv(1, { _id: hex(731) }, ['source']);
         await h.storeConversions([involveRow, legacyRow]);
@@ -3107,6 +3134,7 @@ export function describeConversionIngestPortContract(
         });
 
         it('writes the wanted row when a decoy of each kind is stored before it, and leaves every decoy as it was', async () => {
+          if (h.capabilities?.supportsDuplicateConversionId === false) return;
           const decoys = DECOYS.map(([, over, omit], i) =>
             approvedDecoy(1, { _id: hex(740 + i), ...over }, omit),
           );
@@ -3168,6 +3196,7 @@ export function describeConversionIngestPortContract(
           );
 
           it('writes the wanted row when a decoy of each kind is stored before it, and leaves every decoy as it was', async () => {
+            if (h.capabilities?.supportsDuplicateConversionId === false) return;
             const decoys = DECOYS.map(([, over, omit], i) =>
               approvedDecoy(
                 1,
@@ -3230,6 +3259,7 @@ export function describeConversionIngestPortContract(
         });
 
         it('still reads the rest of the rule: leaves a pending row and another network row created after the bound', async () => {
+          if (h.capabilities?.supportsDuplicateConversionId === false) return;
           const pending = approvedDecoy(1, {
             conversion_status: 'pending',
             createdAt: day(6),
@@ -3247,6 +3277,7 @@ export function describeConversionIngestPortContract(
         });
 
         it('writes the wanted row of another network when a row created before the bound is stored before it', async () => {
+          if (h.capabilities?.supportsDuplicateConversionId === false) return;
           const early = approvedDecoy(1, {
             source: 'impact',
             createdAt: day(4),
@@ -3267,6 +3298,7 @@ export function describeConversionIngestPortContract(
         });
 
         it('writes the wanted row when a decoy of each kind is stored before it, and leaves every decoy as it was', async () => {
+          if (h.capabilities?.supportsDuplicateConversionId === false) return;
           const decoys = BOUND_DECOYS.map(([, over, omit], i) =>
             approvedDecoy(1, { _id: hex(740 + i), ...over }, omit),
           );
@@ -3294,6 +3326,7 @@ export function describeConversionIngestPortContract(
       });
 
       it('writes one row when two qualify, and leaves the other as it was', async () => {
+        if (h.capabilities?.supportsDuplicateConversionId === false) return;
         const involveRow = approvedConv(1);
         const legacyRow = approvedConv(1, { _id: hex(731), source: null });
         await h.storeConversions([involveRow, legacyRow]);
@@ -3430,6 +3463,7 @@ export function describeConversionIngestPortContract(
       });
 
       it('writes one row when two carry the id, and leaves the other as it was', async () => {
+        if (h.capabilities?.supportsDuplicateConversionId === false) return;
         const first = conv(1);
         const second = conv(1, { _id: hex(731), source: 'optimise' });
         await h.storeConversions([first, second]);
@@ -3882,6 +3916,7 @@ export function describeConversionIngestPortContract(
         );
 
         it('writes one row when two carry the id, and leaves the other as it was', async () => {
+          if (h.capabilities?.supportsDuplicateConversionId === false) return;
           const first = conv(1);
           const second = conv(1, { _id: hex(731), source: null });
           await h.storeConversions([first, second]);
@@ -4094,6 +4129,7 @@ export function describeConversionIngestPortContract(
         it.each(NETWORK_ADDRESS_DECOYS)(
           'for an Optimise payload, answers missing for %s stored alone, and stamps the wanted row when it is stored before it',
           async (_label, over, omit) => {
+            if (h.capabilities?.supportsDuplicateConversionId === false) return;
             await seedStandIns();
             const decoy = networkPurchase(1, { _id: hex(761), ...over }, omit);
             await h.storeConversions([decoy]);
@@ -4437,6 +4473,7 @@ export function describeConversionIngestPortContract(
         it.each(NETWORK_ADDRESS_DECOYS)(
           'for an Optimise payload, answers missing for %s stored alone, and stamps the wanted row when it is stored before it',
           async (_label, over, omit) => {
+            if (h.capabilities?.supportsDuplicateConversionId === false) return;
             await seedStandIns();
             const decoy = networkPurchase(1, { _id: hex(762), ...over }, omit);
             await h.storeConversions([decoy]);
@@ -4612,6 +4649,7 @@ export function describeConversionIngestPortContract(
         });
 
         it('writes the wanted row when a decoy of each kind is stored before it, and leaves every decoy as it was', async () => {
+          if (h.capabilities?.supportsDuplicateConversionId === false) return;
           const decoys = DECOYS.map(([, over, omit], i) =>
             decoyConv(1, { _id: hex(770 + i), ...over }, omit),
           );
@@ -4905,6 +4943,7 @@ export function describeConversionIngestPortContract(
         it.each(NETWORK_ADDRESS_DECOYS)(
           'for an Optimise payload, locks nothing for %s stored alone, and locks the wanted order when it is stored before it',
           async (_label, over, omit) => {
+            if (h.capabilities?.supportsDuplicateConversionId === false) return;
             process.env.CASHBACK_LOCK_ENABLED = '1';
             await seedStandIns();
             const address = {
@@ -5603,6 +5642,7 @@ export function describeConversionIngestPortContract(
         it.each(NETWORK_ADDRESS_DECOYS)(
           'for an Optimise operator rejection, refuses the write for the wanted order with an open take-back when %s with none is stored before it',
           async (_label, over, omit) => {
+            if (h.capabilities?.supportsDuplicateConversionId === false) return;
             await seedStandIns();
             const address = {
               source: 'optimise',
@@ -5667,6 +5707,7 @@ export function describeConversionIngestPortContract(
         it.each(NETWORK_ADDRESS_DECOYS)(
           'for an Optimise rejection, judges no order for %s stored alone, and takes back the wanted order when it is stored before it',
           async (_label, over, omit) => {
+            if (h.capabilities?.supportsDuplicateConversionId === false) return;
             process.env.PARTNER_REVERSAL_LINE_ENABLED = '1';
             await seedStandIns();
             const address = {
@@ -5942,6 +5983,12 @@ export function describeConversionIngestPortContract(
         it.each([...NOT_OPEN_HOLD_DECOYS, ...ALREADY_KEPT_DECOYS])(
           'keeps the open hold and leaves %s stored before it as stored',
           async (_label, over, omit) => {
+            if (
+              h.capabilities?.supportsDuplicateConversionId === false &&
+              !('conversion_id' in over)
+            ) {
+              return;
+            }
             const decoy = holdDecoy(over, omit);
             const wanted = openHold(1);
             await h.storeConversions([decoy, wanted]);
@@ -6164,6 +6211,7 @@ export function describeConversionIngestPortContract(
         it.each(RECORD_DECOYS)(
           'changes the note of the kept hold and leaves %s stored before it as stored',
           async (label, over, omit, version) => {
+            if (h.capabilities?.supportsDuplicateConversionId === false) return;
             const decoy = label.startsWith('a kept hold')
               ? keptHold(2, over, { conversion_id: 7001 })
               : keptHold(2, {}, { conversion_id: 7001, ...over }, omit);
@@ -6228,6 +6276,12 @@ export function describeConversionIngestPortContract(
         ])(
           'does not make the record from the stamp of %s: answers false, and leaves it stored before a hold that takes it',
           async (_label, over, omit) => {
+            if (
+              h.capabilities?.supportsDuplicateConversionId === false &&
+              !('conversion_id' in over)
+            ) {
+              return;
+            }
             const decoy = legacyHold(2, { conversion_id: 7001, ...over }, omit);
             await h.storeConversions([decoy]);
 

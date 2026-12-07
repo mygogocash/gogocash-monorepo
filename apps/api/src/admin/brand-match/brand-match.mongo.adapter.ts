@@ -1,11 +1,16 @@
-import { Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { Injectable, type Provider } from '@nestjs/common';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
+import type { Pool } from 'pg';
 
 import { Brand } from 'src/brand/schemas/brand.schema';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { plainRows } from 'src/offer/offer-plain-rows';
 import { Offer } from 'src/offer/schemas/offer.schema';
 
+import { PostgresBrandMatchAdapter } from './brand-match.postgres.adapter';
 import {
   BRAND_MATCH_CLOSE_NAME_READ_LIMIT,
   BRAND_MATCH_SAME_NAME_READ_LIMIT,
@@ -122,7 +127,25 @@ export class MongoBrandMatchAdapter extends BrandMatchPort {
   }
 }
 
-export const BRAND_MATCH_PORT_PROVIDER = {
+export const BRAND_MATCH_PORT_PROVIDER: Provider = {
   provide: BrandMatchPort,
-  useClass: MongoBrandMatchAdapter,
+  useFactory: (
+    pool?: Pool | null,
+    offerModel?: Model<Offer>,
+    brandModel?: Model<Brand>,
+  ): BrandMatchPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      return new PostgresBrandMatchAdapter(pool);
+    }
+    if (!offerModel || !brandModel) {
+      throw new Error('Offer or Brand model is missing for BrandMatchPort');
+    }
+    return new MongoBrandMatchAdapter(offerModel, brandModel);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+    { token: getModelToken(Brand.name), optional: true },
+  ],
 };
