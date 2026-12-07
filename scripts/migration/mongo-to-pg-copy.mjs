@@ -676,6 +676,16 @@ function toTimestamptzArray(val, fieldPath) {
   return val.map((item, idx) => toUtcIso(item, `${fieldPath}[${idx}]`));
 }
 
+function toByteaBuffer(val, fieldPath) {
+  if (Buffer.isBuffer(val)) return val;
+  if (val instanceof Uint8Array) return Buffer.from(val);
+  if (val && typeof val === "object" && val._bsontype === "Binary") {
+    if (Buffer.isBuffer(val.buffer)) return val.buffer;
+    if (val.buffer instanceof Uint8Array) return Buffer.from(val.buffer);
+  }
+  throw coded("InvalidBytea", `InvalidBytea:${fieldPath}`);
+}
+
 function requireVal(val, fieldPath) {
   if (val === undefined || val === null) {
     throw coded("MissingRequiredField", `MissingRequiredField:${fieldPath}`);
@@ -763,6 +773,8 @@ function mapColumnValue(raw, spec, tableName) {
     case "jsonb":
     case "json":
       return convertBsonToJsonValue(raw);
+    case "bytea":
+      return toByteaBuffer(raw, fp);
     default:
       throw coded("InternalColumnKind", `InternalColumnKind:${spec.kind}`);
   }
@@ -987,6 +999,8 @@ const USERS_COLS = [
   col("deletion_scheduled_for_kind", "text"),
   col("deletion_scheduled_for_text", "text"),
   col("disabled_kind", "text"),
+  col("username_kind", "text"),
+  col("username_raw", "jsonb"),
 ];
 
 const USERS_EXTRA_EXCLUDED = new Set([
@@ -1020,6 +1034,8 @@ const USERS_EXTRA_EXCLUDED = new Set([
   "deletion_scheduled_for_kind",
   "deletion_scheduled_for_text",
   "disabled_kind",
+  "username_kind",
+  "username_raw",
 ]);
 
 const USERS_DECLARED = new Set([
@@ -1056,6 +1072,7 @@ const POINTS_COLS = [
   col("created_at_kind", "text"),
   col("created_at_raw", "jsonb"),
   col("stored_null_keys", "text[]"),
+  col("stored_absent_keys", "text[]"),
   col("extra", "jsonb"),
 ];
 
@@ -1230,6 +1247,24 @@ const CONVERSIONS_COLS = [
   col("extra", "jsonb"),
   col("activation_event_id_kind", "text"),
   col("activation_event_id_raw", "jsonb"),
+  col("id_kind", "text"),
+  col("source_kind", "text"),
+  col("upsize_window_matched_is_null", "boolean"),
+  col("terms_fee_percent_is_null", "boolean"),
+  col("flagged_kind", "text"),
+  col("flagged_raw", "jsonb"),
+  col("flag_source_kind", "text"),
+  col("flag_source_raw", "jsonb"),
+  col("flag_reason_kind", "text"),
+  col("flag_reason_raw", "jsonb"),
+  col("referral_bonus_payout_key_kind", "text"),
+  col("referral_bonus_payout_key_raw", "jsonb"),
+  col("referral_bonus_source_conversion_id_kind", "text"),
+  col("referral_bonus_source_conversion_id_raw", "jsonb"),
+  col("updated_at_kind", "text"),
+  col("updated_at_raw", "jsonb"),
+  col("referral_bonus_dispatch_status_kind", "text"),
+  col("referral_bonus_dispatch_status_raw", "jsonb"),
 ];
 
 const WITHDRAWS_COLS = [
@@ -1338,6 +1373,19 @@ const WITHDRAWS_COLS = [
   col("stored_absent_keys", "text[]"),
   col("stored_null_keys", "text[]"),
   col("extra", "jsonb"),
+  col("seq", "bigint", "seq", { identity: true }),
+  col("version", "integer", "__v"),
+  col("id_kind", "text"),
+  col("id_raw", "jsonb"),
+  col("market_is_null", "boolean"),
+  col("updated_at_kind", "text"),
+  col("updated_at_raw", "jsonb"),
+  col("flagged_kind", "text"),
+  col("flagged_raw", "jsonb"),
+  col("flag_source_kind", "text"),
+  col("flag_source_raw", "jsonb"),
+  col("flag_reason_kind", "text"),
+  col("flag_reason_raw", "jsonb"),
 ];
 
 const WALLET_ADJUSTMENTS_COLS = [
@@ -1382,6 +1430,9 @@ const WALLET_ADJUSTMENTS_COLS = [
   col("created_at_raw", "jsonb"),
   col("compensation_order_raw", "jsonb"),
   col("extra", "jsonb"),
+  col("stored_absent_keys", "text[]"),
+  col("stored_null_keys", "text[]"),
+  col("partner_reversal_raw", "jsonb"),
 ];
 
 const PAYOUT_RECORDS_COLS = [
@@ -1413,6 +1464,11 @@ const WITHDRAW_METHODS_COLS = [
   col("needs_update_reason", "text"),
   col("created_at", "timestamptz", "createdAt"),
   col("updated_at", "timestamptz", "updatedAt"),
+  col("user_id_kind", "text"),
+  col("user_id_raw", "jsonb"),
+  col("stored_null_keys", "text[]"),
+  col("stored_absent_keys", "text[]"),
+  col("extra", "jsonb"),
 ];
 
 const SCHEDULED_REWARDS_COLS = [
@@ -1491,6 +1547,9 @@ const WITHDRAW_FEE_COUPONS_COLS = [
   col("min_withdraw_amount", "exact_decimal"),
   col("created_at", "timestamptz", "createdAt"),
   col("updated_at", "timestamptz", "updatedAt"),
+  col("seq", "bigint", "seq", { identity: true }),
+  col("version", "integer", "__v"),
+  col("extra", "jsonb"),
 ];
 
 const WITHDRAW_FEE_COUPON_REDEMPTIONS_COLS = [
@@ -1504,6 +1563,15 @@ const WITHDRAW_FEE_COUPON_REDEMPTIONS_COLS = [
   col("final_fee", "exact_decimal", "final_fee", { notNull: true }),
   col("created_at", "timestamptz", "createdAt"),
   col("updated_at", "timestamptz", "updatedAt"),
+  col("seq", "bigint", "seq", { identity: true }),
+  col("version", "integer", "__v"),
+  col("user_id_kind", "text"),
+  col("user_id_raw", "jsonb"),
+  col("discount_amount_kind", "text"),
+  col("discount_amount_raw", "jsonb"),
+  col("stored_absent_keys", "text[]"),
+  col("stored_null_keys", "text[]"),
+  col("extra", "jsonb"),
 ];
 
 const GOGOPASS_BENEFIT_REDEMPTIONS_COLS = [
@@ -1564,6 +1632,7 @@ const BRANDS_COLS = [
   col("logo_asset_raw", "jsonb"),
   col("logo_circle_asset_raw", "jsonb"),
   col("banner_asset_raw", "jsonb"),
+  col("brand_name_key", "text"),
 ];
 
 const BRANDS_EXTRA_EXCLUDED = new Set([
@@ -1577,6 +1646,7 @@ const BRANDS_EXTRA_EXCLUDED = new Set([
   "logo_asset_raw",
   "logo_circle_asset_raw",
   "banner_asset_raw",
+  "brand_name_key",
 ]);
 
 const BRANDS_DECLARED = new Set([
@@ -1750,6 +1820,7 @@ const OFFERS_COLS = [
   col("payment_terms_raw", "jsonb"),
   col("upsize_special_commission_kind", "text"),
   col("upsize_special_commission_raw", "jsonb"),
+  col("upsize_max_cap_is_null", "boolean"),
 ];
 
 const OFFERS_EXTRA_EXCLUDED = new Set([
@@ -1781,6 +1852,7 @@ const OFFERS_EXTRA_EXCLUDED = new Set([
   "payment_terms_raw",
   "upsize_special_commission_kind",
   "upsize_special_commission_raw",
+  "upsize_max_cap_is_null",
 ]);
 
 const OFFERS_DECLARED = new Set([
@@ -1879,6 +1951,7 @@ const COUPONS_COLS = [
   col("offer_id_raw", "jsonb"),
   col("extra", "jsonb"),
   col("version", "integer", "__v"),
+  col("seq", "bigint", "seq", { identity: true }),
 ];
 
 const QUESTS_COLS = [
@@ -1965,6 +2038,8 @@ const QUESTS_COLS = [
   col("start_date_raw", "jsonb"),
   col("end_date_kind", "text"),
   col("end_date_raw", "jsonb"),
+  col("reward_caps_max_referrals_per_user_kind", "text"),
+  col("reward_caps_max_referrals_per_user_raw", "jsonb"),
 ];
 
 const QUESTS_EXTRA_EXCLUDED = new Set([
@@ -1973,6 +2048,8 @@ const QUESTS_EXTRA_EXCLUDED = new Set([
   "start_date_raw",
   "end_date_kind",
   "end_date_raw",
+  "reward_caps_max_referrals_per_user_kind",
+  "reward_caps_max_referrals_per_user_raw",
 ]);
 
 const QUESTS_DECLARED = new Set([
@@ -2113,6 +2190,7 @@ const USER_MYCASHBACKS_COLS = [
   col("updated_at", "timestamptz", "updatedAt"),
   col("created_at_kind", "text"),
   col("created_at_raw", "jsonb"),
+  col("stored_absent_keys", "text[]"),
 ];
 
 const USER_MYCASHBACKS_DECLARED = new Set([
@@ -2122,7 +2200,10 @@ const USER_MYCASHBACKS_DECLARED = new Set([
   "metadata",
   "flags",
   ...USER_MYCASHBACKS_COLS.filter(
-    (c) => c.name !== "created_at_kind" && c.name !== "created_at_raw",
+    (c) =>
+      c.name !== "created_at_kind" &&
+      c.name !== "created_at_raw" &&
+      c.name !== "stored_absent_keys",
   )
     .map((c) => c.mongoField)
     .filter(
@@ -2769,6 +2850,7 @@ function mapPointsDoc(doc) {
     created_at_kind: null,
     created_at_raw: null,
     stored_null_keys: null,
+    stored_absent_keys: null,
     extra: null,
   };
 }
@@ -4129,10 +4211,10 @@ const TRACKING_TEST_ORDERS_COLS = [
 const OPS_ALERT_DELIVERIES_COLS = [
   col("id", "bigint", "_id", { notNull: true, identity: true }),
   col("event_key", "text", "event_key", { notNull: true }),
-  col("recipient", "text", "recipient", { notNull: true }),
+  col("recipient", "text", "recipient"),
   col("channel", "text", "channel", { notNull: true }),
   col("idempotency_key", "text"),
-  col("status", "text", "status", { notNull: true }),
+  col("status", "text", "status"),
   col("provider_message_id", "text"),
   col("sent_at", "timestamptz"),
   col("provider_error_kind", "text"),
@@ -4147,6 +4229,10 @@ const OPS_ALERT_DELIVERIES_COLS = [
     altMongoField: "updated_at",
     notNull: true,
   }),
+  col("object_id_hex", "text"),
+  col("stored_absent_keys", "text[]"),
+  col("stored_null_keys", "text[]"),
+  col("extra", "jsonb"),
 ];
 
 function mapOpsAlertDeliveriesDoc(doc) {
@@ -4398,6 +4484,13 @@ const QUEST_CONVERSION_SCORE_STATES_COLS = [
   col("source_transition_version", "integer"),
   ...tsCols(),
   col("version", "integer", "__v"),
+  col("score_active_kind", "text"),
+  col("score_active_raw", "jsonb"),
+  col("source_payload_hash_kind", "text"),
+  col("source_payload_hash_raw", "jsonb"),
+  col("stored_absent_keys", "text[]"),
+  col("stored_null_keys", "text[]"),
+  col("extra", "jsonb"),
 ];
 
 const QUEST_PROVISIONAL_SCORE_JOBS_COLS = [
@@ -5478,6 +5571,7 @@ const AFFILIATE_MINT_RESERVATIONS_COLS = [
   col("expires_at", "timestamptz"),
   ...tsCols(),
   col("ops_alerted_at", "timestamptz"),
+  col("extra", "jsonb"),
 ];
 const AMR_VPKR_FIELDS = [
   ["source", toText],
@@ -5927,6 +6021,7 @@ const GOGOSENSE_USER_SETTINGS_COLS = [
   col("extra", "jsonb"),
   col("version", "integer", "__v"),
   ...tsCols(),
+  col("stored_absent_keys", "text[]"),
 ];
 const GUS_PRESENCE_FIELDS = [
   "enabled",
@@ -5980,6 +6075,11 @@ function mapGogosenseUserSettingsDoc(doc) {
     );
   }
   row.extra = collectExtra(doc, GUS_DECLARED, true);
+  row.stored_absent_keys = opt(
+    doc.stored_absent_keys,
+    toTextArray,
+    "gogosense_user_settings.stored_absent_keys",
+  );
   return row;
 }
 
@@ -6251,20 +6351,28 @@ const TERMS_ACCEPTANCES_COLS = [
   col("id", "objectid", "_id", { notNull: true }),
   col("seq", "bigint", "_id", { notNull: true, identity: true }),
   col("user_id", "objectid_or_text", "user_id", { notNull: true }),
-  col("version", "text", "version", { notNull: true }),
-  col("content_sha256", "text", "content_sha256", { notNull: true }),
-  col("accepted_at", "timestamptz", "accepted_at", { notNull: true }),
+  col("version", "text", "version"),
+  col("content_sha256", "text", "content_sha256"),
+  col("accepted_at", "timestamptz", "accepted_at"),
   col("source", "text"),
+  col("user_id_kind", "text"),
+  col("stored_absent_keys", "text[]"),
+  col("stored_null_keys", "text[]"),
+  col("extra", "jsonb"),
 ];
 
 const TERMS_DECISIONS_COLS = [
   col("id", "objectid", "_id", { notNull: true }),
   col("user_id", "objectid_or_text", "user_id", { notNull: true }),
-  col("version", "text", "version", { notNull: true }),
-  col("content_sha256", "text", "content_sha256", { notNull: true }),
-  col("decision", "text", "decision", { notNull: true }),
-  col("decided_at", "timestamptz", "decided_at", { notNull: true }),
-  col("source", "text", "source", { notNull: true }),
+  col("version", "text", "version"),
+  col("content_sha256", "text", "content_sha256"),
+  col("decision", "text", "decision"),
+  col("decided_at", "timestamptz", "decided_at"),
+  col("source", "text", "source"),
+  col("user_id_kind", "text"),
+  col("stored_absent_keys", "text[]"),
+  col("stored_null_keys", "text[]"),
+  col("extra", "jsonb"),
 ];
 
 const DATA_EXPORT_CLAIMS_COLS = [
@@ -6334,6 +6442,9 @@ const NOTIFICATION_DELIVERIES_COLS = [
   col("provider_outcome", "jsonb"),
   col("provider_outcome_is_null", "boolean"),
   ...tsCols(),
+  col("stored_absent_keys", "text[]"),
+  col("stored_null_keys", "text[]"),
+  col("extra", "jsonb"),
 ];
 
 function mapNotificationDeliveriesDoc(doc) {
@@ -6786,6 +6897,21 @@ const QUEST_TASK_PROGRESS_COLS = [
   col("completed_at", "timestamptz"),
   col("compensated_at", "timestamptz"),
   ...tsCols(),
+  col("stored_absent_keys", "text[]"),
+  col("stored_null_keys", "text[]"),
+  col("completed_kind", "text"),
+  col("completed_raw", "jsonb"),
+  col("active_award_kind", "text"),
+  col("active_award_raw", "jsonb"),
+  col("current_value_kind", "text"),
+  col("current_value_raw", "jsonb"),
+  col("target_value_kind", "text"),
+  col("target_value_raw", "jsonb"),
+  col("award_epoch_kind", "text"),
+  col("award_epoch_raw", "jsonb"),
+  col("active_awarded_points_kind", "text"),
+  col("active_awarded_points_raw", "jsonb"),
+  col("extra", "jsonb"),
 ];
 
 const DATA_EXPORT_REQUESTS_COLS = [
@@ -7066,6 +7192,10 @@ const SEARCH_BOOST_RULES_COLS = [
   col("stored_null_keys", "text[]"),
   col("extra", "jsonb"),
   ...tsCols(),
+  col("weight_kind", "text"),
+  col("weight_raw", "jsonb"),
+  col("offer_id_kind", "text"),
+  col("offer_id_raw", "jsonb"),
 ];
 
 const SUPPORT_MEMBER_NOTES_COLS = [
@@ -7474,11 +7604,23 @@ function mapObjectIdOrStringKind(val, fp, { allowJson = false } = {}) {
 
 function extraDeclaredSet(cols, extraExcluded = []) {
   const excluded = new Set(["extra", "seq", ...extraExcluded]);
-  return new Set([
-    "_id",
-    "__v",
-    ...cols.filter((c) => !excluded.has(c.name)).map((c) => c.mongoField),
-  ]);
+  const declared = new Set(["_id", "__v"]);
+  for (const c of cols) {
+    if (excluded.has(c.name)) continue;
+    declared.add(c.mongoField);
+    if (c.altMongoField) declared.add(c.altMongoField);
+  }
+  return declared;
+}
+
+function makeExtraMapper(tableName, cols, extraExcluded = []) {
+  const declared = extraDeclaredSet(cols, extraExcluded);
+  const base = standardMapper(tableName, cols);
+  return (doc) => {
+    const row = base(doc);
+    row.extra = collectExtra(doc, declared, true);
+    return row;
+  };
 }
 
 // DDL Batch 3 (0053..0054)
@@ -7963,6 +8105,510 @@ function mapSocialRewardsDoc(doc) {
   row.extra = collectExtra(doc, SOCIAL_REWARDS_DECLARED, true);
   return row;
 }
+
+// DDL Batch 4 (0057..0058) + Batch 5 (0060)
+
+const ADMIN_MONEY_OPERATION_PREVIEWS_COLS = [
+  col("id", "objectid", "_id", { notNull: true }),
+  col("token", "text", "token", { notNull: true }),
+  col("kind", "text", "kind", { notNull: true }),
+  col("actor_id", "text", "actor_id", { notNull: true }),
+  col("params_key", "text", "params_key", { notNull: true }),
+  col("state_hash", "text", "state_hash", { notNull: true }),
+  col("summary", "jsonb", "summary", { notNull: true }),
+  col("expires_at", "timestamptz", "expires_at", { notNull: true }),
+  ...tsCols(),
+  col("version", "integer", "__v"),
+  col("extra", "jsonb"),
+];
+
+const ADMIN_MONEY_OPERATIONS_COLS = [
+  col("id", "objectid", "_id", { notNull: true }),
+  col("idempotency_key", "text", "idempotency_key", { notNull: true }),
+  col("operation", "text", "operation", { notNull: true }),
+  col("lock_key", "text", "lock_key", { notNull: true }),
+  col("status", "text", "status", { notNull: true }),
+  col("actor_id", "text", "actor_id", { notNull: true }),
+  col("actor_label", "text", "actor_label", { notNull: true }),
+  col("reason", "text", "reason", { notNull: true }),
+  col("params_key", "text", "params_key", { notNull: true }),
+  col("preview_token", "text", "preview_token", { notNull: true }),
+  col("before", "jsonb"),
+  col("after", "jsonb"),
+  col("result", "jsonb"),
+  col("progress", "jsonb"),
+  col("error", "text"),
+  col("late_outcome", "jsonb"),
+  col("started_at", "timestamptz", "started_at", { notNull: true }),
+  col("finished_at", "timestamptz"),
+  ...tsCols(),
+  col("version", "integer", "__v"),
+  col("extra", "jsonb"),
+];
+
+const MISSINGORDERS_COLS = [
+  col("id", "objectid_or_text", "_id", { notNull: true }),
+  col("id_kind", "text"),
+  col("id_raw", "jsonb"),
+  col("user_id", "objectid_or_text"),
+  col("user_id_kind", "text"),
+  col("user_id_raw", "jsonb"),
+  col("offer_id", "text"),
+  col("offer_id_kind", "text"),
+  col("offer_id_raw", "jsonb"),
+  col("offer_name", "text"),
+  col("order_id", "text"),
+  col("status", "text"),
+  col("amount", "exact_decimal"),
+  col("amount_raw", "jsonb"),
+  col("currency", "text"),
+  col("rejection_reason", "text"),
+  col("rejection_reason_type", "text"),
+  col("conversion_ids", "text[]"),
+  col("remarks", "text"),
+  col("purchase_date", "timestamptz"),
+  col("purchase_date_kind", "text"),
+  col("purchase_date_raw", "jsonb"),
+  col("resolved_at", "timestamptz"),
+  col("created_at", "timestamptz", "createdAt", {
+    altMongoField: "created_at",
+  }),
+  col("created_at_kind", "text"),
+  col("created_at_raw", "jsonb"),
+  col("updated_at", "timestamptz", "updatedAt", {
+    altMongoField: "updated_at",
+  }),
+  col("version", "integer", "__v"),
+  col("extra", "jsonb"),
+  col("stored_absent_keys", "text[]"),
+  col("stored_null_keys", "text[]"),
+];
+const MISSINGORDERS_EXCLUDED = [
+  "id_kind",
+  "id_raw",
+  "user_id_kind",
+  "user_id_raw",
+  "offer_id_kind",
+  "offer_id_raw",
+  "amount_raw",
+  "purchase_date_kind",
+  "purchase_date_raw",
+  "created_at_kind",
+  "created_at_raw",
+  "stored_absent_keys",
+  "stored_null_keys",
+];
+
+const REFERRALPAYOUTS_COLS = [
+  col("id", "objectid", "_id", { notNull: true }),
+  col("referrer_id", "objectid", "referrer_id", { notNull: true }),
+  col("referee_id", "objectid", "referee_id", { notNull: true }),
+  col("source_conversion_id", "bigint", "source_conversion_id", {
+    notNull: true,
+  }),
+  col("source_payout_key", "text", "source_payout_key", { notNull: true }),
+  col("source_amount", "exact_decimal", "source_amount", { notNull: true }),
+  col("source_net_cashback", "exact_decimal"),
+  col("percent", "exact_decimal", "percent", { notNull: true }),
+  col("bonus_amount", "exact_decimal", "bonus_amount", { notNull: true }),
+  col("idempotency_key", "text", "idempotency_key", { notNull: true }),
+  col("voided_at", "timestamptz"),
+  col("paid_at", "timestamptz"),
+  ...tsCols(),
+  col("version", "integer", "__v"),
+  col("extra", "jsonb"),
+];
+
+const QUEST_MEDIA_CLEANUP_COLS = [
+  col("id", "objectid", "_id", { notNull: true }),
+  col("quest_id", "objectid", "quest_id", { notNull: true }),
+  col("cleanup_key", "text", "cleanup_key", { notNull: true }),
+  col("payload_hash", "text", "payload_hash", { notNull: true }),
+  col("replacement_revision", "integer", "replacement_revision", {
+    notNull: true,
+  }),
+  col("reason", "text", "reason", { notNull: true }),
+  col("asset", "jsonb", "asset", { notNull: true }),
+  col("status", "text", "status", { notNull: true }),
+  col("attempts", "integer", "attempts", { notNull: true }),
+  col("worker_token", "text"),
+  col("lease_expires_at", "timestamptz"),
+  col("last_error", "text"),
+  col("deleted_at", "timestamptz"),
+  col("delete_confirm_after", "timestamptz"),
+  col("initial_delete_completed_at", "timestamptz"),
+  ...tsCols(),
+  col("version", "integer", "__v"),
+  col("extra", "jsonb"),
+];
+
+const QUEST_MEDIA_WRITE_COMMANDS_COLS = [
+  col("id", "objectid", "_id", { notNull: true }),
+  col("request_key", "text", "request_key", { notNull: true }),
+  col("payload_hash", "text", "payload_hash", { notNull: true }),
+  col("quest_id", "objectid", "quest_id", { notNull: true }),
+  col("expected_revision", "integer", "expected_revision", { notNull: true }),
+  col("expected_config_revision", "integer"),
+  col("economic_change", "boolean"),
+  col("task_v2_economic_change", "boolean"),
+  col("status", "text", "status", { notNull: true }),
+  col("attempt_token", "text", "attempt_token", { notNull: true }),
+  col("lease_expires_at", "timestamptz"),
+  col("attempts", "integer", "attempts", { notNull: true }),
+  col("planned_assets", "jsonb", "planned_assets", { notNull: true }),
+  col("superseded_assets", "jsonb", "superseded_assets", { notNull: true }),
+  col("committed_revision", "integer"),
+  col("replacement_cleanup_completed_at", "timestamptz"),
+  col("qa_marker", "text"),
+  col("qa_cleanup_nonce_hash", "text"),
+  col("qa_cleanup_objects_deleted_at", "timestamptz"),
+  col("last_error", "text"),
+  ...tsCols(),
+  col("version", "integer", "__v"),
+  col("extra", "jsonb"),
+];
+
+const ADMIN_POINT_GRANTS_COLS = [
+  col("id", "objectid", "_id", { notNull: true }),
+  col("status", "text", "status", { notNull: true }),
+  col("when", "text", "when", { notNull: true }),
+  col("give_at", "timestamptz"),
+  col("user_id", "objectid", "user_id", { notNull: true }),
+  col("point_name", "text", "point_name", { notNull: true }),
+  col("points", "integer", "points", { notNull: true }),
+  col("action", "text", "action", { notNull: true }),
+  col("idempotency_key", "text", "idempotency_key", { notNull: true }),
+  col("asked_by", "text", "asked_by", { notNull: true }),
+  col("asked_by_name", "text", "asked_by_name", { notNull: true }),
+  col("approved_by", "text"),
+  col("approved_by_name", "text"),
+  col("approved_at", "timestamptz"),
+  col("cancelled_by", "text"),
+  col("cancelled_by_name", "text"),
+  col("cancelled_at", "timestamptz"),
+  col("cancel_reason", "text"),
+  col("failure_reason", "text"),
+  col("ledger_point_id", "objectid"),
+  col("lease_token", "text"),
+  col("lease_expires_at", "timestamptz"),
+  ...tsCols(),
+  col("extra", "jsonb"),
+];
+
+const WITHDRAW_PAYOUT_IDENTIFIER_REJECTIONS_COLS = [
+  col("id", "text", "_id", { notNull: true }),
+  col("day", "text", "day", { notNull: true }),
+  col("dto", "text", "dto", { notNull: true }),
+  col("field", "text", "field", { notNull: true }),
+  col("reason", "text", "reason", { notNull: true }),
+  col("count", "integer", "count", { notNull: true }),
+  col("updated_at", "timestamptz", "updatedAt", {
+    altMongoField: "updated_at",
+    notNull: true,
+  }),
+  col("expires_at", "timestamptz", "expires_at", { notNull: true }),
+  col("extra", "jsonb"),
+];
+
+const PARTNER_REREAD_HEALTH_COLS = [
+  col("id", "text", "_id", { notNull: true }),
+  col("consecutive_failures", "integer", "consecutive_failures", {
+    notNull: true,
+  }),
+  col("consecutive_zero_row_runs", "integer", "consecutive_zero_row_runs", {
+    notNull: true,
+  }),
+  col("first_zero_row_at", "timestamptz"),
+  col("last_outcome", "text"),
+  col("last_reason", "text"),
+  col("dropped_no_currency", "integer", "dropped_no_currency", {
+    notNull: true,
+  }),
+  col("failed_orders", "jsonb"),
+  ...tsCols(),
+  col("version", "integer", "__v"),
+  col("extra", "jsonb"),
+];
+
+const USER_CONTACT_OTPS_COLS = [
+  col("id", "objectid", "_id", { notNull: true }),
+  col("user_id", "objectid", "userId", {
+    altMongoField: "user_id",
+    notNull: true,
+  }),
+  col("channel", "text", "channel", { notNull: true }),
+  col("target", "text", "target", { notNull: true }),
+  col("otp_hash", "text", "otpHash", {
+    altMongoField: "otp_hash",
+    notNull: true,
+  }),
+  col("expires_at", "timestamptz", "expiresAt", {
+    altMongoField: "expires_at",
+    notNull: true,
+  }),
+  col("attempts", "integer", "attempts", { notNull: true }),
+  col("verified", "boolean", "verified", { notNull: true }),
+  ...tsCols(),
+  col("version", "integer", "__v"),
+  col("extra", "jsonb"),
+];
+
+const SPEND_BANK_CONNECTIONS_COLS = [
+  col("id", "objectid", "_id", { notNull: true }),
+  col("user_id", "objectid", "user_id", { notNull: true }),
+  col("saltedge_customer_id", "text", "saltedge_customer_id", {
+    notNull: true,
+  }),
+  col("connection_id", "text"),
+  col("provider_code", "text"),
+  col("status", "text", "status", { notNull: true }),
+  ...tsCols(),
+  col("extra", "jsonb"),
+];
+
+const SPEND_IMPORT_JOBS_COLS = [
+  col("id", "objectid", "_id", { notNull: true }),
+  col("user_id", "objectid", "user_id", { notNull: true }),
+  col("mapper", "text"),
+  col("import_hash", "text", "import_hash", { notNull: true }),
+  col("status", "text", "status", { notNull: true }),
+  col("error_code", "text"),
+  col("parsed_sum_minor", "exact_decimal", "parsed_sum_minor", {
+    notNull: true,
+  }),
+  col("file_sum_minor", "exact_decimal", "file_sum_minor", { notNull: true }),
+  col("row_ok", "integer", "row_ok", { notNull: true }),
+  col("row_reject", "integer", "row_reject", { notNull: true }),
+  col("started_at", "timestamptz"),
+  col("attempts", "integer", "attempts", { notNull: true }),
+  col("finished_at", "timestamptz"),
+  col("payload", "bytea"),
+  col("filename", "text", "filename", { notNull: true }),
+  ...tsCols(),
+  col("extra", "jsonb"),
+];
+
+const CATALOG_BANNERS_COLS = [
+  col("id", "objectid", "_id", { notNull: true }),
+  col("title", "text", "title", { notNull: true }),
+  col("subtitle", "text"),
+  col("image_url", "text", "image_url", { notNull: true }),
+  col("image_alt", "text"),
+  col("placement", "text", "placement", { notNull: true }),
+  col("locale", "text", "locale", { notNull: true }),
+  col("device", "text", "device", { notNull: true }),
+  col("cta_type", "text", "cta_type", { notNull: true }),
+  col("cta_value", "text"),
+  col("priority", "integer", "priority", { notNull: true }),
+  col("status", "text", "status", { notNull: true }),
+  col("starts_at", "timestamptz"),
+  col("ends_at", "timestamptz"),
+  col("created_by", "text"),
+  col("updated_by", "text"),
+  ...tsCols(),
+  col("version", "integer", "__v"),
+  col("extra", "jsonb"),
+];
+
+const CATALOG_PRODUCTS_COLS = [
+  col("id", "objectid", "_id", { notNull: true }),
+  col("title", "text", "title", { notNull: true }),
+  col("slug", "text", "slug", { notNull: true }),
+  col("description", "text"),
+  col("brand_id", "objectid", "brand_id", { notNull: true }),
+  col("offer_id", "objectid"),
+  col("shop_slug", "text"),
+  col("default_sku", "text", "default_sku", { notNull: true }),
+  col("price_amount", "exact_decimal", "price_amount", { notNull: true }),
+  col("currency", "text", "currency", { notNull: true }),
+  col("inventory_quantity", "integer", "inventory_quantity", { notNull: true }),
+  col("reserved_quantity", "integer", "reserved_quantity", { notNull: true }),
+  col("images", "text[]", "images", { notNull: true }),
+  col("variants", "jsonb", "variants", { notNull: true }),
+  col("tags", "text[]", "tags", { notNull: true }),
+  col("status", "text", "status", { notNull: true }),
+  col("published_at", "timestamptz"),
+  col("scheduled_start_at", "timestamptz"),
+  col("scheduled_end_at", "timestamptz"),
+  col("seo_title", "text"),
+  col("seo_description", "text"),
+  col("created_by", "text"),
+  col("updated_by", "text"),
+  ...tsCols(),
+  col("version", "integer", "__v"),
+  col("extra", "jsonb"),
+];
+
+const COMMERCE_CARTS_COLS = [
+  col("id", "objectid", "_id", { notNull: true }),
+  col("user_id", "text", "user_id", { notNull: true }),
+  col("items", "jsonb", "items", { notNull: true }),
+  col("currency", "text", "currency", { notNull: true }),
+  col("subtotal_amount", "exact_decimal", "subtotal_amount", {
+    notNull: true,
+  }),
+  col("status", "text", "status", { notNull: true }),
+  ...tsCols(),
+  col("version", "integer", "__v"),
+  col("extra", "jsonb"),
+];
+
+const COMMERCE_PAYMENT_ATTEMPTS_COLS = [
+  col("id", "objectid", "_id", { notNull: true }),
+  col("order_id", "objectid", "order_id", { notNull: true }),
+  col("user_id", "text", "user_id", { notNull: true }),
+  col("provider", "text", "provider", { notNull: true }),
+  col("provider_session_id", "text"),
+  col("checkout_url", "text"),
+  col("idempotency_key", "text", "idempotency_key", { notNull: true }),
+  col("amount", "exact_decimal", "amount", { notNull: true }),
+  col("currency", "text", "currency", { notNull: true }),
+  col("status", "text", "status", { notNull: true }),
+  col("provider_event_ids", "text[]", "provider_event_ids", { notNull: true }),
+  ...tsCols(),
+  col("extra", "jsonb"),
+];
+
+const COMMERCE_INVENTORY_RESERVATIONS_COLS = [
+  col("id", "objectid", "_id", { notNull: true }),
+  col("product_id", "objectid", "product_id", { notNull: true }),
+  col("order_id", "objectid", "order_id", { notNull: true }),
+  col("user_id", "text", "user_id", { notNull: true }),
+  col("variant_sku", "text", "variant_sku", { notNull: true }),
+  col("quantity", "integer", "quantity", { notNull: true }),
+  col("status", "text", "status", { notNull: true }),
+  col("expires_at", "timestamptz", "expires_at", { notNull: true }),
+  ...tsCols(),
+  col("extra", "jsonb"),
+];
+
+const REFERRALVISITS_COLS = [
+  col("id", "objectid", "_id", { notNull: true }),
+  col("view_id", "text", "view_id", { notNull: true }),
+  col("referral_code", "text", "referral_code", { notNull: true }),
+  col("link_shape", "text"),
+  col("device", "text", "device", { notNull: true }),
+  col("consent_granted", "boolean", "consent_granted", { notNull: true }),
+  col("steps_reached", "text[]", "steps_reached", { notNull: true }),
+  col("trail", "jsonb", "trail", { notNull: true }),
+  col("first_seen_at", "timestamptz", "first_seen_at", { notNull: true }),
+  col("last_seen_at", "timestamptz", "last_seen_at", { notNull: true }),
+  col("converted_user_id", "objectid"),
+  col("converted_at", "timestamptz"),
+  col("expires_at", "timestamptz"),
+  ...tsCols(),
+  col("version", "integer", "__v"),
+  col("extra", "jsonb"),
+];
+
+const REFERRALPROGRAMMES_COLS = [
+  col("id", "objectid", "_id", { notNull: true }),
+  col("cash_tag_en", "text"),
+  col("cash_tag_th", "text"),
+  col("cash_lead_en", "text"),
+  col("cash_lead_th", "text"),
+  col("cash_body_en", "text"),
+  col("cash_body_th", "text"),
+  col("cash_fine_en", "text"),
+  col("cash_fine_th", "text"),
+  col("inviter_reward_percent", "exact_decimal"),
+  col("inviter_max_cap", "exact_decimal"),
+  col("inviter_max_conversions", "integer"),
+  col("friend_purchase_window_days", "integer"),
+  col("referral_bonus_enabled", "boolean"),
+  col("referral_bonus_paused", "boolean"),
+  col("inviter_bonus_started_at", "timestamptz"),
+  col("referral_v2_started_at", "timestamptz"),
+  col("bonus_period_starts_at", "timestamptz"),
+  col("bonus_period_ends_at", "timestamptz"),
+  col("bonus_period_max_conversions", "integer"),
+  col("bonus_period_max_cap", "exact_decimal"),
+  col("singleton_key", "text"),
+  col("updated_by", "text"),
+  ...tsCols(),
+  col("version", "integer", "__v"),
+  col("extra", "jsonb"),
+];
+
+const REFERRALFUNNELDAYS_COLS = [
+  col("id", "objectid", "_id", { notNull: true }),
+  col("day", "text", "day", { notNull: true }),
+  col("device", "text", "device", { notNull: true }),
+  col("step", "text", "step", { notNull: true }),
+  col("consent_granted", "boolean", "consent_granted", { notNull: true }),
+  col("count", "integer", "count", { notNull: true }),
+  ...tsCols(),
+  col("version", "integer", "__v"),
+  col("extra", "jsonb"),
+];
+
+const REFERRALLINKOPENS_COLS = [
+  col("id", "objectid", "_id", { notNull: true }),
+  col("referral_code", "text", "referral_code", { notNull: true }),
+  col("link_shape", "text", "link_shape", { notNull: true }),
+  col("resolved", "boolean", "resolved", { notNull: true }),
+  col("expires_at", "timestamptz", "expires_at", { notNull: true }),
+  ...tsCols(),
+  col("version", "integer", "__v"),
+  col("extra", "jsonb"),
+];
+
+const REFERRALCODEENTRIES_COLS = [
+  col("id", "objectid", "_id", { notNull: true }),
+  col("user_id", "objectid", "user_id", { notNull: true }),
+  col("typed", "text", "typed", { notNull: true }),
+  col("resolved_inviter_id", "objectid"),
+  col("source", "text", "source", { notNull: true }),
+  ...tsCols(),
+  col("version", "integer", "__v"),
+  col("extra", "jsonb"),
+];
+
+const REFERRALCLAIMS_COLS = [
+  col("id", "objectid", "_id", { notNull: true }),
+  col("claimant_id", "objectid"),
+  col("named_by", "text"),
+  col("evidence", "text"),
+  col("masked", "text"),
+  col("referral_code", "text"),
+  col("inviter_id", "objectid", "inviter_id", { notNull: true }),
+  col("status", "text", "status", { notNull: true }),
+  col("decided_by", "text"),
+  col("decided_at", "timestamptz"),
+  col("decided_reason", "text"),
+  ...tsCols(),
+  col("version", "integer", "__v"),
+  col("extra", "jsonb"),
+];
+
+const REFERRALSHARES_COLS = [
+  col("id", "objectid", "_id", { notNull: true }),
+  col("referrer_id", "objectid", "referrer_id", { notNull: true }),
+  col("referral_code", "text", "referral_code", { notNull: true }),
+  col("channel", "text", "channel", { notNull: true }),
+  col("shared_at", "timestamptz", "shared_at", { notNull: true }),
+  col("expires_at", "timestamptz", "expires_at", { notNull: true }),
+  ...tsCols(),
+  col("version", "integer", "__v"),
+  col("extra", "jsonb"),
+];
+
+const REFERRAL_ATTRIBUTION_REPAIRS_COLS = [
+  col("id", "objectid", "_id", { notNull: true }),
+  col("seq", "integer", "seq", { notNull: true }),
+  col("action", "text", "action", { notNull: true }),
+  col("friend_id", "text", "friend_id", { notNull: true }),
+  col("from_inviter", "text"),
+  col("to_inviter", "text"),
+  col("actor_id", "text", "actor_id", { notNull: true }),
+  col("actor_label", "text", "actor_label", { notNull: true }),
+  col("reason", "text", "reason", { notNull: true }),
+  col("occurred_at", "timestamptz", "occurred_at", { notNull: true }),
+  col("reverts", "text"),
+  col("prev_hash", "text"),
+  col("hash", "text", "hash", { notNull: true }),
+  col("extra", "jsonb"),
+];
 
 export const TABLE_SPECS = {
   users: {
@@ -9256,6 +9902,192 @@ export const TABLE_SPECS = {
     columns: SOCIAL_REWARDS_COLS,
     mapDoc: mapSocialRewardsDoc,
   },
+  // DDL Batch 4 (0057..0058)
+  admin_money_operation_previews: {
+    table: "admin_money_operation_previews",
+    collection: "admin_money_operation_previews",
+    columns: ADMIN_MONEY_OPERATION_PREVIEWS_COLS,
+    mapDoc: makeExtraMapper(
+      "admin_money_operation_previews",
+      ADMIN_MONEY_OPERATION_PREVIEWS_COLS,
+    ),
+  },
+  admin_money_operations: {
+    table: "admin_money_operations",
+    collection: "admin_money_operations",
+    columns: ADMIN_MONEY_OPERATIONS_COLS,
+    mapDoc: makeExtraMapper(
+      "admin_money_operations",
+      ADMIN_MONEY_OPERATIONS_COLS,
+    ),
+  },
+  missingorders: {
+    table: "missingorders",
+    collection: "missingorders",
+    columns: MISSINGORDERS_COLS,
+    mapDoc: makeExtraMapper(
+      "missingorders",
+      MISSINGORDERS_COLS,
+      MISSINGORDERS_EXCLUDED,
+    ),
+    idKind: "mixed",
+    mongoIdKind: "mixed",
+  },
+  referralpayouts: {
+    table: "referralpayouts",
+    collection: "referralpayouts",
+    columns: REFERRALPAYOUTS_COLS,
+    mapDoc: makeExtraMapper("referralpayouts", REFERRALPAYOUTS_COLS),
+  },
+  quest_media_cleanup: {
+    table: "quest_media_cleanup",
+    collection: "quest_media_cleanup",
+    columns: QUEST_MEDIA_CLEANUP_COLS,
+    mapDoc: makeExtraMapper("quest_media_cleanup", QUEST_MEDIA_CLEANUP_COLS),
+  },
+  quest_media_write_commands: {
+    table: "quest_media_write_commands",
+    collection: "quest_media_write_commands",
+    columns: QUEST_MEDIA_WRITE_COMMANDS_COLS,
+    mapDoc: makeExtraMapper(
+      "quest_media_write_commands",
+      QUEST_MEDIA_WRITE_COMMANDS_COLS,
+    ),
+  },
+  admin_point_grants: {
+    table: "admin_point_grants",
+    collection: "admin_point_grants",
+    columns: ADMIN_POINT_GRANTS_COLS,
+    mapDoc: makeExtraMapper("admin_point_grants", ADMIN_POINT_GRANTS_COLS),
+  },
+  withdraw_payout_identifier_rejections: {
+    table: "withdraw_payout_identifier_rejections",
+    collection: "withdraw_payout_identifier_rejections",
+    columns: WITHDRAW_PAYOUT_IDENTIFIER_REJECTIONS_COLS,
+    mapDoc: makeExtraMapper(
+      "withdraw_payout_identifier_rejections",
+      WITHDRAW_PAYOUT_IDENTIFIER_REJECTIONS_COLS,
+    ),
+    idKind: "text",
+  },
+  partner_reread_health: {
+    table: "partner_reread_health",
+    collection: "partner_reread_health",
+    columns: PARTNER_REREAD_HEALTH_COLS,
+    mapDoc: makeExtraMapper(
+      "partner_reread_health",
+      PARTNER_REREAD_HEALTH_COLS,
+    ),
+    idKind: "text",
+  },
+  user_contact_otps: {
+    table: "user_contact_otps",
+    collection: "user_contact_otps",
+    columns: USER_CONTACT_OTPS_COLS,
+    mapDoc: makeExtraMapper("user_contact_otps", USER_CONTACT_OTPS_COLS),
+  },
+  spend_bank_connections: {
+    table: "spend_bank_connections",
+    collection: "spend_bank_connections",
+    columns: SPEND_BANK_CONNECTIONS_COLS,
+    mapDoc: makeExtraMapper(
+      "spend_bank_connections",
+      SPEND_BANK_CONNECTIONS_COLS,
+    ),
+  },
+  spend_import_jobs: {
+    table: "spend_import_jobs",
+    collection: "spend_import_jobs",
+    columns: SPEND_IMPORT_JOBS_COLS,
+    mapDoc: makeExtraMapper("spend_import_jobs", SPEND_IMPORT_JOBS_COLS),
+  },
+  catalog_banners: {
+    table: "catalog_banners",
+    collection: "catalog_banners",
+    columns: CATALOG_BANNERS_COLS,
+    mapDoc: makeExtraMapper("catalog_banners", CATALOG_BANNERS_COLS),
+  },
+  catalog_products: {
+    table: "catalog_products",
+    collection: "catalog_products",
+    columns: CATALOG_PRODUCTS_COLS,
+    mapDoc: makeExtraMapper("catalog_products", CATALOG_PRODUCTS_COLS),
+  },
+  commerce_carts: {
+    table: "commerce_carts",
+    collection: "commerce_carts",
+    columns: COMMERCE_CARTS_COLS,
+    mapDoc: makeExtraMapper("commerce_carts", COMMERCE_CARTS_COLS),
+  },
+  commerce_payment_attempts: {
+    table: "commerce_payment_attempts",
+    collection: "commerce_payment_attempts",
+    columns: COMMERCE_PAYMENT_ATTEMPTS_COLS,
+    mapDoc: makeExtraMapper(
+      "commerce_payment_attempts",
+      COMMERCE_PAYMENT_ATTEMPTS_COLS,
+    ),
+  },
+  commerce_inventory_reservations: {
+    table: "commerce_inventory_reservations",
+    collection: "commerce_inventory_reservations",
+    columns: COMMERCE_INVENTORY_RESERVATIONS_COLS,
+    mapDoc: makeExtraMapper(
+      "commerce_inventory_reservations",
+      COMMERCE_INVENTORY_RESERVATIONS_COLS,
+    ),
+  },
+  referralvisits: {
+    table: "referralvisits",
+    collection: "referralvisits",
+    columns: REFERRALVISITS_COLS,
+    mapDoc: makeExtraMapper("referralvisits", REFERRALVISITS_COLS),
+  },
+  referralprogrammes: {
+    table: "referralprogrammes",
+    collection: "referralprogrammes",
+    columns: REFERRALPROGRAMMES_COLS,
+    mapDoc: makeExtraMapper("referralprogrammes", REFERRALPROGRAMMES_COLS),
+  },
+  referralfunneldays: {
+    table: "referralfunneldays",
+    collection: "referralfunneldays",
+    columns: REFERRALFUNNELDAYS_COLS,
+    mapDoc: makeExtraMapper("referralfunneldays", REFERRALFUNNELDAYS_COLS),
+  },
+  referrallinkopens: {
+    table: "referrallinkopens",
+    collection: "referrallinkopens",
+    columns: REFERRALLINKOPENS_COLS,
+    mapDoc: makeExtraMapper("referrallinkopens", REFERRALLINKOPENS_COLS),
+  },
+  referralcodeentries: {
+    table: "referralcodeentries",
+    collection: "referralcodeentries",
+    columns: REFERRALCODEENTRIES_COLS,
+    mapDoc: makeExtraMapper("referralcodeentries", REFERRALCODEENTRIES_COLS),
+  },
+  referralclaims: {
+    table: "referralclaims",
+    collection: "referralclaims",
+    columns: REFERRALCLAIMS_COLS,
+    mapDoc: makeExtraMapper("referralclaims", REFERRALCLAIMS_COLS),
+  },
+  referralshares: {
+    table: "referralshares",
+    collection: "referralshares",
+    columns: REFERRALSHARES_COLS,
+    mapDoc: makeExtraMapper("referralshares", REFERRALSHARES_COLS),
+  },
+  referral_attribution_repairs: {
+    table: "referral_attribution_repairs",
+    collection: "referral_attribution_repairs",
+    columns: REFERRAL_ATTRIBUTION_REPAIRS_COLS,
+    mapDoc: makeExtraMapper(
+      "referral_attribution_repairs",
+      REFERRAL_ATTRIBUTION_REPAIRS_COLS,
+    ),
+  },
 };
 
 export const CORE_TABLE_ORDER = [
@@ -9438,6 +10270,31 @@ export const CORE_TABLE_ORDER = [
   "spend_txs",
   "commerce_orders",
   "social_rewards",
+  "admin_money_operation_previews",
+  "admin_money_operations",
+  "missingorders",
+  "referralpayouts",
+  "quest_media_cleanup",
+  "quest_media_write_commands",
+  "admin_point_grants",
+  "withdraw_payout_identifier_rejections",
+  "partner_reread_health",
+  "user_contact_otps",
+  "spend_bank_connections",
+  "spend_import_jobs",
+  "catalog_banners",
+  "catalog_products",
+  "commerce_carts",
+  "commerce_payment_attempts",
+  "commerce_inventory_reservations",
+  "referralvisits",
+  "referralprogrammes",
+  "referralfunneldays",
+  "referrallinkopens",
+  "referralcodeentries",
+  "referralclaims",
+  "referralshares",
+  "referral_attribution_repairs",
 ];
 
 export function resolveTableList(
@@ -9544,6 +10401,8 @@ function sqlCastSuffix(kind) {
       return "::jsonb";
     case "json":
       return "::json";
+    case "bytea":
+      return "::bytea";
     default:
       return "";
   }

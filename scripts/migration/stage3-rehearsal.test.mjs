@@ -312,7 +312,7 @@ test("CLI process refuses missing --confirm-target cleanly without leaking URIs"
   assert.match(dryRes.stdout, /dry-run: no change/);
 });
 
-test("real PG19 integration: end-to-end cutover rehearsal runs migrations 0001..0056, copy + --resume-from, parity & fail-closed drift proofs with zero PII leakage", async () => {
+test("real PG19 integration: end-to-end cutover rehearsal runs migrations 0001..0060, copy + --resume-from, parity & fail-closed drift proofs with zero PII leakage", async () => {
   assert.ok(findPg19BinDir(process.env));
 
   // Smoke-check exported fixture/client/migration helpers cleanly.
@@ -334,14 +334,14 @@ test("real PG19 integration: end-to-end cutover rehearsal runs migrations 0001..
     io,
     pgStarter: async (opts) => {
       const pg19 = await startThrowawayPg19(opts);
-      assert.equal(pg19.migrations.appliedCount, 56);
+      assert.equal(pg19.migrations.appliedCount, 60);
       assert.equal(
         pg19.migrations.firstMigration,
         "0001_market_app_chrome.sql",
       );
       assert.equal(
         pg19.migrations.lastMigration,
-        "0056_brand_offer_coupon_deeplink_tap_score_markers.sql",
+        "0060_final_compat_markers.sql",
       );
       // Verify re-running applyCoreMigrations helper check against empty schema path would fail closed if missing dir
       await assert.rejects(
@@ -357,8 +357,8 @@ test("real PG19 integration: end-to-end cutover rehearsal runs migrations 0001..
 
   assert.equal(report.ok, true);
   assert.equal(report.mode, "self-contained");
-  assert.equal(report.migrations.appliedCount, 56);
-  assert.equal(Object.keys(report.initialCopy).length, 179);
+  assert.equal(report.migrations.appliedCount, 60);
+  assert.equal(Object.keys(report.initialCopy).length, 204);
   assert.equal(report.initialCopy.users.rows, 3);
   assert.equal(report.initialCopy.users.childRows, 2);
   assert.equal(report.initialCopy.conversions.rows, 4);
@@ -366,7 +366,7 @@ test("real PG19 integration: end-to-end cutover rehearsal runs migrations 0001..
   assert.equal(report.initialCopy.user_mycashbacks.rows, 2);
   assert.equal(report.initialCopy.user_mycashbacks.childRows, 1);
   assert.equal(report.initialCopy.market_app_chrome.rows, 2);
-  assert.equal(report.initialCopy.ops_alert_deliveries.rows, 2);
+  assert.equal(report.initialCopy.ops_alert_deliveries.rows, 3);
   assert.equal(report.initialCopy.quest_task_contributions.rows, 1);
   assert.equal(report.initialCopy.fx_rate_snapshots.rows, 1);
   assert.equal(report.initialCopy.brand_groupings.rows, 1);
@@ -376,6 +376,12 @@ test("real PG19 integration: end-to-end cutover rehearsal runs migrations 0001..
   assert.equal(report.initialCopy.quest_reconciliation_cursors.rows, 1);
   assert.equal(report.initialCopy.spend_txs.rows, 1);
   assert.equal(report.initialCopy.commerce_orders.rows, 1);
+  assert.equal(report.initialCopy.terms_acceptances.rows, 1);
+  assert.equal(report.initialCopy.missingorders.rows, 1);
+  assert.equal(report.initialCopy.spend_import_jobs.rows, 1);
+  assert.equal(report.initialCopy.catalog_products.rows, 1);
+  assert.equal(report.initialCopy.referralpayouts.rows, 1);
+  assert.equal(report.initialCopy.referral_attribution_repairs.rows, 1);
   assert.equal(report.resumeProof.exercised, true);
   assert.equal(report.resumeProof.resumedRows, 2);
   assert.equal(report.parityClean.ok, true);
@@ -385,7 +391,7 @@ test("real PG19 integration: end-to-end cutover rehearsal runs migrations 0001..
   assert.equal(report.driftProofs.checksumDriftDetected, true);
 
   const combinedLogs = io.getOut() + "\n" + io.getErr();
-  assert.match(combinedLogs, /step: pg19 migrated 56 files/);
+  assert.match(combinedLogs, /step: pg19 migrated 60 files/);
   assert.match(
     combinedLogs,
     /step: resume-from verified \(conversions:aa0303\.\.\. rows=2\)/,

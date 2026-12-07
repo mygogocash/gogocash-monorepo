@@ -1607,11 +1607,11 @@ test("real PG19 integration: idempotent copy across core money & catalog tables,
   }
 });
 
-test("all 0001..0056 tables align with schema-snapshot.txt columns, kinds, and NOT NULL constraints", () => {
+test("all 0001..0060 tables align with schema-snapshot.txt columns, kinds, and NOT NULL constraints", () => {
   const migrationTables = new Set();
   const migFiles = readdirSync(MIGRATIONS_DIR)
     .filter(
-      (f) => /^\d{4}_[a-z0-9_]+\.sql$/.test(f) && Number(f.slice(0, 4)) <= 56,
+      (f) => /^\d{4}_[a-z0-9_]+\.sql$/.test(f) && Number(f.slice(0, 4)) <= 60,
     )
     .sort();
   for (const f of migFiles) {
@@ -1622,7 +1622,7 @@ test("all 0001..0056 tables align with schema-snapshot.txt columns, kinds, and N
       migrationTables.add(m[1]);
     }
   }
-  assert.equal(migrationTables.size, 181);
+  assert.equal(migrationTables.size, 206);
 
   const snapPath = path.join(
     REPO_ROOT,
@@ -1673,6 +1673,7 @@ test("all 0001..0056 tables align with schema-snapshot.txt columns, kinds, and N
     "timestamptz[]": "timestamp with time zone[]",
     jsonb: "jsonb",
     json: "json",
+    bytea: "bytea",
   };
 
   for (const t of migrationTables) {

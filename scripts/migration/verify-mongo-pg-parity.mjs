@@ -105,6 +105,26 @@ export const SUM_SPECS = {
     groupCols: ["status"],
     sumCols: ["reward_points"],
   },
+  referralpayouts: {
+    groupCols: ["referrer_id"],
+    sumCols: ["source_amount", "source_net_cashback", "bonus_amount"],
+  },
+  spend_import_jobs: {
+    groupCols: ["status"],
+    sumCols: ["parsed_sum_minor", "file_sum_minor"],
+  },
+  catalog_products: {
+    groupCols: ["currency", "status"],
+    sumCols: ["price_amount"],
+  },
+  commerce_carts: {
+    groupCols: ["currency", "status"],
+    sumCols: ["subtotal_amount"],
+  },
+  commerce_payment_attempts: {
+    groupCols: ["currency", "status"],
+    sumCols: ["amount"],
+  },
 };
 
 function resolveParityTables(tablesRaw) {
@@ -174,6 +194,11 @@ function canonicalColumnFragment(colSpec, val, { fromPg = false } = {}) {
         throw coded("ParityInvalidArray", `ParityInvalidArray:${colSpec.name}`);
       return `[${val.map((item) => JSON.stringify(String(item))).join(",")}]`;
     }
+    case "bytea": {
+      if (fromPg) return JSON.stringify(String(val));
+      const buf = Buffer.isBuffer(val) ? val : Buffer.from(val.buffer ?? val);
+      return JSON.stringify(buf.toString("hex"));
+    }
     default:
       throw coded("InternalColumnKind", `InternalColumnKind:${colSpec.kind}`);
   }
@@ -225,6 +250,8 @@ function selectColumnExpr(c) {
       return `${q}::text AS ${q}`;
     case "bigint[]":
       return `${q}::text[] AS ${q}`;
+    case "bytea":
+      return `encode(${q}, 'hex') AS ${q}`;
     default:
       return q;
   }

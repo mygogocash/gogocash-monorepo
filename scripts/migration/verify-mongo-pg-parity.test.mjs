@@ -630,6 +630,11 @@ test("SUM_SPECS, buildCanonicalRow, and buildPgSelectSql preserve key order & C 
     "partner_circuit_breaker_events",
     "partner_event_receipts",
     "rewarded_ad_permits",
+    "referralpayouts",
+    "spend_import_jobs",
+    "catalog_products",
+    "commerce_carts",
+    "commerce_payment_attempts",
   ]);
   const sql = buildPgSelectSql("public", TABLE_SPECS.user_mycashback_links, {
     hasCursor: true,
@@ -1052,6 +1057,32 @@ test("real PG19 integration: parity passes across copied tables and detects coun
           updatedAt: tExt,
         },
       ],
+      terms_acceptances: [
+        {
+          _id: oidExt(92),
+          user_id: oidExt(10),
+          user_id_kind: "objectid",
+          stored_absent_keys: ["version", "content_sha256", "accepted_at"],
+          extra: { label: "pdpa-parity" },
+        },
+      ],
+      spend_import_jobs: [
+        {
+          _id: oidExt(93),
+          user_id: oidExt(10),
+          import_hash: "sij-ext-1",
+          status: "parsed",
+          parsed_sum_minor: "1500",
+          file_sum_minor: "1500",
+          row_ok: 1,
+          row_reject: 0,
+          attempts: 1,
+          payload: Buffer.from("a,b\n1,2\n", "utf8"),
+          filename: "ext.csv",
+          createdAt: tExt,
+          updatedAt: tExt,
+        },
+      ],
     };
     const extMongo = makeFakeMongoClient(extData);
     const extTables = [
@@ -1067,6 +1098,8 @@ test("real PG19 integration: parity passes across copied tables and detects coun
       "quest_reconciliation_cursors",
       "spend_txs",
       "notification_deliveries",
+      "terms_acceptances",
+      "spend_import_jobs",
     ];
     await runCopy(
       {
