@@ -50,6 +50,10 @@ export interface CreditScoresContractHarness {
   rows(kind: StoreKind): Promise<Row[]>;
   /** A port whose database fails every read and every write. */
   brokenPort(): CreditScoresPort;
+  /** False when relational schema enforces ObjectId format on `memberships.user_id` and `memberships.tier_id`. */
+  supportsBsonMixedMembershipIds?: boolean;
+  /** False when relational schema enforces NOT NULL on `credit_score_audits.change_type`. */
+  supportsMissingAuditChangeType?: boolean;
 }
 
 /** Members (users), the scoring config, the audit trail, conversions and GoGoPass memberships. */
@@ -2017,7 +2021,14 @@ export function describeCreditScoresPortContract(
         ['an admin gave', { source: 'admin' }],
         ['is from RevenueCat in another case', { source: 'RevenueCat' }],
         ['is of another tier', { tier_id: boostTierId(4) }],
-        ['holds its tier as text', { tier_id: boostTierId(3).toHexString() }],
+        ...(harness.supportsBsonMixedMembershipIds === false
+          ? []
+          : [
+              [
+                'holds its tier as text',
+                { tier_id: boostTierId(3).toHexString() },
+              ] as [string, Row],
+            ]),
         [
           'is of another entitlement',
           { provider_entitlement_id: 'gogopass_plus' },
@@ -2046,6 +2057,12 @@ export function describeCreditScoresPortContract(
       });
 
       it("reads no other member's membership, and none that holds the member's id as text", async () => {
+        if (harness.supportsBsonMixedMembershipIds === false) {
+          await store('memberships', membership(2, 2));
+          expect(await boost(1)).toBeNull();
+          expect(await boost(2)).not.toBeNull();
+          return;
+        }
         await store(
           'memberships',
           membership(2, 2),
@@ -2144,6 +2161,10 @@ export function describeCreditScoresPortContract(
       });
 
       it('leaves out what the newest row lacks, and answers null for a member with no row', async () => {
+        if (harness.supportsMissingAuditChangeType === false) {
+          expect(await port().findLatestScoreChange(idOf(1))).toBeNull();
+          return;
+        }
         const bareChange = change(1, 2, SEEDED_AT);
         delete bareChange.change_type;
         await store('scoreChanges', bareChange);

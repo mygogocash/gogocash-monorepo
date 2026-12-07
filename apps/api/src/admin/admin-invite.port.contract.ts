@@ -94,6 +94,12 @@ export type AdminInviteContractHarness = {
   states(): Promise<Row[]>;
   /** Runs `fn` in one transaction of this store (`TransactionPort.run`). */
   run<T>(fn: (tx: TransactionToken) => Promise<T>): Promise<T>;
+  /** False when relational schema enforces NOT NULL on `admin_tokens.email` and `admin_tokens.expires_at`. */
+  supportsMissingRequiredTokenColumns?: boolean;
+  /** False when relational storage does not distinguish null vs omitted `admin_tokens.role`. */
+  supportsNullTokenRoleDistinction?: boolean;
+  /** False when relational storage does not distinguish null vs omitted `admin_invite_states.active_token_hash`. */
+  supportsAbsentStateTokenHash?: boolean;
 };
 
 /** A fixed 24-hex id: `17b` marks Part 17's contract, then a counter. */
@@ -693,12 +699,21 @@ export function describeAdminInvitePortContract(
           leaseExpiresAt: plus(NOW, 120_000),
         });
         const stored = (await h.states())[2];
-        expect(stored).not.toHaveProperty('activeTokenHash');
-        expect(stored).toEqual({
-          email: EMAIL,
-          leaseOwner: 'lease-owner-1',
-          leaseExpiresAt: plus(NOW, 120_000),
-        });
+        if (h.supportsAbsentStateTokenHash !== false) {
+          expect(stored).not.toHaveProperty('activeTokenHash');
+          expect(stored).toEqual({
+            email: EMAIL,
+            leaseOwner: 'lease-owner-1',
+            leaseExpiresAt: plus(NOW, 120_000),
+          });
+        } else {
+          expect(stored).toEqual({
+            email: EMAIL,
+            activeTokenHash: null,
+            leaseOwner: 'lease-owner-1',
+            leaseExpiresAt: plus(NOW, 120_000),
+          });
+        }
       });
 
       it('answers held, and writes nothing, while a lease ends a millisecond after this instant, past free rows of emails above and below it', async () => {
@@ -1080,6 +1095,7 @@ export function describeAdminInvitePortContract(
       });
 
       it('answers null for an invite stored with no expiresAt field', async () => {
+        if (h.supportsMissingRequiredTokenColumns === false) return;
         await h.store({
           tokens: [
             ...tokenDecoys(),
@@ -1096,6 +1112,7 @@ export function describeAdminInvitePortContract(
       // invite with no email or with a null role; the port answers each as
       // stored, and the service judges it.
       it('answers the email absent when the row has none', async () => {
+        if (h.supportsMissingRequiredTokenColumns === false) return;
         await h.store({
           tokens: [
             without(
@@ -1116,6 +1133,7 @@ export function describeAdminInvitePortContract(
       });
 
       it('answers a null role as null', async () => {
+        if (h.supportsNullTokenRoleDistinction === false) return;
         await h.store({
           tokens: [token(2, EMAIL, 'hash-of-the-invite', { role: null })],
         });
@@ -1322,13 +1340,6 @@ export function describeAdminInvitePortContract(
           'a token that expires at this instant',
           resetToken(2, EMAIL, 'hash-of-the-reset', { expiresAt: NOW }),
         ],
-        [
-          'a token stored with no expiresAt field',
-          without(
-            resetToken(2, EMAIL, 'hash-of-the-reset'),
-            'expiresAt',
-          ) as ContractToken,
-        ],
       ])(
         'answers null, and writes nothing, for %s under the hash',
         async (_label, row) => {
@@ -1340,6 +1351,20 @@ export function describeAdminInvitePortContract(
           expect(await h.tokens()).toEqual(before);
         },
       );
+
+      it('answers null, and writes nothing, for a token stored with no expiresAt field under the hash', async () => {
+        if (h.supportsMissingRequiredTokenColumns === false) return;
+        const row = without(
+          resetToken(2, EMAIL, 'hash-of-the-reset'),
+          'expiresAt',
+        ) as ContractToken;
+        await h.store({ tokens: [...decoys(), row] });
+        const before = await h.tokens();
+        expect(
+          await h.run((tx) => h.port().consumeResetToken(consume(), tx)),
+        ).toBeNull();
+        expect(await h.tokens()).toEqual(before);
+      });
 
       it('consumes a token that expires a millisecond after the instant', async () => {
         await h.store({

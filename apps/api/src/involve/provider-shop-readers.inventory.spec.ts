@@ -14,6 +14,9 @@ const ALLOWED = [
   // `.spec.ts` suffix, stores conversions with these fields to pin the
   // Shops page count on every store. It reads no order for any path.
   'admin/shop-links/shop-links.port.contract.ts',
+  // Wave 3D-1: Postgres ShopLinksPort adapter counts Shops page orders via
+  // `provider_shop_id` / `provider_same_shop` (mirror of `shop-link-order-counts.ts`).
+  'admin/shop-links/shop-links.postgres.adapter.ts',
   // #6408, #6529 (2A): the canonical `conversions` Postgres repository maps the
   // full `0006_core_conversions.sql` column set (schema mirror of
   // `conversion.schema.ts`), reading no shop field for any money/status path.

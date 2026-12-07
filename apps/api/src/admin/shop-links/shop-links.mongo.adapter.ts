@@ -1,12 +1,16 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { AnyBulkWriteOperation, Model } from 'mongoose';
+import type { Pool } from 'pg';
 
 import { escapeRegexLiteral } from 'src/common/escape-regex';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
 import {
   duplicateIn,
   isMongoDuplicateKey,
   mongoSessionOf,
+  POSTGRES_POOL_MISSING_MESSAGE,
 } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import {
@@ -37,6 +41,7 @@ import {
   type XtraImportWrite,
   type XtraImportWritten,
 } from './shop-links.port';
+import { PostgresShopLinksAdapter } from './shop-links.postgres.adapter';
 
 /** The Shops page's order count read gives up after this; the page then shows no counts. */
 const ORDER_COUNTS_MAX_TIME_MS = 3_000;
@@ -285,5 +290,41 @@ export class MongoShopLinksAdapter extends ShopLinksPort {
 
 export const SHOP_LINKS_PORT_PROVIDER: Provider = {
   provide: ShopLinksPort,
-  useClass: MongoShopLinksAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    shopLinkModel: Model<ShopLink> | undefined,
+    offerModel: Model<Offer> | undefined,
+    conversionModel: Model<Conversion> | undefined,
+    involveShopModel: Model<InvolveShop> | undefined,
+  ): ShopLinksPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresShopLinksAdapter(pool);
+    }
+    if (
+      !shopLinkModel ||
+      !offerModel ||
+      !conversionModel ||
+      !involveShopModel
+    ) {
+      throw new Error(
+        'ShopLink, Offer, Conversion, and InvolveShop Mongoose models are required when DATA_STORE is mongo',
+      );
+    }
+    return new MongoShopLinksAdapter(
+      shopLinkModel,
+      offerModel,
+      conversionModel,
+      involveShopModel,
+    );
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(ShopLink.name), optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+    { token: getModelToken(Conversion.name), optional: true },
+    { token: getModelToken(InvolveShop.name), optional: true },
+  ],
 };
