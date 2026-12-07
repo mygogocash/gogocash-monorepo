@@ -1,14 +1,13 @@
 import { canonicalConversionAddress } from 'src/quest-task-engine/conversion-provider-identity';
 
 import {
-  CONVERSION_CAP_IDENTITY_FIELDS,
   conversionOfferJoin,
   isManualCatalogConversion,
   loadOfferMaxCapIndex,
-  type ConversionCapIdentity,
   type OfferMaxCapReader,
 } from './conversion-offer-identity.util';
-import { UPSIZE_SNAPSHOT_FIELDS, upsizeSnapshotFor } from './upsize-max-cap';
+import type { ConversionTermsStorePort } from './conversion-terms-store.port';
+import { upsizeSnapshotFor } from './upsize-max-cap';
 
 export type UpsizeSnapshotOutcome =
   | 'disabled'
@@ -17,18 +16,6 @@ export type UpsizeSnapshotOutcome =
   | 'offer_missing'
   | 'already_decided'
   | 'stamped';
-
-/** The conversion read and write the stamp makes; a Mongoose model fits. */
-export type UpsizeSnapshotConversionStore = {
-  findOne: (
-    filter: Record<string, unknown>,
-    projection: Record<string, 1>,
-  ) => { lean: () => PromiseLike<unknown> };
-  updateOne: (
-    filter: Record<string, unknown>,
-    update: Record<string, unknown>,
-  ) => PromiseLike<unknown>;
-};
 
 /**
  * The stored row a conversion payload was written to, addressed the way the
@@ -64,10 +51,14 @@ function storedRowFilter(
  * write-once guard would refuse the correction, and the purchase would stay
  * on the base cap. Left undecided, it reads the live offer like a purchase
  * from before snapshots, and the next ingest of it tries again.
+ *
+ * #6405 Part 34a, PR B: the row read and the guarded write go through
+ * `ConversionTermsStorePort` (`readUpsizeRow`, `stampUpsizeOnce`); the offer
+ * read stays on `offerModel`.
  */
 export async function stampUpsizeMaxCapSnapshot(
   deps: {
-    conversionModel: UpsizeSnapshotConversionStore;
+    store: ConversionTermsStorePort;
     offerModel: OfferMaxCapReader;
     enforceFrom: Date | null;
     now?: () => Date;
@@ -75,16 +66,7 @@ export async function stampUpsizeMaxCapSnapshot(
   conversion: Record<string, unknown>,
 ): Promise<UpsizeSnapshotOutcome> {
   if (!deps.enforceFrom) return 'disabled';
-  const row = (await deps.conversionModel
-    .findOne(storedRowFilter(conversion), {
-      _id: 1,
-      ...Object.fromEntries(
-        [...CONVERSION_CAP_IDENTITY_FIELDS, ...UPSIZE_SNAPSHOT_FIELDS].map(
-          (field) => [field, 1 as const],
-        ),
-      ),
-    })
-    .lean()) as (ConversionCapIdentity & { _id?: unknown }) | null;
+  const row = await deps.store.readUpsizeRow(storedRowFilter(conversion));
   if (!row || row._id === undefined) return 'missing';
   if (row.upsize_window_matched !== undefined) return 'already_decided';
   if (isManualCatalogConversion(row)) return 'manual';
@@ -100,9 +82,7 @@ export async function stampUpsizeMaxCapSnapshot(
     enforceFrom: deps.enforceFrom,
     now: deps.now ? deps.now() : new Date(),
   });
-  const result = (await deps.conversionModel.updateOne(
-    { _id: row._id, upsize_window_matched: { $exists: false } },
-    { $set: snapshot },
-  )) as { modifiedCount?: number } | null;
-  return (result?.modifiedCount ?? 0) > 0 ? 'stamped' : 'already_decided';
+  return (await deps.store.stampUpsizeOnce(row._id, snapshot))
+    ? 'stamped'
+    : 'already_decided';
 }

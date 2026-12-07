@@ -8,7 +8,6 @@ import {
   type OfferTerms,
 } from './brand-terms-versions';
 import {
-  CONVERSION_CAP_IDENTITY_FIELDS,
   conversionConfiguredMaxCap,
   conversionOfferJoin,
   isManualCatalogConversion,
@@ -17,6 +16,7 @@ import {
   type OfferMaxCapIndex,
   type OfferMaxCapReader,
 } from './conversion-offer-identity.util';
+import type { ConversionTermsStorePort } from './conversion-terms-store.port';
 import { isFeeExemptConversion } from './synthetic-payout-conversion';
 import {
   effectiveMaxCap,
@@ -88,23 +88,6 @@ export type PurchaseTermsOutcome =
   | 'cap_unresolved'
   | 'stamped';
 
-/** The conversion read and write the stamp makes; a Mongoose model fits. */
-export type PurchaseTermsConversionStore = {
-  findOne: (
-    filter: Record<string, unknown>,
-    projection: Record<string, 1>,
-  ) => { lean: () => PromiseLike<unknown> };
-  updateOne: (
-    filter: Record<string, unknown>,
-    update: Record<string, unknown>,
-  ) => PromiseLike<unknown>;
-};
-
-/** The Fee Structure singleton read; a Mongoose FeeRate model fits. */
-export type PurchaseTermsFeeReader = {
-  findOne: () => { lean: () => PromiseLike<unknown> };
-};
-
 export type StoredPurchase = ConversionCapIdentity & {
   _id?: unknown;
   createdAt?: unknown;
@@ -170,21 +153,12 @@ function readMemberRate(raw: unknown): number | undefined {
 
 /** The headline member rate (`commission_store`) of the offer a row joins. */
 async function loadMemberRate(
-  offerModel: OfferMaxCapReader,
+  store: ConversionTermsStorePort,
   row: StoredPurchase,
 ): Promise<number | undefined> {
   const join = conversionOfferJoin(row);
   if (!join) return undefined;
-  const offers = (await offerModel
-    .find(
-      { offer_id: join.offerId },
-      { offer_id: 1, source: 1, commission_store: 1 },
-    )
-    .lean()) as {
-    offer_id?: unknown;
-    source?: unknown;
-    commission_store?: unknown;
-  }[];
+  const offers = await store.memberRateRows(join.offerId);
   const wantSource = String(
     row.catalog_offer_source ?? row.source ?? 'involve',
   );
@@ -354,11 +328,17 @@ function offerCapsInForce(
   return next;
 }
 
+/**
+ * #6405 Part 34a, PR B: the row read, the Fee Structure read, the member
+ * rate read and the guarded write go through `ConversionTermsStorePort`
+ * (`readTermsRow`, `feeStructure`, `memberRateRows`, `stampTermsOnce`); a
+ * store built without the FeeRate model reads no Fee Structure. The offer
+ * cap read stays on `offerModel` and the history read on `termsVersionModel`.
+ */
 export async function stampPurchaseTermsSnapshot(
   deps: {
-    conversionModel: PurchaseTermsConversionStore;
+    store: ConversionTermsStorePort;
     offerModel: OfferMaxCapReader;
-    feeRateModel?: PurchaseTermsFeeReader | null;
     /** Disclosure cutoff; omitted reads MAX_CAP_ENFORCE_FROM. */
     cutoff?: Date;
     now?: () => Date;
@@ -378,24 +358,9 @@ export async function stampPurchaseTermsSnapshot(
     firstStoredFrom: Date;
   },
 ): Promise<PurchaseTermsOutcome> {
-  const row = (await deps.conversionModel
-    .findOne(storedRowFilter(conversion), {
-      _id: 1,
-      createdAt: 1,
-      offer_name: 1,
-      quest_synthetic_reward: 1,
-      catalog_currency: 1,
-      catalog_policy_version: 1,
-      original_currency: 1,
-      currency: 1,
-      ...Object.fromEntries(
-        [
-          ...CONVERSION_CAP_IDENTITY_FIELDS,
-          ...PURCHASE_TERMS_SNAPSHOT_FIELDS,
-        ].map((field) => [field, 1 as const]),
-      ),
-    })
-    .lean()) as StoredPurchase | null;
+  const row: StoredPurchase | null = await deps.store.readTermsRow(
+    storedRowFilter(conversion),
+  );
   if (!row || row._id === undefined) return 'missing';
   if (row.terms_fee_percent !== undefined) return 'already_decided';
   const firstStoredMs = storedTimeMs(row.createdAt);
@@ -406,7 +371,7 @@ export async function stampPurchaseTermsSnapshot(
     return 'not_new';
   }
   if (isFeeExemptConversion(row)) return 'fee_exempt';
-  const fee = (await deps.feeRateModel?.findOne().lean()) as FeeSingletonLike;
+  const fee = (await deps.store.feeStructure()) as FeeSingletonLike;
   const offerMaxCaps: OfferMaxCapIndex = isManualCatalogConversion(row)
     ? new Map()
     : await loadOfferMaxCapIndex(deps.offerModel, [row]);
@@ -426,12 +391,10 @@ export async function stampPurchaseTermsSnapshot(
     maxCap: resolved.terms.maxCap,
     memberRate: earlier?.offer
       ? readMemberRate(earlier.offer.member_rate)
-      : await loadMemberRate(deps.offerModel, row),
+      : await loadMemberRate(deps.store, row),
     now: deps.now ? deps.now() : new Date(),
   });
-  const result = (await deps.conversionModel.updateOne(
-    { _id: row._id, terms_fee_percent: { $exists: false } },
-    { $set: snapshot },
-  )) as { modifiedCount?: number } | null;
-  return (result?.modifiedCount ?? 0) > 0 ? 'stamped' : 'already_decided';
+  return (await deps.store.stampTermsOnce(row._id, snapshot))
+    ? 'stamped'
+    : 'already_decided';
 }
