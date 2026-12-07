@@ -20,6 +20,7 @@ import {
   InvolveTrackingLivenessRunSchema,
 } from './schemas/involve-tracking-liveness-run.schema';
 import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
+import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module';
 import { ConversionIngestService } from './conversion-ingest.service';
@@ -112,6 +113,7 @@ import {
     // involve.module.spec asserts this too.
     OpsAlertModule,
     AdminActivityModule,
+    AdminScopeModule,
     // #3825 — the unhide go-live gate injects ProgrammeRulesService REQUIRED.
     // Leaf-only imports (see programme-rules.module.ts), so no cycle.
     ProgrammeRulesModule,

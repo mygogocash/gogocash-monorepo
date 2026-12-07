@@ -17,6 +17,8 @@ import request from 'supertest';
 
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
+import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
+import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import envConfig from 'src/config/env.config';
 import { EmailService } from 'src/email/email.service';
@@ -943,6 +945,10 @@ describeLocalMongo(
           unknown,
         ],
         [EmailService as unknown as Type, recordedEmail] as [Type, unknown],
+        [
+          AdminScopeService as unknown as Type,
+          { resolveFromRequest: async () => HQ_ACCESS },
+        ] as [Type, unknown],
       ],
       mongo: { monitorCommands: true },
       bootstrapWork: [
