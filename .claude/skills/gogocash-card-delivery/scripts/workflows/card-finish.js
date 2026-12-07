@@ -175,7 +175,7 @@ ${lens ? (LENS_TEXT[lens] || `LENS: ${lens}.`) + '\n' : ''}- Read \`gh pr view $
   - tests that do not pin behaviour: break each key guard (mutants) and see whether a test goes red; compare test counts with a clean run.
 - Check the head's \`CI / CI gate\`: \`gh api "repos/${R}/commits/<sha>/check-runs?filter=latest&per_page=100" --jq '.check_runs[] | select(.name=="CI / CI gate") | "\\(.status) \\(.conclusion)"'\`. Completed red for a reason in this PR is a High finding.
 - Give every finding a severity (Critical, High, Medium or Low), its file:line, the scenario and a fix. Write the report to ${SP}/cards/${N}/review-r${round}${tag}.md.
-- Post ONE PR comment: "Fresh-context review, round ${round}${lens ? ` (${lens})` : ''}: PASS/FAIL (counts), head <short sha>", with one line per finding.
+- Post ONE PR comment: "Fresh-context review, round ${round}${lens ? ` (${lens})` : ''}: PASS/FAIL (counts), head <short sha>" with \`<!-- opus-review: PASS|FAIL head:<40-char sha> -->\` on its own line (PASS only when every lens passes), and one line per finding.
 RETURN: the verdict (PASS means no Critical, High or Medium findings), a one-line summary of the findings, the report path, and the full 40-character head sha you reviewed.`
 }
 

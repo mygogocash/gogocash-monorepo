@@ -2475,7 +2475,12 @@ test('ci.yml runs the standalone packages suites', () => {
   // Pinned here so the job cannot be dropped and quietly restore that hole.
   const ci = read(CI);
   assert.match(ci, /^\s{2}packages:/m, 'ci.yml must define a packages job');
-  for (const workspace of ['@gogocash/analytics-schema', '@gogocash/brand-shell']) {
+  for (const workspace of [
+    '@gogocash/analytics-schema',
+    '@gogocash/brand-shell',
+    '@gogocash/contracts',
+    '@gogocash/customer-web-worker',
+  ]) {
     assert.match(
       ci,
       new RegExp(`npm run test -w ${escapeRegExp(workspace)}`),
@@ -2521,7 +2526,12 @@ test('pre-push runs the standalone packages suites', () => {
   // same hole has to stay closed locally or a --no-verify-free push is the
   // only thing that ever exercises these packages.
   const hook = read(PRE_PUSH);
-  for (const workspace of ['@gogocash/analytics-schema', '@gogocash/brand-shell']) {
+  for (const workspace of [
+    '@gogocash/analytics-schema',
+    '@gogocash/brand-shell',
+    '@gogocash/contracts',
+    '@gogocash/customer-web-worker',
+  ]) {
     assert.match(
       hook,
       new RegExp(`npm run test -w ${escapeRegExp(workspace)}`),
@@ -4641,20 +4651,21 @@ test('real-MongoDB recorded specs run nightly and never gate a pull request (#66
   const w = read(NIGHTLY);
   // The whole set of `on:` keys is compared. A check for one name lets
   // pull_request_target, merge_group and workflow_run through (#6699 review, L2).
-  const onBlock = /^on:[ \t]*\n((?:[ \t]+.*\n|\n)*)/m.exec(w)?.[1] ?? '';
+  const onBlock = /^on:[ \t]*\n((?:[ \t]+.*\n|#.*\n|\n)*)/m.exec(w)?.[1] ?? '';
   assert.deepEqual(
-    [...onBlock.matchAll(/^ {2}([A-Za-z_]+):/gm)].map((m) => m[1]).sort(),
+    [...onBlock.matchAll(/^ {2}["']?([A-Za-z_]+)["']?:/gm)].map((m) => m[1]).sort(),
     ['schedule', 'workflow_dispatch'],
     'the only triggers are schedule and workflow_dispatch: no pull_request, pull_request_target, push, merge_group or workflow_run',
   );
   assert.match(onBlock, /schedule:\s*\n\s+-\s+cron:\s*"0 19 \* \* \*"/, '02:00 Asia/Bangkok');
+  assert.equal((onBlock.match(/^\s+-\s+cron:/gm) ?? []).length, 1, 'one cron schedule');
   // One permissions: line, so no job-level block can override the read-only token.
   assert.equal(
-    (w.match(/^[ \t]*permissions:/gm) ?? []).length,
+    (w.match(/^[ \t]*["']?permissions["']?:/gm) ?? []).length,
     1,
     'one permissions: line: none at job level',
   );
-  const permissions = /^permissions:[ \t]*\n((?:[ \t]+.*\n)*)/m.exec(w)?.[1] ?? '';
+  const permissions = /^["']?permissions["']?:[ \t]*\n((?:[ \t]+.*\n|#.*\n|\n)*)/m.exec(w)?.[1] ?? '';
   assert.deepEqual(
     permissions
       .split('\n')
@@ -4664,6 +4675,7 @@ test('real-MongoDB recorded specs run nightly and never gate a pull request (#66
     'read-only token: contents: read and nothing else',
   );
   assert.doesNotMatch(w, /\bsecrets\b/, 'no secrets context, in any syntax');
+  assert.equal((w.match(/^\s*concurrency:/gm) ?? []).length, 1, 'one concurrency block');
   assert.match(
     w,
     /^concurrency:\n {2}group: mongo-recorded-nightly-\$\{\{ github\.ref \}\}\n {2}cancel-in-progress: true$/m,
@@ -4679,6 +4691,7 @@ test('real-MongoDB recorded specs run nightly and never gate a pull request (#66
     'the test step runs under set -euo pipefail, directly before test:mongo',
   );
   assert.doesNotMatch(w, /continue-on-error/, 'no continue-on-error: a failing step fails the job');
+  assert.equal((w.match(/^\s*if:/gm) ?? []).length, 1, 'only the summary step has an if:');
   assert.match(
     w,
     /^ {10}npm run test:mongo -w gogocash-api 2>&1 \| tee "\$RUNNER_TEMP\/mongo-recorded\.log"$/m,

@@ -49,11 +49,17 @@ import { prChanges, route, rulesAtRef, securityWording } from './review-route.mj
 // The wording check lives in review-route.mjs, which also reads the lessons of a bots-bound PR with it.
 export { securityWording };
 
-// Logins without the [bot] suffix: REST gives "coderabbitai[bot]", GraphQL "coderabbitai".
+// Strict bot identity (#7372): REST requires `[bot]` suffix; GraphQL requires `__typename === 'Bot'`.
 const CODERABBIT = 'coderabbitai';
 const GREPTILE = 'greptile-apps';
 const QODO = 'qodo-code-review';
-const who = (login) => String(login ?? '').replace(/\[bot\]$/, '');
+const who = (login, userType) => {
+  const s = String(login ?? '');
+  if (userType !== undefined && userType !== null) {
+    return userType === 'Bot' ? s.replace(/\[bot\]$/, '') : '';
+  }
+  return s.endsWith('[bot]') ? s.slice(0, -5) : '';
+};
 // CodeRabbit review-body layouts the gate does not parse (see evaluate).
 const UNREAD_BODY_LAYOUT = /Outside diff range comments|Duplicate comments|Potential issue|🟠 Major|🔴 Critical/;
 const GREPTILE_TRIGGER = '@greptileai review';
@@ -110,12 +116,12 @@ export function greptileReviewedCommit(summaryBody) {
  * fake a bot-reviewed head"). CodeRabbit marks a review a newer push replaced as cancelled.
  */
 export const BOT_CHECKS = {
-  coderabbit: { app: 'coderabbitai', name: 'CodeRabbit' },
-  greptile: { app: 'greptile-apps', name: 'Greptile Review' },
+  coderabbit: { app: 'coderabbitai', appId: 347564, name: 'CodeRabbit' },
+  greptile: { app: 'greptile-apps', appId: 867647, name: 'Greptile Review' },
 };
 /** True when that bot's check run finished on the head (success or neutral). */
-export function botCheckDone(checkRuns, head, { app, name }) {
-  return (checkRuns ?? []).some((c) => c.app === app && c.name === name
+export function botCheckDone(checkRuns, head, { app, appId, name }) {
+  return (checkRuns ?? []).some((c) => c.app === app && c.appId === appId && c.name === name
     && String(c.sha ?? '').toLowerCase() === head && c.status === 'completed'
     && (c.conclusion === 'success' || c.conclusion === 'neutral'));
 }
@@ -124,8 +130,8 @@ export function botCheckDone(checkRuns, head, { app, name }) {
  * Classify the first comment of a review thread.
  * Returns {bot, level: 'block'|'low'|null, security, label}.
  */
-export function classifyFinding(login, body) {
-  const author = who(login);
+export function classifyFinding(login, body, userType) {
+  const author = who(login, userType);
   const head = String(body ?? '').slice(0, 1200);
   if (author === CODERABBIT) {
     // New format: "... Major** · **Functional Correctness** · ..."
@@ -162,7 +168,7 @@ export function classifyFinding(login, body) {
     const blocking = badge[1].toLowerCase() === 'action required';
     return { bot: 'qodo', level: blocking ? 'block' : 'low', security, label: `${blocking ? 'Qodo High' : 'Qodo Medium'}${security ? ' security' : ''}` };
   }
-  return { bot: null, level: null, security: false, label: author };
+  return { bot: null, level: null, security: false, label: author || String(login ?? '') };
 }
 
 const title = (body) => {
@@ -188,10 +194,20 @@ const title = (body) => {
  * that did not pass means CodeRabbit sees money, sign-in, privacy or a protected path:
  * Opus. A failed secrets row blocks.
  */
+function preMergeSection(walkthroughBody) {
+  const s = String(walkthroughBody ?? '');
+  const startTag = '<!-- pre_merge_checks_walkthrough_start -->';
+  const endTag = '<!-- pre_merge_checks_walkthrough_end -->';
+  const start = s.indexOf(startTag);
+  if (start === -1) return s;
+  const end = s.indexOf(endTag, start + startTag.length);
+  return end === -1 ? '' : s.slice(start + startTag.length, end);
+}
+
 export function preMergeFindings(walkthroughBody) {
   const opus = [];
   const block = [];
-  for (const line of String(walkthroughBody ?? '').split('\n')) {
+  for (const line of preMergeSection(walkthroughBody).split('\n')) {
     if (!line.trim().startsWith('|')) continue;
     const row = line.replace(/\s+/g, ' ').trim().slice(0, 160);
     // CodeRabbit renders the status cell as an image, e.g. ![Warning](…/pre-merge-checks-warning.svg),
@@ -215,7 +231,7 @@ const REQUIRED_CHECKS = [
 ];
 /** The required pre-merge checks a walkthrough has no row for. */
 export function preMergeMissing(walkthroughBody) {
-  const names = String(walkthroughBody ?? '').split('\n')
+  const names = preMergeSection(walkthroughBody).split('\n')
     .filter((line) => line.trim().startsWith('|'))
     .map((line) => (line.split('|')[1] ?? '').trim());
   return REQUIRED_CHECKS.filter(([, re]) => !names.some((n) => re.test(n))).map(([label]) => label);
@@ -275,16 +291,20 @@ export function evaluate(data) {
   if (score && gHead === head && gCheck) notes.push(`Greptile confidence ${score[1]}/5`);
 
   for (const t of data.threads ?? []) {
-    const f = classifyFinding(t.user, t.body);
+    const f = classifyFinding(t.user, t.body, t.userType);
     const ref = t.commentId ? ` [comment ${t.commentId}]` : '';
     if (t.resolved) {
-      // Option A (#7344 Greptile security P2 "Injected agent buries security findings"): every
-      // agent and the main session resolve under one login, so who resolved a thread cannot be
-      // checked. A thread an agent may never resolve (a security finding, one a person or another
-      // app started, or one whose severity cannot be read) sends the PR to Opus even once resolved;
-      // a resolved low or blocking bot finding keeps today's flow.
+      // #7354: a resolved blocking thread clears only when CodeRabbit started it, its first
+      // comment carries "✅ Addressed in commit", and CodeRabbit is the last editor.
+      // Security, person-started, unreadable-severity, and unverified resolved blocking threads
+      // go to Opus.
+      const crAddressed = f.bot === 'coderabbit'
+        && /✅\s*Addressed in commit/i.test(t.body ?? '')
+        && who(t.lastEditedBy, t.lastEditedByType) === CODERABBIT;
       const why = !f.bot ? `started by ${f.label || 'someone'}` : f.security ? 'security, money or access finding'
-        : f.level === null ? `${f.label}, severity unreadable` : null;
+        : f.level === null ? `${f.label}, severity unreadable`
+        : f.level === 'block' && !crAddressed ? `${f.label}, resolved blocking thread without CodeRabbit "Addressed in commit" edit`
+        : null;
       if (why) opus.push(`resolved thread the gate does not clear (${why}): ${title(t.body) || 'untitled'}${ref}${t.url ? ` (${t.url})` : ''}`);
       continue;
     }
@@ -328,9 +348,10 @@ export function evaluate(data) {
   // findings are read above, so their review states are not.
   const decided = new Map();
   for (const r of data.reviews ?? []) {
-    const u = who(r.user);
+    const bot = who(r.user);
+    const u = String(r.user ?? '');
     const state = String(r.state ?? '').toUpperCase();
-    if ([CODERABBIT, GREPTILE, QODO].includes(u)) continue;
+    if ([CODERABBIT, GREPTILE, QODO].includes(bot) || !u) continue;
     if (state === 'APPROVED' || state === 'CHANGES_REQUESTED' || state === 'DISMISSED') decided.set(u, state);
   }
   for (const [u, state] of decided) if (state === 'CHANGES_REQUESTED') opus.push(`${u} requested changes`);
@@ -370,7 +391,7 @@ const THREADS_QUERY = `query($owner: String!, $name: String!, $pr: Int!, $after:
   repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
     reviewThreads(first: 100, after: $after) {
       pageInfo { hasNextPage endCursor }
-      nodes { id isResolved comments(first: 1) { nodes { databaseId author { login } body url } } }
+      nodes { id isResolved comments(first: 1) { nodes { databaseId author { __typename login } lastEditedBy { __typename login } body url } } }
     } } } }`;
 
 /** Review threads from a GraphQL reviewThreads page: [{id, resolved, commentId, user, body, url}]. */
@@ -385,7 +406,17 @@ export function threadsFromGraphql(json) {
   return nodes
     .map((t) => {
       const c = t.comments?.nodes?.[0];
-      return c ? { id: t.id, resolved: Boolean(t.isResolved), commentId: c.databaseId, user: c.author?.login ?? '', body: c.body ?? '', url: c.url ?? '' } : null;
+      return c ? {
+        id: t.id,
+        resolved: Boolean(t.isResolved),
+        commentId: c.databaseId,
+        user: c.author?.login ?? '',
+        userType: c.author?.__typename ?? null,
+        lastEditedBy: c.lastEditedBy?.login ?? null,
+        lastEditedByType: c.lastEditedBy?.__typename ?? null,
+        body: c.body ?? '',
+        url: c.url ?? '',
+      } : null;
     })
     .filter(Boolean);
 }
@@ -445,7 +476,7 @@ export function threadsFromCcr(raw, roots) {
     // A resolved thread keeps its body too: the gate reads what was resolved (#7344).
     const c = byId.get(String(first));
     if (!c) throw new Error(`ccr review threads: no review comment ${first}`);
-    threads.push({ resolved: Boolean(t.resolved), commentId: first, user: c.user ?? '', body: c.body ?? '', url: c.url ?? '' });
+    threads.push({ resolved: Boolean(t.resolved), commentId: first, user: c.user ?? '', lastEditedBy: null, lastEditedByType: null, body: c.body ?? '', url: c.url ?? '' });
   }
   const missing = roots.filter((c) => !seen.has(String(c.id)));
   if (missing.length) throw new Error(`ccr review threads: ${missing.length} thread(s) missing from the list`);
@@ -474,6 +505,26 @@ export function resolveRefusal(t, findingCommit, head) {
   return null;
 }
 
+export function assertResolvedThreadResponse(raw, mode = 'graphql') {
+  let json = null;
+  if (raw && String(raw).trim()) {
+    try {
+      json = JSON.parse(raw);
+    } catch {
+      if (mode === 'graphql') throw new Error('not resolved: GitHub did not resolve the thread');
+    }
+  }
+  if (mode === 'graphql') {
+    if ((Array.isArray(json?.errors) && json.errors.length) || json?.data?.resolveReviewThread?.thread?.isResolved !== true) {
+      throw new Error('not resolved: GitHub did not resolve the thread');
+    }
+    return;
+  }
+  if (json && ((Array.isArray(json.errors) && json.errors.length) || json.error || json.resolved === false)) {
+    throw new Error('not resolved: GitHub did not resolve the thread');
+  }
+}
+
 function resolveThread(repo, pr, commentId) {
   const t = readThreads(repo, pr).find((x) => String(x.commentId) === String(commentId));
   if (!t) throw new Error(`no review thread starts with comment ${commentId}`);
@@ -483,9 +534,11 @@ function resolveThread(repo, pr, commentId) {
   const why = resolveRefusal(t, findingCommit, head);
   if (why) throw new Error(`not resolved: ${why}`);
   if (t.id) {
-    gh(['api', 'graphql', '-f', `id=${t.id}`, '-f', 'query=mutation($id: ID!) { resolveReviewThread(input: {threadId: $id}) { thread { isResolved } } }']);
+    const out = gh(['api', 'graphql', '-f', `id=${t.id}`, '-f', 'query=mutation($id: ID!) { resolveReviewThread(input: {threadId: $id}) { thread { isResolved } } }']);
+    assertResolvedThreadResponse(out, 'graphql');
   } else {
-    gh(['api', '-X', 'POST', `repos/${repo}/pulls/${pr}/ccr/comments/${commentId}/resolve`]);
+    const out = gh(['api', '-X', 'POST', `repos/${repo}/pulls/${pr}/ccr/comments/${commentId}/resolve`]);
+    assertResolvedThreadResponse(out, 'ccr');
   }
   return 'resolved';
 }
@@ -496,7 +549,7 @@ export function collect(repo, pr) {
   const reviews = ghPages(`repos/${repo}/pulls/${pr}/reviews`, '[.[] | {user: .user.login, commit: .commit_id, body, state}]');
   const checkRuns = Object.values(BOT_CHECKS).flatMap(({ name }) => ghPages(
     `repos/${repo}/commits/${head}/check-runs?check_name=${encodeURIComponent(name)}`,
-    '[.check_runs[] | {app: .app.slug, name, status, conclusion, sha: .head_sha}]',
+    '[.check_runs[] | {app: .app.slug, appId: .app.id, name, status, conclusion, sha: .head_sha}]',
   ));
   return { head, comments, reviews, threads: readThreads(repo, pr), checkRuns };
 }
@@ -524,9 +577,10 @@ export const greptileTriggerBody = (head) => `${GREPTILE_TRIGGER}\n\n<!-- bots-v
  * head marker, not on dates: a commit made before an earlier request but pushed after it
  * still gets its own request.
  */
-export function greptileAlreadyAsked(comments, head) {
+export function greptileAlreadyAsked(comments, head, expectedUser) {
   const marker = `<!-- bots-verdict greptile-request head:${head} -->`;
-  return comments.some((c) => (c.body ?? '').includes(marker));
+  return comments.some((c) => (c.body ?? '').includes(marker)
+    && (!expectedUser || c.user === expectedUser));
 }
 
 function triggerGreptileOnce(repo, pr, data) {

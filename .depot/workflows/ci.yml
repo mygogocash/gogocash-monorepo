@@ -595,6 +595,10 @@ jobs:
       - run: npm run test -w @gogocash/analytics-schema
       - run: npm run typecheck -w @gogocash/brand-shell
       - run: npm run test -w @gogocash/brand-shell
+      - run: npm run typecheck -w @gogocash/contracts
+      - run: npm run test -w @gogocash/contracts
+      - run: npm run typecheck -w @gogocash/customer-web-worker
+      - run: npm run test -w @gogocash/customer-web-worker
       # oxlint for every package that has a lint:ci script (#7420 Part 3), in
       # one npm call: it exits non-zero when any one of them fails.
       - run: npm run lint:ci -w @gogocash/admin-mcp -w @gogocash/analytics-schema -w @gogocash/brand-shell -w @gogocash/contracts -w @gogocash/customer-web-worker -w @gogocash/gototrack-mcp
