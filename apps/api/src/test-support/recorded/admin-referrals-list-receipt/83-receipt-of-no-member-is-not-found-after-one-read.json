@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/referrals/d1a100000000000000000999/receipt"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "168",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a8-ncajnHIVYi87BNrz6tFr/q+hhgc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "User d1a100000000000000000999 not found",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/referrals/d1a100000000000000000999/receipt"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"d1a100000000000000000999\"}},\"limit\":{\"$numberInt\":\"1\"},\"singleBatch\":true}"
+    ],
+    "logs": [
+      {
+        "via": "instance",
+        "level": "error",
+        "message": "GET /admin/referrals/d1a100000000000000000999/receipt → 404: User d1a100000000000000000999 not found"
+      }
+    ],
+    "injected": [],
+    "users": [],
+    "referralpayouts": [],
+    "conversions": []
+  }
+}

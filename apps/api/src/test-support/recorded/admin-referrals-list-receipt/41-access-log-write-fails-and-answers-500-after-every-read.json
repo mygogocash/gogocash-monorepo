@@ -1,0 +1,48 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/referrals?limit=2"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "134",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"86-rz0AlpMlrU5y2XxXN5GOfUdzgKQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/referrals?limit=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "aggregate users {\"aggregate\":\"users\",\"pipeline\":[{\"$match\":{\"referred_by\":{\"$exists\":true,\"$nin\":[null,\"\"]},\"market\":\"TH\"}},{\"$group\":{\"_id\":{\"$numberInt\":\"1\"},\"n\":{\"$sum\":{\"$numberInt\":\"1\"}}}}],\"cursor\":{}}",
+      "find referralpayouts {\"find\":\"referralpayouts\",\"filter\":{\"referee_id\":{\"$in\":[{\"$oid\":\"d1a100000000000000000025\"},{\"$oid\":\"d1a100000000000000000024\"}]}},\"projection\":{\"referee_id\":{\"$numberInt\":\"1\"},\"bonus_amount\":{\"$numberInt\":\"1\"},\"idempotency_key\":{\"$numberInt\":\"1\"},\"voided_at\":{\"$numberInt\":\"1\"},\"createdAt\":{\"$numberInt\":\"1\"}}}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"d1a100000000000000000099\"},{\"$oid\":\"d1a100000000000000000003\"}]}},\"projection\":{\"email\":{\"$numberInt\":\"1\"},\"username\":{\"$numberInt\":\"1\"}}}",
+      "find users {\"find\":\"users\",\"filter\":{\"referred_by\":{\"$exists\":true,\"$nin\":[null,\"\"]},\"market\":\"TH\"},\"sort\":{\"createdAt\":{\"$numberInt\":\"-1\"}},\"projection\":{\"email\":{\"$numberInt\":\"1\"},\"username\":{\"$numberInt\":\"1\"},\"referred_by\":{\"$numberInt\":\"1\"},\"referral_code\":{\"$numberInt\":\"1\"},\"createdAt\":{\"$numberInt\":\"1\"}},\"skip\":{\"$numberInt\":\"0\"},\"limit\":{\"$numberInt\":\"2\"}}"
+    ],
+    "logs": [
+      {
+        "via": "instance",
+        "level": "error",
+        "message": "GET /admin/referrals?limit=[redacted] → 500: mongo down"
+      }
+    ],
+    "injected": [
+      [
+        {
+          "model": "AdminActivityEvent",
+          "method": "create"
+        }
+      ]
+    ],
+    "users": [],
+    "referralpayouts": [],
+    "conversions": []
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/referrals?inviter_id=d1a100000000000000000001&conversions=none"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "178",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b2-5Tc75lYzOWXg80ChEkf+k5styiU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "property conversions should not exist",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/referrals?inviter_id=[redacted]&conversions=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "logs": [
+      {
+        "via": "instance",
+        "level": "error",
+        "message": "GET /admin/referrals?inviter_id=[redacted]&conversions=[redacted] → 400: Bad Request Exception"
+      }
+    ],
+    "injected": [],
+    "users": [],
+    "referralpayouts": [],
+    "conversions": []
+  }
+}

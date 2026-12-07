@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/referrals?inviter_id=not-an-id"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "159",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9f-OksOzXhFQwKP5BQYfnFloVG5tMw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The inviter id you provided is not valid.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/referrals?inviter_id=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "logs": [
+      {
+        "via": "instance",
+        "level": "error",
+        "message": "GET /admin/referrals?inviter_id=[redacted] → 400: The inviter id you provided is not valid."
+      }
+    ],
+    "injected": [],
+    "users": [],
+    "referralpayouts": [],
+    "conversions": []
+  }
+}

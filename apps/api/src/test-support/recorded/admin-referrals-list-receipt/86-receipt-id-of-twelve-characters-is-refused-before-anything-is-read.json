@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/referrals/abcdefghijkl/receipt"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "157",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9d-RWbAhcZI4n4kO70+HImJfW38dtc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The friend id you provided is not valid.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/referrals/abcdefghijkl/receipt"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "logs": [
+      {
+        "via": "instance",
+        "level": "error",
+        "message": "GET /admin/referrals/abcdefghijkl/receipt → 400: The friend id you provided is not valid."
+      }
+    ],
+    "injected": [],
+    "users": [],
+    "referralpayouts": [],
+    "conversions": []
+  }
+}

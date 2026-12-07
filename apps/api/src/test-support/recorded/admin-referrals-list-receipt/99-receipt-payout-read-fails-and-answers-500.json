@@ -1,0 +1,47 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/referrals/d1a100000000000000000012/receipt"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "150",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"96-1qI8cvlWcXL/u944fqLXOyBEYvc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/referrals/d1a100000000000000000012/receipt"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"d1a100000000000000000001\"}},\"projection\":{\"username\":{\"$numberInt\":\"1\"}},\"limit\":{\"$numberInt\":\"1\"},\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"d1a100000000000000000012\"}},\"limit\":{\"$numberInt\":\"1\"},\"singleBatch\":true}"
+    ],
+    "logs": [
+      {
+        "via": "instance",
+        "level": "error",
+        "message": "GET /admin/referrals/d1a100000000000000000012/receipt → 500: mongo down"
+      }
+    ],
+    "injected": [
+      [
+        {
+          "model": "ReferralPayout",
+          "method": "find",
+          "call": 1
+        }
+      ]
+    ],
+    "users": [],
+    "referralpayouts": [],
+    "conversions": []
+  }
+}

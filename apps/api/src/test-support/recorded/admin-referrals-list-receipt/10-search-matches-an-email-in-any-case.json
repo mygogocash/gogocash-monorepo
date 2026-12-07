@@ -1,0 +1,77 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/referrals?search=MEMBER-11%40EXAMPLE"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "400",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"190-2YYHJ3AiJJ4X2zioRg/p8INB9QQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "d1a100000000000000000011",
+          "email": "member-11@example.test",
+          "username": "member-11",
+          "referred_by": "d1a100000000000000000001",
+          "referrer_email": "member-1@example.test",
+          "referrer_username": "inviter-a",
+          "referral_code": "D1A1CODE11",
+          "createdAt": "2026-11-02T03:00:00.000Z",
+          "conversions": 1,
+          "earned": 12.34,
+          "pending": 0
+        }
+      ],
+      "meta": {
+        "total": 1,
+        "page": 1,
+        "limit": 20,
+        "totalPages": 1,
+        "max_conversions": 3
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.test",
+        "action": "referral.list_viewed",
+        "entity_type": "referral",
+        "summary": "Viewed referral list",
+        "metadata": {
+          "result_count": 1,
+          "page": 1,
+          "limit": 20,
+          "query_kind": "email",
+          "query_len": 17,
+          "subject_ids": [
+            "d1a100000000000000000011",
+            "d1a100000000000000000001"
+          ]
+        },
+        "access_kind": "read",
+        "expire_at": "2027-11-15T05:00:00.000Z"
+      }
+    ],
+    "commands": [
+      "aggregate users {\"aggregate\":\"users\",\"pipeline\":[{\"$match\":{\"$or\":[{\"email\":{\"$regex\":\"MEMBER-11@EXAMPLE\",\"$options\":\"i\"}},{\"username\":{\"$regex\":\"MEMBER-11@EXAMPLE\",\"$options\":\"i\"}}],\"referred_by\":{\"$exists\":true,\"$nin\":[null,\"\"]},\"market\":\"TH\"}},{\"$group\":{\"_id\":{\"$numberInt\":\"1\"},\"n\":{\"$sum\":{\"$numberInt\":\"1\"}}}}],\"cursor\":{}}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"referral_bonus_payout_key\":{\"$in\":[\"d1a2-payout-1\"],\"$type\":\"string\"}},\"projection\":{\"referral_bonus_payout_key\":{\"$numberInt\":\"1\"},\"conversion_status\":{\"$numberInt\":\"1\"},\"referral_bonus_settled_at\":{\"$numberInt\":\"1\"},\"currency\":{\"$numberInt\":\"1\"},\"referral_bonus_reversal_open_at\":{\"$numberInt\":\"1\"},\"referral_bonus_reversal_final_at\":{\"$numberInt\":\"1\"}}}",
+      "find referralpayouts {\"find\":\"referralpayouts\",\"filter\":{\"referee_id\":{\"$in\":[{\"$oid\":\"d1a100000000000000000011\"}]}},\"projection\":{\"referee_id\":{\"$numberInt\":\"1\"},\"bonus_amount\":{\"$numberInt\":\"1\"},\"idempotency_key\":{\"$numberInt\":\"1\"},\"voided_at\":{\"$numberInt\":\"1\"},\"createdAt\":{\"$numberInt\":\"1\"}}}",
+      "find users {\"find\":\"users\",\"filter\":{\"$or\":[{\"email\":{\"$regex\":\"MEMBER-11@EXAMPLE\",\"$options\":\"i\"}},{\"username\":{\"$regex\":\"MEMBER-11@EXAMPLE\",\"$options\":\"i\"}}],\"referred_by\":{\"$exists\":true,\"$nin\":[null,\"\"]},\"market\":\"TH\"},\"sort\":{\"createdAt\":{\"$numberInt\":\"-1\"}},\"projection\":{\"email\":{\"$numberInt\":\"1\"},\"username\":{\"$numberInt\":\"1\"},\"referred_by\":{\"$numberInt\":\"1\"},\"referral_code\":{\"$numberInt\":\"1\"},\"createdAt\":{\"$numberInt\":\"1\"}},\"skip\":{\"$numberInt\":\"0\"},\"limit\":{\"$numberInt\":\"20\"}}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"d1a100000000000000000001\"}]}},\"projection\":{\"email\":{\"$numberInt\":\"1\"},\"username\":{\"$numberInt\":\"1\"}}}"
+    ],
+    "logs": [],
+    "injected": [],
+    "users": [],
+    "referralpayouts": [],
+    "conversions": []
+  }
+}

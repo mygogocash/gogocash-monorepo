@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/referrals/d1a100000000000000000012/receipt"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "174",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ae-GIF3KM9VkQAGWBSviDT0hsC3nC4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This record is outside your assigned markets.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/referrals/d1a100000000000000000012/receipt"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"d1a100000000000000000012\"}},\"limit\":{\"$numberInt\":\"1\"},\"singleBatch\":true}"
+    ],
+    "logs": [
+      {
+        "via": "instance",
+        "level": "error",
+        "message": "GET /admin/referrals/d1a100000000000000000012/receipt → 403: This record is outside your assigned markets."
+      }
+    ],
+    "injected": [],
+    "users": [],
+    "referralpayouts": [],
+    "conversions": []
+  }
+}

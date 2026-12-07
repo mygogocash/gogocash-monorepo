@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/referrals/user/d1a100000000000000000001?conversions=all"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "225",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e1-O1y/gnXzQFr05R3JEsmBFshlQ0o\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "conversions must be one of the following values: none, under_limit, at_limit",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/referrals/user/d1a100000000000000000001?conversions=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "logs": [
+      {
+        "via": "instance",
+        "level": "error",
+        "message": "GET /admin/referrals/user/d1a100000000000000000001?conversions=[redacted] → 400: Bad Request Exception"
+      }
+    ],
+    "injected": [],
+    "users": [],
+    "referralpayouts": [],
+    "conversions": []
+  }
+}

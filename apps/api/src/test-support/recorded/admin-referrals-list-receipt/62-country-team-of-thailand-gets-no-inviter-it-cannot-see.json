@@ -1,0 +1,52 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/referrals/user/d1a100000000000000000024"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "259",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"103-1A5fs4aM+a1jlWlXfwFv+rILazM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "user": {
+        "_id": "d1a100000000000000000024",
+        "username": "member-24",
+        "referral_code": "D1A1CODE24"
+      },
+      "invited_by": null,
+      "totals": {
+        "friends": 0,
+        "conversions": 0,
+        "earned": 0,
+        "pending": 0
+      },
+      "data": [],
+      "meta": {
+        "total": 0,
+        "page": 1,
+        "limit": 20,
+        "totalPages": 0,
+        "max_conversions": 3
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "aggregate users {\"aggregate\":\"users\",\"pipeline\":[{\"$match\":{\"$and\":[{\"market\":\"TH\"},{\"market\":{\"$in\":[\"TH\",null]}}],\"referred_by\":\"d1a100000000000000000024\"}},{\"$group\":{\"_id\":{\"$numberInt\":\"1\"},\"n\":{\"$sum\":{\"$numberInt\":\"1\"}}}}],\"cursor\":{}}",
+      "find users {\"find\":\"users\",\"filter\":{\"$and\":[{\"market\":\"TH\"},{\"market\":{\"$in\":[\"TH\",null]}}],\"referred_by\":\"d1a100000000000000000024\"},\"projection\":{\"_id\":{\"$numberInt\":\"1\"}}}",
+      "find users {\"find\":\"users\",\"filter\":{\"$and\":[{\"market\":\"TH\"},{\"market\":{\"$in\":[\"TH\",null]}}],\"referred_by\":\"d1a100000000000000000024\"},\"sort\":{\"createdAt\":{\"$numberInt\":\"-1\"}},\"projection\":{\"email\":{\"$numberInt\":\"1\"},\"username\":{\"$numberInt\":\"1\"},\"referred_by\":{\"$numberInt\":\"1\"},\"referral_code\":{\"$numberInt\":\"1\"},\"createdAt\":{\"$numberInt\":\"1\"}},\"skip\":{\"$numberInt\":\"0\"},\"limit\":{\"$numberInt\":\"20\"}}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"d1a100000000000000000003\"},\"market\":{\"$in\":[\"TH\",null]}},\"projection\":{\"username\":{\"$numberInt\":\"1\"}},\"limit\":{\"$numberInt\":\"1\"},\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"d1a100000000000000000024\"}},\"limit\":{\"$numberInt\":\"1\"},\"singleBatch\":true}"
+    ],
+    "logs": [],
+    "injected": [],
+    "users": [],
+    "referralpayouts": [],
+    "conversions": []
+  }
+}

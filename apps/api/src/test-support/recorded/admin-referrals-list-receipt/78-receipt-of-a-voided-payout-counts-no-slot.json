@@ -1,0 +1,57 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/referrals/d1a100000000000000000014/receipt"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "383",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"17f-lYXXC0p/PQb8Bhl/3X/tpSsbwus\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "inviter": {
+        "_id": "d1a100000000000000000001",
+        "username": "inviter-a"
+      },
+      "friend": {
+        "_id": "d1a100000000000000000014",
+        "username": "dot.member",
+        "createdAt": "2026-11-09T17:00:00.000Z"
+      },
+      "max_conversions": 3,
+      "lines": [
+        {
+          "conversion_id": "7008",
+          "state": "voided",
+          "paid_at": null,
+          "friend_received": 100.25,
+          "percent": 10,
+          "bonus": 10.02
+        }
+      ],
+      "totals": {
+        "slots": 0,
+        "conversions": 0,
+        "friend_received": 0,
+        "earned": 0
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"referral_bonus_payout_key\":{\"$in\":[\"d1a2-payout-8\"],\"$type\":\"string\"}},\"projection\":{\"referral_bonus_payout_key\":{\"$numberInt\":\"1\"},\"conversion_status\":{\"$numberInt\":\"1\"},\"referral_bonus_settled_at\":{\"$numberInt\":\"1\"},\"currency\":{\"$numberInt\":\"1\"},\"referral_bonus_reversal_open_at\":{\"$numberInt\":\"1\"},\"referral_bonus_reversal_final_at\":{\"$numberInt\":\"1\"}}}",
+      "find referralpayouts {\"find\":\"referralpayouts\",\"filter\":{\"referee_id\":{\"$oid\":\"d1a100000000000000000014\"}},\"projection\":{\"source_conversion_id\":{\"$numberInt\":\"1\"},\"source_net_cashback\":{\"$numberInt\":\"1\"},\"percent\":{\"$numberInt\":\"1\"},\"bonus_amount\":{\"$numberInt\":\"1\"},\"createdAt\":{\"$numberInt\":\"1\"},\"idempotency_key\":{\"$numberInt\":\"1\"},\"voided_at\":{\"$numberInt\":\"1\"}}}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"d1a100000000000000000001\"}},\"projection\":{\"username\":{\"$numberInt\":\"1\"}},\"limit\":{\"$numberInt\":\"1\"},\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"d1a100000000000000000014\"}},\"limit\":{\"$numberInt\":\"1\"},\"singleBatch\":true}"
+    ],
+    "logs": [],
+    "injected": [],
+    "users": [],
+    "referralpayouts": [],
+    "conversions": []
+  }
+}

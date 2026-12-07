@@ -1,0 +1,106 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/referrals/d1a100000000000000000012/receipt"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1042",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"412-vq5rmQVyITspQZDRKCzAVk5RjXU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "inviter": {
+        "_id": "d1a100000000000000000001",
+        "username": ""
+      },
+      "friend": {
+        "_id": "d1a100000000000000000012",
+        "username": "member-12",
+        "createdAt": "2026-11-03T03:00:00.000Z"
+      },
+      "max_conversions": 3,
+      "lines": [
+        {
+          "conversion_id": "7007",
+          "state": "paid",
+          "paid_at": "2026-11-08T03:00:00.000Z",
+          "friend_received": 10.1,
+          "percent": 10,
+          "bonus": 1.01
+        },
+        {
+          "conversion_id": "7006",
+          "state": "paid",
+          "taken_back": "open",
+          "paid_at": "2026-11-07T05:00:00.000Z",
+          "friend_received": 200.505,
+          "percent": 10,
+          "bonus": 6.06
+        },
+        {
+          "conversion_id": "7004",
+          "state": "voided",
+          "paid_at": null,
+          "friend_received": 100.25,
+          "percent": 10,
+          "bonus": 3.33
+        },
+        {
+          "conversion_id": "7003",
+          "state": "pending",
+          "paid_at": null,
+          "friend_received": 100.25,
+          "percent": 10,
+          "bonus": 5.5
+        },
+        {
+          "conversion_id": "7102",
+          "state": "paid",
+          "paid_at": "2026-11-03T05:00:00.000Z",
+          "friend_received": 100.255,
+          "percent": 10,
+          "bonus": 10.02
+        },
+        {
+          "conversion_id": "7005",
+          "state": "paid",
+          "taken_back": "final",
+          "paid_at": "2026-11-03T05:00:00.000Z",
+          "friend_received": 100.25,
+          "percent": 10,
+          "bonus": 8.08
+        }
+      ],
+      "totals": {
+        "slots": 4,
+        "conversions": 4,
+        "friend_received": 411.1,
+        "earned": 25.17
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"referral_bonus_payout_key\":{\"$in\":[\"d1a2-payout-2\",\"d1a2-payout-3\",\"d1a2-payout-4\",\"d1a2-payout-5\",\"d1a2-payout-6\",\"d1a2-payout-7\"],\"$type\":\"string\"}},\"projection\":{\"referral_bonus_payout_key\":{\"$numberInt\":\"1\"},\"conversion_status\":{\"$numberInt\":\"1\"},\"referral_bonus_settled_at\":{\"$numberInt\":\"1\"},\"currency\":{\"$numberInt\":\"1\"},\"referral_bonus_reversal_open_at\":{\"$numberInt\":\"1\"},\"referral_bonus_reversal_final_at\":{\"$numberInt\":\"1\"}}}",
+      "find referralpayouts {\"find\":\"referralpayouts\",\"filter\":{\"referee_id\":{\"$oid\":\"d1a100000000000000000012\"}},\"projection\":{\"source_conversion_id\":{\"$numberInt\":\"1\"},\"source_net_cashback\":{\"$numberInt\":\"1\"},\"percent\":{\"$numberInt\":\"1\"},\"bonus_amount\":{\"$numberInt\":\"1\"},\"createdAt\":{\"$numberInt\":\"1\"},\"idempotency_key\":{\"$numberInt\":\"1\"},\"voided_at\":{\"$numberInt\":\"1\"}}}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"d1a100000000000000000012\"}},\"limit\":{\"$numberInt\":\"1\"},\"singleBatch\":true}"
+    ],
+    "logs": [],
+    "injected": [
+      [
+        {
+          "model": "User",
+          "method": "findById",
+          "call": 2
+        }
+      ]
+    ],
+    "users": [],
+    "referralpayouts": [],
+    "conversions": []
+  }
+}

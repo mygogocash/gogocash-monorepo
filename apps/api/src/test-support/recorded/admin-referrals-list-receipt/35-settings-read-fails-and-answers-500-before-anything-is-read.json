@@ -1,0 +1,43 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/referrals"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "117",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"75-hPL+KIaEp92o6ESOw7k1fJjgrpI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/referrals"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "logs": [
+      {
+        "via": "instance",
+        "level": "error",
+        "message": "GET /admin/referrals → 500: synthetic settings store down"
+      }
+    ],
+    "injected": [
+      [
+        {
+          "service": "ReferralProgrammeService",
+          "method": "rewardSettings"
+        }
+      ]
+    ],
+    "users": [],
+    "referralpayouts": [],
+    "conversions": []
+  }
+}

@@ -1,0 +1,57 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/referrals?page=50&limit=20"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "87",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"57-Oc9m4CKBcMCTlXvw7WPRRgrtFic\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [],
+      "meta": {
+        "total": 10,
+        "page": 50,
+        "limit": 20,
+        "totalPages": 1,
+        "max_conversions": 3
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.test",
+        "action": "referral.list_viewed",
+        "entity_type": "referral",
+        "summary": "Viewed referral list",
+        "metadata": {
+          "result_count": 10,
+          "page": 50,
+          "limit": 20,
+          "query_kind": "empty",
+          "query_len": 0,
+          "subject_ids": []
+        },
+        "access_kind": "read",
+        "expire_at": "2027-11-15T05:00:00.000Z"
+      }
+    ],
+    "commands": [
+      "aggregate users {\"aggregate\":\"users\",\"pipeline\":[{\"$match\":{\"referred_by\":{\"$exists\":true,\"$nin\":[null,\"\"]},\"market\":\"TH\"}},{\"$group\":{\"_id\":{\"$numberInt\":\"1\"},\"n\":{\"$sum\":{\"$numberInt\":\"1\"}}}}],\"cursor\":{}}",
+      "find users {\"find\":\"users\",\"filter\":{\"referred_by\":{\"$exists\":true,\"$nin\":[null,\"\"]},\"market\":\"TH\"},\"sort\":{\"createdAt\":{\"$numberInt\":\"-1\"}},\"projection\":{\"email\":{\"$numberInt\":\"1\"},\"username\":{\"$numberInt\":\"1\"},\"referred_by\":{\"$numberInt\":\"1\"},\"referral_code\":{\"$numberInt\":\"1\"},\"createdAt\":{\"$numberInt\":\"1\"}},\"skip\":{\"$numberInt\":\"980\"},\"limit\":{\"$numberInt\":\"20\"}}"
+    ],
+    "logs": [],
+    "injected": [],
+    "users": [],
+    "referralpayouts": [],
+    "conversions": []
+  }
+}

@@ -1,0 +1,77 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/referrals?search=%20d1a100000000000000000013%20"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "400",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"190-toApXFeAFPus7s3yUIMHqjBZeF0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "d1a100000000000000000013",
+          "email": "member-13@example.test",
+          "username": "member-13",
+          "referred_by": "d1a100000000000000000001",
+          "referrer_email": "member-1@example.test",
+          "referrer_username": "inviter-a",
+          "referral_code": "D1A1CODE13",
+          "createdAt": "2026-11-04T03:00:00.000Z",
+          "conversions": 3,
+          "earned": 30.06,
+          "pending": 0
+        }
+      ],
+      "meta": {
+        "total": 1,
+        "page": 1,
+        "limit": 20,
+        "totalPages": 1,
+        "max_conversions": 3
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.test",
+        "action": "referral.list_viewed",
+        "entity_type": "referral",
+        "summary": "Viewed referral list",
+        "metadata": {
+          "result_count": 1,
+          "page": 1,
+          "limit": 20,
+          "query_kind": "objectid",
+          "query_len": 24,
+          "subject_ids": [
+            "d1a100000000000000000013",
+            "d1a100000000000000000001"
+          ]
+        },
+        "access_kind": "read",
+        "expire_at": "2027-11-15T05:00:00.000Z"
+      }
+    ],
+    "commands": [
+      "aggregate users {\"aggregate\":\"users\",\"pipeline\":[{\"$match\":{\"$or\":[{\"email\":{\"$regex\":\"d1a100000000000000000013\",\"$options\":\"i\"}},{\"username\":{\"$regex\":\"d1a100000000000000000013\",\"$options\":\"i\"}},{\"_id\":{\"$oid\":\"d1a100000000000000000013\"}}],\"referred_by\":{\"$exists\":true,\"$nin\":[null,\"\"]},\"market\":\"TH\"}},{\"$group\":{\"_id\":{\"$numberInt\":\"1\"},\"n\":{\"$sum\":{\"$numberInt\":\"1\"}}}}],\"cursor\":{}}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"referral_bonus_payout_key\":{\"$in\":[\"d1a2-payout-9\",\"d1a2-payout-10\",\"d1a2-payout-11\"],\"$type\":\"string\"}},\"projection\":{\"referral_bonus_payout_key\":{\"$numberInt\":\"1\"},\"conversion_status\":{\"$numberInt\":\"1\"},\"referral_bonus_settled_at\":{\"$numberInt\":\"1\"},\"currency\":{\"$numberInt\":\"1\"},\"referral_bonus_reversal_open_at\":{\"$numberInt\":\"1\"},\"referral_bonus_reversal_final_at\":{\"$numberInt\":\"1\"}}}",
+      "find referralpayouts {\"find\":\"referralpayouts\",\"filter\":{\"referee_id\":{\"$in\":[{\"$oid\":\"d1a100000000000000000013\"}]}},\"projection\":{\"referee_id\":{\"$numberInt\":\"1\"},\"bonus_amount\":{\"$numberInt\":\"1\"},\"idempotency_key\":{\"$numberInt\":\"1\"},\"voided_at\":{\"$numberInt\":\"1\"},\"createdAt\":{\"$numberInt\":\"1\"}}}",
+      "find users {\"find\":\"users\",\"filter\":{\"$or\":[{\"email\":{\"$regex\":\"d1a100000000000000000013\",\"$options\":\"i\"}},{\"username\":{\"$regex\":\"d1a100000000000000000013\",\"$options\":\"i\"}},{\"_id\":{\"$oid\":\"d1a100000000000000000013\"}}],\"referred_by\":{\"$exists\":true,\"$nin\":[null,\"\"]},\"market\":\"TH\"},\"sort\":{\"createdAt\":{\"$numberInt\":\"-1\"}},\"projection\":{\"email\":{\"$numberInt\":\"1\"},\"username\":{\"$numberInt\":\"1\"},\"referred_by\":{\"$numberInt\":\"1\"},\"referral_code\":{\"$numberInt\":\"1\"},\"createdAt\":{\"$numberInt\":\"1\"}},\"skip\":{\"$numberInt\":\"0\"},\"limit\":{\"$numberInt\":\"20\"}}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"d1a100000000000000000001\"}]}},\"projection\":{\"email\":{\"$numberInt\":\"1\"},\"username\":{\"$numberInt\":\"1\"}}}"
+    ],
+    "logs": [],
+    "injected": [],
+    "users": [],
+    "referralpayouts": [],
+    "conversions": []
+  }
+}

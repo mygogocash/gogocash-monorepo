@@ -1,0 +1,83 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/referrals?inviter_id=d1a100000000000000000002"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "396",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"18c-zwht/SDSFebu40NMXcFUvB6sy7o\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "d1a100000000000000000016",
+          "email": "member-16@example.test",
+          "username": "member-16",
+          "referred_by": "d1a100000000000000000002",
+          "referrer_email": "member-2@example.test",
+          "referrer_username": "inviter-b",
+          "referral_code": "D1A1CODE16",
+          "createdAt": "2026-11-05T03:00:00.000Z",
+          "conversions": 3,
+          "earned": 0,
+          "pending": 0
+        }
+      ],
+      "meta": {
+        "total": 1,
+        "page": 1,
+        "limit": 20,
+        "totalPages": 1,
+        "max_conversions": 3
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.test",
+        "action": "referral.list_viewed",
+        "entity_type": "referral",
+        "summary": "Viewed referral list",
+        "metadata": {
+          "result_count": 1,
+          "page": 1,
+          "limit": 20,
+          "query_kind": "empty",
+          "query_len": 0,
+          "subject_ids": [
+            "d1a100000000000000000016",
+            "d1a100000000000000000002"
+          ]
+        },
+        "access_kind": "read",
+        "expire_at": "2027-11-15T05:00:00.000Z"
+      }
+    ],
+    "commands": [
+      "aggregate users {\"aggregate\":\"users\",\"pipeline\":[{\"$match\":{\"referred_by\":\"d1a100000000000000000002\",\"market\":\"TH\"}},{\"$group\":{\"_id\":{\"$numberInt\":\"1\"},\"n\":{\"$sum\":{\"$numberInt\":\"1\"}}}}],\"cursor\":{}}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"referral_bonus_payout_key\":{\"$in\":[\"d1a2-payout-13\",\"d1a2-payout-14\",\"d1a2-payout-15\"],\"$type\":\"string\"}},\"projection\":{\"referral_bonus_payout_key\":{\"$numberInt\":\"1\"},\"conversion_status\":{\"$numberInt\":\"1\"},\"referral_bonus_settled_at\":{\"$numberInt\":\"1\"},\"currency\":{\"$numberInt\":\"1\"},\"referral_bonus_reversal_open_at\":{\"$numberInt\":\"1\"},\"referral_bonus_reversal_final_at\":{\"$numberInt\":\"1\"}}}",
+      "find referralpayouts {\"find\":\"referralpayouts\",\"filter\":{\"referee_id\":{\"$in\":[{\"$oid\":\"d1a100000000000000000016\"}]}},\"projection\":{\"referee_id\":{\"$numberInt\":\"1\"},\"bonus_amount\":{\"$numberInt\":\"1\"},\"idempotency_key\":{\"$numberInt\":\"1\"},\"voided_at\":{\"$numberInt\":\"1\"},\"createdAt\":{\"$numberInt\":\"1\"}}}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"d1a100000000000000000002\"}]}},\"projection\":{\"email\":{\"$numberInt\":\"1\"},\"username\":{\"$numberInt\":\"1\"}}}",
+      "find users {\"find\":\"users\",\"filter\":{\"referred_by\":\"d1a100000000000000000002\",\"market\":\"TH\"},\"sort\":{\"createdAt\":{\"$numberInt\":\"-1\"}},\"projection\":{\"email\":{\"$numberInt\":\"1\"},\"username\":{\"$numberInt\":\"1\"},\"referred_by\":{\"$numberInt\":\"1\"},\"referral_code\":{\"$numberInt\":\"1\"},\"createdAt\":{\"$numberInt\":\"1\"}},\"skip\":{\"$numberInt\":\"0\"},\"limit\":{\"$numberInt\":\"20\"}}"
+    ],
+    "logs": [
+      {
+        "via": "instance",
+        "level": "warn",
+        "message": "1 referral payout(s) have no bonus row and were minted after the partner-paid cut-over; they read as waiting."
+      }
+    ],
+    "injected": [],
+    "users": [],
+    "referralpayouts": [],
+    "conversions": []
+  }
+}

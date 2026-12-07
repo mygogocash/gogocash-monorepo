@@ -1,0 +1,47 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/referrals/d1a100000000000000000012/receipt"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "150",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"96-1qI8cvlWcXL/u944fqLXOyBEYvc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/referrals/d1a100000000000000000012/receipt"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find referralpayouts {\"find\":\"referralpayouts\",\"filter\":{\"referee_id\":{\"$oid\":\"d1a100000000000000000012\"}},\"projection\":{\"source_conversion_id\":{\"$numberInt\":\"1\"},\"source_net_cashback\":{\"$numberInt\":\"1\"},\"percent\":{\"$numberInt\":\"1\"},\"bonus_amount\":{\"$numberInt\":\"1\"},\"createdAt\":{\"$numberInt\":\"1\"},\"idempotency_key\":{\"$numberInt\":\"1\"},\"voided_at\":{\"$numberInt\":\"1\"}}}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"d1a100000000000000000001\"}},\"projection\":{\"username\":{\"$numberInt\":\"1\"}},\"limit\":{\"$numberInt\":\"1\"},\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"d1a100000000000000000012\"}},\"limit\":{\"$numberInt\":\"1\"},\"singleBatch\":true}"
+    ],
+    "logs": [
+      {
+        "via": "instance",
+        "level": "error",
+        "message": "GET /admin/referrals/d1a100000000000000000012/receipt → 500: synthetic settings store down"
+      }
+    ],
+    "injected": [
+      [
+        {
+          "service": "ReferralProgrammeService",
+          "method": "rewardSettings"
+        }
+      ]
+    ],
+    "users": [],
+    "referralpayouts": [],
+    "conversions": []
+  }
+}

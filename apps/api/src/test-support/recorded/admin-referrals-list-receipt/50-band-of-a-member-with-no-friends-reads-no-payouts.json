@@ -1,0 +1,56 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/referrals/user/d1a100000000000000000010?conversions=none"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "312",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"138-Spd0cEHue0KYPAWrgmRKDtPtt3E\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "user": {
+        "_id": "d1a100000000000000000010",
+        "username": "member-10",
+        "referral_code": "D1A1CODE10"
+      },
+      "invited_by": {
+        "_id": "d1a100000000000000000001",
+        "username": "inviter-a"
+      },
+      "totals": {
+        "friends": 0,
+        "conversions": 0,
+        "earned": 0,
+        "pending": 0
+      },
+      "data": [],
+      "meta": {
+        "total": 0,
+        "page": 1,
+        "limit": 20,
+        "totalPages": 0,
+        "max_conversions": 3
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "aggregate users {\"aggregate\":\"users\",\"pipeline\":[{\"$match\":{\"referred_by\":\"d1a100000000000000000010\",\"market\":\"TH\",\"_id\":{\"$in\":[]}}},{\"$group\":{\"_id\":{\"$numberInt\":\"1\"},\"n\":{\"$sum\":{\"$numberInt\":\"1\"}}}}],\"cursor\":{}}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"d1a100000000000000000001\"}},\"projection\":{\"username\":{\"$numberInt\":\"1\"}},\"limit\":{\"$numberInt\":\"1\"},\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"d1a100000000000000000010\"}},\"limit\":{\"$numberInt\":\"1\"},\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"referred_by\":\"d1a100000000000000000010\",\"market\":\"TH\",\"_id\":{\"$in\":[]}},\"sort\":{\"createdAt\":{\"$numberInt\":\"-1\"}},\"projection\":{\"email\":{\"$numberInt\":\"1\"},\"username\":{\"$numberInt\":\"1\"},\"referred_by\":{\"$numberInt\":\"1\"},\"referral_code\":{\"$numberInt\":\"1\"},\"createdAt\":{\"$numberInt\":\"1\"}},\"skip\":{\"$numberInt\":\"0\"},\"limit\":{\"$numberInt\":\"20\"}}",
+      "find users {\"find\":\"users\",\"filter\":{\"referred_by\":\"d1a100000000000000000010\",\"market\":\"TH\"},\"projection\":{\"_id\":{\"$numberInt\":\"1\"}}}",
+      "find users {\"find\":\"users\",\"filter\":{\"referred_by\":\"d1a100000000000000000010\",\"market\":\"TH\"},\"projection\":{\"_id\":{\"$numberInt\":\"1\"}}}"
+    ],
+    "logs": [],
+    "injected": [],
+    "users": [],
+    "referralpayouts": [],
+    "conversions": []
+  }
+}
