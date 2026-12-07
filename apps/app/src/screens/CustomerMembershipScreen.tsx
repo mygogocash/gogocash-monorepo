@@ -17,6 +17,7 @@ import {
 } from "react-native";
 
 import type { GoGoPassSubscriptionStatusResponse } from "@mobile/api/billingTypes";
+import { safeHttpUrl } from "@mobile/api/safeHttpUrl";
 import { AccountPageShell } from "@mobile/components/AccountPageShell";
 import { GoGoPassBrandedCheckout } from "@mobile/billing/GoGoPassBrandedCheckout";
 import { isGoGoPassPaywallSupported } from "@mobile/billing/GoGoPassPaywall";
@@ -172,8 +173,13 @@ export function CustomerMembershipScreen() {
   const openManagement = () => {
     void (async () => {
       setManagementError(false);
+      const safeUrl = safeHttpUrl(billing.status?.managementUrl);
+      if (!safeUrl) {
+        setManagementError(true);
+        return;
+      }
       try {
-        await Linking.openURL(billing.status!.managementUrl!);
+        await Linking.openURL(safeUrl);
       } catch {
         setManagementError(true);
       }
@@ -367,16 +373,7 @@ export function CustomerMembershipScreen() {
           {membershipActive && billing.status?.managementUrl ? (
             <Pressable
               accessibilityRole="link"
-              onPress={() => {
-                void (async () => {
-                  setManagementError(false);
-                  try {
-                    await Linking.openURL(billing.status!.managementUrl!);
-                  } catch {
-                    setManagementError(true);
-                  }
-                })();
-              }}
+              onPress={openManagement}
               style={styles.restoreAction}
             >
               <Text style={styles.restoreActionText}>

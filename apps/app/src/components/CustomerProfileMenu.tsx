@@ -1,7 +1,6 @@
 import { Link } from "expo-router";
 import { useId } from "react";
 import {
-  Linking,
   Platform,
   ScrollView,
   StyleSheet,
@@ -20,6 +19,7 @@ import { GoGoPassAvatar } from "@mobile/components/GoGoPassAvatar";
 import { ProfileAvatarImage } from "@mobile/components/ProfileAvatarImage";
 import { GoGoPassBadge } from "@mobile/components/GoGoPassBadge";
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { openExternalUrl } from "@mobile/components/openExternalUrl";
 import { getProfileMenuIcon, type ProfileMenuIcon } from "@mobile/components/profileMenuIcons";
 import {
   resolveProfileDisplayName,
@@ -192,16 +192,7 @@ function PopoverWalletHeroCard({
 }
 
 // Match the web's <a target="_blank" rel="noopener noreferrer"> for external rows:
-// open in a new tab on web, or the system browser on native. (expo-router's <Link
-// asChild> drops target/rel onto a custom child, so external links can't rely on it.)
-function openExternalUrl(url: string) {
-  if (typeof window !== "undefined" && typeof window.open === "function") {
-    window.open(url, "_blank", "noopener,noreferrer");
-    return;
-  }
-  void Linking.openURL(url);
-}
-
+// open in a new tab on web, or the system browser on native via openExternalUrl.
 function MenuRow({
   external,
   href,
