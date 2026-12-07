@@ -130,15 +130,17 @@ export async function proxy(req: NextRequest) {
   const token = secret ? await getToken({ req, secret }) : null;
   if (!token) {
     // API requests should get a 401, not an HTML redirect to the sign-in page.
-    if (pathname.startsWith("/api/")) {
+    const lowerPathname = pathname.toLowerCase();
+    if (lowerPathname.startsWith("/api/")) {
       const unauthorized = NextResponse.json(
         { message: "Unauthorized" },
         { status: 401 },
       );
-      // next.config sets no CSP on /api/backend/*, so this answer forbids
-      // framing itself (#3632). Never set it on NextResponse.next(): that would
-      // replace the sandbox CSP of a proxied file.
-      if (pathname.startsWith("/api/backend/")) {
+      // next.config sets no CSP on /api/backend/* (case-insensitively), so
+      // this answer forbids framing itself (#3632). Never set it on
+      // NextResponse.next(): that would replace the sandbox CSP of a proxied
+      // file.
+      if (lowerPathname.startsWith("/api/backend/")) {
         unauthorized.headers.set(
           "Content-Security-Policy",
           "frame-ancestors 'none'",

@@ -16,6 +16,7 @@ const MAX_BACKOFF_MS = 30 * 60_000; // 30m cap between retries
 const FETCH_TIMEOUT_MS = 5_000;
 const BATCH_LIMIT_PER_TICK = 20;
 const RETENTION_MS = 30 * 24 * 60 * 60_000; // 30 days
+const ERASED_CHECK_ERROR_ESCALATION_EVERY = 8;
 
 type CaptureErrorClass =
   'rate_limited' | 'server_error' | 'timeout' | 'client_error' | 'unknown';
@@ -43,6 +44,7 @@ function classifyDeliveryError(
 export class AnalyticsOutboxConsumerService {
   private readonly logger = new Logger(AnalyticsOutboxConsumerService.name);
   private draining = false;
+  private erasedCheckFailures = 0;
 
   constructor(
     private readonly port: AnalyticsOutboxPort,
@@ -90,14 +92,32 @@ export class AnalyticsOutboxConsumerService {
       let erased: boolean;
       try {
         erased = await this.erased.has(leased.distinct_id);
+        this.erasedCheckFailures = 0;
       } catch {
-        // Cannot tell: never send. The row goes back for a later claim with the
-        // usual back-off, so it is neither lost nor sent to an erased member.
-        // `parkUntil`, not `markRetryable`: this is not a failed delivery, so
-        // the claim is not counted, and a run of database blips cannot push a
-        // healthy row to the attempt limit. No text of the error is stored: it
-        // may carry the filter value.
-        const attempts = Math.max(1, Number(leased.attempts ?? 1));
+        // Cannot tell: never send. The row goes back for a later claim with
+        // exponential back-off, so it is neither lost nor sent to an erased
+        // member. `parkUntil`, not `markRetryable`: this is not a failed
+        // delivery, so the claim is not counted, and a run of database blips
+        // cannot push a healthy row to the attempt limit. No text of the error
+        // is stored or logged: it may carry the filter value.
+        this.erasedCheckFailures += 1;
+        const attempts = Math.max(
+          1,
+          Number(leased.attempts ?? 1),
+          this.erasedCheckFailures,
+        );
+        if (
+          this.erasedCheckFailures % ERASED_CHECK_ERROR_ESCALATION_EVERY ===
+          0
+        ) {
+          this.logger.error(
+            `analytics outbox erased-member check failed ${this.erasedCheckFailures} consecutive times; parking row`,
+          );
+        } else if (this.erasedCheckFailures === 1) {
+          this.logger.warn(
+            'analytics outbox erased-member check failed; parking row with backoff',
+          );
+        }
         await this.port.parkUntil(leased._id, leaseToken, {
           availableAt: new Date(now.getTime() + this.backoffMs(attempts)),
           message: 'erased-member check failed; will retry',

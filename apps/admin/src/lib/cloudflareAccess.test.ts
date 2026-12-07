@@ -165,18 +165,27 @@ describe("accessGateDenial", () => {
     expect(await accessGateDenial(request(), { mode: "off" })).toBeNull();
   });
 
-  it("answers 503 for every request while misconfigured", async () => {
+  it("answers 503 with frame-ancestors 'none' for every request while misconfigured", async () => {
     const response = await accessGateDenial(
-      request(await accessJwt()),
+      request(await accessJwt(), "/api/backend/uploads/file.pdf"),
       resolveAccessGateConfig(RAILWAY),
     );
     expect(response?.status).toBe(503);
+    expect(response?.headers.get("content-security-policy")).toBe(
+      "frame-ancestors 'none'",
+    );
   });
 
-  it("refuses a request that did not come through Cloudflare Access", async () => {
-    const response = await accessGateDenial(request(), enforce);
+  it("refuses a request that did not come through Cloudflare Access with frame-ancestors 'none'", async () => {
+    const response = await accessGateDenial(
+      request(undefined, "/api/backend/uploads/file.pdf"),
+      enforce,
+    );
     expect(response?.status).toBe(403);
     expect(response?.headers.get("cache-control")).toBe("no-store");
+    expect(response?.headers.get("content-security-policy")).toBe(
+      "frame-ancestors 'none'",
+    );
   });
 
   it("accepts a valid Access token for this application", async () => {

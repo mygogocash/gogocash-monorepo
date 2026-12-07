@@ -143,7 +143,11 @@ const TOKEN_REJECTION_CODES = new Set([
 function plain(status: 403 | 503, body: string): NextResponse {
   return new NextResponse(body, {
     status,
-    headers: { "cache-control": "no-store", "content-type": "text/plain" },
+    headers: {
+      "cache-control": "no-store",
+      "content-type": "text/plain",
+      "content-security-policy": "frame-ancestors 'none'",
+    },
   });
 }
 
