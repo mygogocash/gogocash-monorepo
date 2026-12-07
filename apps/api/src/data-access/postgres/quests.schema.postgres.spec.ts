@@ -117,6 +117,8 @@ const COLUMNS = [
   'start_date_raw',
   'end_date_kind',
   'end_date_raw',
+  'reward_caps_max_referrals_per_user_kind',
+  'reward_caps_max_referrals_per_user_raw',
 ] as const;
 
 type Column = (typeof COLUMNS)[number];
@@ -167,6 +169,7 @@ const EXACT_TEXT = [
   'provisional_scoring_state',
   'start_date_kind',
   'end_date_kind',
+  'reward_caps_max_referrals_per_user_kind',
 ] as const satisfies readonly Column[];
 
 /**
@@ -188,6 +191,8 @@ const UNSCHEMED = [
   'start_date_raw',
   'end_date_kind',
   'end_date_raw',
+  'reward_caps_max_referrals_per_user_kind',
+  'reward_caps_max_referrals_per_user_raw',
 ] as const;
 
 const TASK_KEYS = [
@@ -346,7 +351,8 @@ function columnType(name: Column): string {
   if (
     name === 'extra' ||
     name === 'start_date_raw' ||
-    name === 'end_date_raw'
+    name === 'end_date_raw' ||
+    name === 'reward_caps_max_referrals_per_user_raw'
   ) {
     return 'jsonb';
   }
@@ -805,6 +811,8 @@ describeLive('the quests table on PostgreSQL (#6418 Part 8a)', () => {
       start_date_raw: null,
       end_date_kind: null,
       end_date_raw: null,
+      reward_caps_max_referrals_per_user_kind: null,
+      reward_caps_max_referrals_per_user_raw: null,
     };
     for (const column of TIME_COLUMNS) {
       const value = full[column];

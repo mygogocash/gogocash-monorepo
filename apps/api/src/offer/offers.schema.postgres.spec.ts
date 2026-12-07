@@ -180,6 +180,7 @@ const COLUMNS = [
   'payment_terms_raw',
   'upsize_special_commission_kind',
   'upsize_special_commission_raw',
+  'upsize_max_cap_is_null',
 ] as const;
 
 type Column = (typeof COLUMNS)[number];
@@ -486,6 +487,7 @@ const COLUMN_TYPES: Record<Column, string> = {
   payment_terms_raw: 'jsonb',
   upsize_special_commission_kind: 'text',
   upsize_special_commission_raw: 'jsonb',
+  upsize_max_cap_is_null: 'boolean',
 };
 
 const LENGTHS: ReadonlyArray<{
@@ -1029,6 +1031,7 @@ describeLive('the offers table (#6412 Part 5a)', () => {
       payment_terms_raw: { raw: 'Monthly' },
       upsize_special_commission_kind: 'number',
       upsize_special_commission_raw: { raw: '10%' },
+      upsize_max_cap_is_null: true,
     });
     expect(Object.keys(full).sort()).toEqual(
       COLUMNS.filter((column) => column !== 'seq').sort(),

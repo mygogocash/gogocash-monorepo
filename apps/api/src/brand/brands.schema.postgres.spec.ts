@@ -67,6 +67,7 @@ const BRAND_COLUMNS = [
   'logo_asset_raw',
   'logo_circle_asset_raw',
   'banner_asset_raw',
+  'brand_name_key',
 ] as const;
 
 const ROUTE_COLUMNS = [
@@ -488,6 +489,7 @@ describeLive('brands and brand_routes on PostgreSQL (#6412 Part 4a)', () => {
       'brand_routes_pkey',
       'brand_slug_1',
       'brands_pkey',
+      'idx_brands_brand_name_key',
       'shop_slug_1',
     ]);
 
@@ -573,6 +575,7 @@ describeLive('brands and brand_routes on PostgreSQL (#6412 Part 4a)', () => {
       { table: 'brand_routes', column: 'integration_id', collation: 'C' },
       { table: 'brands', column: 'banner', collation: 'C' },
       { table: 'brands', column: 'brand_name', collation: 'C' },
+      { table: 'brands', column: 'brand_name_key', collation: 'C' },
       { table: 'brands', column: 'brand_slug', collation: 'C' },
       { table: 'brands', column: 'categories', collation: 'C' },
       { table: 'brands', column: 'countries', collation: 'C' },
@@ -1221,6 +1224,7 @@ describeLive('brands and brand_routes on PostgreSQL (#6412 Part 4a)', () => {
       column('brands', 'logo_asset_raw', 'jsonb', false),
       column('brands', 'logo_circle_asset_raw', 'jsonb', false),
       column('brands', 'banner_asset_raw', 'jsonb', false),
+      column('brands', 'brand_name_key', 'text', false),
     ]);
   });
 
