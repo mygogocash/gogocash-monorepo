@@ -1,6 +1,7 @@
-import { Injectable, Optional, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { type FactoryProvider, Injectable, Optional } from '@nestjs/common';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { type Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
 
 import { AffiliateCataloguePort } from 'src/affiliate/affiliate-catalogue.port';
 import {
@@ -14,6 +15,9 @@ import {
   type CatalogueActivityWriter,
   type CatalogueActor,
 } from 'src/affiliate/catalogue-visibility';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
 import { manualFeeFlagPercent } from 'src/offer/program-fee-mode';
@@ -29,6 +33,7 @@ import {
   type AccesstradeOfferRow,
   type AccesstradeSyncUpdate,
 } from './accesstrade.port';
+import { PostgresAccesstradeAdapter } from './accesstrade.postgres.adapter';
 
 /**
  * `AccesstradePort` on MongoDB (#6398 Part 4). The queries are the ones
@@ -217,10 +222,50 @@ export class MongoAccesstradeAdapter extends AccesstradePort {
   }
 }
 
-/** The accesstrade port, on MongoDB, for the accesstrade module's providers. */
-export const ACCESSTRADE_PORT_PROVIDER: Provider = {
+/**
+ * The accesstrade port provider for AccesstradeModule, selecting MongoDB or
+ * PostgreSQL from `DATA_STORE` (failing closed when `DATA_STORE=postgres`
+ * lacks `POSTGRES_POOL` or when Mongo mode lacks required dependencies).
+ */
+export const ACCESSTRADE_PORT_PROVIDER: FactoryProvider = {
   provide: AccesstradePort,
-  useClass: MongoAccesstradeAdapter,
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+    { token: getModelToken(Deeplink.name), optional: true },
+    { token: AffiliateCataloguePort, optional: true },
+    { token: getModelToken(FeeRate.name), optional: true },
+  ],
+  useFactory: (
+    pool: Pool | null | undefined,
+    offerModel: Model<Offer> | undefined,
+    deeplinkModel: Model<Deeplink> | undefined,
+    affiliateCatalogue: AffiliateCataloguePort | undefined,
+    feeRateModel?: Model<FeeRate>,
+  ): AccesstradePort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresAccesstradeAdapter(pool);
+    }
+    if (!affiliateCatalogue) {
+      throw new Error(
+        `${AffiliateCataloguePort.name} is required for MongoAccesstradeAdapter`,
+      );
+    }
+    if (!offerModel || !deeplinkModel) {
+      throw new Error(
+        'Mongo models Offer and Deeplink are required for MongoAccesstradeAdapter',
+      );
+    }
+    return new MongoAccesstradeAdapter(
+      offerModel,
+      deeplinkModel,
+      affiliateCatalogue,
+      feeRateModel,
+    );
+  },
 };
 
 function plainId(id: unknown): string {
