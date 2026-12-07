@@ -685,6 +685,12 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'user/referral-member-step.ts',
   'user/referral-link-open.ts',
   'user/referral-code-entry.ts',
+  // #6405: the withdraw member-contact OTP service and admin member-erasure
+  // service. The OTP, User and UserIdentity models are injected only inside
+  // their Mongo adapters; erasure runs inside TransactionPort.run with one
+  // mongoSessionOf(tx) exception below for AdminActivityService.appendRequired.
+  'withdraw/user-contact-otp.service.ts',
+  'withdraw/admin-member-erasure.service.ts',
 ]);
 
 /**
@@ -1164,6 +1170,13 @@ export const EXCEPTIONS = Object.freeze([
     call: '@InjectModel(QuestProvisionalScoreLease.name)',
     ticket: '#6405',
     why: "The lease's take, renewal, checkpoints and give-backs are behind QuestProvisionalScoreReconciliationPort (Part 19a). The write fence (its in-session compare-and-set and its read) and the backoff write move in Part 19b.",
+  },
+  // #6405: AdminMemberErasureService keeps one sessionOf for AdminActivityService.appendRequired.
+  {
+    file: 'withdraw/admin-member-erasure.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6402',
+    why: "appendActivityInRun hands a run's token to AdminActivityService.appendRequired, which still takes a MongoDB session, so the erasure activity row commits in the same transaction. The admin activity module moves behind the layer in #6402 Part 3.",
   },
 ]);
 

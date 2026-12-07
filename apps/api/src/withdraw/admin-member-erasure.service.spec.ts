@@ -10,6 +10,8 @@ import { Types } from 'mongoose';
 
 import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
 import { AdminMemberErasureService } from './admin-member-erasure.service';
+import { MongoAdminMemberErasureAdapter } from './admin-member-erasure.mongo.adapter';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 
 const USER = '69520564e1e210338c1d2b87';
 const NOW = new Date('2026-10-28T10:00:00.000Z');
@@ -32,8 +34,8 @@ describe('AdminMemberErasureService (#4066, D20)', () => {
   const session = { withTransaction, endSession };
   const connection = { startSession: jest.fn().mockResolvedValue(session) };
   const service = new AdminMemberErasureService(
-    userModel as never,
-    connection as never,
+    new MongoAdminMemberErasureAdapter(userModel as never),
+    new MongoTransactionAdapter(connection as never),
     adminActivity as never,
     analytics as never,
   );

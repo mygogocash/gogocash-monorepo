@@ -30,6 +30,7 @@ import {
   UserContactOtpSchema,
 } from '../withdraw/schemas/user-contact-otp.schema';
 import { UserContactOtpService } from '../withdraw/user-contact-otp.service';
+import { MongoUserContactOtpAdapter } from '../withdraw/user-contact-otp.mongo.adapter';
 import { BrandedEmailRenderer } from './branded-email.renderer';
 import { markEmailUndeliverable } from './email-undeliverable';
 import type { ResendLike } from './resend.provider';
@@ -229,11 +230,9 @@ describeLocalMongo(
       );
       sendOtp = jest.fn();
       contacts = new UserContactOtpService(
-        otps as never,
-        users,
+        new MongoUserContactOtpAdapter(otps as never, users, {} as never),
         { sendOtp } as never,
         notifications,
-        {} as never,
         // The session end is UserService's own write, pinned elsewhere.
         { incrementSessionVersion: async () => 1 } as never,
       );

@@ -4,8 +4,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { InjectConnection, InjectModel } from '@nestjs/mongoose';
-import { Connection, Model, Types } from 'mongoose';
+import type { Types } from 'mongoose';
 
 import type { AdminActor } from 'src/admin/activity/admin-activity.actor';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
@@ -17,19 +16,25 @@ import {
 } from 'src/admin/scope/admin-geo-scope';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { requireObjectId } from 'src/common/mongo-query';
+import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import {
+  TransactionPort,
+  type TransactionToken,
+} from 'src/data-access/transaction.port';
 import {
   ACCOUNT_DELETION_GRACE_DAYS,
-  accountDeletionRequestFilter,
   accountDeletionRequestUpdate,
 } from 'src/user/account-deletion-schedule';
 import {
-  MERGED_LIST_PROJECTION,
   closedAccountsOf,
   readMergedPointer,
   storedObjectId,
-  type MergedListRow,
 } from 'src/user/merged-account';
-import { User } from 'src/user/schemas/user.schema';
+
+import {
+  AdminMemberErasurePort,
+  type ErasureStateRow,
+} from './admin-member-erasure.port';
 
 /** What the admin "Delete personal data" action did (#4066). */
 export type AdminErasureResult = {
@@ -46,17 +51,6 @@ export type AdminErasureResult = {
    * Empty when there are none, and for an account already deleted.
    */
   mergedAccountIds: string[];
-};
-
-type ErasureStateRow = {
-  _id: Types.ObjectId;
-  market?: unknown;
-  deletion_requested_at?: Date | null;
-  deletion_scheduled_for?: Date | null;
-  anonymized_at?: Date | null;
-  merged_into_user_id?: unknown;
-  merged_account_ids?: unknown;
-  deletion_follows_user_id?: unknown;
 };
 
 function isoOrNull(value: Date | null | undefined): string | null {
@@ -81,8 +75,8 @@ export class AdminMemberErasureService {
   private readonly logger = new Logger(AdminMemberErasureService.name);
 
   constructor(
-    @InjectModel(User.name) private readonly userModel: Model<User>,
-    @InjectConnection() private readonly connection: Connection,
+    private readonly erasureStore: AdminMemberErasurePort,
+    private readonly transactions: TransactionPort,
     private readonly adminActivity: AdminActivityService,
     private readonly analytics: AnalyticsService,
   ) {}
@@ -120,63 +114,49 @@ export class AdminMemberErasureService {
 
     const update = accountDeletionRequestUpdate(now);
     const outcome = { scheduled: false };
-    const session = await this.connection.startSession();
-    try {
-      await session.withTransaction(async () => {
-        outcome.scheduled = false;
-        const updated = await this.userModel.findOneAndUpdate(
-          accountDeletionRequestFilter(userId),
+    await this.transactions.run(async (tx) => {
+      outcome.scheduled = false;
+      const updated = await this.erasureStore.stampDeletionRequest(
+        tx,
+        userId,
+        update,
+      );
+      if (!updated) return;
+      // The accounts merged into this one go on the same dates, marked as
+      // following it, so the purge erases them after it and takes the
+      // stamp back if this deletion is cancelled (review round 2 L-a). One
+      // with its own deletion already started keeps it (answer 3 B).
+      if (mergedAccountIds.length > 0) {
+        await this.erasureStore.stampFollowerDeletions(
+          tx,
+          userId,
+          mergedAccountIds,
           update,
-          { returnDocument: 'after', session },
         );
-        if (!updated) return;
-        // The accounts merged into this one go on the same dates, marked as
-        // following it, so the purge erases them after it and takes the
-        // stamp back if this deletion is cancelled (review round 2 L-a). One
-        // with its own deletion already started keeps it (answer 3 B).
-        if (mergedAccountIds.length > 0) {
-          await this.userModel.updateMany(
-            {
-              _id: {
-                $in: mergedAccountIds.map((id) => new Types.ObjectId(id)),
-              },
-              deletion_requested_at: null,
-              anonymized_at: null,
-            },
-            { $set: { ...update, deletion_follows_user_id: userId } },
-            { session },
-          );
-        }
-        await this.adminActivity.appendRequired(
-          {
-            actor_type: 'admin',
-            actor_id: actor.id,
-            actor_label: actor.label,
-            action: 'user.erasure_scheduled',
-            entity_type: 'user',
-            entity_id: userId.toHexString(),
-            summary: `Scheduled personal data deletion in ${ACCOUNT_DELETION_GRACE_DAYS} days`,
-            metadata: {
-              deletion_scheduled_for:
-                update.deletion_scheduled_for.toISOString(),
-              grace_days: ACCOUNT_DELETION_GRACE_DAYS,
-              // #4336 (founder answer 3 B): the closed accounts scheduled
-              // with this one. Listed under their activity too.
-              ...(mergedAccountIds.length > 0
-                ? {
-                    merged_account_ids: mergedAccountIds,
-                    subject_ids: mergedAccountIds,
-                  }
-                : {}),
-            },
-          },
-          session,
-        );
-        outcome.scheduled = true;
+      }
+      await this.appendActivityInRun(tx, {
+        actor_type: 'admin',
+        actor_id: actor.id,
+        actor_label: actor.label,
+        action: 'user.erasure_scheduled',
+        entity_type: 'user',
+        entity_id: userId.toHexString(),
+        summary: `Scheduled personal data deletion in ${ACCOUNT_DELETION_GRACE_DAYS} days`,
+        metadata: {
+          deletion_scheduled_for: update.deletion_scheduled_for.toISOString(),
+          grace_days: ACCOUNT_DELETION_GRACE_DAYS,
+          // #4336 (founder answer 3 B): the closed accounts scheduled
+          // with this one. Listed under their activity too.
+          ...(mergedAccountIds.length > 0
+            ? {
+                merged_account_ids: mergedAccountIds,
+                subject_ids: mergedAccountIds,
+              }
+            : {}),
+        },
       });
-    } finally {
-      await session.endSession();
-    }
+      outcome.scheduled = true;
+    });
 
     if (outcome.scheduled) {
       // #4422: after the commit, and only when this call started it.
@@ -227,13 +207,16 @@ export class AdminMemberErasureService {
   }
 
   private readState(userId: Types.ObjectId): Promise<ErasureStateRow | null> {
-    return this.userModel
-      .findById(userId)
-      .select(
-        '_id market deletion_requested_at deletion_scheduled_for anonymized_at merged_into_user_id merged_account_ids deletion_follows_user_id',
-      )
-      .lean<ErasureStateRow>()
-      .exec();
+    return this.erasureStore.findMemberErasureState(userId);
+  }
+
+  private appendActivityInRun(
+    tx: TransactionToken,
+    entry: Parameters<AdminActivityService['appendRequired']>[0],
+  ): Promise<void> {
+    // AdminActivityService still takes a Mongoose ClientSession until #6402
+    // moves admin/activity behind its own port.
+    return this.adminActivity.appendRequired(entry, mongoSessionOf(tx));
   }
 
   /**
@@ -251,42 +234,29 @@ export class AdminMemberErasureService {
     actor: AdminActor,
   ): Promise<AdminErasureResult> {
     const adopted = { done: false };
-    const session = await this.connection.startSession();
-    try {
-      await session.withTransaction(async () => {
-        adopted.done = false;
-        const updated = await this.userModel.findOneAndUpdate(
-          {
-            _id: userId,
-            anonymized_at: null,
-            deletion_follows_user_id: follows,
-          },
-          { $unset: { deletion_follows_user_id: '' } },
-          { returnDocument: 'after', session },
-        );
-        if (!updated) return;
-        await this.adminActivity.appendRequired(
-          {
-            actor_type: 'admin',
-            actor_id: actor.id,
-            actor_label: actor.label,
-            action: 'user.erasure_scheduled',
-            entity_type: 'user',
-            entity_id: userId.toHexString(),
-            summary:
-              'Made the scheduled personal data deletion this account’s own',
-            metadata: {
-              deletion_scheduled_for: isoOrNull(before.deletion_scheduled_for),
-              no_longer_follows_user_id: follows.toHexString(),
-            },
-          },
-          session,
-        );
-        adopted.done = true;
+    await this.transactions.run(async (tx) => {
+      adopted.done = false;
+      const updated = await this.erasureStore.clearDeletionFollows(
+        tx,
+        userId,
+        follows,
+      );
+      if (!updated) return;
+      await this.appendActivityInRun(tx, {
+        actor_type: 'admin',
+        actor_id: actor.id,
+        actor_label: actor.label,
+        action: 'user.erasure_scheduled',
+        entity_type: 'user',
+        entity_id: userId.toHexString(),
+        summary: 'Made the scheduled personal data deletion this account’s own',
+        metadata: {
+          deletion_scheduled_for: isoOrNull(before.deletion_scheduled_for),
+          no_longer_follows_user_id: follows.toHexString(),
+        },
       });
-    } finally {
-      await session.endSession();
-    }
+      adopted.done = true;
+    });
     if (adopted.done) {
       this.captureDeletionRequested(userId.toHexString());
       return {
@@ -315,10 +285,7 @@ export class AdminMemberErasureService {
     }
     const rows = await closedAccountsOf(
       account,
-      async (ids) =>
-        (await this.userModel
-          .find({ _id: { $in: ids } }, MERGED_LIST_PROJECTION, { lean: true })
-          .exec()) as unknown as MergedListRow[],
+      (ids) => this.erasureStore.findMergedListRows(ids),
       (listedId, listedBy) =>
         this.logger.error(
           `Account ${listedId} is listed as merged into ${listedBy} but does not point there; not scheduled with it (#4336)`,

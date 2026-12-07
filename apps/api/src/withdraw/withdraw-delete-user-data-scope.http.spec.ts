@@ -18,8 +18,10 @@ import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 import { PlayIntegrityGuard } from 'src/play-integrity/play-integrity.guard';
+import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 import { User } from 'src/user/schemas/user.schema';
 import { AdminMemberErasureService } from './admin-member-erasure.service';
+import { ADMIN_MEMBER_ERASURE_PORT_PROVIDER } from './admin-member-erasure.mongo.adapter';
 import { UserContactOtpService } from './user-contact-otp.service';
 import { WithdrawController } from './withdraw.controller';
 import { WithdrawService } from './withdraw.service';
@@ -95,6 +97,8 @@ describe('POST /withdraw/delete-user-data applies the admin country scope (#4422
       controllers: [WithdrawController],
       providers: [
         AdminMemberErasureService,
+        ADMIN_MEMBER_ERASURE_PORT_PROVIDER,
+        TRANSACTION_PORT_PROVIDER,
         AdminScopeService,
         ADMIN_SCOPE_PORT_PROVIDER,
         {

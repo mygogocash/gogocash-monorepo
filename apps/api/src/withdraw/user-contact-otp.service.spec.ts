@@ -17,6 +17,7 @@ import { EmailDeliveryError } from 'src/email/email-delivery-error';
 import { heldSends, otpRowStore } from 'src/test-support/otp-row-store';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { UserContactOtpService } from './user-contact-otp.service';
+import { MongoUserContactOtpAdapter } from './user-contact-otp.mongo.adapter';
 import { OWN_MEMBER_CONTACT_FORBIDDEN_MESSAGE } from 'src/admin/two-person-approval';
 import { passwordSignInRetired } from 'src/auth/retired-password-login';
 
@@ -96,11 +97,13 @@ describe('UserContactOtpService (#424)', () => {
     identityModel = { find: jest.fn().mockReturnValue(identityQuery([])) };
     userService = { incrementSessionVersion: jest.fn().mockResolvedValue(1) };
     service = new UserContactOtpService(
-      otpModel as never,
-      userModel as never,
+      new MongoUserContactOtpAdapter(
+        otpModel as never,
+        userModel as never,
+        identityModel as never,
+      ),
       emailService as never,
       notifications as never,
-      identityModel as never,
       userService as never,
     );
   });
@@ -154,11 +157,13 @@ describe('UserContactOtpService (#424)', () => {
   describe('sendOtp > through the real EmailService and a fake Resend', () => {
     const serviceSendingWith = (emailServiceForTest: EmailService) =>
       new UserContactOtpService(
-        otpModel as never,
-        userModel as never,
+        new MongoUserContactOtpAdapter(
+          otpModel as never,
+          userModel as never,
+          identityModel as never,
+        ),
         emailServiceForTest,
         notifications as never,
-        identityModel as never,
         userService as never,
       );
 
@@ -234,13 +239,15 @@ describe('UserContactOtpService (#424)', () => {
     const store = otpRowStore();
     const sends = heldSends();
     const sender = new UserContactOtpService(
-      store as never,
-      userModel as never,
+      new MongoUserContactOtpAdapter(
+        store as never,
+        userModel as never,
+        identityModel as never,
+      ),
       {
         sendOtp: jest.fn((_to: string, code: string) => sends.hold(code)),
       } as never,
       notifications as never,
-      identityModel as never,
       userService as never,
     );
     const request = () =>
@@ -269,13 +276,15 @@ describe('UserContactOtpService (#424)', () => {
     const store = otpRowStore();
     const sends = heldSends();
     const sender = new UserContactOtpService(
-      store as never,
-      userModel as never,
+      new MongoUserContactOtpAdapter(
+        store as never,
+        userModel as never,
+        identityModel as never,
+      ),
       {
         sendOtp: jest.fn((_to: string, code: string) => sends.hold(code)),
       } as never,
       notifications as never,
-      identityModel as never,
       userService as never,
     );
 

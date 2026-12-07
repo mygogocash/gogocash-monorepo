@@ -2,6 +2,7 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import { UserContactOtpService } from './user-contact-otp.service';
+import { MongoUserContactOtpAdapter } from './user-contact-otp.mongo.adapter';
 
 /** The `find().select().lean().exec()` chain the identity read uses. */
 const identityQuery = (rows: unknown[]) => ({
@@ -79,11 +80,13 @@ describe('admin contact save ends every session on an email change (#4430 item 2
     };
     userService = { incrementSessionVersion: jest.fn().mockResolvedValue(7) };
     service = new UserContactOtpService(
-      otpModel as never,
-      userModel as never,
+      new MongoUserContactOtpAdapter(
+        otpModel as never,
+        userModel as never,
+        { find: jest.fn().mockReturnValue(identityQuery([])) } as never,
+      ),
       { sendOtp: jest.fn() } as never,
       notifications as never,
-      { find: jest.fn().mockReturnValue(identityQuery([])) } as never,
       userService as never,
     );
   });

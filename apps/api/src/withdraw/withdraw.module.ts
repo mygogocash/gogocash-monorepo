@@ -25,7 +25,9 @@ import {
   UserContactOtpSchema,
 } from './schemas/user-contact-otp.schema';
 import { UserContactOtpService } from './user-contact-otp.service';
+import { USER_CONTACT_OTP_PORT_PROVIDER } from './user-contact-otp.mongo.adapter';
 import { AdminMemberErasureService } from './admin-member-erasure.service';
+import { ADMIN_MEMBER_ERASURE_PORT_PROVIDER } from './admin-member-erasure.mongo.adapter';
 import { ACCOUNT_CLOSURE_PAYOUT_PORT_PROVIDER } from './account-closure-payout.mongo.adapter';
 import { DataAccessModule } from 'src/data-access/data-access.module';
 import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
@@ -206,7 +208,9 @@ import { QuestProvisionalScoreModule } from 'src/quest-provisional-score/quest-p
     StablecoinWithdrawFeeSeed,
     STABLECOIN_WITHDRAW_FEE_SEED_PORT_PROVIDER,
     UserContactOtpService,
+    USER_CONTACT_OTP_PORT_PROVIDER,
     AdminMemberErasureService,
+    ADMIN_MEMBER_ERASURE_PORT_PROVIDER,
     // #6405 Part 20a: the closure plan's reads (AccountClosurePayoutPort).
     // Part 20b: and the cancel's reads and writes, which WithdrawService runs
     // in one TransactionPort run.

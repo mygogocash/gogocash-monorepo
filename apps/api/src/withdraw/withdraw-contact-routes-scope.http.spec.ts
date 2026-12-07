@@ -25,6 +25,7 @@ import { UserService } from 'src/user/user.service';
 import { AdminMemberErasureService } from './admin-member-erasure.service';
 import { UserContactOtp } from './schemas/user-contact-otp.schema';
 import { UserContactOtpService } from './user-contact-otp.service';
+import { USER_CONTACT_OTP_PORT_PROVIDER } from './user-contact-otp.mongo.adapter';
 import { WithdrawController } from './withdraw.controller';
 import { WithdrawService } from './withdraw.service';
 
@@ -112,6 +113,7 @@ describe('the contact routes refuse an erased member after the admin scope (#442
       controllers: [WithdrawController],
       providers: [
         UserContactOtpService,
+        USER_CONTACT_OTP_PORT_PROVIDER,
         AdminScopeService,
         ADMIN_SCOPE_PORT_PROVIDER,
         {

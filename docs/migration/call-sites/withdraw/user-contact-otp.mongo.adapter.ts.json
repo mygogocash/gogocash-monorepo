@@ -1,19 +1,19 @@
 {
-  "file": "withdraw/user-contact-otp.service.ts",
+  "file": "withdraw/user-contact-otp.mongo.adapter.ts",
   "module": "withdraw",
-  "calls": 11,
+  "calls": 9,
   "inTransaction": 0,
-  "moved": false,
+  "moved": true,
   "locked": true,
   "models": [
     {
-      "model": "User",
+      "model": "UserContactOtp",
       "calls": 5,
       "passingSession": 0
     },
     {
-      "model": "UserContactOtp",
-      "calls": 5,
+      "model": "User",
+      "calls": 3,
       "passingSession": 0
     },
     {
