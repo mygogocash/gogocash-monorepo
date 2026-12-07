@@ -46,6 +46,12 @@ export interface AnalyticsOutboxContractHarness {
   stored(): Promise<Array<Record<string, unknown>>>;
   /** A port whose database fails every read and refuses every write. */
   brokenPort(): AnalyticsOutboxPort;
+  /**
+   * Whether the store accepts legacy/non-conformant rows (`available_at: null`
+   * or unknown `status` values). PostgreSQL enforces NOT NULL and CHECK in
+   * `0051_platform_ops_and_misc_tables.sql`; defaults to `true`.
+   */
+  supportsNonConformantRows?: boolean;
 }
 
 const NOW = new Date(Date.UTC(2026, 10, 16, 12, 0, 0));
@@ -159,7 +165,14 @@ export function describeAnalyticsOutboxPortContract(
           'pending with an expired lease field and a future available_at',
           { status: 'pending', available_at: MS(1), lease_expires_at: MS(-1) },
         ],
-      ])('refuses a row that is %s', async (_label, fields) => {
+      ])('refuses a row that is %s', async (label, fields) => {
+        if (
+          h.supportsNonConformantRows === false &&
+          (label === 'pending with no available_at' ||
+            label === 'an unknown status')
+        ) {
+          return;
+        }
         const [id] = await h.seed([row(fields)]);
         await expect(h.port().claimNext(claimAt(NOW))).resolves.toBeNull();
         expect((await storedBy(id)).status).toBe(fields.status);
