@@ -8,6 +8,8 @@ import {
 import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { AffiliateProviderRegistry } from 'src/affiliate/affiliate-provider.registry';
 import { Brand } from 'src/brand/schemas/brand.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
@@ -34,6 +36,7 @@ import {
   MongoCommissionManagementAdapter,
 } from './commission-management/commission-management.mongo.adapter';
 import { CommissionManagementPort } from './commission-management/commission-management.port';
+import { PostgresCommissionManagementAdapter } from './commission-management/commission-management.postgres.adapter';
 import { CommissionManagementService } from './commission-management/commission-management.service';
 import {
   FIND_CAMPAIGN_PORT_PROVIDER,
@@ -304,5 +307,43 @@ describe('the brand and catalogue ports wiring (#6402 Part 41)', () => {
     const built = await wired();
     await call(built.moduleRef);
     expect(reached(built.models)).toEqual(models);
+  });
+
+  describe('CommissionManagementPort DATA_STORE=postgres switching', () => {
+    const prevStore = process.env.DATA_STORE;
+    const prevUrl = process.env.POSTGRES_URL;
+
+    afterEach(() => {
+      if (prevStore === undefined) delete process.env.DATA_STORE;
+      else process.env.DATA_STORE = prevStore;
+      if (prevUrl === undefined) delete process.env.POSTGRES_URL;
+      else process.env.POSTGRES_URL = prevUrl;
+    });
+
+    it('resolves PostgresCommissionManagementAdapter when DATA_STORE=postgres and pool is present', async () => {
+      process.env.DATA_STORE = 'postgres';
+      process.env.POSTGRES_URL =
+        'postgres://postgres:postgres@127.0.0.1:5432/gogocash?sslmode=require';
+      const moduleRef = await Test.createTestingModule({
+        providers: [
+          COMMISSION_MANAGEMENT_PORT_PROVIDER,
+          { provide: POSTGRES_POOL, useValue: { query: jest.fn() } },
+        ],
+      }).compile();
+      expect(moduleRef.get(CommissionManagementPort)).toBeInstanceOf(
+        PostgresCommissionManagementAdapter,
+      );
+    });
+
+    it('fails closed when DATA_STORE=postgres and POSTGRES_POOL is missing', async () => {
+      process.env.DATA_STORE = 'postgres';
+      process.env.POSTGRES_URL =
+        'postgres://postgres:postgres@127.0.0.1:5432/gogocash?sslmode=require';
+      await expect(
+        Test.createTestingModule({
+          providers: [COMMISSION_MANAGEMENT_PORT_PROVIDER],
+        }).compile(),
+      ).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
+    });
   });
 });
