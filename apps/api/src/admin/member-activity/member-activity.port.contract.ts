@@ -50,6 +50,11 @@ export interface MemberActivityContractHarness {
   brokenActivity(): MemberActivityPort;
   /** A Messages port whose database fails every read. */
   brokenMessages(): MemberMessagesPort;
+  /**
+   * False on PostgreSQL, where `0045` `notification_deliveries.user_id` is a
+   * single `text CHECK (24-hex)` column without a BSON `user_id_kind` marker.
+   */
+  readonly supportsTextUserId?: boolean;
 }
 
 /** The collections the two ports read. */
@@ -799,118 +804,134 @@ export function describeMemberActivityPortContract(
       });
     });
 
-    describe('MemberMessagesPort', () => {
-      const messages = () => harness.messages();
-      const page = (
-        over: Partial<MemberMessagesPageQuery> = {},
-      ): MemberMessagesPageQuery => ({
-        memberId: MEMBER_HEX,
-        channel: null,
-        page: 1,
-        limit: 50,
-        ...over,
-      });
+    describeMemberMessagesPortContract(name, () => harness);
+  });
+}
 
-      it("lists the member's rows on the four channels, newest first, the higher id first at one time, a row with no time last", async () => {
-        const email = delivery(1);
-        const push = delivery(2, { channel: 'push' });
-        const line = delivery(3, { channel: 'line', createdAt: T(10, 3000) });
-        const inApp = delivery(4, {
-          channel: 'in_app',
-          createdAt: T(10, 3000),
+export type MemberMessagesContractHarness = Pick<
+  MemberActivityContractHarness,
+  'messages' | 'brokenMessages' | 'reset' | 'store' | 'supportsTextUserId'
+>;
+
+export function describeMemberMessagesPortContract(
+  name: string,
+  harnessOf: () => MemberMessagesContractHarness,
+): void {
+  describe(`MemberMessagesPort (${name})`, () => {
+    const harness = harnessOf();
+    const messages = () => harness.messages();
+    const page = (
+      over: Partial<MemberMessagesPageQuery> = {},
+    ): MemberMessagesPageQuery => ({
+      memberId: MEMBER_HEX,
+      channel: null,
+      page: 1,
+      limit: 50,
+      ...over,
+    });
+
+    beforeEach(async () => {
+      await harness.reset();
+    });
+
+    it("lists the member's rows on the four channels, newest first, the higher id first at one time, a row with no time last", async () => {
+      const email = delivery(1);
+      const push = delivery(2, { channel: 'push' });
+      const line = delivery(3, { channel: 'line', createdAt: T(10, 3000) });
+      const inApp = delivery(4, {
+        channel: 'in_app',
+        createdAt: T(10, 3000),
+      });
+      const noTime = delivery(5, { createdAt: undefined });
+      const capSlot = delivery(6, { channel: 'promo_push_cap' });
+      const others = delivery(7, { user_id: OTHER });
+      const rowsToStore = [
+        email,
+        push,
+        line,
+        inApp,
+        noTime,
+        capSlot,
+        others,
+        ...(harness.supportsTextUserId === false
+          ? []
+          : [delivery(8, { user_id: MEMBER_HEX })]),
+      ].map(stripUndefined);
+      await harness.store('deliveries', ...rowsToStore);
+      const rows = await messages().messageRows(page());
+      expect(idsOf(rows)).toEqual([
+        hex(inApp),
+        hex(line),
+        hex(push),
+        hex(email),
+        hex(noTime),
+      ]);
+      await expect(
+        messages().countMessages({ memberId: MEMBER_HEX, channel: null }),
+      ).resolves.toBe(5);
+    });
+
+    it.each(['email', 'push', 'line', 'in_app'] as const)(
+      'reads the channel %s alone',
+      async (channel) => {
+        const wanted = delivery(1, { channel });
+        const elsewhere = delivery(2, {
+          channel: channel === 'email' ? 'push' : 'email',
         });
-        const noTime = delivery(5, { createdAt: undefined });
-        const capSlot = delivery(6, { channel: 'promo_push_cap' });
-        const others = delivery(7, { user_id: OTHER });
-        const textMember = delivery(8, { user_id: MEMBER_HEX });
-        await harness.store(
-          'deliveries',
-          ...[
-            email,
-            push,
-            line,
-            inApp,
-            noTime,
-            capSlot,
-            others,
-            textMember,
-          ].map(stripUndefined),
-        );
-        const rows = await messages().messageRows(page());
-        expect(idsOf(rows)).toEqual([
-          hex(inApp),
-          hex(line),
-          hex(push),
-          hex(email),
-          hex(noTime),
-        ]);
+        await harness.store('deliveries', wanted, elsewhere);
+        const rows = await messages().messageRows({ ...page(), channel });
+        expect(idsOf(rows)).toEqual([hex(wanted)]);
         await expect(
-          messages().countMessages({ memberId: MEMBER_HEX, channel: null }),
-        ).resolves.toBe(5);
-      });
+          messages().countMessages({ memberId: MEMBER_HEX, channel }),
+        ).resolves.toBe(1);
+        const all = await messages().messageRows(page());
+        expect(idsOf(all)).toContain(hex(wanted));
+      },
+    );
 
-      it.each(['email', 'push', 'line', 'in_app'] as const)(
-        'reads the channel %s alone',
-        async (channel) => {
-          const wanted = delivery(1, { channel });
-          const elsewhere = delivery(2, {
-            channel: channel === 'email' ? 'push' : 'email',
-          });
-          await harness.store('deliveries', wanted, elsewhere);
-          const rows = await messages().messageRows({ ...page(), channel });
-          expect(idsOf(rows)).toEqual([hex(wanted)]);
-          await expect(
-            messages().countMessages({ memberId: MEMBER_HEX, channel }),
-          ).resolves.toBe(1);
-          const all = await messages().messageRows(page());
-          expect(idsOf(all)).toContain(hex(wanted));
-        },
-      );
-
-      it('slices a page and counts every row on it', async () => {
-        const rows = [1, 2, 3, 4, 5].map((n) => delivery(n));
-        await harness.store('deliveries', ...rows);
-        const second = await messages().messageRows({
-          ...page(),
-          page: 2,
-          limit: 2,
-        });
-        expect(idsOf(second)).toEqual([hex(rows[2]), hex(rows[1])]);
-        const past = await messages().messageRows({
-          ...page(),
-          page: 4,
-          limit: 2,
-        });
-        expect(past).toEqual([]);
-        await expect(
-          messages().countMessages({ memberId: MEMBER_HEX, channel: null }),
-        ).resolves.toBe(5);
+    it('slices a page and counts every row on it', async () => {
+      const rows = [1, 2, 3, 4, 5].map((n) => delivery(n));
+      await harness.store('deliveries', ...rows);
+      const second = await messages().messageRows({
+        ...page(),
+        page: 2,
+        limit: 2,
       });
-
-      it('returns exactly the projected fields, the id as text, never the private ones', async () => {
-        const full = delivery(1, {
-          provider_error_kind: 'rate_limited',
-          provider_outcome: { delivered_at: T(10, 9000) },
-        });
-        await harness.store('deliveries', full);
-        const [row] = await messages().messageRows(page());
-        expectExactPortRow(row, [
-          '_id',
-          ...Object.keys(full).filter((key) => MESSAGE_FIELDS.includes(key)),
-        ]);
-        expect(row._id).toBe(hex(full));
-        expect(row).toMatchObject({
-          provider_outcome: { delivered_at: T(10, 9000) },
-        });
+      expect(idsOf(second)).toEqual([hex(rows[2]), hex(rows[1])]);
+      const past = await messages().messageRows({
+        ...page(),
+        page: 4,
+        limit: 2,
       });
+      expect(past).toEqual([]);
+      await expect(
+        messages().countMessages({ memberId: MEMBER_HEX, channel: null }),
+      ).resolves.toBe(5);
+    });
 
-      it('rejects both reads on a store that is down', async () => {
-        const broken = harness.brokenMessages();
-        await expect(broken.messageRows(page())).rejects.toThrow();
-        await expect(
-          broken.countMessages({ memberId: MEMBER_HEX, channel: 'email' }),
-        ).rejects.toThrow();
+    it('returns exactly the projected fields, the id as text, never the private ones', async () => {
+      const full = delivery(1, {
+        provider_error_kind: 'rate_limited',
+        provider_outcome: { delivered_at: T(10, 9000) },
       });
+      await harness.store('deliveries', full);
+      const [row] = await messages().messageRows(page());
+      expectExactPortRow(row, [
+        '_id',
+        ...Object.keys(full).filter((key) => MESSAGE_FIELDS.includes(key)),
+      ]);
+      expect(row._id).toBe(hex(full));
+      expect(row).toMatchObject({
+        provider_outcome: { delivered_at: T(10, 9000) },
+      });
+    });
+
+    it('rejects both reads on a store that is down', async () => {
+      const broken = harness.brokenMessages();
+      await expect(broken.messageRows(page())).rejects.toThrow();
+      await expect(
+        broken.countMessages({ memberId: MEMBER_HEX, channel: 'email' }),
+      ).rejects.toThrow();
     });
   });
 }
